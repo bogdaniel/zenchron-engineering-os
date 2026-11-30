@@ -46,8 +46,8 @@ func discoverProjects(root, workerID string) ([]discoveredProject, error) {
 	}
 	projects := make([]discoveredProject, 0)
 	for _, entry := range entries {
-		// In-progress clones are staged in exclusive dot folders and must not be served until published.
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), cloneStagingPrefix) {
+		// Clones being published and checkouts being deleted sit in Zenchron's own dot folders and are never served.
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), cloneStagingPrefix) || strings.HasPrefix(entry.Name(), deletionStagingPrefix) {
 			continue
 		}
 		path := filepath.Join(absoluteRoot, entry.Name())

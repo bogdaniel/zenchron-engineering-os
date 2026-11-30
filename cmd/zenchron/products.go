@@ -65,6 +65,11 @@ type productStore struct {
 	workflows    *workflowStore
 	// repositoryRequests holds requests to create a product's GitHub repository (#540).
 	repositoryRequests *repositoryRequestStore
+	// checkoutDeletions holds confirmed deletions of removed products' local checkouts (#540).
+	checkoutDeletions *checkoutDeletionStore
+	// deletionReserved reports whether a checkout deletion holds the project; such a project cannot be linked to,
+	// or restored with, an active product until the deletion settles.
+	deletionReserved func(projectID string) bool
 }
 
 type productStoreState struct {
@@ -389,6 +394,11 @@ func (store *productStore) create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "product name already exists", http.StatusConflict)
 		return
 	}
+	if store.reservedForDeletion(item.RepositoryIDs) {
+		store.mu.Unlock()
+		http.Error(w, checkoutDeletionReservedProblem, http.StatusConflict)
+		return
+	}
 	store.items[item.ID] = item
 	if err := store.persistLocked(); err != nil {
 		delete(store.items, item.ID)
@@ -457,6 +467,11 @@ func (store *productStore) update(w http.ResponseWriter, r *http.Request) {
 	if store.nameExists(access, input.Name, id) {
 		store.mu.Unlock()
 		http.Error(w, "product name already exists", http.StatusConflict)
+		return
+	}
+	if store.reservedForDeletion(repositoryIDs) {
+		store.mu.Unlock()
+		http.Error(w, checkoutDeletionReservedProblem, http.StatusConflict)
 		return
 	}
 	item := previous
@@ -563,24 +578,34 @@ func (store *productStore) archive(access requestAccess, id string, now time.Tim
 }
 
 // restore returns an archived product to the catalog. It reports conflict when an active product already uses its name.
-func (store *productStore) restore(access requestAccess, id string, now time.Time) (restored, conflict bool, err error) {
+func (store *productStore) restore(access requestAccess, id string, now time.Time) (restored bool, conflict string, err error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	item, exists := store.items[id]
 	if !exists || !item.visible(access) || item.ArchivedAt == nil {
-		return false, false, nil
+		return false, "", nil
 	}
 	if store.nameExists(access, item.Name, id) {
-		return false, true, nil
+		return false, "another product already uses this name; rename it before restoring this one", nil
+	}
+	if store.reservedForDeletion(item.RepositoryIDs) {
+		return false, checkoutDeletionReservedProblem, nil
 	}
 	active := item
 	active.ArchivedAt, active.ArchivedBy, active.UpdatedAt = nil, "", now
 	store.items[id] = active
 	if err := store.persistLocked(); err != nil {
 		store.items[id] = item
-		return false, false, err
+		return false, "", err
 	}
-	return true, false, nil
+	return true, "", nil
+}
+
+// reservedForDeletion reports whether a checkout deletion holds any of the projects. The deletion side reserves a
+// project before it checks the project's links, and products check reservations under their own lock before
+// linking, so the two cannot both proceed.
+func (store *productStore) reservedForDeletion(projectIDs []string) bool {
+	return store.deletionReserved != nil && slices.ContainsFunc(projectIDs, store.deletionReserved)
 }
 
 func (store *productStore) restoreHandler(w http.ResponseWriter, r *http.Request) {
@@ -589,8 +614,8 @@ func (store *productStore) restoreHandler(w http.ResponseWriter, r *http.Request
 	case err != nil:
 		log.Printf("could not restore product: %v", err)
 		http.Error(w, "could not persist the product", http.StatusInternalServerError)
-	case conflict:
-		http.Error(w, "another product already uses this name; rename it before restoring this one", http.StatusConflict)
+	case conflict != "":
+		http.Error(w, conflict, http.StatusConflict)
 	case !restored:
 		http.NotFound(w, r)
 	default:

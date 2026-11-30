@@ -33,6 +33,8 @@ type workerRegistry struct {
 	runs     *agentRunStore
 	// repositoryCheckouts advances created repositories for a worker and returns its clone commands (#540).
 	repositoryCheckouts func(workerID string, projects []projectRecord, results []workerapi.CloneResult) ([]workerapi.CloneCommand, error)
+	// checkoutDeletions records deletion results and returns this worker's checkout deletion commands (#540).
+	checkoutDeletions func(workerID string, results []workerapi.DeletionResult) ([]workerapi.DeletionCommand, error)
 }
 
 // ponytail: worker presence resets on restart; persist it only if offline history becomes a requirement.
@@ -91,6 +93,9 @@ func newPersistentMux(dataDir string, oauth *authConfig) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	if products.checkoutDeletions, err = openCheckoutDeletionStore(filepath.Join(absoluteDir, "checkout-deletions.json")); err != nil {
+		return nil, err
+	}
 	if products.repositoryRequests, err = openRepositoryRequestStore(filepath.Join(absoluteDir, "repository-requests.json")); err != nil {
 		return nil, err
 	}
@@ -143,6 +148,13 @@ func newMuxWithStores(
 	products.repositoryRequests.registerProduct = products.registerCreatedRepository
 	products.repositoryRequests.repositoryID = registry.github.repositoryID
 	registry.repositoryCheckouts = products.repositoryRequests.checkouts
+	if products.checkoutDeletions == nil {
+		products.checkoutDeletions = &checkoutDeletionStore{items: map[string]checkoutDeletion{}}
+	}
+	products.checkoutDeletions.products, products.checkoutDeletions.onlineProject = products, registry.onlineProject
+	products.checkoutDeletions.activeRun = runs.hasActiveRun
+	products.deletionReserved = products.checkoutDeletions.isReserved
+	registry.checkoutDeletions = products.checkoutDeletions.deletions
 	if runs.graphs == nil {
 		runs.graphs = newWorkGraphStore(runs, objectives, agents, workflows)
 	}
@@ -203,6 +215,9 @@ func newMuxWithStores(
 	mux.HandleFunc("POST /api/v1/repository-requests/{id}/authorize", products.repositoryRequests.authorize)
 	mux.HandleFunc("GET "+repositoryCreateCallback, products.repositoryRequests.callback)
 	mux.HandleFunc("POST /api/v1/repository-requests/{id}/retry", products.repositoryRequests.retry)
+	mux.HandleFunc("GET /api/v1/checkout-deletions", products.checkoutDeletions.list)
+	mux.HandleFunc("POST /api/v1/checkout-deletions", products.checkoutDeletions.create)
+	mux.HandleFunc("POST /api/v1/checkout-deletions/{id}/retry", products.checkoutDeletions.retry)
 	mux.HandleFunc("GET /api/v1/agent-runs", runs.list)
 	mux.HandleFunc("GET /api/v1/agent-runs/{id}/diff", runs.authorized(runs.diff))
 	mux.HandleFunc("POST /api/v1/agent-runs/{id}/cancel", runs.authorized(runs.cancel))
@@ -364,6 +379,18 @@ func (registry *workerRegistry) heartbeat(w http.ResponseWriter, r *http.Request
 		http.Error(w, "too many projects in heartbeat", http.StatusBadRequest)
 		return
 	}
+	if len(request.DeletionResults) > workerapi.MaxCloneResults {
+		http.Error(w, "too many deletion results in heartbeat", http.StatusBadRequest)
+		return
+	}
+	for i := range request.DeletionResults {
+		result := &request.DeletionResults[i]
+		result.DeletionID, result.AttemptID = strings.ToLower(result.DeletionID), strings.ToLower(result.AttemptID)
+		if !validHexID(result.DeletionID) || !validHexID(result.AttemptID) || len(result.Error) > workerapi.MaxRunErrorSize {
+			http.Error(w, "deletion results are invalid", http.StatusBadRequest)
+			return
+		}
+	}
 	if len(request.CloneResults) > workerapi.MaxCloneResults {
 		http.Error(w, "too many clone results in heartbeat", http.StatusBadRequest)
 		return
@@ -473,8 +500,19 @@ func (registry *workerRegistry) heartbeat(w http.ResponseWriter, r *http.Request
 	registry.mu.Unlock()
 	reply := struct {
 		workerRecord
-		Clones []workerapi.CloneCommand `json:"clones,omitempty"`
+		Clones    []workerapi.CloneCommand    `json:"clones,omitempty"`
+		Deletions []workerapi.DeletionCommand `json:"deletions,omitempty"`
 	}{workerRecord: worker}
+	// Deletion results are recorded first: a failed save answers 503 before any clone state changes, and the
+	// worker resends the results with its next heartbeat.
+	if registry.checkoutDeletions != nil {
+		commands, err := registry.checkoutDeletions(id, request.DeletionResults)
+		if err != nil {
+			http.Error(w, "checkout deletion state could not be saved; retry heartbeat", http.StatusServiceUnavailable)
+			return
+		}
+		reply.Deletions = commands
+	}
 	if registry.repositoryCheckouts != nil {
 		commands, err := registry.repositoryCheckouts(id, registered, request.CloneResults)
 		if err != nil {

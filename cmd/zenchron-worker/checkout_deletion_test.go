@@ -1,0 +1,200 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
+)
+
+// pushedCheckout clones a bare origin into <root>/shop and returns the confirmed deletion command for it.
+func pushedCheckout(t *testing.T) (root, path string, command workerapi.DeletionCommand) {
+	t.Helper()
+	bare := bareRepository(t)
+	root = t.TempDir()
+	path = filepath.Join(root, "shop")
+	runGit(t, root, "clone", "--quiet", bare, path)
+	runGit(t, path, "remote", "set-url", "origin", "https://github.com/alice/shop.git")
+	project := projectAt(path, cloneTestWorkerID)
+	return root, path, workerapi.DeletionCommand{DeletionID: strings.Repeat("a", 32), AttemptID: strings.Repeat("e", 32),
+		ProjectID: project.ID, Name: "shop", Remote: project.Remote, Head: project.Head}
+}
+
+func deleteFor(t *testing.T, root string, command workerapi.DeletionCommand, config *workerConfig) string {
+	t.Helper()
+	return deleteCheckout(context.Background(), root, t.TempDir(), cloneTestWorkerID, command, config)
+}
+
+func commitAs(t *testing.T, path string, args ...string) {
+	t.Helper()
+	runGit(t, path, append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+}
+
+func TestDeleteCheckoutRemovesOnlyTheConfirmedCleanCheckout(t *testing.T) {
+	root, _, command := pushedCheckout(t)
+	if problem := deleteFor(t, root, command, shopGrant); problem != "" {
+		t.Fatalf("delete = %q", problem)
+	}
+	if entries, _ := os.ReadDir(root); len(entries) != 0 {
+		t.Fatalf("left after deletion: %v", entries)
+	}
+	// A retry after a lost result confirms the folder is absent and reports it deleted.
+	if problem := deleteFor(t, root, command, shopGrant); problem != "" {
+		t.Fatalf("repeat = %q", problem)
+	}
+}
+
+func TestDeleteCheckoutRefusesWhenWorkWouldBeLost(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		prepare func(t *testing.T, path string)
+		want    string
+	}{
+		{"untracked file", func(t *testing.T, path string) {
+			if err := os.WriteFile(filepath.Join(path, "notes.txt"), []byte("mine"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, "untracked"},
+		{"unpushed commit", func(t *testing.T, path string) {
+			commitAs(t, path, "commit", "--quiet", "--allow-empty", "-m", "local")
+		}, "not on any remote"},
+		{"detached commit", func(t *testing.T, path string) {
+			runGit(t, path, "checkout", "--quiet", "--detach")
+			commitAs(t, path, "commit", "--quiet", "--allow-empty", "-m", "detached")
+		}, "not on any remote"},
+		{"tag-only commit", func(t *testing.T, path string) {
+			commitAs(t, path, "commit", "--quiet", "--allow-empty", "-m", "tagged")
+			runGit(t, path, "tag", "keep")
+			runGit(t, path, "reset", "--quiet", "--hard", "HEAD~1")
+		}, "not on any remote"},
+		{"reflog-only commit", func(t *testing.T, path string) {
+			commitAs(t, path, "commit", "--quiet", "--allow-empty", "-m", "dropped")
+			runGit(t, path, "reset", "--quiet", "--hard", "HEAD~1")
+		}, "not on any remote"},
+		{"stash", func(t *testing.T, path string) {
+			if err := os.WriteFile(filepath.Join(path, "notes.txt"), []byte("mine"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			runGit(t, path, "add", "notes.txt")
+			commitAs(t, path, "stash", "--quiet")
+		}, "stashed"},
+		{"linked worktree", func(t *testing.T, path string) {
+			runGit(t, path, "worktree", "add", "--quiet", "--detach", filepath.Join(t.TempDir(), "wt"))
+		}, "linked worktrees"},
+		{"submodule", func(t *testing.T, path string) {
+			if err := os.MkdirAll(filepath.Join(path, ".git", "modules", "lib"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}, "submodules"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root, path, command := pushedCheckout(t)
+			test.prepare(t, path)
+			// The refusal is about lost work, not identity, so confirm against the checkout's current commit.
+			command.Head = projectAt(path, cloneTestWorkerID).Head
+			if problem := deleteFor(t, root, command, shopGrant); !strings.Contains(problem, test.want) || !strings.Contains(problem, "nothing was deleted") {
+				t.Fatalf("delete = %q", problem)
+			}
+			if !isGitCheckout(path) {
+				t.Fatal("refused deletion removed the checkout")
+			}
+		})
+	}
+}
+
+func TestDeleteCheckoutRefusesACheckoutThatChangedSinceConfirmation(t *testing.T) {
+	root, path, command := pushedCheckout(t)
+	// Replace the folder with another clean, pushed repository at the same path: same project ID, other origin.
+	if err := os.RemoveAll(path); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, root, "clone", "--quiet", bareRepository(t), path)
+	// A commit of its own: two fixture repositories created in the same second can share an identical first commit.
+	commitAs(t, path, "commit", "--quiet", "--allow-empty", "-m", "replacement")
+	runGit(t, path, "remote", "set-url", "origin", "https://github.com/alice/other.git")
+	if problem := deleteFor(t, root, command, nil); !strings.Contains(problem, "not the checkout that was confirmed") {
+		t.Fatalf("swapped checkout = %q", problem)
+	}
+	runGit(t, path, "remote", "set-url", "origin", "https://github.com/alice/shop.git")
+	if problem := deleteFor(t, root, command, nil); !strings.Contains(problem, "not the checkout that was confirmed") {
+		t.Fatalf("same origin, other commit = %q", problem)
+	}
+	if !isGitCheckout(path) {
+		t.Fatal("replacement checkout removed")
+	}
+}
+
+func TestDeleteCheckoutWaitsForTheProjectWorktreeLock(t *testing.T) {
+	root, path, command := pushedCheckout(t)
+	worktrees := t.TempDir()
+	held, err := lockWorktreeLifecycle(context.Background(), worktrees, command.ProjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if problem := deleteCheckout(ctx, root, worktrees, cloneTestWorkerID, command, shopGrant); !strings.Contains(problem, "could not be locked") {
+		t.Fatalf("delete while a run holds the lock = %q", problem)
+	}
+	if !isGitCheckout(path) {
+		t.Fatal("checkout removed while its worktree lock was held")
+	}
+	held.Close()
+	if problem := deleteCheckout(context.Background(), root, worktrees, cloneTestWorkerID, command, shopGrant); problem != "" {
+		t.Fatalf("delete after the lock is released = %q", problem)
+	}
+}
+
+func TestDeleteCheckoutSettlesOnlyConfirmedAbsence(t *testing.T) {
+	root, path, command := pushedCheckout(t)
+	staging := filepath.Join(root, deletionStagingPrefix+command.DeletionID)
+	if problem := deleteFor(t, root, command, &workerConfig{Repositories: map[string]repositoryConfig{}}); !strings.Contains(problem, "no longer serves") {
+		t.Fatalf("unserved checkout = %q", problem)
+	}
+	// An earlier attempt's leftover beside an existing checkout is reported, not removed.
+	if err := os.Mkdir(staging, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if problem := deleteFor(t, root, command, shopGrant); !strings.Contains(problem, "both the checkout") {
+		t.Fatalf("checkout and leftover = %q", problem)
+	}
+	// A partly removed checkout (moved aside, not yet removed) is finished by the retry.
+	if err := os.Remove(staging); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path, staging); err != nil {
+		t.Fatal(err)
+	}
+	if problem := deleteFor(t, root, command, shopGrant); problem != "" {
+		t.Fatalf("finishing a partial deletion = %q", problem)
+	}
+	if _, err := os.Lstat(staging); !os.IsNotExist(err) {
+		t.Fatalf("partial deletion left %s: %v", staging, err)
+	}
+	if os.Geteuid() == 0 {
+		return
+	}
+	// An uninspectable folder is never reported deleted.
+	root, _, command = pushedCheckout(t)
+	if err := os.Chmod(root, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(root, 0o700)
+	if problem := deleteFor(t, root, command, shopGrant); problem == "" {
+		t.Fatal("an unreadable checkout was reported deleted")
+	}
+}
+
+func TestDeleteCheckoutRefusesTheProjectsRootItself(t *testing.T) {
+	_, path, command := pushedCheckout(t)
+	if problem := deleteFor(t, path, command, shopGrant); !strings.Contains(problem, "directly inside") {
+		t.Fatalf("delete of the root checkout = %q", problem)
+	}
+	if !isGitCheckout(path) {
+		t.Fatal("root checkout removed")
+	}
+}

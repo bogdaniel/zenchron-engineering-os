@@ -112,6 +112,8 @@ type Heartbeat struct {
 	ReleaseRevision string           `json:"release_revision,omitempty"`
 	// CloneResults reports clone commands that finished since the last heartbeat.
 	CloneResults []CloneResult `json:"clone_results,omitempty"`
+	// DeletionResults reports checkout deletions that finished since the last heartbeat.
+	DeletionResults []DeletionResult `json:"deletion_results,omitempty"`
 }
 
 const (
@@ -128,6 +130,26 @@ type HeartbeatReply struct {
 	SkippedProjects []SkippedProject `json:"skipped_projects,omitempty"`
 	// Clones asks the worker to clone repositories the owner created for new products (#540).
 	Clones []CloneCommand `json:"clones,omitempty"`
+	// Deletions asks the worker to delete local checkouts of removed products the owner confirmed (#540).
+	Deletions []DeletionCommand `json:"deletions,omitempty"`
+}
+
+// DeletionCommand names the confirmed checkout to delete: the folder <projects root>/<Name> with this project ID,
+// origin, and HEAD. The worker refuses if any of them changed, or if deleting would lose Git work.
+type DeletionCommand struct {
+	DeletionID string `json:"deletion_id"`
+	AttemptID  string `json:"attempt_id"`
+	ProjectID  string `json:"project_id"`
+	Name       string `json:"name"`
+	Remote     string `json:"remote"`
+	Head       string `json:"head"`
+}
+
+// DeletionResult reports one deletion attempt: an empty Error means the checkout is gone.
+type DeletionResult struct {
+	DeletionID string `json:"deletion_id"`
+	AttemptID  string `json:"attempt_id"`
+	Error      string `json:"error,omitempty"`
 }
 
 // CloneCommand names a GitHub repository to clone into the worker's projects root as <Name>.
