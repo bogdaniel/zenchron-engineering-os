@@ -10,9 +10,12 @@ import (
 )
 
 type fakeRepositoryGitHub struct {
-	login   string
-	status  int
-	creates []map[string]any
+	login       string
+	status      int
+	creates     []map[string]any
+	responseURL string
+	responseOwner string
+	responsePrivate *bool
 }
 
 func (fake *fakeRepositoryGitHub) serve(w http.ResponseWriter, r *http.Request) {
@@ -25,7 +28,23 @@ func (fake *fakeRepositoryGitHub) serve(w http.ResponseWriter, r *http.Request) 
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		fake.creates = append(fake.creates, body)
-		writeJSON(w, fake.status, map[string]string{"html_url": "https://github.com/" + fake.login + "/" + body["name"].(string)})
+		name := body["name"].(string)
+		url := "https://github.com/" + fake.login + "/" + name
+		if fake.responseURL != "" {
+			url = fake.responseURL
+		}
+		owner := fake.login
+		if fake.responseOwner != "" {
+			owner = fake.responseOwner
+		}
+		private := body["private"].(bool)
+		if fake.responsePrivate != nil {
+			private = *fake.responsePrivate
+		}
+		writeJSON(w, fake.status, map[string]any{
+			"id": 12345, "name": name, "full_name": owner + "/" + name,
+			"owner": map[string]string{"login": owner}, "private": private, "html_url": url,
+		})
 	default:
 		http.NotFound(w, r)
 	}
@@ -173,5 +192,50 @@ func TestRepositoryCreationNeedsSignInConfigured(t *testing.T) {
 	item := h.request("shop")
 	if r := h.call("alice", http.MethodPost, "/api/v1/repository-requests/"+item.ID+"/authorize", ""); r.Code != http.StatusServiceUnavailable {
 		t.Fatalf("authorize without sign-in = HTTP %d", r.Code)
+	}
+}
+
+func TestRepositoryCreationRejectsMismatchedGitHubIdentityAndVisibility(t *testing.T) {
+	for _, tc := range []struct {
+		name, returnedURL, returnedOwner string
+		private *bool
+	}{
+		{name: "unexpected host", returnedURL: "https://example.com/alice/shop"},
+		{name: "unexpected repository", returnedURL: "https://github.com/alice/another"},
+		{name: "unexpected owner", returnedOwner: "mallory"},
+		{name: "wrong privacy", private: func() *bool { v := false; return &v }()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newRepositoryCreationHarness(t, true)
+			h.github.responseURL, h.github.responseOwner, h.github.responsePrivate =
+				tc.returnedURL, tc.returnedOwner, tc.private
+			callback := h.authorize(h.request("shop").ID)
+			if r := h.call("alice", http.MethodGet, callback, ""); r.Code != http.StatusSeeOther {
+				t.Fatalf("callback = HTTP %d: %s", r.Code, r.Body.String())
+			}
+			got := h.only()
+			if got.State != repositoryRequestFailed || got.RepositoryURL != "" || !strings.Contains(got.Error, "did not match") {
+				t.Fatalf("mismatched GitHub response was trusted: %#v", got)
+			}
+			if len(h.github.creates) != 1 {
+				t.Fatalf("GitHub create count = %d, want 1", len(h.github.creates))
+			}
+		})
+	}
+}
+
+func TestRepositoryAuthorizationKeepsOnlyLatestLinkForRequest(t *testing.T) {
+	h := newRepositoryCreationHarness(t, true)
+	item := h.request("shop")
+	oldCallback := h.authorize(item.ID)
+	newCallback := h.authorize(item.ID)
+	if r := h.call("alice", http.MethodGet, oldCallback, ""); r.Code != http.StatusBadRequest {
+		t.Fatalf("old authorization link = HTTP %d", r.Code)
+	}
+	if r := h.call("alice", http.MethodGet, newCallback, ""); r.Code != http.StatusSeeOther {
+		t.Fatalf("latest authorization link = HTTP %d: %s", r.Code, r.Body.String())
+	}
+	if len(h.github.creates) != 1 {
+		t.Fatalf("GitHub create calls = %d, want 1", len(h.github.creates))
 	}
 }

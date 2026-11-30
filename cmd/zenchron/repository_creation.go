@@ -57,7 +57,9 @@ func (store *repositoryRequestStore) authorize(w http.ResponseWriter, r *http.Re
 	now := time.Now()
 	// ponytail: in-memory states; a restart only means the owner clicks Authorize again.
 	for key, pending := range store.pending {
-		if now.After(pending.expires) {
+		// Only one currently usable authorization link per request; repeated clicks cannot
+		// accumulate unbounded pending states or race to claim the same creation.
+		if !now.Before(pending.expires) || pending.requestID == id {
 			delete(store.pending, key)
 		}
 	}
@@ -88,9 +90,22 @@ func (store *repositoryRequestStore) callback(w http.ResponseWriter, r *http.Req
 	}
 	code := r.URL.Query().Get("code")
 	if code == "" || len(code) > 512 {
-		store.finishLocked(item, repositoryRequestFailed, "", "GitHub authorization was declined or returned no code")
+		if err := store.finishLocked(item, repositoryRequestFailed, "", "GitHub authorization was declined or returned no code"); err != nil {
+			store.mu.Unlock()
+			http.Error(w, "could not persist the declined authorization", http.StatusInternalServerError)
+			return
+		}
 		store.mu.Unlock()
 		http.Redirect(w, r, "/#workspace", http.StatusSeeOther)
+		return
+	}
+	// Check live worker state and user dispatch grants again at the actual authorization boundary.
+	// The worker and policy may have changed since the request was first recorded.
+	worker, online := store.onlineWorker(item.WorkerID)
+	if !online || worker.ID != item.WorkerID || !access.mayDispatchTo(item.WorkerID) ||
+		!strings.EqualFold(item.Owner, access.user) {
+		store.mu.Unlock()
+		http.Error(w, "worker, account, or dispatch authority changed; restore access and authorize again", http.StatusConflict)
 		return
 	}
 	// Claim the request before calling GitHub so a second callback cannot create twice. A crash leaves it
@@ -164,11 +179,29 @@ func (store *repositoryRequestStore) createOnGitHub(r *http.Request, item reposi
 		return "", fmt.Sprintf("GitHub returned HTTP %d; nothing was recorded as created", response.StatusCode)
 	}
 	var created struct {
-		HTMLURL string `json:"html_url"`
+		ID       int64  `json:"id"`
+		Name     string `json:"name"`
+		FullName string `json:"full_name"`
+		HTMLURL  string `json:"html_url"`
+		Private  *bool  `json:"private"`
+		Owner    struct {
+			Login string `json:"login"`
+		} `json:"owner"`
 	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&created); err != nil ||
-		!strings.HasPrefix(created.HTMLURL, "https://") {
-		return "", "GitHub created the repository but returned no valid URL; check GitHub"
+	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&created); err != nil {
+		return "", "GitHub created the repository but its response could not be verified; inspect GitHub"
+	}
+	// A 201 alone is not sufficient authority for later cloning or product registration.
+	// Bind the stored URL to GitHub's exact repository identity and requested visibility.
+	u, err := url.Parse(created.HTMLURL)
+	if err != nil || u.Scheme != "https" || !strings.EqualFold(u.Host, "github.com") ||
+		u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+		!strings.EqualFold(u.Path, "/"+item.Owner+"/"+item.Name) ||
+		created.ID <= 0 || !strings.EqualFold(created.Owner.Login, item.Owner) ||
+		!strings.EqualFold(created.Name, item.Name) ||
+		!strings.EqualFold(created.FullName, item.Owner+"/"+item.Name) ||
+		created.Private == nil || *created.Private != item.Private {
+		return "", "GitHub may have created a repository, but its owner, name, visibility or URL did not match; inspect GitHub"
 	}
 	return created.HTMLURL, ""
 }

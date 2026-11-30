@@ -108,7 +108,9 @@ Both modes:
 - Step 2 creates the repository. `POST /api/v1/repository-requests/{id}/authorize` (creator only, sign-in required,
   503 when sign-in is not configured) returns a GitHub authorization URL with a single-use state that expires after
   10 minutes. GitHub redirects to `GET /api/v1/repository-requests/callback` in the same signed-in session. The
-  callback exchanges the code for a user access token and refuses when the token belongs to a different account. It
+  callback exchanges the code for a user access token and refuses when the token belongs to a different account.
+  The selected worker and dispatch permission are rechecked before creation. On success, the returned GitHub
+  repository identity, canonical URL and visibility must match the request before it is considered created. It
   marks the request `creating` before the one `POST /user/repos` call (private by default), then `created` with the
   repository URL, or `failed` with the reason. The token is never stored. An existing repository (422) is never
   adopted. A request left in `creating` means the outcome is unknown and must be checked on GitHub. The GitHub App
