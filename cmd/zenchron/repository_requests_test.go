@@ -87,7 +87,10 @@ func TestRepositoryRequestPolicyEnforcesWorkerAndCreatorBoundaries(t *testing.T)
 			t.Fatalf("%s/%s = HTTP %d: %s", item.login, item.name, r.Code, r.Body.String())
 		}
 	}
-	for _, item := range []struct{ login string; want int }{{"alice", 2}, {"bob", 1}} {
+	for _, item := range []struct {
+		login string
+		want  int
+	}{{"alice", 2}, {"bob", 1}} {
 		got := decodeList[repositoryRequest](t, h.user(item.login, http.MethodGet, "/api/v1/repository-requests", ""))
 		if len(got) != item.want {
 			t.Fatalf("%s sees %d requests, want %d: %#v", item.login, len(got), item.want, got)
