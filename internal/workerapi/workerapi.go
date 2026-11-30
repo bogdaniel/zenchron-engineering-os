@@ -133,6 +133,8 @@ type HeartbeatReply struct {
 // CloneCommand names a GitHub repository to clone into the worker's projects root as <Name>.
 type CloneCommand struct {
 	RequestID string `json:"request_id"`
+	// AttemptID identifies this dispatch; the result must carry it so a late result of an older attempt is ignored.
+	AttemptID string `json:"attempt_id"`
 	Owner     string `json:"owner"`
 	Name      string `json:"name"`
 }
@@ -140,6 +142,7 @@ type CloneCommand struct {
 // CloneResult reports one finished clone: the new checkout's project ID and commit, or why it failed.
 type CloneResult struct {
 	RequestID string `json:"request_id"`
+	AttemptID string `json:"attempt_id"`
 	ProjectID string `json:"project_id,omitempty"`
 	Head      string `json:"head,omitempty"`
 	Error     string `json:"error,omitempty"`

@@ -375,7 +375,8 @@ func (registry *workerRegistry) heartbeat(w http.ResponseWriter, r *http.Request
 		result.ProjectID, result.Head = strings.ToLower(result.ProjectID), strings.ToLower(result.Head)
 		succeeded := result.Error == "" && validHexID(result.ProjectID) && validCommitSHA(result.Head)
 		failed := result.Error != "" && len(result.Error) <= workerapi.MaxRunErrorSize && result.ProjectID == "" && result.Head == ""
-		if !validHexID(result.RequestID) || succeeded == failed {
+		result.AttemptID = strings.ToLower(result.AttemptID)
+		if !validHexID(result.RequestID) || !validHexID(result.AttemptID) || succeeded == failed {
 			http.Error(w, "clone results are invalid", http.StatusBadRequest)
 			return
 		}

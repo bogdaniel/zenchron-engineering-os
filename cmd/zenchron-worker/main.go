@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -116,11 +117,16 @@ func run() error {
 	ticker := time.NewTicker(workerHeartbeatInterval)
 	defer ticker.Stop()
 	var previousSkipped []workerapi.SkippedProject
-	clones := &cloner{root: projectsRoot, workerID: workerID, config: config}
+	clones := &cloner{root: projectsRoot, workerID: workerID, config: config,
+		receipts: filepath.Join(identity, "zenchron", "clone-receipts")}
+	clones.loadReceipts()
 	defer clones.wait()
 	for {
+		// Take clone results before discovery, so every reported clone's checkout is in this heartbeat's projects.
+		cloneResults := clones.takeResults()
 		projects, err := discoverServedProjects(projectsRoot, workerID, config)
 		if err != nil {
+			clones.returnResults(cloneResults)
 			log.Printf("project discovery failed: %v", err)
 		} else {
 			providersReady := false
@@ -135,12 +141,13 @@ func run() error {
 			}
 			heartbeat := workerapi.Heartbeat{Name: name, Projects: wireProjects(projects), Providers: providers,
 				ProtocolVersion: workerapi.ProtocolVersion, ReleaseRevision: os.Getenv("ZENCHRON_RELEASE_REVISION"),
-				CloneResults: clones.takeResults()}
+				CloneResults: cloneResults}
 			reply, err := sendHeartbeat(ctx, runner.client, baseURL, workerID, heartbeat)
 			if err != nil {
 				clones.returnResults(heartbeat.CloneResults)
 				log.Printf("worker heartbeat failed: %v", err)
 			} else {
+				clones.delivered(cloneResults)
 				previousSkipped = reportSkippedProjects(log.Writer(), previousSkipped, reply.SkippedProjects, projects)
 				// Clones run in the background; their results go out with a later heartbeat.
 				clones.enqueue(ctx, reply.Clones)

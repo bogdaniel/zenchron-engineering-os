@@ -28,9 +28,13 @@ func serveFakeGitHub(t *testing.T, name, url string, extra ...string) {
 }
 
 func bareRepository(t *testing.T) string {
+	return bareRepositoryOn(t, "main")
+}
+
+func bareRepositoryOn(t *testing.T, branch string) string {
 	t.Helper()
 	source := t.TempDir()
-	runGit(t, source, "init", "--quiet", "-b", "main")
+	runGit(t, source, "init", "--quiet", "-b", branch)
 	runGit(t, source, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "--allow-empty", "-m", "init")
 	bare := filepath.Join(t.TempDir(), "shop.git")
 	runGit(t, source, "clone", "--quiet", "--bare", source, bare)
@@ -38,7 +42,7 @@ func bareRepository(t *testing.T) string {
 }
 
 func shopCommand() workerapi.CloneCommand {
-	return workerapi.CloneCommand{RequestID: strings.Repeat("a", 32), Owner: "alice", Name: "shop"}
+	return workerapi.CloneCommand{RequestID: strings.Repeat("a", 32), AttemptID: strings.Repeat("e", 32), Owner: "alice", Name: "shop"}
 }
 
 func TestCloneRepositoryPublishesARequestBoundCheckout(t *testing.T) {
@@ -70,7 +74,7 @@ func TestCloneRepositoryNeedsAnExplicitGrantAndNeverTouchesExistingFolders(t *te
 			t.Fatalf("ungranted clone = %#v", result)
 		}
 	}
-	for _, name := range []string{"..", ".git", "a/b", "shop.git", ".zenchron-clone-x"} {
+	for _, name := range []string{".", "..", ".git", "a/b", "shop.git", ".zenchron-clone-x"} {
 		command := shopCommand()
 		command.Name = name
 		if result := cloneRepository(context.Background(), root, cloneTestWorkerID, command, shopGrant); result.Error != "the clone command is invalid" {
@@ -114,7 +118,7 @@ func TestSlowCloneRunsInTheBackground(t *testing.T) {
 	// The remote never answers, so the clone blocks until it is cancelled.
 	serveFakeGitHub(t, "shop", "ext::sleep 60", "protocol.ext.allow", "always")
 	ctx, cancel := context.WithCancel(context.Background())
-	clones := &cloner{root: t.TempDir(), workerID: cloneTestWorkerID, config: shopGrant}
+	clones := &cloner{root: t.TempDir(), workerID: cloneTestWorkerID, config: shopGrant, receipts: t.TempDir()}
 	started := time.Now()
 	clones.enqueue(ctx, []workerapi.CloneCommand{shopCommand()})
 	if elapsed := time.Since(started); elapsed > time.Second {
@@ -141,5 +145,63 @@ func TestSlowCloneRunsInTheBackground(t *testing.T) {
 	clones.returnResults(results)
 	if again := clones.takeResults(); len(again) != 1 {
 		t.Fatalf("returned results = %#v", again)
+	}
+}
+
+func TestCloneRepositoryAcceptsDotPrefixedNamesAndRefusesNonMainBranches(t *testing.T) {
+	serveFakeGitHub(t, ".github", "file://"+bareRepository(t))
+	command := shopCommand()
+	command.Name = ".github"
+	grant := &workerConfig{Repositories: map[string]repositoryConfig{"github.com/alice/.github": {}}}
+	if result := cloneRepository(context.Background(), t.TempDir(), cloneTestWorkerID, command, grant); result.Error != "" {
+		t.Fatalf(".github clone = %#v", result)
+	}
+
+	serveFakeGitHub(t, "shop", "file://"+bareRepositoryOn(t, "master"))
+	root := t.TempDir()
+	if result := cloneRepository(context.Background(), root, cloneTestWorkerID, shopCommand(), shopGrant); !strings.Contains(result.Error, "not main") {
+		t.Fatalf("non-main clone = %#v", result)
+	}
+	if entries, _ := os.ReadDir(root); len(entries) != 0 {
+		t.Fatalf("non-main clone left files: %v", entries)
+	}
+}
+
+func TestPublishedCloneIsReportedAfterAWorkerRestart(t *testing.T) {
+	serveFakeGitHub(t, "shop", "file://"+bareRepository(t))
+	root, receipts := t.TempDir(), t.TempDir()
+	first := &cloner{root: root, workerID: cloneTestWorkerID, config: shopGrant, receipts: receipts}
+	first.enqueue(context.Background(), []workerapi.CloneCommand{shopCommand()})
+	first.wait()
+	published := first.takeResults()
+	if len(published) != 1 || published[0].Error != "" || published[0].AttemptID != shopCommand().AttemptID {
+		t.Fatalf("published results = %#v", published)
+	}
+	// The worker stops before a heartbeat delivers the result; the next worker replays it from its receipt.
+	restarted := &cloner{root: root, workerID: cloneTestWorkerID, config: shopGrant, receipts: receipts}
+	restarted.loadReceipts()
+	replayed := restarted.takeResults()
+	if len(replayed) != 1 || replayed[0] != published[0] {
+		t.Fatalf("replayed results = %#v", replayed)
+	}
+	restarted.delivered(replayed)
+	again := &cloner{root: root, workerID: cloneTestWorkerID, config: shopGrant, receipts: receipts}
+	again.loadReceipts()
+	if results := again.takeResults(); len(results) != 0 {
+		t.Fatalf("delivered receipt replayed: %#v", results)
+	}
+}
+
+func TestCloneReceiptIsNotReplayedForAChangedCheckout(t *testing.T) {
+	serveFakeGitHub(t, "shop", "file://"+bareRepository(t))
+	root, receipts := t.TempDir(), t.TempDir()
+	first := &cloner{root: root, workerID: cloneTestWorkerID, config: shopGrant, receipts: receipts}
+	first.enqueue(context.Background(), []workerapi.CloneCommand{shopCommand()})
+	first.wait()
+	runGit(t, filepath.Join(root, "shop"), "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "--allow-empty", "-m", "later")
+	restarted := &cloner{root: root, workerID: cloneTestWorkerID, config: shopGrant, receipts: receipts}
+	restarted.loadReceipts()
+	if results := restarted.takeResults(); len(results) != 0 {
+		t.Fatalf("receipt replayed for a changed checkout: %#v", results)
 	}
 }

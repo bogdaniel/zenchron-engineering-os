@@ -43,7 +43,10 @@ type repositoryRequest struct {
 	// ProductID is the product registered once the worker's checkout of the repository is reported.
 	ProductID string `json:"product_id,omitempty"`
 	// ProjectID is the checkout the worker reported for this request's clone.
-	ProjectID string    `json:"project_id,omitempty"`
+	ProjectID string `json:"project_id,omitempty"`
+	// AttemptID identifies the current clone dispatch; CloneHead is the commit that attempt reported cloning.
+	AttemptID string    `json:"attempt_id,omitempty"`
+	CloneHead string    `json:"clone_head,omitempty"`
 	CreatedBy string    `json:"created_by,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
@@ -81,7 +84,7 @@ func openRepositoryRequestStore(path string) (*repositoryRequestStore, error) {
 		for id, item := range state.Items {
 			if item.ID != id || !validHexID(id) || validateRepositoryTarget(item.Owner, item.Name) != "" || item.CreatedAt.IsZero() ||
 				!validRepositoryRequestState(item.State) || !validHexID(item.WorkerID) ||
-				(item.State == repositoryRequestRegistering && (!validHexID(item.ProjectID) || !validHexID(item.ProductID))) {
+				!item.checkoutStateComplete() {
 				return nil, fmt.Errorf("load repository requests: request %q is invalid", id)
 			}
 			store.items[id] = item
@@ -181,7 +184,7 @@ func (store *repositoryRequestStore) list(w http.ResponseWriter, r *http.Request
 func validRepositoryRequestState(state string) bool {
 	switch state {
 	case repositoryRequestAwaitingAuthorization, repositoryRequestCreating, repositoryRequestCreated, repositoryRequestFailed,
-		repositoryRequestCloning, repositoryRequestCloneFailed, repositoryRequestRegistering, repositoryRequestRegistered,
+		repositoryRequestCloning, repositoryRequestCloneFailed, repositoryRequestCloned, repositoryRequestRegistering, repositoryRequestRegistered,
 		repositoryRequestRegistrationFailed:
 		return true
 	}
@@ -193,4 +196,17 @@ func validRepositoryRequestState(state string) bool {
 func (store *repositoryRequestStore) visibleTo(access requestAccess, item repositoryRequest) bool {
 	return (!access.enforced && access.user == "") || (access.enforced && access.admin) ||
 		(access.user != "" && item.CreatedBy != "" && strings.EqualFold(access.user, item.CreatedBy))
+}
+
+// checkoutStateComplete reports whether a stored request has the evidence its checkout state depends on.
+func (item repositoryRequest) checkoutStateComplete() bool {
+	switch item.State {
+	case repositoryRequestCloning:
+		return validHexID(item.AttemptID)
+	case repositoryRequestCloned:
+		return validHexID(item.ProjectID) && validCommitSHA(item.CloneHead)
+	case repositoryRequestRegistering, repositoryRequestRegistered:
+		return validHexID(item.ProjectID) && validCommitSHA(item.CloneHead) && validHexID(item.ProductID)
+	}
+	return true
 }

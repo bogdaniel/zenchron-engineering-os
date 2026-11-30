@@ -20,70 +20,103 @@ import (
 const (
 	repositoryRequestCloning            = "cloning"
 	repositoryRequestCloneFailed        = "clone_failed"
+	repositoryRequestCloned             = "cloned"
 	repositoryRequestRegistering        = "registering"
 	repositoryRequestRegistered         = "registered"
 	repositoryRequestRegistrationFailed = "registration_failed"
 	repositoryIdentityTimeout           = 15 * time.Second
 )
 
-// checkouts records this worker's clone results, dispatches newly created requests once, and resumes any
-// registration a crash or failed write interrupted. It returns the clone commands for this heartbeat.
+// checkouts records this worker's clone results, dispatches newly created requests once per attempt, and
+// advances cloned and interrupted registrations. Every transition is persisted before its side effect: a clone
+// command is returned, and a registration is started, only after the new state is durably saved.
 func (store *repositoryRequestStore) checkouts(workerID string, projects []projectRecord, results []workerapi.CloneResult) []workerapi.CloneCommand {
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	changed := false
-	for _, result := range results {
-		item, exists := store.items[result.RequestID]
-		if !exists || item.WorkerID != workerID || item.State != repositoryRequestCloning {
-			continue
-		}
-		item.State, item.Error = repositoryRequestCloneFailed, "the worker could not clone the repository: "+result.Error
-		if result.Error == "" {
-			item = item.withCheckout(result, projects)
+	previous := make(map[string]repositoryRequest)
+	update := func(item repositoryRequest) {
+		if _, saved := previous[item.ID]; !saved {
+			previous[item.ID] = store.items[item.ID]
 		}
 		store.items[item.ID] = item
-		changed = true
+	}
+	for _, result := range results {
+		item, exists := store.items[result.RequestID]
+		// A result applies only to the attempt that produced it; a late result of an earlier attempt is ignored.
+		if !exists || item.WorkerID != workerID || item.State != repositoryRequestCloning || result.AttemptID != item.AttemptID {
+			continue
+		}
+		if result.Error != "" {
+			item.State, item.Error = repositoryRequestCloneFailed, "the worker could not clone the repository: "+result.Error
+		} else {
+			item.State, item.Error, item.ProjectID, item.CloneHead = repositoryRequestCloned, "", result.ProjectID, result.Head
+		}
+		update(item)
 	}
 	commands := []workerapi.CloneCommand{}
-	for id, item := range store.items {
+	starts := []repositoryRequest{}
+	for _, item := range store.items {
 		if item.WorkerID != workerID {
 			continue
 		}
 		switch item.State {
 		case repositoryRequestCreated:
-			item.State = repositoryRequestCloning
-			store.items[id] = item
-			changed = true
-			commands = append(commands, workerapi.CloneCommand{RequestID: id, Owner: item.Owner, Name: item.Name})
+			attemptID, err := randomHexID()
+			if err != nil {
+				continue
+			}
+			item.State, item.AttemptID = repositoryRequestCloning, attemptID
+			update(item)
+			commands = append(commands, workerapi.CloneCommand{RequestID: item.ID, AttemptID: attemptID, Owner: item.Owner, Name: item.Name})
+		case repositoryRequestCloned:
+			// The clone's own evidence is checked again on every heartbeat until the worker reports that checkout,
+			// so a result that arrives before its checkout is discovered is not a failure.
+			if !item.checkoutReported(projects) {
+				continue
+			}
+			productID, err := randomHexID()
+			if err != nil {
+				continue
+			}
+			item.State, item.ProductID = repositoryRequestRegistering, productID
+			update(item)
+			starts = append(starts, item)
 		case repositoryRequestRegistering:
-			store.startRegistrationLocked(item)
+			starts = append(starts, item)
 		}
 	}
-	if changed {
-		store.persistOrLogLocked()
+	if len(previous) > 0 {
+		if err := store.persistLocked(); err != nil {
+			log.Printf("could not persist repository requests; holding clone and registration steps: %v", err)
+			for id, item := range previous {
+				store.items[id] = item
+			}
+			return []workerapi.CloneCommand{}
+		}
+	}
+	for _, item := range starts {
+		store.startRegistrationLocked(item)
 	}
 	return commands
 }
 
-// withCheckout moves a successful clone result to registering. The checkout must be the one this heartbeat
-// registered with exactly the created repository's origin and the commit the worker cloned.
-func (item repositoryRequest) withCheckout(result workerapi.CloneResult, projects []projectRecord) repositoryRequest {
+// checkoutReported reports whether this heartbeat registered the request's own clone: the project the clone result
+// named, with exactly the created repository's origin and the commit that was cloned.
+func (item repositoryRequest) checkoutReported(projects []projectRecord) bool {
 	for _, project := range projects {
-		if project.ID == result.ProjectID && strings.EqualFold(project.GitRemote, item.remote()) &&
-			result.Head != "" && project.Head == result.Head {
-			idBytes := make([]byte, 16)
-			if _, err := rand.Read(idBytes); err != nil {
-				item.State, item.Error = repositoryRequestRegistrationFailed, "could not create a product id"
-				return item
-			}
-			item.State, item.Error, item.ProjectID = repositoryRequestRegistering, "", project.ID
-			item.ProductID = hex.EncodeToString(idBytes)
-			return item
+		if project.ID == item.ProjectID && strings.EqualFold(project.GitRemote, item.remote()) && project.Head == item.CloneHead {
+			return true
 		}
 	}
-	item.State, item.Error = repositoryRequestRegistrationFailed,
-		"the worker's clone is not registered with the created repository's origin and commit"
-	return item
+	return false
+}
+
+func randomHexID() (string, error) {
+	idBytes := make([]byte, 16)
+	if _, err := rand.Read(idBytes); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(idBytes), nil
 }
 
 func (item repositoryRequest) remote() string { return "github.com/" + item.Owner + "/" + item.Name }
@@ -129,8 +162,9 @@ func (store *repositoryRequestStore) persistOrLogLocked() {
 	}
 }
 
-// retry lets the creator resolve an uncertain or failed checkout explicitly: a clone is dispatched again (the
-// worker still refuses an existing folder), and a registration is verified again.
+// retry lets the creator resolve an uncertain or failed checkout explicitly: a clone is dispatched again as a new
+// attempt, so any late result of the earlier attempt is ignored (the worker still refuses an existing folder), and
+// a registration is verified again under its already assigned product ID.
 func (store *repositoryRequestStore) retry(w http.ResponseWriter, r *http.Request) {
 	access := accessFor(r)
 	id := strings.ToLower(r.PathValue("id"))

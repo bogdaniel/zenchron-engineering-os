@@ -50,6 +50,11 @@ func (f *checkoutFixture) heartbeat(projects []projectRecord, results ...workera
 	return f.requests.checkouts(testWorkerID, projects, results)
 }
 
+// success is the worker's result for the current attempt's successful clone.
+func (f *checkoutFixture) success(head string) workerapi.CloneResult {
+	return workerapi.CloneResult{RequestID: f.id, AttemptID: f.request().AttemptID, ProjectID: checkoutProjectID, Head: head}
+}
+
 func (f *checkoutFixture) request() repositoryRequest {
 	f.requests.mu.Lock()
 	defer f.requests.mu.Unlock()
@@ -98,7 +103,12 @@ func TestCreatedRepositoryIsDispatchedOnceAndNeverAdoptedFromAMatchingOrigin(t *
 func TestRequestBoundCloneIsRegisteredOnceAfterGitHubConfirmsItsID(t *testing.T) {
 	f := newCheckoutFixture(t)
 	f.heartbeat(nil)
-	f.heartbeat(clonedCheckout, workerapi.CloneResult{RequestID: f.id, ProjectID: checkoutProjectID, Head: checkoutHead})
+	// The result can arrive before discovery reports its checkout; it waits instead of failing.
+	f.heartbeat(nil, f.success(checkoutHead))
+	if got := f.request(); got.State != repositoryRequestCloned || f.productCount() != 0 {
+		t.Fatalf("result before its checkout: %#v", got)
+	}
+	f.heartbeat(clonedCheckout)
 	got := f.settled()
 	if got.State != repositoryRequestRegistered || got.ProjectID != checkoutProjectID || f.productCount() != 1 {
 		t.Fatalf("after clone result: %#v, %d products", got, f.productCount())
@@ -131,13 +141,12 @@ func TestCheckoutRegistrationFailsClosed(t *testing.T) {
 	}{
 		{name: "recreated repository", gitHubID: 999, head: checkoutHead, want: "not the one that was created"},
 		{name: "identity unavailable", lookupErr: errors.New("HTTP 404"), head: checkoutHead, want: "could not confirm"},
-		{name: "different commit", gitHubID: createdGitHubID, head: strings.Repeat("2", 40), want: "origin and commit"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := newCheckoutFixture(t)
 			f.gitHubID, f.lookupErr = test.gitHubID, test.lookupErr
 			f.heartbeat(nil)
-			f.heartbeat(clonedCheckout, workerapi.CloneResult{RequestID: f.id, ProjectID: checkoutProjectID, Head: test.head})
+			f.heartbeat(clonedCheckout, f.success(test.head))
 			got := f.settled()
 			if got.State != repositoryRequestRegistrationFailed || !strings.Contains(got.Error, test.want) || f.productCount() != 0 {
 				t.Fatalf("request = %#v, %d products", got, f.productCount())
@@ -149,7 +158,7 @@ func TestCheckoutRegistrationFailsClosed(t *testing.T) {
 func TestCloneFailureWaitsForAnExplicitRetry(t *testing.T) {
 	f := newCheckoutFixture(t)
 	f.heartbeat(nil)
-	f.heartbeat(nil, workerapi.CloneResult{RequestID: f.id, Error: "git clone failed: denied"})
+	f.heartbeat(nil, workerapi.CloneResult{RequestID: f.id, AttemptID: f.request().AttemptID, Error: "git clone failed: denied"})
 	if got := f.request(); got.State != repositoryRequestCloneFailed || !strings.Contains(got.Error, "denied") {
 		t.Fatalf("after failure: %#v", got)
 	}
@@ -176,5 +185,60 @@ func TestCloneFailureWaitsForAnExplicitRetry(t *testing.T) {
 	}
 	if code := call("alice"); code != http.StatusOK {
 		t.Fatalf("retrying an uncertain clone = HTTP %d", code)
+	}
+}
+
+func TestCloneEvidenceMustMatchTheReportedCheckout(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.heartbeat(nil)
+	// The checkout's commit differs from the one the clone reported, so nothing is registered; the request keeps
+	// its evidence and is checked again on later heartbeats.
+	f.heartbeat(clonedCheckout, f.success(strings.Repeat("2", 40)))
+	if got := f.request(); got.State != repositoryRequestCloned || f.productCount() != 0 {
+		t.Fatalf("mismatched commit: %#v", got)
+	}
+}
+
+func TestLateResultOfAnEarlierAttemptIsIgnored(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.heartbeat(nil)
+	first := f.request().AttemptID
+	f.requests.mu.Lock()
+	retried := f.requests.items[f.id]
+	retried.State = repositoryRequestCreated
+	f.requests.items[f.id] = retried
+	f.requests.mu.Unlock()
+	if commands := f.heartbeat(nil); len(commands) != 1 || commands[0].AttemptID == first {
+		t.Fatalf("retry commands = %#v", commands)
+	}
+	f.heartbeat(clonedCheckout, workerapi.CloneResult{RequestID: f.id, AttemptID: first, Error: "git clone failed: late"})
+	if got := f.request(); got.State != repositoryRequestCloning {
+		t.Fatalf("stale failure applied: %#v", got)
+	}
+	f.heartbeat(clonedCheckout, f.success(checkoutHead))
+	if got := f.settled(); got.State != repositoryRequestRegistered || f.productCount() != 1 {
+		t.Fatalf("new attempt after stale failure: %#v", got)
+	}
+}
+
+func TestCheckoutStepsWaitForTheirStateToBeSaved(t *testing.T) {
+	f := newCheckoutFixture(t)
+	path := f.requests.path
+	f.requests.path = filepath.Join(t.TempDir(), "missing", "repository-requests.json")
+	if commands := f.heartbeat(nil); len(commands) != 0 || f.request().State != repositoryRequestCreated {
+		t.Fatalf("dispatched without saving: %#v %#v", commands, f.request())
+	}
+	f.requests.path = path
+	f.heartbeat(nil)
+	f.requests.path = filepath.Join(t.TempDir(), "missing", "repository-requests.json")
+	f.heartbeat(clonedCheckout, f.success(checkoutHead))
+	if got := f.request(); got.State != repositoryRequestCloning || f.productCount() != 0 {
+		t.Fatalf("registration started without saving: %#v", got)
+	}
+	// After a restart the saved state is still cloning, so the request is recovered only by an explicit retry.
+	f.requests.path = path
+	restarted, err := openRepositoryRequestStore(path)
+	if err != nil || restarted.items[f.id].State != repositoryRequestCloning {
+		t.Fatalf("saved state after failed writes = %#v %v", restarted.items[f.id], err)
 	}
 }
