@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"log"
 	"maps"
 	"net/http"
 	"slices"
@@ -312,7 +313,8 @@ func (store *productStore) list(w http.ResponseWriter, r *http.Request) {
 	store.mu.RLock()
 	items := make([]product, 0, len(store.items))
 	for _, item := range store.items {
-		if item.visible(access) && item.ArchivedAt == nil {
+		// ?archived=true lists the caller's archived products instead, so they can be restored.
+		if item.visible(access) && (item.ArchivedAt != nil) == (r.URL.Query().Get("archived") == "true") {
 			items = append(items, item.public())
 		}
 	}
@@ -556,4 +558,40 @@ func (store *productStore) archive(access requestAccess, id string, now time.Tim
 		return false, err
 	}
 	return true, nil
+}
+
+// restore returns an archived product to the catalog. It reports conflict when an active product already uses its name.
+func (store *productStore) restore(access requestAccess, id string, now time.Time) (restored, conflict bool, err error) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	item, exists := store.items[id]
+	if !exists || !item.visible(access) || item.ArchivedAt == nil {
+		return false, false, nil
+	}
+	if store.nameExists(access, item.Name, id) {
+		return false, true, nil
+	}
+	active := item
+	active.ArchivedAt, active.ArchivedBy, active.UpdatedAt = nil, "", now
+	store.items[id] = active
+	if err := store.persistLocked(); err != nil {
+		store.items[id] = item
+		return false, false, err
+	}
+	return true, false, nil
+}
+
+func (store *productStore) restoreHandler(w http.ResponseWriter, r *http.Request) {
+	restored, conflict, err := store.restore(accessFor(r), strings.ToLower(r.PathValue("id")), time.Now().UTC())
+	switch {
+	case err != nil:
+		log.Printf("could not restore product: %v", err)
+		http.Error(w, "could not persist the product", http.StatusInternalServerError)
+	case conflict:
+		http.Error(w, "another product already uses this name; rename it before restoring this one", http.StatusConflict)
+	case !restored:
+		http.NotFound(w, r)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
 }

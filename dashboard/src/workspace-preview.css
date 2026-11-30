@@ -292,3 +292,5 @@
 .workspace-mock-grid:not(.overview) > .workspace-mock-card { grid-column: 1 / -1; height: auto; min-height: 166px; }
 .workspace-mock-grid.no-primary-cards { display: none; }
 .workspace-mock-card.is-hidden { display: none; }
+.workspace-archived-products { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.workspace-archived-products li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

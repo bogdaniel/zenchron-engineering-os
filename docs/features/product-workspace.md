@@ -98,6 +98,9 @@ Both modes:
   dialog. Archived products accept no edits, new objective links or new plan execution, while existing linked
   objectives remain editable for historical metadata. Deleting a local checkout or a GitHub repository is
   not part of removal (#540).
+- "Archived products…" (Live) lists the caller's archived products (`GET /api/v1/products?archived=true`). Restore
+  returns one to the catalog with `POST /api/v1/products/{id}/restore`, keeping its history and knowledge. It is refused
+  while an active product uses the same name.
 - The Share dialog's link includes the selected product ID, and opening it restores that product.
 - Tabs narrow the cards: Objectives (roadmap and all objectives), Repos (all repositories and workflows), Files,
   Decisions (decisions and stakeholders), Knowledge (provenance-linked product and organization knowledge),
