@@ -182,7 +182,7 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		product, exists := store.products.get(input.ProductID)
-		if !exists || !product.visible(accessFor(r)) {
+		if !exists || !product.visible(accessFor(r)) || !product.active() {
 			http.Error(w, "product_id does not identify a saved product", http.StatusBadRequest)
 			return
 		}
@@ -276,7 +276,7 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 		}
 		var exists bool
 		linkedProduct, exists = store.products.get(*input.ProductID)
-		if !exists || !linkedProduct.visible(accessFor(r)) {
+		if !exists || !linkedProduct.visible(accessFor(r)) || !linkedProduct.active() {
 			http.Error(w, "product_id does not identify a saved product", http.StatusBadRequest)
 			return
 		}

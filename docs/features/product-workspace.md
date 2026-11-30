@@ -91,6 +91,12 @@ Both modes:
   Product actions menu opens it for the selected product. The editor validates the name (required, at most 100
   characters) and description (at most 2000) and shows a save error in place.
 - "Open repository inventory" in the Product actions menu goes to the Projects page.
+- "Remove product…" (Live) archives the selected product with `POST /api/v1/products/{id}/archive` after a confirmation
+  that states what is kept. The product leaves the catalog and its name becomes free. Its record, configuration
+  history and knowledge stay readable, and objectives keep their links. No local checkout or GitHub repository is
+  touched. The control plane refuses while any of the product's WorkGraphs is unfinished and shows the reason in the
+  dialog. Archived products accept no edits or new objective links. Deleting a local checkout or a GitHub repository is
+  not part of removal (#540).
 - The Share dialog's link includes the selected product ID, and opening it restores that product.
 - Tabs narrow the cards: Objectives (roadmap and all objectives), Repos (all repositories and workflows), Files,
   Decisions (decisions and stakeholders), Knowledge (provenance-linked product and organization knowledge),

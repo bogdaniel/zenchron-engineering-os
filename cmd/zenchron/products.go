@@ -32,9 +32,13 @@ type product struct {
 	// linked under an access policy. Whoever may touch one of them may see and edit the product. They are
 	// stored because a project id resolves to a repository only while its worker is registered, and they
 	// are never returned: a viewer may lack access to some of them.
-	AccessRepositories map[string]string  `json:"access_repositories,omitempty"`
-	KnowledgeRevision  int                `json:"knowledge_revision,omitempty"`
-	Knowledge          []productKnowledge `json:"knowledge,omitempty"`
+	AccessRepositories map[string]string `json:"access_repositories,omitempty"`
+	// ArchivedAt marks a product removed from the catalog. Its record, history and knowledge are kept and its objectives
+	// keep their links; local checkouts and GitHub repositories are never touched by archiving.
+	ArchivedAt        *time.Time         `json:"archived_at,omitempty"`
+	ArchivedBy        string             `json:"archived_by,omitempty"`
+	KnowledgeRevision int                `json:"knowledge_revision,omitempty"`
+	Knowledge         []productKnowledge `json:"knowledge,omitempty"`
 }
 
 type productConfigurationRevision struct {
@@ -181,7 +185,8 @@ func validStoredProduct(item product) bool {
 	if err != nil || len(id) != 16 || item.ID != strings.ToLower(item.ID) ||
 		strings.TrimSpace(item.Name) == "" || len(item.Name) > 100 || len(item.Description) > 2000 ||
 		item.RepositoryIDs == nil || item.ConfigurationRevision < 0 || item.CreatedAt.IsZero() || item.UpdatedAt.IsZero() ||
-		!validMonthlyBudget(item.MonthlyBudgetCents) {
+		!validMonthlyBudget(item.MonthlyBudgetCents) || len(item.ArchivedBy) > 100 ||
+		item.ArchivedAt != nil && item.ArchivedAt.IsZero() {
 		return false
 	}
 	if item.DefaultWorkflowID != "" {
@@ -307,7 +312,7 @@ func (store *productStore) list(w http.ResponseWriter, r *http.Request) {
 	store.mu.RLock()
 	items := make([]product, 0, len(store.items))
 	for _, item := range store.items {
-		if item.visible(access) {
+		if item.visible(access) && item.ArchivedAt == nil {
 			items = append(items, item.public())
 		}
 	}
@@ -433,8 +438,8 @@ func (store *productStore) update(w http.ResponseWriter, r *http.Request) {
 	access := accessFor(r)
 	store.mu.Lock()
 	previous, exists := store.items[id]
-	// A product the caller may not see is reported exactly like one that does not exist.
-	if !exists || !previous.visible(access) {
+	// A product the caller may not see, or that was archived, is reported exactly like one that does not exist.
+	if !exists || !previous.visible(access) || previous.ArchivedAt != nil {
 		store.mu.Unlock()
 		http.NotFound(w, r)
 		return
@@ -504,7 +509,7 @@ func (store *productStore) validWorkflow(id string) bool {
 func (store *productStore) nameExists(access requestAccess, name, exceptID string) bool {
 	// ponytail: linear scan fits small product catalogs; index normalized names if the catalog grows.
 	for id, item := range store.items {
-		if id != exceptID && item.visible(access) && strings.EqualFold(item.Name, name) {
+		if id != exceptID && item.visible(access) && item.ArchivedAt == nil && strings.EqualFold(item.Name, name) {
 			return true
 		}
 	}
@@ -529,4 +534,26 @@ func normalizeRepositoryIDs(ids []string) ([]string, bool) {
 		ids[i] = id
 	}
 	return ids, true
+}
+
+// active reports whether a product is in the catalog: new objectives and edits may link to it.
+func (item product) active() bool { return item.ArchivedAt == nil }
+
+// archive removes a product from the catalog without deleting its record. It returns false when the product is
+// missing, hidden from the caller, or already archived.
+func (store *productStore) archive(access requestAccess, id string, now time.Time) (bool, error) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	item, exists := store.items[id]
+	if !exists || !item.visible(access) || item.ArchivedAt != nil {
+		return false, nil
+	}
+	archived := item
+	archived.ArchivedAt, archived.ArchivedBy, archived.UpdatedAt = &now, access.user, now
+	store.items[id] = archived
+	if err := store.persistLocked(); err != nil {
+		store.items[id] = item
+		return false, err
+	}
+	return true, nil
 }

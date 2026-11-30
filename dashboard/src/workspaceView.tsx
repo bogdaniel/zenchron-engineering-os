@@ -100,6 +100,8 @@ export type WorkspaceSource = {
   editorNote?: string;
   saveProduct: (input: ProductInput, productID?: string) => Promise<{ id: string }>;
   saving: boolean;
+  /** Removes a product from the catalog by archiving it; absent where products are not stored (Mock). */
+  removeProduct?: (productID: string) => Promise<void>;
   shareNote: string;
 };
 
@@ -436,6 +438,11 @@ export function useLiveWorkspace(enabled: boolean, facts: WorkspaceFacts, select
     repositories: facts.projects ?? [],
     saveProduct: (input, productID) => save.mutateAsync({ input, productID }),
     saving: save.isPending,
+    removeProduct: async (productID) => {
+      const response = await fetch(`/api/v1/products/${productID}/archive`, { method: 'POST' });
+      if (!response.ok) throw new Error((await response.text()).trim() || `Could not remove the product (${response.status})`);
+      await queryClient.invalidateQueries({ queryKey: ['products'] });
+    },
     shareNote: 'Invitations are not sent from the control plane. Share the page URL with a signed-in teammate to open this workspace.',
   };
 }
