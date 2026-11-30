@@ -143,6 +143,19 @@ Both modes:
   GitHub" opens the authorization URL. Each request shows its state in words, its error, and its GitHub link; the
   list refreshes every 5 s. "Retry" appears for `cloning`, `clone_failed` and `registration_failed`, and "Open
   product" selects the registered product.
+- Deleting a removed product's local checkout (#540) is separate from removing the product and never touches GitHub.
+  `POST /api/v1/checkout-deletions` (`product_id`, `project_id`, `confirm_name`) is accepted only when all of these hold:
+  the product is removed (archived) and visible, the checkout is one of its repositories, the checkout's worker is
+  online and usable by the caller, `confirm_name` equals the checkout's name exactly, no active product links it, and
+  no agent run is queued or running on it. The request is saved as `pending` and sent once per attempt to that
+  worker in the heartbeat reply (`deletions`), becoming `deleting` only after that state is saved. The worker deletes
+  it in the background, and only when it is a direct child of the projects folder with no changes or untracked
+  files, no stash, no commit missing from a remote, and no linked worktree. Ignored files are deleted with it. The
+  checkout is moved to `.zenchron-delete-<attempt>` (never served) and then removed. Results
+  (`deletion_results`) apply only to their attempt: `deleted`, or `refused` with the reason. A checkout already
+  gone is reported deleted. `POST /api/v1/checkout-deletions/{id}/retry` sends a new attempt, and
+  `GET /api/v1/checkout-deletions` lists them. The product stays removed with its history. Deleting the GitHub
+  repository is not built: it needs a broader GitHub permission (Administration) that the owner has not approved.
 - "Archived products…" (Live) lists the caller's archived products (`GET /api/v1/products?archived=true`). Restore
   returns one to the catalog with `POST /api/v1/products/{id}/restore`, keeping its history and knowledge. It is refused
   while an active product uses the same name.

@@ -65,6 +65,8 @@ type productStore struct {
 	workflows    *workflowStore
 	// repositoryRequests holds requests to create a product's GitHub repository (#540).
 	repositoryRequests *repositoryRequestStore
+	// checkoutDeletions holds confirmed deletions of removed products' local checkouts (#540).
+	checkoutDeletions *checkoutDeletionStore
 }
 
 type productStoreState struct {
