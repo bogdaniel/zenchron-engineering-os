@@ -71,9 +71,20 @@ func loadWorkerConfig() (*workerConfig, error) {
 	if err := decoder.Decode(&config); err != nil {
 		return nil, fmt.Errorf("decode ZENCHRON_WORKER_CONFIG: %w", err)
 	}
+	var githubKeys []string
 	for repository, settings := range config.Repositories {
 		if !validRepositoryKey(repository) || len(settings.Verify) > maxVerificationCommands {
 			return nil, fmt.Errorf("ZENCHRON_WORKER_CONFIG repository %q is invalid", repository)
+		}
+		// GitHub treats owner/repo case-insensitively. Without rejecting duplicate grants,
+		// lookup from a map can choose different verify/env/read-path privileges on each run.
+		if strings.HasPrefix(repository, "github.com/") {
+			for _, existing := range githubKeys {
+				if strings.EqualFold(existing, repository) {
+					return nil, fmt.Errorf("ZENCHRON_WORKER_CONFIG has ambiguous GitHub entries %q and %q", existing, repository)
+				}
+			}
+			githubKeys = append(githubKeys, repository)
 		}
 		for name, value := range settings.Environment {
 			if !environmentNamePattern.MatchString(name) || strings.ContainsRune(value, 0) || reservedEnvironmentName(name) {
@@ -109,7 +120,10 @@ const accountWildcardSuffix = "/*"
 
 func validRepositoryKey(key string) bool {
 	if account, isWildcard := strings.CutSuffix(key, accountWildcardSuffix); isWildcard {
-		return strings.Count(account, "/") == 1 && !strings.Contains(account, "*") &&
+		// Account patterns are strictly GitHub-only, and owner names use GitHub's ASCII rules.
+		// An operator can still explicitly list a non-GitHub repository, but cannot wildcard it.
+		return strings.HasPrefix(account, "github.com/") &&
+			cloneOwnerPattern.MatchString(strings.TrimPrefix(account, "github.com/")) &&
 			repositoryLocator("https://"+account+"/x") == account+"/x"
 	}
 	return !strings.Contains(key, "*") && repositoryLocator("https://"+key) == key
@@ -121,8 +135,16 @@ func (config *workerConfig) settings(repository string) (repositoryConfig, bool)
 	if settings, listed := config.Repositories[repository]; listed {
 		return settings, true
 	}
-	if repositoryLocator("https://"+repository) != repository || strings.Count(repository, "/") != 2 {
+	if repositoryLocator("https://"+repository) != repository || strings.Count(repository, "/") != 2 ||
+		!strings.HasPrefix(repository, "github.com/") {
 		return repositoryConfig{}, false
+	}
+	// Give a GitHub-specific entry priority even if the discovered origin uses other casing.
+	// Ambiguous case-folded entries were rejected when loading worker.json.
+	for key, settings := range config.Repositories {
+		if !strings.Contains(key, "*") && strings.EqualFold(key, repository) {
+			return settings, true
+		}
 	}
 	account := repository[:strings.LastIndex(repository, "/")]
 	for key, settings := range config.Repositories {
