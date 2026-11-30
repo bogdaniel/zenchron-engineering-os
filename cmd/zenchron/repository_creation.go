@@ -20,7 +20,10 @@ const (
 	repositoryRequestCreated  = "created"
 	repositoryRequestFailed   = "failed"
 	repositoryCreateCallback  = "/api/v1/repository-requests/callback"
-	repositoryAuthorizeTTL    = 10 * time.Minute
+	// repositoryStatePrefix marks a repository authorization's state so the app's single registered callback,
+	// /auth/github/callback, can hand it to repositoryCreateCallback. GitHub needs no second callback URL.
+	repositoryStatePrefix  = "repo." // "." never occurs in a base64url sign-in state
+	repositoryAuthorizeTTL = 10 * time.Minute
 )
 
 type pendingRepositoryAuthorization struct {
@@ -37,7 +40,8 @@ func (store *repositoryRequestStore) authorize(w http.ResponseWriter, r *http.Re
 	}
 	access := accessFor(r)
 	id := strings.ToLower(r.PathValue("id"))
-	state, err := randomToken(32)
+	token, err := randomToken(32)
+	state := repositoryStatePrefix + token
 	if err != nil {
 		http.Error(w, "could not start authorization", http.StatusInternalServerError)
 		return
@@ -66,7 +70,7 @@ func (store *repositoryRequestStore) authorize(w http.ResponseWriter, r *http.Re
 	store.pending[state] = pendingRepositoryAuthorization{requestID: id, user: access.user, expires: now.Add(repositoryAuthorizeTTL)}
 	store.mu.Unlock()
 	query := url.Values{"client_id": {store.oauth.clientID}, "state": {state},
-		"redirect_uri": {store.oauth.publicURL.String() + repositoryCreateCallback}}
+		"redirect_uri": {store.oauth.publicURL.String() + githubOAuthCallback}}
 	writeJSON(w, http.StatusOK, map[string]string{"url": store.oauth.githubURL + "/login/oauth/authorize?" + query.Encode()})
 }
 
@@ -147,7 +151,7 @@ func (store *repositoryRequestStore) finishLocked(item repositoryRequest, state,
 
 // createOnGitHub returns the new repository's URL and immutable GitHub ID, or a message saying why nothing was created.
 func (store *repositoryRequestStore) createOnGitHub(r *http.Request, item repositoryRequest, code string) (string, int64, string) {
-	token, err := exchangeGitHubCode(r.Context(), store.oauth, code, store.oauth.publicURL.String()+repositoryCreateCallback)
+	token, err := exchangeGitHubCode(r.Context(), store.oauth, code, store.oauth.publicURL.String()+githubOAuthCallback)
 	if err != nil {
 		log.Printf("repository authorization exchange failed: %v", err)
 		return "", 0, "GitHub authorization could not be completed"

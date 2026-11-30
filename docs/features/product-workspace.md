@@ -72,7 +72,7 @@ flowchart LR
     Page -->|"Product actions → New repository…"| RepoUI["RepositoryRequests · RepositoryRequests.tsx"]
     RepoUI -->|"POST /api/v1/repository-requests · POST …/{id}/authorize · POST …/{id}/retry"| CP
     RepoUI -->|"open authorization URL"| GitHub["GitHub user authorization"]
-    GitHub -->|"GET /api/v1/repository-requests/callback · POST /user/repos once"| CP
+    GitHub -->|"GET /auth/github/callback → /api/v1/repository-requests/callback · POST /user/repos once"| CP
     CP -->|"heartbeat reply clones · request + attempt"| Worker["zenchron-worker · cloner / deleter"]
     Worker -->|"heartbeat clone_results · project ID + HEAD"| CP
     CP --> Requests[(repository-requests.json)]
@@ -122,14 +122,14 @@ Both modes:
   No GitHub call, clone, or product registration happens yet.
 - Step 2 creates the repository. `POST /api/v1/repository-requests/{id}/authorize` (creator only, sign-in required,
   503 when sign-in is not configured) returns a GitHub authorization URL with a single-use state that expires after
-  10 minutes. GitHub redirects to `GET /api/v1/repository-requests/callback` in the same signed-in session. The
+  10 minutes. GitHub redirects to the app's one registered callback, `GET /auth/github/callback`, which hands states marked `repo.` to `GET /api/v1/repository-requests/callback` in the same signed-in session. The
   callback exchanges the code for a user access token and refuses when the token belongs to a different account.
   The selected worker and dispatch permission are rechecked before creation. On success, the returned GitHub
   repository identity, canonical URL and visibility must match the request before it is considered created. It
   marks the request `creating` before the one `POST /user/repos` call (private by default), then `created` with the
   repository URL, or `failed` with the reason. The token is never stored. An existing repository (422) is never
   adopted. A request left in `creating` means the outcome is unknown and must be checked on GitHub. The GitHub App
-  needs the Repository creation permission and this callback URL registered.
+  needs the Repository creation permission; no callback URL beyond the sign-in one.
 - Step 3 clones and registers the repository. Each step's state is saved before its side effect. A clone command
   is sent only after `cloning` and a new `attempt_id` are saved, and a registration starts only after
   `registering` and its pre-assigned product ID are saved. A created request is sent once per attempt to its worker

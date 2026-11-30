@@ -127,7 +127,12 @@ func authHandler(next http.Handler, config *authConfig) http.Handler {
 			startGitHubOAuth(w, r, config)
 			return
 		}
-		if r.URL.Path == "/auth/github/callback" && r.Method == http.MethodGet {
+		if r.URL.Path == githubOAuthCallback && r.Method == http.MethodGet {
+			if strings.HasPrefix(r.URL.Query().Get("state"), repositoryStatePrefix) {
+				// A repository authorization, not a sign-in: its handler checks the state and the session.
+				http.Redirect(w, r, repositoryCreateCallback+"?"+r.URL.RawQuery, http.StatusSeeOther)
+				return
+			}
 			completeGitHubOAuth(w, r, config)
 			return
 		}
@@ -409,7 +414,7 @@ func startGitHubOAuth(w http.ResponseWriter, r *http.Request, config *authConfig
 		Name: oauthStateCookie, Value: stateCookie, Path: "/auth/github", HttpOnly: true,
 		Secure: config.https, SameSite: http.SameSiteLaxMode, MaxAge: 600,
 	})
-	query := url.Values{"client_id": {config.clientID}, "redirect_uri": {config.publicURL.String() + "/auth/github/callback"}, "state": {state}, "scope": {"read:user"}}
+	query := url.Values{"client_id": {config.clientID}, "redirect_uri": {config.publicURL.String() + githubOAuthCallback}, "state": {state}, "scope": {"read:user"}}
 	http.Redirect(w, r, config.githubURL+"/login/oauth/authorize?"+query.Encode(), http.StatusFound)
 }
 
@@ -457,8 +462,11 @@ func completeGitHubOAuth(w http.ResponseWriter, r *http.Request, config *authCon
 	http.Redirect(w, r, returnTo, http.StatusSeeOther)
 }
 
+// githubOAuthCallback is the one callback URL registered on the GitHub app, for sign-in and repository creation.
+const githubOAuthCallback = "/auth/github/callback"
+
 func fetchGitHubUser(r *http.Request, config *authConfig, code string) (authUser, error) {
-	token, err := exchangeGitHubCode(r.Context(), config, code, config.publicURL.String()+"/auth/github/callback")
+	token, err := exchangeGitHubCode(r.Context(), config, code, config.publicURL.String()+githubOAuthCallback)
 	if err != nil {
 		return authUser{}, err
 	}
