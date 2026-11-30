@@ -75,7 +75,7 @@ func TestRemovingAProductArchivesItWithoutLosingHistory(t *testing.T) {
 }
 
 func TestRestoringAnArchivedProductReturnsItUnlessItsNameIsTaken(t *testing.T) {
-	server, err := newPersistentMux(t.TempDir())
+	server, err := newPersistentMux(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

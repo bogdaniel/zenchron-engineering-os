@@ -108,7 +108,7 @@ func TestProductEnvironmentReferencesOnlyItsOwnObjectivesGraphsAndDecisions(t *t
 
 func TestProductConfigurationHistorySurvivesRestartWithoutInventingActors(t *testing.T) {
 	dataDir := t.TempDir()
-	server, err := newPersistentMux(dataDir)
+	server, err := newPersistentMux(dataDir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestProductConfigurationHistorySurvivesRestartWithoutInventingActors(t *tes
 		t.Fatalf("update product: HTTP %d %s", update.Code, update.Body.String())
 	}
 
-	server, err = newPersistentMux(dataDir)
+	server, err = newPersistentMux(dataDir, nil)
 	if err != nil {
 		t.Fatalf("restart control plane: %v", err)
 	}

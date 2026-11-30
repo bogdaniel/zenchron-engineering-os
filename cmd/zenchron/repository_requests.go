@@ -27,15 +27,18 @@ var (
 )
 
 type repositoryRequest struct {
-	ID         string    `json:"id"`
-	Owner      string    `json:"owner"`
-	Name       string    `json:"name"`
-	Private    bool      `json:"private"`
-	WorkerID   string    `json:"worker_id"`
-	WorkerName string    `json:"worker_name"`
-	State      string    `json:"state"`
-	CreatedBy  string    `json:"created_by,omitempty"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID         string `json:"id"`
+	Owner      string `json:"owner"`
+	Name       string `json:"name"`
+	Private    bool   `json:"private"`
+	WorkerID   string `json:"worker_id"`
+	WorkerName string `json:"worker_name"`
+	State      string `json:"state"`
+	// RepositoryURL is set once GitHub created the repository; Error says why a request failed.
+	RepositoryURL string    `json:"repository_url,omitempty"`
+	Error         string    `json:"error,omitempty"`
+	CreatedBy     string    `json:"created_by,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 type repositoryRequestStore struct {
@@ -44,10 +47,13 @@ type repositoryRequestStore struct {
 	path  string
 	// onlineWorker resolves a worker that is currently online; set when the store is wired to the registry.
 	onlineWorker func(id string) (workerRecord, bool)
+	// oauth is the GitHub sign-in configuration; nil when sign-in is not configured, which disables creation.
+	oauth   *authConfig
+	pending map[string]pendingRepositoryAuthorization
 }
 
 func openRepositoryRequestStore(path string) (*repositoryRequestStore, error) {
-	store := &repositoryRequestStore{items: map[string]repositoryRequest{}, path: path}
+	store := &repositoryRequestStore{items: map[string]repositoryRequest{}, path: path, pending: map[string]pendingRepositoryAuthorization{}}
 	var state struct {
 		Version int                          `json:"version"`
 		Items   map[string]repositoryRequest `json:"items"`
@@ -62,7 +68,7 @@ func openRepositoryRequestStore(path string) (*repositoryRequestStore, error) {
 		}
 		for id, item := range state.Items {
 			if item.ID != id || !validHexID(id) || validateRepositoryTarget(item.Owner, item.Name) != "" || item.CreatedAt.IsZero() ||
-				item.State != repositoryRequestAwaitingAuthorization || !validHexID(item.WorkerID) {
+				!validRepositoryRequestState(item.State) || !validHexID(item.WorkerID) {
 				return nil, fmt.Errorf("load repository requests: request %q is invalid", id)
 			}
 			store.items[id] = item
@@ -160,4 +166,12 @@ func (store *repositoryRequestStore) list(w http.ResponseWriter, r *http.Request
 	store.mu.Unlock()
 	sort.Slice(items, func(i, j int) bool { return items[i].CreatedAt.After(items[j].CreatedAt) })
 	writeJSON(w, http.StatusOK, items)
+}
+
+func validRepositoryRequestState(state string) bool {
+	switch state {
+	case repositoryRequestAwaitingAuthorization, repositoryRequestCreating, repositoryRequestCreated, repositoryRequestFailed:
+		return true
+	}
+	return false
 }

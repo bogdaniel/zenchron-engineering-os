@@ -77,7 +77,7 @@ func TestAgentProfileRejectsMissingOrDisabledPersona(t *testing.T) {
 
 func TestPersonaVersionIsPinnedInRunSnapshotAcrossEditAndRestart(t *testing.T) {
 	dir := t.TempDir()
-	server, err := newPersistentMux(dir)
+	server, err := newPersistentMux(dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestPersonaVersionIsPinnedInRunSnapshotAcrossEditAndRestart(t *testing.T) {
 	if err := json.NewDecoder(response.Body).Decode(&profile); err != nil || response.Code != http.StatusCreated {
 		t.Fatalf("create linked profile: decode error %v, HTTP %d", err, response.Code)
 	}
-	server, err = newPersistentMux(dir)
+	server, err = newPersistentMux(dir, nil)
 	if err != nil {
 		t.Fatalf("restart control plane: %v", err)
 	}

@@ -1,0 +1,174 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// Repository creation (#540, step 2): the owner authorizes on GitHub, the callback exchanges the code for a user
+// access token, checks the token belongs to the request's owner, creates the repository once, and discards the token.
+// Nothing here stores the token, adopts an existing repository, clones, or registers a product.
+const (
+	repositoryRequestCreating = "creating"
+	repositoryRequestCreated  = "created"
+	repositoryRequestFailed   = "failed"
+	repositoryCreateCallback  = "/api/v1/repository-requests/callback"
+	repositoryAuthorizeTTL    = 10 * time.Minute
+)
+
+type pendingRepositoryAuthorization struct {
+	requestID string
+	user      string
+	expires   time.Time
+}
+
+// authorize starts the owner's GitHub authorization for one request and returns the URL to open.
+func (store *repositoryRequestStore) authorize(w http.ResponseWriter, r *http.Request) {
+	if store.oauth == nil {
+		http.Error(w, "repository creation needs GitHub sign-in to be configured", http.StatusServiceUnavailable)
+		return
+	}
+	access := accessFor(r)
+	id := strings.ToLower(r.PathValue("id"))
+	state, err := randomToken(32)
+	if err != nil {
+		http.Error(w, "could not start authorization", http.StatusInternalServerError)
+		return
+	}
+	store.mu.Lock()
+	item, exists := store.items[id]
+	if !exists || access.user == "" || !strings.EqualFold(item.CreatedBy, access.user) {
+		store.mu.Unlock()
+		http.NotFound(w, r)
+		return
+	}
+	if item.State != repositoryRequestAwaitingAuthorization {
+		store.mu.Unlock()
+		http.Error(w, "this request is no longer awaiting authorization", http.StatusConflict)
+		return
+	}
+	now := time.Now()
+	// ponytail: in-memory states; a restart only means the owner clicks Authorize again.
+	for key, pending := range store.pending {
+		if now.After(pending.expires) {
+			delete(store.pending, key)
+		}
+	}
+	store.pending[state] = pendingRepositoryAuthorization{requestID: id, user: access.user, expires: now.Add(repositoryAuthorizeTTL)}
+	store.mu.Unlock()
+	query := url.Values{"client_id": {store.oauth.clientID}, "state": {state},
+		"redirect_uri": {store.oauth.publicURL.String() + repositoryCreateCallback}}
+	writeJSON(w, http.StatusOK, map[string]string{"url": store.oauth.githubURL + "/login/oauth/authorize?" + query.Encode()})
+}
+
+// callback completes one authorization. The state is single-use and bound to the signed-in user.
+func (store *repositoryRequestStore) callback(w http.ResponseWriter, r *http.Request) {
+	if store.oauth == nil {
+		http.Error(w, "repository creation needs GitHub sign-in to be configured", http.StatusServiceUnavailable)
+		return
+	}
+	access := accessFor(r)
+	state := r.URL.Query().Get("state")
+	store.mu.Lock()
+	pending, found := store.pending[state]
+	delete(store.pending, state)
+	item, exists := store.items[pending.requestID]
+	if !found || time.Now().After(pending.expires) || !strings.EqualFold(pending.user, access.user) || !exists ||
+		item.State != repositoryRequestAwaitingAuthorization {
+		store.mu.Unlock()
+		http.Error(w, "invalid or expired repository authorization; start it again from the dashboard", http.StatusBadRequest)
+		return
+	}
+	code := r.URL.Query().Get("code")
+	if code == "" || len(code) > 512 {
+		store.finishLocked(item, repositoryRequestFailed, "", "GitHub authorization was declined or returned no code")
+		store.mu.Unlock()
+		http.Redirect(w, r, "/#workspace", http.StatusSeeOther)
+		return
+	}
+	// Claim the request before calling GitHub so a second callback cannot create twice. A crash leaves it
+	// "creating", which honestly means the outcome is unknown until checked on GitHub.
+	if err := store.finishLocked(item, repositoryRequestCreating, "", ""); err != nil {
+		store.mu.Unlock()
+		http.Error(w, "could not persist the repository request", http.StatusInternalServerError)
+		return
+	}
+	store.mu.Unlock()
+	repositoryURL, problem := store.createOnGitHub(r, item, code)
+	next := repositoryRequestCreated
+	if problem != "" {
+		next = repositoryRequestFailed
+	}
+	store.mu.Lock()
+	err := store.finishLocked(store.items[item.ID], next, repositoryURL, problem)
+	store.mu.Unlock()
+	if err != nil {
+		http.Error(w, "the repository outcome could not be saved; check GitHub before retrying", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/#workspace", http.StatusSeeOther)
+}
+
+func (store *repositoryRequestStore) finishLocked(item repositoryRequest, state, repositoryURL, problem string) error {
+	previous := item
+	item.State, item.RepositoryURL, item.Error = state, repositoryURL, problem
+	store.items[item.ID] = item
+	if err := store.persistLocked(); err != nil {
+		store.items[item.ID] = previous
+		log.Printf("could not persist repository request: %v", err)
+		return err
+	}
+	return nil
+}
+
+// createOnGitHub returns the new repository's URL, or a message saying why nothing was created.
+func (store *repositoryRequestStore) createOnGitHub(r *http.Request, item repositoryRequest, code string) (string, string) {
+	token, err := exchangeGitHubCode(r.Context(), store.oauth, code, store.oauth.publicURL.String()+repositoryCreateCallback)
+	if err != nil {
+		log.Printf("repository authorization exchange failed: %v", err)
+		return "", "GitHub authorization could not be completed"
+	}
+	user, err := lookupGitHubUser(r.Context(), store.oauth, token)
+	if err != nil {
+		return "", "GitHub did not confirm which account authorized"
+	}
+	if !strings.EqualFold(user.Login, item.Owner) {
+		return "", fmt.Sprintf("GitHub authorized %s, not %s; nothing was created", user.Login, item.Owner)
+	}
+	body, _ := json.Marshal(map[string]any{"name": item.Name, "private": item.Private, "auto_init": true})
+	request, err := gitHubUserRequest(r.Context(), store.oauth, http.MethodPost, "/user/repos", token, bytes.NewReader(body))
+	if err != nil {
+		return "", "could not build the GitHub request"
+	}
+	request.Header.Set("Content-Type", "application/json")
+	response, err := store.oauth.httpClient().Do(request)
+	if err != nil {
+		// The request may have reached GitHub; say so instead of claiming nothing happened.
+		return "", "GitHub did not answer; check whether the repository exists before retrying"
+	}
+	defer response.Body.Close()
+	switch response.StatusCode {
+	case http.StatusCreated:
+	case http.StatusUnprocessableEntity:
+		return "", "a repository with this name already exists or the name was refused; it was not adopted"
+	case http.StatusForbidden, http.StatusNotFound, http.StatusUnauthorized:
+		return "", "GitHub refused: the app lacks the Repository creation permission or was not authorized"
+	default:
+		return "", fmt.Sprintf("GitHub returned HTTP %d; nothing was recorded as created", response.StatusCode)
+	}
+	var created struct {
+		HTMLURL string `json:"html_url"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&created); err != nil ||
+		!strings.HasPrefix(created.HTMLURL, "https://") {
+		return "", "GitHub created the repository but returned no valid URL; check GitHub"
+	}
+	return created.HTMLURL, ""
+}

@@ -10,7 +10,7 @@ import (
 
 func TestProductMonthlyBudgetIsValidatedVersionedAndKeptAcrossRestart(t *testing.T) {
 	dataDir := t.TempDir()
-	server, err := newPersistentMux(dataDir)
+	server, err := newPersistentMux(dataDir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestProductMonthlyBudgetIsValidatedVersionedAndKeptAcrossRestart(t *testing
 		t.Fatalf("update budget = HTTP %d %s", response.Code, response.Body.String())
 	}
 
-	server, err = newPersistentMux(dataDir)
+	server, err = newPersistentMux(dataDir, nil)
 	if err != nil {
 		t.Fatalf("restart: %v", err)
 	}

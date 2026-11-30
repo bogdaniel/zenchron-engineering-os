@@ -96,7 +96,7 @@ func runControlPlane() error {
 			return err
 		}
 	}
-	handler, err := newPersistentMux(dataDir)
+	handler, err := newPersistentMux(dataDir, auth)
 	if err != nil {
 		return fmt.Errorf("initialize control-plane state: %w", err)
 	}

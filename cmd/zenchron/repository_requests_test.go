@@ -10,7 +10,7 @@ import (
 
 func TestRepositoryRequestValidatesAndPreviewsWithoutCreatingAnything(t *testing.T) {
 	dataDir := t.TempDir()
-	server, err := newPersistentMux(dataDir)
+	server, err := newPersistentMux(dataDir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestRepositoryRequestValidatesAndPreviewsWithoutCreatingAnything(t *testing
 		t.Fatalf("a request registered a product: %#v", listed)
 	}
 
-	server, err = newPersistentMux(dataDir)
+	server, err = newPersistentMux(dataDir, nil)
 	if err != nil {
 		t.Fatalf("restart: %v", err)
 	}

@@ -12,7 +12,7 @@ import (
 
 func TestPersistentMuxRestoresObjectivesAndWorkflows(t *testing.T) {
 	dataDir := filepath.Join(t.TempDir(), "state")
-	server, err := newPersistentMux(dataDir)
+	server, err := newPersistentMux(dataDir, nil)
 	if err != nil {
 		t.Fatalf("create first control plane: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestPersistentMuxRestoresObjectivesAndWorkflows(t *testing.T) {
 		t.Fatalf("update workflow returned HTTP %d: %s", response.Code, response.Body.String())
 	}
 
-	restarted, err := newPersistentMux(dataDir)
+	restarted, err := newPersistentMux(dataDir, nil)
 	if err != nil {
 		t.Fatalf("restart control plane: %v", err)
 	}
@@ -185,7 +185,7 @@ func TestPersistentMuxRejectsUnsupportedStateVersion(t *testing.T) {
 	if err := os.WriteFile(dataDir+"/objectives.json", []byte(`{"version":99,"items":{}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := newPersistentMux(dataDir); err == nil {
+	if _, err := newPersistentMux(dataDir, nil); err == nil {
 		t.Fatal("newPersistentMux accepted an unsupported objectives file version")
 	}
 }

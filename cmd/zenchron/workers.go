@@ -77,7 +77,7 @@ func newMux() http.Handler {
 	)
 }
 
-func newPersistentMux(dataDir string) (http.Handler, error) {
+func newPersistentMux(dataDir string, oauth *authConfig) (http.Handler, error) {
 	absoluteDir, err := filepath.Abs(dataDir)
 	if err != nil {
 		return nil, fmt.Errorf("resolve data directory: %w", err)
@@ -92,6 +92,7 @@ func newPersistentMux(dataDir string) (http.Handler, error) {
 	if products.repositoryRequests, err = openRepositoryRequestStore(filepath.Join(absoluteDir, "repository-requests.json")); err != nil {
 		return nil, err
 	}
+	products.repositoryRequests.oauth = oauth
 	objectives, err := openObjectiveStore(filepath.Join(absoluteDir, "objectives.json"), products)
 	if err != nil {
 		return nil, err
@@ -134,7 +135,7 @@ func newMuxWithStores(
 	products.repositoryOf = registry.repositoryOf
 	products.workflows = workflows
 	if products.repositoryRequests == nil {
-		products.repositoryRequests = &repositoryRequestStore{items: map[string]repositoryRequest{}}
+		products.repositoryRequests = &repositoryRequestStore{items: map[string]repositoryRequest{}, pending: map[string]pendingRepositoryAuthorization{}}
 	}
 	products.repositoryRequests.onlineWorker = registry.onlineWorker
 	if runs.graphs == nil {
@@ -194,6 +195,8 @@ func newMuxWithStores(
 	mux.HandleFunc("POST /api/v1/products/{id}/restore", products.restoreHandler)
 	mux.HandleFunc("GET /api/v1/repository-requests", products.repositoryRequests.list)
 	mux.HandleFunc("POST /api/v1/repository-requests", products.repositoryRequests.create)
+	mux.HandleFunc("POST /api/v1/repository-requests/{id}/authorize", products.repositoryRequests.authorize)
+	mux.HandleFunc("GET "+repositoryCreateCallback, products.repositoryRequests.callback)
 	mux.HandleFunc("GET /api/v1/agent-runs", runs.list)
 	mux.HandleFunc("GET /api/v1/agent-runs/{id}/diff", runs.authorized(runs.diff))
 	mux.HandleFunc("POST /api/v1/agent-runs/{id}/cancel", runs.authorized(runs.cancel))
