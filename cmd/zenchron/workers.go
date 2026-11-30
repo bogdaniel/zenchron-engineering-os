@@ -137,10 +137,11 @@ func newMuxWithStores(
 	products.repositoryOf = registry.repositoryOf
 	products.workflows = workflows
 	if products.repositoryRequests == nil {
-		products.repositoryRequests = &repositoryRequestStore{items: map[string]repositoryRequest{}, pending: map[string]pendingRepositoryAuthorization{}}
+		products.repositoryRequests = &repositoryRequestStore{items: map[string]repositoryRequest{}, pending: map[string]pendingRepositoryAuthorization{}, registering: map[string]bool{}}
 	}
 	products.repositoryRequests.onlineWorker = registry.onlineWorker
 	products.repositoryRequests.registerProduct = products.registerCreatedRepository
+	products.repositoryRequests.repositoryID = registry.github.repositoryID
 	registry.repositoryCheckouts = products.repositoryRequests.checkouts
 	if runs.graphs == nil {
 		runs.graphs = newWorkGraphStore(runs, objectives, agents, workflows)
@@ -201,6 +202,7 @@ func newMuxWithStores(
 	mux.HandleFunc("POST /api/v1/repository-requests", products.repositoryRequests.create)
 	mux.HandleFunc("POST /api/v1/repository-requests/{id}/authorize", products.repositoryRequests.authorize)
 	mux.HandleFunc("GET "+repositoryCreateCallback, products.repositoryRequests.callback)
+	mux.HandleFunc("POST /api/v1/repository-requests/{id}/retry", products.repositoryRequests.retry)
 	mux.HandleFunc("GET /api/v1/agent-runs", runs.list)
 	mux.HandleFunc("GET /api/v1/agent-runs/{id}/diff", runs.authorized(runs.diff))
 	mux.HandleFunc("POST /api/v1/agent-runs/{id}/cancel", runs.authorized(runs.cancel))
@@ -370,7 +372,10 @@ func (registry *workerRegistry) heartbeat(w http.ResponseWriter, r *http.Request
 		result := &request.CloneResults[i]
 		result.RequestID = strings.ToLower(result.RequestID)
 		result.Error = strings.TrimSpace(result.Error)
-		if !validHexID(result.RequestID) || result.Error == "" || len(result.Error) > workerapi.MaxRunErrorSize {
+		result.ProjectID, result.Head = strings.ToLower(result.ProjectID), strings.ToLower(result.Head)
+		succeeded := result.Error == "" && validHexID(result.ProjectID) && validCommitSHA(result.Head)
+		failed := result.Error != "" && len(result.Error) <= workerapi.MaxRunErrorSize && result.ProjectID == "" && result.Head == ""
+		if !validHexID(result.RequestID) || succeeded == failed {
 			http.Error(w, "clone results are invalid", http.StatusBadRequest)
 			return
 		}

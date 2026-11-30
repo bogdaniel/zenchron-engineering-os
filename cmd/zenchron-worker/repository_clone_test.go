@@ -4,77 +4,142 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
-// fakeGitHubRepository serves a local bare repository for https://github.com/alice/<name>.git.
-func fakeGitHubRepository(t *testing.T, name string) {
+const cloneTestWorkerID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+var shopGrant = &workerConfig{Repositories: map[string]repositoryConfig{"github.com/alice/shop": {}}}
+
+// serveFakeGitHub makes https://github.com/alice/<name>.git resolve to the given URL for git in this test.
+func serveFakeGitHub(t *testing.T, name, url string, extra ...string) {
+	t.Helper()
+	pairs := append([]string{"url." + url + ".insteadOf", "https://github.com/alice/" + name + ".git"}, extra...)
+	t.Setenv("GIT_CONFIG_COUNT", strconv.Itoa(len(pairs)/2))
+	for i := 0; i < len(pairs); i += 2 {
+		t.Setenv("GIT_CONFIG_KEY_"+strconv.Itoa(i/2), pairs[i])
+		t.Setenv("GIT_CONFIG_VALUE_"+strconv.Itoa(i/2), pairs[i+1])
+	}
+}
+
+func bareRepository(t *testing.T) string {
 	t.Helper()
 	source := t.TempDir()
 	runGit(t, source, "init", "--quiet", "-b", "main")
 	runGit(t, source, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "--allow-empty", "-m", "init")
-	bare := filepath.Join(t.TempDir(), name+".git")
+	bare := filepath.Join(t.TempDir(), "shop.git")
 	runGit(t, source, "clone", "--quiet", "--bare", source, bare)
-	t.Setenv("GIT_CONFIG_COUNT", "1")
-	t.Setenv("GIT_CONFIG_KEY_0", "url.file://"+bare+".insteadOf")
-	t.Setenv("GIT_CONFIG_VALUE_0", "https://github.com/alice/"+name+".git")
+	return bare
 }
 
-func TestCloneRepositoryClonesOnlyTheRequestedRepositoryWithoutOverwriting(t *testing.T) {
-	fakeGitHubRepository(t, "shop")
-	root := t.TempDir()
-	command := workerapi.CloneCommand{RequestID: strings.Repeat("a", 32), Owner: "alice", Name: "shop"}
-	if problem := cloneRepository(context.Background(), root, command, nil); problem != "" {
-		t.Fatalf("clone: %s", problem)
-	}
-	projects, err := discoverProjects(root, strings.Repeat("b", 32))
-	if err != nil || len(projects) != 1 || projects[0].Remote != "github.com/alice/shop" || projects[0].Name != "shop" {
-		t.Fatalf("projects after clone = %#v %v", projects, err)
-	}
-	// Repeating the command for the same repository is not an error and changes nothing.
-	if problem := cloneRepository(context.Background(), root, command, nil); problem != "" {
-		t.Fatalf("repeat clone: %s", problem)
-	}
+func shopCommand() workerapi.CloneCommand {
+	return workerapi.CloneCommand{RequestID: strings.Repeat("a", 32), Owner: "alice", Name: "shop"}
+}
 
-	other := t.TempDir()
-	if err := os.Mkdir(filepath.Join(other, "shop"), 0o700); err != nil {
-		t.Fatal(err)
+func TestCloneRepositoryPublishesARequestBoundCheckout(t *testing.T) {
+	serveFakeGitHub(t, "shop", "file://"+bareRepository(t))
+	root := t.TempDir()
+	result := cloneRepository(context.Background(), root, cloneTestWorkerID, shopCommand(), shopGrant)
+	if result.Error != "" || len(result.Head) != 40 {
+		t.Fatalf("clone result = %#v", result)
 	}
-	if err := os.WriteFile(filepath.Join(other, "shop", "keep.txt"), []byte("mine"), 0o600); err != nil {
-		t.Fatal(err)
+	projects, err := discoverProjects(root, cloneTestWorkerID)
+	if err != nil || len(projects) != 1 || projects[0].ID != result.ProjectID || projects[0].Remote != "github.com/alice/shop" ||
+		projects[0].Head != result.Head {
+		t.Fatalf("projects = %#v %v", projects, err)
 	}
-	if problem := cloneRepository(context.Background(), other, command, nil); !strings.Contains(problem, "nothing was overwritten") {
-		t.Fatalf("clone over an existing folder = %q", problem)
+	// The same command again finds the folder and refuses it rather than adopting it.
+	if again := cloneRepository(context.Background(), root, cloneTestWorkerID, shopCommand(), shopGrant); !strings.Contains(again.Error, "nothing was overwritten or adopted") {
+		t.Fatalf("repeat = %#v", again)
 	}
-	if data, err := os.ReadFile(filepath.Join(other, "shop", "keep.txt")); err != nil || string(data) != "mine" {
-		t.Fatalf("existing folder changed: %q %v", data, err)
+	if entries, _ := os.ReadDir(root); len(entries) != 1 {
+		t.Fatalf("staging left behind: %v", entries)
 	}
 }
 
-func TestCloneRepositoryRefusesUnservedInvalidAndFailedClones(t *testing.T) {
-	fakeGitHubRepository(t, "shop")
+func TestCloneRepositoryNeedsAnExplicitGrantAndNeverTouchesExistingFolders(t *testing.T) {
+	serveFakeGitHub(t, "shop", "file://"+bareRepository(t))
 	root := t.TempDir()
-	id := strings.Repeat("a", 32)
-	config := &workerConfig{Repositories: map[string]repositoryConfig{"github.com/alice/other": {}}}
-	if problem := cloneRepository(context.Background(), root, workerapi.CloneCommand{RequestID: id, Owner: "alice", Name: "shop"}, config); !strings.Contains(problem, "worker.json") {
-		t.Fatalf("unserved repository = %q", problem)
-	}
-	for _, name := range []string{"..", ".git", "a/b", "shop.git"} {
-		if problem := cloneRepository(context.Background(), root, workerapi.CloneCommand{RequestID: id, Owner: "alice", Name: name}, nil); problem != "the clone command is invalid" {
-			t.Fatalf("name %q = %q", name, problem)
+	for _, config := range []*workerConfig{nil, {Repositories: map[string]repositoryConfig{"github.com/alice/other": {}}}} {
+		if result := cloneRepository(context.Background(), root, cloneTestWorkerID, shopCommand(), config); !strings.Contains(result.Error, "worker.json") {
+			t.Fatalf("ungranted clone = %#v", result)
 		}
 	}
-	// No repository is served for "missing", so git fails and nothing is left behind.
-	t.Setenv("GIT_CONFIG_KEY_0", "url.file:///nonexistent/missing.git.insteadOf")
-	t.Setenv("GIT_CONFIG_VALUE_0", "https://github.com/alice/missing.git")
-	results := runClones(context.Background(), root, []workerapi.CloneCommand{{RequestID: id, Owner: "alice", Name: "missing"}}, nil)
-	if len(results) != 1 || !strings.HasPrefix(results[0].Error, "git clone failed") {
-		t.Fatalf("failed clone results = %#v", results)
+	for _, name := range []string{"..", ".git", "a/b", "shop.git", ".zenchron-clone-x"} {
+		command := shopCommand()
+		command.Name = name
+		if result := cloneRepository(context.Background(), root, cloneTestWorkerID, command, shopGrant); result.Error != "the clone command is invalid" {
+			t.Fatalf("name %q = %#v", name, result)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(root, "shop"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "shop", "keep.txt"), []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// An unrelated folder that happens to look like a leftover staging folder is never removed.
+	if err := os.Mkdir(filepath.Join(root, cloneStagingPrefix+"unknown"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if result := cloneRepository(context.Background(), root, cloneTestWorkerID, shopCommand(), shopGrant); !strings.Contains(result.Error, "nothing was overwritten") {
+		t.Fatalf("clone over an existing folder = %#v", result)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "shop", "keep.txt")); err != nil || string(data) != "mine" {
+		t.Fatalf("existing folder changed: %q %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, cloneStagingPrefix+"unknown")); err != nil {
+		t.Fatalf("unknown staging-like folder removed: %v", err)
+	}
+}
+
+func TestFailedCloneLeavesNothingBehind(t *testing.T) {
+	serveFakeGitHub(t, "shop", "file:///nonexistent/shop.git")
+	root := t.TempDir()
+	result := cloneRepository(context.Background(), root, cloneTestWorkerID, shopCommand(), shopGrant)
+	if !strings.HasPrefix(result.Error, "git clone failed") || result.ProjectID != "" {
+		t.Fatalf("failed clone result = %#v", result)
 	}
 	if entries, _ := os.ReadDir(root); len(entries) != 0 {
 		t.Fatalf("failed clone left files: %v", entries)
+	}
+}
+
+func TestSlowCloneRunsInTheBackground(t *testing.T) {
+	// The remote never answers, so the clone blocks until it is cancelled.
+	serveFakeGitHub(t, "shop", "ext::sleep 60", "protocol.ext.allow", "always")
+	ctx, cancel := context.WithCancel(context.Background())
+	clones := &cloner{root: t.TempDir(), workerID: cloneTestWorkerID, config: shopGrant}
+	started := time.Now()
+	clones.enqueue(ctx, []workerapi.CloneCommand{shopCommand()})
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("enqueue blocked for %v", elapsed)
+	}
+	// Wait (bounded) until the clone is running, then confirm it has not reported yet.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if staged, _ := filepath.Glob(filepath.Join(clones.root, cloneStagingPrefix+"*")); len(staged) == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("clone did not start")
+		}
+	}
+	if results := clones.takeResults(); len(results) != 0 {
+		t.Fatalf("results before the clone finished = %#v", results)
+	}
+	cancel()
+	clones.wait()
+	results := clones.takeResults()
+	if len(results) != 1 || results[0].Error == "" {
+		t.Fatalf("cancelled clone results = %#v", results)
+	}
+	clones.returnResults(results)
+	if again := clones.takeResults(); len(again) != 1 {
+		t.Fatalf("returned results = %#v", again)
 	}
 }

@@ -116,7 +116,8 @@ func run() error {
 	ticker := time.NewTicker(workerHeartbeatInterval)
 	defer ticker.Stop()
 	var previousSkipped []workerapi.SkippedProject
-	var cloneResults []workerapi.CloneResult
+	clones := &cloner{root: projectsRoot, workerID: workerID, config: config}
+	defer clones.wait()
 	for {
 		projects, err := discoverServedProjects(projectsRoot, workerID, config)
 		if err != nil {
@@ -134,14 +135,15 @@ func run() error {
 			}
 			heartbeat := workerapi.Heartbeat{Name: name, Projects: wireProjects(projects), Providers: providers,
 				ProtocolVersion: workerapi.ProtocolVersion, ReleaseRevision: os.Getenv("ZENCHRON_RELEASE_REVISION"),
-				CloneResults: cloneResults}
+				CloneResults: clones.takeResults()}
 			reply, err := sendHeartbeat(ctx, runner.client, baseURL, workerID, heartbeat)
 			if err != nil {
+				clones.returnResults(heartbeat.CloneResults)
 				log.Printf("worker heartbeat failed: %v", err)
 			} else {
 				previousSkipped = reportSkippedProjects(log.Writer(), previousSkipped, reply.SkippedProjects, projects)
-				// Failures are reported on the next heartbeat; a successful clone shows up as a discovered project.
-				cloneResults = runClones(ctx, projectsRoot, reply.Clones, config)
+				// Clones run in the background; their results go out with a later heartbeat.
+				clones.enqueue(ctx, reply.Clones)
 				if providersReady {
 					if err := runner.dispatch(ctx, projects); err != nil {
 						log.Printf("worker command failed: %v", err)

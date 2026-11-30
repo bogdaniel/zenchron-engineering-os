@@ -110,8 +110,7 @@ type Heartbeat struct {
 	Providers       []ProviderStatus `json:"providers,omitempty"`
 	ProtocolVersion int              `json:"protocol_version,omitempty"`
 	ReleaseRevision string           `json:"release_revision,omitempty"`
-	// CloneResults reports clone commands that failed since the last heartbeat. A successful clone is reported
-	// by the checkout appearing in Projects.
+	// CloneResults reports clone commands that finished since the last heartbeat.
 	CloneResults []CloneResult `json:"clone_results,omitempty"`
 }
 
@@ -138,9 +137,12 @@ type CloneCommand struct {
 	Name      string `json:"name"`
 }
 
+// CloneResult reports one finished clone: the new checkout's project ID and commit, or why it failed.
 type CloneResult struct {
 	RequestID string `json:"request_id"`
-	Error     string `json:"error"`
+	ProjectID string `json:"project_id,omitempty"`
+	Head      string `json:"head,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 // MaxCloneResults bounds the clone results one heartbeat may carry.

@@ -115,15 +115,21 @@ Both modes:
   repository URL, or `failed` with the reason. The token is never stored. An existing repository (422) is never
   adopted. A request left in `creating` means the outcome is unknown and must be checked on GitHub. The GitHub App
   needs the Repository creation permission and this callback URL registered.
-- Step 3 clones and registers the repository. A created request is assigned to its worker through the heartbeat
-  reply (`clones`), and the request becomes `cloning`. The worker clones `https://github.com/<owner>/<name>.git`
-  with its own Git credentials (the owner's token was discarded) into a staging folder. It keeps the clone only when
-  its origin is exactly that repository, then moves it to `<projects root>/<name>`. It never overwrites or adopts
-  an existing folder, and it refuses a repository its `worker.json` does not list. Failures are reported in the
-  next heartbeat (`clone_results`) and recorded as `clone_failed`, which is not retried. When the worker reports a
-  checkout whose origin is the created repository, the product is registered for the request's creator, linked to
-  that checkout, and the request becomes `registered`. A name clash records `registration_failed`. GitHub's
-  immutable repository ID is stored as `github_id`.
+- Step 3 clones and registers the repository. A created request is sent once to its worker in the heartbeat reply
+  (`clones`) and becomes `cloning`; it is never resent on its own. The worker clones in the background, so
+  heartbeats continue. It refuses any repository its `worker.json` does not explicitly list (a worker without
+  `worker.json` clones nothing). It clones `https://github.com/<owner>/<name>.git` with its own Git credentials (the
+  owner's token was discarded) into an exclusive, randomly named `.zenchron-clone-*` folder that discovery ignores.
+  It requires the origin to be exactly that repository with an initial commit. It then claims `<projects root>/<name>`
+  with an exclusive `mkdir` and moves the clone in. It never removes, overwrites, or adopts a folder it did not
+  create. The next heartbeat carries a request-bound result (`clone_results`: project ID and HEAD, or an error).
+  An error is recorded as `clone_failed`. A success whose checkout is registered with that origin and HEAD becomes
+  `registering` with a pre-assigned product ID. In the background, the control plane checks that GitHub still
+  reports the immutable `github_id` recorded at creation for owner/name. Only then does it register the product
+  under that ID, which makes registration idempotent after a crash. A mismatch, an unavailable check, or a name
+  clash records `registration_failed`. A pre-existing checkout with the same origin is never adopted. Uncertain or
+  failed steps wait for the creator's explicit `POST /api/v1/repository-requests/{id}/retry`. A retry dispatches
+  the clone again (an existing folder is still refused) or verifies the registration again.
 - "Archived products…" (Live) lists the caller's archived products (`GET /api/v1/products?archived=true`). Restore
   returns one to the catalog with `POST /api/v1/products/{id}/restore`, keeping its history and knowledge. It is refused
   while an active product uses the same name.

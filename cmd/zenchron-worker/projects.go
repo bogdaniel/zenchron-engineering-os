@@ -46,7 +46,8 @@ func discoverProjects(root, workerID string) ([]discoveredProject, error) {
 	}
 	projects := make([]discoveredProject, 0)
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		// In-progress clones are staged in exclusive dot folders and must not be served until published.
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), cloneStagingPrefix) {
 			continue
 		}
 		path := filepath.Join(absoluteRoot, entry.Name())

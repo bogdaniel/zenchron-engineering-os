@@ -4,94 +4,168 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
-// cloneTimeout bounds one clone of a newly created repository, which holds at most an initial commit.
-const cloneTimeout = 2 * time.Minute
+const (
+	// cloneTimeout bounds one clone of a newly created repository, which holds at most an initial commit.
+	cloneTimeout = 2 * time.Minute
+	// cloneStagingPrefix names the exclusive staging folders clones are made in; discovery ignores them.
+	cloneStagingPrefix = ".zenchron-clone-"
+)
 
 var (
 	cloneOwnerPattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$`)
 	cloneNamePattern  = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$`)
 )
 
-// cloneRepository clones a repository the owner created for a new product into <root>/<name> with this
-// worker's own Git credentials. It never overwrites or adopts anything already at that path, and only keeps
-// the clone when its origin is exactly the requested repository. It returns an error message, or "".
-func cloneRepository(ctx context.Context, root string, command workerapi.CloneCommand, config *workerConfig) string {
+// cloner runs clone commands one at a time in the background so heartbeats continue while a clone runs.
+type cloner struct {
+	root     string
+	workerID string
+	config   *workerConfig
+	mu       sync.Mutex
+	queue    []workerapi.CloneCommand
+	results  []workerapi.CloneResult
+	running  bool
+	done     sync.WaitGroup
+}
+
+// enqueue accepts the commands of one heartbeat reply; the control plane sends each command once.
+func (c *cloner) enqueue(ctx context.Context, commands []workerapi.CloneCommand) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.queue = append(c.queue, commands...)
+	if c.running || len(c.queue) == 0 {
+		return
+	}
+	c.running = true
+	c.done.Add(1)
+	go c.drain(ctx)
+}
+
+func (c *cloner) drain(ctx context.Context) {
+	defer c.done.Done()
+	for {
+		c.mu.Lock()
+		if len(c.queue) == 0 || ctx.Err() != nil {
+			c.running = false
+			c.mu.Unlock()
+			return
+		}
+		command := c.queue[0]
+		c.queue = c.queue[1:]
+		c.mu.Unlock()
+		result := cloneRepository(ctx, c.root, c.workerID, command, c.config)
+		c.mu.Lock()
+		c.results = append(c.results, result)
+		c.mu.Unlock()
+	}
+}
+
+// takeResults returns up to MaxCloneResults finished clones for the next heartbeat.
+func (c *cloner) takeResults() []workerapi.CloneResult {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	count := min(len(c.results), workerapi.MaxCloneResults)
+	taken := c.results[:count:count]
+	c.results = c.results[count:]
+	return taken
+}
+
+// returnResults puts results back when the heartbeat carrying them failed.
+func (c *cloner) returnResults(results []workerapi.CloneResult) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.results = append(results, c.results...)
+}
+
+// wait joins the running clone; the caller cancels its context first.
+func (c *cloner) wait() { c.done.Wait() }
+
+// cloneRepository clones a repository the owner created for a new product into <root>/<name> with this worker's
+// own Git credentials. It refuses repositories worker.json does not list, never touches or adopts an existing
+// folder, and keeps the clone only when its origin is exactly the requested repository.
+func cloneRepository(ctx context.Context, root, workerID string, command workerapi.CloneCommand, config *workerConfig) workerapi.CloneResult {
+	result := workerapi.CloneResult{RequestID: command.RequestID}
+	fail := func(message string) workerapi.CloneResult {
+		result.Error = fitRunError(message)
+		return result
+	}
 	if !validID(command.RequestID) || !cloneOwnerPattern.MatchString(command.Owner) || !cloneNamePattern.MatchString(command.Name) ||
 		strings.HasSuffix(strings.ToLower(command.Name), ".git") {
-		return "the clone command is invalid"
+		return fail("the clone command is invalid")
 	}
 	remote := "github.com/" + command.Owner + "/" + command.Name
-	if !config.serves(remote) {
-		return fmt.Sprintf("this worker's configuration does not list %s; add it to worker.json", remote)
+	// A new clone needs an explicit operator grant, even though a worker without worker.json serves what it finds.
+	if config == nil || !config.serves(remote) {
+		return fail(fmt.Sprintf("this worker's worker.json does not list %s; add it there to allow the clone", remote))
 	}
 	absoluteRoot, err := filepath.Abs(root)
 	if err != nil {
-		return "the projects folder could not be resolved"
+		return fail("the projects folder could not be resolved")
 	}
 	if info, err := os.Stat(absoluteRoot); err != nil || !info.IsDir() || isGitCheckout(absoluteRoot) {
-		return "the projects folder is not a folder of checkouts"
+		return fail("the projects folder is not a folder of checkouts")
 	}
 	target := filepath.Join(absoluteRoot, command.Name)
-	if info, err := os.Lstat(target); err == nil {
-		if info.IsDir() && isGitCheckout(target) && strings.EqualFold(gitRemote(target), remote) {
-			return "" // Already cloned; its checkout appears in the next heartbeat.
+	if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
+		return fail(fmt.Sprintf("the projects folder already has %s; nothing was overwritten or adopted", command.Name))
+	}
+	// The staging folder is created exclusively with a random name, so only this attempt ever owns or removes it.
+	staging, err := os.MkdirTemp(absoluteRoot, cloneStagingPrefix)
+	if err != nil {
+		return fail("a staging folder could not be created")
+	}
+	defer func() {
+		// The staging folder is this attempt's own; after publishing it is empty.
+		if err := os.RemoveAll(staging); err != nil {
+			log.Printf("could not remove clone staging folder %s: %v", staging, err)
 		}
-		return fmt.Sprintf("the projects folder already has %s; nothing was overwritten", command.Name)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return "the clone destination could not be inspected"
-	}
-	// Clone beside the target and move it in only once verified, so a failed clone leaves nothing at the target.
-	staging := filepath.Join(absoluteRoot, ".zenchron-clone-"+command.RequestID)
-	if err := os.RemoveAll(staging); err != nil {
-		return "a previous clone attempt could not be removed"
-	}
+	}()
 	cloneCtx, cancel := context.WithTimeout(ctx, cloneTimeout)
 	defer cancel()
 	clone := gitCommand(cloneCtx, "clone", "--quiet", "--", "https://"+remote+".git", staging)
 	clone.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	if output, err := clone.CombinedOutput(); err != nil {
-		_ = os.RemoveAll(staging)
-		return "git clone failed: " + strings.TrimSpace(lastLine(string(output)))
+		return fail("git clone failed: " + lastLine(string(output)))
 	}
-	if !strings.EqualFold(gitRemote(staging), remote) {
-		_ = os.RemoveAll(staging)
-		return "the clone's origin is not the created repository"
+	head := gitHead(staging)
+	if !strings.EqualFold(gitRemote(staging), remote) || head == "" {
+		return fail("the clone's origin is not the created repository or it has no initial commit")
 	}
-	if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
-		_ = os.RemoveAll(staging)
-		return fmt.Sprintf("the projects folder already has %s; nothing was overwritten", command.Name)
+	// Publish without replacing: claim the name with an exclusive mkdir, which fails if anything is already there,
+	// then move the clone's entries into the folder this attempt now owns.
+	if err := os.Mkdir(target, 0o755); err != nil {
+		return fail(fmt.Sprintf("the projects folder already has %s; nothing was overwritten or adopted", command.Name))
 	}
-	if err := os.Rename(staging, target); err != nil {
-		_ = os.RemoveAll(staging)
-		return "the clone could not be moved into the projects folder"
+	entries, err := os.ReadDir(staging)
+	if err != nil {
+		_ = os.Remove(target) // Still the empty folder this attempt created.
+		return fail("the clone could not be read for publishing")
 	}
-	return ""
+	for _, entry := range entries {
+		if err := os.Rename(filepath.Join(staging, entry.Name()), filepath.Join(target, entry.Name())); err != nil {
+			// Never delete a half-published folder: report it for the owner to inspect.
+			return fail(fmt.Sprintf("the clone was only partly moved into %s; inspect that folder", command.Name))
+		}
+	}
+	if gitHead(target) != head {
+		return fail(fmt.Sprintf("the published checkout in %s is not the cloned commit; inspect that folder", command.Name))
+	}
+	result.ProjectID, result.Head = projectAt(target, workerID).ID, head
+	return result
 }
 
 func lastLine(output string) string {
 	lines := strings.Split(strings.TrimSpace(output), "\n")
-	return lines[len(lines)-1]
-}
-
-// runClones runs the heartbeat's clone commands and returns the failures to report on the next heartbeat.
-func runClones(ctx context.Context, root string, commands []workerapi.CloneCommand, config *workerConfig) []workerapi.CloneResult {
-	results := []workerapi.CloneResult{}
-	for _, command := range commands {
-		if len(results) == workerapi.MaxCloneResults {
-			break
-		}
-		if problem := cloneRepository(ctx, root, command, config); problem != "" {
-			results = append(results, workerapi.CloneResult{RequestID: command.RequestID, Error: fitRunError(problem)})
-		}
-	}
-	return results
+	return strings.TrimSpace(lines[len(lines)-1])
 }
