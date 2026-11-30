@@ -486,6 +486,34 @@ test('Live Product Workspace removes a product by archiving it, and reports a re
   expect(restores).toEqual([`/api/v1/products/${novaID}/restore`]);
 });
 
+test('Archived products prevents a second restore and dismissal during a pending restore', async ({ page }) => {
+  const products = [{ ...orion }];
+  await useLiveFixtures(page, products);
+  await page.route((url) => url.pathname === '/api/v1/products' && url.searchParams.get('archived') === 'true',
+    (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify([nova, { ...orion, id: 'a'.repeat(32), name: 'Old Orion' }]) }));
+  let completeRestore: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => { completeRestore = resolve; });
+  const requests: string[] = [];
+  await page.route('**/api/v1/products/*/restore', async (route) => {
+    requests.push(new URL(route.request().url()).pathname);
+    await gate;
+    products.unshift({ ...nova });
+    await route.fulfill({ status: 204 });
+  });
+  await page.goto('/#workspace');
+  await page.getByRole('button', { name: 'Product actions' }).click();
+  await page.getByRole('menuitem', { name: 'Archived products…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Archived products' });
+  await dialog.getByRole('button', { name: 'Restore Nova Platform' }).click();
+  await expect(dialog.getByRole('button', { name: 'Restore Old Orion' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  expect(requests).toEqual([`/api/v1/products/${novaID}/restore`]);
+  completeRestore?.();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('.workspace-mock-heading h1')).toHaveText('Nova Platform');
+});
+
 test('Live Product Workspace saves a default workflow and carries it into objective creation', async ({ page }) => {
   const productWithoutDefault = { ...nova };
   delete productWithoutDefault.default_workflow_id;
