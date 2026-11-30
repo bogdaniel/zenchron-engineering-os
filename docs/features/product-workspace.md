@@ -134,7 +134,9 @@ Both modes:
   is sent only after `cloning` and a new `attempt_id` are saved, and a registration starts only after
   `registering` and its pre-assigned product ID are saved. A created request is sent once per attempt to its worker
   in the heartbeat reply (`clones`). The worker clones in the background, so heartbeats continue. It refuses any
-  repository its `worker.json` does not explicitly list (a worker without `worker.json` clones nothing), and it
+  repository its `worker.json` does not list, either by name or under an account wildcard such as
+  `github.com/<account>/*` (one account, direct repositories only; no `*`, host-wide or nested forms; only the
+  operator edits this file, never the control plane). A worker without `worker.json` clones nothing, and it
   applies the same name rule as creation (`.github` is allowed; `.`, `..`, `*.git` and its staging prefix are
   not). It clones `https://github.com/<owner>/<name>.git` with its own Git credentials (the owner's token was
   discarded) into an exclusive, randomly named `.zenchron-clone-*` folder that discovery ignores. It requires

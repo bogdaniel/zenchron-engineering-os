@@ -72,7 +72,7 @@ func loadWorkerConfig() (*workerConfig, error) {
 		return nil, fmt.Errorf("decode ZENCHRON_WORKER_CONFIG: %w", err)
 	}
 	for repository, settings := range config.Repositories {
-		if repositoryLocator("https://"+repository) != repository || len(settings.Verify) > maxVerificationCommands {
+		if !validRepositoryKey(repository) || len(settings.Verify) > maxVerificationCommands {
 			return nil, fmt.Errorf("ZENCHRON_WORKER_CONFIG repository %q is invalid", repository)
 		}
 		for name, value := range settings.Environment {
@@ -99,15 +99,47 @@ func (config *workerConfig) serves(repository string) bool {
 	if config == nil {
 		return true
 	}
-	_, listed := config.Repositories[repository]
+	_, listed := config.settings(repository)
 	return listed
+}
+
+// accountWildcardSuffix ends a key such as "github.com/alice/*" that serves every repository directly under
+// that one account. There is no broader form: no "*", no host-wide wildcard, and no nested groups.
+const accountWildcardSuffix = "/*"
+
+func validRepositoryKey(key string) bool {
+	if account, isWildcard := strings.CutSuffix(key, accountWildcardSuffix); isWildcard {
+		return strings.Count(account, "/") == 1 && !strings.Contains(account, "*") &&
+			repositoryLocator("https://"+account+"/x") == account+"/x"
+	}
+	return !strings.Contains(key, "*") && repositoryLocator("https://"+key) == key
+}
+
+// settings returns the operator's configuration for a repository: its own entry if listed, otherwise the
+// wildcard entry of the account that directly owns it. Only this local file grants either.
+func (config *workerConfig) settings(repository string) (repositoryConfig, bool) {
+	if settings, listed := config.Repositories[repository]; listed {
+		return settings, true
+	}
+	if repositoryLocator("https://"+repository) != repository || strings.Count(repository, "/") != 2 {
+		return repositoryConfig{}, false
+	}
+	account := repository[:strings.LastIndex(repository, "/")]
+	for key, settings := range config.Repositories {
+		// GitHub account names are case-insensitive; the host is already lower-case.
+		if wildcard, isWildcard := strings.CutSuffix(key, accountWildcardSuffix); isWildcard && strings.EqualFold(wildcard, account) {
+			return settings, true
+		}
+	}
+	return repositoryConfig{}, false
 }
 
 func (config *workerConfig) verificationCommands(repository string) [][]string {
 	if config == nil {
 		return nil
 	}
-	return config.Repositories[repository].Verify
+	settings, _ := config.settings(repository)
+	return settings.Verify
 }
 
 // processEnvironment is what provider and verification processes for a repository run with.
@@ -116,7 +148,8 @@ func (config *workerConfig) processEnvironment(repository string) []string {
 	if config == nil {
 		return environment
 	}
-	for name, value := range config.Repositories[repository].Environment {
+	settings, _ := config.settings(repository)
+	for name, value := range settings.Environment {
 		environment = append(environment, name+"="+value)
 	}
 	return environment
@@ -126,7 +159,8 @@ func (config *workerConfig) readPaths(repository string) []string {
 	if config == nil {
 		return nil
 	}
-	return slices.Clone(config.Repositories[repository].ReadPaths)
+	settings, _ := config.settings(repository)
+	return slices.Clone(settings.ReadPaths)
 }
 
 func loadRunLimits() (runLimits, error) {
