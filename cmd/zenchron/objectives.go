@@ -182,7 +182,7 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		product, exists := store.products.get(input.ProductID)
-		if !exists || !product.visible(accessFor(r)) {
+		if !exists || !product.visible(accessFor(r)) || !product.active() {
 			http.Error(w, "product_id does not identify a saved product", http.StatusBadRequest)
 			return
 		}
@@ -201,6 +201,17 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 		CreatedAt: now, UpdatedAt: now, CreatedBy: accessFor(r).user,
 	}
 	store.mu.Lock()
+	// Recheck under the objective lock: archive also takes this lock to inspect linked objectives
+	// and the product state can have changed since validation above.
+	if item.ProductID != "" {
+		linked, exists := store.products.get(item.ProductID)
+		if !exists || !linked.visible(accessFor(r)) || !linked.active() {
+			store.mu.Unlock()
+			http.Error(w, "product_id does not identify a saved product", http.StatusBadRequest)
+			return
+		}
+		item.Product = linked.Name
+	}
 	store.items[item.ID] = item
 	if err := store.persistLocked(); err != nil {
 		delete(store.items, item.ID)
@@ -274,12 +285,6 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "product_id must be empty or a 32-character hexadecimal id", http.StatusBadRequest)
 			return
 		}
-		var exists bool
-		linkedProduct, exists = store.products.get(*input.ProductID)
-		if !exists || !linkedProduct.visible(accessFor(r)) {
-			http.Error(w, "product_id does not identify a saved product", http.StatusBadRequest)
-			return
-		}
 	}
 	id := strings.ToLower(r.PathValue("id"))
 	if decoded, err := hex.DecodeString(id); err != nil || len(decoded) != 16 {
@@ -293,6 +298,18 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 		store.mu.Unlock()
 		http.NotFound(w, r)
 		return
+	}
+	// Existing objective links survive archival for history and harmless metadata edits,
+	// but no objective may acquire a NEW link to an archived product.
+	if input.ProductID != nil && *input.ProductID != "" {
+		var productExists bool
+		linkedProduct, productExists = store.products.get(*input.ProductID)
+		if !productExists || !linkedProduct.visible(accessFor(r)) ||
+			(*input.ProductID != item.ProductID && !linkedProduct.active()) {
+			store.mu.Unlock()
+			http.Error(w, "product_id does not identify a saved product", http.StatusBadRequest)
+			return
+		}
 	}
 	previous := item
 	if input.Title != nil {

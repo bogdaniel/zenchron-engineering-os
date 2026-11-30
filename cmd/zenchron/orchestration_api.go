@@ -25,6 +25,7 @@ func (store *workGraphStore) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/action-required", store.actionRequired)
 	mux.HandleFunc("GET /api/v1/work-graphs/{id}/report", store.reportGraph)
 	mux.HandleFunc("GET /api/v1/products/{id}/environment", store.environment)
+	mux.HandleFunc("POST /api/v1/products/{id}/archive", store.archiveProduct)
 	mux.HandleFunc("POST /api/v1/products/{id}/knowledge", store.addProductKnowledge)
 	mux.HandleFunc("POST /api/v1/products/{id}/knowledge/{knowledge}/promote", store.promoteProductKnowledge)
 	mux.HandleFunc("POST /api/v1/work-graphs/{id}/cancel", store.cancelGraph)
@@ -195,6 +196,14 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	// An archive must not race with a proposal whose product context was captured earlier.
+	if item.ProductID != "" {
+		product, exists := store.objectives.products.get(item.ProductID)
+		if !exists || !product.active() || !product.visible(access) {
+			http.Error(w, "the objective's linked product is archived or unavailable", http.StatusConflict)
+			return
+		}
+	}
 	// A plan identical to the one already approved and still executing needs no second approval.
 	if approved, executing := store.executingPlanLocked(item.ID); executing && plan.Hash != "" && approved.Hash == plan.Hash {
 		writeJSON(w, http.StatusOK, publicPlan(approved))
@@ -308,6 +317,15 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 	access := accessFor(r)
 	profiles := store.agentProfiles()
 	store.mu.Lock()
+	// Serializes with archiveProduct while its unfinished-graph guard and archive commit execute.
+	if item.ProductID != "" {
+		product, exists := store.objectives.products.get(item.ProductID)
+		if !exists || !product.active() || !product.visible(access) {
+			store.mu.Unlock()
+			http.Error(w, "the objective's linked product is archived or unavailable", http.StatusConflict)
+			return
+		}
+	}
 	plans := store.plans[item.ID]
 	if revision < 1 || revision > len(plans) {
 		store.mu.Unlock()

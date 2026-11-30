@@ -431,6 +431,41 @@ test('Product Workspace focuses durable cards for each operator role', async ({ 
 
 });
 
+test('Live Product Workspace removes a product by archiving it, and reports a refusal', async ({ page }) => {
+  await page.setViewportSize({ width: 1672, height: 941 });
+  const products = [{ ...nova }, { ...orion }];
+  await useLiveFixtures(page, products);
+  const archives: string[] = [];
+  let refuse = true;
+  await page.route('**/api/v1/products/*/archive', async (route) => {
+    archives.push(new URL(route.request().url()).pathname);
+    if (refuse) {
+      await route.fulfill({ status: 409, body: '1 of this product\'s work graphs are still running; cancel or finish them before removing the product' });
+      return;
+    }
+    products.splice(0, 1);
+    await route.fulfill({ status: 204 });
+  });
+  await page.goto('/#workspace');
+  await expect(page.locator('.workspace-mock-heading h1')).toHaveText('Nova Platform');
+
+  await page.getByRole('button', { name: 'Product actions' }).click();
+  await page.getByRole('menuitem', { name: 'Remove product…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Remove product' });
+  await expect(dialog).toContainText('Remove Nova Platform from the product list?');
+  await expect(dialog).toContainText('Linked local checkouts and GitHub repositories are not touched or deleted.');
+  await dialog.getByRole('button', { name: 'Remove product' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('still running');
+  await expect(dialog).toBeVisible();
+
+  refuse = false;
+  await dialog.getByRole('button', { name: 'Remove product' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('.workspace-mock-product')).toHaveCount(1);
+  await expect(page.locator('.workspace-mock-heading h1')).toHaveText('Orion Analytics');
+  expect(archives).toEqual([`/api/v1/products/${novaID}/archive`, `/api/v1/products/${novaID}/archive`]);
+});
+
 test('Live Product Workspace saves a default workflow and carries it into objective creation', async ({ page }) => {
   const productWithoutDefault = { ...nova };
   delete productWithoutDefault.default_workflow_id;

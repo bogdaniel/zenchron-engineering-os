@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { Badge, Menu, Modal, Progress, TextInput } from '@mantine/core';
+import { Badge, Button, Menu, Modal, Progress, Text, TextInput } from '@mantine/core';
 import {
   IconActivity, IconAffiliate, IconApps, IconBook, IconBrandFigma, IconBrandGithub, IconCalendarTime, IconChartBar,
   IconChevronDown, IconChevronRight, IconCode, IconCube, IconDots, IconFileText, IconFilter, IconFolder,
@@ -92,6 +92,9 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('Overview');
+  const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
+  const [removeError, setRemoveError] = useState('');
+  const [removePending, setRemovePending] = useState(false);
   const [focus, setFocus] = useState<WorkspaceFocus>('All sections');
   const [roadmapView, setRoadmapView] = useState<'Roadmap' | 'Timeline'>('Roadmap');
   const [roadmapQuarter, setRoadmapQuarter] = useState<string>();
@@ -194,6 +197,9 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
           <Menu.Dropdown><Menu.Item onClick={() => setActiveTab('Overview')}>Open overview</Menu.Item>
             <Menu.Item disabled={!selected} onClick={() => openEditor(selected?.id)}>Edit product</Menu.Item>
             <Menu.Item onClick={() => openEditor()}>Add another product</Menu.Item>
+            <Menu.Item color="red" disabled={!selected || !source.removeProduct}
+              title={source.removeProduct ? undefined : 'Products are not stored in this preview.'}
+              onClick={() => { if (!selected) return; setRemoveError(''); setRemoving({ id: selected.id, name: selected.name }); }}>Remove product…</Menu.Item>
             <Menu.Item component="a" href="#projects">Open repository inventory</Menu.Item>
             {/* The directory is hidden on narrow screens; this keeps product switching reachable there. */}
             {products.length > 0 && <Menu.Label>Switch product</Menu.Label>}
@@ -379,6 +385,29 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
           </svg>}</div>}
       </Card>
     </div>
+    <Modal opened={Boolean(removing)} onClose={() => { if (!removePending) setRemoving(null); }}
+      closeOnEscape={!removePending} closeOnClickOutside={!removePending} withCloseButton={!removePending}
+      title="Remove product" centered>
+      <Text size="sm">Remove <b>{removing?.name}</b> from the product list?</Text>
+      <Text size="sm" mt="xs">The product is archived: its objectives, work graph history, configuration history and knowledge
+        are kept. Linked local checkouts and GitHub repositories are not touched or deleted.</Text>
+      {removeError && <Text className="form-error" role="alert" mt="xs">{removeError}</Text>}
+      <div className="workspace-form-actions">
+        <Button variant="subtle" disabled={removePending} onClick={() => setRemoving(null)}>Cancel</Button>
+        <Button color="red" loading={removePending} onClick={() => {
+          if (!removing || !source.removeProduct || removePending) return;
+          const productID = removing.id;
+          setRemovePending(true);
+          source.removeProduct(productID).then(() => {
+            setRemoving(null);
+            setSelectedID((current) => current === productID ? '' : current);
+            setActiveTab('Overview');
+          }).catch((cause: unknown) => setRemoveError(
+            cause instanceof Error ? cause.message : 'Could not remove the product.'
+          )).finally(() => setRemovePending(false));
+        }}>Remove product</Button>
+      </div>
+    </Modal>
     <ProductEditor opened={editor !== null} live={!designPreview}
       product={editor?.productID ? source.editable(editor.productID) : undefined}
       projects={source.repositories} repositoryNote={source.editorNote} onClose={() => setEditor(null)}
