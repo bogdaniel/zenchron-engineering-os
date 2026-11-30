@@ -15,13 +15,19 @@ import (
 
 // withGitHubAccount adds the worker's own GitHub account to its configuration. Any failure leaves the account
 // unset, which only means new clones need a worker.json entry; it never widens what the worker serves.
-func withGitHubAccount(ctx context.Context, config *workerConfig) *workerConfig {
-	account, err := resolveGitHubAccount(ctx, "https://api.github.com")
+// A pinned github_account in worker.json must match, or no account is served by default.
+func withGitHubAccount(ctx context.Context, config *workerConfig, apiURL string) *workerConfig {
+	account, err := resolveGitHubAccount(ctx, apiURL)
 	if err != nil {
 		log.Printf("worker GitHub account: %v; new clones need a worker.json entry", err)
 	}
 	if config == nil {
 		config = &workerConfig{unlisted: true}
+	}
+	if account != "" && config.GitHubAccount != "" && !strings.EqualFold(account, config.GitHubAccount) {
+		log.Printf("worker GitHub account: Git is signed in as %s, but worker.json pins %s; serving neither by default",
+			account, config.GitHubAccount)
+		account = ""
 	}
 	config.account = account
 	if account != "" {

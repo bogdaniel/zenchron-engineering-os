@@ -91,6 +91,8 @@ func run() error {
 		}
 		return fmt.Errorf("unknown command; the commands are id and cleanup-worktrees")
 	}
+	// Every subsystem below shares this one configuration, including the worker's own GitHub account.
+	config = withGitHubAccount(ctx, config, "https://api.github.com")
 	runner := &agentRunner{client: newWorkerHTTPClient(workerToken), baseURL: baseURL, workerID: workerID,
 		token: workerToken, providers: newCLIProviders(), config: config}
 	if runner.limits, err = loadRunLimits(); err != nil {
@@ -117,7 +119,6 @@ func run() error {
 	ticker := time.NewTicker(workerHeartbeatInterval)
 	defer ticker.Stop()
 	var previousSkipped []workerapi.SkippedProject
-	config = withGitHubAccount(ctx, config)
 	clones := &cloner{root: projectsRoot, workerID: workerID, config: config,
 		receipts: filepath.Join(identity, "zenchron", "clone-receipts")}
 	clones.loadReceipts()

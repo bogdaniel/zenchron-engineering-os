@@ -28,6 +28,9 @@ const (
 // is present it is also the allowlist of repositories this worker serves.
 type workerConfig struct {
 	Repositories map[string]repositoryConfig `json:"repositories"`
+	// GitHubAccount optionally pins the account the worker may serve by default. When set, a Git sign-in to any
+	// other account grants nothing by default, so changing this Mac's GitHub sign-in cannot silently move access.
+	GitHubAccount string `json:"github_account"`
 	// account is the GitHub login of this worker's own Git credentials (see resolveGitHubAccount). Repositories
 	// directly under it are served without a worker.json entry. It comes from this machine, never the control plane.
 	account string
@@ -77,6 +80,9 @@ func loadWorkerConfig() (*workerConfig, error) {
 		return nil, fmt.Errorf("decode ZENCHRON_WORKER_CONFIG: %w", err)
 	}
 	var githubKeys []string
+	if config.GitHubAccount != "" && !cloneOwnerPattern.MatchString(config.GitHubAccount) {
+		return nil, fmt.Errorf("ZENCHRON_WORKER_CONFIG github_account %q is not a GitHub account name", config.GitHubAccount)
+	}
 	for repository, settings := range config.Repositories {
 		if !validRepositoryKey(repository) || len(settings.Verify) > maxVerificationCommands {
 			return nil, fmt.Errorf("ZENCHRON_WORKER_CONFIG repository %q is invalid", repository)

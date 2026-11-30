@@ -136,7 +136,9 @@ Both modes:
   in the heartbeat reply (`clones`). The worker clones in the background, so heartbeats continue. It clones
   repositories directly under its own GitHub account without any configuration: at startup it reads the
   credential its Git already uses for github.com (from Git's credential helper, never the control plane), asks
-  GitHub `GET /user` for its login, and discards the token. If that finds no account, nothing is widened. It
+  GitHub `GET /user` for its login, and discards the token. If that finds no account, nothing is widened.
+  A different Git sign-in changes the account at the next worker restart; to prevent that, set
+  `"github_account": "<login>"` in `worker.json`, and a sign-in to any other account then grants nothing by default. It
   refuses any other repository its `worker.json` does not list, either by name or under an account wildcard such as
   `github.com/<account>/*` (GitHub host only, one valid GitHub account, direct repositories only; no `*`,
   host-wide or nested forms; only the operator edits this file, never the control plane).

@@ -8,16 +8,15 @@ import (
 )
 
 // useGitCredential makes git's only credential helper answer with the given token (none when empty).
-func useGitCredential(t *testing.T, token string) {
+// It also serves alice/shop from bare, as serveFakeGitHub does, since both use git's environment configuration.
+func useGitCredential(t *testing.T, token, bare string) {
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	helper := "!f() { :; }; f"
 	if token != "" {
 		helper = "!f() { echo username=x-token; echo password=" + token + "; }; f"
 	}
-	t.Setenv("GIT_CONFIG_COUNT", "1")
-	t.Setenv("GIT_CONFIG_KEY_0", "credential.helper")
-	t.Setenv("GIT_CONFIG_VALUE_0", helper)
+	serveFakeGitHub(t, "shop", "file://"+bare, "credential.helper", helper)
 }
 
 func TestResolveGitHubAccountUsesTheWorkersOwnGitCredential(t *testing.T) {
@@ -37,12 +36,12 @@ func TestResolveGitHubAccountUsesTheWorkersOwnGitCredential(t *testing.T) {
 	}))
 	t.Cleanup(github.Close)
 	for token, want := range map[string]string{"good": "alice", "": "", "revoked": ""} {
-		useGitCredential(t, token)
+		useGitCredential(t, token, t.TempDir())
 		if account, err := resolveGitHubAccount(context.Background(), github.URL); err != nil || account != want {
 			t.Errorf("token %q: account = %q, %v; want %q", token, account, err, want)
 		}
 	}
-	useGitCredential(t, "odd")
+	useGitCredential(t, "odd", t.TempDir())
 	if account, err := resolveGitHubAccount(context.Background(), github.URL); err == nil || account != "" {
 		t.Fatalf("unusable login accepted: %q, %v", account, err)
 	}
@@ -68,6 +67,57 @@ func TestWorkerWithoutWorkerJSONClonesItsOwnAccountsRepository(t *testing.T) {
 	result := cloneRepository(context.Background(), t.TempDir(), cloneTestWorkerID, shopCommand(), &workerConfig{unlisted: true, account: "alice"})
 	if result.Error != "" || len(result.Head) != 40 {
 		t.Fatalf("own-account clone = %#v", result)
+	}
+}
+
+// TestStartupConfigurationClonesOnlyTheDiscoveredAccount follows the worker's startup path (load worker.json,
+// then discover the account) into a clone, for each way discovery can end.
+func TestStartupConfigurationClonesOnlyTheDiscoveredAccount(t *testing.T) {
+	bare := bareRepository(t)
+	failing := false
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if failing {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		writeJSONResponse(w, `{"login":"alice"}`)
+	}))
+	t.Cleanup(api.Close)
+	startup := func(workerJSON string) *workerConfig {
+		t.Helper()
+		t.Setenv("ZENCHRON_WORKER_CONFIG", "")
+		if workerJSON != "" {
+			if _, err := loadConfigText(t, workerJSON); err != nil {
+				t.Fatal(err)
+			}
+		}
+		config, err := loadWorkerConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return withGitHubAccount(context.Background(), config, api.URL)
+	}
+	clone := func(config *workerConfig) string {
+		return cloneRepository(context.Background(), t.TempDir(), cloneTestWorkerID, shopCommand(), config).Error
+	}
+	useGitCredential(t, "good", bare)
+	if problem := clone(startup("")); problem != "" {
+		t.Fatalf("no worker.json, signed in as the owner: %q", problem)
+	}
+	if problem := clone(startup(`{"github_account":"alice","repositories":{}}`)); problem != "" {
+		t.Fatalf("pinned to the signed-in account: %q", problem)
+	}
+	if config := startup(`{"github_account":"bob","repositories":{}}`); config.account != "" || clone(config) == "" {
+		t.Fatal("a Git sign-in to another account than the pinned one was trusted")
+	}
+	useGitCredential(t, "", bare)
+	if problem := clone(startup("")); problem == "" {
+		t.Fatal("cloned without any GitHub sign-in or worker.json grant")
+	}
+	useGitCredential(t, "good", bare)
+	failing = true
+	if problem := clone(startup("")); problem == "" {
+		t.Fatal("cloned although GitHub could not confirm the account")
 	}
 }
 
