@@ -21,6 +21,11 @@ type fakeRepositoryGitHub struct {
 func (fake *fakeRepositoryGitHub) serve(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/login/oauth/access_token":
+		// The exchange must name the redirect the authorization used: the app's one registered callback.
+		if err := r.ParseForm(); err != nil || r.Form.Get("redirect_uri") != "http://127.0.0.1:8080"+githubOAuthCallback {
+			http.Error(w, "redirect_uri mismatch", http.StatusBadRequest)
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]string{"access_token": "user-token"})
 	case "/user":
 		writeJSON(w, http.StatusOK, map[string]string{"login": fake.login})
@@ -109,7 +114,8 @@ func (h *repositoryCreationHarness) authorize(id string) string {
 		h.t.Fatalf("authorize: HTTP %d %v", response.Code, err)
 	}
 	parsed, err := url.Parse(started.URL)
-	if err != nil || parsed.Query().Get("redirect_uri") != "http://127.0.0.1:8080"+repositoryCreateCallback {
+	if err != nil || parsed.Query().Get("redirect_uri") != "http://127.0.0.1:8080"+githubOAuthCallback ||
+		!strings.HasPrefix(parsed.Query().Get("state"), repositoryStatePrefix) {
 		h.t.Fatalf("authorize URL = %q", started.URL)
 	}
 	return repositoryCreateCallback + "?state=" + url.QueryEscape(parsed.Query().Get("state")) + "&code=abc"
@@ -237,5 +243,28 @@ func TestRepositoryAuthorizationKeepsOnlyLatestLinkForRequest(t *testing.T) {
 	}
 	if len(h.github.creates) != 1 {
 		t.Fatalf("GitHub create calls = %d, want 1", len(h.github.creates))
+	}
+}
+
+func TestSignInCallbackHandsRepositoryAuthorizationsToTheirHandler(t *testing.T) {
+	publicURL, _ := url.Parse("http://127.0.0.1:8080")
+	config := &authConfig{clientID: "client", clientSecret: "secret", publicURL: publicURL, githubURL: "https://github.com"}
+	reached := false
+	handler := authHandler(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }), config)
+	request := httptest.NewRequest(http.MethodGet, githubOAuthCallback+"?state="+repositoryStatePrefix+"abc&code=xyz", nil)
+	request.Host = "127.0.0.1:8080"
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if want := repositoryCreateCallback + "?state=" + repositoryStatePrefix + "abc&code=xyz"; response.Code != http.StatusSeeOther ||
+		response.Header().Get("Location") != want || reached {
+		t.Fatalf("callback = HTTP %d to %q", response.Code, response.Header().Get("Location"))
+	}
+	// A sign-in state is still completed as a sign-in, not forwarded.
+	request = httptest.NewRequest(http.MethodGet, githubOAuthCallback+"?state=other&code=xyz", nil)
+	request.Host = "127.0.0.1:8080"
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if strings.HasPrefix(response.Header().Get("Location"), repositoryCreateCallback) {
+		t.Fatal("a sign-in callback was forwarded")
 	}
 }
