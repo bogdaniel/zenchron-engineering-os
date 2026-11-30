@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -457,44 +458,69 @@ func completeGitHubOAuth(w http.ResponseWriter, r *http.Request, config *authCon
 }
 
 func fetchGitHubUser(r *http.Request, config *authConfig, code string) (authUser, error) {
-	var user authUser
-	form := url.Values{"client_id": {config.clientID}, "client_secret": {config.clientSecret}, "code": {code},
-		"redirect_uri": {config.publicURL.String() + "/auth/github/callback"}}
-	request, err := http.NewRequestWithContext(r.Context(), http.MethodPost, config.githubURL+"/login/oauth/access_token", strings.NewReader(form.Encode()))
+	token, err := exchangeGitHubCode(r.Context(), config, code, config.publicURL.String()+"/auth/github/callback")
 	if err != nil {
-		return user, err
+		return authUser{}, err
+	}
+	return lookupGitHubUser(r.Context(), config, token)
+}
+
+func (config *authConfig) httpClient() *http.Client {
+	if config.oauthHTTPClient != nil {
+		return config.oauthHTTPClient
+	}
+	return &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+}
+
+// exchangeGitHubCode trades an OAuth authorization code for a user access token. Callers must not store the token.
+func exchangeGitHubCode(ctx context.Context, config *authConfig, code, redirectURI string) (string, error) {
+	form := url.Values{"client_id": {config.clientID}, "client_secret": {config.clientSecret}, "code": {code},
+		"redirect_uri": {redirectURI}}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, config.githubURL+"/login/oauth/access_token", strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", err
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	client := config.oauthHTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		}}
-	}
-	response, err := client.Do(request)
+	response, err := config.httpClient().Do(request)
 	if err != nil {
-		return user, err
+		return "", err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return user, fmt.Errorf("GitHub token exchange returned HTTP %d", response.StatusCode)
+		return "", fmt.Errorf("GitHub token exchange returned HTTP %d", response.StatusCode)
 	}
 	var token struct {
 		AccessToken string `json:"access_token"`
 	}
 	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&token); err != nil || token.AccessToken == "" {
-		return user, fmt.Errorf("GitHub token response is invalid")
+		return "", fmt.Errorf("GitHub token response is invalid")
 	}
-	request, err = http.NewRequestWithContext(r.Context(), http.MethodGet, config.githubAPIURL+"/user", nil)
+	return token.AccessToken, nil
+}
+
+// gitHubUserRequest builds an API request authenticated with a user access token.
+func gitHubUserRequest(ctx context.Context, config *authConfig, method, path, token string, body io.Reader) (*http.Request, error) {
+	request, err := http.NewRequestWithContext(ctx, method, config.githubAPIURL+path, body)
 	if err != nil {
-		return user, err
+		return nil, err
 	}
-	request.Header.Set("Authorization", "Bearer "+token.AccessToken)
+	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Accept", "application/vnd.github+json")
 	request.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	request.Header.Set("User-Agent", "Zenchron-Engineering")
-	response, err = client.Do(request)
+	return request, nil
+}
+
+func lookupGitHubUser(ctx context.Context, config *authConfig, token string) (authUser, error) {
+	var user authUser
+	request, err := gitHubUserRequest(ctx, config, http.MethodGet, "/user", token, nil)
+	if err != nil {
+		return user, err
+	}
+	response, err := config.httpClient().Do(request)
 	if err != nil {
 		return user, err
 	}
