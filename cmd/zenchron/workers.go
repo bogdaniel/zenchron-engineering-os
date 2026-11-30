@@ -31,6 +31,8 @@ type workerRegistry struct {
 	projects map[string]projectRecord
 	github   gitHubClient
 	runs     *agentRunStore
+	// repositoryCheckouts advances created repositories for a worker and returns its clone commands (#540).
+	repositoryCheckouts func(workerID string, projects []projectRecord, results []workerapi.CloneResult) ([]workerapi.CloneCommand, error)
 }
 
 // ponytail: worker presence resets on restart; persist it only if offline history becomes a requirement.
@@ -135,9 +137,12 @@ func newMuxWithStores(
 	products.repositoryOf = registry.repositoryOf
 	products.workflows = workflows
 	if products.repositoryRequests == nil {
-		products.repositoryRequests = &repositoryRequestStore{items: map[string]repositoryRequest{}, pending: map[string]pendingRepositoryAuthorization{}}
+		products.repositoryRequests = &repositoryRequestStore{items: map[string]repositoryRequest{}, pending: map[string]pendingRepositoryAuthorization{}, registering: map[string]bool{}}
 	}
 	products.repositoryRequests.onlineWorker = registry.onlineWorker
+	products.repositoryRequests.registerProduct = products.registerCreatedRepository
+	products.repositoryRequests.repositoryID = registry.github.repositoryID
+	registry.repositoryCheckouts = products.repositoryRequests.checkouts
 	if runs.graphs == nil {
 		runs.graphs = newWorkGraphStore(runs, objectives, agents, workflows)
 	}
@@ -197,6 +202,7 @@ func newMuxWithStores(
 	mux.HandleFunc("POST /api/v1/repository-requests", products.repositoryRequests.create)
 	mux.HandleFunc("POST /api/v1/repository-requests/{id}/authorize", products.repositoryRequests.authorize)
 	mux.HandleFunc("GET "+repositoryCreateCallback, products.repositoryRequests.callback)
+	mux.HandleFunc("POST /api/v1/repository-requests/{id}/retry", products.repositoryRequests.retry)
 	mux.HandleFunc("GET /api/v1/agent-runs", runs.list)
 	mux.HandleFunc("GET /api/v1/agent-runs/{id}/diff", runs.authorized(runs.diff))
 	mux.HandleFunc("POST /api/v1/agent-runs/{id}/cancel", runs.authorized(runs.cancel))
@@ -358,6 +364,23 @@ func (registry *workerRegistry) heartbeat(w http.ResponseWriter, r *http.Request
 		http.Error(w, "too many projects in heartbeat", http.StatusBadRequest)
 		return
 	}
+	if len(request.CloneResults) > workerapi.MaxCloneResults {
+		http.Error(w, "too many clone results in heartbeat", http.StatusBadRequest)
+		return
+	}
+	for i := range request.CloneResults {
+		result := &request.CloneResults[i]
+		result.RequestID = strings.ToLower(result.RequestID)
+		result.Error = strings.TrimSpace(result.Error)
+		result.ProjectID, result.Head = strings.ToLower(result.ProjectID), strings.ToLower(result.Head)
+		succeeded := result.Error == "" && validHexID(result.ProjectID) && validCommitSHA(result.Head)
+		failed := result.Error != "" && len(result.Error) <= workerapi.MaxRunErrorSize && result.ProjectID == "" && result.Head == ""
+		result.AttemptID = strings.ToLower(result.AttemptID)
+		if !validHexID(result.RequestID) || !validHexID(result.AttemptID) || succeeded == failed {
+			http.Error(w, "clone results are invalid", http.StatusBadRequest)
+			return
+		}
+	}
 	if !validProviderStatuses(request.Providers) {
 		http.Error(w, "worker providers are invalid", http.StatusBadRequest)
 		return
@@ -441,8 +464,28 @@ func (registry *workerRegistry) heartbeat(w http.ResponseWriter, r *http.Request
 			Head: reportedHead(project.Head), WorkerID: id, WorkerName: request.Name, LastSeen: now,
 		}
 	}
+	registered := make([]projectRecord, 0, len(request.Projects))
+	for _, project := range registry.projects {
+		if project.WorkerID == id {
+			registered = append(registered, project)
+		}
+	}
 	registry.mu.Unlock()
-	writeJSON(w, http.StatusOK, worker)
+	reply := struct {
+		workerRecord
+		Clones []workerapi.CloneCommand `json:"clones,omitempty"`
+	}{workerRecord: worker}
+	if registry.repositoryCheckouts != nil {
+		commands, err := registry.repositoryCheckouts(id, registered, request.CloneResults)
+		if err != nil {
+			// A non-2xx response makes the worker retain/replay clone results and their receipts.
+			// Never acknowledge receipt of a clone before the request transition is durable.
+			http.Error(w, "repository checkout state could not be saved; retry heartbeat", http.StatusServiceUnavailable)
+			return
+		}
+		reply.Clones = commands
+	}
+	writeJSON(w, http.StatusOK, reply)
 }
 
 func validProviderStatuses(providers []workerapi.ProviderStatus) bool {

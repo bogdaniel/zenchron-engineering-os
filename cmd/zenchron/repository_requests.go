@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -35,10 +36,19 @@ type repositoryRequest struct {
 	WorkerName string `json:"worker_name"`
 	State      string `json:"state"`
 	// RepositoryURL is set once GitHub created the repository; Error says why a request failed.
-	RepositoryURL string    `json:"repository_url,omitempty"`
-	Error         string    `json:"error,omitempty"`
-	CreatedBy     string    `json:"created_by,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
+	RepositoryURL string `json:"repository_url,omitempty"`
+	Error         string `json:"error,omitempty"`
+	// GitHubID is GitHub's immutable repository ID, recorded when creation is verified.
+	GitHubID int64 `json:"github_id,omitempty"`
+	// ProductID is the product registered once the worker's checkout of the repository is reported.
+	ProductID string `json:"product_id,omitempty"`
+	// ProjectID is the checkout the worker reported for this request's clone.
+	ProjectID string `json:"project_id,omitempty"`
+	// AttemptID identifies the current clone dispatch; CloneHead is the commit that attempt reported cloning.
+	AttemptID string    `json:"attempt_id,omitempty"`
+	CloneHead string    `json:"clone_head,omitempty"`
+	CreatedBy string    `json:"created_by,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type repositoryRequestStore struct {
@@ -50,10 +60,15 @@ type repositoryRequestStore struct {
 	// oauth is the GitHub sign-in configuration; nil when sign-in is not configured, which disables creation.
 	oauth   *authConfig
 	pending map[string]pendingRepositoryAuthorization
+	// registerProduct adds the product for a cloned repository; repositoryID reads a repository's immutable GitHub
+	// ID. Both are set when the store is wired. registering marks requests whose registration is in flight.
+	registerProduct func(repositoryRequest) error
+	repositoryID    func(ctx context.Context, owner, name string) (int64, error)
+	registering     map[string]bool
 }
 
 func openRepositoryRequestStore(path string) (*repositoryRequestStore, error) {
-	store := &repositoryRequestStore{items: map[string]repositoryRequest{}, path: path, pending: map[string]pendingRepositoryAuthorization{}}
+	store := &repositoryRequestStore{items: map[string]repositoryRequest{}, path: path, pending: map[string]pendingRepositoryAuthorization{}, registering: map[string]bool{}}
 	var state struct {
 		Version int                          `json:"version"`
 		Items   map[string]repositoryRequest `json:"items"`
@@ -68,7 +83,8 @@ func openRepositoryRequestStore(path string) (*repositoryRequestStore, error) {
 		}
 		for id, item := range state.Items {
 			if item.ID != id || !validHexID(id) || validateRepositoryTarget(item.Owner, item.Name) != "" || item.CreatedAt.IsZero() ||
-				!validRepositoryRequestState(item.State) || !validHexID(item.WorkerID) {
+				!validRepositoryRequestState(item.State) || !validHexID(item.WorkerID) ||
+				!item.checkoutStateComplete() {
 				return nil, fmt.Errorf("load repository requests: request %q is invalid", id)
 			}
 			store.items[id] = item
@@ -156,10 +172,7 @@ func (store *repositoryRequestStore) list(w http.ResponseWriter, r *http.Request
 	store.mu.Lock()
 	items := make([]repositoryRequest, 0, len(store.items))
 	for _, item := range store.items {
-		// A signed-in session without an access file still has an authenticated login.
-		// Only a truly unsigned local workspace may list every operator's requests.
-		if (!access.enforced && access.user == "") || (access.enforced && access.admin) ||
-			(access.user != "" && item.CreatedBy != "" && strings.EqualFold(access.user, item.CreatedBy)) {
+		if store.visibleTo(access, item) {
 			items = append(items, item)
 		}
 	}
@@ -170,8 +183,30 @@ func (store *repositoryRequestStore) list(w http.ResponseWriter, r *http.Request
 
 func validRepositoryRequestState(state string) bool {
 	switch state {
-	case repositoryRequestAwaitingAuthorization, repositoryRequestCreating, repositoryRequestCreated, repositoryRequestFailed:
+	case repositoryRequestAwaitingAuthorization, repositoryRequestCreating, repositoryRequestCreated, repositoryRequestFailed,
+		repositoryRequestCloning, repositoryRequestCloneFailed, repositoryRequestCloned, repositoryRequestRegistering, repositoryRequestRegistered,
+		repositoryRequestRegistrationFailed:
 		return true
 	}
 	return false
+}
+
+// visibleTo reports whether a caller may see and act on a request. A signed-in session without an access file still
+// has an authenticated login; only a truly unsigned local workspace may see every operator's requests.
+func (store *repositoryRequestStore) visibleTo(access requestAccess, item repositoryRequest) bool {
+	return (!access.enforced && access.user == "") || (access.enforced && access.admin) ||
+		(access.user != "" && item.CreatedBy != "" && strings.EqualFold(access.user, item.CreatedBy))
+}
+
+// checkoutStateComplete reports whether a stored request has the evidence its checkout state depends on.
+func (item repositoryRequest) checkoutStateComplete() bool {
+	switch item.State {
+	case repositoryRequestCloning:
+		return validHexID(item.AttemptID)
+	case repositoryRequestCloned:
+		return validHexID(item.ProjectID) && validCommitSHA(item.CloneHead)
+	case repositoryRequestRegistering, repositoryRequestRegistered:
+		return validHexID(item.ProjectID) && validCommitSHA(item.CloneHead) && validHexID(item.ProductID)
+	}
+	return true
 }
