@@ -46,7 +46,7 @@ func TestRemovingAProductArchivesItWithoutLosingHistory(t *testing.T) {
 		t.Fatalf("stored product after archive = %#v", stored)
 	}
 	// Historical objectives remain editable even if the form repeats their archived product ID.
-	if response := harness.call(http.MethodPut, "/api/v1/objectives/"+linked.ID,
+	if response := harness.call(http.MethodPatch, "/api/v1/objectives/"+linked.ID,
 		`{"title":"Orders (historical)","product_id":"`+productID+`"}`); response.Code != http.StatusOK {
 		t.Fatalf("editing objective with its retained archived link = HTTP %d %s", response.Code, response.Body.String())
 	}
