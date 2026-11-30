@@ -98,6 +98,13 @@ Both modes:
   dialog. Archived products accept no edits, new objective links or new plan execution, while existing linked
   objectives remain editable for historical metadata. Deleting a local checkout or a GitHub repository is
   not part of removal (#540).
+- Repository creation for a new product (#540) is being built in steps. The first step is
+  `POST /api/v1/repository-requests`. It validates the GitHub owner and repository name against GitHub's naming
+  rules; a signed-in user may only target their own account. It requires an online worker the caller may dispatch to,
+  and records a durable request in `repository-requests.json` with private visibility by default and the state
+  `awaiting_authorization`. `GET /api/v1/repository-requests` lists the caller's requests, including when
+  GitHub sign-in is enabled without an access-policy file; unsigned local mode retains local-only visibility.
+  No GitHub call, clone, or product registration happens yet.
 - "Archived products…" (Live) lists the caller's archived products (`GET /api/v1/products?archived=true`). Restore
   returns one to the catalog with `POST /api/v1/products/{id}/restore`, keeping its history and knowledge. It is refused
   while an active product uses the same name.
