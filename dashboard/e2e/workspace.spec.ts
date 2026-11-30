@@ -464,6 +464,26 @@ test('Live Product Workspace removes a product by archiving it, and reports a re
   await expect(page.locator('.workspace-mock-product')).toHaveCount(1);
   await expect(page.locator('.workspace-mock-heading h1')).toHaveText('Orion Analytics');
   expect(archives).toEqual([`/api/v1/products/${novaID}/archive`, `/api/v1/products/${novaID}/archive`]);
+
+  // Archived products can be restored, which returns them to the catalog.
+  const archivedNova = { ...nova };
+  await page.route((url) => url.pathname === '/api/v1/products' && url.searchParams.get('archived') === 'true',
+    (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify([archivedNova]) }));
+  const restores: string[] = [];
+  await page.route('**/api/v1/products/*/restore', async (route) => {
+    restores.push(new URL(route.request().url()).pathname);
+    products.unshift(archivedNova);
+    await route.fulfill({ status: 204 });
+  });
+  await page.getByRole('button', { name: 'Product actions' }).click();
+  await page.getByRole('menuitem', { name: 'Archived products…' }).click();
+  const archivedDialog = page.getByRole('dialog', { name: 'Archived products' });
+  await expect(archivedDialog).toContainText('Nova Platform');
+  await archivedDialog.getByRole('button', { name: 'Restore Nova Platform' }).click();
+  await expect(archivedDialog).toBeHidden();
+  await expect(page.locator('.workspace-mock-heading h1')).toHaveText('Nova Platform');
+  await expect(page.locator('.workspace-mock-product')).toHaveCount(2);
+  expect(restores).toEqual([`/api/v1/products/${novaID}/restore`]);
 });
 
 test('Live Product Workspace saves a default workflow and carries it into objective creation', async ({ page }) => {

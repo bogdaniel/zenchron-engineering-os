@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -70,5 +71,53 @@ func TestRemovingAProductArchivesItWithoutLosingHistory(t *testing.T) {
 	// Its name is free for a new product.
 	if response := harness.call(http.MethodPost, "/api/v1/products", `{"name":"Shop","repository_ids":[]}`); response.Code != http.StatusCreated {
 		t.Fatalf("reusing an archived product's name = HTTP %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestRestoringAnArchivedProductReturnsItUnlessItsNameIsTaken(t *testing.T) {
+	server, err := newPersistentMux(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, jsonRequest(method, path, strings.NewReader(body)))
+		return response
+	}
+	create := func(name string) product {
+		response := call(http.MethodPost, "/api/v1/products", `{"name":"`+name+`","repository_ids":[]}`)
+		var item product
+		if err := json.NewDecoder(response.Body).Decode(&item); err != nil || response.Code != http.StatusCreated {
+			t.Fatalf("create %s: HTTP %d %v", name, response.Code, err)
+		}
+		return item
+	}
+	shop := create("Shop")
+	if response := call(http.MethodPost, "/api/v1/products/"+shop.ID+"/archive", ""); response.Code != http.StatusNoContent {
+		t.Fatalf("archive = HTTP %d %s", response.Code, response.Body.String())
+	}
+	if archived := decodeList[product](t, call(http.MethodGet, "/api/v1/products?archived=true", "")); len(archived) != 1 ||
+		archived[0].ID != shop.ID {
+		t.Fatalf("archived list = %#v", archived)
+	}
+	replacement := create("Shop")
+	restorePath := "/api/v1/products/" + shop.ID + "/restore"
+	if response := call(http.MethodPost, restorePath, ""); response.Code != http.StatusConflict {
+		t.Fatalf("restore over a taken name = HTTP %d", response.Code)
+	}
+	if response := call(http.MethodPut, "/api/v1/products/"+replacement.ID, `{"name":"Shop 2","repository_ids":[]}`); response.Code != http.StatusOK {
+		t.Fatalf("rename the replacement = HTTP %d", response.Code)
+	}
+	if response := call(http.MethodPost, restorePath, ""); response.Code != http.StatusNoContent {
+		t.Fatalf("restore = HTTP %d %s", response.Code, response.Body.String())
+	}
+	if listed := decodeList[product](t, call(http.MethodGet, "/api/v1/products", "")); len(listed) != 2 {
+		t.Fatalf("restored product not listed: %#v", listed)
+	}
+	if archived := decodeList[product](t, call(http.MethodGet, "/api/v1/products?archived=true", "")); len(archived) != 0 {
+		t.Fatalf("restored product still archived: %#v", archived)
+	}
+	if response := call(http.MethodPost, restorePath, ""); response.Code != http.StatusNotFound {
+		t.Fatalf("restoring an active product = HTTP %d", response.Code)
 	}
 }

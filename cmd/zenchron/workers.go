@@ -184,6 +184,7 @@ func newMuxWithStores(
 	mux.HandleFunc("GET /api/v1/products", products.list)
 	mux.HandleFunc("POST /api/v1/products", products.create)
 	mux.HandleFunc("PUT /api/v1/products/{id}", products.update)
+	mux.HandleFunc("POST /api/v1/products/{id}/restore", products.restoreHandler)
 	mux.HandleFunc("GET /api/v1/agent-runs", runs.list)
 	mux.HandleFunc("GET /api/v1/agent-runs/{id}/diff", runs.authorized(runs.diff))
 	mux.HandleFunc("POST /api/v1/agent-runs/{id}/cancel", runs.authorized(runs.cancel))

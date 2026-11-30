@@ -1,4 +1,5 @@
 import { Fragment, useState } from 'react';
+import { ArchivedProducts } from './ArchivedProducts';
 import type { CSSProperties, ReactNode } from 'react';
 import { Badge, Button, Menu, Modal, Progress, Text, TextInput } from '@mantine/core';
 import {
@@ -94,6 +95,7 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('Overview');
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
   const [removeError, setRemoveError] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
   const [removePending, setRemovePending] = useState(false);
   const [focus, setFocus] = useState<WorkspaceFocus>('All sections');
   const [roadmapView, setRoadmapView] = useState<'Roadmap' | 'Timeline'>('Roadmap');
@@ -200,6 +202,7 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
             <Menu.Item color="red" disabled={!selected || !source.removeProduct}
               title={source.removeProduct ? undefined : 'Products are not stored in this preview.'}
               onClick={() => { if (!selected) return; setRemoveError(''); setRemoving({ id: selected.id, name: selected.name }); }}>Remove product…</Menu.Item>
+            <Menu.Item disabled={!source.removeProduct} onClick={() => setShowArchived(true)}>Archived products…</Menu.Item>
             <Menu.Item component="a" href="#projects">Open repository inventory</Menu.Item>
             {/* The directory is hidden on narrow screens; this keeps product switching reachable there. */}
             {products.length > 0 && <Menu.Label>Switch product</Menu.Label>}
@@ -408,6 +411,8 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
         }}>Remove product</Button>
       </div>
     </Modal>
+    {source.removeProduct && <ArchivedProducts opened={showArchived} onClose={() => setShowArchived(false)}
+      onRestored={(productID) => { setShowArchived(false); selectProduct(productID); }} />}
     <ProductEditor opened={editor !== null} live={!designPreview}
       product={editor?.productID ? source.editable(editor.productID) : undefined}
       projects={source.repositories} repositoryNote={source.editorNote} onClose={() => setEditor(null)}
