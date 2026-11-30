@@ -115,6 +115,15 @@ Both modes:
   repository URL, or `failed` with the reason. The token is never stored. An existing repository (422) is never
   adopted. A request left in `creating` means the outcome is unknown and must be checked on GitHub. The GitHub App
   needs the Repository creation permission and this callback URL registered.
+- Step 3 clones and registers the repository. A created request is assigned to its worker through the heartbeat
+  reply (`clones`), and the request becomes `cloning`. The worker clones `https://github.com/<owner>/<name>.git`
+  with its own Git credentials (the owner's token was discarded) into a staging folder. It keeps the clone only when
+  its origin is exactly that repository, then moves it to `<projects root>/<name>`. It never overwrites or adopts
+  an existing folder, and it refuses a repository its `worker.json` does not list. Failures are reported in the
+  next heartbeat (`clone_results`) and recorded as `clone_failed`, which is not retried. When the worker reports a
+  checkout whose origin is the created repository, the product is registered for the request's creator, linked to
+  that checkout, and the request becomes `registered`. A name clash records `registration_failed`. GitHub's
+  immutable repository ID is stored as `github_id`.
 - "Archived products…" (Live) lists the caller's archived products (`GET /api/v1/products?archived=true`). Restore
   returns one to the catalog with `POST /api/v1/products/{id}/restore`, keeping its history and knowledge. It is refused
   while an active product uses the same name.

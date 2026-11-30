@@ -116,13 +116,15 @@ func (store *repositoryRequestStore) callback(w http.ResponseWriter, r *http.Req
 		return
 	}
 	store.mu.Unlock()
-	repositoryURL, problem := store.createOnGitHub(r, item, code)
+	repositoryURL, gitHubID, problem := store.createOnGitHub(r, item, code)
 	next := repositoryRequestCreated
 	if problem != "" {
 		next = repositoryRequestFailed
 	}
 	store.mu.Lock()
-	err := store.finishLocked(store.items[item.ID], next, repositoryURL, problem)
+	current := store.items[item.ID]
+	current.GitHubID = gitHubID
+	err := store.finishLocked(current, next, repositoryURL, problem)
 	store.mu.Unlock()
 	if err != nil {
 		http.Error(w, "the repository outcome could not be saved; check GitHub before retrying", http.StatusInternalServerError)
@@ -143,40 +145,40 @@ func (store *repositoryRequestStore) finishLocked(item repositoryRequest, state,
 	return nil
 }
 
-// createOnGitHub returns the new repository's URL, or a message saying why nothing was created.
-func (store *repositoryRequestStore) createOnGitHub(r *http.Request, item repositoryRequest, code string) (string, string) {
+// createOnGitHub returns the new repository's URL and immutable GitHub ID, or a message saying why nothing was created.
+func (store *repositoryRequestStore) createOnGitHub(r *http.Request, item repositoryRequest, code string) (string, int64, string) {
 	token, err := exchangeGitHubCode(r.Context(), store.oauth, code, store.oauth.publicURL.String()+repositoryCreateCallback)
 	if err != nil {
 		log.Printf("repository authorization exchange failed: %v", err)
-		return "", "GitHub authorization could not be completed"
+		return "", 0, "GitHub authorization could not be completed"
 	}
 	user, err := lookupGitHubUser(r.Context(), store.oauth, token)
 	if err != nil {
-		return "", "GitHub did not confirm which account authorized"
+		return "", 0, "GitHub did not confirm which account authorized"
 	}
 	if !strings.EqualFold(user.Login, item.Owner) {
-		return "", fmt.Sprintf("GitHub authorized %s, not %s; nothing was created", user.Login, item.Owner)
+		return "", 0, fmt.Sprintf("GitHub authorized %s, not %s; nothing was created", user.Login, item.Owner)
 	}
 	body, _ := json.Marshal(map[string]any{"name": item.Name, "private": item.Private, "auto_init": true})
 	request, err := gitHubUserRequest(r.Context(), store.oauth, http.MethodPost, "/user/repos", token, bytes.NewReader(body))
 	if err != nil {
-		return "", "could not build the GitHub request"
+		return "", 0, "could not build the GitHub request"
 	}
 	request.Header.Set("Content-Type", "application/json")
 	response, err := store.oauth.httpClient().Do(request)
 	if err != nil {
 		// The request may have reached GitHub; say so instead of claiming nothing happened.
-		return "", "GitHub did not answer; check whether the repository exists before retrying"
+		return "", 0, "GitHub did not answer; check whether the repository exists before retrying"
 	}
 	defer response.Body.Close()
 	switch response.StatusCode {
 	case http.StatusCreated:
 	case http.StatusUnprocessableEntity:
-		return "", "a repository with this name already exists or the name was refused; it was not adopted"
+		return "", 0, "a repository with this name already exists or the name was refused; it was not adopted"
 	case http.StatusForbidden, http.StatusNotFound, http.StatusUnauthorized:
-		return "", "GitHub refused: the app lacks the Repository creation permission or was not authorized"
+		return "", 0, "GitHub refused: the app lacks the Repository creation permission or was not authorized"
 	default:
-		return "", fmt.Sprintf("GitHub returned HTTP %d; nothing was recorded as created", response.StatusCode)
+		return "", 0, fmt.Sprintf("GitHub returned HTTP %d; nothing was recorded as created", response.StatusCode)
 	}
 	var created struct {
 		ID       int64  `json:"id"`
@@ -189,7 +191,7 @@ func (store *repositoryRequestStore) createOnGitHub(r *http.Request, item reposi
 		} `json:"owner"`
 	}
 	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&created); err != nil {
-		return "", "GitHub created the repository but its response could not be verified; inspect GitHub"
+		return "", 0, "GitHub created the repository but its response could not be verified; inspect GitHub"
 	}
 	// A 201 alone is not sufficient authority for later cloning or product registration.
 	// Bind the stored URL to GitHub's exact repository identity and requested visibility.
@@ -201,7 +203,7 @@ func (store *repositoryRequestStore) createOnGitHub(r *http.Request, item reposi
 		!strings.EqualFold(created.Name, item.Name) ||
 		!strings.EqualFold(created.FullName, item.Owner+"/"+item.Name) ||
 		created.Private == nil || *created.Private != item.Private {
-		return "", "GitHub may have created a repository, but its owner, name, visibility or URL did not match; inspect GitHub"
+		return "", 0, "GitHub may have created a repository, but its owner, name, visibility or URL did not match; inspect GitHub"
 	}
-	return created.HTMLURL, ""
+	return created.HTMLURL, created.ID, ""
 }

@@ -110,6 +110,9 @@ type Heartbeat struct {
 	Providers       []ProviderStatus `json:"providers,omitempty"`
 	ProtocolVersion int              `json:"protocol_version,omitempty"`
 	ReleaseRevision string           `json:"release_revision,omitempty"`
+	// CloneResults reports clone commands that failed since the last heartbeat. A successful clone is reported
+	// by the checkout appearing in Projects.
+	CloneResults []CloneResult `json:"clone_results,omitempty"`
 }
 
 const (
@@ -124,7 +127,24 @@ type SkippedProject struct {
 
 type HeartbeatReply struct {
 	SkippedProjects []SkippedProject `json:"skipped_projects,omitempty"`
+	// Clones asks the worker to clone repositories the owner created for new products (#540).
+	Clones []CloneCommand `json:"clones,omitempty"`
 }
+
+// CloneCommand names a GitHub repository to clone into the worker's projects root as <Name>.
+type CloneCommand struct {
+	RequestID string `json:"request_id"`
+	Owner     string `json:"owner"`
+	Name      string `json:"name"`
+}
+
+type CloneResult struct {
+	RequestID string `json:"request_id"`
+	Error     string `json:"error"`
+}
+
+// MaxCloneResults bounds the clone results one heartbeat may carry.
+const MaxCloneResults = 16
 
 type AgentProfile struct {
 	Provider     string        `json:"provider"`

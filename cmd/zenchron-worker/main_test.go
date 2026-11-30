@@ -79,12 +79,13 @@ func TestSendHeartbeatUsesWorkerEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	skipped, err := sendHeartbeat(context.Background(), server.Client(), baseURL,
+	reply, err := sendHeartbeat(context.Background(), server.Client(), baseURL,
 		"0123456789abcdef0123456789abcdef", workerapi.Heartbeat{Name: "dev-machine",
 			Projects: wireProjects([]discoveredProject{project})})
 	if err != nil {
 		t.Fatalf("sendHeartbeat: %v", err)
 	}
+	skipped := reply.SkippedProjects
 	if len(skipped) != 1 || skipped[0].ID != project.ID || skipped[0].Reason != workerapi.SkippedProjectRepositoryNotGranted {
 		t.Fatalf("skipped projects = %#v", skipped)
 	}

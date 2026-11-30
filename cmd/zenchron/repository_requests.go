@@ -35,10 +35,14 @@ type repositoryRequest struct {
 	WorkerName string `json:"worker_name"`
 	State      string `json:"state"`
 	// RepositoryURL is set once GitHub created the repository; Error says why a request failed.
-	RepositoryURL string    `json:"repository_url,omitempty"`
-	Error         string    `json:"error,omitempty"`
-	CreatedBy     string    `json:"created_by,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
+	RepositoryURL string `json:"repository_url,omitempty"`
+	Error         string `json:"error,omitempty"`
+	// GitHubID is GitHub's immutable repository ID, recorded when creation is verified.
+	GitHubID int64 `json:"github_id,omitempty"`
+	// ProductID is the product registered once the worker's checkout of the repository is reported.
+	ProductID string    `json:"product_id,omitempty"`
+	CreatedBy string    `json:"created_by,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type repositoryRequestStore struct {
@@ -50,6 +54,8 @@ type repositoryRequestStore struct {
 	// oauth is the GitHub sign-in configuration; nil when sign-in is not configured, which disables creation.
 	oauth   *authConfig
 	pending map[string]pendingRepositoryAuthorization
+	// registerProduct adds the product for a cloned repository; set when the store is wired to the product store.
+	registerProduct func(repositoryRequest, projectRecord) (string, error)
 }
 
 func openRepositoryRequestStore(path string) (*repositoryRequestStore, error) {
@@ -170,7 +176,8 @@ func (store *repositoryRequestStore) list(w http.ResponseWriter, r *http.Request
 
 func validRepositoryRequestState(state string) bool {
 	switch state {
-	case repositoryRequestAwaitingAuthorization, repositoryRequestCreating, repositoryRequestCreated, repositoryRequestFailed:
+	case repositoryRequestAwaitingAuthorization, repositoryRequestCreating, repositoryRequestCreated, repositoryRequestFailed,
+		repositoryRequestCloning, repositoryRequestCloneFailed, repositoryRequestRegistered, repositoryRequestRegistrationFailed:
 		return true
 	}
 	return false

@@ -116,6 +116,7 @@ func run() error {
 	ticker := time.NewTicker(workerHeartbeatInterval)
 	defer ticker.Stop()
 	var previousSkipped []workerapi.SkippedProject
+	var cloneResults []workerapi.CloneResult
 	for {
 		projects, err := discoverServedProjects(projectsRoot, workerID, config)
 		if err != nil {
@@ -132,12 +133,15 @@ func run() error {
 				providers = runner.providerStatuses(ctx)
 			}
 			heartbeat := workerapi.Heartbeat{Name: name, Projects: wireProjects(projects), Providers: providers,
-				ProtocolVersion: workerapi.ProtocolVersion, ReleaseRevision: os.Getenv("ZENCHRON_RELEASE_REVISION")}
-			skipped, err := sendHeartbeat(ctx, runner.client, baseURL, workerID, heartbeat)
+				ProtocolVersion: workerapi.ProtocolVersion, ReleaseRevision: os.Getenv("ZENCHRON_RELEASE_REVISION"),
+				CloneResults: cloneResults}
+			reply, err := sendHeartbeat(ctx, runner.client, baseURL, workerID, heartbeat)
 			if err != nil {
 				log.Printf("worker heartbeat failed: %v", err)
 			} else {
-				previousSkipped = reportSkippedProjects(log.Writer(), previousSkipped, skipped, projects)
+				previousSkipped = reportSkippedProjects(log.Writer(), previousSkipped, reply.SkippedProjects, projects)
+				// Failures are reported on the next heartbeat; a successful clone shows up as a discovered project.
+				cloneResults = runClones(ctx, projectsRoot, reply.Clones, config)
 				if providersReady {
 					if err := runner.dispatch(ctx, projects); err != nil {
 						log.Printf("worker command failed: %v", err)
@@ -260,32 +264,32 @@ func newWorkerHTTPClient(token string) *http.Client {
 
 func sendHeartbeat(
 	ctx context.Context, client *http.Client, baseURL *url.URL, id string, heartbeat workerapi.Heartbeat,
-) ([]workerapi.SkippedProject, error) {
+) (workerapi.HeartbeatReply, error) {
 	endpoint := *baseURL
 	endpoint.Path = strings.TrimRight(endpoint.Path, "/") + "/api/v1/workers/" + id + "/heartbeat"
 	body, err := json.Marshal(heartbeat)
 	if err != nil {
-		return nil, fmt.Errorf("encode heartbeat: %w", err)
+		return workerapi.HeartbeatReply{}, fmt.Errorf("encode heartbeat: %w", err)
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPut, endpoint.String(), bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("create heartbeat request: %w", err)
+		return workerapi.HeartbeatReply{}, fmt.Errorf("create heartbeat request: %w", err)
 	}
 	request.Header.Set("Content-Type", "application/json")
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("send heartbeat: %w", err)
+		return workerapi.HeartbeatReply{}, fmt.Errorf("send heartbeat: %w", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
-		return nil, fmt.Errorf("heartbeat returned HTTP %d", response.StatusCode)
+		return workerapi.HeartbeatReply{}, fmt.Errorf("heartbeat returned HTTP %d", response.StatusCode)
 	}
 	var reply workerapi.HeartbeatReply
 	if err := json.NewDecoder(io.LimitReader(response.Body, workerapi.MaxJSONRequestBodySize)).Decode(&reply); err != nil {
-		return nil, fmt.Errorf("decode heartbeat response: %w", err)
+		return workerapi.HeartbeatReply{}, fmt.Errorf("decode heartbeat response: %w", err)
 	}
-	return reply.SkippedProjects, nil
+	return reply, nil
 }
 
 func reportSkippedProjects(

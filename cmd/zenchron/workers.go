@@ -31,6 +31,8 @@ type workerRegistry struct {
 	projects map[string]projectRecord
 	github   gitHubClient
 	runs     *agentRunStore
+	// repositoryCheckouts advances created repositories for a worker and returns its clone commands (#540).
+	repositoryCheckouts func(workerID string, projects []projectRecord, results []workerapi.CloneResult) []workerapi.CloneCommand
 }
 
 // ponytail: worker presence resets on restart; persist it only if offline history becomes a requirement.
@@ -138,6 +140,8 @@ func newMuxWithStores(
 		products.repositoryRequests = &repositoryRequestStore{items: map[string]repositoryRequest{}, pending: map[string]pendingRepositoryAuthorization{}}
 	}
 	products.repositoryRequests.onlineWorker = registry.onlineWorker
+	products.repositoryRequests.registerProduct = products.registerCreatedRepository
+	registry.repositoryCheckouts = products.repositoryRequests.checkouts
 	if runs.graphs == nil {
 		runs.graphs = newWorkGraphStore(runs, objectives, agents, workflows)
 	}
@@ -358,6 +362,19 @@ func (registry *workerRegistry) heartbeat(w http.ResponseWriter, r *http.Request
 		http.Error(w, "too many projects in heartbeat", http.StatusBadRequest)
 		return
 	}
+	if len(request.CloneResults) > workerapi.MaxCloneResults {
+		http.Error(w, "too many clone results in heartbeat", http.StatusBadRequest)
+		return
+	}
+	for i := range request.CloneResults {
+		result := &request.CloneResults[i]
+		result.RequestID = strings.ToLower(result.RequestID)
+		result.Error = strings.TrimSpace(result.Error)
+		if !validHexID(result.RequestID) || result.Error == "" || len(result.Error) > workerapi.MaxRunErrorSize {
+			http.Error(w, "clone results are invalid", http.StatusBadRequest)
+			return
+		}
+	}
 	if !validProviderStatuses(request.Providers) {
 		http.Error(w, "worker providers are invalid", http.StatusBadRequest)
 		return
@@ -441,8 +458,21 @@ func (registry *workerRegistry) heartbeat(w http.ResponseWriter, r *http.Request
 			Head: reportedHead(project.Head), WorkerID: id, WorkerName: request.Name, LastSeen: now,
 		}
 	}
+	registered := make([]projectRecord, 0, len(request.Projects))
+	for _, project := range registry.projects {
+		if project.WorkerID == id {
+			registered = append(registered, project)
+		}
+	}
 	registry.mu.Unlock()
-	writeJSON(w, http.StatusOK, worker)
+	reply := struct {
+		workerRecord
+		Clones []workerapi.CloneCommand `json:"clones,omitempty"`
+	}{workerRecord: worker}
+	if registry.repositoryCheckouts != nil {
+		reply.Clones = registry.repositoryCheckouts(id, registered, request.CloneResults)
+	}
+	writeJSON(w, http.StatusOK, reply)
 }
 
 func validProviderStatuses(providers []workerapi.ProviderStatus) bool {
