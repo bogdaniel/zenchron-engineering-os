@@ -59,3 +59,80 @@ func TestRepositoryRequestValidatesAndPreviewsWithoutCreatingAnything(t *testing
 		t.Fatalf("requests after restart = %#v", requests)
 	}
 }
+
+func TestRepositoryRequestPolicyEnforcesWorkerAndCreatorBoundaries(t *testing.T) {
+	h := newAccessHarness(t)
+	for _, worker := range []struct{ id, token string }{
+		{aliceWorkerID, aliceToken}, {bobWorkerID, bobToken}, {sharedWorkerID, sharedToken},
+	} {
+		if got := h.heartbeat(worker.id, worker.token, ""); got != http.StatusOK {
+			t.Fatalf("heartbeat for %s = HTTP %d", worker.id, got)
+		}
+	}
+	create := func(login, owner, name, workerID string) *httptest.ResponseRecorder {
+		return h.user(login, http.MethodPost, "/api/v1/repository-requests",
+			`{"owner":"`+owner+`","name":"`+name+`","worker_id":"`+workerID+`"}`)
+	}
+	if r := create("alice", "bob", "wrong-owner", aliceWorkerID); r.Code != http.StatusForbidden {
+		t.Fatalf("Alice submitting under Bob's account = HTTP %d: %s", r.Code, r.Body.String())
+	}
+	if r := create("alice", "alice", "wrong-worker", bobWorkerID); r.Code != http.StatusBadRequest {
+		t.Fatalf("Alice submitting on Bob's worker = HTTP %d: %s", r.Code, r.Body.String())
+	}
+	for _, item := range []struct{ login, name, worker string }{
+		{"alice", "alice-own", aliceWorkerID}, {"alice", "alice-shared", sharedWorkerID},
+		{"bob", "bob-own", bobWorkerID},
+	} {
+		if r := create(item.login, item.login, item.name, item.worker); r.Code != http.StatusCreated {
+			t.Fatalf("%s/%s = HTTP %d: %s", item.login, item.name, r.Code, r.Body.String())
+		}
+	}
+	for _, item := range []struct{ login string; want int }{{"alice", 2}, {"bob", 1}} {
+		got := decodeList[repositoryRequest](t, h.user(item.login, http.MethodGet, "/api/v1/repository-requests", ""))
+		if len(got) != item.want {
+			t.Fatalf("%s sees %d requests, want %d: %#v", item.login, len(got), item.want, got)
+		}
+		for _, req := range got {
+			if req.CreatedBy != item.login || req.Owner != item.login {
+				t.Fatalf("%s can see request belonging to %s: %#v", item.login, req.CreatedBy, req)
+			}
+		}
+	}
+}
+
+func TestRepositoryRequestSignedInWithoutPolicyCannotCrossAccountOrReadOthers(t *testing.T) {
+	// newMux is deliberately in memory. An auth-only deployment has a login but no access policy.
+	server := newMux()
+	call := func(login, method, path, body string) *httptest.ResponseRecorder {
+		request := jsonRequest(method, path, strings.NewReader(body))
+		request.RemoteAddr = "127.0.0.1:41000"
+		if login != "" {
+			request = withRequestAccess(request, requestAccess{user: login})
+		}
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, request)
+		return response
+	}
+	if r := call("", http.MethodPut, "/api/v1/workers/"+testWorkerID+"/heartbeat",
+		`{"name":"Mac","providers":[],"projects":[]}`); r.Code != http.StatusOK {
+		t.Fatalf("heartbeat = HTTP %d: %s", r.Code, r.Body.String())
+	}
+	create := func(login, owner, name string) *httptest.ResponseRecorder {
+		return call(login, http.MethodPost, "/api/v1/repository-requests",
+			`{"owner":"`+owner+`","name":"`+name+`","worker_id":"`+testWorkerID+`"}`)
+	}
+	if r := create("alice", "bob", "other-owner"); r.Code != http.StatusForbidden {
+		t.Fatalf("signed-in cross-account request = HTTP %d: %s", r.Code, r.Body.String())
+	}
+	for _, item := range []struct{ login, name string }{{"alice", "alice-repo"}, {"bob", "bob-repo"}} {
+		if r := create(item.login, item.login, item.name); r.Code != http.StatusCreated {
+			t.Fatalf("in-memory request from %s = HTTP %d: %s", item.login, r.Code, r.Body.String())
+		}
+	}
+	for _, login := range []string{"alice", "bob"} {
+		got := decodeList[repositoryRequest](t, call(login, http.MethodGet, "/api/v1/repository-requests", ""))
+		if len(got) != 1 || got[0].CreatedBy != login {
+			t.Fatalf("%s sees cross-account requests: %#v", login, got)
+		}
+	}
+}

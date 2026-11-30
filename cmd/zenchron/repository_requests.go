@@ -57,8 +57,12 @@ func openRepositoryRequestStore(path string) (*repositoryRequestStore, error) {
 		return nil, fmt.Errorf("load repository requests: %w", err)
 	}
 	if exists {
+		if state.Version != stateFileVersion || state.Items == nil || len(state.Items) > maxRepositoryRequests {
+			return nil, fmt.Errorf("load repository requests: unsupported or invalid state")
+		}
 		for id, item := range state.Items {
-			if item.ID != id || !validHexID(id) || validateRepositoryTarget(item.Owner, item.Name) != "" || item.CreatedAt.IsZero() {
+			if item.ID != id || !validHexID(id) || validateRepositoryTarget(item.Owner, item.Name) != "" || item.CreatedAt.IsZero() ||
+				item.State != repositoryRequestAwaitingAuthorization || !validHexID(item.WorkerID) {
 				return nil, fmt.Errorf("load repository requests: request %q is invalid", id)
 			}
 			store.items[id] = item
@@ -68,6 +72,9 @@ func openRepositoryRequestStore(path string) (*repositoryRequestStore, error) {
 }
 
 func (store *repositoryRequestStore) persistLocked() error {
+	if store.path == "" {
+		return nil
+	}
 	return writeStateFile(store.path, struct {
 		Version int                          `json:"version"`
 		Items   map[string]repositoryRequest `json:"items"`
@@ -103,7 +110,7 @@ func (store *repositoryRequestStore) create(w http.ResponseWriter, r *http.Reque
 	}
 	access := accessFor(r)
 	// A signed-in user may only target their own account here; organizations need their own permission check later.
-	if access.enforced && !strings.EqualFold(input.Owner, access.user) {
+	if (access.enforced || access.user != "") && !strings.EqualFold(input.Owner, access.user) {
 		http.Error(w, "owner must be your own GitHub account", http.StatusForbidden)
 		return
 	}
@@ -143,7 +150,10 @@ func (store *repositoryRequestStore) list(w http.ResponseWriter, r *http.Request
 	store.mu.Lock()
 	items := make([]repositoryRequest, 0, len(store.items))
 	for _, item := range store.items {
-		if !access.enforced || access.admin || access.owns(item.CreatedBy) {
+		// A signed-in session without an access file still has an authenticated login.
+		// Only a truly unsigned local workspace may list every operator's requests.
+		if (!access.enforced && access.user == "") || (access.enforced && access.admin) ||
+			(access.user != "" && item.CreatedBy != "" && strings.EqualFold(access.user, item.CreatedBy)) {
 			items = append(items, item)
 		}
 	}
