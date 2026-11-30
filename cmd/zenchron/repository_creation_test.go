@@ -10,11 +10,11 @@ import (
 )
 
 type fakeRepositoryGitHub struct {
-	login       string
-	status      int
-	creates     []map[string]any
-	responseURL string
-	responseOwner string
+	login           string
+	status          int
+	creates         []map[string]any
+	responseURL     string
+	responseOwner   string
 	responsePrivate *bool
 }
 
