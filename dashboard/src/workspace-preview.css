@@ -294,3 +294,9 @@
 .workspace-mock-card.is-hidden { display: none; }
 .workspace-archived-products { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .workspace-archived-products li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.repository-request-form { display: grid; gap: 10px; }
+.repository-requests { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.repository-requests li { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 10px; }
+.repository-requests li > button { flex-shrink: 0; }
+.repository-request-text { display: grid; flex: 1 1 220px; gap: 2px; min-width: 0; }
+.repository-request-name, .repository-request-text a { overflow-wrap: anywhere; }

@@ -137,6 +137,12 @@ Both modes:
   checkout with the same origin is never adopted. Failed or uncertain steps wait for the creator's explicit
   `POST /api/v1/repository-requests/{id}/retry`. A retry dispatches a new clone attempt (late results of the old
   one are ignored; an existing folder is still refused) or verifies the registration again.
+- "New repository…" (Live, Product actions menu) is the dashboard for repository creation. The owner is the signed-in
+  GitHub login (the local workspace is asked to sign in), and the repository name, an online worker, and the private
+  checkbox (on by default) are chosen. "Create request" saves the request without touching GitHub. "Authorize on
+  GitHub" opens the authorization URL. Each request shows its state in words, its error, and its GitHub link; the
+  list refreshes every 5 s. "Retry" appears for `cloning`, `clone_failed` and `registration_failed`, and "Open
+  product" selects the registered product.
 - "Archived products…" (Live) lists the caller's archived products (`GET /api/v1/products?archived=true`). Restore
   returns one to the catalog with `POST /api/v1/products/{id}/restore`, keeping its history and knowledge. It is refused
   while an active product uses the same name.
