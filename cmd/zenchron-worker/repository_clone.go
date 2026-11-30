@@ -188,9 +188,10 @@ func cloneRepository(ctx context.Context, root, workerID string, command workera
 		return fail("the clone command is invalid")
 	}
 	remote := "github.com/" + command.Owner + "/" + command.Name
-	// A new clone needs an explicit operator grant, even though a worker without worker.json serves what it finds.
-	if config == nil || !config.serves(remote) {
-		return fail(fmt.Sprintf("this worker's worker.json does not list %s; add it there to allow the clone", remote))
+	// A new clone needs the worker's own account or an explicit operator grant, even on a worker without worker.json.
+	if !config.grants(remote) {
+		return fail(fmt.Sprintf("this worker clones only repositories of its own GitHub account or listed in worker.json, "+
+			"and %s is neither; sign the worker's Git in to the owning account or list it in worker.json", remote))
 	}
 	absoluteRoot, err := filepath.Abs(root)
 	if err != nil {

@@ -133,8 +133,11 @@ Both modes:
 - Step 3 clones and registers the repository. Each step's state is saved before its side effect. A clone command
   is sent only after `cloning` and a new `attempt_id` are saved, and a registration starts only after
   `registering` and its pre-assigned product ID are saved. A created request is sent once per attempt to its worker
-  in the heartbeat reply (`clones`). The worker clones in the background, so heartbeats continue. It refuses any
-  repository its `worker.json` does not list, either by name or under an account wildcard such as
+  in the heartbeat reply (`clones`). The worker clones in the background, so heartbeats continue. It clones
+  repositories directly under its own GitHub account without any configuration: at startup it reads the
+  credential its Git already uses for github.com (from Git's credential helper, never the control plane), asks
+  GitHub `GET /user` for its login, and discards the token. If that finds no account, nothing is widened. It
+  refuses any other repository its `worker.json` does not list, either by name or under an account wildcard such as
   `github.com/<account>/*` (GitHub host only, one valid GitHub account, direct repositories only; no `*`,
   host-wide or nested forms; only the operator edits this file, never the control plane).
   GitHub name matching is case-insensitive, exact repository grants take precedence even with different case,

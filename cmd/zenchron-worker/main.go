@@ -117,6 +117,7 @@ func run() error {
 	ticker := time.NewTicker(workerHeartbeatInterval)
 	defer ticker.Stop()
 	var previousSkipped []workerapi.SkippedProject
+	config = withGitHubAccount(ctx, config)
 	clones := &cloner{root: projectsRoot, workerID: workerID, config: config,
 		receipts: filepath.Join(identity, "zenchron", "clone-receipts")}
 	clones.loadReceipts()

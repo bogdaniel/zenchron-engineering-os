@@ -69,7 +69,8 @@ func TestCloneRepositoryPublishesARequestBoundCheckout(t *testing.T) {
 func TestCloneRepositoryNeedsAnExplicitGrantAndNeverTouchesExistingFolders(t *testing.T) {
 	serveFakeGitHub(t, "shop", "file://"+bareRepository(t))
 	root := t.TempDir()
-	for _, config := range []*workerConfig{nil, {Repositories: map[string]repositoryConfig{"github.com/alice/other": {}}}} {
+	for _, config := range []*workerConfig{nil, {Repositories: map[string]repositoryConfig{"github.com/alice/other": {}}},
+		{unlisted: true}, {unlisted: true, account: "bob"}} {
 		if result := cloneRepository(context.Background(), root, cloneTestWorkerID, shopCommand(), config); !strings.Contains(result.Error, "worker.json") {
 			t.Fatalf("ungranted clone = %#v", result)
 		}
