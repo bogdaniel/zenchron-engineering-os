@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -47,7 +48,8 @@ func newCheckoutFixture(t *testing.T) *checkoutFixture {
 }
 
 func (f *checkoutFixture) heartbeat(projects []projectRecord, results ...workerapi.CloneResult) []workerapi.CloneCommand {
-	return f.requests.checkouts(testWorkerID, projects, results)
+	commands, _ := f.requests.checkouts(testWorkerID, projects, results)
+	return commands
 }
 
 // success is the worker's result for the current attempt's successful clone.
@@ -240,5 +242,52 @@ func TestCheckoutStepsWaitForTheirStateToBeSaved(t *testing.T) {
 	restarted, err := openRepositoryRequestStore(path)
 	if err != nil || restarted.items[f.id].State != repositoryRequestCloning {
 		t.Fatalf("saved state after failed writes = %#v %v", restarted.items[f.id], err)
+	}
+}
+
+// A heartbeat must never acknowledge a published clone until its request's state has been
+// persisted. Otherwise the worker deletes its recovery receipt after HTTP 200 and a
+// control-plane restart loses the only successful clone evidence.
+func TestWorkerHeartbeatDoesNotAcknowledgeUnpersistedCloneReceipt(t *testing.T) {
+	f := newCheckoutFixture(t)
+	if commands := f.heartbeat(nil); len(commands) != 1 {
+		t.Fatalf("initial clone dispatch = %#v", commands)
+	}
+	result := f.success(checkoutHead)
+	originalPath := f.requests.path
+	f.requests.path = filepath.Join(t.TempDir(), "missing", "repository-requests.json")
+	registry := newWorkerRegistry()
+	registry.repositoryCheckouts = f.requests.checkouts
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /api/v1/workers/{id}/heartbeat", registry.heartbeat)
+	body, err := json.Marshal(workerapi.Heartbeat{
+		Name: "dev-machine",
+		Projects: []workerapi.Project{{
+			ID: checkoutProjectID, Name: "shop", Branch: "main",
+			Remote: "github.com/alice/shop", Head: checkoutHead,
+		}},
+		CloneResults: []workerapi.CloneResult{result},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func() int {
+		request := jsonRequest(http.MethodPut, "/api/v1/workers/"+testWorkerID+"/heartbeat", strings.NewReader(string(body)))
+		response := httptest.NewRecorder()
+		mux.ServeHTTP(response, request)
+		return response.Code
+	}
+	if code := call(); code != http.StatusServiceUnavailable {
+		t.Fatalf("unpersisted clone result was acknowledged with HTTP %d", code)
+	}
+	if got := f.request(); got.State != repositoryRequestCloning || got.ProjectID != "" || got.ProductID != "" {
+		t.Fatalf("state was advanced without persistence: %#v", got)
+	}
+	f.requests.path = originalPath
+	if code := call(); code != http.StatusOK {
+		t.Fatalf("retry with restored persistence = HTTP %d", code)
+	}
+	if got := f.settled(); got.State != repositoryRequestRegistered || f.productCount() != 1 {
+		t.Fatalf("replayed receipt was not registered: %#v, products=%d", got, f.productCount())
 	}
 }

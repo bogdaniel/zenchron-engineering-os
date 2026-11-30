@@ -30,7 +30,7 @@ const (
 // checkouts records this worker's clone results, dispatches newly created requests once per attempt, and
 // advances cloned and interrupted registrations. Every transition is persisted before its side effect: a clone
 // command is returned, and a registration is started, only after the new state is durably saved.
-func (store *repositoryRequestStore) checkouts(workerID string, projects []projectRecord, results []workerapi.CloneResult) []workerapi.CloneCommand {
+func (store *repositoryRequestStore) checkouts(workerID string, projects []projectRecord, results []workerapi.CloneResult) ([]workerapi.CloneCommand, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	previous := make(map[string]repositoryRequest)
@@ -91,13 +91,15 @@ func (store *repositoryRequestStore) checkouts(workerID string, projects []proje
 			for id, item := range previous {
 				store.items[id] = item
 			}
-			return []workerapi.CloneCommand{}
+			// The worker must retry the same result: HTTP success would discard its durable clone receipt
+			// even though this control plane has not accepted the result on disk.
+			return nil, fmt.Errorf("persist repository checkout outcome: %w", err)
 		}
 	}
 	for _, item := range starts {
 		store.startRegistrationLocked(item)
 	}
-	return commands
+	return commands, nil
 }
 
 // checkoutReported reports whether this heartbeat registered the request's own clone: the project the clone result

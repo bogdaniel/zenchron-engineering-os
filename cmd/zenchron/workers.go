@@ -32,7 +32,7 @@ type workerRegistry struct {
 	github   gitHubClient
 	runs     *agentRunStore
 	// repositoryCheckouts advances created repositories for a worker and returns its clone commands (#540).
-	repositoryCheckouts func(workerID string, projects []projectRecord, results []workerapi.CloneResult) []workerapi.CloneCommand
+	repositoryCheckouts func(workerID string, projects []projectRecord, results []workerapi.CloneResult) ([]workerapi.CloneCommand, error)
 }
 
 // ponytail: worker presence resets on restart; persist it only if offline history becomes a requirement.
@@ -476,7 +476,14 @@ func (registry *workerRegistry) heartbeat(w http.ResponseWriter, r *http.Request
 		Clones []workerapi.CloneCommand `json:"clones,omitempty"`
 	}{workerRecord: worker}
 	if registry.repositoryCheckouts != nil {
-		reply.Clones = registry.repositoryCheckouts(id, registered, request.CloneResults)
+		commands, err := registry.repositoryCheckouts(id, registered, request.CloneResults)
+		if err != nil {
+			// A non-2xx response makes the worker retain/replay clone results and their receipts.
+			// Never acknowledge receipt of a clone before the request transition is durable.
+			http.Error(w, "repository checkout state could not be saved; retry heartbeat", http.StatusServiceUnavailable)
+			return
+		}
+		reply.Clones = commands
 	}
 	writeJSON(w, http.StatusOK, reply)
 }
