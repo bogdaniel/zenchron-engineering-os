@@ -293,7 +293,11 @@
 .workspace-mock-grid.no-primary-cards { display: none; }
 .workspace-mock-card.is-hidden { display: none; }
 .workspace-archived-products { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.workspace-archived-products li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.workspace-archived-products > li { display: grid; gap: 4px; }
+.workspace-archived-product, .checkout-deletion-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.checkout-deletions { display: grid; gap: 6px; margin: 0; padding: 0 0 0 12px; list-style: none; }
+.checkout-deletion-confirm { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--mantine-color-red-9); border-radius: 6px; }
+.checkout-deletion-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .repository-request-form { display: grid; gap: 10px; }
 .repository-requests { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .repository-requests li { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 10px; }

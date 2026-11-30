@@ -154,7 +154,10 @@ Both modes:
   checkout is moved to `.zenchron-delete-<attempt>` (never served) and then removed. Results
   (`deletion_results`) apply only to their attempt: `deleted`, or `refused` with the reason. A checkout already
   gone is reported deleted. `POST /api/v1/checkout-deletions/{id}/retry` sends a new attempt, and
-  `GET /api/v1/checkout-deletions` lists them. The product stays removed with its history. Deleting the GitHub
+  `GET /api/v1/checkout-deletions` lists them. The product stays removed with its history. In the dashboard,
+  "Archived products…" lists each removed product's checkouts. "Delete local checkout…" opens a warning, and the delete
+  button is enabled only after the checkout's name is typed exactly. Each deletion's state and refusal reason are
+  shown, with Retry for a refusal. Deleting the GitHub
   repository is not built: it needs a broader GitHub permission (Administration) that the owner has not approved.
 - "Archived products…" (Live) lists the caller's archived products (`GET /api/v1/products?archived=true`). Restore
   returns one to the catalog with `POST /api/v1/products/{id}/restore`, keeping its history and knowledge. It is refused
