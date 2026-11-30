@@ -19,21 +19,24 @@ func (store *workGraphStore) archiveProduct(w http.ResponseWriter, r *http.Reque
 		http.NotFound(w, r)
 		return
 	}
-	objectives := store.objectives.ofProduct(id)
+	// Lock the graph lifecycle through the archive commit. Approval uses this same lock, so it
+	// cannot create a new unfinished graph between the check and the product-state transition.
 	store.mu.Lock()
+	objectives := store.objectives.ofProduct(id)
 	running := 0
 	for _, objective := range objectives {
 		if _, executing := store.executingPlanLocked(objective.ID); executing {
 			running++
 		}
 	}
-	store.mu.Unlock()
 	if running > 0 {
+		store.mu.Unlock()
 		http.Error(w, fmt.Sprintf("%d of this product's work graphs are still running; cancel or finish them before removing the product", running),
 			http.StatusConflict)
 		return
 	}
 	archived, err := store.objectives.products.archive(access, id, time.Now().UTC())
+	store.mu.Unlock()
 	if err != nil {
 		log.Printf("could not archive product %s: %v", id, err)
 		http.Error(w, "could not persist the product", http.StatusInternalServerError)

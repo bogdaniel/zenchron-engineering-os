@@ -136,7 +136,7 @@ func (store *workGraphStore) addProductKnowledge(w http.ResponseWriter, r *http.
 	products := store.objectives.products
 	products.mu.Lock()
 	current, exists := products.items[productID]
-	if !exists || !current.visible(access) {
+	if !exists || !current.visible(access) || !current.active() {
 		products.mu.Unlock()
 		http.NotFound(w, r)
 		return
@@ -183,7 +183,7 @@ func (store *workGraphStore) promoteProductKnowledge(w http.ResponseWriter, r *h
 	source := item.Knowledge[index]
 	products.mu.Lock()
 	item, exists = products.items[productID]
-	if !exists || !item.visible(access) {
+	if !exists || !item.visible(access) || !item.active() {
 		products.mu.Unlock()
 		http.NotFound(w, r)
 		return
@@ -279,7 +279,7 @@ func (store *workGraphStore) productContext(productID string, access requestAcce
 	products := store.objectives.products
 	products.mu.RLock()
 	item, exists := products.items[productID]
-	if !exists || !item.visible(access) {
+	if !exists || !item.visible(access) || !item.active() {
 		products.mu.RUnlock()
 		return product{}, "", 0, 0, false
 	}

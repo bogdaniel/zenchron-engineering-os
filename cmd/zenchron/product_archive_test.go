@@ -45,6 +45,18 @@ func TestRemovingAProductArchivesItWithoutLosingHistory(t *testing.T) {
 	if stored, _ := products.get(productID); stored.ArchivedAt == nil || stored.Name != "Shop" {
 		t.Fatalf("stored product after archive = %#v", stored)
 	}
+	// Historical objectives remain editable even if the form repeats their archived product ID.
+	if response := harness.call(http.MethodPut, "/api/v1/objectives/"+linked.ID,
+		`{"title":"Orders (historical)","product_id":"`+productID+`"}`); response.Code != http.StatusOK {
+		t.Fatalf("editing objective with its retained archived link = HTTP %d %s", response.Code, response.Body.String())
+	}
+	// No plan or approval can start new work for an archived product.
+	if _, _, _, _, allowed := harness.store.graphs.productContext(productID, requestAccess{}, ""); allowed {
+		t.Fatal("archived product still supplies context for a new plan")
+	}
+	if response := harness.call(http.MethodPost, "/api/v1/objectives/"+linked.ID+"/plans/1/approve", ""); response.Code != http.StatusConflict {
+		t.Fatalf("approval after archive = HTTP %d %s", response.Code, response.Body.String())
+	}
 	// Archived products accept no new links or edits, and archiving twice is not found.
 	if response := harness.call(http.MethodPost, "/api/v1/objectives", `{"title":"More","product_id":"`+productID+`"}`); response.Code != http.StatusBadRequest {
 		t.Fatalf("objective linked to an archived product = HTTP %d", response.Code)

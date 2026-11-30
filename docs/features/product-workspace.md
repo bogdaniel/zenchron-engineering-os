@@ -95,7 +95,8 @@ Both modes:
   that states what is kept. The product leaves the catalog and its name becomes free. Its record, configuration
   history and knowledge stay readable, and objectives keep their links. No local checkout or GitHub repository is
   touched. The control plane refuses while any of the product's WorkGraphs is unfinished and shows the reason in the
-  dialog. Archived products accept no edits or new objective links. Deleting a local checkout or a GitHub repository is
+  dialog. Archived products accept no edits, new objective links or new plan execution, while existing linked
+  objectives remain editable for historical metadata. Deleting a local checkout or a GitHub repository is
   not part of removal (#540).
 - The Share dialog's link includes the selected product ID, and opening it restores that product.
 - Tabs narrow the cards: Objectives (roadmap and all objectives), Repos (all repositories and workflows), Files,
