@@ -198,7 +198,7 @@ func TestRepositoryCreationNeedsSignInConfigured(t *testing.T) {
 func TestRepositoryCreationRejectsMismatchedGitHubIdentityAndVisibility(t *testing.T) {
 	for _, tc := range []struct {
 		name, returnedURL, returnedOwner string
-		private *bool
+		private                          *bool
 	}{
 		{name: "unexpected host", returnedURL: "https://example.com/alice/shop"},
 		{name: "unexpected repository", returnedURL: "https://github.com/alice/another"},
