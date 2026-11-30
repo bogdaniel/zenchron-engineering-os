@@ -32,7 +32,7 @@ func TestAccountWildcardServesOnlyThatAccountsDirectRepositories(t *testing.T) {
 		"gitlab.com/alice/shop":       false,
 		"github.com/alice/group/shop": false,
 		"github.com/alice/../bob/x":   false,
-		"github.com/Alice/API":         true,
+		"github.com/Alice/API":        true,
 	} {
 		if got := config.serves(repository); got != want {
 			t.Errorf("serves(%q) = %v, want %v", repository, got, want)
