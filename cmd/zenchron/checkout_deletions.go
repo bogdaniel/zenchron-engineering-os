@@ -27,17 +27,20 @@ const (
 )
 
 type checkoutDeletion struct {
-	ID          string    `json:"id"`
-	ProductID   string    `json:"product_id"`
-	ProjectID   string    `json:"project_id"`
-	ProjectName string    `json:"project_name"`
-	WorkerID    string    `json:"worker_id"`
-	WorkerName  string    `json:"worker_name"`
-	State       string    `json:"state"`
-	AttemptID   string    `json:"attempt_id,omitempty"`
-	Error       string    `json:"error,omitempty"`
-	CreatedBy   string    `json:"created_by,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID          string `json:"id"`
+	ProductID   string `json:"product_id"`
+	ProjectID   string `json:"project_id"`
+	ProjectName string `json:"project_name"`
+	WorkerID    string `json:"worker_id"`
+	WorkerName  string `json:"worker_name"`
+	// Remote and Head identify the confirmed checkout; the worker refuses a folder whose origin or commit changed.
+	Remote    string    `json:"remote"`
+	Head      string    `json:"head"`
+	State     string    `json:"state"`
+	AttemptID string    `json:"attempt_id,omitempty"`
+	Error     string    `json:"error,omitempty"`
+	CreatedBy string    `json:"created_by,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type checkoutDeletionStore struct {
@@ -48,7 +51,12 @@ type checkoutDeletionStore struct {
 	// onlineProject and activeRun are set when the store is wired to the worker registry and run store.
 	onlineProject func(id string) (projectRecord, bool)
 	activeRun     func(projectID string) bool
+	// reserved holds the projects of pending and in-flight deletions. It is read without mu by product links and
+	// restores, which refuse a reserved project; see productStore.reservedForDeletion.
+	reserved sync.Map
 }
+
+const checkoutDeletionReservedProblem = "a deletion of this checkout is in progress; wait for it to finish"
 
 func openCheckoutDeletionStore(path string) (*checkoutDeletionStore, error) {
 	store := &checkoutDeletionStore{items: map[string]checkoutDeletion{}, path: path}
@@ -68,12 +76,40 @@ func openCheckoutDeletionStore(path string) (*checkoutDeletionStore, error) {
 	}
 	for id, item := range state.Items {
 		if item.ID != id || !validHexID(id) || !validHexID(item.ProductID) || !validHexID(item.ProjectID) ||
-			!validHexID(item.WorkerID) || item.CreatedAt.IsZero() || !item.validState() {
+			!validHexID(item.WorkerID) || item.CreatedAt.IsZero() || !item.validState() || !validCommitSHA(item.Head) || item.Remote == "" {
 			return nil, fmt.Errorf("load %s: deletion %q is invalid", checkoutDeletionStateKey, id)
 		}
 		store.items[id] = item
+		if item.inProgress() {
+			store.reserved.Store(item.ProjectID, id)
+		}
 	}
 	return store, nil
+}
+
+func (item checkoutDeletion) inProgress() bool {
+	return item.State == checkoutDeletionPending || item.State == checkoutDeletionSent
+}
+
+// isReserved reports whether a pending or in-flight deletion holds the project.
+func (store *checkoutDeletionStore) isReserved(projectID string) bool {
+	_, reserved := store.reserved.Load(projectID)
+	return reserved
+}
+
+// ineligible says why the checkout may not be deleted now, or returns "". The project must already be reserved, so
+// no product can link or restore it while this check runs.
+func (store *checkoutDeletionStore) ineligible(item checkoutDeletion) string {
+	owner, exists := store.products.get(item.ProductID)
+	switch {
+	case !exists || owner.active():
+		return "the product is no longer removed"
+	case store.products.linkedToActiveProduct(item.ProjectID):
+		return "an active product links this checkout"
+	case store.activeRun(item.ProjectID):
+		return "an agent run is queued or running on this checkout"
+	}
+	return ""
 }
 
 func (item checkoutDeletion) validState() bool {
@@ -130,8 +166,8 @@ func (store *checkoutDeletionStore) create(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "type the checkout's name exactly to confirm deleting it", http.StatusBadRequest)
 		return
 	}
-	if store.products.linkedToActiveProduct(projectID) || store.activeRun(projectID) {
-		http.Error(w, "this checkout is still used by an active product or a queued or running agent run", http.StatusConflict)
+	if !validCommitSHA(project.Head) || project.GitRemote == "" {
+		http.Error(w, "the worker has not reported the checkout's origin and commit yet; try again shortly", http.StatusConflict)
 		return
 	}
 	id, err := randomHexID()
@@ -140,23 +176,29 @@ func (store *checkoutDeletionStore) create(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	deletion := checkoutDeletion{ID: id, ProductID: productID, ProjectID: projectID, ProjectName: project.Name,
-		WorkerID: project.WorkerID, WorkerName: project.WorkerName, State: checkoutDeletionPending, CreatedBy: access.user,
-		CreatedAt: time.Now().UTC()}
+		WorkerID: project.WorkerID, WorkerName: project.WorkerName, Remote: project.GitRemote, Head: project.Head,
+		State: checkoutDeletionPending, CreatedBy: access.user, CreatedAt: time.Now().UTC()}
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	for _, existing := range store.items {
-		if existing.ProjectID == projectID && (existing.State == checkoutDeletionPending || existing.State == checkoutDeletionSent) {
-			http.Error(w, "a deletion of this checkout is already in progress", http.StatusConflict)
-			return
-		}
-	}
 	if len(store.items) >= maxCheckoutDeletions {
 		http.Error(w, "checkout deletion history is full", http.StatusInsufficientStorage)
+		return
+	}
+	// Reserve first, then check: a product link or restore committed before the reservation is seen here, and one
+	// attempted after it is refused.
+	if _, taken := store.reserved.LoadOrStore(projectID, id); taken {
+		http.Error(w, checkoutDeletionReservedProblem, http.StatusConflict)
+		return
+	}
+	if problem := store.ineligible(deletion); problem != "" {
+		store.reserved.Delete(projectID)
+		http.Error(w, problem+"; nothing will be deleted", http.StatusConflict)
 		return
 	}
 	store.items[id] = deletion
 	if err := store.persistLocked(); err != nil {
 		delete(store.items, id)
+		store.reserved.Delete(projectID)
 		log.Printf("could not persist checkout deletion: %v", err)
 		http.Error(w, "could not persist the checkout deletion", http.StatusInternalServerError)
 		return
@@ -178,7 +220,8 @@ func (store *checkoutDeletionStore) list(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, items)
 }
 
-// retry sends a refused or unanswered deletion again as a new attempt; the worker repeats every safety check.
+// retry sends a refused or unanswered deletion again as a new attempt. It applies the same checks as create: the
+// caller may still use the worker, and the checkout is still eligible. The worker repeats every safety check.
 func (store *checkoutDeletionStore) retry(w http.ResponseWriter, r *http.Request) {
 	access := accessFor(r)
 	id := strings.ToLower(r.PathValue("id"))
@@ -189,8 +232,23 @@ func (store *checkoutDeletionStore) retry(w http.ResponseWriter, r *http.Request
 		http.NotFound(w, r)
 		return
 	}
+	if !access.mayDispatchTo(item.WorkerID) {
+		http.Error(w, "you may no longer use this checkout's worker", http.StatusForbidden)
+		return
+	}
 	if item.State != checkoutDeletionSent && item.State != checkoutDeletionRefused {
 		http.Error(w, "this deletion has nothing to retry", http.StatusConflict)
+		return
+	}
+	if holder, taken := store.reserved.LoadOrStore(item.ProjectID, id); taken && holder != id {
+		http.Error(w, checkoutDeletionReservedProblem, http.StatusConflict)
+		return
+	}
+	if problem := store.ineligible(item); problem != "" {
+		if item.State == checkoutDeletionRefused {
+			store.reserved.Delete(item.ProjectID)
+		}
+		http.Error(w, problem+"; nothing will be deleted", http.StatusConflict)
 		return
 	}
 	previous := item
@@ -198,6 +256,9 @@ func (store *checkoutDeletionStore) retry(w http.ResponseWriter, r *http.Request
 	store.items[id] = item
 	if err := store.persistLocked(); err != nil {
 		store.items[id] = previous
+		if previous.State == checkoutDeletionRefused {
+			store.reserved.Delete(item.ProjectID)
+		}
 		http.Error(w, "could not persist the checkout deletion", http.StatusInternalServerError)
 		return
 	}
@@ -222,19 +283,28 @@ func (store *checkoutDeletionStore) deletions(workerID string, results []workera
 		}
 		store.items[item.ID] = item
 	}
+	settled := []checkoutDeletion{}
 	commands := []workerapi.DeletionCommand{}
 	for id, item := range store.items {
 		if item.WorkerID != workerID || item.State != checkoutDeletionPending {
 			continue
 		}
-		attemptID, err := randomHexID()
-		if err != nil {
+		previous[id] = item
+		// Eligibility is checked again at dispatch: the product may have changed since the request was made.
+		if problem := store.ineligible(item); problem != "" {
+			item.State, item.Error = checkoutDeletionRefused, problem+"; nothing was sent to the worker"
+			store.items[id] = item
 			continue
 		}
-		previous[id] = item
+		attemptID, err := randomHexID()
+		if err != nil {
+			delete(previous, id)
+			continue
+		}
 		item.State, item.AttemptID = checkoutDeletionSent, attemptID
 		store.items[id] = item
-		commands = append(commands, workerapi.DeletionCommand{DeletionID: id, AttemptID: attemptID, ProjectID: item.ProjectID})
+		commands = append(commands, workerapi.DeletionCommand{DeletionID: id, AttemptID: attemptID, ProjectID: item.ProjectID,
+			Name: item.ProjectName, Remote: item.Remote, Head: item.Head})
 	}
 	if len(previous) == 0 {
 		return commands, nil
@@ -245,6 +315,14 @@ func (store *checkoutDeletionStore) deletions(workerID string, results []workera
 			store.items[id] = item
 		}
 		return nil, err
+	}
+	for id := range previous {
+		if item := store.items[id]; !item.inProgress() {
+			settled = append(settled, item)
+		}
+	}
+	for _, item := range settled {
+		store.reserved.CompareAndDelete(item.ProjectID, item.ID)
 	}
 	return commands, nil
 }

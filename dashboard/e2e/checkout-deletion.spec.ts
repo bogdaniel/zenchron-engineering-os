@@ -62,3 +62,22 @@ test('Archived products deletes a local checkout only after its name is typed, a
   await expect(dialog.getByText('Waiting for the worker')).toHaveCount(2);
   expect(calls[1].path).toBe(`/api/v1/checkout-deletions/${'7'.repeat(32)}/retry`);
 });
+
+test('Archived products offers no deletion when the checkout inventory fails, and shows retry failures', async ({ page }) => {
+  await useDeletionFixtures(page);
+  let projectsFail = true;
+  await page.route('**/api/v1/projects', (route) => projectsFail ? route.fulfill({ status: 500, body: 'down' })
+    : route.fulfill(json([project(shopProject, 'shop'), project(blogProject, 'blog')])));
+  await page.route('**/api/v1/checkout-deletions/*/retry', (route) => route.fulfill({ status: 403, body: 'you may no longer use this checkout\'s worker' }));
+  await page.goto('/#workspace');
+  await page.getByRole('button', { name: 'Product actions' }).click();
+  await page.getByRole('menuitem', { name: 'Archived products…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Archived products' });
+  await expect(dialog.getByText('Could not load checkouts (500)').first()).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /Delete local checkout/ })).toHaveCount(0);
+  projectsFail = false;
+  await dialog.getByRole('button', { name: 'Try again' }).first().click();
+  await expect(dialog.getByRole('button', { name: 'Delete local checkout shop' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Retry deleting blog' }).click();
+  await expect(dialog.getByRole('alert').filter({ hasText: "you may no longer use this checkout's worker" })).toBeVisible();
+});

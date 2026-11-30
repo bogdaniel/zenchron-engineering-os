@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,7 +21,11 @@ type deletionFixture struct {
 	mux       *http.ServeMux
 }
 
-const deletionProductID, deletionProjectID = "1111111111111111111111111111111a", "2222222222222222222222222222222b"
+const (
+	deletionProductID = "1111111111111111111111111111111a"
+	deletionProjectID = "2222222222222222222222222222222b"
+	deletionHead      = "4444444444444444444444444444444444444444"
+)
 
 func newDeletionFixture(t *testing.T, archived bool) *deletionFixture {
 	dir := t.TempDir()
@@ -29,7 +34,8 @@ func newDeletionFixture(t *testing.T, archived bool) *deletionFixture {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	item := product{ID: deletionProductID, Name: "Shop", RepositoryIDs: []string{deletionProjectID}, CreatedAt: now, UpdatedAt: now}
+	item := product{ID: deletionProductID, Name: "Shop", RepositoryIDs: []string{deletionProjectID}, CreatedAt: now, UpdatedAt: now,
+		CreatedBy: "alice"}
 	if archived {
 		item.ArchivedAt = &now
 	}
@@ -41,17 +47,23 @@ func newDeletionFixture(t *testing.T, archived bool) *deletionFixture {
 	f := &deletionFixture{t: t, store: store, products: products, mux: http.NewServeMux()}
 	store.products = products
 	store.onlineProject = func(id string) (projectRecord, bool) {
-		return projectRecord{ID: id, Name: "shop", WorkerID: testWorkerID, WorkerName: "Mac"}, id == deletionProjectID
+		return projectRecord{ID: id, Name: "shop", WorkerID: testWorkerID, WorkerName: "Mac", GitRemote: "github.com/alice/shop",
+			Head: deletionHead}, id == deletionProjectID
 	}
 	store.activeRun = func(string) bool { return f.activeRun }
+	products.deletionReserved = store.isReserved
 	f.mux.HandleFunc("POST /deletions", store.create)
 	f.mux.HandleFunc("POST /deletions/{id}/retry", store.retry)
 	return f
 }
 
-func (f *deletionFixture) post(path, body string) *httptest.ResponseRecorder {
+func (f *deletionFixture) post(path, body string, access ...requestAccess) *httptest.ResponseRecorder {
 	request := jsonRequest(http.MethodPost, path, strings.NewReader(body))
-	request = withRequestAccess(request, requestAccess{user: "alice"})
+	caller := requestAccess{user: "alice"}
+	if len(access) > 0 {
+		caller = access[0]
+	}
+	request = withRequestAccess(request, caller)
 	response := httptest.NewRecorder()
 	f.mux.ServeHTTP(response, request)
 	return response
@@ -96,7 +108,8 @@ func TestCheckoutDeletionIsSentOncePerAttemptAndAcceptsOnlyItsResult(t *testing.
 		t.Fatalf("second deletion in progress = HTTP %d", r.Code)
 	}
 	commands, err := f.store.deletions(testWorkerID, nil)
-	if err != nil || len(commands) != 1 || commands[0].ProjectID != deletionProjectID {
+	if err != nil || len(commands) != 1 || commands[0].ProjectID != deletionProjectID || commands[0].Name != "shop" ||
+		commands[0].Remote != "github.com/alice/shop" || commands[0].Head != deletionHead {
 		t.Fatalf("commands = %#v %v", commands, err)
 	}
 	if again, _ := f.store.deletions(testWorkerID, nil); len(again) != 0 {
@@ -142,5 +155,80 @@ func TestCheckoutDeletionIsNotSentWhenItsStateCannotBeSaved(t *testing.T) {
 	f.store.path = path
 	if commands, err := f.store.deletions(testWorkerID, nil); err != nil || len(commands) != 1 {
 		t.Fatalf("after the store recovers: %#v %v", commands, err)
+	}
+}
+
+func TestCheckoutDeletionReservesTheCheckoutAgainstRestoreAndLinking(t *testing.T) {
+	f := newDeletionFixture(t, true)
+	created := f.request("shop")
+	var deletion checkoutDeletion
+	if err := json.NewDecoder(created.Body).Decode(&deletion); err != nil || created.Code != http.StatusCreated {
+		t.Fatalf("create = HTTP %d %v", created.Code, err)
+	}
+	if restored, conflict, _ := f.products.restore(requestAccess{user: "alice"}, deletionProductID, time.Now()); restored ||
+		conflict != checkoutDeletionReservedProblem {
+		t.Fatalf("restore during deletion = %v %q", restored, conflict)
+	}
+	if !f.products.reservedForDeletion([]string{deletionProjectID}) {
+		t.Fatal("a new product could link the reserved checkout")
+	}
+	commands, _ := f.store.deletions(testWorkerID, nil)
+	f.store.deletions(testWorkerID, []workerapi.DeletionResult{{DeletionID: deletion.ID, AttemptID: commands[0].AttemptID}})
+	if f.products.reservedForDeletion([]string{deletionProjectID}) {
+		t.Fatal("reservation kept after the deletion settled")
+	}
+	if restored, conflict, err := f.products.restore(requestAccess{user: "alice"}, deletionProductID, time.Now()); !restored || conflict != "" || err != nil {
+		t.Fatalf("restore after deletion = %v %q %v", restored, conflict, err)
+	}
+}
+
+func TestCheckoutDeletionIsRecheckedAtDispatchAndRetry(t *testing.T) {
+	f := newDeletionFixture(t, true)
+	created := f.request("shop")
+	var deletion checkoutDeletion
+	if err := json.NewDecoder(created.Body).Decode(&deletion); err != nil || created.Code != http.StatusCreated {
+		t.Fatalf("create = HTTP %d %v", created.Code, err)
+	}
+	// A run queued after the request makes the checkout ineligible; nothing is sent to the worker.
+	f.activeRun = true
+	if commands, err := f.store.deletions(testWorkerID, nil); err != nil || len(commands) != 0 {
+		t.Fatalf("dispatched an ineligible deletion: %#v %v", commands, err)
+	}
+	if got := f.store.items[deletion.ID]; got.State != checkoutDeletionRefused || !strings.Contains(got.Error, "nothing was sent") {
+		t.Fatalf("after dispatch check = %#v", got)
+	}
+	if r := f.post("/deletions/"+deletion.ID+"/retry", ""); r.Code != http.StatusConflict {
+		t.Fatalf("retry while a run is active = HTTP %d", r.Code)
+	}
+	f.activeRun = false
+	// A caller who can still see the product but may no longer use the worker cannot retry.
+	revoked := requestAccess{enforced: true, user: "alice", policy: &accessFile{}}
+	if r := f.post("/deletions/"+deletion.ID+"/retry", "", revoked); r.Code != http.StatusForbidden {
+		t.Fatalf("retry after worker access was revoked = HTTP %d %s", r.Code, r.Body.String())
+	}
+	if got := f.store.items[deletion.ID]; got.State != checkoutDeletionRefused {
+		t.Fatalf("revoked retry changed the deletion: %#v", got)
+	}
+	if r := f.post("/deletions/"+deletion.ID+"/retry", ""); r.Code != http.StatusOK {
+		t.Fatalf("retry = HTTP %d", r.Code)
+	}
+}
+
+func TestConcurrentRestoreAndCheckoutDeletionNeverBothProceed(t *testing.T) {
+	for round := 0; round < 50; round++ {
+		f := newDeletionFixture(t, true)
+		var wg sync.WaitGroup
+		var created int
+		var restored bool
+		wg.Add(2)
+		go func() { defer wg.Done(); created = f.request("shop").Code }()
+		go func() {
+			defer wg.Done()
+			restored, _, _ = f.products.restore(requestAccess{user: "alice"}, deletionProductID, time.Now())
+		}()
+		wg.Wait()
+		if restored && created == http.StatusCreated {
+			t.Fatalf("round %d: the product was restored while its checkout deletion was accepted", round)
+		}
 	}
 }

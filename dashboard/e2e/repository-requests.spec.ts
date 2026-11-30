@@ -12,11 +12,11 @@ type Request = { id: string; owner: string; name: string; private: boolean; work
   state: string; created_at: string; error?: string; repository_url?: string; product_id?: string };
 
 /** Serves a signed-in Live workspace with one online worker and a stateful repository-request API. */
-async function useRepositoryFixtures(page: Page, requests: Request[]) {
+async function useRepositoryFixtures(page: Page, requests: Request[], products: unknown[] = [product]) {
   const calls: { method: string; path: string; body: unknown }[] = [];
   await page.route('**/api/v1/**', (route) => route.fulfill(json([])));
   await page.route('**/api/v1/auth/session', (route) => route.fulfill(json({ authenticated: true, local: false, login: 'alice' })));
-  await page.route('**/api/v1/products**', (route) => route.fulfill(json([product])));
+  await page.route('**/api/v1/products**', (route) => route.fulfill(json(products)));
   await page.route('**/api/v1/workers', (route) => route.fulfill(json([
     { id: workerID, name: 'Studio Mac', status: 'online', providers: [] },
     { id: 'f'.repeat(32), name: 'Old laptop', status: 'offline', providers: [] }])));
@@ -97,4 +97,40 @@ test('New repository shows each request state, retries failures, and opens the r
   await dialog.getByRole('button', { name: 'Open product orion-analytics-with-a-very-long-repository-name-that-wraps' }).click();
   await expect(dialog).toBeHidden();
   await expect(page.locator('.workspace-mock-heading h1')).toHaveText('Orion Analytics');
+});
+
+test('Open product refreshes the product list before selecting a newly registered product', async ({ page }) => {
+  const products: unknown[] = [product];
+  const shopID = '5'.repeat(32);
+  await useRepositoryFixtures(page, [{ id: requestID, owner: 'alice', name: 'shop', private: true, worker_id: workerID,
+    worker_name: 'Studio Mac', state: 'registered', product_id: shopID, created_at: createdAt }], products);
+  const dialog = await openNewRepository(page);
+  // The product was registered after the workspace loaded its product list.
+  products.push({ ...product, id: shopID, name: 'shop' });
+  await dialog.getByRole('button', { name: 'Open product shop' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('.workspace-mock-heading h1')).toHaveText('shop');
+});
+
+test('New repository explains failed loads and shows only the latest operation error', async ({ page }) => {
+  await useRepositoryFixtures(page, [{ id: requestID, owner: 'alice', name: 'shop', private: true, worker_id: workerID,
+    worker_name: 'Studio Mac', state: 'clone_failed', created_at: createdAt }]);
+  let workersFail = true;
+  await page.route('**/api/v1/workers', (route) => workersFail ? route.fulfill({ status: 503, body: 'down' })
+    : route.fulfill(json([{ id: workerID, name: 'Studio Mac', status: 'online', providers: [] }])));
+  await page.route('**/api/v1/repository-requests/*/retry', (route) => route.fulfill({ status: 403, body: 'you may no longer use this worker' }));
+  const dialog = await openNewRepository(page);
+  await expect(dialog.getByRole('alert').filter({ hasText: 'Could not load workers (503)' })).toBeVisible();
+  workersFail = false;
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await expect(dialog.getByText('Could not load workers (503)')).toHaveCount(0);
+
+  await dialog.getByLabel('Repository name').fill('taken');
+  await dialog.getByLabel('Clone on worker').click();
+  await page.getByRole('option', { name: 'Studio Mac' }).click();
+  await dialog.getByRole('button', { name: 'Create request' }).click();
+  await expect(dialog.getByText('owner must be your own GitHub account')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Retry alice/shop' }).click();
+  await expect(dialog.getByText('you may no longer use this worker')).toBeVisible();
+  await expect(dialog.getByText('owner must be your own GitHub account')).toHaveCount(0);
 });

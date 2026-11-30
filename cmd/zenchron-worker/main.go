@@ -121,7 +121,11 @@ func run() error {
 		receipts: filepath.Join(identity, "zenchron", "clone-receipts")}
 	clones.loadReceipts()
 	defer clones.wait()
-	deletions := &deleter{root: projectsRoot, workerID: workerID, config: config}
+	worktrees, err := worktreeRoot()
+	if err != nil {
+		return err
+	}
+	deletions := &deleter{root: projectsRoot, worktrees: worktrees, workerID: workerID, config: config}
 	defer deletions.wait()
 	for {
 		// Take clone results before discovery, so every reported clone's checkout is in this heartbeat's projects.

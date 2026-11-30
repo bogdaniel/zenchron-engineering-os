@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { z } from 'zod';
 import { projectsSchema } from './projects';
+import { LoadFailure } from './RepositoryRequests';
 
 const deletionsSchema = z.array(z.object({
   id: z.string(), product_id: z.string(), project_id: z.string(), project_name: z.string(), worker_name: z.string(),
@@ -29,8 +30,8 @@ export function CheckoutDeletions({ productID, repositoryIDs, disabled }: {
   productID: string; repositoryIDs: string[]; disabled: boolean;
 }) {
   const queryClient = useQueryClient();
-  const projects = useQuery({ queryKey: ['checkout-deletions', 'projects'], queryFn: () => load('/api/v1/projects', projectsSchema, 'checkouts') });
-  const deletions = useQuery({ queryKey: ['checkout-deletions'], refetchInterval: 5000,
+  const projects = useQuery({ queryKey: ['checkout-deletions', 'projects'], retry: false, queryFn: () => load('/api/v1/projects', projectsSchema, 'checkouts') });
+  const deletions = useQuery({ queryKey: ['checkout-deletions'], refetchInterval: 5000, retry: false,
     queryFn: () => load('/api/v1/checkout-deletions', deletionsSchema, 'checkout deletions') });
   const [confirming, setConfirming] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
@@ -42,10 +43,14 @@ export function CheckoutDeletions({ productID, repositoryIDs, disabled }: {
   });
   const retry = useMutation({ mutationFn: (id: string) => post(`/api/v1/checkout-deletions/${id}/retry`), onSuccess: refresh });
   if (!repositoryIDs.length) return null;
+  if (projects.isLoading || deletions.isLoading) return <Text size="xs" role="status">Loading checkouts…</Text>;
+  // A failed inventory is not the same as a checkout that is absent from it, so no delete control is offered.
+  if (projects.isError || deletions.isError) return <LoadFailure message={(projects.error ?? deletions.error)!.message}
+    onRetry={() => { void projects.refetch(); void deletions.refetch(); }} />;
   return <ul className="checkout-deletions">{repositoryIDs.map((projectID) => {
     const project = projects.data?.find((item) => item.id === projectID);
     const latest = deletions.data?.find((item) => item.project_id === projectID);
-    const name = project?.name ?? latest?.project_name ?? 'Unavailable checkout';
+    const name = project?.name ?? latest?.project_name ?? 'Checkout not reported by any worker';
     const busy = disabled || remove.isPending || retry.isPending;
     return <li key={projectID}>
       <div className="checkout-deletion-row">
@@ -59,6 +64,7 @@ export function CheckoutDeletions({ productID, repositoryIDs, disabled }: {
                 aria-label={`Delete local checkout ${name}`}>Delete local checkout…</Button>}
       </div>
       {latest?.state === 'refused' && latest.error && <Text size="xs" className="form-error">{latest.error}</Text>}
+      {retry.isError && retry.variables === latest?.id && <Text size="xs" className="form-error" role="alert">{retry.error.message}</Text>}
       {confirming === projectID && project && <div className="checkout-deletion-confirm">
         <Text size="xs">This permanently deletes the folder {project.name} on {project.worker_name}, including ignored files
           such as local configuration. The worker refuses if anything is uncommitted, stashed, or not pushed. GitHub is not

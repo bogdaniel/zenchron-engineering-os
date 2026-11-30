@@ -153,6 +153,7 @@ func newMuxWithStores(
 	}
 	products.checkoutDeletions.products, products.checkoutDeletions.onlineProject = products, registry.onlineProject
 	products.checkoutDeletions.activeRun = runs.hasActiveRun
+	products.deletionReserved = products.checkoutDeletions.isReserved
 	registry.checkoutDeletions = products.checkoutDeletions.deletions
 	if runs.graphs == nil {
 		runs.graphs = newWorkGraphStore(runs, objectives, agents, workflows)

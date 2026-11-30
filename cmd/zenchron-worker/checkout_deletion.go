@@ -2,11 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 
@@ -18,14 +18,15 @@ const deletionStagingPrefix = ".zenchron-delete-"
 
 // deleter runs confirmed checkout deletions one at a time in the background so heartbeats continue meanwhile.
 type deleter struct {
-	root     string
-	workerID string
-	config   *workerConfig
-	mu       sync.Mutex
-	queue    []workerapi.DeletionCommand
-	results  []workerapi.DeletionResult
-	running  bool
-	done     sync.WaitGroup
+	root      string
+	worktrees string
+	workerID  string
+	config    *workerConfig
+	mu        sync.Mutex
+	queue     []workerapi.DeletionCommand
+	results   []workerapi.DeletionResult
+	running   bool
+	done      sync.WaitGroup
 }
 
 func (d *deleter) enqueue(ctx context.Context, commands []workerapi.DeletionCommand) {
@@ -53,7 +54,7 @@ func (d *deleter) drain(ctx context.Context) {
 		d.queue = d.queue[1:]
 		d.mu.Unlock()
 		result := workerapi.DeletionResult{DeletionID: command.DeletionID, AttemptID: command.AttemptID,
-			Error: fitRunError(deleteCheckout(ctx, d.root, d.workerID, command, d.config))}
+			Error: fitRunError(deleteCheckout(ctx, d.root, d.worktrees, d.workerID, command, d.config))}
 		d.mu.Lock()
 		d.results = append(d.results, result)
 		d.mu.Unlock()
@@ -77,54 +78,93 @@ func (d *deleter) returnResults(results []workerapi.DeletionResult) {
 
 func (d *deleter) wait() { d.done.Wait() }
 
-// deleteCheckout deletes one discovered checkout that is a direct child of the projects root, only when nothing in it
-// would be lost from Git: no changes or untracked files, no stash, no commit missing from a remote, and no linked
-// worktree. Ignored files (build output, local configuration) are deleted with it. It returns why it refused, or "".
-// A checkout that no longer exists is reported as deleted, so a retry after a lost result settles honestly.
-func deleteCheckout(ctx context.Context, root, workerID string, command workerapi.DeletionCommand, config *workerConfig) string {
-	if !validID(command.DeletionID) || !validID(command.AttemptID) || !validID(command.ProjectID) {
+// deleteCheckout deletes the checkout the owner confirmed, and nothing else. It holds the project's worktree
+// lifecycle lock from the first check to the removal, so no run can add a worktree in between. The folder must still
+// be <root>/<name> with the confirmed project ID, origin, and commit, and deleting it must lose nothing in Git: no
+// changes or untracked files, no stash, no commit (on any ref, detached HEAD, or reflog) missing from a remote, no
+// linked worktree, and no submodule. Ignored files go with it. It returns why it refused, or "" once the folder and
+// this deletion's staging folder are confirmed absent, so a retry after a lost or partial result settles honestly.
+func deleteCheckout(ctx context.Context, root, worktrees, workerID string, command workerapi.DeletionCommand, config *workerConfig) string {
+	if !validID(command.DeletionID) || !validID(command.AttemptID) || !validID(command.ProjectID) || !validCheckoutName(command.Name) ||
+		!validCommitHash(command.Head) || command.Remote == "" {
 		return "the deletion command is invalid"
 	}
-	projects, err := discoverServedProjects(root, workerID, config)
-	if err != nil {
-		return "the projects folder could not be read"
+	if !config.serves(command.Remote) {
+		return "this worker's worker.json no longer serves the checkout; nothing was deleted"
 	}
-	index := slices.IndexFunc(projects, func(project discoveredProject) bool { return project.ID == command.ProjectID })
-	if index < 0 {
-		return ""
-	}
-	path := projects[index].Path
 	absoluteRoot, err := filepath.Abs(root)
-	if err != nil || filepath.Dir(path) != absoluteRoot {
-		return "only a checkout directly inside the projects folder can be deleted"
+	if err != nil || isGitCheckout(absoluteRoot) {
+		return "only a checkout directly inside a projects folder can be deleted"
 	}
-	if info, err := os.Lstat(path); err != nil || !info.IsDir() {
+	lock, err := lockWorktreeLifecycle(ctx, worktrees, command.ProjectID)
+	if err != nil {
+		return "the checkout's worktrees could not be locked; nothing was deleted"
+	}
+	defer lock.Close()
+	path := filepath.Join(absoluteRoot, command.Name)
+	staging := filepath.Join(absoluteRoot, deletionStagingPrefix+command.DeletionID)
+	_, stagingErr := os.Lstat(staging)
+	if stagingErr != nil && !errors.Is(stagingErr, os.ErrNotExist) {
+		return "an earlier deletion folder could not be inspected"
+	}
+	info, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist) && stagingErr == nil:
+		// An earlier attempt moved the checkout aside but did not finish removing it; that folder is this deletion's.
+		if err := os.RemoveAll(staging); err != nil {
+			return fmt.Sprintf("the checkout is only partly deleted; inspect %s", filepath.Base(staging))
+		}
+		return ""
+	case errors.Is(err, os.ErrNotExist):
+		return ""
+	case err != nil:
+		return "the checkout could not be inspected; nothing was deleted"
+	case stagingErr == nil:
+		return fmt.Sprintf("both the checkout and %s exist; inspect them, nothing was deleted", filepath.Base(staging))
+	case info.Mode()&os.ModeSymlink != 0 || !info.IsDir():
 		return "the checkout is not a plain folder; nothing was deleted"
+	}
+	project := projectAt(path, workerID)
+	if project.ID != command.ProjectID || !strings.EqualFold(project.Remote, command.Remote) || project.Head != command.Head {
+		return "the folder is not the checkout that was confirmed (its origin or commit changed); nothing was deleted"
 	}
 	if problem := unsavedWork(ctx, path); problem != "" {
 		return problem + "; nothing was deleted"
 	}
-	// Move it out of the projects folder's discovered names first, so a partial removal is never served.
-	staging := filepath.Join(absoluteRoot, deletionStagingPrefix+command.AttemptID)
+	// Move it out of the discovered names first, so a partial removal is never served.
 	if err := os.Rename(path, staging); err != nil {
 		return "the checkout could not be moved aside; nothing was deleted"
 	}
 	if err := os.RemoveAll(staging); err != nil {
 		log.Printf("checkout deletion left %s: %v", staging, err)
-		return fmt.Sprintf("the checkout was only partly deleted; inspect %s", filepath.Base(staging))
+		return fmt.Sprintf("the checkout is only partly deleted; inspect %s", filepath.Base(staging))
 	}
 	return ""
 }
 
+func validCheckoutName(name string) bool {
+	return name != "" && name != "." && name != ".." && filepath.Base(name) == name && !strings.HasPrefix(name, ".zenchron-")
+}
+
+func validCommitHash(value string) bool {
+	return len(value) == 40 && strings.Trim(value, "0123456789abcdef") == ""
+}
+
 // unsavedWork names the first kind of work in the checkout that deleting it would lose, or returns "".
 func unsavedWork(ctx context.Context, path string) string {
+	for _, submodules := range []string{".gitmodules", filepath.Join(".git", "modules")} {
+		if _, err := os.Lstat(filepath.Join(path, submodules)); !errors.Is(err, os.ErrNotExist) {
+			return "the checkout has submodules, whose history is not checked"
+		}
+	}
 	checks := []struct {
 		args    []string
 		problem string
 	}{
 		{[]string{"status", "--porcelain", "--untracked-files=all"}, "the checkout has uncommitted changes or untracked files"},
 		{[]string{"stash", "list"}, "the checkout has stashed changes"},
-		{[]string{"rev-list", "--branches", "--not", "--remotes"}, "the checkout has commits that are not on any remote"},
+		// --all covers every local ref (branches, tags, detached HEAD); --reflog covers commits only a reflog keeps.
+		{[]string{"rev-list", "--all", "--reflog", "--not", "--remotes"}, "the checkout has commits that are not on any remote"},
 	}
 	for _, check := range checks {
 		output, err := gitOutput(ctx, append([]string{"-C", path}, check.args...)...)

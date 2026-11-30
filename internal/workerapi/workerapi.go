@@ -134,11 +134,15 @@ type HeartbeatReply struct {
 	Deletions []DeletionCommand `json:"deletions,omitempty"`
 }
 
-// DeletionCommand names a discovered checkout to delete if it is clean and has nothing unpushed.
+// DeletionCommand names the confirmed checkout to delete: the folder <projects root>/<Name> with this project ID,
+// origin, and HEAD. The worker refuses if any of them changed, or if deleting would lose Git work.
 type DeletionCommand struct {
 	DeletionID string `json:"deletion_id"`
 	AttemptID  string `json:"attempt_id"`
 	ProjectID  string `json:"project_id"`
+	Name       string `json:"name"`
+	Remote     string `json:"remote"`
+	Head       string `json:"head"`
 }
 
 // DeletionResult reports one deletion attempt: an empty Error means the checkout is gone.

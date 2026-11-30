@@ -69,6 +69,21 @@ flowchart LR
     RunContext -->|"reconcile unlinked planner runs after restart"| CP
     Graphs -->|"frozen product/workflow/profile/persona revision references"| Environment
     Page -->|"Product actions → Open repository inventory"| Projects["#projects"]
+    Page -->|"Product actions → New repository…"| RepoUI["RepositoryRequests · RepositoryRequests.tsx"]
+    RepoUI -->|"POST /api/v1/repository-requests · POST …/{id}/authorize · POST …/{id}/retry"| CP
+    RepoUI -->|"open authorization URL"| GitHub["GitHub user authorization"]
+    GitHub -->|"GET /api/v1/repository-requests/callback · POST /user/repos once"| CP
+    CP -->|"heartbeat reply clones · request + attempt"| Worker["zenchron-worker · cloner / deleter"]
+    Worker -->|"heartbeat clone_results · project ID + HEAD"| CP
+    CP --> Requests[(repository-requests.json)]
+    Requests -->|"registered product under pre-assigned ID"| Store
+    Page -->|"Product actions → Archived products…"| ArchivedUI["ArchivedProducts · CheckoutDeletions"]
+    ArchivedUI -->|"POST /api/v1/products/{id}/restore · refused while a deletion reserves a checkout"| CP
+    ArchivedUI -->|"POST /api/v1/checkout-deletions · typed name · POST …/{id}/retry"| CP
+    CP -->|"heartbeat reply deletions · name, origin, HEAD, attempt"| Worker
+    Worker -->|"heartbeat deletion_results · deleted or refused"| CP
+    CP --> Deletions[(checkout-deletions.json)]
+    Worker -->|"holds project worktree lock; removes only the confirmed, fully pushed checkout"| Checkout[("<projects root>/<name>")]
 ```
 
 ## Integration boundaries
@@ -141,24 +156,43 @@ Both modes:
   GitHub login (the local workspace is asked to sign in), and the repository name, an online worker, and the private
   checkbox (on by default) are chosen. "Create request" saves the request without touching GitHub. "Authorize on
   GitHub" opens the authorization URL. Each request shows its state in words, its error, and its GitHub link; the
-  list refreshes every 5 s. "Retry" appears for `cloning`, `clone_failed` and `registration_failed`, and "Open
-  product" selects the registered product.
+  list refreshes every 5 s. "Retry" appears for `cloning`, `clone_failed` and `registration_failed`. "Open
+  product" refetches the product list before selecting the registered product. Failed loads of the session, workers,
+  or requests are shown with "Try again". Only the latest operation's error is shown.
 - Deleting a removed product's local checkout (#540) is separate from removing the product and never touches GitHub.
-  `POST /api/v1/checkout-deletions` (`product_id`, `project_id`, `confirm_name`) is accepted only when all of these hold:
-  the product is removed (archived) and visible, the checkout is one of its repositories, the checkout's worker is
-  online and usable by the caller, `confirm_name` equals the checkout's name exactly, no active product links it, and
-  no agent run is queued or running on it. The request is saved as `pending` and sent once per attempt to that
-  worker in the heartbeat reply (`deletions`), becoming `deleting` only after that state is saved. The worker deletes
-  it in the background, and only when it is a direct child of the projects folder with no changes or untracked
-  files, no stash, no commit missing from a remote, and no linked worktree. Ignored files are deleted with it. The
-  checkout is moved to `.zenchron-delete-<attempt>` (never served) and then removed. Results
-  (`deletion_results`) apply only to their attempt: `deleted`, or `refused` with the reason. A checkout already
-  gone is reported deleted. `POST /api/v1/checkout-deletions/{id}/retry` sends a new attempt, and
-  `GET /api/v1/checkout-deletions` lists them. The product stays removed with its history. In the dashboard,
-  "Archived products…" lists each removed product's checkouts. "Delete local checkout…" opens a warning, and the delete
-  button is enabled only after the checkout's name is typed exactly. Each deletion's state and refusal reason are
-  shown, with Retry for a refusal. Deleting the GitHub
-  repository is not built: it needs a broader GitHub permission (Administration) that the owner has not approved.
+  Deleting the GitHub repository is not part of this workflow; it is tracked separately as #567.
+  - `POST /api/v1/checkout-deletions` (`product_id`, `project_id`, `confirm_name`) records the confirmed checkout's
+    name, origin, and HEAD as reported by its worker.
+  - It first reserves the checkout and then checks that it is eligible:
+    - the product is removed and visible to the caller;
+    - the checkout is one of the product's repositories;
+    - the worker is online and the caller may use it;
+    - the typed name matches exactly;
+    - no active product links the checkout;
+    - no agent run is queued or running on it.
+  - While the reservation is held, restoring the product and linking the checkout to a product are refused. The
+    product side checks reservations under its own lock after the deletion side reserves, so the two never both
+    proceed.
+  - Eligibility is checked again at dispatch. If it no longer holds, the deletion is `refused` and nothing is sent.
+    A retry repeats the creator's worker-access check and the eligibility check.
+  - Each attempt is saved before it is sent once in the heartbeat reply (`deletions`), and results apply only to their
+    attempt. The reservation is released when the deletion settles as `deleted` or `refused`.
+  - The worker deletes in the background while holding the project's worktree lifecycle lock, the same lock run
+    setup takes, so no run can add a worktree between the checks and the removal.
+  - It deletes only `<projects root>/<name>`, a plain folder, and only when all of these hold:
+    - its project ID, origin, and HEAD still match the confirmation (a replaced or updated checkout is refused);
+    - it has no uncommitted or untracked files and no stash;
+    - every commit on any local ref, detached HEAD, or reflog is on a remote;
+    - it has no linked worktree and no submodule.
+  - Ignored files are deleted with it. The checkout is moved to this deletion's `.zenchron-delete-<deletion>` folder
+    (never served) and then removed.
+  - It reports `deleted` only when both the folder and that staging folder are confirmed absent: a retry finishes a
+    partial removal. An uninspectable or unserved checkout is refused.
+  - `GET /api/v1/checkout-deletions` lists deletions. The product stays removed with its history.
+  - In the dashboard, "Archived products…" lists each removed product's checkouts. It offers no delete control when
+    the checkout inventory fails to load. "Delete local checkout…" opens a warning, and the delete button is enabled
+    only after the checkout's name is typed exactly. Each deletion's state, its refusal reason, and Retry with its
+    failure are shown.
 - "Archived products…" (Live) lists the caller's archived products (`GET /api/v1/products?archived=true`). Restore
   returns one to the catalog with `POST /api/v1/products/{id}/restore`, keeping its history and knowledge. It is refused
   while an active product uses the same name.
