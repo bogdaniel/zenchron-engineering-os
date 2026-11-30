@@ -63,6 +63,8 @@ type productStore struct {
 	// repositoryOf resolves a project id to its repository; set when the store is wired to the registry.
 	repositoryOf func(projectID string) (string, bool)
 	workflows    *workflowStore
+	// repositoryRequests holds requests to create a product's GitHub repository (#540).
+	repositoryRequests *repositoryRequestStore
 }
 
 type productStoreState struct {
