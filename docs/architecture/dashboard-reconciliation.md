@@ -113,6 +113,7 @@ Objectives rather than separate sidebar routes. `#login` is an authentication ro
 | Mock Workflow Builder reference tabs, geometry, and local-only actions work without API traffic | `workflows.spec.ts`: concept tabs and 390×844 states, one test passed | PASS (Mock preview only; concepts are labeled illustrative) |
 | Product Workspace Mock overview matches its reference and makes no protected API requests | `workspace-preview.spec.ts`, one test passed | PASS (Mock preview only) |
 | Agents Mock labels illustrative data, filters/sorts profiles, and keeps actions fixture-local | `z_agents.spec.ts`: 3 preview tests passed | PASS (Mock preview only) |
+| Header search shortcut focuses its input before navigating | `shell.spec.ts` repeated 5 times; all passed, but the reported timing flake was not reproduced | INCOMPLETE (#555 remains open; no fix inferred from clean reruns) |
 | Live persistence and backend behavior for every feature | Not yet exercised route-by-route against the canonical installation | INCOMPLETE |
 | Visual parity for every reference at 1672×941 and 390×844 | References inspected; only Settings navigation was captured and compared at both source-test viewports | INCOMPLETE |
 
@@ -172,6 +173,7 @@ find an existing Settings rail active-section issue; the verified defect is fixe
 - Workflow Builder Mock references: `cd dashboard && npm run test:e2e -- e2e/workflows.spec.ts --grep 'local Workflow Builder mock preview uses its fixture without API reads or writes'`.
 - Product Workspace Mock overview: `cd dashboard && npm run test:e2e -- e2e/workspace-preview.spec.ts`.
 - Agents Mock preview: `cd dashboard && npm run test:e2e -- e2e/z_agents.spec.ts --grep 'Agents local design preview labels illustrative metadata without API reads|Agents local preview filters and sorts profiles without API writes|Agents preview actions update only the local fixture'`.
+- Header search regression: `cd dashboard && npm run test:e2e -- e2e/shell.spec.ts --grep 'header search and menus navigate within the local preview'`.
 - Keep page-specific contract tests in their existing specs; this matrix is not evidence that every interaction has been exercised.
 
 ## Remaining audit work
