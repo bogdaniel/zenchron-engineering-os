@@ -83,7 +83,7 @@ func run() error {
 	if len(os.Args) > 1 {
 		switch {
 		case len(os.Args) == 2 && os.Args[1] == "cleanup-worktrees":
-			return runWorktreeCleanup(ctx, projectsRoot, workerID, config)
+			return runWorktreeCleanup(ctx, projectsRoot, workerID, withGitHubAccount(ctx, config, gitHubAPIURL))
 		case len(os.Args) == 2 && os.Args[1] == "id":
 			// The stable id an operator enrolls in the control plane's access file.
 			fmt.Println(workerID)
@@ -91,6 +91,8 @@ func run() error {
 		}
 		return fmt.Errorf("unknown command; the commands are id and cleanup-worktrees")
 	}
+	// Every subsystem below shares this one configuration, including the worker's own GitHub account.
+	config = withGitHubAccount(ctx, config, gitHubAPIURL)
 	runner := &agentRunner{client: newWorkerHTTPClient(workerToken), baseURL: baseURL, workerID: workerID,
 		token: workerToken, providers: newCLIProviders(), config: config}
 	if runner.limits, err = loadRunLimits(); err != nil {

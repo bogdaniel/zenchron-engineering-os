@@ -28,6 +28,14 @@ const (
 // is present it is also the allowlist of repositories this worker serves.
 type workerConfig struct {
 	Repositories map[string]repositoryConfig `json:"repositories"`
+	// GitHubAccount optionally pins the account the worker may serve by default. When set, a Git sign-in to any
+	// other account grants nothing by default, so changing this Mac's GitHub sign-in cannot silently move access.
+	GitHubAccount string `json:"github_account"`
+	// account is the GitHub login of this worker's own Git credentials (see resolveGitHubAccount). Repositories
+	// directly under it are served without a worker.json entry. It comes from this machine, never the control plane.
+	account string
+	// unlisted marks a worker without worker.json: it serves every project it finds, but clones only its account's.
+	unlisted bool
 }
 
 type repositoryConfig struct {
@@ -72,6 +80,9 @@ func loadWorkerConfig() (*workerConfig, error) {
 		return nil, fmt.Errorf("decode ZENCHRON_WORKER_CONFIG: %w", err)
 	}
 	var githubKeys []string
+	if config.GitHubAccount != "" && !cloneOwnerPattern.MatchString(config.GitHubAccount) {
+		return nil, fmt.Errorf("ZENCHRON_WORKER_CONFIG github_account %q is not a GitHub account name", config.GitHubAccount)
+	}
 	for repository, settings := range config.Repositories {
 		if !validRepositoryKey(repository) || len(settings.Verify) > maxVerificationCommands {
 			return nil, fmt.Errorf("ZENCHRON_WORKER_CONFIG repository %q is invalid", repository)
@@ -107,8 +118,17 @@ func loadWorkerConfig() (*workerConfig, error) {
 
 // serves reports whether this worker may advertise and execute work for a repository.
 func (config *workerConfig) serves(repository string) bool {
-	if config == nil {
+	if config == nil || config.unlisted {
 		return true
+	}
+	return config.grants(repository)
+}
+
+// grants reports whether worker.json or the worker's own GitHub account explicitly covers a repository, which a
+// new clone requires even on a worker that otherwise serves whatever it finds.
+func (config *workerConfig) grants(repository string) bool {
+	if config == nil {
+		return false
 	}
 	_, listed := config.settings(repository)
 	return listed
@@ -152,6 +172,9 @@ func (config *workerConfig) settings(repository string) (repositoryConfig, bool)
 		if wildcard, isWildcard := strings.CutSuffix(key, accountWildcardSuffix); isWildcard && strings.EqualFold(wildcard, account) {
 			return settings, true
 		}
+	}
+	if config.account != "" && strings.EqualFold(account, "github.com/"+config.account) {
+		return repositoryConfig{}, true
 	}
 	return repositoryConfig{}, false
 }
