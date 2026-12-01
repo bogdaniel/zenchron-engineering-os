@@ -270,6 +270,32 @@ test('delivery report retries a failed read and renders the recovered record', a
   expect(reportRequests).toBe(2);
 });
 
+test('hiding the delivery report stops its periodic refresh', async ({ page }) => {
+  await page.clock.install();
+  await mockOrchestration(page, { graphs: [graph], plans: [plan] });
+  let reportRequests = 0;
+  await page.route(`**/api/v1/work-graphs/${graphID}/report`, (route) => {
+    reportRequests++;
+    return route.fulfill(json({
+      graph_id: graphID, objective_id: objectiveID, objective_title: objective.title,
+      plan_revision: 1, status: 'completed',
+      units: [], handoffs: [], decisions: [], outstanding_steps: [],
+      measurements: { unit_count: 0, run_count: 0, attempt_count: 0, failed_attempts: 0, review_rounds: 0,
+        findings: 0, remediation_passes: 0, decisions_requested: 0, decisions_resolved: 0, human_actions: 0,
+        human_actions_complete: true, max_concurrency: 0, runs_with_usage: 0, runs_with_cost: 0, unknown: [] },
+    }));
+  });
+  const panel = await openPlan(page);
+  const report = panel.getByRole('region', { name: 'Objective delivery report' });
+  await report.getByRole('button', { name: 'View delivery report' }).click();
+  await expect(report).toContainText('WorkGraph ' + graphID);
+  expect(reportRequests).toBe(1);
+  await report.getByRole('button', { name: 'Hide report' }).click();
+  await expect(report.getByRole('button', { name: 'View delivery report' })).toBeVisible();
+  await page.clock.fastForward(10_000);
+  expect(reportRequests).toBe(1);
+});
+
 const noHorizontalScroll = (page: Page) => page.evaluate(() =>
   document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
