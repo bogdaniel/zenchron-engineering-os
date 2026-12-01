@@ -36,6 +36,27 @@ test('every dashboard route renders in Mock and Live with the matching navigatio
   }
 });
 
+test('sidebar navigation keeps the selected route and mode', async ({ page }) => {
+  await page.route('**/api/v1/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ authenticated: true, local: true, login: 'E2E' }),
+  }));
+  await page.route('**/healthz', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'ok' }),
+  }));
+
+  for (const mode of ['mock', 'live'] as const) {
+    await page.goto(`/?mode=${mode}#overview`);
+    for (const [label, route] of pages.filter(([_, route]) => route !== 'projects')) {
+      await page.getByRole('link', { name: label, exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`\\?mode=${mode}#${route}$`));
+      await expect(page.getByRole('radio', { name: mode === 'mock' ? 'Mock' : 'Live' })).toBeChecked();
+      await expect(page.locator('.nav-link.active')).toHaveText(label);
+      await expect(page.locator('.main-content h1, .main-content h2').first()).toBeVisible();
+    }
+  }
+});
+
 test('switching Settings modes keeps the route and never carries mock secrets into Live', async ({ page }) => {
   const writes: string[] = [];
   page.on('request', (request) => {
