@@ -128,7 +128,7 @@ Objectives rather than separate sidebar routes. `#login` is an authentication ro
 | Every page route renders in both modes and selected top-level navigation agrees | `dashboard/e2e/dashboard-regression.spec.ts`, isolated Playwright API/control-plane fixture | PASS (route smoke; not full interaction audit) |
 | Route/mode navigation, Projects state regressions, and Settings section selection remain covered together | `npm run test:e2e -- e2e/dashboard-regression.spec.ts e2e/home.spec.ts e2e/integrations-preview.spec.ts`, 21 passed on 2026-12-01; isolated local control plane/worker fixture | PASS (browser regression suite; Live API behavior is simulated by the fixture, not canonical installation verification) |
 | Sidebar navigation changes routes, Back/Forward restore routes, and Mock/Live mode persists | `dashboard-regression.spec.ts --grep 'sidebar navigation keeps the selected route and mode'`, 1 passed on 2026-12-01 in both modes | PASS (isolated browser/API fixture; does not certify canonical backend behavior) |
-| Mode switching on Settings preserves route, drops mock-only secret values in Live, restores fixtures in Mock, and performs no writes | Same new spec, isolated API fixture | PASS (browser test; not managed backend integration) |
+| Mode switching on Settings preserves route, drops mock-only secret values in Live, restores fixtures in Mock, and performs no writes | `npm run test:e2e -- e2e/dashboard-regression.spec.ts`, 3 passed on 2026-12-01; includes all routes in both modes and Mock/Live switching on `#settings`. | PASS (isolated browser/API fixture; not managed backend integration) |
 | Objectives Mock create/edit stays local and Live reports unavailable fields without fixture leakage | `objectives-views.spec.ts`: Mock create/edit and Live layout/validation tests, 2 passed | PASS (focused browser tests; Live APIs stubbed) |
 | Live objective workflow and plan provenance persist through the control-plane APIs | `workflow-builder-plan.spec.ts`: persona/profile/workflow configuration, objective creation, plan proposal and persisted API record checks, 2 passed | PASS (isolated control plane; not managed installation) |
 | Live Workflow Builder loads saved node positions and persists graph edits | `workflows-live.spec.ts`: saved-position and edit/save tests, 2 passed | PASS (isolated control plane; not managed installation) |
@@ -159,7 +159,7 @@ Objectives rather than separate sidebar routes. `#login` is an authentication ro
 | Mock Workflow Builder reference tabs, geometry, and local-only actions work without API traffic | `workflows.spec.ts`: concept tabs and 390×844 states, one test passed | PASS (Mock preview only; concepts are labeled illustrative) |
 | Product Workspace Mock overview matches its reference and makes no protected API requests | `workspace-preview.spec.ts`, one test passed | PASS (Mock preview only) |
 | Agents Mock labels illustrative data, filters/sorts profiles, and keeps actions fixture-local | `z_agents.spec.ts`: 3 preview tests passed | PASS (Mock preview only) |
-| Header search shortcut focuses its input before navigating | Added a visible-ready check before Ctrl+K so the browser test waits for the shell before sending the shortcut. `npm run test:e2e -- e2e/shell.spec.ts --grep 'header search and menus navigate within the local preview' --repeat-each=5`, 5 passed on 2026-12-01. | PASS in focused local E2E; PR #577 CI still pending (#555) |
+| Header search shortcut focuses its input before navigating | Added a visible-ready check before Ctrl+K so the browser test waits for the shell before sending the shortcut. `npm run test:e2e -- e2e/shell.spec.ts --grep 'header search and menus navigate within the local preview' --repeat-each=5`, 5 passed on 2026-12-01; PR #577 CI run 46667084807 passed Go, macOS, and dashboard jobs. | PASS; #555 closed with the focused and CI evidence |
 | Live persistence and backend behavior for every feature | Not yet exercised route-by-route against the canonical installation | INCOMPLETE |
 | Visual parity for every reference at 1672×941 and 390×844 | Settings navigation, Objectives desktop render pair, and Overview canonical Mock/Live renders have been inspected; full reference-by-reference comparison at both review viewports remains | INCOMPLETE |
 
@@ -183,7 +183,7 @@ is demonstrated.
 
 ## GitHub tracking checked
 
-Draft [PR #577](https://github.com/bogdaniel/zenchron-engineering-os/pull/577) now contains the branch fixes. CI and review status are tracked on the PR; the canonical installation has not been updated. Keep issues #572, #574, #575, and #576 open until review, deployment, and canonical verification.
+Draft [PR #577](https://github.com/bogdaniel/zenchron-engineering-os/pull/577) contains the branch fixes. CI run 46667084807 passed Go, macOS, and dashboard jobs on head `ccd2ad863978384e2ec79a83ad4b252df5868570`; human review is pending. The canonical installation was previously observed at `9abf0aca88517721ae843095da806e62e33e9cba`, but its HTTP endpoint was unreachable in a later verification attempt from this session. Keep issues #572, #574, #575, and #576 open until review, deployment, and canonical verification.
 
 Relevant open issues found on 2026-12-01:
 
@@ -198,7 +198,7 @@ Relevant open issues found on 2026-12-01:
 - [#540](https://github.com/bogdaniel/zenchron-engineering-os/issues/540), [#531](https://github.com/bogdaniel/zenchron-engineering-os/issues/531), and [#544](https://github.com/bogdaniel/zenchron-engineering-os/issues/544): Product Workspace/project creation, folder selection, and unstable worker identity.
 - [#277](https://github.com/bogdaniel/zenchron-engineering-os/issues/277) and [#269](https://github.com/bogdaniel/zenchron-engineering-os/issues/269): Product Workspace and broader product-orchestration scope.
 - [#468](https://github.com/bogdaniel/zenchron-engineering-os/issues/468): canonical local sign-in and companion-pairing path.
-- [#555](https://github.com/bogdaniel/zenchron-engineering-os/issues/555): the header-search test now waits for the visible input before Ctrl+K; focused five-repeat test passes, pending PR CI before closure.
+- [#555](https://github.com/bogdaniel/zenchron-engineering-os/issues/555): closed after the five-repeat focused browser run and full PR CI passed.
 
 Related closed issues checked include [#367](https://github.com/bogdaniel/zenchron-engineering-os/issues/367) (Projects Mock
 does not fabricate checkouts), [#344](https://github.com/bogdaniel/zenchron-engineering-os/issues/344) (run evidence in the
