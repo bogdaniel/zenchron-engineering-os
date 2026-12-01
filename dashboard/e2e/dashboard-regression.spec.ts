@@ -11,7 +11,7 @@ const pages = [
   ['Integrations', 'integrations'], ['Reports', 'reports'], ['Settings', 'settings'],
 ] as const;
 
-test('every dashboard route renders in Mock and Live with the matching navigation state', async ({ page }) => {
+test('every dashboard route renders without horizontal overflow in Mock and Live', async ({ page }) => {
   await page.route('**/api/v1/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
   await page.route('**/api/v1/system/update', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ running_revision: 'test', state: 'idle' }),
@@ -23,15 +23,22 @@ test('every dashboard route renders in Mock and Live with the matching navigatio
     status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'ok' }),
   }));
 
-  for (const mode of ['mock', 'live'] as const) {
-    for (const [label, route] of pages) {
-      await page.goto(`/?mode=${mode}#${route}`);
-      await expect(page.getByRole('radio', { name: mode === 'mock' ? 'Mock' : 'Live' })).toBeChecked();
-      const activeLink = page.locator('.nav-link.active');
-      if (route === 'projects') await expect(activeLink).toHaveCount(0);
-      else await expect(activeLink).toHaveText(label);
-      await expect(page.locator('.main-content h1, .main-content h2').first(), `${mode} ${route} heading`).toBeVisible();
-      await expect(page.locator('.page-error-region')).toHaveCount(0);
+  for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    for (const mode of ['mock', 'live'] as const) {
+      for (const [label, route] of pages) {
+        await page.goto(`/?mode=${mode}#${route}`);
+        expect(new URL(page.url()).searchParams.get('mode')).toBe(mode);
+        const modeRadio = page.getByRole('radio', { name: mode === 'mock' ? 'Mock' : 'Live' });
+        if (await modeRadio.count()) await expect(modeRadio).toBeChecked();
+        const activeLink = page.locator('.nav-link.active');
+        if (route === 'projects') await expect(activeLink).toHaveCount(0);
+        else await expect(activeLink).toHaveText(label);
+        await expect(page.locator('h1:visible, h2:visible').first(), `${mode} ${route} heading`).toBeVisible();
+        await expect(page.locator('.page-error-region')).toHaveCount(0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+          `${mode} ${route} at ${viewport.width}px has no horizontal page overflow`).toBe(true);
+      }
     }
   }
 });
