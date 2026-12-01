@@ -52,6 +52,7 @@ test('Agents populated desktop layout matches the reference panel geometry', asy
   const clippedActions = await page.locator('.agents-detail-actions .mantine-Button-label').evaluateAll((labels) =>
     labels.filter((label) => label.scrollWidth > label.clientWidth).map((label) => label.textContent));
   expect(clippedActions, 'all selected profile actions remain fully visible').toEqual([]);
+  await expect(page.locator('.agents-detail-heading')).toHaveScreenshot('agents-long-description-header.png');
   await expect(page.locator('.agent-row')).toHaveCount(6);
   await expect(page.locator('.agent-row').nth(4)).toContainText('disabled');
   await expect(page.locator('.agents-metric').nth(0).locator('strong')).toHaveText('6');
@@ -136,6 +137,7 @@ test('Agents populated desktop layout matches the reference panel geometry', asy
   await expect(selectedStatus).toHaveText('active');
   expect(await page.locator('.agents-detail-actions .mantine-Button-label').evaluateAll((labels) =>
     labels.some((label) => label.scrollWidth > label.clientWidth))).toBe(false);
+  await expect(page.locator('.agents-detail-heading')).toHaveScreenshot('agents-long-description-header-mobile.png');
 });
 
 test('Live personas persist through create, edit, duplicate, disable, and profile binding', async ({ page }) => {
