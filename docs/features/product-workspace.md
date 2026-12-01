@@ -13,6 +13,7 @@ flowchart LR
     Shell["App shell · main.tsx<br/>mode, projects, objectives, workers, agent runs"] -->|"designPreview, WorkspaceFacts"| Page["WorkspacePage · workspace.tsx<br/>one layout, focus and UI state"]
     Page -->|"Share link includes selected product ID"| URL["Workspace URL · ?product={id}"]
     URL -->|"Restore selected product on mount"| Page
+    Page -->|"Roadmap / Timeline · accessible labels on short bars"| Roadmap["Shared roadmap views · workspace.tsx"]
     Page -->|"source.view(product, quarter)"| Source{"WorkspaceSource"}
     Source -->|Mock| Mock["useMockWorkspace<br/>workspace-preview-data.tsx · useState"]
     Source -->|Live| Live["useLiveWorkspace<br/>workspaceView.tsx · TanStack Query"]
@@ -212,6 +213,9 @@ Both modes:
 - At phone widths, section tabs use three columns and the workspace-focus selector occupies a full row so labels stay
   readable and do not overlap.
 - The roadmap has Roadmap and Timeline views and a "Quarterly" menu that chooses the first quarter shown.
+- Roadmap bars keep their date-scaled width. When a bar is too short to fit its status label, the text is hidden rather
+  than clipped; the bar exposes status and due/progress details to assistive technology and on hover, and Timeline
+  keeps the full visible status.
 - A card with no rows shows one line saying why; failed requests are announced with `role="alert"`.
 
 Mock:

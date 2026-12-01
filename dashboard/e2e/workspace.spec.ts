@@ -98,6 +98,25 @@ async function useLiveFixtures(
   return writes;
 }
 
+test('Product Workspace hides status text when a roadmap bar is too short to contain it', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.clock.install({ time: new Date('2026-11-27T12:00:00Z') });
+  await useLiveFixtures(page);
+  await page.route('**/api/v1/objectives', (route) => route.fulfill(json([{
+    id: '1'.repeat(32), title: 'Short objective', description: '', owner: 'Alex', product: 'Nova Platform',
+    product_id: novaID, status: 'in_progress', progress: 10, due_date: '2026-11-28',
+    created_at: '2026-11-27T10:00:00Z', updated_at: '2026-11-27T10:00:00Z',
+  }])));
+  await page.goto('/?mode=live#workspace');
+
+  const bar = page.locator('.workspace-mock-track > span').first();
+  await expect(bar).toHaveAttribute('aria-label', /In progress · Due .* · 10%/);
+  await expect(bar.locator('span')).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath('workspace-short-roadmap-bar.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Timeline' }).click();
+  await expect(page.locator('.workspace-mock-timeline-row')).toContainText('In progress');
+});
+
 for (const viewport of [{ name: 'desktop', width: 1672, height: 941 }, { name: 'mobile', width: 390, height: 844 }]) {
   test(`Product Workspace keeps execution scope unknown when its objectives fail (${viewport.name})`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });

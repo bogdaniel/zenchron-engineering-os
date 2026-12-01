@@ -271,7 +271,9 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
               key={`${label.text}-${index}`} className={label.today ? 'today' : undefined}>{label.text}</span>)}</div>
             {roadmap.rows.map((row) => <div className="workspace-mock-roadmap-row" key={row.name}>
               <span className={`workspace-mock-dot ${row.tone}`} /> <b title={row.detail}>{row.name}</b><div className="workspace-mock-track">
-                {row.bar && <span className={row.tone} style={row.bar}>{row.status}</span>}</div>
+                {row.bar && <span className={row.tone} style={row.bar} role="img"
+                  aria-label={`${row.status}${row.detail ? ` · ${row.detail}` : ''}`}
+                  title={`${row.status}${row.detail ? ` · ${row.detail}` : ''}`}><span>{row.status}</span></span>}</div>
             </div>)}
           </div> : <div className="workspace-mock-timeline">{roadmap.rows.map((row) => <div className="workspace-mock-timeline-row" key={row.name}>
             <span className={`workspace-mock-dot ${row.tone}`} /><b>{row.name}</b><small>{row.detail ? `${row.status} · ${row.detail}` : row.status}</small></div>)}</div>}
