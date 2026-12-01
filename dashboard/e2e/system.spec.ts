@@ -123,14 +123,34 @@ test('settings and integrations routes show live runtime and honest provider sta
     .toContainText(readyCLIs.join(' · '));
   await expect(page.getByRole('switch', { name: 'Auto-scale Runners' })).toBeDisabled();
   await expect(page.getByRole('slider', { name: 'Max Concurrent Runs' })).toBeDisabled();
-  await page.getByRole('button', { name: 'Policies' }).click();
   const activeSetting = page.locator('.system-config-nav [aria-current="location"]');
-  await expect(activeSetting).toHaveText('Policies');
-  await page.locator('#system-preview-secrets').evaluate((element) => element.scrollIntoView());
-  await expect(activeSetting).toHaveText('Policies');
+  const sections = [
+    ['Policies', '#system-preview-policy'],
+    ['Permissions', '#system-preview-permissions'],
+    ['Budgets', '#system-preview-budget'],
+    ['Secrets', '#system-preview-secrets'],
+    ['Controller Configuration', '#system-preview-controller'],
+    ['Notification Rules', '#system-preview-notifications'],
+  ] as const;
+  for (const [label, target] of sections) {
+    await page.locator('.system-config-nav button').filter({ hasText: label }).click();
+    await expect(page.locator(target)).toBeInViewport();
+    await expect(activeSetting).toContainText(label);
+    await expect(activeSetting).toHaveAttribute('aria-current', 'location');
+    await page.locator('#system-preview-profile').evaluate((element) => element.scrollIntoView());
+    await expect(activeSetting).toContainText(label);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const [label, target] of sections) {
+    await page.locator('.system-config-nav button').filter({ hasText: label }).click();
+    await expect(page.locator(target)).toBeInViewport();
+    await expect(activeSetting).toContainText(label);
+    await page.locator('#system-preview-profile').evaluate((element) => element.scrollIntoView());
+    await expect(activeSetting).toContainText(label);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.evaluate(() => { window.location.hash = '#integrations'; });
   await expect(page.getByRole('heading', { name: 'Integrations Overview' })).toBeVisible();
-  await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.system-health')).toContainText('API online');
   expect(await integrationGrid.evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length),
     'phone providers use one column').toBe(1);

@@ -244,16 +244,32 @@ test('local Settings section shares the preview cards and marks its navigation a
   await expect(autoScale).toBeChecked();
   await page.locator('.system-preview-controller .system-preview-switch').first().locator('label').click();
   await expect(autoScale).not.toBeChecked();
-  await page.getByRole('button', { name: 'Policies' }).click();
-  await expect(page.locator('#system-preview-policy')).toBeInViewport();
   const activeSetting = page.locator('.system-config-nav [aria-current="location"]');
-  await expect(activeSetting).toHaveText('Policies');
-  await expect(activeSetting).toHaveScreenshot('settings-rail-selected.png');
-  await page.locator('#system-preview-secrets').evaluate((element) => element.scrollIntoView());
-  await expect(activeSetting).toHaveText('Policies');
+  const sections = [
+    ['Policies', '#system-preview-policy'],
+    ['Permissions', '#system-preview-permissions'],
+    ['Budgets', '#system-preview-budget'],
+    ['Secrets', '#system-preview-secrets'],
+    ['Controller Configuration', '#system-preview-controller'],
+    ['Notification Rules', '#system-preview-notifications'],
+  ] as const;
+  for (const [label, target] of sections) {
+    await page.locator('.system-config-nav button').filter({ hasText: label }).click();
+    await expect(page.locator(target)).toBeInViewport();
+    await expect(activeSetting).toContainText(label);
+    await expect(activeSetting).toHaveAttribute('aria-current', 'location');
+    await page.locator('#system-preview-profile').evaluate((element) => element.scrollIntoView());
+    await expect(activeSetting).toContainText(label);
+    if (label === 'Policies') await expect(activeSetting).toHaveScreenshot('settings-rail-selected.png');
+  }
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Notification Rules' }).click();
-  await expect(page.locator('.system-config-nav [aria-current="location"]')).toHaveText('Notification Rules');
+  for (const [label, target] of sections) {
+    await page.locator('.system-config-nav button').filter({ hasText: label }).click();
+    await expect(page.locator(target)).toBeInViewport();
+    await expect(activeSetting).toContainText(label);
+    await page.locator('#system-preview-profile').evaluate((element) => element.scrollIntoView());
+    await expect(activeSetting).toContainText(label);
+  }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('button', { name: 'Model Providers' }).click();
   await expect(page).toHaveURL(/#integrations$/);
