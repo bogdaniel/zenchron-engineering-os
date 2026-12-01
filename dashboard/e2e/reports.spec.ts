@@ -569,6 +569,22 @@ test('report scope filters live snapshots by product and resets them', async ({ 
   expect(workspace.csv).toContain('"Workspace","Local workspace"');
   await page.getByRole('button', { name: 'Reset' }).click();
   await expect(workspaceItems).toHaveText('2');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const name of ['Product delivery summary table', 'Workspace delivery summary table']) {
+    const region = page.getByRole('region', { name });
+    await expect(region).toHaveAttribute('tabindex', '0');
+    const { clientWidth, scrollWidth } = await region.evaluate((table) => ({
+      clientWidth: table.clientWidth, scrollWidth: table.scrollWidth,
+    }));
+    expect(scrollWidth).toBeGreaterThan(clientWidth);
+    await page.keyboard.press('Tab');
+    await region.focus();
+    await expect(region).toHaveCSS('outline-style', 'solid');
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => region.evaluate((table) => table.scrollLeft)).toBeGreaterThan(0);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
 test('Reports shows the cost providers reported for agent runs and never a fixture', async ({ page }) => {
