@@ -362,6 +362,10 @@ test('Reviews syncs provider queues and submits GitHub PR reviews', async ({ pag
     getComputedStyle(panels).gridTemplateColumns.trim().split(/\s+/).length,
   )).toBe(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await detailTabs.getByRole('button', { name: 'Conversations' }).click();
+  await expect(detailTabs.getByRole('button', { name: 'Conversations' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('GitHub pull request review')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
 test('Reviews reports a failed GitHub load in the same frame without fixtures', async ({ page }) => {
