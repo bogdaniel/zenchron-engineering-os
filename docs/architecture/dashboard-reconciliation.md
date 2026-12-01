@@ -10,6 +10,9 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
 - The canonical browser was inspected in Mock and Live on Settings. Live showed real runtime facts and disabled the
   settings writes for which there is no control-plane persistence. Mock showed sample settings. No Live control was
   submitted.
+- A separate headless browser context for the read-only Live route sweep reached the sign-in page because it had no
+  authenticated session. It did not inspect the other installed Live routes; this is an environment limitation, not a
+  route failure.
 - `dashboard/e2e/dashboard-regression.spec.ts` uses the repository's isolated Playwright dashboard/control-plane
   fixture. Its Live route checks use stubbed API responses; they are browser tests, not integration evidence against
   the managed installation.
@@ -93,6 +96,7 @@ Objectives rather than separate sidebar routes. `#login` is an authentication ro
 |---|---|---|
 | Canonical Settings route renders in Live with real runtime facts and unavailable organization settings | Real Chrome tab at the installed `127.0.0.1:8080/?mode=live#settings`; API Online, one worker and real CLI/checkouts shown; config writes disabled with explanation | PASS (Settings only) |
 | Canonical Settings route renders in Mock with sample values and local-only controls | Same Chrome tab switched to `?mode=mock#settings`; sample profile, secrets, budgets and notifications visible; no action was submitted | PASS (render only) |
+| Canonical Live route sweep beyond Settings | Fresh headless context was redirected to sign-in; it had no authenticated session | INCOMPLETE |
 | Selecting Policies highlights the selected section and scrolling does not clear it | Mock + isolated Live Playwright regressions; reproduced failure before fix, then passed. Inspected selected-state screenshot baseline. | PASS |
 | Every page route renders in both modes and selected top-level navigation agrees | `dashboard/e2e/dashboard-regression.spec.ts`, isolated Playwright API/control-plane fixture | PASS (route smoke; not full interaction audit) |
 | Mode switching on Settings preserves route, drops mock-only secret values in Live, restores fixtures in Mock, and performs no writes | Same new spec, isolated API fixture | PASS (browser test; not managed backend integration) |
