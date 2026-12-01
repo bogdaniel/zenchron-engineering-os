@@ -103,6 +103,7 @@ Objectives rather than separate sidebar routes. `#login` is an authentication ro
 | Objectives Mock create/edit stays local and Live reports unavailable fields without fixture leakage | `objectives-views.spec.ts`: Mock create/edit and Live layout/validation tests, 2 passed | PASS (focused browser tests; Live APIs stubbed) |
 | Live objective workflow and plan provenance persist through the control-plane APIs | `workflow-builder-plan.spec.ts`: persona/profile/workflow configuration, objective creation, plan proposal and persisted API record checks, 2 passed | PASS (isolated control plane; not managed installation) |
 | Live Workflow Builder loads saved node positions and persists graph edits | `workflows-live.spec.ts`: saved-position and edit/save tests, 2 passed | PASS (isolated control plane; not managed installation) |
+| Live Agents persists personas and profiles across supported mutations | `z_agents.spec.ts`: persona create/edit/duplicate/disable/profile binding and profile save/disable, 2 passed | PASS (isolated control plane; not managed installation) |
 | Live persistence and backend behavior for every feature | Not yet exercised route-by-route against the canonical installation | INCOMPLETE |
 | Visual parity for every reference at 1672×941 and 390×844 | References inspected; only Settings navigation was captured and compared at both source-test viewports | INCOMPLETE |
 
@@ -151,6 +152,7 @@ find an existing Settings rail active-section issue; the verified defect is fixe
 - Objectives Mock/Live behavior: `cd dashboard && npm run test:e2e -- e2e/objectives-views.spec.ts --grep 'Objectives in Mock renders|Objectives in Live uses the approved layout'`.
 - Live objective/workflow integration: `cd dashboard && npm run test:e2e -- e2e/workflow-builder-plan.spec.ts --grep 'Live connected journey'`.
 - Workflow graph persistence: `cd dashboard && npm run test:e2e -- e2e/workflows-live.spec.ts --grep 'Live workflow keeps saved node positions|workflow graph can be edited and saved to the control plane'`.
+- Agents persistence: `cd dashboard && npm run test:e2e -- e2e/z_agents.spec.ts --grep 'Live personas persist through create, edit, duplicate, disable, and profile binding|agent profiles can be saved and disabled from the dashboard'`.
 - Keep page-specific contract tests in their existing specs; this matrix is not evidence that every interaction has been exercised.
 
 ## Remaining audit work
