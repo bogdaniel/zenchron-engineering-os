@@ -54,6 +54,12 @@ test('sidebar navigation keeps the selected route and mode', async ({ page }) =>
       await expect(page.locator('.nav-link.active')).toHaveText(label);
       await expect(page.locator('.main-content h1, .main-content h2').first()).toBeVisible();
     }
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`\\?mode=${mode}#reports$`));
+    await expect(page.locator('.nav-link.active')).toHaveText('Reports');
+    await page.goForward();
+    await expect(page).toHaveURL(new RegExp(`\\?mode=${mode}#settings$`));
+    await expect(page.locator('.nav-link.active')).toHaveText('Settings');
   }
 });
 
