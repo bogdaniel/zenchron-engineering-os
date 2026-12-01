@@ -46,7 +46,7 @@ flowchart LR
   disabled.
 - **Card status in full.** A card's link line is one line and truncates. Its options menu has "View status", which
   opens the full sentence in a dialog; the line also carries it as a tooltip. Settings informational dialogs expose
-  a named close control, close on Escape, and restore focus to the invoking action.
+  a named close control, close on Escape, and restore focus to the invoking action or overflow-menu trigger.
 - **Live settings cards.** The control plane persists no organization settings, so the Live source has no actions:
   profile fields read "Unavailable" and are disabled; Policies, Secrets, Notification Rules, and the audit table are
   empty; Budgets reads "Unavailable" with "Not tracked" rows; Permissions shows the one real access rule (allowlisted
@@ -79,8 +79,8 @@ flowchart LR
 `dashboard/e2e/system.spec.ts` covers Live: navigation to both routes and direct hash changes, the approved rail, grid,
 and card geometry, real worker, checkout, model-endpoint, and session state, empty and populated category filters,
 "Not connected" for services that are not integrated, every disabled control, the rail filter and "View status"
-dialog, Settings Roles and Budget usage dialogs (named close control, Escape dismissal, and focus restoration), the phone
-layout, and that the page sends no write request. Run it with:
+dialog, Settings Roles and Budget usage dialogs (named close control, Escape dismissal, and focus restoration),
+including returning focus from the provider overflow menu, the phone layout, and the no-write assertion. Run it with:
 
 ```sh
 cd dashboard && npm run test:e2e -- e2e/system.spec.ts --grep "settings and integrations"
@@ -91,7 +91,8 @@ coding-CLI sentence on the Local workers card.
 
 `cd dashboard && npm run test:e2e -- e2e/integrations-preview.spec.ts` verifies Mock uses frontend data without
 protected reads or writes, checks category filtering, local connection updates and the switched-off colour, the status
-dialog, preview key labels, adding a placeholder integration, editing settings, local policy/secret/rule actions,
+and role-detail dialogs with focus restoration, preview key labels, adding a placeholder integration, editing settings,
+local policy/secret/rule actions,
 Save/Discard, connection testing, and viewing/exporting audit fixture data, then checks provider descriptions and links
 at desktop, provider link and badge visibility at 682 px, title-case Connected badge text and label styling, selected
 Settings rail state after clicks and scroll, and mobile selected-state/overflow behavior, and

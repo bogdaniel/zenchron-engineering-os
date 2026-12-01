@@ -113,9 +113,11 @@ test('settings and integrations routes show live runtime and honest provider sta
   await expect(serviceCards).toHaveCount(11);
   await page.getByRole('button', { name: 'Local workers options' }).click();
   await expect(page.getByRole('menuitem', { name: 'Disconnect', exact: true })).toBeDisabled();
+  const localWorkersOptions = page.getByRole('button', { name: 'Local workers options' });
   await page.getByRole('menuitem', { name: 'View status' }).click();
   await expect(page.getByRole('dialog', { name: 'Local workers · Connected' })).toContainText('workers reporting a recent heartbeat.');
   await page.keyboard.press('Escape');
+  await expect(localWorkersOptions).toBeFocused();
 
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Settings' }).click();
   await expect(integrationGrid).toHaveCount(0);

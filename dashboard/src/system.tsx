@@ -5,7 +5,7 @@ import {
 } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { PageHeading } from './PageHeading';
 import { SystemStatusCompanionPanel } from './systemStatusCompanion';
 import { PanelCard } from './PanelCard';
@@ -199,6 +199,7 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
   const [newSecretName, setNewSecretName] = useState('');
   const [newSecretType, setNewSecretType] = useState('API Key');
   const [info, setInfo] = useState<SystemInfo | null>(null);
+  const infoReturnFocus = useRef<HTMLElement | null>(null);
   const locked = actions ? undefined : noActionsReason;
   const note = (key: keyof SystemSource['notes']) => source.notes[key] && <p className="system-preview-note">{source.notes[key]}</p>;
   const visibleProviders = source.providers.filter((provider) => category === 'All' || provider.category === category);
@@ -213,6 +214,20 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
     setSelectedSettingsSection(selected);
     window.location.hash = '#settings';
     requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  };
+  const showInfo = (value: SystemInfo | null) => {
+    infoReturnFocus.current = null;
+    setInfo(value);
+  };
+  const showMenuInfo = (event: MouseEvent<HTMLElement>, value: SystemInfo) => {
+    const targetId = event.currentTarget.closest('[role="menu"]')?.getAttribute('aria-labelledby');
+    const target = targetId ? document.getElementById(targetId) : null;
+    infoReturnFocus.current = target instanceof HTMLElement ? target : null;
+    setInfo(value);
+  };
+  const restoreInfoFocus = () => {
+    infoReturnFocus.current?.focus();
+    infoReturnFocus.current = null;
   };
   const addProvider = () => {
     const name = newProvider.trim();
@@ -239,7 +254,7 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
         data={['API Key', 'Service Account']} />
       <Button mt="md" disabled={!newSecretName.trim() || secretExists} onClick={addSecret}>Add secret to preview</Button>
     </Modal>
-    <Modal opened={info !== null} onClose={() => setInfo(null)} title={info?.title}
+    <Modal opened={info !== null} onClose={() => setInfo(null)} onExitTransitionEnd={restoreInfoFocus} title={info?.title}
       closeButtonProps={{ 'aria-label': 'Close dialog' }} centered>
       <p>{info?.body}</p>
     </Modal>
@@ -306,7 +321,7 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
                   onClick={() => setRevealed((current) => ({ ...current, [provider.name]: !current[provider.name] }))}><IconEye size={12} /></button>}
                 <Menu position="bottom-end"><Menu.Target><button type="button" aria-label={`${provider.name} options`}><IconDots size={13} /></button></Menu.Target>
                   <Menu.Dropdown>
-                    <Menu.Item onClick={() => setInfo({ title: `${provider.name} · ${provider.status}`, body: `${provider.detail}. ${link}` })}>View status</Menu.Item>
+                    <Menu.Item onClick={(event) => showMenuInfo(event, { title: `${provider.name} · ${provider.status}`, body: `${provider.detail}. ${link}` })}>View status</Menu.Item>
                     <Menu.Item disabled={!actions} title={locked} onClick={() => actions?.setConnected(provider.name, !provider.healthy)}>
                       {provider.healthy ? 'Disconnect' : 'Connect'}{source.localSuffix}</Menu.Item>
                   </Menu.Dropdown>
@@ -347,11 +362,11 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
         </PanelCard>
         <PanelCard id="system-preview-permissions" className="system-preview-card system-preview-permissions" withBorder>
           <SettingsHeading title="Permissions" icon={<IconUsers size={15} />} />
-          <button className="system-preview-card-action" type="button" onClick={() => setInfo(source.info.roles)}>Manage Roles →</button>
+          <button className="system-preview-card-action" type="button" onClick={() => showInfo(source.info.roles)}>Manage Roles →</button>
           <div className="system-preview-table-scroll"><table><thead><tr><th>Role</th><th>Members</th><th>Access</th><th aria-label="Actions" /></tr></thead><tbody>
             {source.roles.map(([role, members, access]) => <tr key={role}><td>{role}</td><td>{members}</td><td>{access}</td>
               <td><Menu position="bottom-end"><Menu.Target><button type="button" aria-label={`${role} role options`}><IconDots size={13} /></button></Menu.Target>
-                <Menu.Dropdown><Menu.Item onClick={() => setInfo(source.roleInfo(role))}>View details</Menu.Item></Menu.Dropdown>
+                <Menu.Dropdown><Menu.Item onClick={(event) => showMenuInfo(event, source.roleInfo(role))}>View details</Menu.Item></Menu.Dropdown>
               </Menu></td></tr>)}
           </tbody></table></div>
           {note('permissions')}
@@ -359,7 +374,7 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
 
         <PanelCard id="system-preview-budget" className="system-preview-card system-preview-budget" withBorder>
           <SettingsHeading title="Budgets" icon={<span className="system-preview-dollar">$</span>} />
-          <button className="system-preview-card-action" type="button" onClick={() => setInfo(source.info.usage)}>View Usage →</button>
+          <button className="system-preview-card-action" type="button" onClick={() => showInfo(source.info.usage)}>View Usage →</button>
           <div className="system-preview-budget-value"><strong>{source.budget.spent}</strong><span>{source.budget.limit}</span><b>{source.budget.share}</b></div>
           <Progress value={source.budget.percent} color="violet" />
           <div className="system-preview-budget-rows">
@@ -369,7 +384,7 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
         </PanelCard>
         <PanelCard id="system-preview-secrets" className="system-preview-card system-preview-secrets" withBorder>
           <SettingsHeading title="Secrets" icon={<IconKey size={15} />} />
-          <button className="system-preview-card-action" type="button" onClick={() => setInfo(source.info.secrets)}>Manage Secrets →</button>
+          <button className="system-preview-card-action" type="button" onClick={() => showInfo(source.info.secrets)}>Manage Secrets →</button>
           <div className="system-preview-table-scroll"><table><thead><tr><th>Name</th><th>Type</th><th>Last Rotated</th><th>Status</th><th aria-label="Actions" /></tr></thead><tbody>
             {source.secrets.map(([name, type, date]) => <tr key={name}><td><IconKey size={11} />{name}</td><td>{type}</td><td>{date}</td><td><Status>Active</Status></td>
               <td><Menu position="bottom-end"><Menu.Target><button type="button" aria-label={`${name} secret options`}><IconDots size={13} /></button></Menu.Target>
@@ -405,7 +420,7 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
             {source.notificationRules.map((rule) => <tr key={rule.label}><td>◉ {rule.event}</td><td>{rule.channel === 'Slack' ? '◉' : '✉'} {rule.channel}</td><td>{rule.recipient}</td>
               <td><Toggle label={rule.label} checked={source.switches[rule.label] ?? true} onChange={actions && ((value) => actions.setSwitch(rule.label, value))} /></td>
               <td><Menu position="bottom-end"><Menu.Target><button type="button" aria-label={`${rule.label} options`}><IconDots size={13} /></button></Menu.Target>
-                <Menu.Dropdown><Menu.Item onClick={() => setInfo({ title: rule.event, body: `${rule.channel} notifications go to ${rule.recipient}.` })}>View rule</Menu.Item>
+                <Menu.Dropdown><Menu.Item onClick={(event) => showMenuInfo(event, { title: rule.event, body: `${rule.channel} notifications go to ${rule.recipient}.` })}>View rule</Menu.Item>
                   <Menu.Item color="red" disabled={!actions} onClick={() => actions?.removeRule(rule.label)}>Remove rule</Menu.Item></Menu.Dropdown>
               </Menu></td></tr>)}
           </tbody></table></div>
@@ -423,7 +438,7 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
         {source.notice && <span role="status">{source.notice}</span>}
         <button type="button" disabled={!source.changesPending} onClick={() => actions?.discard()}>Discard Changes</button>
         <button type="button" disabled={!source.connectionTest} title={source.connectionTest ? undefined : locked}
-          onClick={() => setInfo(source.connectionTest ?? null)}>Test Connections</button>
+          onClick={() => showInfo(source.connectionTest ?? null)}>Test Connections</button>
         <button type="button" className="primary" disabled={!source.changesPending} onClick={() => actions?.save()}>✓ Save Changes</button>
       </div>
     </div>
