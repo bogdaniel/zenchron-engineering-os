@@ -159,7 +159,7 @@ Objectives rather than separate sidebar routes. `#login` is an authentication ro
 | Mock Workflow Builder reference tabs, geometry, and local-only actions work without API traffic | `workflows.spec.ts`: concept tabs and 390×844 states, one test passed | PASS (Mock preview only; concepts are labeled illustrative) |
 | Product Workspace Mock overview matches its reference and makes no protected API requests | `workspace-preview.spec.ts`, one test passed | PASS (Mock preview only) |
 | Agents Mock labels illustrative data, filters/sorts profiles, and keeps actions fixture-local | `z_agents.spec.ts`: 3 preview tests passed | PASS (Mock preview only) |
-| Header search shortcut focuses its input before navigating | `shell.spec.ts` repeated 5 times; all passed, but the reported timing flake was not reproduced | INCOMPLETE (#555 remains open; no fix inferred from clean reruns) |
+| Header search shortcut focuses its input before navigating | Added a visible-ready check before Ctrl+K so the browser test waits for the shell before sending the shortcut. `npm run test:e2e -- e2e/shell.spec.ts --grep 'header search and menus navigate within the local preview' --repeat-each=5`, 5 passed on 2026-12-01. | PASS in focused local E2E; PR #577 CI still pending (#555) |
 | Live persistence and backend behavior for every feature | Not yet exercised route-by-route against the canonical installation | INCOMPLETE |
 | Visual parity for every reference at 1672×941 and 390×844 | Settings navigation, Objectives desktop render pair, and Overview canonical Mock/Live renders have been inspected; full reference-by-reference comparison at both review viewports remains | INCOMPLETE |
 
@@ -198,7 +198,7 @@ Relevant open issues found on 2026-12-01:
 - [#540](https://github.com/bogdaniel/zenchron-engineering-os/issues/540), [#531](https://github.com/bogdaniel/zenchron-engineering-os/issues/531), and [#544](https://github.com/bogdaniel/zenchron-engineering-os/issues/544): Product Workspace/project creation, folder selection, and unstable worker identity.
 - [#277](https://github.com/bogdaniel/zenchron-engineering-os/issues/277) and [#269](https://github.com/bogdaniel/zenchron-engineering-os/issues/269): Product Workspace and broader product-orchestration scope.
 - [#468](https://github.com/bogdaniel/zenchron-engineering-os/issues/468): canonical local sign-in and companion-pairing path.
-- [#555](https://github.com/bogdaniel/zenchron-engineering-os/issues/555): open flaky header-search E2E report.
+- [#555](https://github.com/bogdaniel/zenchron-engineering-os/issues/555): the header-search test now waits for the visible input before Ctrl+K; focused five-repeat test passes, pending PR CI before closure.
 
 Related closed issues checked include [#367](https://github.com/bogdaniel/zenchron-engineering-os/issues/367) (Projects Mock
 does not fabricate checkouts), [#344](https://github.com/bogdaniel/zenchron-engineering-os/issues/344) (run evidence in the

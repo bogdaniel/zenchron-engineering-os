@@ -298,6 +298,7 @@ test('header search and menus navigate within the local preview', async ({ page 
   await page.setViewportSize({ width: 1672, height: 941 });
   await page.goto('/');
   const search = page.getByRole('textbox', { name: 'Search pages' });
+  await expect(search).toBeVisible();
   await page.keyboard.press('Control+k');
   await expect(search).toBeFocused();
   await search.fill('agent');
