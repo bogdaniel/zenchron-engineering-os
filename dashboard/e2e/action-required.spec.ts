@@ -112,6 +112,32 @@ test('Action Required omits an empty queue and reports an unavailable queue hone
   await expect(queue.getByRole('button', { name: 'Retry' })).toBeVisible();
 });
 
+test('Action Required 401 revalidates the session and returns to sign-in', async ({ page }) => {
+  await page.clock.install();
+  let sessionReads = 0;
+  let actionReads = 0;
+  await page.route('**/api/v1/**', (route) => route.fulfill(json([])));
+  await page.route('**/api/v1/auth/session', (route) => {
+    sessionReads += 1;
+    if (sessionReads === 1) return route.fulfill(json({ authenticated: true, local: false, login: 'bogdaniel' }));
+    return route.fulfill({ status: 401, body: 'authentication required' });
+  });
+  await page.route('**/api/v1/action-required', (route) => {
+    actionReads += 1;
+    return route.fulfill({ status: 401, body: 'authentication required' });
+  });
+
+  await page.goto('/?mode=live#overview');
+  await expect(page.getByRole('heading', { name: 'Zenchron Engineering' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Continue with GitHub' })).toHaveAttribute('href',
+    '/auth/github?return=%2F%3Fmode%3Dlive%23overview');
+  expect(sessionReads).toBe(2);
+  expect(actionReads).toBe(1);
+
+  await page.clock.fastForward(10_000);
+  expect(actionReads).toBe(1);
+});
+
 test('Action Required deep links stay selected until their action is complete', async ({ page }) => {
   await useLiveSession(page, [graph(cancelledGraphID, 'api-cancelled', 'Old graph decision', '2026-11-02T00:00:00Z', 'cancelled')]);
   await page.route('**/api/v1/projects', (route) => route.fulfill(json([{ id: 'repository', name: 'platform', branch: 'main',
