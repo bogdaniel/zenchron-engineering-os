@@ -7,9 +7,14 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
 
 - The canonical managed dashboard is `http://127.0.0.1:8080`; its installed revision during this audit was
   `9abf0aca88517721ae843095da806e62e33e9cba`. The source branch under review is separate from that installed binary.
-- The canonical browser was inspected in Mock and Live on Settings. Live showed real runtime facts and disabled the
-  settings writes for which there is no control-plane persistence. Mock showed sample settings. No Live control was
-  submitted.
+- The canonical authenticated Chrome session was inspected at the supplied URLs:
+  `http://127.0.0.1:8080/?mode=mock#settings` and `http://127.0.0.1:8080/?mode=live#settings`. Switching only
+  `mode` preserves the Settings route and uses the same page layout. Live showed real runtime facts and disabled
+  settings writes for which there is no control-plane persistence. Mock showed illustrative sample settings. No
+  settings data was changed or submitted.
+- On the installed revision `9abf0aca88517721ae843095da806e62e33e9cba`, clicking the `Policies` rail item in both Mock
+  and Live left `Organization Profile` highlighted. This reproduces issue #572 in the canonical installation. The
+  branch fix and isolated-browser regression checks are present but are not installed at port 8080 yet.
 - A separate headless browser context for the read-only Live route sweep reached the sign-in page because it had no
   authenticated session. It did not inspect the other installed Live routes; this is an environment limitation, not a
   route failure.
@@ -38,7 +43,7 @@ it does not imply the whole page is complete.
 | Reviews | INCOMPLETE | INCOMPLETE | INCOMPLETE |
 | Integrations | INCOMPLETE | INCOMPLETE | INCOMPLETE |
 | Reports | INCOMPLETE | INCOMPLETE | INCOMPLETE |
-| Settings | INCOMPLETE; selected-rail visual fix inspected at desktop and mobile | PASS: render and selected rail state; fixture writes stay tab-local | PASS: canonical render observed; rail state covered by isolated Live browser test; BACKEND_MISSING for organization-setting persistence (#573) |
+| Settings | INCOMPLETE; branch selected-rail fix inspected at desktop and mobile; canonical installed selection is stale | REGRESSION on installed revision: clicking Policies leaves Organization Profile highlighted; branch fix passes isolated-browser checks | REGRESSION on installed revision: clicking Policies leaves Organization Profile highlighted; branch fix passes isolated-browser checks; BACKEND_MISSING for organization-setting persistence (#573) |
 | Mode switching | NOT_APPLICABLE | PASS: route preserved; mock-only secret returns | PASS: route preserved; mock-only secret absent; no write requests in isolated browser test |
 
 The focused Settings results do not certify every Settings control. The detailed table below records the rest of each
@@ -142,7 +147,8 @@ Relevant open issues found on 2026-12-01:
 
 - [#573](https://github.com/bogdaniel/zenchron-engineering-os/issues/573): Live organization Settings persistence needs an approved product/security contract before implementation.
 - [#572](https://github.com/bogdaniel/zenchron-engineering-os/issues/572): reproduced Settings rail active-section defect;
-  fixed and covered in this branch, awaiting review/merge before closure.
+  reproduced again in the canonical Mock and Live installation at revision `9abf0aca8851`; fixed and covered in this
+  branch, awaiting review/merge and deployment before closure.
 
 - [#540](https://github.com/bogdaniel/zenchron-engineering-os/issues/540), [#531](https://github.com/bogdaniel/zenchron-engineering-os/issues/531), and [#544](https://github.com/bogdaniel/zenchron-engineering-os/issues/544): Product Workspace/project creation, folder selection, and unstable worker identity.
 - [#277](https://github.com/bogdaniel/zenchron-engineering-os/issues/277) and [#269](https://github.com/bogdaniel/zenchron-engineering-os/issues/269): Product Workspace and broader product-orchestration scope.
