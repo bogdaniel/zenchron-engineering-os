@@ -5,6 +5,31 @@ const dashboardPort = Number((globalThis as typeof globalThis & {
 }).process?.env?.ZENCHRON_E2E_DASHBOARD_PORT) || 4173;
 test.use({ baseURL: `http://127.0.0.1:${dashboardPort}` });
 
+test('local Reports mock Insights selector filters and restores its fixture summaries', async ({ page }) => {
+  await page.goto('/#reports');
+  const insightsView = page.getByRole('combobox', { name: 'Insights view' });
+  const insights = page.locator('.reports-insight');
+  const titles = insights.locator('b');
+
+  await expect(titles).toHaveText([
+    'Overall engineering performance is up', 'Faster delivery', 'Higher autonomy & strong quality',
+    'Agent spend trended higher', 'Product & workspace highlights',
+  ]);
+  for (const [view, expected] of [
+    ['Delivery', ['Overall engineering performance is up', 'Faster delivery']],
+    ['Execution', ['Higher autonomy & strong quality', 'Agent spend trended higher']],
+    ['Objectives', ['Product & workspace highlights']],
+    ['Executive Summary', [
+      'Overall engineering performance is up', 'Faster delivery', 'Higher autonomy & strong quality',
+      'Agent spend trended higher', 'Product & workspace highlights',
+    ]],
+  ] as const) {
+    await insightsView.click();
+    await page.getByRole('option', { name: view }).click();
+    await expect(titles).toHaveText(expected);
+  }
+});
+
 test('local Reports mock renders its fixture without protected reads or exports', async ({ page }) => {
   const apiRequests: { method: string; path: string }[] = [];
   await page.route('**/api/v1/**', async (route) => {
@@ -107,6 +132,10 @@ test('local Reports mock renders its fixture without protected reads or exports'
   const latencyPercentiles = page.getByRole('group', { name: 'Illustrative review latency percentile' });
   await expect(latencyPercentiles.getByRole('button')).toHaveCount(3);
   await expect(latencyPercentiles.getByRole('button', { name: 'P50' })).toHaveAttribute('aria-pressed', 'true');
+  await latencyPercentiles.getByRole('button', { name: 'P75' }).click();
+  await expect(latencyPercentiles.getByRole('button', { name: 'P75' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.reports-latency-chart'))
+    .toHaveAttribute('aria-label', 'Illustrative P75 review latency trend');
   await latencyPercentiles.getByRole('button', { name: 'P95' }).click();
   await expect(latencyPercentiles.getByRole('button', { name: 'P95' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.reports-latency-chart')).toHaveAttribute('aria-label', 'Illustrative P95 review latency trend');
