@@ -15,6 +15,11 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
 - On the installed revision `9abf0aca88517721ae843095da806e62e33e9cba`, clicking the `Policies` rail item in both Mock
   and Live left `Organization Profile` highlighted. This reproduces issue #572 in the canonical installation. The
   branch fix and isolated-browser regression checks are present but are not installed at port 8080 yet.
+- An authenticated canonical Live browser sweep opened all ten non-login hash routes in `main.tsx` (`overview`,
+  `objectives`, `workflows`, `agents`, `projects`, `workspace`, `reviews`, `integrations`, `reports`, and `settings`)
+  and observed each route's page heading. `#projects` renders despite not being a top-level sidebar item. On Reports,
+  pull-request and Actions history settled to explicit unavailable states. This verifies route mounting only; it does
+  not certify the controls or data journeys on those pages.
 - A separate headless browser context for the read-only Live route sweep reached the sign-in page because it had no
   authenticated session. It did not inspect the other installed Live routes; this is an environment limitation, not a
   route failure.
