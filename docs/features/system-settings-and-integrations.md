@@ -45,7 +45,8 @@ flowchart LR
   with the control plane." Category counts are computed from these cards. A card's switch reflects its status and is
   disabled.
 - **Card status in full.** A card's link line is one line and truncates. Its options menu has "View status", which
-  opens the full sentence in a dialog; the line also carries it as a tooltip.
+  opens the full sentence in a dialog; the line also carries it as a tooltip. Settings informational dialogs expose
+  a named close control, close on Escape, and restore focus to the invoking action.
 - **Live settings cards.** The control plane persists no organization settings, so the Live source has no actions:
   profile fields read "Unavailable" and are disabled; Policies, Secrets, Notification Rules, and the audit table are
   empty; Budgets reads "Unavailable" with "Not tracked" rows; Permissions shows the one real access rule (allowlisted
@@ -78,8 +79,8 @@ flowchart LR
 `dashboard/e2e/system.spec.ts` covers Live: navigation to both routes and direct hash changes, the approved rail, grid,
 and card geometry, real worker, checkout, model-endpoint, and session state, empty and populated category filters,
 "Not connected" for services that are not integrated, every disabled control, the rail filter and "View status"
-dialog, the phone layout, and that the page
-sends no write request. Run it with:
+dialog, Settings Roles and Budget usage dialogs (named close control, Escape dismissal, and focus restoration), the phone
+layout, and that the page sends no write request. Run it with:
 
 ```sh
 cd dashboard && npm run test:e2e -- e2e/system.spec.ts --grep "settings and integrations"

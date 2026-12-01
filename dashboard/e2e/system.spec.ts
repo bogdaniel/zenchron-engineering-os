@@ -124,6 +124,20 @@ test('settings and integrations routes show live runtime and honest provider sta
     .toContainText('Local workspace · GitHub sign-in not configured');
   await expect(controller.locator('.system-preview-controller-values').filter({ hasText: 'State storage' })).toContainText('Versioned JSON snapshots');
   await expect(page.getByText('Roles and permissions')).toBeVisible();
+  await page.getByRole('button', { name: 'Manage Roles' }).click();
+  const rolesDialog = page.getByRole('dialog', { name: 'Roles' });
+  await expect(rolesDialog).toBeVisible();
+  await expect(rolesDialog.getByRole('button', { name: 'Close dialog' })).toBeVisible();
+  await rolesDialog.getByRole('button', { name: 'Close dialog' }).click();
+  await expect(rolesDialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Manage Roles' })).toBeFocused();
+  await page.getByRole('button', { name: 'View Usage' }).click();
+  const usageDialog = page.getByRole('dialog', { name: 'Budget usage' });
+  await expect(usageDialog).toBeVisible();
+  await expect(usageDialog.getByRole('button', { name: 'Close dialog' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(usageDialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'View Usage' })).toBeFocused();
   await expect(controller).toContainText('Local checkouts');
   await expect(controller).toContainText('Online workers');
   await expect(controller.locator('.system-preview-controller-values').filter({ hasText: 'Coding CLIs ready' }))

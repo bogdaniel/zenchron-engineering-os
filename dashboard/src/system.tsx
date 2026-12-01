@@ -239,7 +239,8 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
         data={['API Key', 'Service Account']} />
       <Button mt="md" disabled={!newSecretName.trim() || secretExists} onClick={addSecret}>Add secret to preview</Button>
     </Modal>
-    <Modal opened={info !== null} onClose={() => setInfo(null)} title={info?.title} centered>
+    <Modal opened={info !== null} onClose={() => setInfo(null)} title={info?.title}
+      closeButtonProps={{ 'aria-label': 'Close dialog' }} centered>
       <p>{info?.body}</p>
     </Modal>
     <nav className="system-config-nav" aria-label="Configuration categories">
