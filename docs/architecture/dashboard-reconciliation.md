@@ -183,6 +183,8 @@ is demonstrated.
 
 ## GitHub tracking checked
 
+PR publication is currently blocked: a previous PR creation request was rejected by automatic approval review. The rejection details are not available in this repository record, and no PR exists for the branch. Keep branch fixes and related issues open until a reviewable PR is published, reviewed, and deployed to the canonical installation.
+
 Relevant open issues found on 2026-12-01:
 
 - [#573](https://github.com/bogdaniel/zenchron-engineering-os/issues/573): Live organization Settings persistence needs an approved product/security contract before implementation.
