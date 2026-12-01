@@ -112,6 +112,7 @@ Objectives rather than separate sidebar routes. `#login` is an authentication ro
 | Projects shows the Live worker inventory and opens repository details | `home.spec.ts`: worker inventory/navigation test, 1 passed | PASS (isolated control plane; #531 and #544 remain open) |
 | Mock Workflow Builder reference tabs, geometry, and local-only actions work without API traffic | `workflows.spec.ts`: concept tabs and 390×844 states, one test passed | PASS (Mock preview only; concepts are labeled illustrative) |
 | Product Workspace Mock overview matches its reference and makes no protected API requests | `workspace-preview.spec.ts`, one test passed | PASS (Mock preview only) |
+| Agents Mock labels illustrative data, filters/sorts profiles, and keeps actions fixture-local | `z_agents.spec.ts`: 3 preview tests passed | PASS (Mock preview only) |
 | Live persistence and backend behavior for every feature | Not yet exercised route-by-route against the canonical installation | INCOMPLETE |
 | Visual parity for every reference at 1672×941 and 390×844 | References inspected; only Settings navigation was captured and compared at both source-test viewports | INCOMPLETE |
 
@@ -170,6 +171,7 @@ find an existing Settings rail active-section issue; the verified defect is fixe
 - Projects worker inventory: `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'Projects page shows the live local worker inventory'`.
 - Workflow Builder Mock references: `cd dashboard && npm run test:e2e -- e2e/workflows.spec.ts --grep 'local Workflow Builder mock preview uses its fixture without API reads or writes'`.
 - Product Workspace Mock overview: `cd dashboard && npm run test:e2e -- e2e/workspace-preview.spec.ts`.
+- Agents Mock preview: `cd dashboard && npm run test:e2e -- e2e/z_agents.spec.ts --grep 'Agents local design preview labels illustrative metadata without API reads|Agents local preview filters and sorts profiles without API writes|Agents preview actions update only the local fixture'`.
 - Keep page-specific contract tests in their existing specs; this matrix is not evidence that every interaction has been exercised.
 
 ## Remaining audit work
