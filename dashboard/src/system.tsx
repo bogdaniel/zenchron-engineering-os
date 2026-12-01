@@ -191,6 +191,7 @@ function ManagedOAuthSetupPanel() {
 function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSection; source: SystemSource; onShowAudit: () => void }) {
   const { actions, profile, controller, audit } = source;
   const [category, setCategory] = useState('All');
+  const [selectedSettingsSection, setSelectedSettingsSection] = useState('profile');
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const [addOpen, setAddOpen] = useState(false);
   const [newProvider, setNewProvider] = useState('');
@@ -208,7 +209,8 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
     window.location.hash = '#integrations';
     document.querySelector('.system-preview-service-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
-  const showSettingsPanel = (id: string) => {
+  const showSettingsPanel = (id: string, selected: string) => {
+    setSelectedSettingsSection(selected);
     window.location.hash = '#settings';
     requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
   };
@@ -248,14 +250,28 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
       <button type="button" onClick={() => showCategory('Infra')}><IconCloud size={12} />Runners &amp; Infrastructure</button>
       <button type="button" onClick={() => showCategory('Storage')}><IconDatabase size={12} />Storage &amp; Evidence</button>
       <small>SETTINGS</small>
-      <a className={section === 'settings' ? 'active' : ''} href="#settings" onClick={() => showSettingsPanel('system-preview-profile')} aria-current={section === 'settings' ? 'page' : undefined}>
+      <a className={section === 'settings' && selectedSettingsSection === 'profile' ? 'active' : ''} href="#settings"
+        onClick={() => showSettingsPanel('system-preview-profile', 'profile')}
+        aria-current={section === 'settings' && selectedSettingsSection === 'profile' ? 'location' : undefined}>
         <IconBuilding size={12} />Organization Profile</a>
-      <button type="button" onClick={() => showSettingsPanel('system-preview-policy')}><IconShieldCheck size={12} />Policies</button>
-      <button type="button" onClick={() => showSettingsPanel('system-preview-permissions')}><IconUsers size={12} />Permissions</button>
-      <button type="button" onClick={() => showSettingsPanel('system-preview-budget')}><span className="system-preview-dollar">$</span>Budgets</button>
-      <button type="button" onClick={() => showSettingsPanel('system-preview-secrets')}><IconKey size={12} />Secrets</button>
-      <button type="button" onClick={() => showSettingsPanel('system-preview-controller')}><IconSettings size={12} />Controller Configuration</button>
-      <button type="button" onClick={() => showSettingsPanel('system-preview-notifications')}><IconBell size={12} />Notification Rules</button>
+      <button className={section === 'settings' && selectedSettingsSection === 'policies' ? 'active' : ''}
+        aria-current={section === 'settings' && selectedSettingsSection === 'policies' ? 'location' : undefined}
+        type="button" onClick={() => showSettingsPanel('system-preview-policy', 'policies')}><IconShieldCheck size={12} />Policies</button>
+      <button className={section === 'settings' && selectedSettingsSection === 'permissions' ? 'active' : ''}
+        aria-current={section === 'settings' && selectedSettingsSection === 'permissions' ? 'location' : undefined}
+        type="button" onClick={() => showSettingsPanel('system-preview-permissions', 'permissions')}><IconUsers size={12} />Permissions</button>
+      <button className={section === 'settings' && selectedSettingsSection === 'budgets' ? 'active' : ''}
+        aria-current={section === 'settings' && selectedSettingsSection === 'budgets' ? 'location' : undefined}
+        type="button" onClick={() => showSettingsPanel('system-preview-budget', 'budgets')}><span className="system-preview-dollar">$</span>Budgets</button>
+      <button className={section === 'settings' && selectedSettingsSection === 'secrets' ? 'active' : ''}
+        aria-current={section === 'settings' && selectedSettingsSection === 'secrets' ? 'location' : undefined}
+        type="button" onClick={() => showSettingsPanel('system-preview-secrets', 'secrets')}><IconKey size={12} />Secrets</button>
+      <button className={section === 'settings' && selectedSettingsSection === 'controller' ? 'active' : ''}
+        aria-current={section === 'settings' && selectedSettingsSection === 'controller' ? 'location' : undefined}
+        type="button" onClick={() => showSettingsPanel('system-preview-controller', 'controller')}><IconSettings size={12} />Controller Configuration</button>
+      <button className={section === 'settings' && selectedSettingsSection === 'notifications' ? 'active' : ''}
+        aria-current={section === 'settings' && selectedSettingsSection === 'notifications' ? 'location' : undefined}
+        type="button" onClick={() => showSettingsPanel('system-preview-notifications', 'notifications')}><IconBell size={12} />Notification Rules</button>
     </nav>
 
     <div className="system-workspace-main">

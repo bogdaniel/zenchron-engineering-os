@@ -31,7 +31,8 @@ flowchart LR
 - **One layout.** Both modes render the same markup, class names, and responsive rules: the page heading and tabs, the
   configuration rail, the provider card grid with category filters, eight settings cards, and the Discard / Test
   Connections / Save row. `#settings` hides the provider grid and marks Organization Profile in the rail. The rail
-  filters provider groups or scrolls to the related settings card in both modes.
+  filters provider groups or scrolls to a settings card in both modes. The selected Settings item remains highlighted
+  while the user scrolls and is exposed as the current location to assistive technology.
 - **Live provider cards.** Eleven cards. Five report real state: Control plane API (`/healthz`, online or offline),
   Local workers (heartbeat counts and which coding CLIs are ready on online workers), GitHub (github.com checkouts
   detected, plus whether a control-plane write credential is configured), OpenAI and Anthropic (the Codex and Claude
@@ -87,7 +88,8 @@ coding-CLI sentence on the Local workers card.
 protected reads or writes, checks category filtering, local connection updates and the switched-off colour, the status
 dialog, preview key labels, adding a placeholder integration, editing settings, local policy/secret/rule actions,
 Save/Discard, connection testing, and viewing/exporting audit fixture data, then checks provider descriptions and links
-at desktop, provider link and badge visibility at 682 px, title-case Connected badge text and label styling, and
+at desktop, provider link and badge visibility at 682 px, title-case Connected badge text and label styling, selected
+Settings rail state after clicks and scroll, and mobile selected-state/overflow behavior, and
 status-dot alignment without badge/toggle overlap. The desktop check also keeps the lower settings row within 152 px
 and aligns Notification Rules with the supplied mock.
 Set `ZENCHRON_E2E_DASHBOARD_PORT` to a free port to force Playwright to start a fresh dashboard instead of reusing

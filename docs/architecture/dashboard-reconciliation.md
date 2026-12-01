@@ -1,0 +1,150 @@
+# Dashboard reconciliation and regression inventory
+
+Status as of 2026-12-01. This is a working matrix: `PASS` means a behavior was exercised and observed, not merely found
+in source or a test. `INCOMPLETE` means the row has not had a full real-browser interaction audit in both modes.
+
+## Evidence and boundaries
+
+- The canonical managed dashboard is `http://127.0.0.1:8080`; its installed revision during this audit was
+  `9abf0aca88517721ae843095da806e62e33e9cba`. The source branch under review is separate from that installed binary.
+- The canonical browser was inspected in Mock and Live on Settings. Live showed real runtime facts and disabled the
+  settings writes for which there is no control-plane persistence. Mock showed sample settings. No Live control was
+  submitted.
+- `dashboard/e2e/dashboard-regression.spec.ts` uses the repository's isolated Playwright dashboard/control-plane
+  fixture. Its Live route checks use stubbed API responses; they are browser tests, not integration evidence against
+  the managed installation.
+- The 15 tracked image assets in `mocks/` were opened and inspected. Several show conceptual sample data or controls
+  the current API does not provide. Their values and apparent success states are not backend contracts.
+- The route and control inventory below is source-derived. Only rows with observed browser actions/screenshots are
+  marked `PASS`; the rest remain `INCOMPLETE` until their interactions are exercised.
+
+## Dashboard reconciliation matrix
+
+`INCOMPLETE` means the full reference and interaction audit has not been completed. A scoped pass is named explicitly;
+it does not imply the whole page is complete.
+
+| Area | Visual | Mock | Live |
+|---|---|---|---|
+| Overview | INCOMPLETE | INCOMPLETE | INCOMPLETE |
+| Objectives | INCOMPLETE | INCOMPLETE | INCOMPLETE |
+| Planner and WorkGraph | INCOMPLETE | INCOMPLETE | INCOMPLETE |
+| Product Workspace | INCOMPLETE | INCOMPLETE | INCOMPLETE |
+| Workflow Builder | INCOMPLETE | INCOMPLETE | INCOMPLETE |
+| Agents | INCOMPLETE | INCOMPLETE | INCOMPLETE |
+| Projects | INCOMPLETE | INCOMPLETE | INCOMPLETE |
+| Reviews | INCOMPLETE | INCOMPLETE | INCOMPLETE |
+| Integrations | INCOMPLETE | INCOMPLETE | INCOMPLETE |
+| Reports | INCOMPLETE | INCOMPLETE | INCOMPLETE |
+| Settings | INCOMPLETE; selected-rail visual fix inspected at desktop and mobile | PASS: Settings render and selected rail state | PASS: canonical render observed; selected rail state covered by isolated Live browser test |
+| Mode switching | NOT_APPLICABLE | PASS: route preserved; mock-only secret returns | PASS: route preserved; mock-only secret absent; no write requests in isolated browser test |
+
+The focused Settings results do not certify every Settings control. The detailed table below records the rest of each
+page as incomplete until audited.
+
+## Reference catalog
+
+| Reference | Mapped page / route | Purpose and observed structure | Reconciliation note |
+|---|---|---|---|
+| `overview-image-gen-1(3).png` | Overview, `#overview` | Monitor-framed overview with navigation, metrics, workflow summary, activity, approvals, runs, evidence, timeline, and analytics | Several shown metrics/actions are unavailable in the actual API; see Overview source and feature docs. |
+| `overview-image-gen-1(4).png` | Overview, `#overview` | Same overview content in a full-screen crop | Framing differs from the monitor image; source has one layout and existing desktop crop/proportion specs. No owner decision is recorded choosing one crop. |
+| `objectives-image-gen-2(4).png` | Objectives and Planner, `#objectives` | Filters, metrics, list/detail, tabs, milestones, blockers, related PRs, activity, capacity chart | Many visible fields are absent from durable objective records. The current Live page reports those gaps. |
+| `product-workspace-image-gen-5(1).png` | Product Workspace, `#workspace` | Product directory and overview, roadmap, objectives, repositories, workflows, files, decisions, stakeholders, releases, delivery metrics | Current product persistence supports a narrower projection; several image cards have no authoritative store. Issues #277, #531, #540, and #544 cover related capability gaps. |
+| `agents-image-gen-4(2).png` | Agents, `#agents` | Profile directory, prompt/configuration tabs, performance cards, run history, governance controls | Run history and profile operations have real support; performance/governance fields shown in the image are not all persisted or available. |
+| `reviews-image-gen-6(1).png` | Reviews, `#reviews` | PR queue, review detail, diff, evidence, policy gates, checklist, approval and merge actions | The source supports selected GitHub review operations; many scorecards and controls in the image are illustrative and are not inferred as available. |
+| `inttegrations-image-gen-8.png` | Integrations and Settings, `#integrations`, `#settings` | Provider grid, configuration rail, profile, policies, permissions, budgets, secrets, controller, notifications, audit | Current approved behavior in `system-settings-and-integrations.md` separates the Integrations grid from Settings and disables unsupported Live writes. The image is not the Live capability contract. |
+| `reports-image-gen-7(1).png` | Reports, `#reports` | Scope filters, metric cards, charts, outcome summaries, downloads and narrative | Only metrics backed by complete API evidence are shown in Live; fictional figures in the image are not accepted as requirements. |
+| `workflows-image-gen-3(2).png` | Workflow Builder, `#workflows` | Canvas, node palette, inspector, run preview, validate/run/save/publish actions | A concept image; current persisted workflows and executable Objective WorkGraphs have narrower contracts. Unsupported execution controls remain disabled. |
+| `workflow_tabs_overview.png` | Workflow Builder tabs | Collage of Runs, Versions, Schedules, Permissions, Settings and the builder | The individual tabs depict illustrative versions, schedules and roles. No persistence/API contract for those features was found. |
+| `workflow_runs.png` | Workflow Runs tab | Run summary, history, stages, logs and approval action | Run history is not persisted as workflow-run records; do not show sample runs as Live. |
+| `workflow_versions.png` | Workflow Versions tab | Version history, graph diff, restore and publish | Workflow versions/publishing are not implemented as durable operations. |
+| `workflow_schedules.png` | Workflow Schedules tab | Calendar, recurring schedule editor and save action | No schedule backend or persistence was found. |
+| `workflow_permissions.png` | Workflow Permissions tab | Collaborators, role matrix and protection switches | Organization/workflow RBAC is not enforced; Live Settings explicitly says so. |
+| `workflow_settings.png` | Workflow Settings tab | Workflow identity, execution limits, retries, notifications and integrations | Only supported saved graph properties are persisted. Limits and notifications shown in the image have no matching backend configuration. |
+| `image-gen-2(3).png` | Mobile concept: Overview, workflow detail, Agents/Reviews | Three phone screens with bottom navigation and quick actions | Composite concept only; it is not a page-by-page mobile reference. Existing mobile E2E specs are the current responsive evidence. |
+
+The seven `workflow_*` tab images explicitly label sample content as “CONCEPT · ILLUSTRATIVE DATA” in the collage or
+show values with no corresponding API contract. They are design references, not authority to fabricate Live data.
+
+## Route, mode, and interaction inventory
+
+Top-level links are declared in `dashboard/src/Sidebar.tsx`. `#projects` is a supported/searchable route and is opened
+from Product Workspace, but intentionally has no top-level sidebar link. Planner and WorkGraph views are nested in
+Objectives rather than separate sidebar routes. `#login` is an authentication route, not a dashboard page.
+
+| Area / route | Reference | Discoverable controls and interactions | Mock behavior | Live dependency / persistence | Existing focused coverage | Status |
+|---|---|---|---|---|---|---|
+| Shell / all routes | All desktop images; mobile composite | Main navigation, route search (`⌘/Ctrl+K`), mode switch, workspace menu, account menu, notifications, sign-in/out, keyboard focus | Sample identity and fixtures; mode switch changes `?mode=` and keeps route | Session, auth, health, projects/workers/runs; auth and selected domain records persist | `shell.spec.ts`, `auth.spec.ts`, `dashboard-regression.spec.ts` | INCOMPLETE |
+| Overview / `#overview` | Two overview images | Objective links, workflow details, activity filters/details, KPI and analytics details, timeline links, search/menu | Fixture projection and local detail dialogs | Objectives, projects, agent runs, workers, GitHub PR/CI history; no fabricated budget or approval data | `overview.spec.ts`, `overview-live.spec.ts`, `home.spec.ts` | INCOMPLETE |
+| Objectives / `#objectives` | Objectives image | Product/owner/status/date filters, search, table/cards/Kanban, sort/select/pagination, create/edit, detail tabs, plan and WorkGraph actions | Local objective records and local-only operations | `/api/v1/objectives`, products, workflows, WorkGraphs and governed decisions; objective mutations persist | `objectives-views.spec.ts`, `orchestration.spec.ts`, `workflow-builder-plan.spec.ts` | INCOMPLETE |
+| Planner / WorkGraph (nested in Objectives) | Objectives image; phone workflow screen | Plan tabs, graph selection, propose/revise/approve, objective-to-graph navigation, run/review/integration actions | Read-only or disabled for unsupported operations; no live mutation from Mock | Objective orchestration APIs and persisted plan/graph/decision state | `orchestration.spec.ts`, `workflow-builder-plan.spec.ts`, `action-required.spec.ts` | INCOMPLETE |
+| Workflow Builder / `#workflows` | Main workflow image and five tab references | Workflow selection, graph canvas tools, palette/search, node selection/settings, drag/layout, validate/save, tab navigation | Local graph editing only; preview operations are labelled and isolated | Workflow definitions and graph edits persist; runs, schedules, versions, publish and permissions are unavailable | `workflows.spec.ts`, `workflows-live.spec.ts`, `workflow-builder-plan.spec.ts` | INCOMPLETE |
+| Agents / `#agents` | Agents image; phone composite | Search/filter/sort/select profiles, create/edit/duplicate/disable, prompt tabs, import/export, queue/run, review continuation | Fixture-only mutations and clearly labelled sample data | Agent profiles, workers/providers and runs; profile mutations and authorized queue actions persist | `z_agents.spec.ts`, `agents-selection.spec.ts`, `agents-personas-errors.spec.ts`, `z_run_evidence.spec.ts` | INCOMPLETE |
+| Projects / `#projects` | No dedicated image | Repository search/sort/pagination, row selection and keyboard open; workspace inventory link | Intentionally says “Live data only”; no fake checkout inventory | Worker project inventory, heartbeat and local branch state; worker owns filesystem paths | `keyboard-selection.spec.ts`, `home.spec.ts`, `z_run_evidence.spec.ts` | INCOMPLETE |
+| Product Workspace / `#workspace` | Workspace image | Product search/filter/select, create/edit/archive, section tabs, repository/workflow links, objective creation, decisions and knowledge actions | Fixture-only edits and local-only notices | Product/objective/repository/workflow/WorkGraph data and governed actions persist; files/releases/metrics remain unavailable where unrecorded | `workspace-preview.spec.ts`, `workspace.spec.ts`, `repository-requests.spec.ts` | INCOMPLETE |
+| Reviews / `#reviews` | Reviews image; phone composite | PR/issue queues, filters/search/pagination, detail tabs, diff, comments/review submission, sync, cancel, publish/merge where authorized | Fixture data only; no real review/write operations | GitHub and agent-run APIs; write actions require existing authorization and exact selected subject | `reviews-preview.spec.ts`, `github-reviews.spec.ts`, `z_run_evidence.spec.ts`, `action-required.spec.ts` | INCOMPLETE |
+| Integrations / `#integrations` | Integrations image | Category filters, provider status menus, key reveal labels in Mock, audit dialogs, provider add controls | Tab-local fixture operations; no provider mutations | Runtime health, session, worker/provider readiness and GitHub checkouts; unsupported integrations are Not connected | `integrations-preview.spec.ts`, `system.spec.ts` | INCOMPLETE |
+| Settings / `#settings` | Integrations image | Settings rail, profile fields, policy/permission/budget/secret/controller/notification/audit controls, save/discard/test, update and companion controls | Fixture changes are tab-local and reset on reload | No organization profile, policy, budget, secret, notification or audit settings API/store. Managed update and companion pairing use their supported APIs. | `integrations-preview.spec.ts`, `system.spec.ts`, `auth.spec.ts`, `system-update.spec.ts` | INCOMPLETE; rail selection fix PASS |
+| Reports / `#reports` | Reports image | Time/product/team/workflow/repository filters, apply/reset, chart options, summaries and CSV downloads | Fixture-only report projection | GitHub PR/Actions history and recorded agent-run usage; incomplete data remains unavailable | `reports.spec.ts`, `reports-preview.spec.ts`, `report-summary-metrics.spec.ts`, `reports-csv-export.spec.ts` | INCOMPLETE |
+| Login / `#login` | No dedicated image | OAuth sign-in, return destination and retry/error handling | Direct sign-in explanation; no mock credential | Auth configuration/session and GitHub OAuth | `auth.spec.ts` | INCOMPLETE |
+
+### Mode-specific verification
+
+| Claim | Evidence | Status |
+|---|---|---|
+| Canonical Settings route renders in Live with real runtime facts and unavailable organization settings | Real Chrome tab at the installed `127.0.0.1:8080/?mode=live#settings`; API Online, one worker and real CLI/checkouts shown; config writes disabled with explanation | PASS (Settings only) |
+| Canonical Settings route renders in Mock with sample values and local-only controls | Same Chrome tab switched to `?mode=mock#settings`; sample profile, secrets, budgets and notifications visible; no action was submitted | PASS (render only) |
+| Selecting Policies highlights the selected section and scrolling does not clear it | Mock + isolated Live Playwright regressions; reproduced failure before fix, then passed. Inspected selected-state screenshot baseline. | PASS |
+| Every page route renders in both modes and selected top-level navigation agrees | `dashboard/e2e/dashboard-regression.spec.ts`, isolated Playwright API/control-plane fixture | PASS (route smoke; not full interaction audit) |
+| Mode switching on Settings preserves route, drops mock-only secret values in Live, restores fixtures in Mock, and performs no writes | Same new spec, isolated API fixture | PASS (browser test; not managed backend integration) |
+| Live persistence and backend behavior for every feature | Not yet exercised route-by-route against the canonical installation | INCOMPLETE |
+| Visual parity for every reference at 1672×941 and 390×844 | References inspected; only Settings navigation was captured and compared at both source-test viewports | INCOMPLETE |
+
+## Backend and persistence map
+
+| Capability | Live source of truth | Persistence / operation | Honest current boundary |
+|---|---|---|---|
+| Dashboard identity and mode | URL plus auth-session response | URL history; OAuth session cookie where configured | Non-local hosts are always Live. Local Mock fixtures never authorize operations. |
+| Health, worker readiness and checkouts | `/healthz`, `/api/v1/workers`, `/api/v1/projects` | Worker heartbeat is ephemeral; checkout files stay on worker | UI shows known worker facts, not worker filesystem paths. |
+| Objectives, workflows, agent profiles, products | Control-plane API and versioned JSON snapshots | Supported create/edit/archive/workflow/profile operations use current APIs | Fields absent from persisted contracts remain unavailable. |
+| WorkGraphs and decisions | Objective orchestration API and durable plan/decision records | Governed actions bind to current graph/decision records | Mock mode keeps operations local or disabled; unknown state is not treated as success. |
+| Reviews and publication | GitHub plus agent-run/control-plane APIs | Authorized GitHub review, sync, publication and merge actions | Exact subject and authorization are required; illustrative scorecards are not available. |
+| Integrations and organization Settings | Shell facts and worker/provider readiness | No organization-settings persistence API/store found | Live settings controls stay disabled. Secret handling, policies, RBAC, budgets, notifications and audit storage are not implemented. |
+| Reports | Complete GitHub history and recorded agent-run usage | Read-only aggregation; CSV download | Missing/truncated source history is reported as unavailable; no synthetic PDF/XLSX data. |
+| Workflow schedules/versions/permissions | No endpoint/store found | None | Concept image controls are not Live capabilities and need product semantics before implementation. |
+
+The current architecture already feeds shared page layouts from mode-specific source objects in several domains; see
+`docs/architecture/dashboard-modes.md`. The evidence does not justify a dashboard rewrite or cross-page consolidation
+pass. Keep evaluating page-local conditionals when making a concrete fix and consolidate only when the shared behavior
+is demonstrated.
+
+## GitHub tracking checked
+
+Relevant open issues found on 2026-12-01:
+
+- [#572](https://github.com/bogdaniel/zenchron-engineering-os/issues/572): reproduced Settings rail active-section defect;
+  fixed and covered in this branch, awaiting review/merge before closure.
+
+- [#540](https://github.com/bogdaniel/zenchron-engineering-os/issues/540), [#531](https://github.com/bogdaniel/zenchron-engineering-os/issues/531), and [#544](https://github.com/bogdaniel/zenchron-engineering-os/issues/544): Product Workspace/project creation, folder selection, and unstable worker identity.
+- [#277](https://github.com/bogdaniel/zenchron-engineering-os/issues/277) and [#269](https://github.com/bogdaniel/zenchron-engineering-os/issues/269): Product Workspace and broader product-orchestration scope.
+- [#468](https://github.com/bogdaniel/zenchron-engineering-os/issues/468): canonical local sign-in and companion-pairing path.
+- [#555](https://github.com/bogdaniel/zenchron-engineering-os/issues/555): open flaky header-search E2E report.
+
+Related closed issues checked include [#367](https://github.com/bogdaniel/zenchron-engineering-os/issues/367) (Projects Mock
+does not fabricate checkouts), [#344](https://github.com/bogdaniel/zenchron-engineering-os/issues/344) (run evidence in the
+dashboard), [#437](https://github.com/bogdaniel/zenchron-engineering-os/issues/437) (Settings integration wording),
+[#366](https://github.com/bogdaniel/zenchron-engineering-os/issues/366) (first workflow creation), and
+[#389](https://github.com/bogdaniel/zenchron-engineering-os/issues/389) (Live Reviews merge). The issue search did not
+find an existing Settings rail active-section issue; the verified defect is fixed in source and its regression is covered.
+
+## Focused regression entry points
+
+- Whole-route/mode smoke: `cd dashboard && npm run test:e2e -- e2e/dashboard-regression.spec.ts`.
+- Settings navigation and preview interactions: `cd dashboard && npm run test:e2e -- e2e/integrations-preview.spec.ts`.
+- Live Settings boundary: `cd dashboard && npm run test:e2e -- e2e/system.spec.ts --grep "settings and integrations"`.
+- Keep page-specific contract tests in their existing specs; this matrix is not evidence that every interaction has been exercised.
+
+## Remaining audit work
+
+All non-Settings interactions, full Live persistence journeys, visual comparisons for the remaining references, and the
+remaining desktop/mobile states are `INCOMPLETE`. Do not mark those areas complete based only on the source, this
+matrix, or the route smoke suite. Continue adding item-level rows and evidence here as each page is audited.

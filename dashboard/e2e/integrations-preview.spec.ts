@@ -237,7 +237,7 @@ test('local Settings section shares the preview cards and marks its navigation a
   await page.goto('/#settings');
 
   await expect(page.locator('.system-tabs a.active')).toHaveText(/Settings/);
-  await expect(page.locator('.system-config-nav a[aria-current="page"]')).toHaveText('Organization Profile');
+  await expect(page.locator('.system-config-nav a[aria-current="location"]')).toHaveText('Organization Profile');
   await expect(page.locator('.system-preview-settings-grid > .system-preview-card')).toHaveCount(8);
   await expect(page.locator('.system-preview-service-grid')).toHaveCount(0);
   const autoScale = page.getByRole('switch', { name: 'Auto-scale Runners' });
@@ -246,6 +246,15 @@ test('local Settings section shares the preview cards and marks its navigation a
   await expect(autoScale).not.toBeChecked();
   await page.getByRole('button', { name: 'Policies' }).click();
   await expect(page.locator('#system-preview-policy')).toBeInViewport();
+  const activeSetting = page.locator('.system-config-nav [aria-current="location"]');
+  await expect(activeSetting).toHaveText('Policies');
+  await expect(activeSetting).toHaveScreenshot('settings-rail-selected.png');
+  await page.locator('#system-preview-secrets').evaluate((element) => element.scrollIntoView());
+  await expect(activeSetting).toHaveText('Policies');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Notification Rules' }).click();
+  await expect(page.locator('.system-config-nav [aria-current="location"]')).toHaveText('Notification Rules');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('button', { name: 'Model Providers' }).click();
   await expect(page).toHaveURL(/#integrations$/);
   await expect(page.locator('.system-preview-provider')).toHaveCount(10);

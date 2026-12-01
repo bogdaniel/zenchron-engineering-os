@@ -123,6 +123,11 @@ test('settings and integrations routes show live runtime and honest provider sta
     .toContainText(readyCLIs.join(' · '));
   await expect(page.getByRole('switch', { name: 'Auto-scale Runners' })).toBeDisabled();
   await expect(page.getByRole('slider', { name: 'Max Concurrent Runs' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Policies' }).click();
+  const activeSetting = page.locator('.system-config-nav [aria-current="location"]');
+  await expect(activeSetting).toHaveText('Policies');
+  await page.locator('#system-preview-secrets').evaluate((element) => element.scrollIntoView());
+  await expect(activeSetting).toHaveText('Policies');
   await page.evaluate(() => { window.location.hash = '#integrations'; });
   await expect(page.getByRole('heading', { name: 'Integrations Overview' })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
