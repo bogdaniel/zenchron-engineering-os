@@ -217,7 +217,7 @@ is demonstrated.
 
 ## GitHub tracking checked
 
-Draft [PR #577](https://github.com/bogdaniel/zenchron-engineering-os/pull/577) contains the branch fixes. CI run 46668735698 passed Go, macOS, and dashboard jobs on head `42f3ed58f38751c387993d626172d3d1dfe5f32f`; human review is pending. The canonical installation was previously observed at `9abf0aca88517721ae843095da806e62e33e9cba`, but its HTTP endpoint was unreachable to shell requests in a later verification attempt. Authenticated Chrome subsequently confirmed read-only Mock/Live switching on `#settings`. Keep issues #572, #574, #575, and #576 open until review, deployment, and canonical verification.
+Draft [PR #577](https://github.com/bogdaniel/zenchron-engineering-os/pull/577) contains the branch fixes; its current head is `e4eadea75b99a6447e5e85a40390f23ee2b930ab`. Exact-head CI run [46683058524](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46683058524) has Go and macOS green; Go formatting, vet, tests, build, and file-size steps passed, while the dashboard Playwright suite is still running. Human review is pending. The canonical installation remains at `9abf0aca88517721ae843095da806e62e33e9cba`; authenticated Chrome confirmed read-only Mock/Live route switching and the roadmap label defect is still present in that installed revision. Keep issues #572, #574, #575, #576, #579, and #580 open until review, deployment, and canonical verification.
 
 Relevant open issues found on 2026-12-01:
 
