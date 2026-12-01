@@ -205,7 +205,7 @@ disables writes where the control plane has no matching store or API; a disabled
 | Agents Mock labels illustrative data, filters/sorts profiles, and keeps actions fixture-local | `z_agents.spec.ts`: 3 preview tests passed | PASS (Mock preview only) |
 | Header search shortcut focuses its input before navigating | Added a visible-ready check before Ctrl+K so the browser test waits for the shell before sending the shortcut. `npm run test:e2e -- e2e/shell.spec.ts --grep 'header search and menus navigate within the local preview' --repeat-each=5`, 5 passed on 2026-12-01; PR #577 CI run 46667084807 passed Go, macOS, and dashboard jobs. | PASS; #555 closed with the focused and CI evidence |
 | Live persistence and backend behavior for every feature | Not yet exercised route-by-route against the canonical installation | INCOMPLETE |
-| Visual parity for every reference at 1672×941 and 390×844 | Settings navigation, Objectives desktop render pair, and Overview canonical Mock/Live renders have been inspected; full reference-by-reference comparison at both review viewports remains | INCOMPLETE |
+| Visual parity for every reference at 1672×941 and 390×844 | Settings navigation, Objectives desktop render pair, Overview canonical Mock/Live renders, and Reviews Mock/Live states have been inspected; full reference-by-reference comparison at both review viewports remains. Current `toHaveScreenshot` baselines cover the Settings rail and Agents detail header; the all-route smoke checks headings, errors, active navigation, and overflow but does not compare route screenshots. | INCOMPLETE |
 
 ## Backend and persistence map
 
