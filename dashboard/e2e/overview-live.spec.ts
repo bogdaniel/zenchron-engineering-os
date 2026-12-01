@@ -21,6 +21,30 @@ test('Live notifications explain that notification data is unavailable', async (
   expect(writes).toEqual([]);
 });
 
+test('Live header search and menus preserve the selected mode', async ({ page }) => {
+  await page.setViewportSize({ width: 1490, height: 829 });
+  await useLiveSession(page);
+  await page.goto('/?mode=live#overview');
+  const writes: string[] = [];
+  page.on('request', (request) => { if (request.method() !== 'GET') writes.push(request.method()); });
+  const search = page.getByRole('textbox', { name: 'Search pages' });
+  await expect(search).toBeVisible();
+  await page.keyboard.press('Control+k');
+  await expect(search).toBeFocused();
+  await search.fill('workflows');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\?mode=live#workflows$/);
+  await page.getByRole('button', { name: 'Choose workspace' }).click();
+  await page.getByRole('menuitem', { name: 'Open Product Workspace' }).click();
+  await expect(page).toHaveURL(/\?mode=live#workspace$/);
+  await page.getByRole('button', { name: 'User profile menu' }).click();
+  await page.getByRole('menuitem', { name: 'Open Settings' }).click();
+  await expect(page).toHaveURL(/\?mode=live#settings$/);
+  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Settings' }))
+    .toHaveClass(/active/);
+  expect(writes).toEqual([]);
+});
+
 test('dashboard displays the connected control plane and local worker', async ({ page }) => {
   await page.setViewportSize({ width: 1490, height: 829 });
   await page.route((url) => url.hostname === 'zenchron.test'

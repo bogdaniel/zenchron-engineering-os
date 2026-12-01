@@ -136,4 +136,4 @@ write requests, and the phone summary.
 
 `cd dashboard && npm run test:e2e -- e2e/shell.spec.ts` checks shared page and panel title sizes across desktop and mobile routes. `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'overview lists only agent runs'` verifies that the Code
 Review frame features only a run with a captured diff and shows its numbered diff excerpt.
-`cd dashboard && npm run test:e2e -- e2e/shell.spec.ts e2e/overview-live.spec.ts --grep 'header search and menus navigate within the local preview|Live notifications explain that notification data is unavailable'` checks Shell search keys and honest Mock/Live notification states without writes.
+`cd dashboard && npm run test:e2e -- e2e/shell.spec.ts e2e/overview-live.spec.ts --grep 'header search and menus navigate within the local preview|Live notifications explain that notification data is unavailable|Live header search and menus preserve the selected mode'` checks Shell search keys, Live navigation, honest Mock/Live notification states, and no writes.
