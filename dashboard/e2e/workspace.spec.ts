@@ -118,6 +118,31 @@ test('Product Workspace hides status text when a roadmap bar is too short to con
 });
 
 for (const viewport of [{ name: 'desktop', width: 1672, height: 941 }, { name: 'mobile', width: 390, height: 844 }]) {
+  test(`Live Product Workspace delivery metrics fit long descriptions (${viewport.name})`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await useLiveFixtures(page);
+    await page.goto('/?mode=live#workspace');
+
+    const rows = page.locator('.workspace-mock-card.analytics .workspace-mock-analytics > div');
+    await expect(rows).toHaveCount(5);
+    const overflow = await rows.evaluateAll((items) => items.map((item) => {
+      const label = item.querySelector('span')!.getBoundingClientRect();
+      const value = item.querySelector('b')!.getBoundingClientRect();
+      return {
+        label: item.querySelector('span')?.textContent,
+        widthExceeded: item.scrollWidth > item.clientWidth + 1,
+        columnsOverlap: label.right > value.left + 1,
+      };
+    }).filter((item) => item.widthExceeded || item.columnsOverlap));
+    expect(overflow).toEqual([]);
+    const card = page.locator('.workspace-mock-card.analytics');
+    expect(await card.evaluate((item) => item.scrollHeight <= item.clientHeight + 1)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`workspace-metrics-${viewport.name}.png`), fullPage: true });
+  });
+}
+
+for (const viewport of [{ name: 'desktop', width: 1672, height: 941 }, { name: 'mobile', width: 390, height: 844 }]) {
   test(`Product Workspace keeps execution scope unknown when its objectives fail (${viewport.name})`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await useLiveFixtures(page, [nova, orion], true);

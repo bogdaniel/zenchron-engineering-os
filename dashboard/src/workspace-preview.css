@@ -2,6 +2,8 @@
 .workspace-mock button:disabled, .workspace-mock input:disabled { cursor: default; opacity: 1; }
 .workspace-mock-directory { min-width: 0; align-self: start; padding: 11px; border: 1px solid #29263b; border-radius: 12px; background: #11111b; }
 .workspace-mock-bottom { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 154px; gap: 8px; }
+.workspace-mock-bottom.chartless-metrics { grid-auto-rows: auto; }
+.workspace-mock-bottom.chartless-metrics > .workspace-mock-card { height: auto; min-height: 154px; }
 .workspace-mock-bottom > .workspace-mock-card { grid-column: auto; }
 .workspace-mock-directory > .shared-panel-heading { display: block; min-height: 67px; margin-bottom: 9px; }
 .workspace-mock-directory > .shared-panel-heading h3 { font-size: 13px; }
@@ -241,6 +243,11 @@
 .workspace-mock-analytics > div:nth-of-type(3) { grid-row: 3; }
 .workspace-mock-analytics > div b { color: #e8e3ee; font-size: 9px; font-weight: 500; white-space: nowrap; }
 .workspace-mock-analytics > div small { margin-left: 3px; color: #37d79e; font-size: 8px; }
+.workspace-mock-analytics:not(.with-chart) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+.workspace-mock-analytics:not(.with-chart) > div { grid-column: 1; grid-row: auto; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); white-space: normal; }
+.workspace-mock-analytics:not(.with-chart) > div span { min-width: 0; }
+.workspace-mock-analytics:not(.with-chart) > div b { display: grid; min-width: 0; grid-template-columns: auto minmax(0, 1fr); gap: 0 3px; white-space: normal; }
+.workspace-mock-analytics:not(.with-chart) > div small { margin: 0; text-align: right; white-space: normal; }
 .workspace-mock-analytics svg { grid-column: 2; grid-row: 1 / span 3; width: 100%; height: 84px; overflow: visible; }
 .workspace-mock-analytics .workspace-mock-grid path { fill: none; stroke: #302b43; stroke-width: .7; vector-effect: non-scaling-stroke; }
 .workspace-mock-analytics .workspace-mock-area { fill: url(#workspace-mock-chart-fill); stroke: none; }

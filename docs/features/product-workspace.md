@@ -14,6 +14,7 @@ flowchart LR
     Page -->|"Share link includes selected product ID"| URL["Workspace URL · ?product={id}"]
     URL -->|"Restore selected product on mount"| Page
     Page -->|"Roadmap / Timeline · accessible labels on short bars"| Roadmap["Shared roadmap views · workspace.tsx"]
+    Page -->|"delivery.metrics(range), optional chart"| Metrics["Shared Delivery Metrics renderer<br/>chart layout when present · wrapping rows when absent"]
     Page -->|"source.view(product, quarter)"| Source{"WorkspaceSource"}
     Source -->|Mock| Mock["useMockWorkspace<br/>workspace-preview-data.tsx · useState"]
     Source -->|Live| Live["useLiveWorkspace<br/>workspaceView.tsx · TanStack Query"]
@@ -351,6 +352,9 @@ npm run test:e2e -- e2e/home.spec.ts --grep 'Product Workspace groups live repos
 `workspace.spec.ts` checks that an inline Product Workspace decision submits the selected graph ID, request ID, and
 resolution to the existing action endpoint. The multi-WorkUnit provider and publication journey remains partially
 verified; deterministic fake-CLI coverage lives in `orchestration.spec.ts`.
+
+Live Delivery Metrics uses a wrapping single-column layout when its source has no chart; chart-present Mock data keeps
+the reference chart layout. `workspace.spec.ts` checks metric row overlap and page overflow at 1672×941 and 390×844.
 
 ## Product environment
 
