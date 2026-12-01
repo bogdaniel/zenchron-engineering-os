@@ -80,6 +80,11 @@ test('switching modes preserves every route and does not write or leak Mock secr
     if (request.method() !== 'GET') writes.push(`${request.method()} ${request.url()}`);
   });
   await page.route('**/api/v1/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  await page.route('**/api/v1/system/update', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({
+      running_revision: 'test', state: 'idle', worker_compatible: true, active_runs: 0,
+    }),
+  }));
   await page.route('**/api/v1/auth/session', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ authenticated: true, local: true, login: 'E2E' }),
   }));
