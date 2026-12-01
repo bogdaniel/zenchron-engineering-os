@@ -38,7 +38,7 @@ it does not imply the whole page is complete.
 | Reviews | INCOMPLETE | INCOMPLETE | INCOMPLETE |
 | Integrations | INCOMPLETE | INCOMPLETE | INCOMPLETE |
 | Reports | INCOMPLETE | INCOMPLETE | INCOMPLETE |
-| Settings | INCOMPLETE; selected-rail visual fix inspected at desktop and mobile | PASS: Settings render and selected rail state | PASS: canonical render observed; selected rail state covered by isolated Live browser test |
+| Settings | INCOMPLETE; selected-rail visual fix inspected at desktop and mobile | PASS: render and selected rail state; fixture writes stay tab-local | PASS: canonical render observed; rail state covered by isolated Live browser test; BACKEND_MISSING for organization-setting persistence (#573) |
 | Mode switching | NOT_APPLICABLE | PASS: route preserved; mock-only secret returns | PASS: route preserved; mock-only secret absent; no write requests in isolated browser test |
 
 The focused Settings results do not certify every Settings control. The detailed table below records the rest of each
@@ -86,7 +86,7 @@ Objectives rather than separate sidebar routes. `#login` is an authentication ro
 | Product Workspace / `#workspace` | Workspace image | Product search/filter/select, create/edit/archive, section tabs, repository/workflow links, objective creation, decisions and knowledge actions | Fixture-only edits and local-only notices | Product/objective/repository/workflow/WorkGraph data and governed actions persist; files/releases/metrics remain unavailable where unrecorded | `workspace-preview.spec.ts`, `workspace.spec.ts`, `repository-requests.spec.ts` | INCOMPLETE |
 | Reviews / `#reviews` | Reviews image; phone composite | PR/issue queues, filters/search/pagination, detail tabs, diff, comments/review submission, sync, cancel, publish/merge where authorized | Fixture data only; no real review/write operations | GitHub and agent-run APIs; write actions require existing authorization and exact selected subject | `reviews-preview.spec.ts`, `github-reviews.spec.ts`, `z_run_evidence.spec.ts`, `action-required.spec.ts` | INCOMPLETE |
 | Integrations / `#integrations` | Integrations image | Category filters, provider status menus, key reveal labels in Mock, audit dialogs, provider add controls | Tab-local fixture operations; no provider mutations | Runtime health, session, worker/provider readiness and GitHub checkouts; unsupported integrations are Not connected | `integrations-preview.spec.ts`, `system.spec.ts` | INCOMPLETE |
-| Settings / `#settings` | Integrations image | Settings rail, profile fields, policy/permission/budget/secret/controller/notification/audit controls, save/discard/test, update and companion controls | Fixture changes are tab-local and reset on reload | No organization profile, policy, budget, secret, notification or audit settings API/store. Managed update and companion pairing use their supported APIs. | `integrations-preview.spec.ts`, `system.spec.ts`, `auth.spec.ts`, `system-update.spec.ts` | INCOMPLETE; rail selection fix PASS |
+| Settings / `#settings` | Integrations image | Settings rail, profile fields, policy/permission/budget/secret/controller/notification/audit controls, save/discard/test, update and companion controls | Fixture changes are tab-local and reset on reload | No organization profile, policy, budget, secret, notification or audit settings API/store. Managed update and companion pairing use their supported APIs. | `integrations-preview.spec.ts`, `system.spec.ts`, `auth.spec.ts`, `system-update.spec.ts` | INCOMPLETE; rail selection PASS; organization settings BACKEND_MISSING (#573) |
 | Reports / `#reports` | Reports image | Time/product/team/workflow/repository filters, apply/reset, chart options, summaries and CSV downloads | Fixture-only report projection | GitHub PR/Actions history and recorded agent-run usage; incomplete data remains unavailable | `reports.spec.ts`, `reports-preview.spec.ts`, `report-summary-metrics.spec.ts`, `reports-csv-export.spec.ts` | INCOMPLETE |
 | Login / `#login` | No dedicated image | OAuth sign-in, return destination and retry/error handling | Direct sign-in explanation; no mock credential | Auth configuration/session and GitHub OAuth | `auth.spec.ts` | INCOMPLETE |
 
@@ -132,6 +132,7 @@ is demonstrated.
 
 Relevant open issues found on 2026-12-01:
 
+- [#573](https://github.com/bogdaniel/zenchron-engineering-os/issues/573): Live organization Settings persistence needs an approved product/security contract before implementation.
 - [#572](https://github.com/bogdaniel/zenchron-engineering-os/issues/572): reproduced Settings rail active-section defect;
   fixed and covered in this branch, awaiting review/merge before closure.
 
