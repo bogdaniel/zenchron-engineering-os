@@ -122,6 +122,14 @@ test('local Integrations mock filters and updates its fixture without provider w
   await addDialog.getByRole('textbox', { name: 'Integration name' }).fill('Preview Connector');
   await addDialog.getByRole('button', { name: 'Add to preview' }).click();
   await expect(page.locator('.system-preview-provider')).toHaveCount(11);
+  await page.locator('.system-preview-add-integration').click();
+  const duplicateDialog = page.getByRole('dialog', { name: 'Add integration · preview only' });
+  await duplicateDialog.getByRole('textbox', { name: 'Integration name' }).fill('Preview Connector');
+  await expect(duplicateDialog.getByRole('button', { name: 'Add to preview' })).toBeDisabled();
+  await duplicateDialog.getByRole('textbox', { name: 'Integration name' }).press('Enter');
+  await expect(page.locator('.system-preview-provider')).toHaveCount(11);
+  await expect(duplicateDialog).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'More integration categories' }).click();
   await page.getByRole('menuitem', { name: 'Other' }).click();
   await expect(page.locator('.system-preview-provider')).toHaveCount(1);
