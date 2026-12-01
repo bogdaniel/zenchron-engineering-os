@@ -39,7 +39,7 @@ it does not imply the whole page is complete.
 | Area | Visual | Mock | Live |
 |---|---|---|---|
 | Overview | INCOMPLETE | INCOMPLETE | INCOMPLETE |
-| Objectives | INCOMPLETE | INCOMPLETE | INCOMPLETE |
+| Objectives | INCOMPLETE; canonical desktop Mock/Live render pair inspected against the reference, with the same page structure; full viewport comparison remains | INCOMPLETE overall; canonical Mock fixture view inspected and the 16-test page suite passes | INCOMPLETE overall; canonical Live route, empty-result filter/reset, and persisted Plan/WorkGraph detail inspected without writes; the 16-test page suite passes on isolated APIs |
 | Planner and WorkGraph | INCOMPLETE | INCOMPLETE | INCOMPLETE |
 | Product Workspace | INCOMPLETE | INCOMPLETE | INCOMPLETE |
 | Workflow Builder | INCOMPLETE | INCOMPLETE | INCOMPLETE |
@@ -60,7 +60,7 @@ page as incomplete until audited.
 |---|---|---|---|
 | `overview-image-gen-1(3).png` | Overview, `#overview` | Monitor-framed overview with navigation, metrics, workflow summary, activity, approvals, runs, evidence, timeline, and analytics | Several shown metrics/actions are unavailable in the actual API; see Overview source and feature docs. |
 | `overview-image-gen-1(4).png` | Overview, `#overview` | Same overview content in a full-screen crop | Framing differs from the monitor image; source has one layout and existing desktop crop/proportion specs. No owner decision is recorded choosing one crop. |
-| `objectives-image-gen-2(4).png` | Objectives and Planner, `#objectives` | Filters, metrics, list/detail, tabs, milestones, blockers, related PRs, activity, capacity chart | Many visible fields are absent from durable objective records. The current Live page reports those gaps. |
+| `objectives-image-gen-2(4).png` | Objectives and Planner, `#objectives` | Filters, metrics, list/detail, tabs, milestones, blockers, related PRs, activity, capacity chart | Live reports fields absent from durable records as unavailable. The detail Plan tab is a documented later orchestration feature (`objective-orchestration.md`), so its absence from this older image is not treated as a regression. |
 | `product-workspace-image-gen-5(1).png` | Product Workspace, `#workspace` | Product directory and overview, roadmap, objectives, repositories, workflows, files, decisions, stakeholders, releases, delivery metrics | Current product persistence supports a narrower projection; several image cards have no authoritative store. Issues #277, #531, #540, and #544 cover related capability gaps. |
 | `agents-image-gen-4(2).png` | Agents, `#agents` | Profile directory, prompt/configuration tabs, performance cards, run history, governance controls | Run history and profile operations have real support; performance/governance fields shown in the image are not all persisted or available. |
 | `reviews-image-gen-6(1).png` | Reviews, `#reviews` | PR queue, review detail, diff, evidence, policy gates, checklist, approval and merge actions | The source supports selected GitHub review operations; many scorecards and controls in the image are illustrative and are not inferred as available. |
@@ -110,6 +110,8 @@ Objectives rather than separate sidebar routes. `#login` is an authentication ro
 | Live Settings displays supported runtime facts and disables unsupported settings writes | `system.spec.ts --grep 'settings and integrations'`, 1 passed on 2026-12-01 with isolated control-plane responses | PASS (isolated API fixture); canonical Settings render was inspected, but no Live write is supported or submitted |
 | Canonical Live route sweep beyond Settings | Fresh headless context was redirected to sign-in; it had no authenticated session | INCOMPLETE |
 | Canonical Live Reports time-range filter applies and Reset restores the default | Authenticated Chrome at `127.0.0.1:8080/?mode=live#reports`; selected Last 90 Days, applied, observed scope and chart captions update, then Reset restored Last 30 Days. Pull-request and Actions histories settled to explicit unavailable states; no report data was changed. | PASS (one read-only filter journey; not a full Reports audit) |
+| Canonical Objectives Mock/Live route pair keeps the approved page structure while using mode-specific data | Chrome at the supplied `?mode=live#objectives` and `?mode=mock#objectives` routes; inspected both desktop renders. Live showed 12 persisted objectives and unavailable labels for unsupported fields; Mock showed 42 illustrative objectives. | PASS (render comparison only; not a complete viewport visual audit) |
+| Canonical Live Objectives status filter handles no matches and reset, and Plan shows the persisted WorkGraph | Authenticated Live: selecting Completed showed “No objectives match these filters”; resetting restored 12 objectives. Selected `Order Page` and opened Plan; observed a persisted four-unit completed graph with run and PR links. No operation was submitted. | PASS (read-only browser verification; not a persistence mutation test) |
 | Selecting Policies highlights the selected section and scrolling does not clear it | `integrations-preview.spec.ts --grep 'local Settings section shares the preview cards and marks its navigation active'` passed on 2026-12-01; isolated Live browser regression also passes. The defect reproduced before the branch fix and remains visible on the canonical installed revision. | PASS (branch tests); canonical installed app still has the regression |
 | Every page route renders in both modes and selected top-level navigation agrees | `dashboard/e2e/dashboard-regression.spec.ts`, isolated Playwright API/control-plane fixture | PASS (route smoke; not full interaction audit) |
 | Sidebar navigation changes routes, Back/Forward restore routes, and Mock/Live mode persists | `dashboard-regression.spec.ts --grep 'sidebar navigation keeps the selected route and mode'`, 1 passed on 2026-12-01 in both modes | PASS (isolated browser/API fixture; does not certify canonical backend behavior) |
@@ -134,7 +136,7 @@ Objectives rather than separate sidebar routes. `#login` is an authentication ro
 | Agents Mock labels illustrative data, filters/sorts profiles, and keeps actions fixture-local | `z_agents.spec.ts`: 3 preview tests passed | PASS (Mock preview only) |
 | Header search shortcut focuses its input before navigating | `shell.spec.ts` repeated 5 times; all passed, but the reported timing flake was not reproduced | INCOMPLETE (#555 remains open; no fix inferred from clean reruns) |
 | Live persistence and backend behavior for every feature | Not yet exercised route-by-route against the canonical installation | INCOMPLETE |
-| Visual parity for every reference at 1672×941 and 390×844 | References inspected; only Settings navigation was captured and compared at both source-test viewports | INCOMPLETE |
+| Visual parity for every reference at 1672×941 and 390×844 | Settings navigation and Objectives desktop render pair have been inspected; the full reference-by-reference comparison at both review viewports remains | INCOMPLETE |
 
 ## Backend and persistence map
 
