@@ -291,6 +291,9 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
       </div>
 
       <div className="system-service-grid system-preview-service-grid">
+        {!visibleProviders.length && <div className="shared-panel-surface system-provider-empty" role="status">
+          No integrations are available in this category.
+        </div>}
         {visibleProviders.map((provider) => {
           const link = provider.secret && revealed[provider.name] ? provider.secret : provider.link;
           return <PanelCard className="system-service-card system-preview-provider" key={provider.name} withBorder>

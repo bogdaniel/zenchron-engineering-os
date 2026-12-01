@@ -104,6 +104,13 @@ test('settings and integrations routes show live runtime and honest provider sta
   await expect(serviceCards).toHaveCount(3);
   await page.getByRole('link', { name: 'Connected Integrations' }).click();
   await expect(serviceCards).toHaveCount(11);
+  await page.getByRole('button', { name: 'More integration categories' }).click();
+  await page.getByRole('menuitem', { name: 'Other' }).click();
+  await expect(serviceCards).toHaveCount(0);
+  await expect(page.getByRole('status')).toContainText('No integrations are available in this category.');
+  await page.getByRole('button', { name: 'More integration categories' }).click();
+  await page.getByRole('menuitem', { name: 'Show all integrations' }).click();
+  await expect(serviceCards).toHaveCount(11);
   await page.getByRole('button', { name: 'Local workers options' }).click();
   await expect(page.getByRole('menuitem', { name: 'Disconnect', exact: true })).toBeDisabled();
   await page.getByRole('menuitem', { name: 'View status' }).click();

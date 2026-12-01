@@ -22,6 +22,7 @@ flowchart LR
     Mock --> Source{"SystemSource"}
     Live --> Source
     Source --> Cards["Provider cards · category filters · rail"]
+    Cards -->|selected category has no providers| Empty["Accessible empty-category status"]
     Source --> Settings["Profile · Policies · Permissions · Budgets<br/>Secrets · Controller · Notifications · Audit"]
     Source -->|"actions absent"| Disabled["Disabled controls with a reason<br/>and a note in each card"]
 ```
@@ -30,7 +31,9 @@ flowchart LR
 
 - **One layout.** Both modes render the same markup, class names, and responsive rules: the page heading and tabs, the
   configuration rail, the provider card grid with category filters, eight settings cards, and the Discard / Test
-  Connections / Save row. `#settings` hides the provider grid and marks Organization Profile in the rail. The rail
+  Connections / Save row. An empty provider filter shows an accessible status message; Live keeps provider setup
+  disabled, while Mock can add a local preview provider. `#settings` hides the provider grid and marks Organization
+  Profile in the rail. The rail
   filters provider groups or scrolls to a settings card in both modes. The selected Settings item remains highlighted
   while the user scrolls and is exposed as the current location to assistive technology.
 - **Live provider cards.** Eleven cards. Five report real state: Control plane API (`/healthz`, online or offline),
@@ -73,8 +76,9 @@ flowchart LR
 ## Verification
 
 `dashboard/e2e/system.spec.ts` covers Live: navigation to both routes and direct hash changes, the approved rail, grid,
-and card geometry, real worker, checkout, model-endpoint, and session state, "Not connected" for services that are not
-integrated, every disabled control, the rail filter and "View status" dialog, the phone layout, and that the page
+and card geometry, real worker, checkout, model-endpoint, and session state, empty and populated category filters,
+"Not connected" for services that are not integrated, every disabled control, the rail filter and "View status"
+dialog, the phone layout, and that the page
 sends no write request. Run it with:
 
 ```sh

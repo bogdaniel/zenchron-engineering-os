@@ -91,6 +91,12 @@ test('local Integrations mock filters and updates its fixture without provider w
   await expect(page.locator('.system-preview-provider-control').first()).toBeVisible();
   await page.setViewportSize({ width: 1672, height: 941 });
   const categories = page.locator('.system-integration-filters');
+  await page.getByRole('button', { name: 'More integration categories' }).click();
+  await page.getByRole('menuitem', { name: 'Other' }).click();
+  await expect(page.locator('.system-preview-provider')).toHaveCount(0);
+  await expect(page.getByRole('status')).toContainText('No integrations are available in this category.');
+  await page.getByRole('button', { name: 'More integration categories' }).click();
+  await page.getByRole('menuitem', { name: 'Show all integrations' }).click();
   await categories.getByRole('button', { name: /Models/ }).click();
   await expect(page.locator('.system-preview-provider')).toHaveCount(3);
   await categories.getByRole('button', { name: /All/ }).click();
