@@ -12,6 +12,9 @@ const pages = [
 ] as const;
 
 test('every dashboard route renders without horizontal overflow in Mock and Live', async ({ page }) => {
+  const browserErrors: string[] = [];
+  page.on('console', (message) => { if (message.type() === 'error') browserErrors.push(message.text()); });
+  page.on('pageerror', (error) => browserErrors.push(error.message));
   await page.route('**/api/v1/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
   await page.route('**/api/v1/system/update', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ running_revision: 'test', state: 'idle' }),
@@ -41,6 +44,7 @@ test('every dashboard route renders without horizontal overflow in Mock and Live
       }
     }
   }
+  expect(browserErrors, 'all route renders are free from console and uncaught page errors').toEqual([]);
 });
 
 test('sidebar navigation keeps the selected route and mode', async ({ page }) => {
