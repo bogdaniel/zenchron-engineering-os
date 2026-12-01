@@ -43,7 +43,7 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
 - `dashboard/e2e/dashboard-regression.spec.ts` uses the repository's isolated Playwright dashboard/control-plane
   fixture. Its Live route checks use stubbed API responses; they are browser tests, not integration evidence against
   the managed installation.
-- The 15 tracked image assets in `mocks/` were opened and inspected. Several show conceptual sample data or controls
+- The 16 tracked image assets in `mocks/` were opened and inspected. Several show conceptual sample data or controls
   the current API does not provide. Their values and apparent success states are not backend contracts.
 - The route and control inventory below is source-derived. Only rows with observed browser actions/screenshots are
   marked `PASS`; the rest remain `INCOMPLETE` until their interactions are exercised.
