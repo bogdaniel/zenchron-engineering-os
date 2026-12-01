@@ -143,7 +143,7 @@ Both modes:
   `github.com/<account>/*` (GitHub host only, one valid GitHub account, direct repositories only; no `*`,
   host-wide or nested forms; only the operator edits this file, never the control plane).
   GitHub name matching is case-insensitive, exact repository grants take precedence even with different case,
-  and conflicting case-variant entries are rejected when the worker loads its configuration. A worker without `worker.json` clones nothing, and it
+  and conflicting case-variant entries are rejected when the worker loads its configuration. A worker without `worker.json` clones only its own account's repositories, and it
   applies the same name rule as creation (`.github` is allowed; `.`, `..`, `*.git` and its staging prefix are
   not). It clones `https://github.com/<owner>/<name>.git` with its own Git credentials (the owner's token was
   discarded) into an exclusive, randomly named `.zenchron-clone-*` folder that discovery ignores. It requires

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 // useGitCredential makes git's only credential helper answer with the given token (none when empty).
@@ -16,7 +17,8 @@ func useGitCredential(t *testing.T, token, bare string) {
 	if token != "" {
 		helper = "!f() { echo username=x-token; echo password=" + token + "; }; f"
 	}
-	serveFakeGitHub(t, "shop", "file://"+bare, "credential.helper", helper)
+	// The empty entry resets helpers inherited from repository-local configuration.
+	serveFakeGitHub(t, "shop", "file://"+bare, "credential.helper", "", "credential.helper", helper)
 }
 
 func TestResolveGitHubAccountUsesTheWorkersOwnGitCredential(t *testing.T) {
@@ -118,6 +120,21 @@ func TestStartupConfigurationClonesOnlyTheDiscoveredAccount(t *testing.T) {
 	failing = true
 	if problem := clone(startup("")); problem == "" {
 		t.Fatal("cloned although GitHub could not confirm the account")
+	}
+}
+
+func TestResolveGitHubAccountDoesNotWaitForAStalledCredentialHelper(t *testing.T) {
+	useGitCredential(t, "", t.TempDir())
+	// A helper whose background child keeps the output pipe open after the context ends.
+	t.Setenv("GIT_CONFIG_VALUE_2", "!f() { (sleep 30) & sleep 30; }; f")
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if account, _ := resolveGitHubAccount(ctx, "http://127.0.0.1:1"); account != "" {
+		t.Fatalf("stalled helper produced account %q", account)
+	}
+	if elapsed := time.Since(started); elapsed > 10*time.Second {
+		t.Fatalf("account discovery waited %s for a stalled credential helper", elapsed)
 	}
 }
 

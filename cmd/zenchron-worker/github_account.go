@@ -13,6 +13,8 @@ import (
 	"time"
 )
 
+const gitHubAPIURL = "https://api.github.com"
+
 // withGitHubAccount adds the worker's own GitHub account to its configuration. Any failure leaves the account
 // unset, which only means new clones need a worker.json entry; it never widens what the worker serves.
 // A pinned github_account in worker.json must match, or no account is served by default.
@@ -48,6 +50,8 @@ func resolveGitHubAccount(ctx context.Context, apiURL string) (string, error) {
 	fill.Stdin = strings.NewReader("protocol=https\nhost=github.com\n\n")
 	// Never prompt: the worker runs unattended.
 	fill.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_ASKPASS=", "SSH_ASKPASS=")
+	// A helper that leaves a child holding the pipes must not stall startup past the timeout.
+	fill.WaitDelay = 2 * time.Second
 	output, err := fill.Output()
 	if err != nil {
 		return "", nil // no stored GitHub credential
