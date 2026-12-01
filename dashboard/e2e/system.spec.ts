@@ -138,6 +138,12 @@ test('settings and integrations routes show live runtime and honest provider sta
   await page.keyboard.press('Escape');
   await expect(usageDialog).toBeHidden();
   await expect(page.getByRole('button', { name: 'View Usage' })).toBeFocused();
+  await page.getByRole('button', { name: 'Manage Secrets' }).click();
+  const secretsDialog = page.getByRole('dialog', { name: 'Secrets' });
+  await expect(secretsDialog.getByRole('button', { name: 'Close dialog' })).toBeVisible();
+  await secretsDialog.getByRole('button', { name: 'Close dialog' }).click();
+  await expect(secretsDialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Manage Secrets' })).toBeFocused();
   await expect(controller).toContainText('Local checkouts');
   await expect(controller).toContainText('Online workers');
   await expect(controller.locator('.system-preview-controller-values').filter({ hasText: 'Coding CLIs ready' }))
