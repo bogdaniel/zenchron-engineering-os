@@ -138,7 +138,7 @@ remain incomplete because their full interaction has not been exercised in both 
 | Workspace menu | Open Product Workspace and retain the selected mode | `PASS` for local preview navigation | `PASS` in isolated Live fixture: opens `#workspace` and retains `mode=live` | `shell.spec.ts`, `overview-live.spec.ts`; shared `goToPage` handler |
 | User profile menu | Open Settings and retain the selected mode | `PASS` for local preview navigation | `PASS` in isolated Live fixture: opens `#settings`, marks Settings active, and retains `mode=live` | `overview.spec.ts`, `overview-live.spec.ts`; shared `goToPage` handler |
 | Sign-in and Sign-out | Preserve the requested destination; report failures without losing a valid session | `NOT_APPLICABLE` for sample sign-in; local installation guidance is shown | `INCOMPLETE`: sign-in return/error and failed sign-out are tested, but successful sign-out is not fully audited in canonical Live | `auth.spec.ts`; auth/session APIs |
-| Overview mobile shortcuts | Navigate to Overview, Objectives, and Recent Activity without horizontal overflow | `PASS` in Mock responsive tests | `INCOMPLETE`: route rendering is covered, but shortcut interactions are not | `overview.spec.ts`, `overview-live.spec.ts` |
+| Overview mobile shortcuts | Navigate to Overview, Objectives, and Recent Activity without horizontal overflow | `PASS` in Mock responsive tests | `PASS` in isolated Live fixture: My Work opens `#objectives`, Alerts scrolls to Recent Activity, viewport has no horizontal overflow, and no writes occur | `overview.spec.ts`, `overview-live.spec.ts` |
 
 ### Integrations control-level inventory
 

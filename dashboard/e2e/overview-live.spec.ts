@@ -45,6 +45,26 @@ test('Live header search and menus preserve the selected mode', async ({ page })
   expect(writes).toEqual([]);
 });
 
+test('Live Overview shortcuts reach Objectives and Recent Activity on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await useLiveSession(page);
+  await page.goto('/?mode=live#overview');
+  const writes: string[] = [];
+  page.on('request', (request) => { if (request.method() !== 'GET') writes.push(request.method()); });
+  const shortcuts = page.getByRole('navigation', { name: 'Overview shortcuts' });
+  await expect(shortcuts.getByRole('link')).toHaveText(['Overview', 'My Work', 'Alerts']);
+  await shortcuts.getByRole('link', { name: 'My Work' }).click();
+  await expect(page).toHaveURL(/\?mode=live#objectives$/);
+  await expect(page.getByRole('heading', { name: 'Objectives' })).toBeVisible();
+
+  await page.goto('/?mode=live#overview');
+  await page.getByRole('navigation', { name: 'Overview shortcuts' }).getByRole('link', { name: 'Alerts' }).click();
+  await expect(page).toHaveURL(/\?mode=live#activity$/);
+  await expect(page.locator('.activity-panel')).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(writes).toEqual([]);
+});
+
 test('dashboard displays the connected control plane and local worker', async ({ page }) => {
   await page.setViewportSize({ width: 1490, height: 829 });
   await page.route((url) => url.hostname === 'zenchron.test'
