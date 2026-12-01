@@ -106,6 +106,7 @@ Objectives rather than separate sidebar routes. `#login` is an authentication ro
 | Live Agents persists personas and profiles across supported mutations | `z_agents.spec.ts`: persona create/edit/duplicate/disable/profile binding and profile save/disable, 2 passed | PASS (isolated control plane; not managed installation) |
 | Live Product Workspace persists a product and objective, then reloads linked records | `home.spec.ts`: product create, objective creation, reload, and product/checkout/workflow linkage, 1 passed | PASS (isolated control plane; not managed installation) |
 | Reviews Mock stays isolated and review/queue actions send the expected requests | `reviews-preview.spec.ts` and `github-reviews.spec.ts`; mocked GitHub/API boundary, 2 passed | PASS (UI/API contract only; no real GitHub write) |
+| Reports Mock stays fixture-only and CSV exports neutralize formula text | `reports-preview.spec.ts` and `reports-csv-export.spec.ts`, 2 passed | PASS (preview isolation and export safety; report API data stubbed) |
 | Live persistence and backend behavior for every feature | Not yet exercised route-by-route against the canonical installation | INCOMPLETE |
 | Visual parity for every reference at 1672×941 and 390×844 | References inspected; only Settings navigation was captured and compared at both source-test viewports | INCOMPLETE |
 
@@ -157,6 +158,7 @@ find an existing Settings rail active-section issue; the verified defect is fixe
 - Agents persistence: `cd dashboard && npm run test:e2e -- e2e/z_agents.spec.ts --grep 'Live personas persist through create, edit, duplicate, disable, and profile binding|agent profiles can be saved and disabled from the dashboard'`.
 - Product Workspace persistence: `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'Product Workspace groups live repositories into persisted products'`.
 - Reviews Mock and request contract: `cd dashboard && npm run test:e2e -- e2e/reviews-preview.spec.ts e2e/github-reviews.spec.ts --grep 'local Reviews mock uses its fixture|Reviews syncs provider queues and submits GitHub PR reviews'`.
+- Reports preview and CSV safety: `cd dashboard && npm run test:e2e -- e2e/reports-preview.spec.ts e2e/reports-csv-export.spec.ts`.
 - Keep page-specific contract tests in their existing specs; this matrix is not evidence that every interaction has been exercised.
 
 ## Remaining audit work
