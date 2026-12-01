@@ -183,7 +183,7 @@ is demonstrated.
 
 ## GitHub tracking checked
 
-PR publication is currently blocked: a previous PR creation request was rejected by automatic approval review. The rejection details are not available in this repository record, and no PR exists for the branch. Keep branch fixes and related issues open until a reviewable PR is published, reviewed, and deployed to the canonical installation.
+Draft [PR #577](https://github.com/bogdaniel/zenchron-engineering-os/pull/577) now contains the branch fixes. CI and review status are tracked on the PR; the canonical installation has not been updated. Keep issues #572, #574, #575, and #576 open until review, deployment, and canonical verification.
 
 Relevant open issues found on 2026-12-01:
 
