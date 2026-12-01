@@ -19,9 +19,15 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   `?mode=live#settings` and the real session/runtime values. Repeated this check on 2026-12-02 at the supplied local
   installation: the same Settings layout rendered for both modes, the identity and capability data changed, and the
   route remained `#settings`. The user-facing mode switch did not submit settings.
-- A later resumed audit could not repeat the canonical comparison: `127.0.0.1:8080` refused the connection and the
-  Chrome browser bridge was unavailable. The focused isolated Playwright tests passed, but they do not replace the
-  earlier authenticated browser evidence or verify the installed Live backend.
+- At the start of the resumed audit, `127.0.0.1:8080` refused connections and the browser bridge inventory was
+  unavailable. The documented `./dev.sh` launcher restored the existing canonical installation (it runs the installed
+  `~/.local/bin/zenchron-engineering start` command); both supplied Settings URLs returned HTTP 200. Authenticated
+  Chrome then confirmed that switching Live → Mock → Live changes only `mode`, keeps `#settings`, and changes identity,
+  settings data, and capability states without submitting settings. The Live page visually showed unavailable,
+  disabled organization-setting writes and real runtime facts; Mock showed editable sample configuration and secret
+  names. Clicking Policies in Live still left Organization Profile highlighted, reproducing the installed regression;
+  the branch fix is not installed yet. The local browser sweep was read-only. Focused Playwright tests remain isolated
+  fixture tests and do not replace this canonical observation or certify other Live operations.
 - During objective form validation inspection, a titled audit record was submitted to the canonical Live control plane.
   The Create form correctly treats title as its only required field; the record is now persisted. The objective API
   exposes create and patch but no delete or archive operation, so there is no supported cleanup path. No further
