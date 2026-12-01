@@ -16,7 +16,9 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   settings. No settings data was changed or submitted.
 - In a follow-up authenticated Chrome check, selecting Mock changed the address from `?mode=live#settings` to
   `?mode=mock#settings`, showed sample identity/settings/secrets and kept the Settings route. Selecting Live restored
-  `?mode=live#settings` and the real session/runtime values. The user-facing mode switch did not submit settings.
+  `?mode=live#settings` and the real session/runtime values. Repeated this check on 2026-12-02 at the supplied local
+  installation: the same Settings layout rendered for both modes, the identity and capability data changed, and the
+  route remained `#settings`. The user-facing mode switch did not submit settings.
 - During objective form validation inspection, a titled audit record was submitted to the canonical Live control plane.
   The Create form correctly treats title as its only required field; the record is now persisted. The objective API
   exposes create and patch but no delete or archive operation, so there is no supported cleanup path. No further
@@ -30,8 +32,9 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   check, not a full Overview interaction audit or a viewport-matched screenshot comparison.
 - On the installed revision `9abf0aca88517721ae843095da806e62e33e9cba`, clicking the `Policies` rail item in both Mock
   and Live left `Organization Profile` highlighted; clicking `Permissions` in Live did the same. This reproduces issue #572
-  in the canonical installation. The branch fix and isolated-browser regression checks are present but are not installed
-  at port 8080 yet.
+  in the canonical installation. Reproduced Policies on 2026-12-02 in both modes and inspected the rendered screenshots:
+  the rail remained on Organization Profile after the click. The branch fix and isolated-browser regression checks are
+  present but are not installed at port 8080 yet.
 - An authenticated canonical Live browser sweep opened all ten non-login hash routes in `main.tsx` (`overview`,
   `objectives`, `workflows`, `agents`, `projects`, `workspace`, `reviews`, `integrations`, `reports`, and `settings`)
   and observed each route's page heading. `#projects` renders despite not being a top-level sidebar item. On Reports,
