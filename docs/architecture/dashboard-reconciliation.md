@@ -14,6 +14,9 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   hierarchy while mode-specific providers supply their distinct data and capability states. Live showed real runtime
   facts and disabled settings writes for which there is no control-plane persistence. Mock showed illustrative sample
   settings. No settings data was changed or submitted.
+- In a follow-up authenticated Chrome check, selecting Mock changed the address from `?mode=live#settings` to
+  `?mode=mock#settings`, showed sample identity/settings/secrets and kept the Settings route. Selecting Live restored
+  `?mode=live#settings` and the real session/runtime values. The user-facing mode switch did not submit settings.
 - At the canonical installation, the Mock Overview screenshot was visually inspected against
   `mocks/overview-image-gen-1(4).png`; the major page hierarchy and card layout align. The Live Overview screenshot
   uses the same shell and page components, with an Action Required panel and real unavailable/loading states that
@@ -183,7 +186,7 @@ is demonstrated.
 
 ## GitHub tracking checked
 
-Draft [PR #577](https://github.com/bogdaniel/zenchron-engineering-os/pull/577) contains the branch fixes. CI run 46667084807 passed Go, macOS, and dashboard jobs on head `ccd2ad863978384e2ec79a83ad4b252df5868570`; human review is pending. The canonical installation was previously observed at `9abf0aca88517721ae843095da806e62e33e9cba`, but its HTTP endpoint was unreachable in a later verification attempt from this session. Keep issues #572, #574, #575, and #576 open until review, deployment, and canonical verification.
+Draft [PR #577](https://github.com/bogdaniel/zenchron-engineering-os/pull/577) contains the branch fixes. CI run 46668735698 passed Go, macOS, and dashboard jobs on head `42f3ed58f38751c387993d626172d3d1dfe5f32f`; human review is pending. The canonical installation was previously observed at `9abf0aca88517721ae843095da806e62e33e9cba`, but its HTTP endpoint was unreachable to shell requests in a later verification attempt. Authenticated Chrome subsequently confirmed read-only Mock/Live switching on `#settings`. Keep issues #572, #574, #575, and #576 open until review, deployment, and canonical verification.
 
 Relevant open issues found on 2026-12-01:
 
