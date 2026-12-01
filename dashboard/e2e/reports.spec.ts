@@ -167,6 +167,17 @@ test('Reports panel rows match the desktop mockup proportions', async ({ page })
   await page.getByRole('option', { name: 'Delivery' }).click();
   await expect(page.locator('.reports-insight')).toHaveCount(1);
   await expect(page.locator('.reports-insight')).toContainText('Delivery sources');
+  await page.getByRole('combobox', { name: 'Insights view' }).click();
+  await page.getByRole('option', { name: 'Execution' }).click();
+  await expect(page.locator('.reports-insight')).toHaveCount(2);
+  await expect(page.locator('.reports-insight')).toContainText(['Agent activity', 'Worker availability']);
+  await page.getByRole('combobox', { name: 'Insights view' }).click();
+  await page.getByRole('option', { name: 'Objectives' }).click();
+  await expect(page.locator('.reports-insight')).toHaveCount(1);
+  await expect(page.locator('.reports-insight')).toContainText('Objectives');
+  await page.getByRole('combobox', { name: 'Insights view' }).click();
+  await page.getByRole('option', { name: 'Executive Summary' }).click();
+  await expect(page.locator('.reports-insight')).toHaveCount(4);
 
   await page.setViewportSize({ width: 390, height: 844 });
   const mobile = await page.locator('.reports-content-grid > *').evaluateAll((panels) => panels.map((panel) => {
