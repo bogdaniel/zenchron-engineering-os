@@ -10,6 +10,17 @@ async function useLiveSession(page: Page) {
   await page.route('**/healthz', (route) => route.fulfill(json({ status: 'ok' })));
 }
 
+test('Live notifications explain that notification data is unavailable', async ({ page }) => {
+  await useLiveSession(page);
+  await page.goto('/?mode=live#overview');
+  const writes: string[] = [];
+  page.on('request', (request) => { if (request.method() !== 'GET') writes.push(request.method()); });
+  await page.getByRole('button', { name: 'Notifications' }).click();
+  await expect(page.getByText('Notifications are not available in this workspace.')).toBeVisible();
+  await expect(page.getByText('No new notifications.')).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
+
 test('dashboard displays the connected control plane and local worker', async ({ page }) => {
   await page.setViewportSize({ width: 1490, height: 829 });
   await page.route((url) => url.hostname === 'zenchron.test'

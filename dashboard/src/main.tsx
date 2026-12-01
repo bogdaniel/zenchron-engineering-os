@@ -230,11 +230,13 @@ function App() {
   // Who the header shows: the sample person in Mock, the signed-in account in Live. The header itself is the same.
   const identity = previewPage
     ? { greeting: 'Alex', name: 'Alex Chen', role: 'Engineering Lead', avatar: '/alex-chen-avatar.jpg', initial: 'A',
-      workspace: 'Core Product', hasNotifications: true }
+      workspace: 'Core Product', hasNotifications: true,
+      notificationMessage: 'Notification data is not included in this preview.' }
     : { greeting: auth.data?.login ?? '', name: auth.data?.local ? 'Local workspace' : auth.data?.login ?? 'Session unavailable',
       role: auth.data?.local ? 'Local workspace' : auth.data?.login ? 'GitHub account' : 'Signed out',
       avatar: auth.data?.avatar_url, initial: auth.data?.local ? 'Z' : auth.data?.login?.slice(0, 1).toUpperCase() ?? '?',
-      workspace: 'Workspace', hasNotifications: false };
+      workspace: 'Workspace', hasNotifications: false,
+      notificationMessage: 'Notifications are not available in this workspace.' };
   if (auth.isLoading && !previewPage) return <div className="auth-screen"><span className="brand-mark" /><p>Checking your Zenchron session…</p></div>;
   if (!previewPage && ((auth.isError && unauthorized) || loginRoute)) return <div className="auth-screen">
     <div className="auth-card">
@@ -287,7 +289,9 @@ function App() {
               <Menu position="bottom-end" withinPortal>
                 <Menu.Target><button className="icon-button notification-button" aria-label="Notifications" type="button"><IconBell size={19} />
                   {identity.hasNotifications && <span className="notification-indicator" aria-hidden="true" />}</button></Menu.Target>
-                <Menu.Dropdown><Menu.Label>Notifications</Menu.Label><Menu.Item disabled>No new notifications.</Menu.Item></Menu.Dropdown>
+                <Menu.Dropdown><Menu.Label>Notifications</Menu.Label>
+                  <Menu.Item disabled>{identity.notificationMessage}</Menu.Item>
+                </Menu.Dropdown>
               </Menu>
               {!previewPage && auth.data?.authenticated && auth.data.local === false && <button className="icon-button" aria-label="Sign out" title="Sign out" onClick={async () => {
                 setLogoutError(null);

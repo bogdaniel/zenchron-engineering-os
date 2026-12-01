@@ -296,17 +296,28 @@ test('mobile overview matches the phone shell and keeps workflow/reviews accessi
 
 test('header search and menus navigate within the local preview', async ({ page }) => {
   await page.setViewportSize({ width: 1672, height: 941 });
-  await page.goto('/');
+  await page.goto('/#overview');
   const search = page.getByRole('textbox', { name: 'Search pages' });
   await expect(search).toBeVisible();
   await page.keyboard.press('Control+k');
   await expect(search).toBeFocused();
+  await search.fill('no matching page');
+  await expect(page.getByRole('menuitem', { name: 'No pages match your search.' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#overview$/);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitem', { name: 'No pages match your search.' })).toBeHidden();
+  await page.keyboard.press('Control+k');
+  await search.fill('reports');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#reports$/);
+  await page.keyboard.press('Control+k');
   await search.fill('agent');
   await expect(page.getByRole('menuitem', { name: 'Agents' })).toBeVisible();
   await page.getByRole('menuitem', { name: 'Agents' }).click();
   await expect(page).toHaveURL(/#agents$/);
   await page.getByRole('button', { name: 'Notifications' }).click();
-  await expect(page.getByText('No new notifications.')).toBeVisible();
+  await expect(page.getByText('Notification data is not included in this preview.')).toBeVisible();
   await page.getByRole('button', { name: 'Choose workspace' }).click();
   await page.getByRole('menuitem', { name: 'Open Product Workspace' }).click();
   await expect(page).toHaveURL(/#workspace$/);

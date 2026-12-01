@@ -124,6 +124,22 @@ Objectives rather than separate sidebar routes. `#login` is an authentication ro
 | Reports / `#reports` | Reports image | Time/product/team/workflow/repository filters, apply/reset, chart options, summaries and CSV downloads | Fixture-only report projection | GitHub PR/Actions history and recorded agent-run usage; incomplete data remains unavailable | `reports.spec.ts`, `reports-preview.spec.ts`, `report-summary-metrics.spec.ts`, `reports-csv-export.spec.ts` | INCOMPLETE |
 | Login / `#login` | No dedicated image | OAuth sign-in, return destination and retry/error handling | Direct sign-in explanation; no mock credential | Auth configuration/session and GitHub OAuth | `auth.spec.ts` | INCOMPLETE |
 
+### Shell control-level inventory
+
+This inventory covers the shared header, main navigation, responsive shortcuts, and auth affordances. Several rows
+remain incomplete because their full interaction has not been exercised in both modes or in canonical Live.
+
+| Control | Expected behavior | Mock | Live | Evidence / dependency |
+|---|---|---|---|---|
+| Brand and Main navigation links | Navigate to the selected route, retain the mode, and expose the active route | `PASS` for sidebar route navigation and Back/Forward in the isolated browser suite | `PASS` for the canonical ten-route mode-preservation sweep; individual links and active states remain unaudited on the installed build | `dashboard-regression.spec.ts`; canonical route/mode sweep |
+| Search field and `⌘/Ctrl+K` | Focus search, show matching routes, submit by Enter/click, leave route unchanged for no matches, and close results with Escape | `PASS`: focused keyboard access, click and Enter navigation, no-match Enter, and Escape are covered | `INCOMPLETE`: no full Live search journey verified | `shell.spec.ts`; current focused test uses local Mock |
+| Mock/Live mode selector | Change only `mode`, keep the current route, switch the data source, and never write while switching | `PASS` in isolated tests and canonical route sweep | `PASS` for route/mode preservation in browser; data-provider details remain page-specific | `dashboard-regression.spec.ts`; canonical route/mode sweep |
+| Notifications bell | Show a state supported by the active mode's actual notification capability | `PASS`: menu says notification data is not included in this preview | `PASS` in isolated Live fixture: menu says notifications are unavailable; no notification endpoint/store or mutation exists | `shell.spec.ts`, `overview-live.spec.ts`; issue #584; canonical verification pending |
+| Workspace menu | Open Product Workspace and retain the selected mode | `PASS` for local preview navigation | `INCOMPLETE`: Live menu journey not individually exercised | `shell.spec.ts`; shared `goToPage` handler |
+| User profile menu | Open Settings and retain the selected mode | `PASS` for local preview navigation | `INCOMPLETE`: Live menu journey not individually exercised | `overview.spec.ts`; shared `goToPage` handler |
+| Sign-in and Sign-out | Preserve the requested destination; report failures without losing a valid session | `NOT_APPLICABLE` for sample sign-in; local installation guidance is shown | `INCOMPLETE`: sign-in return/error and failed sign-out are tested, but successful sign-out is not fully audited in canonical Live | `auth.spec.ts`; auth/session APIs |
+| Overview mobile shortcuts | Navigate to Overview, Objectives, and Recent Activity without horizontal overflow | `PASS` in Mock responsive tests | `INCOMPLETE`: route rendering is covered, but shortcut interactions are not | `overview.spec.ts`, `overview-live.spec.ts` |
+
 ### Integrations control-level inventory
 
 This inventory covers the controls rendered on `#integrations`. Browser fixture tests exercise the local-only actions;
@@ -365,6 +381,8 @@ Ready-for-review [PR #577](https://github.com/bogdaniel/zenchron-engineering-os/
 Code/test head `8e6d8b0726b7e557b54d88206ed87b2645fcb237` passed CI run [46741668619](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46741668619) on the docs-only descendant `db11fa1`: Go formatting, vet, full Go tests/build, and file-size checks; dashboard typecheck/build, full Playwright suite, and first-workflow browser suite; and macOS companion tests. The full dashboard suite includes the Mock Reports Insights and percentile regressions. Additional focused local verification: 6 Agents Mock/isolated Live tests plus 1 isolated worker journey; 2 Integrations Mock/isolated Live tests; 4 Projects Mock/isolated Live/navigation/error tests; 6 Reviews Mock/isolated Live/API-contract tests; 5 Workflow Builder Mock/isolated Live/persistence tests; 5 Objectives view/form tests; and 4 Planner/WorkGraph tests including a complete isolated governed run. Reports Mock passed 2 tests in the preceding focused run. Dashboard typecheck and file-size check pass. CI for the last pushed documentation head `8079f3e` was in progress as [46751912091](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46751912091) and [46751904042](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46751904042).
 
 CI run [46765690900](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46765690900) passed all jobs on head `d3f778f`: Go formatting, vet, full tests/build and file-size check; dashboard typecheck/build, full Playwright suite and first-workflow browser suite; and macOS companion tests. On this resumed session, the focused Settings mode-history browser test passed (1 test), and the combined Mock Settings section and isolated Live Settings capability-boundary tests passed (2 tests).
+
+The shared Shell notification menu had reported “No new notifications” in both modes without reading a notification source. The branch now identifies Mock notification data as absent from the preview and Live notifications as unavailable. Regression checks passed after reproducing the old copy failure in both modes; issue [#584](https://github.com/bogdaniel/zenchron-engineering-os/issues/584) tracks canonical post-deployment verification.
 
 Relevant open issues found on 2026-12-01:
 

@@ -9,13 +9,15 @@ exist. The page has one layout fed by one `OverviewSource`: **Mock** (`mockOverv
 local addresses only) or **Live** (`useLiveOverview`, the control plane); see
 [One dashboard, two data modes](../architecture/dashboard-modes.md). Mock does not fetch protected dashboard records or
 perform writes. The **Sign in** link opens `/#login`. The shared header page search keeps the mock’s rounded,
-dark-gradient finish in both modes.
+dark-gradient finish in both modes. Its notification menu identifies the missing preview data in Mock and the
+unavailable notification source in Live; the control plane has no notification feed or event store.
 
 ## Feature diagram
 
 ```mermaid
 flowchart LR
     Browser[Desktop or mobile browser] --> Shell[Shared React app shell<br/>Navigation + type scale]
+    Shell --> NotificationMenu[Notifications<br/>Mock: preview data absent<br/>Live: unavailable]
     Shell -->|sampleData = mode is mock| Dashboard[Single OverviewPage layout<br/>Mantine + Tabler]
     Dashboard -->|reads| Source{OverviewSource}
     Source -->|Mock| Fixtures[mockOverview<br/>overview-preview-data.tsx]
@@ -96,6 +98,9 @@ flowchart LR
   and draw no sparkline or bars.
 - Mock uses the same OverviewPage layout, populated from `mockOverview` and the sample avatar; it does not query
   protected records or perform writes. A failed Live request is reported in its card and never replaced by fixtures.
+- The shared header Notifications menu does not claim that a real feed is empty: Mock says its notification data is not
+  included in the preview, and Live says notifications are unavailable because no feed/store exists. Opening the menu
+  does not send a mutation.
 - The Code Review card shows the most recent agent run with a captured local diff in the design's review frame: its
   pull-request number or "Local diff", comment count, the number of reviewable diffs, run status, task, branches, the
   first changed lines from `GET /api/v1/agent-runs/{id}/diff`, and added/removed totals when the diff is not truncated.
@@ -131,3 +136,4 @@ write requests, and the phone summary.
 
 `cd dashboard && npm run test:e2e -- e2e/shell.spec.ts` checks shared page and panel title sizes across desktop and mobile routes. `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'overview lists only agent runs'` verifies that the Code
 Review frame features only a run with a captured diff and shows its numbered diff excerpt.
+`cd dashboard && npm run test:e2e -- e2e/shell.spec.ts e2e/overview-live.spec.ts --grep 'header search and menus navigate within the local preview|Live notifications explain that notification data is unavailable'` checks Shell search keys and honest Mock/Live notification states without writes.
