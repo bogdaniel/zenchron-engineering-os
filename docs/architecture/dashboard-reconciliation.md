@@ -107,6 +107,7 @@ Objectives rather than separate sidebar routes. `#login` is an authentication ro
 | Live Product Workspace persists a product and objective, then reloads linked records | `home.spec.ts`: product create, objective creation, reload, and product/checkout/workflow linkage, 1 passed | PASS (isolated control plane; not managed installation) |
 | Reviews Mock stays isolated and review/queue actions send the expected requests | `reviews-preview.spec.ts` and `github-reviews.spec.ts`; mocked GitHub/API boundary, 2 passed | PASS (UI/API contract only; no real GitHub write) |
 | Reports Mock stays fixture-only and CSV exports neutralize formula text | `reports-preview.spec.ts` and `reports-csv-export.spec.ts`, 2 passed | PASS (preview isolation and export safety; report API data stubbed) |
+| Objective plan traverses decision, review, remediation, and integration | `orchestration.spec.ts`: full browser journey with isolated control plane/worker and fake CLI, 1 passed | PASS (isolated end-to-end harness; not canonical installation or real provider) |
 | Live persistence and backend behavior for every feature | Not yet exercised route-by-route against the canonical installation | INCOMPLETE |
 | Visual parity for every reference at 1672×941 and 390×844 | References inspected; only Settings navigation was captured and compared at both source-test viewports | INCOMPLETE |
 
@@ -160,6 +161,7 @@ find an existing Settings rail active-section issue; the verified defect is fixe
 - Product Workspace persistence: `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'Product Workspace groups live repositories into persisted products'`.
 - Reviews Mock and request contract: `cd dashboard && npm run test:e2e -- e2e/reviews-preview.spec.ts e2e/github-reviews.spec.ts --grep 'local Reviews mock uses its fixture|Reviews syncs provider queues and submits GitHub PR reviews'`.
 - Reports preview and CSV safety: `cd dashboard && npm run test:e2e -- e2e/reports-preview.spec.ts e2e/reports-csv-export.spec.ts`.
+- Objective plan end-to-end harness: `cd dashboard && npm run test:e2e -- e2e/orchestration.spec.ts --grep 'plan approved in the dashboard runs through decision, review, remediation, and integration'`.
 - Keep page-specific contract tests in their existing specs; this matrix is not evidence that every interaction has been exercised.
 
 ## Remaining audit work
