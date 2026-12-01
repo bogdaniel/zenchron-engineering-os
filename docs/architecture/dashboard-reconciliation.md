@@ -107,6 +107,7 @@ Objectives rather than separate sidebar routes. `#login` is an authentication ro
 | Live Product Workspace persists a product and objective, then reloads linked records | `home.spec.ts`: product create, objective creation, reload, and product/checkout/workflow linkage, 1 passed | PASS (isolated control plane; not managed installation) |
 | Reviews Mock stays isolated and review/queue actions send the expected requests | `reviews-preview.spec.ts` and `github-reviews.spec.ts`; mocked GitHub/API boundary, 2 passed | PASS (UI/API contract only; no real GitHub write) |
 | Reports Mock stays fixture-only and CSV exports neutralize formula text | `reports-preview.spec.ts` and `reports-csv-export.spec.ts`, 2 passed | PASS (preview isolation and export safety; report API data stubbed) |
+| Reports derives delivery metrics only from complete history and suppresses metrics for truncated history | `reports.spec.ts`: complete-history and truncated-history tests, 2 passed | PASS (Live UI/API contract with stubbed provider responses) |
 | Objective plan traverses decision, review, remediation, and integration | `orchestration.spec.ts`: full browser journey with isolated control plane/worker and fake CLI, 1 passed | PASS (isolated end-to-end harness; not canonical installation or real provider) |
 | Live Overview reflects connected control-plane and worker facts | `overview-live.spec.ts`: browser page reads from isolated control-plane process, 1 passed | PASS (isolated control plane; not managed installation) |
 | Projects shows the Live worker inventory and opens repository details | `home.spec.ts`: worker inventory/navigation test, 1 passed | PASS (isolated control plane; #531 and #544 remain open) |
@@ -167,6 +168,7 @@ find an existing Settings rail active-section issue; the verified defect is fixe
 - Product Workspace persistence: `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'Product Workspace groups live repositories into persisted products'`.
 - Reviews Mock and request contract: `cd dashboard && npm run test:e2e -- e2e/reviews-preview.spec.ts e2e/github-reviews.spec.ts --grep 'local Reviews mock uses its fixture|Reviews syncs provider queues and submits GitHub PR reviews'`.
 - Reports preview and CSV safety: `cd dashboard && npm run test:e2e -- e2e/reports-preview.spec.ts e2e/reports-csv-export.spec.ts`.
+- Reports complete/truncated history: `cd dashboard && npm run test:e2e -- e2e/reports.spec.ts --grep 'Reports derives GitHub delivery metrics from complete pull-request history|Reports suppresses GitHub delivery metrics when PR history is truncated'`.
 - Objective plan end-to-end harness: `cd dashboard && npm run test:e2e -- e2e/orchestration.spec.ts --grep 'plan approved in the dashboard runs through decision, review, remediation, and integration'`.
 - Live Overview connection state: `cd dashboard && npm run test:e2e -- e2e/overview-live.spec.ts --grep 'dashboard displays the connected control plane and local worker'`.
 - Projects worker inventory: `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'Projects page shows the live local worker inventory'`.
