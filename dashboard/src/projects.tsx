@@ -45,16 +45,17 @@ type Props = { items: Project[]; isLoading: boolean; isError: boolean; sampleDat
 export function ProjectsPage({ items, isLoading, isError, sampleData = false }: Props) {
   const [search, setSearch] = useState('');
   const [selectedID, setSelectedID] = useState<string | null>(null);
+  const searchTerm = search.trim().toLowerCase();
+  const filteredItems = items.filter((project) =>
+    `${project.name} ${project.worker_name}`.toLowerCase().includes(searchTerm),
+  );
   // Every run owns one isolated worktree on its own branch, so a project's runs are its worktrees.
   const runs = useQuery({ queryKey: ['agent-runs'], queryFn: loadAgentRuns, refetchInterval: 3_000, enabled: !sampleData });
-  const selected = items.find((project) => project.id === selectedID) ?? items[0];
+  const selected = filteredItems.find((project) => project.id === selectedID) ?? filteredItems[0];
   const online = items.filter((project) => project.worker_status === 'online').length;
   const offline = items.length - online;
   const workers = new Set(items.map((project) => project.worker_id)).size;
   const selectedRuns = runs.data?.filter((run) => run.project_id === selected?.id) ?? [];
-  const filteredItems = items.filter((project) =>
-    `${project.name} ${project.worker_name}`.toLowerCase().includes(search.toLowerCase()),
-  );
   const columns = useMemo<ColDef<Project>[]>(() => [
     {
       field: 'name', headerName: 'Repository', flex: 1.5, minWidth: 180,
@@ -119,7 +120,9 @@ export function ProjectsPage({ items, isLoading, isError, sampleData = false }: 
               }}
               overlayNoRowsTemplate={
                 `<span class="ag-overlay-no-rows-center">${sampleData
-                  ? 'Repository inventory has no sample data. Switch to Live to see worker checkouts.' : 'No local Git checkouts discovered.'}</span>`
+                  ? 'Repository inventory has no sample data. Switch to Live to see worker checkouts.'
+                  : isLoading ? 'Loading worker inventory…'
+                    : searchTerm ? 'No repositories match your search.' : 'No local Git checkouts discovered.'}</span>`
               }
             />
           )}
@@ -160,10 +163,16 @@ export function ProjectsPage({ items, isLoading, isError, sampleData = false }: 
           </div>
         </> : <div className="projects-empty-detail">
           <IconFolders size={23} />
-          <h3>{sampleData ? 'Live data only' : isError ? 'Inventory unavailable' : 'No repositories found'}</h3>
-          {sampleData ? <p>Worker checkouts are never mocked. Choose Live in the sidebar to see them.</p> : <p>
-            Start the local worker with <code>ZENCHRON_PROJECTS_ROOT</code> set to a folder containing Git checkouts.
-          </p>}
+          <h3>{sampleData ? 'Live data only'
+            : isError ? 'Inventory unavailable'
+              : isLoading ? 'Loading inventory'
+                : searchTerm ? 'No matching repositories' : 'No repositories found'}</h3>
+          {sampleData ? <p>Worker checkouts are never mocked. Choose Live in the sidebar to see them.</p>
+            : isError ? <p>Could not load repository inventory.</p>
+              : isLoading ? <p>Loading worker inventory…</p>
+                : searchTerm ? <p>No repositories match your search.</p>
+                  : <p>Start the local worker with <code>ZENCHRON_PROJECTS_ROOT</code> set to a folder containing Git
+                    checkouts.</p>}
         </div>}
       </PanelCard>
     </div>

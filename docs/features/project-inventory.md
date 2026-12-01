@@ -14,7 +14,9 @@ flowchart LR
     API -->|5 second refresh| Query[TanStack Query]
     Query --> Validate[Zod project schema]
     Validate --> Grid[AG Grid repository inventory]
+    Search[Repository or worker search] -->|Filter visible rows| Grid
     Grid -->|Select row or press Enter / Space| Detail[Worker and checkout details]
+    Grid -->|Selected row filtered out| Detail
     Inventory -->|GET /api/v1/agent-runs, 3 second refresh| Runs[Zod agent run schema]
     Runs -->|runs of the selected checkout| Branches[Agent run branches list]
 ```
@@ -22,7 +24,9 @@ flowchart LR
 ## Behavior
 
 - The page lists checkouts and current branch names discovered by connected local workers and refreshes through the existing five-second projects query.
-- Search matches repository and worker names; selecting a row shows its worker heartbeat and opaque identities.
+- Search matches repository and worker names; the detail panel follows the first visible match when its current
+  selection is filtered out. A search with no matches explains that state in both the grid and detail panel.
+- Selecting a visible row shows its worker heartbeat and opaque identities.
 - A focused inventory row opens its checkout details with Enter or Space, as well as a pointer click.
 - The worker reads the current branch from bounded `.git/HEAD` metadata; it does not execute Git commands during each heartbeat.
 - The worker sends checkout names, branch names, opaque IDs, and the `origin` host/repository path with URL credentials and query strings removed. Local filesystem paths remain on the worker machine and are not returned by the API.
@@ -30,10 +34,13 @@ flowchart LR
   `zenchron/agent-run/<run id>` branch, agent name, base branch, error if any, and status. Each of these is the
   isolated worktree branch of one run; the page has no control that creates a worktree. Without runs it says "No
   agent runs for this project yet."; a failed load says "Could not load agent runs."
-- Empty and API-error states are explicit. The inventory stays local-checkout focused; live GitHub issues and pull
-  requests appear in Reviews for supported `github.com` remotes.
+- Loading, successful empty inventory, no-search-match, and API-error states are distinct and explicit in the grid and
+  detail panel. The inventory stays local-checkout focused; live GitHub issues and pull requests appear in Reviews
+  for supported `github.com` remotes.
 
 ## Verification
 
 `go test ./cmd/zenchron -run 'TestWorkerHeartbeat|TestValidGitRemote'` verifies API validation and listing. `go test ./cmd/zenchron-worker -run 'TestRepositoryLocator|TestGitRemoteScrubsCredentials'` verifies URL forms and credential/path scrubbing. `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'Projects page shows'` verifies the locator reaches the live dashboard without credentials; `--grep 'agent run branches'` verifies the run branch list at 1672×941 and 390×844.
 `cd dashboard && npm run test:e2e -- e2e/keyboard-selection.spec.ts` verifies Enter and Space selection in the Projects grid.
+`cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'Projects search keeps checkout details aligned'` verifies filtered selection and empty search feedback.
+`cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'Projects loading and failure states'` verifies pending and failed inventory requests with controlled responses.
