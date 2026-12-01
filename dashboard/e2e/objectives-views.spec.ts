@@ -850,6 +850,33 @@ test('Objectives in Live uses the approved layout with honest unavailable parts'
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
+test('Live Objective detail copies its deep link and opens unavailable related PRs', async ({ page }) => {
+  await useLocalSession(page);
+  const writes: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'GET') writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
+  });
+  await page.route('**/api/v1/objectives', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify(objectives),
+  }));
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto(`http://127.0.0.1:${dashboardPort}/?mode=live#objectives`);
+
+  await expect(page.locator('.objective-detail-head .objective-preview-id')).toHaveText('11111111');
+  await expect(page.getByRole('button', { name: 'Favorite objective' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Copy objective link' }).click();
+  await expect(page.getByRole('status')).toHaveText('Objective link copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText()))
+    .toContain('?mode=live&objective=11111111111111111111111111111111#objectives');
+  await page.getByRole('button', { name: 'More objective actions' }).click();
+  await page.getByRole('menuitem', { name: 'View related PRs' }).click();
+  const relatedPRsTab = page.getByRole('tab', { name: 'Related PRs', exact: true });
+  await expect(relatedPRsTab).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tabpanel'))
+    .toContainText('Unavailable: the control plane does not record linked pull requests');
+  expect(writes).toEqual([]);
+});
+
 test('Objectives in Live reports failed loads and saves without showing fixtures', async ({ page }) => {
   await useLocalSession(page);
   let listStatus = 500;
