@@ -118,6 +118,21 @@ Objectives rather than separate sidebar routes. `#login` is an authentication ro
 | Reports / `#reports` | Reports image | Time/product/team/workflow/repository filters, apply/reset, chart options, summaries and CSV downloads | Fixture-only report projection | GitHub PR/Actions history and recorded agent-run usage; incomplete data remains unavailable | `reports.spec.ts`, `reports-preview.spec.ts`, `report-summary-metrics.spec.ts`, `reports-csv-export.spec.ts` | INCOMPLETE |
 | Login / `#login` | No dedicated image | OAuth sign-in, return destination and retry/error handling | Direct sign-in explanation; no mock credential | Auth configuration/session and GitHub OAuth | `auth.spec.ts` | INCOMPLETE |
 
+### Integrations control-level inventory
+
+This inventory covers the controls rendered on `#integrations`. Browser fixture tests exercise the local-only actions;
+Live API tests use the isolated control plane unless a canonical browser observation is named explicitly.
+
+| Controls | Expected behavior | Mock | Live | Evidence / dependency |
+|---|---|---|---|---|
+| Integrations / Settings tabs and Configuration rail | Preserve the selected route, filter or section and expose the active state | `PASS`: Connected Integrations resets to All; Settings opens `#settings` | `PASS` for route and category navigation; settings writes stay unavailable | `integrations-preview.spec.ts`, `system.spec.ts`; canonical route/mode checks |
+| Category chips and More categories menu | Filter provider cards, expose the selected category, and restore all cards on request | `PASS`: category counts, Models, Other and Show all were exercised; empty categories show a status | `REGRESSION` on installed revision: Other hid all providers without explanation; branch adds the accessible empty state in #579 | `integrations-preview.spec.ts`, `system.spec.ts`; canonical Other-filter reproduction |
+| Provider options and View status | Show the selected provider's current status and its full connection detail | `PASS`: status dialog opens and closes with Escape | `PASS`: status is read-only and connection changes are unavailable with an explanation | `integrations-preview.spec.ts`, `system.spec.ts`; canonical Live provider/filter inspection |
+| Provider connection switches and Connect / Disconnect menu actions | Reflect connection state and execute only an operation supported by the active source | `PASS`: toggles and menu actions change fixture state in this tab only | `BACKEND_MISSING`: disabled; no provider setup/connection mutation API | Mock isolation asserts only session GET and no mutation; Live no-write assertions in `system.spec.ts` |
+| Preview-key reveal controls | Reveal or hide a clearly synthetic fixture label without exposing a real credential | `PASS`: reveal toggles the OpenAI preview label | `NOT_APPLICABLE`: Live provider records contain no secret value or reveal control | `integrations-preview.spec.ts`; Live source omits provider secrets |
+| Add Integration dialog | Validate a name, prevent duplicates, and add an honest preview item | `INCOMPLETE`: browser coverage verifies adding `Preview Connector` under Other with no server write; duplicate-name rejection is implemented but has not been exercised | `BACKEND_MISSING`: disabled with provider setup explanation | `integrations-preview.spec.ts`; `SystemSource.actions` is absent in Live |
+| Provider link/detail line | Keep long status text readable, truncated only visually, with the full value available by tooltip or status dialog | `PASS`: provider detail and link layout are covered at desktop/tablet widths | `PASS` for read-only runtime detail; filesystem paths are not returned | `integrations-preview.spec.ts`, `system.spec.ts`; `liveSystemSource` |
+
 ### Settings control-level inventory
 
 This inventory comes from the current `system.tsx` tree, the preview and Live boundary tests, and the authenticated
