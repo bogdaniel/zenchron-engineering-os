@@ -115,3 +115,33 @@ test('switching modes preserves every route and does not write or leak Mock secr
   }
   expect(writes, 'switching data modes never mutates dashboard data').toEqual([]);
 });
+
+test('browser history restores mode without leaving Settings', async ({ page }) => {
+  const writes: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'GET') writes.push(`${request.method()} ${request.url()}`);
+  });
+  await page.route('**/api/v1/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ authenticated: true, local: true, login: 'E2E' }),
+  }));
+  await page.route('**/healthz', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'ok' }),
+  }));
+  await page.goto('/?mode=mock#settings');
+
+  const modeSwitch = page.getByRole('radiogroup', { name: 'Data mode' });
+  await expect(page.getByText('OPENAI_API_KEY', { exact: true })).toBeVisible();
+  await modeSwitch.getByText('Live', { exact: true }).click();
+  await expect(page).toHaveURL(/\?mode=live#settings$/);
+  await expect(page.getByText('OPENAI_API_KEY', { exact: true })).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(/\?mode=mock#settings$/);
+  await expect(page.getByRole('radio', { name: 'Mock' })).toBeChecked();
+  await expect(page.getByText('OPENAI_API_KEY', { exact: true })).toBeVisible();
+  await page.goForward();
+  await expect(page).toHaveURL(/\?mode=live#settings$/);
+  await expect(page.getByRole('radio', { name: 'Live' })).toBeChecked();
+  await expect(page.getByRole('textbox', { name: 'Organization Name' })).toHaveValue('Unavailable');
+  expect(writes, 'browser history only changes the selected data source').toEqual([]);
+});
