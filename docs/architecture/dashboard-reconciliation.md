@@ -88,7 +88,7 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
 - `dashboard/e2e/dashboard-regression.spec.ts` uses the repository's isolated Playwright dashboard/control-plane
   fixture. Its Live route checks use stubbed API responses; they are browser tests, not integration evidence against
   the managed installation.
-- The 16 tracked image assets in `mocks/` were opened and inspected. Several show conceptual sample data or controls
+- The 17 tracked image assets in `mocks/` were opened and inspected. Several show conceptual sample data or controls
   the current API does not provide. Their values and apparent success states are not backend contracts.
 - Workflow Builder visual comparison: the Mock route screenshot and `workflows-image-gen-3(2).png` share the same
   shell, palette/canvas/inspector arrangement, and run-preview hierarchy. Their exact spacing and crop differ, and
@@ -160,7 +160,7 @@ Settings route remains `#settings` while they are open.
 | `workflow_settings.png` | Workflow Settings tab | Workflow identity, execution limits, retries, notifications and integrations | Only supported saved graph properties are persisted. Limits and notifications shown in the image have no matching backend configuration. |
 | `image-gen-2(3).png` | Mobile concept: Overview, workflow detail, Agents/Reviews | Three phone screens with bottom navigation and quick actions | Composite concept only; it is not a page-by-page mobile reference. Existing mobile E2E specs are the current responsive evidence. |
 
-The seven `workflow_*` tab images explicitly label sample content as “CONCEPT · ILLUSTRATIVE DATA” in the collage or
+The six `workflow_*` tab images explicitly label sample content as “CONCEPT · ILLUSTRATIVE DATA” in the collage or
 show values with no corresponding API contract. They are design references, not authority to fabricate Live data.
 
 ## Route, mode, and interaction inventory
