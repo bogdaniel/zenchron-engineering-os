@@ -307,5 +307,6 @@ test('Live organization profile saves confirmed revisions and preserves edits af
   await page.getByRole('button', { name: /Save Changes/ }).click();
   await expect(page.getByRole('alert')).toContainText('could not persist organization settings');
   await expect(page.getByRole('textbox', { name: 'Organization Name' })).toHaveValue('Uncommitted name');
+  await expect(page.getByRole('textbox', { name: 'Organization Name' })).toBeEnabled();
   await expect(page.getByRole('button', { name: /Save Changes/ })).toBeEnabled();
 });
