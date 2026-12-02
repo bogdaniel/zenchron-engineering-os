@@ -635,6 +635,18 @@ report failed loads and saves”) using the isolated test control plane and work
 against the authenticated installation. Canonical verification of Live Settings persistence and Workflow Builder
 create/save remains blocked because the managed installation at port 8080 did not start; do not close #573 or #578.
 
+## Additional page-level browser sweeps
+
+On 2026-12-02, the Reports page suite passed all 15 tests across `reports.spec.ts`, `reports-preview.spec.ts`, and
+`reports-csv-export.spec.ts`. This covered Mock isolation and Insights selection; Live range/product filtering,
+complete/truncated provider history, retryable errors, cost-data provenance, and chart boundaries; CSV formula safety;
+and the existing layout assertions. The Agents page suite passed all 18 tests across `z_agents.spec.ts`,
+`agents-selection.spec.ts`, `agents-personas-errors.spec.ts`, and `agents-performance.spec.ts`, covering profile and
+persona persistence against the isolated control plane, save/load failures, Mock-local actions, filtering/sorting,
+queue gating, responsive layout, and worker/run/review journeys using the repository's fake CLI. These runs used
+isolated test services and do not replace authenticated canonical Live verification; both page rows remain
+`INCOMPLETE` pending their remaining control audits and Live installation checks.
+
 ## Remaining audit work
 
 Full page-by-page control audits, canonical Live persistence journeys, visual comparisons for the remaining references,
