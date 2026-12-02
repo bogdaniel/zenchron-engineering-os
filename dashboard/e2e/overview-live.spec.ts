@@ -246,6 +246,8 @@ test('Live Overview fills the approved panels with control-plane records and sen
   await expect(objectives).toHaveCount(2);
   await expect(objectives.nth(0).locator('small')).toHaveText('On Track');
   await expect(objectives.nth(0).locator('b')).toHaveText('40%');
+  expect(await objectives.nth(0).locator('small').evaluate((element) => element.scrollWidth <= element.clientWidth),
+    'Objective status remains readable beside a long title').toBe(true);
   await expect(objectives.nth(1).locator('small[data-risk="true"]')).toHaveText('Blocked');
   await expect(objectives.nth(1).locator('.mantine-Progress-section')).toHaveCSS('background-image', /rgb\(232, 167, 25\)/);
   await expect(objectives.nth(0).locator('.mantine-Progress-section')).toHaveCSS('background-image', /rgb\(8, 197, 138\)/);
