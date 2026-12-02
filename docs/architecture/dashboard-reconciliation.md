@@ -397,6 +397,8 @@ CI run [46765690900](https://github.com/bogdaniel/zenchron-engineering-os/action
 
 CI run [46778792455](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46778792455) passed Go formatting, vet, full Go tests/build, and the file-size check; dashboard typecheck/build, the full Playwright suite, and the first-workflow browser suite; and macOS companion tests on current branch head `be3473a`.
 
+CI run [46782910154](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46782910154) passed all jobs on code/test head `c6d6568`: Go formatting, vet, full tests/build and file-size check; dashboard typecheck/build, full Playwright and first-workflow browser suites; and macOS companion tests. The delivery-report retry regression was repeated locally three times after freezing the clock before opening the report.
+
 The shared Shell notification menu had reported “No new notifications” in both modes without reading a notification source. The branch now identifies Mock notification data as absent from the preview and Live notifications as unavailable. Regression checks passed after reproducing the old copy failure in both modes. Authenticated Chrome reproduced the stale message on the canonical installed revision `9abf0aca8851` on 2026-12-02; issue [#584](https://github.com/bogdaniel/zenchron-engineering-os/issues/584) now records this evidence and remains open until the branch is deployed and verified.
 
 Relevant open issues found on 2026-12-01:
