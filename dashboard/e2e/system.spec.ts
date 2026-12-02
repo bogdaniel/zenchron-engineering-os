@@ -300,6 +300,43 @@ test('settings and integrations routes show live runtime and honest provider sta
   expect(writes, 'Live Settings & Integrations sends no write request').toEqual([]);
 });
 
+test('Settings section rail supports keyboard navigation in Mock and Live', async ({ page }) => {
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v1/auth/session') {
+      await route.fulfill({ json: { authenticated: true, local: true, login: 'Settings E2E' } });
+      return;
+    }
+    if (path === '/api/v1/system/organization') {
+      await route.fulfill({ json: { settings: null, can_edit: false, products: [] } });
+      return;
+    }
+    await route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"fixture expected"}' });
+  });
+
+  for (const mode of ['mock', 'live']) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/?mode=${mode}#settings`);
+    const policies = page.getByRole('button', { name: 'Policies' });
+    const permissions = page.getByRole('button', { name: 'Permissions' });
+    const activeSection = page.locator('.system-config-nav [aria-current="location"]');
+
+    await policies.focus();
+    await page.keyboard.press('Tab');
+    await expect(permissions).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#system-preview-permissions')).toBeInViewport();
+    await expect(activeSection).toHaveText('Permissions');
+
+    await page.keyboard.press('Shift+Tab');
+    await expect(policies).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#system-preview-policy')).toBeInViewport();
+    await expect(activeSection).toHaveText('Policies');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+});
+
 test('Settings reflects an authenticated GitHub session', async ({ page }) => {
   await page.route('**/api/v1/auth/session', (route) => route.fulfill({
     status: 200,
