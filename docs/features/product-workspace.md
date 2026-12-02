@@ -5,6 +5,8 @@ layout has a product directory, a product heading with actions, four metric card
 **Mock** keeps its browser-local fixture behavior. **Live** reads product-scoped WorkGraph and configuration history
 from the control plane and says "Unavailable" where that runtime has not recorded a fact.
 Mock does not show the Configuration tab; it does not fabricate durable revisions or actors.
+The Mock Knowledge tab remains navigable and displays the fixture's explicit unavailable note; it does not call the
+Live knowledge API or fabricate knowledge records.
 
 ## Feature diagram
 
@@ -53,6 +55,7 @@ flowchart LR
     Environment -->|"configuration revision snapshots and recorded provenance"| Page
     Environment -->|"scoped product and organization knowledge"| KnowledgeUI["WorkspaceProductKnowledge · exact source links"]
     Page -->|"Knowledge tab"| KnowledgeUI
+    Mock -->|"Knowledge tab · unavailable fixture note"| KnowledgeNote["No product knowledge in preview fixture"]
     Execution -->|"finding + user-curated bounded text"| Capture["WorkspaceFindingKnowledge"]
     Capture -->|"POST product knowledge with exact graph and finding IDs"| Knowledge
     KnowledgeUI -->|"POST explicit organization promotion"| Knowledge

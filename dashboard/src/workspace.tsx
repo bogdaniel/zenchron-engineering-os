@@ -365,10 +365,11 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
           </div>)}
         </div>}
       </Card>}
-      {!designPreview && <Card className="knowledge" title={`Product Knowledge (${knowledge.rows.length})`}
+      {(!designPreview || activeTab === 'Knowledge') && <Card className="knowledge" title={`Product Knowledge (${knowledge.rows.length})`}
         icon={<IconBook size={15} />} action="View All" onAction={() => setActiveTab('Knowledge')}
         hidden={cardIsHidden('knowledge', ['Overview', 'Knowledge'])}>
-        {knowledge.note ? <Note note={knowledge.note} /> : selected && <WorkspaceProductKnowledge productID={selected.id}
+        {designPreview ? knowledge.note && <Note note={knowledge.note} />
+          : knowledge.note ? <Note note={knowledge.note} /> : selected && <WorkspaceProductKnowledge productID={selected.id}
           rows={showAll ? knowledge.rows : knowledge.rows.slice(0, 5)} productRevision={knowledge.productRevision}
           organizationRevision={knowledge.organizationRevision} />}
       </Card>}
