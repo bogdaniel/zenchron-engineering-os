@@ -112,7 +112,7 @@ sequenceDiagram
     alt Mock selected
         M->>UI: Keep the current hash route and render Mock mode
         UI->>F: Read the page's approved fixture provider
-        UI->>Q: Withhold cached Live results and query states
+        UI->>Q: Withhold cached Live results/query state; disable health polling
     else Live selected
         M->>UI: Keep the current hash route and render Live mode
         UI->>CP: Read authenticated page data
