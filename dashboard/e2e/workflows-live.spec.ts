@@ -99,7 +99,7 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
       'Unavailable · prompts, variables, and advanced settings are not stored by the control plane');
   }
   await expect(page.getByRole('tabpanel', { name: 'Component settings' })).toContainText(
-    'Node names, descriptions, profile and persona assignments, and acceptance criteria are stored. Advanced component settings are unavailable.',
+    'Advanced settings are unavailable for this component.',
   );
   const componentSettings = page.getByRole('tabpanel', { name: 'Component settings' });
   await expect(componentSettings.locator('header')).toHaveText([

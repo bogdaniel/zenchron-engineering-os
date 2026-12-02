@@ -172,7 +172,11 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
     : '';
   const activeWorkflow = source.workflows.find((workflow) => workflow.id === selectedWorkflowId) ?? source.workflows[0];
   const kindOf = (id: string | null) => nodes.find((node) => node.id === id)?.data.kind;
-  const openWorkflow = (id: string) => { setSelectedWorkflowId(id); setSelectedId(''); };
+  const openWorkflow = (id: string) => {
+    setSelectedWorkflowId(id);
+    setSelectedId('');
+    setSettingsTab('Properties');
+  };
   const save = async () => {
     if (!activeWorkflow) return;
     try {
@@ -268,6 +272,7 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
       data: { label, description: defaultDescriptions[type], kind: type },
     }]);
     setSelectedId(id);
+    setSettingsTab('Properties');
     setInspectorOpen(true);
     report(source.blockAddedNotice);
   };
@@ -346,6 +351,7 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
     </section>;
   }
   const view = source.describe(activeWorkflow);
+  const selectedNodeSettings = selected?.data.kind === 'agent-router' ? view.nodeSettings : undefined;
   const { acknowledge, publish } = source;
   const isBuilder = section === 'Builder';
   const layoutClasses = [
@@ -478,7 +484,11 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
             onInit={(instance) => { flow.current = instance; setCanvasZoom(instance.getZoom()); }}
             onMoveEnd={(_, viewport) => setCanvasZoom(viewport.zoom)}
             nodesDraggable={canvasMode === 'select'} panOnDrag={canvasMode === 'pan'}
-            onNodeClick={(_, node) => { setSelectedId(node.id); setInspectorOpen(true); }} fitView minZoom={0.2} attributionPosition="bottom-left"
+            onNodeClick={(_, node) => {
+              setSelectedId(node.id);
+              if (node.data.kind !== 'agent-router') setSettingsTab('Properties');
+              setInspectorOpen(true);
+            }} fitView minZoom={0.2} attributionPosition="bottom-left"
           >
             {miniMapVisible && <MiniMap style={{ width: 128, height: 54 }} nodeColor="#8e52db" maskColor="#0b0b14bb" />}
           </ReactFlow>
@@ -535,9 +545,10 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
         <div className="workflow-inspector-tabs" role="tablist" aria-label="Component settings">
           {nodeSettingsTabs.map((tab) => <button key={tab}
             type="button" role="tab" aria-selected={settingsTab === tab} aria-controls="router-settings-panel"
-            className={settingsTab === tab ? 'selected' : ''} disabled={tab !== 'Properties' && !view.nodeSettings}
-            title={tab !== 'Properties' && !view.nodeSettings
-              ? 'Unavailable · prompts, variables, and advanced settings are not stored by the control plane' : undefined}
+            className={settingsTab === tab ? 'selected' : ''} disabled={tab !== 'Properties' && !selectedNodeSettings}
+            title={tab !== 'Properties' && !selectedNodeSettings
+              ? designPreview ? 'Unavailable · this preview has no advanced settings for this component'
+                : 'Unavailable · prompts, variables, and advanced settings are not stored by the control plane' : undefined}
             onClick={() => setSettingsTab(tab)}>{tab}</button>)}
         </div>
         {selected ? <>
@@ -587,7 +598,7 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
               {!designPreview && selected.data.kind === 'integrate' && <Text size="xs" role="status">Zenchron integrates reviewed candidates and publishes the pull request.</Text>}
             </div>
           </section>}
-          <WorkflowNodeSettings settings={view.nodeSettings} tab={settingsTab} />
+          <WorkflowNodeSettings settings={selectedNodeSettings} tab={settingsTab} />
         </> : <p className="workflow-hint">Select a node on the canvas to edit it.</p>}
       </aside>
       </> : <WorkflowSectionView section={section} data={view.sections}

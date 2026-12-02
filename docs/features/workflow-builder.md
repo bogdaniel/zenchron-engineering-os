@@ -110,8 +110,9 @@ flowchart LR
 - Save acknowledges the draft locally, Publish marks only the preview, "New workflow…" adds a workflow "in this
   preview only", and added blocks are local. Run shows the illustrative PR #4827 timeline; the Simulate Run switch
   hides and restores it. Green check markers on the cards belong to that illustrative run.
-- The inspector is read-only and shows the fixture's routing rules, budgets, retry rules, execution conditions, and
-  labelled illustrative prompt and variables; added rules and switches change local state only.
+- The Agent Router shows its fixture's routing rules, budgets, retry rules, execution conditions, and labelled
+  illustrative prompt and variables. Other components do not reuse that router sample; their advanced settings are
+  unavailable. Added rules and switches change local state only.
 - Runs, Versions, Schedules, Permissions, and Settings show fixture data marked "CONCEPT · ILLUSTRATIVE DATA". Their
   actions answer "previewed · no workflow changes were saved"; Export logs downloads a sample log. The phone shows
   sample run #8821 at 78% with its tasks and approvals.
