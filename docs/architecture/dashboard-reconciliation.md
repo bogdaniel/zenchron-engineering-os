@@ -5,6 +5,8 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
 
 ## Evidence and boundaries
 
+- Fresh verification on the current source head `2be958f` reran the dashboard route regression suite successfully (4 tests), covering all ten routes in Mock/Live at desktop/mobile sizes, mode isolation, navigation, and Settings browser history. The approved Settings and Workflow Builder contracts also passed six focused Go tests and three Playwright journeys (Settings confirmed save/failure; Workflow Builder edit/save and first-workflow create/load/save failure). These browser runs use the isolated test control plane/worker, not the canonical installation.
+- The canonical launcher was retried during this continuation; `./dev.sh` exited with `managed control plane did not report the active release: context deadline exceeded`, and a fresh loopback health request to `127.0.0.1:8080` could not connect. Chrome still had an already-rendered authenticated dashboard tab, but no reload or fresh canonical interaction was used as evidence. Treat canonical post-deployment checks as still pending; no Live write was submitted in this continuation.
 - The canonical managed dashboard is `http://127.0.0.1:8080`; its installed revision during this audit was
   `9abf0aca88517721ae843095da806e62e33e9cba`. The source branch under review is separate from that installed binary.
 - Earlier canonical evidence below records authenticated read-only inspection on the installed build. On the latest
