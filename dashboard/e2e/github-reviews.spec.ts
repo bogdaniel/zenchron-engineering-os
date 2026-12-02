@@ -365,7 +365,36 @@ test('Reviews syncs provider queues and submits GitHub PR reviews', async ({ pag
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await detailTabs.getByRole('button', { name: 'Conversations' }).click();
   await expect(detailTabs.getByRole('button', { name: 'Conversations' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByLabel('GitHub pull request review')).toBeVisible();
+  const mobileReviewInput = page.getByLabel('GitHub pull request review');
+  await expect(mobileReviewInput).toBeVisible();
+  const otherPullRequest = page.locator('.reviews-provider-card').filter({ hasText: '#42' });
+  const pullRequestIndex = await otherPullRequest.evaluate((card) =>
+    [...document.querySelectorAll('.reviews-provider-card')].indexOf(card));
+  await page.locator('.reviews-queue-states button').last().focus();
+  await page.keyboard.press('Tab');
+  for (let index = 0; index < pullRequestIndex; index += 1) await page.keyboard.press('Tab');
+  await expect(otherPullRequest).toBeFocused();
+  await expect(otherPullRequest).toHaveCSS('border-color', 'rgb(120, 81, 170)');
+  await page.keyboard.press('Enter');
+  await expect(otherPullRequest).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.reviews-detail-heading')).toContainText('#42 Improve agent review flow');
+  const codeChangesTab = detailTabs.getByRole('button', { name: 'Code changes' });
+  const conversationsTab = detailTabs.getByRole('button', { name: 'Conversations' });
+  await codeChangesTab.focus();
+  await page.keyboard.press('Tab');
+  await expect(conversationsTab).toBeFocused();
+  await expect(conversationsTab).toHaveCSS('outline-style', 'solid');
+  await page.keyboard.press('Enter');
+  await expect(conversationsTab).toHaveAttribute('aria-pressed', 'true');
+  await expect(mobileReviewInput).toBeVisible();
+  await mobileReviewInput.fill('Keyboard feedback from the phone layout.');
+  await page.keyboard.press('Tab');
+  const mobileComment = page.locator('.reviews-detail-tab-panel').getByRole('button', { name: 'Comment', exact: true });
+  await expect(mobileComment).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('status')).toHaveText('Comment submitted to GitHub and attached to the agent run.');
+  expect(submittedReviews).toHaveLength(4);
+  expect(submittedReviews.at(-1)).toEqual({ body: 'Keyboard feedback from the phone layout.', event: 'COMMENT' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 

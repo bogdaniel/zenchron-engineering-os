@@ -359,7 +359,28 @@ test('local Reviews mock uses its fixture without provider reads or review write
   await page.getByRole('menuitem', { name: 'Reset queue filters' }).click();
   await expect(mobileDateRange).toHaveText('Last 14 Days');
   await expect(mobileRepository).toHaveText('All Repos');
+  const mobilePullRequest = page.locator('.reviews-provider-card').filter({ hasText: '#4819' });
+  const pullRequestIndex = await mobilePullRequest.evaluate((card) =>
+    [...document.querySelectorAll('.reviews-provider-card')].indexOf(card));
+  await page.locator('.reviews-queue-states button').last().focus();
+  await page.keyboard.press('Tab');
+  for (let index = 0; index < pullRequestIndex; index += 1) await page.keyboard.press('Tab');
+  await expect(mobilePullRequest).toBeFocused();
+  await expect(mobilePullRequest).toHaveCSS('border-color', 'rgb(120, 81, 170)');
+  await page.keyboard.press('Enter');
+  await expect(mobilePullRequest).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.reviews-detail-heading')).toContainText('#4819 Resolve flaky test in evidence pipeline');
+  const mobileDetailTabs = page.getByRole('group', { name: 'Review detail sections' });
+  const mobileCodeChanges = mobileDetailTabs.getByRole('button', { name: 'Code changes' });
+  const mobileConversations = mobileDetailTabs.getByRole('button', { name: 'Conversations' });
+  await mobileCodeChanges.focus();
+  await page.keyboard.press('Tab');
+  await expect(mobileConversations).toBeFocused();
+  await expect(mobileConversations).toHaveCSS('outline-style', 'solid');
+  await page.keyboard.press('Enter');
+  await expect(mobileConversations).toHaveAttribute('aria-pressed', 'true');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  expect(apiRequests.filter(({ path }) => path !== '/api/v1/auth/session')).toEqual([]);
 });
 
 test('local Reviews keeps its selected detail aligned with queue search results', async ({ page }) => {
