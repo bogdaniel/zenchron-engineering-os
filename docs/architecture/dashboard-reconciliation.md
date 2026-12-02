@@ -23,7 +23,8 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
 - Latest status check on 2026-12-02: `./dev.sh` exited with `managed control plane did not report the active release:
   context deadline exceeded`; ports 8080 and 4173 refused connections, and the CUA browser access host was unavailable.
   Canonical verification is blocked by the local managed installation, not by an application test failure; no Live
-  operation was attempted. PR #577 is open at documentation head `4b3f0f2`; GitHub reports `mergeable: true` and
+  operation was attempted. At the status query immediately before this matrix refresh, PR #577 was open at
+  documentation head `4b3f0f2`; GitHub reported `mergeable: true` and
   `mergeable_state: blocked`, with no conflict. The connector does not expose the exact blocking branch rule. CI run
   [46945878459](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46945878459), attempt 2, is running
   on application-code head `75d3b36`; Go and macOS jobs passed, and the dashboard job is in progress. This run is not
