@@ -454,7 +454,7 @@ Relevant open dashboard issues verified on 2026-12-02:
 - [#585](https://github.com/bogdaniel/zenchron-engineering-os/issues/585): successful Live sign-out must clear protected cached dashboard data. Isolated browser coverage verifies cache cleanup and preserves the Live return route; canonical post-deployment verification remains pending.
 - [#592](https://github.com/bogdaniel/zenchron-engineering-os/issues/592): top-level navigation retained the previous route's scroll offset. The branch resets scroll on route changes while preserving Settings subsection scrolling; Mock and isolated Live regressions pass, with canonical post-deployment verification pending.
 
-- [#540](https://github.com/bogdaniel/zenchron-engineering-os/issues/540) and [#531](https://github.com/bogdaniel/zenchron-engineering-os/issues/531): Product Workspace/project creation and folder selection remain tracked capability gaps. Issue [#544](https://github.com/bogdaniel/zenchron-engineering-os/issues/544) is open with state `reopened`: merged PR #554 (`b64f3bc`) persists the first hostname-derived ID, and the installed-release upgrade was verified to retain the existing worker ID and repository links. The remaining hostname-change/restart check is explicitly reserved for the owner because it changes machine settings; do not change the live hostname for automation.
+- [#540](https://github.com/bogdaniel/zenchron-engineering-os/issues/540) and [#531](https://github.com/bogdaniel/zenchron-engineering-os/issues/531): Product Workspace/project creation and folder selection remain tracked capability gaps. For #531, the companion currently authenticates only `GET /api/v1/system/status` with a status-scoped grant; it has no command channel to open `NSOpenPanel` or request a worker restart. Reusing the status credential for folder selection or worker control would expand its current authority. The implementation therefore needs a separately defined, narrowly scoped authorization and request lifecycle before it can safely fulfill the issue's "paired companion" flow; no local paths should be sent to the control plane. Issue [#544](https://github.com/bogdaniel/zenchron-engineering-os/issues/544) is open with state `reopened`: merged PR #554 (`b64f3bc`) persists the first hostname-derived ID, and the installed-release upgrade was verified to retain the existing worker ID and repository links. The remaining hostname-change/restart check is explicitly reserved for the owner because it changes machine settings; do not change the live hostname for automation.
 - [#277](https://github.com/bogdaniel/zenchron-engineering-os/issues/277) and [#269](https://github.com/bogdaniel/zenchron-engineering-os/issues/269): Product Workspace and broader product-orchestration scope.
 - [#468](https://github.com/bogdaniel/zenchron-engineering-os/issues/468): canonical local sign-in and companion-pairing path.
 - [#555](https://github.com/bogdaniel/zenchron-engineering-os/issues/555): closed after the five-repeat focused browser run and full PR CI passed.
@@ -463,9 +463,9 @@ Related closed issues checked include [#367](https://github.com/bogdaniel/zenchr
 does not fabricate checkouts), [#344](https://github.com/bogdaniel/zenchron-engineering-os/issues/344) (run evidence in the
 dashboard), [#437](https://github.com/bogdaniel/zenchron-engineering-os/issues/437) (Settings integration wording),
 [#366](https://github.com/bogdaniel/zenchron-engineering-os/issues/366) (first workflow creation), and
-[#389](https://github.com/bogdaniel/zenchron-engineering-os/issues/389) (Live Reviews merge). The issue search did not
-confirm that the existing Settings rail active-section issue is #572; the verified defect is fixed in source and its
-regression is covered, pending reviewed deployment.
+[#389](https://github.com/bogdaniel/zenchron-engineering-os/issues/389) (Live Reviews merge). The repository issue search
+confirmed that the Settings rail active-section defect is tracked by [#572](https://github.com/bogdaniel/zenchron-engineering-os/issues/572);
+the verified defect is fixed in source and its regression is covered, pending reviewed deployment.
 
 ## Focused regression entry points
 
