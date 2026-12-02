@@ -19,6 +19,11 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   (Go, macOS, dashboard typecheck/build, full Playwright, and first-workflow browser suite).
   Latest docs-only head `3b7adae` passed the same checks in
   [46862139653](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46862139653).
+- Latest code/test head `c37a40b` passed the focused Live Overview Playwright check (1), dashboard typecheck, file-size
+  check (no FAIL), and `git diff --check`. At this audit update, GitHub returned no workflow run or combined status for
+  `c37a40b`; the latest verified full CI is
+  [46863447336](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46863447336) on prior head `0591893`.
+  The PR remains open and unmerged.
 - The canonical authenticated Chrome session was inspected at the supplied URLs:
   `http://127.0.0.1:8080/?mode=mock#settings` and `http://127.0.0.1:8080/?mode=live#settings`. Switching only
   `mode` preserves the Settings route and uses the same page layout. The same parameter-only route pattern was
