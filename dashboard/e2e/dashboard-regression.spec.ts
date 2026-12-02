@@ -49,6 +49,9 @@ test('every dashboard route renders without horizontal overflow in Mock and Live
         if (route === 'projects') await expect(activeLink).toHaveCount(0);
         else await expect(activeLink).toHaveText(label);
         await expect(page.locator('h1:visible, h2:visible').first(), `${mode} ${route} heading`).toBeVisible();
+        if (route === 'agents') {
+          await expect(page.getByRole('heading', { name: 'Agents', level: 1 })).toBeVisible();
+        }
         await expect(page.locator('.page-error-region')).toHaveCount(0);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
           `${mode} ${route} at ${viewport.width}px has no horizontal page overflow`).toBe(true);

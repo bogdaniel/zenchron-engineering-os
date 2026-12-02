@@ -290,7 +290,7 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
     <div className="agents-preview-main">
     <div className="agents-title-row">
       <div className="agents-title-heading"><span className="agents-title-icon"><IconRobot size={22} /></span>
-        <PageHeading title="Agents"
+        <PageHeading title="Agents" titleLevel={1}
           description="Manage AI agents, profiles, prompts, tools, and governance. Define specialized agents for your engineering workflows." /></div>
       <div className="agents-preview-actions">
         {view.dataLabel && <Badge className="agents-preview-notice" variant="light">{view.dataLabel}</Badge>}
