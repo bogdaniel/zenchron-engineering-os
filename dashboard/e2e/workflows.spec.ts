@@ -242,6 +242,12 @@ test('local Workflow Builder mock preview uses its fixture without API reads or 
   await expect(conditionsSwitch).toHaveAttribute('aria-checked', 'false');
   await expect(page.locator('.workflow-preview-expression')).toHaveText('Execution conditions disabled');
   await routerTab('Properties').click();
+  const addRouterRule = page.getByRole('button', { name: 'Add Rule' });
+  await addRouterRule.click();
+  await expect(page.getByRole('textbox', { name: 'New routing condition 1' })).toBeVisible();
+  await page.getByRole('textbox', { name: 'New routing condition 1' }).fill('changes.contains("*.ts")');
+  await addRouterRule.click();
+  await expect(page.getByRole('textbox', { name: 'New routing condition 2' })).toBeVisible();
   await page.getByRole('button', { name: 'Component options' }).click();
   await page.getByRole('menuitem', { name: 'Reset selection' }).click();
   await expect(page.getByRole('textbox', { name: 'Node Name' })).toHaveValue('Agent Router');
