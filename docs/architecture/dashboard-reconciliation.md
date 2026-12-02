@@ -13,6 +13,8 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   [46828777090](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46828777090) (Go, macOS, dashboard
   typecheck/build, full Playwright suite, and first-workflow browser suite). The PR is unmerged; branch behavior is not
   installed at port 8080, and the reproduced Settings navigation regression still requires post-deployment verification.
+  Latest docs-only PR head `b7f69081c2109deacc687a81c8789ba45c48620c` also passed full CI run
+  [46830069356](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46830069356).
 - The canonical authenticated Chrome session was inspected at the supplied URLs:
   `http://127.0.0.1:8080/?mode=mock#settings` and `http://127.0.0.1:8080/?mode=live#settings`. Switching only
   `mode` preserves the Settings route and uses the same page layout. The same parameter-only route pattern was
@@ -462,7 +464,8 @@ does not fabricate checkouts), [#344](https://github.com/bogdaniel/zenchron-engi
 dashboard), [#437](https://github.com/bogdaniel/zenchron-engineering-os/issues/437) (Settings integration wording),
 [#366](https://github.com/bogdaniel/zenchron-engineering-os/issues/366) (first workflow creation), and
 [#389](https://github.com/bogdaniel/zenchron-engineering-os/issues/389) (Live Reviews merge). The issue search did not
-find an existing Settings rail active-section issue; the verified defect is fixed in source and its regression is covered.
+confirm that the existing Settings rail active-section issue is #572; the verified defect is fixed in source and its
+regression is covered, pending reviewed deployment.
 
 ## Focused regression entry points
 
