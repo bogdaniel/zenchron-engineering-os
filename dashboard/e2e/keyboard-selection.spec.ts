@@ -43,6 +43,30 @@ test('Projects grid opens focused rows with Enter and Space', async ({ page }) =
   await expect(page.locator('.project-detail-heading h3')).toHaveText('First repository');
 });
 
+test('Projects pagination keeps selection aligned across pages', async ({ page }) => {
+  await useData(page);
+  const projects = Array.from({ length: 10 }, (_, index) => project(`project-${index + 1}`, `Repository ${index + 1}`));
+  await page.route('**/api/v1/projects', (route) => route.fulfill({ json: projects }));
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto('/?mode=live#projects');
+
+  const rows = page.getByRole('row').filter({ hasText: /Repository \d+/ });
+  await expect(rows).toHaveCount(8);
+  await rows.nth(1).click();
+  await expect(page.locator('.project-detail-heading h3')).toHaveText('Repository 2');
+  await page.getByRole('button', { name: 'Next Page' }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('Repository 9');
+  await rows.first().getByRole('gridcell').first().press('Enter');
+  await expect(page.locator('.project-detail-heading h3')).toHaveText('Repository 9');
+
+  await page.getByRole('button', { name: 'Previous Page' }).click();
+  await expect(rows).toHaveCount(8);
+  await expect(page.locator('.project-detail-heading h3')).toHaveText('Repository 9');
+  await page.getByRole('button', { name: 'Next Page' }).click();
+  await expect(page.locator('.project-detail-heading h3')).toHaveText('Repository 9');
+});
+
 test('Local branch grid opens a focused run with Enter', async ({ page }) => {
   await useData(page);
   await page.setViewportSize({ width: 1672, height: 941 });
