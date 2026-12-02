@@ -263,7 +263,7 @@ worker actions use the control plane, while tests for writes are isolated API fi
 
 ### Workflow Builder control-level inventory
 
-The seven `workflow_*` references are concept screens. The existing Live API persists workflow definitions and their
+The six `workflow_*` references are concept screens. The existing Live API persists workflow definitions and their
 current graph, while execution is initiated from Objective WorkGraph. Other tab concepts have no persistence contract;
 the UI labels or disables those operations and issue #578 tracks undefined product semantics.
 
