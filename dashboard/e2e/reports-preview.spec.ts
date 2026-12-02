@@ -30,6 +30,46 @@ test('local Reports mock Insights selector filters and restores its fixture summ
   }
 });
 
+test('local Reports mock applies product, team, workflow, and repository filters until reset', async ({ page }) => {
+  await page.goto('/#reports');
+  const productRows = page.locator('.product-summary-panel tbody .reports-preview-row-label');
+  const workspaceRows = page.locator('.inventory-panel tbody .reports-preview-row-label');
+  const choose = async (label: string, option: string) => {
+    await page.getByRole('combobox', { name: label }).click();
+    await page.getByRole('option', { name: option }).click();
+  };
+
+  await choose('Product', 'AI Platform');
+  await expect(productRows).toHaveCount(5);
+  await page.getByRole('button', { name: 'Apply Filters' }).click();
+  await expect(productRows).toHaveText(['AI Platform', 'Total / Avg.']);
+  await expect(page.getByRole('status')).toContainText('AI Platform');
+
+  await choose('Team', 'Platform');
+  await page.getByRole('button', { name: 'Apply Filters' }).click();
+  await expect(workspaceRows).toHaveText(['Platform', 'Total / Avg.']);
+  await expect(productRows).toHaveText(['AI Platform', 'Total / Avg.']);
+
+  await choose('Repository', 'zenchron/agent-sdk');
+  await page.getByRole('button', { name: 'Apply Filters' }).click();
+  await expect(productRows).toHaveText(['AI Platform', 'Total / Avg.']);
+
+  await choose('Workflow', 'Production Deployment');
+  await page.getByRole('button', { name: 'Apply Filters' }).click();
+  await expect(productRows).toHaveText(['Total / Avg.']);
+  await expect(page.locator('.work-outcomes-panel .shared-panel-heading h3'))
+    .toHaveText('Work Outcomes (Production Deployment)');
+
+  await page.getByRole('button', { name: 'Reset' }).click();
+  await expect(page.getByRole('combobox', { name: 'Product' })).toHaveValue('All Products');
+  await expect(page.getByRole('combobox', { name: 'Team' })).toHaveValue('All Teams');
+  await expect(page.getByRole('combobox', { name: 'Workflow' })).toHaveValue('All Workflows');
+  await expect(page.getByRole('combobox', { name: 'Repository' })).toHaveValue('All Repositories');
+  await expect(page.locator('.reports-preview-scope-status')).toHaveCount(0);
+  await expect(productRows).toHaveCount(5);
+  await expect(workspaceRows).toHaveCount(5);
+});
+
 test('local Reports mock renders its fixture without protected reads or exports', async ({ page }) => {
   const apiRequests: { method: string; path: string }[] = [];
   await page.route('**/api/v1/**', async (route) => {
