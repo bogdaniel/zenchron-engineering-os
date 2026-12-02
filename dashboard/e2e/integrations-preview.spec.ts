@@ -320,3 +320,20 @@ test('local Settings section shares the preview cards and marks its navigation a
   await expect(page).toHaveURL(/#integrations$/);
   await expect(page.locator('.system-preview-provider')).toHaveCount(10);
 });
+
+test('Mock route navigation clears the previous page scroll before opening Settings', async ({ page }) => {
+  await page.route('**/api/v1/**', async (route) => {
+    await route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"preview fixture expected"}' });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?mode=mock#reports');
+  await expect(page.getByRole('heading', { name: 'Reports', exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(844);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Settings' }).click();
+  await expect(page).toHaveURL(/\?mode=mock#settings$/);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(page.getByRole('heading', { name: 'Settings & Integrations' })).toBeVisible();
+});
