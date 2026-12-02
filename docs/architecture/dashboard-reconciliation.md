@@ -20,6 +20,14 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
 - On this resumed turn, the authenticated browser bridge reported that its browser access host was unavailable.
   `curl http://127.0.0.1:8080/api/v1/system/status` could not connect; the documented `./dev.sh` launcher returned
   successfully, but the port remained unavailable. No canonical Live state was inspected or changed in this turn.
+- Latest continuation on 2026-12-02: `./dev.sh` exited with `managed control plane did not report the active release:
+  context deadline exceeded`; ports 8080 and 4173 both refused connections. The CUA browser inventory confirmed the
+  browser access host was unavailable. Canonical verification is blocked by the local managed control plane, not by
+  an application test failure; no Live operation was attempted. PR #577 is open at `b919c53`, GitHub reports
+  `mergeable: true` / `mergeable_state: blocked`, and the head has zero Actions runs and zero check runs. There is no
+  merge conflict; the exact blocking review/check requirement is not exposed by these responses. The code/test head
+  `75d3b36` has focused Workspace E2E plus the required local checks recorded below; the most recent full CI evidence
+  is on earlier code head `eb95966`. Commit `b919c53` only updates reconciliation documentation.
 - Source branch `fix/dashboard-reconciliation` is proposed in
   [open PR #577](https://github.com/bogdaniel/zenchron-engineering-os/pull/577) against the installed revision above.
   Code/test head `f0cf295` passed full CI run
