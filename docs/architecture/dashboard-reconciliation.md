@@ -32,6 +32,12 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   [46879054320](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46879054320), including Go, macOS,
   full dashboard Playwright, and first-workflow browser checks. The PR is unmerged and the branch is not installed at
   port 8080, so post-deployment verification remains outstanding.
+- Latest Product Workspace code head `75d3b36` fixes the installed Mock Knowledge blank section and removes a
+  redundant Knowledge “View All” button in both modes. The Mock preview and Live fixture Workspace suites passed 18
+  tests; the new View All regression assertion failed before removal and passed afterward. Desktop 1672×941 and mobile
+  390×844 screenshots were inspected. Typecheck, dashboard build, `go vet ./...`, gofmt, and the file-size check passed.
+  The GitHub workflow-run query returned no runs and combined commit status returned no statuses for this head; no
+  exact-head CI result is available yet. PR #577 remains open and the installed build still needs deployment.
 - The canonical authenticated Chrome session was inspected at the supplied URLs:
   `http://127.0.0.1:8080/?mode=mock#settings` and `http://127.0.0.1:8080/?mode=live#settings`. Switching only
   `mode` preserves the Settings route and uses the same page layout. The same parameter-only route pattern was
