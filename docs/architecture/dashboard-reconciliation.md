@@ -618,6 +618,19 @@ the verified defect is fixed in source and its regression is covered, pending re
 - Header search regression: `cd dashboard && npm run test:e2e -- e2e/shell.spec.ts --grep 'header search and menus navigate within the local preview'`.
 - Keep page-specific contract tests in their existing specs; this matrix is not evidence that every interaction has been exercised.
 
+## Approved Settings and Workflow Builder verification
+
+On 2026-12-02, the configured-admin organization settings backend tests passed:
+`go test ./cmd/zenchron -run 'TestOrganizationSettings' -count=1`. This covers configured-admin enforcement,
+validation without mutation, concurrent revision conflicts, persistence/reload, and rollback. The focused Settings
+browser case passed (`system.spec.ts`, “Live organization profile saves confirmed revisions and preserves edits
+after failure”), covering client validation, pending state, confirmed save, reload display, and failed-save draft
+retention through controlled API responses. Two Workflow Builder browser cases passed (`workflows-live.spec.ts`,
+“workflow graph can be edited and saved to the control plane” and “Live workflows can create the first workflow and
+report failed loads and saves”) using the isolated test control plane and worker. These browser runs are not tests
+against the authenticated installation. Canonical verification of Live Settings persistence and Workflow Builder
+create/save remains blocked because the managed installation at port 8080 did not start; do not close #573 or #578.
+
 ## Remaining audit work
 
 Full page-by-page control audits, canonical Live persistence journeys, visual comparisons for the remaining references,
