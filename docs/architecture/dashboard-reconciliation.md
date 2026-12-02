@@ -24,13 +24,13 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   context deadline exceeded`; ports 8080 and 4173 both refused connections. The CUA browser inventory confirmed the
   browser access host was unavailable. Canonical verification is blocked by the local managed control plane, not by
   an application test failure; no Live operation was attempted. On the latest status query, PR #577 remained open at
-  head `a523051`; GitHub reported `mergeable: true` / `mergeable_state: blocked`, with zero Actions runs and zero
+  head `c6dadab`; GitHub reported `mergeable: true` / `mergeable_state: blocked`, with zero Actions runs and zero
   check runs for that head. The comparison showed no merge conflict; the exact blocking review/check requirement is
   not exposed by these responses. The code/test head `75d3b36` has focused Workspace E2E plus required local checks
   recorded below; the most recent full CI evidence is on earlier code head `eb95966`. The later evidence commits
-  `b919c53`, `da1e8c4`, `8ceefbc`, `4d4c16a`, and `a523051` only update reconciliation documentation. Issues #573 and
-  #578 remain open and now have comments distinguishing the passing isolated tests from required canonical Live
-  verification.
+  `b919c53`, `da1e8c4`, `8ceefbc`, `4d4c16a`, `a523051`, and `c6dadab` only update reconciliation documentation.
+  Issues #573 and #578 remain open and have comments distinguishing passing isolated tests from required canonical
+  Live verification.
 - Source branch `fix/dashboard-reconciliation` is proposed in
   [open PR #577](https://github.com/bogdaniel/zenchron-engineering-os/pull/577) against the installed revision above.
   Code/test head `f0cf295` passed full CI run
@@ -302,7 +302,7 @@ disables writes where the control plane has no matching store or API; a disabled
 | Recent Audit Log and View Full Audit Log | Show persisted events and open full history | `PASS`: sample table/dialog available in Mock | `BACKEND_MISSING`: no audit records/store; full history disabled | `integrations-preview.spec.ts`, `system.spec.ts` |
 | Discard Changes, Test Connections, Save Changes | Reflect dirty state, preserve input on failure, expose pending state, and report only actual completion | `PASS`: preview save/discard and connection-test result are labelled preview-only; preview success uses a status announcement | `INCOMPLETE`: configured-admin profile saves use confirmed API responses, announce pending/success as status, announce failure as alert, prevent duplicate saves, preserve drafts on errors, and disable profile inputs during a pending save so success cannot discard edits made mid-request. A new Playwright assertion reproduced the enabled-input gap before the fix; focused Settings save and Mock/navigation suites pass after it. Other Live Settings writes remain unavailable. Concurrent writes with the same revision are covered: one succeeds, the other conflicts; the race-enabled focused Go test passes. | `integrations-preview.spec.ts`, `system.spec.ts`, `TestOrganizationSettings`; #573; `/api/v1/system/organization` |
 | Menu Bar Companion Pair / Revoke | Create or revoke an authenticated local pairing grant | `NOT_APPLICABLE`: panel is not rendered in the design preview | `INCOMPLETE`: the isolated browser/API fixture covers grant creation, one-time credential display/copy, and revocation; no grant was created on the canonical installation because that changes access state | `SystemStatusCompanionPanel`, `auth.spec.ts`; `npm run test:e2e -- e2e/auth.spec.ts --grep 'local settings creates and revokes a one-time menu companion grant'` (1 passed); canonical buttons observed but not clicked |
-| System Update Check / Retry | Request a local managed update check and show status/error progress | `NOT_APPLICABLE`: sample status only; update service not queried | `INCOMPLETE`: no check was triggered because it can start the release lifecycle. Canonical Live GET showed `idle` on revision `9abf0aca8851`, with a stored 1 Dec 2026 failure caused by a GitHub check-runs request timeout | `system-update.spec.ts`; canonical authenticated Chrome; `GET /api/v1/system/update` reads persisted status; POST in `cmd/zenchron/system_update.go` |
+| System Update Check / Retry | Request a local managed update check and show status/error progress | `NOT_APPLICABLE`: sample status only; update service not queried | `INCOMPLETE`: isolated `system-update.spec.ts` covers the check request and reconnect/reload behavior (3 passed, 2026-12-02); no check was triggered on the canonical installation because it can start the release lifecycle. Canonical Live GET showed `idle` on revision `9abf0aca8851`, with a stored 1 Dec 2026 failure caused by a GitHub check-runs request timeout | `system-update.spec.ts`; canonical authenticated Chrome; `GET /api/v1/system/update` reads persisted status; POST in `cmd/zenchron/system_update.go` |
 
 ### Reports control-level inventory
 
@@ -361,7 +361,7 @@ control-plane and worker fixtures unless a canonical read-only observation is na
 | Run Agent, project/issue selectors, prompt, Queue run | Queue only when the profile, worker, provider and project are eligible; show pending/error/result state from real execution | `PASS` for preview actions remain local/simulated; no real queue API request from Mock | `PASS` in isolated control-plane/worker E2E, including readiness gating, queue, run history, review continuation and cancellation; no canonical run submitted | `z_agents.spec.ts`, `z_run_evidence.spec.ts`, `z_run_evidence` worker harness; worker queue and run APIs |
 | Personas list/editor and profile binding | Validate persona fields, persist supported persona mutations, and preserve bindings | `NOT_APPLICABLE`: Personas is not rendered in the design preview | `PASS` in isolated persistence/error tests for create, edit, duplicate, enable/disable and profile binding; duplicate validation and API failure have focused coverage; canonical Personas view opened read-only | `z_agents.spec.ts`, `agents-personas-errors.spec.ts`; `/api/v1/personas` and agent profile binding |
 | Performance range and recent-run/review links | Select supported trend range and navigate to full run/review context | `PASS` for Last 7/30 Days chart changes and View Details/View All Runs shortcuts opening Run History | `INCOMPLETE`: range changes the truthful empty state and both history shortcuts open Run History in isolated Live without writes; individual run/review links and canonical range behavior remain unaudited | `agents-performance.spec.ts`; `AgentsMobileSummary.tsx`; run and review routes |
-| Mobile section tabs, run/review shortcuts and profile management | Keep sections reachable, expose named actions, and avoid horizontal overflow | `INCOMPLETE`: responsive geometry and selected tab/action paths covered; full action matrix remains unaudited | `INCOMPLETE`: isolated Live phone journey covers all three tabs and honest Evidence unavailability, New Review navigation, Manage profiles, All Runs to profile history, and Run Agent opening the real queue dialog with no write; queue submission/failure and canonical mobile remain unaudited | `agents-mobile-preview.spec.ts`, `z_agents.spec.ts`; `AgentsMobileSummary.tsx` |
+| Mobile section tabs, run/review shortcuts and profile management | Keep sections reachable, expose named actions, and avoid horizontal overflow | `INCOMPLETE`: 390×844 preview/action suite passes (3 tests); full action matrix remains unaudited | `INCOMPLETE`: isolated Live phone journey covers all three tabs, honest Evidence unavailability, New Review, Manage profiles, All Runs, and Run Agent opening its queue dialog without writes; queue submission is separately covered by the isolated desktop/mobile run-evidence journeys, while failed submissions and canonical mobile remain unaudited | `agents-mobile-preview.spec.ts`, `z_run_evidence.spec.ts`, `AgentsMobileSummary.tsx` |
 
 ### Projects control-level inventory
 
@@ -611,6 +611,7 @@ the verified defect is fixed in source and its regression is covered, pending re
 - Live Overview connection state: `cd dashboard && npm run test:e2e -- e2e/overview-live.spec.ts --grep 'dashboard displays the connected control plane and local worker'`.
 - Notifications Mock/Live provider boundaries: `cd dashboard && npm run test:e2e -- e2e/shell.spec.ts e2e/overview-live.spec.ts --grep 'header search and menus navigate within the local preview|Live notifications explain'`.
 - Sign-out failure and protected-polling regressions: `cd dashboard && npm run test:e2e -- e2e/auth.spec.ts --grep 'failed sign-out|successful sign-out stops protected dashboard polling'`.
+- Run queue, worker readiness, Reviews evidence, and issue/review operation contracts: `cd dashboard && npm run test:e2e -- e2e/z_run_evidence.spec.ts` (15 isolated browser tests, 2026-12-02; fake worker and intercepted APIs).
 - Projects worker inventory: `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'Projects page shows the live local worker inventory'`.
 - Projects search/detail, Mock isolation, and loading/error copy: `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'Projects search keeps checkout details aligned|Projects Mock remains empty|Projects loading and failure states'`.
 - Live→Mock cached project isolation: `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'Projects does not show cached Live inventory'` (reproduced before fix, 1 passed after fix; issue #595).
@@ -658,8 +659,10 @@ across `home.spec.ts` and `keyboard-selection.spec.ts`); Overview/Action Require
 `shell.spec.ts`). The four-test `dashboard-regression.spec.ts` suite passed for all ten routes in both modes and its
 desktop/mobile assertions; the three-test `mode-host-boundary.spec.ts` suite passed for non-local mode suppression and
 Mock's session-only network boundary. All used isolated test services or intercepted API fixtures; none touched
-canonical Live. No new defect was exposed by these runs. Their scoped success does not turn the page rows into full-audit
-`PASS` statuses.
+canonical Live. Three Agents mobile tests, three System Update tests, and 15 run-evidence/queue browser tests also
+passed. The run-evidence suite intercepts all GitHub/control-plane operations and uses the fake test worker; the
+System Update suite does not start a managed update. No new defect was exposed by these runs. Their scoped success does
+not turn the page rows into full-audit `PASS` statuses.
 
 ## Remaining audit work
 
