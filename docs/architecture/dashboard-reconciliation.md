@@ -1,6 +1,6 @@
 # Dashboard reconciliation and regression inventory
 
-Status as of 2026-12-02. This is a working matrix: `PASS` means a behavior was exercised and observed, not merely found
+Status as of 2026-12-03. This is a working matrix: `PASS` means a behavior was exercised and observed, not merely found
 in source or a test. `INCOMPLETE` means the row has not had a full real-browser interaction audit in both modes.
 
 ## Evidence and boundaries
