@@ -116,15 +116,20 @@ test('Action Required 401 revalidates the session and returns to sign-in', async
   await page.clock.install();
   let sessionReads = 0;
   let actionReads = 0;
-  await page.route('**/api/v1/**', (route) => route.fulfill(json([])));
-  await page.route('**/api/v1/auth/session', (route) => {
-    sessionReads += 1;
-    if (sessionReads === 1) return route.fulfill(json({ authenticated: true, local: false, login: 'bogdaniel' }));
-    return route.fulfill({ status: 401, body: 'authentication required' });
-  });
-  await page.route('**/api/v1/action-required', (route) => {
-    actionReads += 1;
-    return route.fulfill({ status: 401, body: 'authentication required' });
+  let protectedReads = 0;
+  await page.route('**/api/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v1/auth/session') {
+      sessionReads += 1;
+      if (sessionReads === 1) return route.fulfill(json({ authenticated: true, local: false, login: 'bogdaniel' }));
+      return route.fulfill({ status: 401, body: 'authentication required' });
+    }
+    if (path === '/api/v1/action-required') {
+      actionReads += 1;
+      return route.fulfill({ status: 401, body: 'authentication required' });
+    }
+    protectedReads += 1;
+    return route.fulfill(json([]));
   });
 
   await page.goto('/?mode=live#overview');
@@ -133,9 +138,12 @@ test('Action Required 401 revalidates the session and returns to sign-in', async
     '/auth/github?return=%2F%3Fmode%3Dlive%23overview');
   expect(sessionReads).toBe(2);
   expect(actionReads).toBe(1);
+  expect(protectedReads).toBeGreaterThan(0);
+  const protectedReadsAfterSignOut = protectedReads;
 
   await page.clock.fastForward(10_000);
   expect(actionReads).toBe(1);
+  expect(protectedReads).toBe(protectedReadsAfterSignOut);
 });
 
 test('Action Required deep links stay selected until their action is complete', async ({ page }) => {
