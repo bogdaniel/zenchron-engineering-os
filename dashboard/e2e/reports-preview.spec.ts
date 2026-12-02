@@ -30,6 +30,27 @@ test('local Reports mock Insights selector filters and restores its fixture summ
   }
 });
 
+test('local Reports mock chart tooltips show the hovered fixture values', async ({ page }) => {
+  await page.goto('/#reports');
+  for (const [chart, mark, expected] of [
+    ['.reports-ci-chart', '.recharts-bar-rectangle path', '390'],
+    ['.reports-latency-chart', '.recharts-dot', '11.5'],
+    ['.reports-spend-chart', '.recharts-dot', '5'],
+    ['.reports-acceptance-chart', '.recharts-dot', '89'],
+  ]) {
+    const target = page.locator(`${chart} ${mark}`).first();
+    await target.hover();
+    await expect(page.locator(`${chart} .recharts-tooltip-wrapper`)).toContainText(expected);
+    await page.mouse.move(10, 10);
+  }
+
+  const outcomes = page.locator('.reports-outcomes-donut');
+  const outcomeSector = outcomes.locator('.recharts-sector').first();
+  await outcomeSector.hover({ position: { x: 60, y: 10 } });
+  await expect(outcomes.locator('.recharts-tooltip-wrapper')).toContainText('Accepted / Merged');
+  await expect(outcomes.locator('.recharts-tooltip-wrapper')).toContainText('94.8');
+});
+
 test('local Reports mock applies all scope controls and resets the preview', async ({ page }) => {
   const apiRequests: { method: string; path: string }[] = [];
   await page.route('**/api/v1/**', async (route) => {
