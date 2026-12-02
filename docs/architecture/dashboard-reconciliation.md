@@ -23,14 +23,16 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
 - Latest status check on 2026-12-02: `./dev.sh` exited with `managed control plane did not report the active release:
   context deadline exceeded`; ports 8080 and 4173 refused connections, and the CUA browser access host was unavailable.
   Canonical verification is blocked by the local managed installation, not by an application test failure; no Live
-  operation was attempted. At the status query immediately before this matrix refresh, PR #577 was open at
-  documentation head `4b3f0f2`; GitHub reported `mergeable: true` and
-  `mergeable_state: blocked`, with no conflict. The connector does not expose the exact blocking branch rule. CI run
-  [46945878459](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46945878459), attempt 2, is running
-  on application-code head `75d3b36`; Go and macOS jobs passed, and the dashboard job is in progress. This run is not
-  evidence for the later documentation-only head. Four older review threads are resolved/outdated; the current
-  Playwright clock review is also resolved after the fix and repeated focused test recorded below. Issues #573 and
-  #578 remain open pending canonical authenticated verification.
+  operation was attempted. PR #577 is open at head `419a651`; GitHub reports `mergeable: true`, with no conflict, but
+  `mergeable_state: blocked`. The connector does not expose the exact blocking branch rule. Full CI run
+  [46950375664](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46950375664) passed on `4a0222c`,
+  including Go formatting/vet/tests/build and file-size checks, macOS, dashboard typecheck/build/full Playwright, and
+  first-workflow browser checks. The current `419a651` head only changes reconciliation-document wording. Its exact-head
+  push run [46950549969](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46950549969) was canceled
+  during Playwright while push and pull-request workflows overlapped; the tested application code is unchanged from
+  `4a0222c`. Four older review threads are resolved/outdated; the current Playwright clock review is also resolved
+  after the fix and repeated focused test recorded below. Issues #573 and #578 remain open pending canonical
+  authenticated verification.
 - Source branch `fix/dashboard-reconciliation` is proposed in
   [open PR #577](https://github.com/bogdaniel/zenchron-engineering-os/pull/577) against the installed revision above.
   Code/test head `f0cf295` passed full CI run
