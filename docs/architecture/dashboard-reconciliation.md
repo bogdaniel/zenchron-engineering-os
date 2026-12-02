@@ -27,7 +27,9 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   `mergeable: true` / `mergeable_state: blocked`, and the head has zero Actions runs and zero check runs. There is no
   merge conflict; the exact blocking review/check requirement is not exposed by these responses. The code/test head
   `75d3b36` has focused Workspace E2E plus the required local checks recorded below; the most recent full CI evidence
-  is on earlier code head `eb95966`. Commit `b919c53` only updates reconciliation documentation.
+  is on earlier code head `eb95966`. The documentation-only evidence commits `b919c53`, `da1e8c4`, and `8ceefbc`
+  contain no dashboard code changes. After the latest push, GitHub still reports `mergeable: true` /
+  `mergeable_state: blocked`, with zero Actions runs and zero check runs on exact head `8ceefbc`.
 - Source branch `fix/dashboard-reconciliation` is proposed in
   [open PR #577](https://github.com/bogdaniel/zenchron-engineering-os/pull/577) against the installed revision above.
   Code/test head `f0cf295` passed full CI run
