@@ -124,6 +124,21 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
 - The route and control inventory below is source-derived. Only rows with observed browser actions/screenshots are
   marked `PASS`; the rest remain `INCOMPLETE` until their interactions are exercised.
 
+## Mock/Live architecture findings
+
+- The shell routes both modes to the same page components for Overview, Objectives, Workflows, Agents, Projects,
+  Workspace, Reviews, Integrations, Reports, and Settings. Pages receive a preview flag or sample-data input, while
+  Live queries use the control plane and workers. Mode-specific flags and fixture paths span 14 TSX modules; the target
+  architecture is only partly realized.
+- Workflow Builder and Settings already share their page layouts and controls. Their data/operation sources differ:
+  `useMockWorkflows` versus `useLiveWorkflows`, and `useMockSystem` versus the organization API and Live system facts.
+- A reproduced Mock regression showed that workflow-level fixture data for Agent Router advanced settings was being
+  reused for whichever node was selected. The repair scopes that fixture to Agent Router and labels other selected
+  components' settings unavailable. It preserves the shared inspector and mode-specific source boundary.
+- This evidence supports incremental consolidation at existing data-provider boundaries when a concrete page defect
+  exposes duplicated or misplaced mode logic. It does not show a need for a dashboard-wide refactor; further shared
+  extraction remains tied to a specific duplicated rule or regression.
+
 ## Dashboard reconciliation matrix
 
 `INCOMPLETE` means the full reference and interaction audit has not been completed. A scoped pass is named explicitly;
