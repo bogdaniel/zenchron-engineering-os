@@ -61,3 +61,29 @@ test('local Mock mode requests no Live endpoints beyond session verification', a
   await page.clock.fastForward(5_000);
   expect(liveReads.filter((path) => path === '/healthz')).toHaveLength(1);
 });
+
+test('every Mock dashboard route stays isolated from Live endpoints', async ({ page }) => {
+  const liveReads: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === '/healthz' || path.startsWith('/api/v1/') && path !== '/api/v1/auth/session') {
+      liveReads.push(`${request.method()} ${path}`);
+    }
+  });
+  await page.route('**/api/v1/**', (route) => route.fulfill({ status: 500, contentType: 'application/json',
+    body: '{"error":"Mock mode must not request Live data"}' }));
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill({ status: 200, contentType: 'application/json',
+    body: JSON.stringify({ authenticated: true, local: true, login: 'local-user' }) }));
+  await page.route('**/healthz', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"status":"ok"}' }));
+
+  const localURL = new URL(test.info().project.use.baseURL as string);
+  localURL.hostname = '127.0.0.1';
+  localURL.searchParams.set('mode', 'mock');
+  for (const route of ['overview', 'objectives', 'workflows', 'agents', 'projects', 'workspace', 'reviews',
+    'integrations', 'reports', 'settings']) {
+    localURL.hash = `#${route}`;
+    await page.goto(localURL.toString());
+    await expect(page.locator('.main-content h1, .main-content h2').first(), `${route} Mock route`).toBeVisible();
+  }
+  expect(liveReads, 'Mock routes must not fetch cached or current Live data').toEqual([]);
+});
