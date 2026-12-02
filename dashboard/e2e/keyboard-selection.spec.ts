@@ -45,7 +45,10 @@ test('Projects grid opens focused rows with Enter and Space', async ({ page }) =
 
 test('Projects pagination keeps selection aligned across pages', async ({ page }) => {
   await useData(page);
-  const projects = Array.from({ length: 10 }, (_, index) => project(`project-${index + 1}`, `Repository ${index + 1}`));
+  const projects = Array.from({ length: 10 }, (_, index) => ({
+    ...project(`project-${index + 1}`, `Repository ${index + 1}`),
+    worker_status: index === 8 ? 'offline' as const : 'online' as const,
+  }));
   await page.route('**/api/v1/projects', (route) => route.fulfill({ json: projects }));
   await page.setViewportSize({ width: 1672, height: 941 });
   await page.goto('/?mode=live#projects');
@@ -59,6 +62,8 @@ test('Projects pagination keeps selection aligned across pages', async ({ page }
   await expect(rows.first()).toContainText('Repository 9');
   await rows.first().getByRole('gridcell').first().press('Enter');
   await expect(page.locator('.project-detail-heading h3')).toHaveText('Repository 9');
+  await expect(page.locator('.project-detail-panel .project-status')).toHaveText('offline');
+  await expect(page.locator('.projects-metric.amber')).toContainText(/Offline checkouts\s*1/);
 
   await page.getByRole('button', { name: 'Previous Page' }).click();
   await expect(rows).toHaveCount(8);
