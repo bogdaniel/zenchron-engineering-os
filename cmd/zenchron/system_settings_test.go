@@ -195,6 +195,15 @@ func TestOrganizationSettingsRejectInvalidUpdatesWithoutMutation(t *testing.T) {
 			t.Fatalf("invalid or unpersistable update returned HTTP %d and state %#v", response.Code, store.organizationSettings)
 		}
 	}
+	store.path = ""
+	body := `{"expected_revision":1,"name":"Changed","slug":"changed","timezone":"UTC","default_product_id":"` +
+		productID + `"}`
+	response := updateOrganizationRequest(store, admin, body)
+	if response.Code != http.StatusInternalServerError || store.organizationSettings != current ||
+		current.Name != "Existing" || current.Revision != 1 {
+		t.Fatalf("update without a persistence path returned HTTP %d and left state %#v",
+			response.Code, store.organizationSettings)
+	}
 }
 
 func updateOrganizationRequest(store *productStore, access requestAccess, body string) *httptest.ResponseRecorder {

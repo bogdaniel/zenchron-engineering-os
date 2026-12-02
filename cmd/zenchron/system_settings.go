@@ -61,7 +61,7 @@ func validStoredOrganizationSettings(settings organizationSettings, products map
 func (store *productStore) persistOrganizationSettingsLocked() error {
 	path := organizationSettingsPath(store.path)
 	if path == "" {
-		return nil
+		return fmt.Errorf("organization settings path is not configured")
 	}
 	return writeStateFile(path, organizationSettingsState{Version: stateFileVersion, Settings: store.organizationSettings})
 }
