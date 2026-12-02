@@ -35,6 +35,16 @@ test('every dashboard route renders without horizontal overflow in Mock and Live
         expect(new URL(page.url()).searchParams.get('mode')).toBe(mode);
         const modeRadio = page.getByRole('radio', { name: mode === 'mock' ? 'Mock' : 'Live' });
         if (await modeRadio.count()) await expect(modeRadio).toBeChecked();
+        if (route === 'reviews') {
+          const reviewPage = page.locator('.reviews-page');
+          if (mode === 'mock') {
+            await expect(reviewPage).toHaveAttribute('data-preview', 'mock');
+            await expect(reviewPage).toContainText('Add AI feedback signals and evidence capture');
+          } else {
+            await expect(reviewPage).not.toHaveAttribute('data-preview', 'mock');
+            await expect(reviewPage).toContainText('No open pull requests');
+          }
+        }
         const activeLink = page.locator('.nav-link.active');
         if (route === 'projects') await expect(activeLink).toHaveCount(0);
         else await expect(activeLink).toHaveText(label);
