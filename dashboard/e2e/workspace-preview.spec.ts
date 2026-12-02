@@ -98,8 +98,10 @@ test('local Product Workspace mock matches the supplied overview without protect
   }
   await page.getByRole('button', { name: 'Knowledge' }).click();
   await expect(page.getByRole('button', { name: 'Knowledge' })).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('.workspace-mock-card.knowledge')).toBeVisible();
-  await expect(page.locator('.workspace-mock-card.knowledge')).toContainText('unavailable in this preview fixture');
+  const knowledge = page.locator('.workspace-mock-card.knowledge');
+  await expect(knowledge).toBeVisible();
+  await expect(knowledge).toContainText('unavailable in this preview fixture');
+  await expect(knowledge.getByRole('button', { name: /View All/ })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('workspace-mock-knowledge-desktop.png'), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);

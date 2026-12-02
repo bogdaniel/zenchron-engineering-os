@@ -366,8 +366,7 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
         </div>}
       </Card>}
       {(!designPreview || activeTab === 'Knowledge') && <Card className="knowledge" title={`Product Knowledge (${knowledge.rows.length})`}
-        icon={<IconBook size={15} />} action="View All" onAction={() => setActiveTab('Knowledge')}
-        hidden={cardIsHidden('knowledge', ['Overview', 'Knowledge'])}>
+        icon={<IconBook size={15} />} hidden={cardIsHidden('knowledge', ['Overview', 'Knowledge'])}>
         {designPreview ? knowledge.note && <Note note={knowledge.note} />
           : knowledge.note ? <Note note={knowledge.note} /> : selected && <WorkspaceProductKnowledge productID={selected.id}
           rows={showAll ? knowledge.rows : knowledge.rows.slice(0, 5)} productRevision={knowledge.productRevision}

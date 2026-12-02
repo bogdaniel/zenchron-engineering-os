@@ -686,6 +686,7 @@ test('Product Workspace reports server denial for organization knowledge promoti
   }));
   await page.goto('/?mode=live#workspace');
   await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Knowledge' }).click();
+  await expect(page.locator('.workspace-mock-card.knowledge').getByRole('button', { name: /View All/ })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('workspace-knowledge-desktop.png'), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);

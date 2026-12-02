@@ -6,7 +6,8 @@ layout has a product directory, a product heading with actions, four metric card
 from the control plane and says "Unavailable" where that runtime has not recorded a fact.
 Mock does not show the Configuration tab; it does not fabricate durable revisions or actors.
 The Mock Knowledge tab remains navigable and displays the fixture's explicit unavailable note; it does not call the
-Live knowledge API or fabricate knowledge records.
+Live knowledge API or fabricate knowledge records. The Knowledge section is already the full view, so it has no
+redundant View All action.
 
 ## Feature diagram
 
