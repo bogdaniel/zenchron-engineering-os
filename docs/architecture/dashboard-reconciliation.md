@@ -7,6 +7,12 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
 
 - The canonical managed dashboard is `http://127.0.0.1:8080`; its installed revision during this audit was
   `9abf0aca88517721ae843095da806e62e33e9cba`. The source branch under review is separate from that installed binary.
+- Source branch `fix/dashboard-reconciliation` is proposed in
+  [open PR #577](https://github.com/bogdaniel/zenchron-engineering-os/pull/577) against the installed revision above.
+  Head `b740c6d39de9b7a0ca6d2fde5da0355094c1118e` passed CI run
+  [46825961310](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46825961310) (Go, macOS, dashboard
+  typecheck/build, full Playwright suite, and first-workflow browser suite). The PR is unmerged; branch behavior is not
+  installed at port 8080, and the reproduced Settings navigation regression still requires post-deployment verification.
 - The canonical authenticated Chrome session was inspected at the supplied URLs:
   `http://127.0.0.1:8080/?mode=mock#settings` and `http://127.0.0.1:8080/?mode=live#settings`. Switching only
   `mode` preserves the Settings route and uses the same page layout. The same parameter-only route pattern was
