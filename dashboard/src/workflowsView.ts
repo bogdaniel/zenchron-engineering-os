@@ -118,7 +118,7 @@ export type WorkflowsSource = {
 
 const canvasExecution = 'Select this workflow in an Objective plan to execute it through WorkGraph';
 const liveUnavailable: NonNullable<WorkflowSectionsData['unavailable']> = {
-  runs: `Workflow-linked run history is unavailable because WorkGraph runs cannot be reliably associated with this workflow and version. ${canvasExecution}; review runs on the objective's WorkGraph.`,
+  runs: 'Workflow-linked run history is unavailable: WorkGraph runs cannot be reliably associated with this workflow and version. Run and review executions from the Objective WorkGraph.',
   versions: 'Unavailable · the control plane keeps only the latest saved version',
   schedules: 'Unavailable · workflow schedules and triggers are not connected',
   permissions: 'Unavailable · access follows the dashboard session; per-workflow roles are not stored',
@@ -157,7 +157,7 @@ function describeLiveWorkflow(workflow: Workflow): WorkflowView {
         summary: '1 saved version · earlier versions are not kept',
         rows: [[`v${workflow.version}`, workflow.status === 'active' ? 'ACTIVE' : 'CURRENT DRAFT',
           workflow.description || 'No description', `Saved ${saved}`]],
-        compareTitle: 'Compare versions',
+        compareTitle: 'Current saved revision',
         compareDescription: `Current ${status.toLowerCase()} · ${workflow.nodes.length} nodes · ${workflow.edges.length} edges`,
       },
       schedules: {

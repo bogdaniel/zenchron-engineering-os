@@ -324,6 +324,8 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   const emptyStates = page.locator('.workflow-section-empty');
   await sectionTab('Settings').click();
   await expect(page.locator('.workflow-section-preview-title h2')).toHaveText('Workflow Settings');
+  await expect(page.locator('.workflow-section-preview-title p'))
+    .toHaveText('Only workflow name, description, status, and graph are persisted; other workflow settings are unavailable.');
   await expect(page.locator('.workflow-section-meta')).toContainText('v1');
   await expect(page.locator('.workflow-section-meta')).toContainText('3 Nodes');
   await expect(page.locator('.workflow-section-meta')).toContainText('Execution via Objectives');
@@ -349,17 +351,23 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   await expect(page.getByRole('heading', { name: `Workflow Builder — ${renamedWorkflow}` })).toBeVisible();
 
   await sectionTab('Runs').click();
+  await expect(page.locator('.workflow-section-preview-title p')).toHaveText(
+    'Workflow-linked run history is unavailable: WorkGraph runs cannot be reliably associated with this workflow and version. Run and review executions from the Objective WorkGraph.',
+  );
   await expect(page.locator('.workflow-run-metric b')).toHaveText(['Unavailable', 'Unavailable', 'Unavailable', 'Unavailable']);
   await expect(page.locator('.workflow-table-row')).toHaveCount(0);
   await expect(emptyStates).toHaveText(
-    /^Workflow-linked run history is unavailable because WorkGraph runs cannot be reliably associated with this workflow and version\. Select this workflow in an Objective plan to execute it through WorkGraph/
+    /^Workflow-linked run history is unavailable: WorkGraph runs cannot be reliably associated with this workflow and version\. Run and review executions from the Objective WorkGraph\./
   );
   await expect(page.locator('.workflow-run-facts b')).toHaveText(['Unavailable', 'Unavailable', 'Unavailable']);
   for (const control of ['Run Workflow', 'View all →', /Export logs/, 'Review Approval']) {
     await expect(page.getByRole('button', { name: control })).toBeDisabled();
   }
-  await expect(page.getByRole('button', { name: 'Run Workflow' })).toHaveAttribute('title', /Select this workflow in an Objective plan/);
+  await expect(page.getByRole('button', { name: 'Run Workflow' })).toHaveAttribute('title', /WorkGraph runs cannot be reliably associated/);
   await sectionTab('Versions').click();
+  await expect(page.getByRole('heading', { name: 'Current saved revision' })).toBeVisible();
+  await expect(page.locator('.workflow-section-preview-title p'))
+    .toHaveText('Unavailable · the control plane keeps only the latest saved version');
   await expect(page.locator('.workflow-version-row')).toHaveCount(1);
   await expect(page.locator('.workflow-version-row')).toContainText('v2');
   await expect(page.locator('.workflow-version-row')).toContainText('ACTIVE');
@@ -370,12 +378,16 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
     await expect(page.getByRole('button', { name: control, exact: true })).toBeDisabled();
   }
   await sectionTab('Schedules').click();
+  await expect(page.locator('.workflow-section-preview-title p'))
+    .toHaveText('Unavailable · workflow schedules and triggers are not connected');
   await expect(page.locator('.workflow-schedule-row')).toHaveCount(0);
   await expect(page.locator('.workflow-calendar-day')).toHaveCount(0);
   await expect(emptyStates).toHaveText([/schedules and triggers are not connected/, 'No runs are scheduled.']);
   await expect(page.locator('.workflow-schedule-calendar output')).toHaveText(['Unavailable', 'Unavailable', 'Unavailable', 'Unavailable']);
   for (const control of ['New Schedule', 'Save Schedule']) await expect(page.getByRole('button', { name: control })).toBeDisabled();
   await sectionTab('Permissions').click();
+  await expect(page.locator('.workflow-section-preview-title p'))
+    .toHaveText('Unavailable · access follows the dashboard session; per-workflow roles are not stored');
   await expect(page.locator('.workflow-collaborator')).toHaveCount(0);
   await expect(page.getByRole('switch')).toHaveCount(0);
   await expect(emptyStates).toHaveText([
