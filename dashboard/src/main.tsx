@@ -72,6 +72,11 @@ function dashboardOAuthReturnPath(location: URL): string {
 }
 
 const queryClient = new QueryClient();
+function clearAuthenticatedQueryData() {
+  queryClient.setQueryData(['auth-session'], { authenticated: false, local: false, login: '' });
+  queryClient.removeQueries({ predicate: ({ queryKey }) =>
+    queryKey[0] !== 'auth-session' && queryKey[0] !== 'control-plane-health' && queryKey[0] !== 'managed-release' });
+}
 const healthResponse = z.object({ status: z.literal('ok') });
 const authResponse = z.object({ authenticated: z.boolean(), local: z.boolean(), login: z.string(),
   avatar_url: z.string().optional(), github_write_configured: z.boolean().optional() });
@@ -144,6 +149,9 @@ function App() {
     retry: false,
   });
   const unauthorized = (auth.error as (Error & { status?: number }) | null)?.status === 401;
+  useEffect(() => {
+    if (unauthorized) clearAuthenticatedQueryData();
+  }, [unauthorized]);
   // Mock shows the approved fixtures and never calls a mutation endpoint; Live uses the control plane and
   // requires a session. Both render the same pages. Hash-only navigation keeps `?mode=` in the address.
   const previewPage = mode === 'mock' && !loginRoute;
@@ -298,9 +306,7 @@ function App() {
                 try {
                   const response = await fetch('/api/v1/auth/logout', { method: 'POST' });
                   if (!response.ok) throw new Error(`Sign-out failed: ${response.status}`);
-                  queryClient.setQueryData(['auth-session'], { authenticated: false, local: false, login: '' });
-                  queryClient.removeQueries({ predicate: ({ queryKey }) =>
-                    queryKey[0] !== 'auth-session' && queryKey[0] !== 'control-plane-health' && queryKey[0] !== 'managed-release' });
+                  clearAuthenticatedQueryData();
                 } catch {
                   setLogoutError('Sign-out could not be confirmed. Please try again.');
                 }

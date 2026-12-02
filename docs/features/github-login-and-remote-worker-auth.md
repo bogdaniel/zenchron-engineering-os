@@ -55,7 +55,9 @@ sequenceDiagram
 
 A successful logout response is issued only after the control plane persists the login cutoff. The dashboard then clears
 authenticated query data, stops protected polling, and shows the GitHub sign-in link with the current mode and route.
-A failed logout keeps the current session available to retry.
+When Action Required receives 401, it revalidates the session; if that check also returns 401, the shell clears
+authenticated query data, stops the other protected polling, and preserves the current mode and route for sign-in. A
+failed logout keeps the current session available to retry.
 
 ## Configuration
 

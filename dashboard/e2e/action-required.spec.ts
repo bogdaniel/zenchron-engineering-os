@@ -139,11 +139,12 @@ test('Action Required 401 revalidates the session and returns to sign-in', async
   expect(sessionReads).toBe(2);
   expect(actionReads).toBe(1);
   expect(protectedReads).toBeGreaterThan(0);
-  const protectedReadsAfterSignOut = protectedReads;
+  await page.clock.fastForward(0);
+  const protectedReadsAfterSessionExpiry = protectedReads;
 
   await page.clock.fastForward(10_000);
   expect(actionReads).toBe(1);
-  expect(protectedReads).toBe(protectedReadsAfterSignOut);
+  expect(protectedReads).toBe(protectedReadsAfterSessionExpiry);
 });
 
 test('Action Required deep links stay selected until their action is complete', async ({ page }) => {
