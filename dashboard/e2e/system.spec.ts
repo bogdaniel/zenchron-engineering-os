@@ -119,13 +119,20 @@ test('settings and integrations routes show live runtime and honest provider sta
   await page.keyboard.press('Escape');
   await expect(localWorkersOptions).toBeFocused();
 
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Settings' }).click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   await expect(integrationGrid).toHaveCount(0);
   const controller = page.locator('#system-preview-controller');
   await expect(controller.locator('.system-preview-controller-values').filter({ hasText: 'Dashboard auth' }))
     .toContainText('Local workspace · GitHub sign-in not configured');
   await expect(controller.locator('.system-preview-controller-values').filter({ hasText: 'State storage' })).toContainText('Versioned JSON snapshots');
   await expect(page.getByText('Roles and permissions')).toBeVisible();
+  await expect(page).toHaveScreenshot('settings-live-desktop.png', { animations: 'disabled' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page).toHaveScreenshot('settings-live-mobile.png', { animations: 'disabled' });
+  await page.setViewportSize({ width: 1672, height: 941 });
   await page.getByRole('button', { name: 'Manage Roles' }).click();
   const rolesDialog = page.getByRole('dialog', { name: 'Roles' });
   await expect(rolesDialog).toBeVisible();

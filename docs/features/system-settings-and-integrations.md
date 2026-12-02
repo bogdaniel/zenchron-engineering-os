@@ -11,6 +11,7 @@ before static-file handling.
 
 ```mermaid
 flowchart LR
+    Navigation[Sidebar route links] -->|hash navigation and viewport reset| Shell
     Shell["App shell · dashboard/src/main.tsx"] -->|"GET /healthz"| CP[(Go control plane)]
     Shell -->|"GET /api/v1/auth/session<br>GitHub credential configured"| CP
     Shell -->|"GET /api/v1/workers"| CP
@@ -36,6 +37,9 @@ flowchart LR
   Profile in the rail. The rail
   filters provider groups or scrolls to a settings card in both modes. The selected Settings item remains highlighted
   while the user scrolls and is exposed as the current location to assistive technology.
+- **Top-level route navigation.** Sidebar, search, and header navigation reset the document viewport to the top when
+  changing routes, so Settings does not inherit the scroll position from Integrations or another long page. Settings
+  rail actions keep their intentional in-page scrolling behavior.
 - **Live provider cards.** Eleven cards. Five report real state: Control plane API (`/healthz`, online or offline),
   Local workers (heartbeat counts and which coding CLIs are ready on online workers), GitHub (github.com checkouts
   detected, plus whether a control-plane write credential is configured), OpenAI and Anthropic (the Codex and Claude

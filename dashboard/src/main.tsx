@@ -183,6 +183,7 @@ function App() {
     }
     if (changed) window.history.replaceState(window.history.state, '', currentURL);
     window.history.pushState({}, '', href);
+    window.scrollTo(0, 0);
     setActivePage(page);
     setSearchTerm('');
     setSearchOpen(false);

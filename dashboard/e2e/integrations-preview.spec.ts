@@ -281,6 +281,10 @@ test('local Settings section shares the preview cards and marks its navigation a
   await expect(page.locator('.system-config-nav a[aria-current="location"]')).toHaveText('Organization Profile');
   await expect(page.locator('.system-preview-settings-grid > .system-preview-card')).toHaveCount(8);
   await expect(page.locator('.system-preview-service-grid')).toHaveCount(0);
+  await expect(page).toHaveScreenshot('settings-mock-desktop.png', { animations: 'disabled' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page).toHaveScreenshot('settings-mock-mobile.png', { animations: 'disabled' });
+  await page.setViewportSize({ width: 1672, height: 941 });
   const autoScale = page.getByRole('switch', { name: 'Auto-scale Runners' });
   await expect(autoScale).toBeChecked();
   await page.locator('.system-preview-controller .system-preview-switch').first().locator('label').click();
