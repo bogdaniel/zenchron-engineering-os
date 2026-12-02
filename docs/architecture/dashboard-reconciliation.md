@@ -11,6 +11,12 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   continuation, both `127.0.0.1:8080` and `127.0.0.1:4173` refused connections and the CUA browser bridge reported its
   access host unavailable. No canonical state was inspected or changed during that check. Focused browser suites use
   isolated fixtures.
+- During this continuation, the sandboxed loopback probe returned `operation not permitted`. An authorized local
+  network check returned HTTP 200 from `/healthz` at installed revision `9abf0aca88517721ae843095da806e62e33e9cba`.
+  Native Chrome initially showed sign-in; continuing with the already-authenticated GitHub session loaded Live
+  `#settings`. Clicking Policies again left Organization Profile selected, reproducing #572. This was read-only; no
+  settings form or operation was submitted. The browser bridge's inventory remains unavailable, but native Chrome
+  access works.
 - Authenticated Chrome on `9abf0aca8851` inspected Product Workspace Live: actual persisted products, objectives,
   linked checkout and WorkGraph/configuration history appeared; Knowledge reported no recorded entries. Switching
   Settings Live → Mock preserved `#settings` and changed the values/source. In both modes clicking Policies left
