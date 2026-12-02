@@ -627,7 +627,9 @@ On 2026-12-02, the configured-admin organization settings backend tests passed:
 validation without mutation, concurrent revision conflicts, persistence/reload, and rollback. The focused Settings
 browser case passed (`system.spec.ts`, “Live organization profile saves confirmed revisions and preserves edits
 after failure”), covering client validation, pending state, confirmed save, reload display, and failed-save draft
-retention through controlled API responses. Two Workflow Builder browser cases passed (`workflows-live.spec.ts`,
+retention through controlled API responses. Three additional Settings navigation browser cases passed across Mock and
+isolated Live: active rail state, route scroll reset, and truthful Live provider/settings capability states
+(`system.spec.ts` and `integrations-preview.spec.ts`). Two Workflow Builder browser cases passed (`workflows-live.spec.ts`,
 “workflow graph can be edited and saved to the control plane” and “Live workflows can create the first workflow and
 report failed loads and saves”) using the isolated test control plane and worker. These browser runs are not tests
 against the authenticated installation. Canonical verification of Live Settings persistence and Workflow Builder
