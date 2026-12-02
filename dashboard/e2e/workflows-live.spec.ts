@@ -488,7 +488,20 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
       return viewport && parseFloat(getComputedStyle(label).fontSize) * new DOMMatrix(getComputedStyle(viewport).transform).a;
     });
   expect(mobileGraphLabelSize).toBeGreaterThanOrEqual(7);
-  await page.getByRole('button', { name: 'Approvals', exact: true }).click();
+  const mobileSections = page.getByRole('navigation', { name: 'Workflow mobile sections' });
+  const mobileOverview = mobileSections.getByRole('button', { name: 'Overview', exact: true });
+  await expect(mobileOverview).toHaveAttribute('aria-current', 'page');
+  await mobileOverview.focus();
+  await page.keyboard.press('Tab');
+  const mobileRuns = mobileSections.getByRole('button', { name: 'Runs', exact: true });
+  await expect(mobileRuns).toBeFocused();
+  expect(await mobileRuns.evaluate((button) => button.matches(':focus-visible'))).toBe(true);
+  await page.keyboard.press('Enter');
+  await expect(mobileRuns).toHaveAttribute('aria-current', 'page');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(mobileSections.getByRole('button', { name: 'Approvals', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('#workflow-mobile-run-approvals')).toBeInViewport();
   for (const text of ['Run #8821', '78%', 'Platform Lead', 'Ship AI code review v2']) {
     await expect(page.locator('.workflow-page')).not.toContainText(text);

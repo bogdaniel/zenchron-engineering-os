@@ -674,6 +674,16 @@ across all ten routes and Mock/Live switching, and `mode-host-boundary.spec.ts` 
 
 ## Additional page-level browser sweeps
 
+On 2026-12-03, Workflow Builder mobile section navigation gained keyboard coverage in both modes. The Mock preview
+test traverses Runs, Tasks, and Approvals with Tab/Enter, verifies the visible keyboard focus state and selected
+section, and confirms the selected section scrolls into view; it makes no workflow API requests. The Live workflow
+test repeats keyboard navigation through the isolated control-plane fixture and verifies the selected section and
+visible Approvals target. Focused commands passed: `cd dashboard && npm run test:e2e -- e2e/workflow-mobile-preview.spec.ts
+--grep 'Workflow Builder sections support keyboard navigation in Mock'` (1 passed) and
+`cd dashboard && npm run test:e2e -- e2e/workflows-live.spec.ts --grep 'workflow graph can be edited and saved to the
+control plane'` (1 passed). The latter test uses an isolated fixture; this is not canonical authenticated Live
+verification. Workflow Builder remains `INCOMPLETE` for the broader interaction and visual audit.
+
 On 2026-12-02, the Reports page suite passed all 15 tests across `reports.spec.ts`, `reports-preview.spec.ts`, and
 `reports-csv-export.spec.ts`. This covered Mock isolation and Insights selection; Live range/product filtering,
 complete/truncated provider history, retryable errors, cost-data provenance, and chart boundaries; CSV formula safety;
