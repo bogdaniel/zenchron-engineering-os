@@ -541,5 +541,5 @@ function validTimezone(value: string) {
 }
 
 function profileSaveError(source: SystemSource) {
-  return source.notice !== '' && source.notice !== 'Organization profile saved.';
+  return Boolean(source.profileActions && source.notice && source.notice !== 'Organization profile saved.');
 }
