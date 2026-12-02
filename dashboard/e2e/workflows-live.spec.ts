@@ -40,6 +40,12 @@ test('Live workflow keeps saved node positions when loading the canvas', async (
 });
 
 test('workflow graph can be edited and saved to the control plane', async ({ page }) => {
+  const controlWrites: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'GET' && request.url().includes('/api/v1/workflows/')) {
+      controlWrites.push(`${request.method()} ${request.url()}`);
+    }
+  });
   await page.addInitScript(() => {
     if (!crypto.randomUUID) Object.defineProperty(Crypto.prototype, 'randomUUID', {
       value: () => crypto.getRandomValues(new Uint32Array(4)).join('-'),
@@ -113,8 +119,21 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   expect((await page.locator('.workflow-component-row').first().boundingBox())?.height).toBe(34);
   expect(await page.locator('.workflow-component-copy small').first().evaluate((description) =>
     description.scrollHeight <= description.clientHeight)).toBe(true);
-  await expect(page.getByRole('group', { name: 'Component categories' }).getByRole('button'))
-    .toHaveText(['All', 'Agents', 'Actions', 'Control', 'Integrations']);
+  const categories = page.getByRole('group', { name: 'Component categories' });
+  await expect(categories.getByRole('button')).toHaveText(['All', 'Agents', 'Actions', 'Control', 'Integrations']);
+  await categories.getByRole('button', { name: 'Agents' }).click();
+  await expect(page.locator('.workflow-component-add b')).toHaveText([
+    'Planner', 'Agent Router', 'Agent Task', 'Code Reviewer', 'Test Generator', 'Coverage Analyzer',
+  ]);
+  await categories.getByRole('button', { name: 'All' }).click();
+  const coreToggle = page.getByRole('button', { name: 'Toggle Core' });
+  const coreComponents = page.locator('#workflow-group-core');
+  await expect(coreToggle).toHaveAttribute('aria-expanded', 'true');
+  await coreToggle.click();
+  await expect(coreToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(coreComponents).toBeHidden();
+  await coreToggle.click();
+  await expect(coreComponents).toBeVisible();
   const palette = await page.locator('.workflow-palette').boundingBox();
   const canvasPanel = await page.locator('.workflow-canvas-wrap').boundingBox();
   const preview = await page.locator('.workflow-run-preview').boundingBox();
@@ -174,6 +193,13 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   await expect(page.locator('.workflow-canvas .react-flow__minimap')).toHaveCount(0);
   await minimapToggle.click();
   await expect(page.locator('.workflow-canvas .react-flow__minimap')).toBeVisible();
+  const canvasWrap = page.locator('.workflow-canvas-wrap');
+  const fullscreen = page.getByRole('button', { name: 'Toggle canvas fullscreen' });
+  await fullscreen.click();
+  await expect.poll(() => canvasWrap.evaluate((element) => document.fullscreenElement === element)).toBe(true);
+  await fullscreen.click();
+  await expect.poll(() => canvasWrap.evaluate((element) => document.fullscreenElement === element)).toBe(false);
+  expect(controlWrites, 'palette and fullscreen controls do not persist workflow changes').toEqual([]);
   const initialNodeCount = await page.locator('.workflow-canvas .react-flow__node').count();
   await page.getByRole('button', { name: 'Add custom block' }).click();
   await expect(page.locator('.workflow-canvas .react-flow__node')).toHaveCount(initialNodeCount + 1);
