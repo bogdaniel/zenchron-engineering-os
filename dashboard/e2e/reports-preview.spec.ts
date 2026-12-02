@@ -77,7 +77,7 @@ test('local Reports mock applies all scope controls and resets the preview', asy
   await expect(productRows).toHaveCount(5);
   await page.getByRole('button', { name: 'Apply Filters' }).click();
   await expect(productRows).toHaveText(['AI Platform', 'Total / Avg.']);
-  await expect(page.getByRole('status')).toContainText('AI Platform');
+  await expect(page.locator('.reports-preview-scope-status')).toContainText('AI Platform');
 
   await choose('Team', 'Platform');
   await page.getByRole('button', { name: 'Apply Filters' }).click();

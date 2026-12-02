@@ -82,7 +82,7 @@ flowchart LR
   Log, and Test Connections remain disabled with explanations. A success notice follows a confirmed API response;
   failure retains the draft and reports the control-plane error. Leaving a dirty Live profile through top-level
   navigation, browser history, mode switching, or reload asks before discarding it; canceling navigation keeps the
-  draft. While a save is in progress, route and mode changes are blocked with a clear wait message because the request
+  draft for both Back and Forward history traversal. While a save is in progress, route and mode changes are blocked with a clear wait message because the request
   cannot be canceled safely. A confirmed discard clears the guard and mode-specific profile state, while Mock remains
   tab-local and does not install a reload guard. While other shell queries load or fail, they show unavailable values
   and never fixtures.
@@ -124,7 +124,9 @@ persistence/reload, and rollback. This route fixture is not a canonical authenti
 The focused `Live organization profile warns before (reloading|leaving) an unsaved draft`, `switching dashboard modes
 confirms and clears an unsaved Live Settings draft`, and `Live organization profile saves confirmed revisions and
 preserves edits after failure` browser cases verify draft confirmation, failed-save retention, and blocked navigation
-while a write is in flight. They use isolated API fixtures, not the canonical installation.
+while a write is in flight. `Live organization profile keeps its draft when Forward navigation is canceled` also
+verifies that canceling Forward restores the Settings route and retains the unsaved value. These use isolated API
+fixtures, not the canonical installation.
 
 `dashboard/e2e/z_run_evidence.spec.ts` ("Settings reports which coding CLIs are ready on online workers") checks the
 coding-CLI sentence on the Local workers card.

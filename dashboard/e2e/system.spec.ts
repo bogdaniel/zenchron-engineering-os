@@ -54,6 +54,29 @@ test('Live organization profile warns before leaving an unsaved draft', async ({
   await expect(page).toHaveURL(/#overview$/);
 });
 
+test('Live organization profile keeps its draft when Forward navigation is canceled', async ({ page }) => {
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill({ json: {
+    authenticated: true, local: false, login: 'admin',
+  } }));
+  await page.route('**/api/v1/system/organization', (route) => route.fulfill({ json: {
+    settings: null, can_edit: true, products: [{ id: 'product-1', name: 'Core Product' }],
+  } }));
+  await page.goto('/?mode=live#overview');
+  const navigation = page.getByRole('navigation', { name: 'Main navigation' });
+  await navigation.getByRole('link', { name: 'Settings' }).click();
+  await navigation.getByRole('link', { name: 'Overview' }).click();
+  await expect(page).toHaveURL(/#overview$/);
+  await page.goBack();
+
+  const name = page.getByRole('textbox', { name: 'Organization Name' });
+  await name.fill('Unsaved organization');
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await page.goForward();
+
+  await expect(page).toHaveURL(/#settings$/);
+  await expect(name).toHaveValue('Unsaved organization');
+});
+
 test('switching dashboard modes confirms and clears an unsaved Live Settings draft', async ({ page }) => {
   await page.route('**/api/v1/auth/session', (route) => route.fulfill({ json: {
     authenticated: true, local: false, login: 'admin',

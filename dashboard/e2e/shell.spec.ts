@@ -22,7 +22,7 @@ test('shared shell, headings, and metric cards keep their visual scale across ro
     overview: { title: '.greeting h1', panel: '.shared-panel-heading h3' },
     objectives: { title: '.page-heading h2', panel: '.shared-panel-heading h3' },
     workflows: { title: '.page-heading h2', panel: '.shared-panel-heading h3' },
-    agents: { title: '.page-heading h2', panel: '.shared-panel-heading h3' },
+    agents: { title: '.page-heading h1', panel: '.shared-panel-heading h3' },
     projects: { title: '.page-heading h2', panel: '.shared-panel-heading h3' },
     workspace: { title: '.workspace-mock-heading h1', panel: '.shared-panel-heading h3' },
     reviews: { title: '.page-heading h2', panel: '.shared-panel-heading h3' },

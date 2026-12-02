@@ -72,6 +72,7 @@ function dashboardOAuthReturnPath(location: URL): string {
 }
 
 const queryClient = new QueryClient();
+const dashboardHistoryPositionKey = 'zenchronDashboardHistoryPosition';
 function clearAuthenticatedQueryData() {
   queryClient.setQueryData(['auth-session'], { authenticated: false, local: false, login: '' });
   queryClient.removeQueries({ predicate: ({ queryKey }) =>
@@ -116,6 +117,7 @@ function App() {
   const [settingsSaveInProgress, setSettingsSaveInProgress] = useState(false);
   const settingsSavePendingRef = useRef(settingsSaveInProgress);
   settingsSavePendingRef.current = settingsSaveInProgress;
+  const historyPositionRef = useRef(0);
   const updateSettingsPending = useCallback((pending: boolean, saving: boolean) => {
     settingsPendingRef.current = pending;
     setSettingsHasPendingChanges(pending);
@@ -127,7 +129,20 @@ function App() {
   const loginRoute = activePage === 'login';
   const signInReturnTo = loginRoute ? undefined : dashboardOAuthReturnPath(new URL(window.location.href));
   const signInHref = signInReturnTo ? `/auth/github?return=${encodeURIComponent(signInReturnTo)}` : '/auth/github';
+  const pushDashboardHistory = (url: string) => {
+    const state = window.history.state && typeof window.history.state === 'object' ? window.history.state : {};
+    const position = historyPositionRef.current + 1;
+    window.history.pushState({ ...state, [dashboardHistoryPositionKey]: position }, '', url);
+    historyPositionRef.current = position;
+  };
   useEffect(() => {
+    const state = window.history.state && typeof window.history.state === 'object' ? window.history.state : {};
+    const storedPosition = (state as Record<string, unknown>)[dashboardHistoryPositionKey];
+    const initialPosition = typeof storedPosition === 'number' && Number.isSafeInteger(storedPosition) ? storedPosition : 0;
+    if (initialPosition !== storedPosition) {
+      window.history.replaceState({ ...state, [dashboardHistoryPositionKey]: initialPosition }, '');
+    }
+    historyPositionRef.current = initialPosition;
     const syncPage = (event: Event) => {
       const location = window.location.href;
       if (event.type === 'hashchange' && skipHashChangeAt.current) {
@@ -135,20 +150,31 @@ function App() {
         skipHashChangeAt.current = '';
         if (skip) return;
       }
+      let historyDirection = 0;
+      if (event.type === 'popstate') {
+        const currentPosition = historyPositionRef.current;
+        const poppedState = (event as PopStateEvent).state;
+        const poppedPosition = poppedState && typeof poppedState === 'object'
+          ? (poppedState as Record<string, unknown>)[dashboardHistoryPositionKey] : undefined;
+        const nextPosition = typeof poppedPosition === 'number' && Number.isSafeInteger(poppedPosition)
+          ? poppedPosition : currentPosition - 1;
+        historyDirection = Math.sign(nextPosition - currentPosition) || -1;
+        historyPositionRef.current = nextPosition;
+      }
       const page = pageFromHash();
       const leavingSettings = activePageRef.current === 'settings' && page !== 'settings' && page !== 'integrations';
       if (leavingSettings && settingsSavePendingRef.current) {
         window.alert('Settings are saving. Wait for the save to finish before navigating.');
         if (event.type === 'popstate') {
           skipHashChangeAt.current = location;
-          window.history.forward();
+          window.history.go(-historyDirection);
         }
         return;
       }
       if (leavingSettings && settingsPendingRef.current && !window.confirm('Discard unsaved Settings changes?')) {
         if (event.type === 'popstate') {
           skipHashChangeAt.current = location;
-          window.history.forward();
+          window.history.go(-historyDirection);
         }
         return;
       }
@@ -206,7 +232,7 @@ function App() {
     if (settingsHasPendingChanges) updateSettingsPending(false, false);
     const url = new URL(window.location.href);
     url.searchParams.set('mode', next);
-    window.history.pushState({}, '', url);
+    pushDashboardHistory(url.href);
     setMode(next);
   };
   // Rendered twice: in the sidebar, and in the header on phones where the sidebar becomes the bottom bar.
@@ -237,7 +263,7 @@ function App() {
       changed = true;
     }
     if (changed) window.history.replaceState(window.history.state, '', currentURL);
-    window.history.pushState({}, '', href);
+    pushDashboardHistory(href);
     window.scrollTo(0, 0);
     setActivePage(page);
     setSearchTerm('');
