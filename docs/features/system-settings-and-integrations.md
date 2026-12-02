@@ -12,7 +12,7 @@ before static-file handling.
 ```mermaid
 flowchart LR
     Navigation[Sidebar route links] -->|hash navigation and viewport reset| Shell
-    Shell["App shell · dashboard/src/main.tsx"] -->|"GET /healthz"| CP[(Go control plane)]
+    Shell["App shell · dashboard/src/main.tsx"] -->|"Live only · GET /healthz"| CP[(Go control plane)]
     Shell -->|"GET /api/v1/auth/session<br>GitHub credential configured"| CP
     Shell -->|"GET /api/v1/workers"| CP
     Shell -->|"GET /api/v1/projects"| CP

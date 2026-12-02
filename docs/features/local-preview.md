@@ -19,9 +19,9 @@ URL so its hash route, query mode, cookie session and persisted engineering stat
 
 On a local loopback host, changing `mode` preserves the hash route and switches the shared page components between
 Mock and Live providers. Live queries remain cached for a quick return to Live, but `main.tsx` withholds their cached
-results, loading state and errors from Mock page props. Mock does not read or mutate Live data, and a failed Live
-request remains an actual Live error instead of falling back to sample data. The local-only mode selector is not
-available on remote hosts.
+results, loading state and errors from Mock page props. Mock does not poll Live health or read/mutate Live data, and a
+failed Live request remains an actual Live error instead of falling back to sample data. The local-only mode selector
+is not available on remote hosts.
 
 ## Update and activation
 

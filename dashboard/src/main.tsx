@@ -196,6 +196,7 @@ function App() {
   const searchResults = searchablePages.filter(([label]) => label.toLowerCase().includes(searchTerm.trim().toLowerCase()));
   const health = useQuery({
     queryKey: ['control-plane-health'],
+    enabled: !previewPage,
     queryFn: async () => {
       const response = await fetch('/healthz');
       if (!response.ok) throw new Error(`Health check failed: ${response.status}`);

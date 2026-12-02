@@ -25,3 +25,39 @@ test('non-local hosts ignore the Mock query parameter', async ({ page }) => {
   await expect(page.getByText('OPENAI_API_KEY', { exact: true })).toHaveCount(0);
   expect(writes, 'remote-host route rendering never mutates dashboard data').toEqual([]);
 });
+
+test('local Mock mode requests no Live endpoints beyond session verification', async ({ page }) => {
+  const liveReads: string[] = [];
+  await page.clock.install({ time: new Date('2026-01-15T12:00:00Z') });
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === '/healthz' || url.pathname.startsWith('/api/v1/') && url.pathname !== '/api/v1/auth/session') {
+      liveReads.push(url.pathname);
+    }
+  });
+  await page.route('**/api/v1/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ authenticated: true, local: true, login: 'local-user' }),
+  }));
+  await page.route('**/healthz', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'ok' }),
+  }));
+
+  const localURL = new URL(test.info().project.use.baseURL as string);
+  localURL.hostname = '127.0.0.1';
+  localURL.searchParams.set('mode', 'mock');
+  localURL.hash = '#settings';
+  await page.goto(localURL.toString());
+
+  await expect(page.getByRole('heading', { name: 'Good morning, Alex' })).toBeVisible();
+  expect(liveReads, 'Mock mode does not read control-plane or worker endpoints').toEqual([]);
+  const modeSwitch = page.getByRole('radiogroup', { name: 'Data mode' });
+  await modeSwitch.getByText('Live').click();
+  await expect(page).toHaveURL(/\?mode=live#settings$/);
+  await expect.poll(() => liveReads.filter((path) => path === '/healthz').length).toBe(1);
+  await modeSwitch.getByText('Mock').click();
+  await expect(page).toHaveURL(/\?mode=mock#settings$/);
+  await page.clock.fastForward(5_000);
+  expect(liveReads.filter((path) => path === '/healthz')).toHaveLength(1);
+});
