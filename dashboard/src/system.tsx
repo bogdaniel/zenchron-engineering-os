@@ -5,7 +5,7 @@ import {
 } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
-import { useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { PageHeading } from './PageHeading';
 import { SystemStatusCompanionPanel } from './systemStatusCompanion';
 import { PanelCard } from './PanelCard';
@@ -21,6 +21,7 @@ interface SystemPageProps extends SystemFacts {
   section: SystemSection;
   designPreview?: boolean;
   canManageUpdates: boolean;
+  onPendingChangesChange: (pending: boolean) => void;
 }
 
 const noActionsReason = 'Not available from the control plane';
@@ -119,7 +120,7 @@ function SystemUpdatePanel({ designPreview, canManage }: { designPreview: boolea
   </PanelCard>;
 }
 
-export function SystemPage({ section, designPreview = false, canManageUpdates, ...facts }: SystemPageProps) {
+export function SystemPage({ section, designPreview = false, canManageUpdates, onPendingChangesChange, ...facts }: SystemPageProps) {
   const mock = useMockSystem();
   const queryClient = useQueryClient();
   const organizationSchema = z.object({
@@ -158,6 +159,7 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, .
       setProfileDraft(null);
       setProfileDraftRevision(null);
       setProfileNotice('Organization profile saved.');
+      onPendingChangesChange(false);
       await queryClient.invalidateQueries({ queryKey: ['system-organization'] });
     },
   });
@@ -192,15 +194,29 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, .
       setProfile: (change) => {
         profileSave.reset(); setProfileNotice('');
         setProfileDraftRevision((current) => current ?? organization.data?.settings?.revision ?? 0);
-        setProfileDraft((current) => ({ ...(current ?? liveProfile), ...change }));
+        const nextProfile = { ...(profileDraft ?? liveProfile), ...change };
+        setProfileDraft(nextProfile);
+        onPendingChangesChange(JSON.stringify(nextProfile) !== JSON.stringify(liveProfile));
       },
       save: () => { if (profileDraft) profileSave.mutate(profileDraft); },
       discard: () => {
         profileSave.reset(); setProfileDraft(null); setProfileDraftRevision(null); setProfileNotice('');
+        onPendingChangesChange(false);
         void queryClient.invalidateQueries({ queryKey: ['system-organization'] });
       },
     } : undefined,
   };
+  const pendingChanges = profileSave.isPending || source.changesPending;
+  useEffect(() => onPendingChangesChange(pendingChanges), [onPendingChangesChange, pendingChanges]);
+  useEffect(() => {
+    if (designPreview || !pendingChanges) return;
+    const warnBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warnBeforeUnload);
+    return () => window.removeEventListener('beforeunload', warnBeforeUnload);
+  }, [designPreview, pendingChanges]);
   const [auditOpen, setAuditOpen] = useState(false);
   const { audit } = source;
   const hasAudit = audit.events.length > 0;

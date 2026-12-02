@@ -1,5 +1,82 @@
 import { expect, test } from '@playwright/test';
 
+const dashboardPort = Number((globalThis as typeof globalThis & {
+  process?: { env?: Record<string, string | undefined> };
+}).process?.env?.ZENCHRON_E2E_DASHBOARD_PORT) || 4173;
+
+test('Live organization profile warns before reloading an unsaved draft', async ({ page }) => {
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill({ json: {
+    authenticated: true, local: false, login: 'admin',
+  } }));
+  await page.route('**/api/v1/system/organization', (route) => route.fulfill({ json: {
+    settings: null, can_edit: true, products: [{ id: 'product-1', name: 'Core Product' }],
+  } }));
+  await page.goto(`http://127.0.0.1:${dashboardPort}/?mode=live#settings`);
+  const name = page.getByRole('textbox', { name: 'Organization Name' });
+  await name.fill('Unsaved organization');
+  const dialogPromise = page.waitForEvent('dialog');
+  const reload = page.reload();
+  const dialog = await dialogPromise;
+  expect(dialog.type()).toBe('beforeunload');
+  await dialog.accept();
+  await reload;
+  await expect(name).toHaveValue('');
+});
+
+test('Live organization profile warns before leaving an unsaved draft', async ({ page }) => {
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill({ json: {
+    authenticated: true, local: false, login: 'admin',
+  } }));
+  await page.route('**/api/v1/system/organization', (route) => route.fulfill({ json: {
+    settings: null, can_edit: true, products: [{ id: 'product-1', name: 'Core Product' }],
+  } }));
+  await page.goto('/?mode=live#overview');
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Settings' }).click();
+  const name = page.getByRole('textbox', { name: 'Organization Name' });
+  await name.fill('Unsaved organization');
+  const dialogs: string[] = [];
+  const dismissDialogs = async (dialog: import('@playwright/test').Dialog) => {
+    dialogs.push(dialog.type());
+    await dialog.dismiss();
+  };
+  page.on('dialog', dismissDialogs);
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Overview' }).click();
+  await expect.poll(() => dialogs).toEqual(['confirm']);
+  await expect(page).toHaveURL(/#settings$/);
+  await expect(name).toHaveValue('Unsaved organization');
+  await page.goBack();
+  await expect.poll(() => dialogs).toEqual(['confirm', 'confirm']);
+  await expect(page).toHaveURL(/#settings$/);
+  await expect(name).toHaveValue('Unsaved organization');
+  page.off('dialog', dismissDialogs);
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Overview' }).click();
+  await expect(page).toHaveURL(/#overview$/);
+});
+
+test('switching dashboard modes confirms and clears an unsaved Live Settings draft', async ({ page }) => {
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill({ json: {
+    authenticated: true, local: false, login: 'admin',
+  } }));
+  await page.route('**/api/v1/system/organization', (route) => route.fulfill({ json: {
+    settings: null, can_edit: true, products: [{ id: 'product-1', name: 'Core Product' }],
+  } }));
+  await page.goto(`http://127.0.0.1:${dashboardPort}/?mode=live#settings`);
+  const name = page.getByRole('textbox', { name: 'Organization Name' });
+  await name.fill('Unsaved organization');
+  const modeSwitch = page.getByRole('radiogroup', { name: 'Data mode' });
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await modeSwitch.getByText('Mock', { exact: true }).click();
+  await expect(page).toHaveURL(/mode=live/);
+  await expect(name).toHaveValue('Unsaved organization');
+  page.once('dialog', (dialog) => dialog.accept());
+  await modeSwitch.getByText('Mock', { exact: true }).click();
+  await expect(page).toHaveURL(/mode=mock/);
+  await modeSwitch.getByText('Live', { exact: true }).click();
+  await expect(page).toHaveURL(/mode=live/);
+  await expect(name).toHaveValue('');
+});
+
 test('settings and integrations routes show live runtime and honest provider states', async ({ page }) => {
   await page.setViewportSize({ width: 1672, height: 941 });
   await page.goto('/');

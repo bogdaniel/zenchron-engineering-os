@@ -567,7 +567,7 @@ The shared Shell notification menu had reported “No new notifications” in bo
 
 Relevant open dashboard issues verified on 2026-12-02:
 
-- [#573](https://github.com/bogdaniel/zenchron-engineering-os/issues/573): owner-approved profile scope is implemented on this branch with configured-admin authorization, persistence, revision conflicts, validation, isolated UI/backend coverage, and a route-level test proving that no-policy and non-admin sessions are denied. A further pending-save edit-loss edge case was reproduced by a Playwright assertion and fixed by disabling the profile fields while the save is pending. Authenticated canonical Live verification remains required before closure.
+- [#573](https://github.com/bogdaniel/zenchron-engineering-os/issues/573): owner-approved profile scope is implemented on this branch with configured-admin authorization, persistence, revision conflicts, validation, isolated UI/backend coverage, and a route-level test proving that no-policy and non-admin sessions are denied. A pending-save edit-loss edge case was fixed by disabling profile fields while saving. Dirty drafts now require confirmation before navigation, history traversal, mode switching, or reload; focused browser regressions cover preservation on cancel and discard on confirmation. Authenticated canonical Live verification remains required before closure.
 - [#572](https://github.com/bogdaniel/zenchron-engineering-os/issues/572): reproduced Settings rail active-section defect;
   reproduced again in the canonical Mock and Live installation at revision `9abf0aca8851`; fixed and covered in this
   branch, awaiting review/merge and deployment before closure.

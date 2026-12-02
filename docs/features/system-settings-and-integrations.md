@@ -76,8 +76,10 @@ flowchart LR
 - **Live writes.** Only the organization profile Save / Discard controls can write, and only for a configured admin.
   Add Integration, Add Policy, Add Secret, Add Rule, Audit log, Import / Export, Activity & audit, View Full Audit
   Log, and Test Connections remain disabled with explanations. A success notice follows a confirmed API response;
-  failure retains the draft and reports the control-plane error. While other shell queries load or fail, they show
-  unavailable values and never fixtures.
+  failure retains the draft and reports the control-plane error. Leaving a dirty Live profile through top-level
+  navigation, browser history, mode switching, or reload asks before discarding it; canceling navigation keeps the
+  draft. A confirmed discard clears the guard and mode-specific profile state, while Mock remains tab-local and does
+  not install a reload guard. While other shell queries load or fail, they show unavailable values and never fixtures.
 - **Mock.** Category filters, connection switches, secret reveal labels, provider menus, Add Integration, profile
   edits, policy and secret list changes, notification rules, Test Connections, Save, and Discard change fixture state
   in the tab only and say "preview" in their labels. Audit log opens the fixture events and Import / Export downloads
@@ -113,6 +115,10 @@ The focused `Live organization profile saves confirmed revisions and preserves e
 uses a controlled API response to cover administrator affordances, confirmation, reload rendering, and draft retention;
 the Go `TestOrganizationSettings` cases cover real validation, configured-admin enforcement, conflicts, atomic
 persistence/reload, and rollback. This route fixture is not a canonical authenticated-installation verification.
+The focused `Live organization profile warns before (reloading|leaving) an unsaved draft` and `switching dashboard modes
+confirms and clears an unsaved Live Settings draft` browser cases verify that reload, sidebar/history navigation, and
+mode switching preserve a draft when canceled and clear it when confirmed. They use isolated API fixtures, not the
+canonical installation.
 
 `dashboard/e2e/z_run_evidence.spec.ts` ("Settings reports which coding CLIs are ready on online workers") checks the
 coding-CLI sentence on the Local workers card.

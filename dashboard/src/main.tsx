@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MantineProvider, Menu, SegmentedControl, Text, TextInput } from '@mantine/core';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
@@ -91,6 +91,8 @@ const workersResponse = z.array(
 );
 function App() {
   const [activePage, setActivePage] = useState(pageFromHash);
+  const activePageRef = useRef(activePage);
+  activePageRef.current = activePage;
   const [mode, setMode] = useState(modeFromLocation);
   const activeRelease = useQuery({
     queryKey: ['managed-release'],
@@ -108,19 +110,47 @@ function App() {
   const [searchTerm, setSearchTerm] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
+  const [settingsHasPendingChanges, setSettingsHasPendingChanges] = useState(false);
+  const settingsPendingRef = useRef(settingsHasPendingChanges);
+  settingsPendingRef.current = settingsHasPendingChanges;
+  const updateSettingsPending = useCallback((pending: boolean) => {
+    settingsPendingRef.current = pending;
+    setSettingsHasPendingChanges(pending);
+  }, []);
+  const skipHashChangeAt = useRef('');
   const searchInput = useRef<HTMLInputElement>(null);
   const loginRoute = activePage === 'login';
   const signInReturnTo = loginRoute ? undefined : dashboardOAuthReturnPath(new URL(window.location.href));
   const signInHref = signInReturnTo ? `/auth/github?return=${encodeURIComponent(signInReturnTo)}` : '/auth/github';
   useEffect(() => {
-    const syncPage = () => { setActivePage(pageFromHash()); setMode(modeFromLocation()); };
+    const syncPage = (event: Event) => {
+      const location = window.location.href;
+      if (event.type === 'hashchange' && skipHashChangeAt.current) {
+        const skip = skipHashChangeAt.current === location;
+        skipHashChangeAt.current = '';
+        if (skip) return;
+      }
+      const page = pageFromHash();
+      const leavingSettings = activePageRef.current === 'settings' && settingsPendingRef.current &&
+        page !== 'settings' && page !== 'integrations';
+      if (leavingSettings && !window.confirm('Discard unsaved Settings changes?')) {
+        if (event.type === 'popstate') {
+          skipHashChangeAt.current = location;
+          window.history.forward();
+        }
+        return;
+      }
+      if (leavingSettings) updateSettingsPending(false);
+      setActivePage(page);
+      setMode(modeFromLocation());
+    };
     window.addEventListener('popstate', syncPage);
     window.addEventListener('hashchange', syncPage);
     return () => {
       window.removeEventListener('popstate', syncPage);
       window.removeEventListener('hashchange', syncPage);
     };
-  }, []);
+  }, [updateSettingsPending]);
   useEffect(() => {
     const revision = activeRelease.data?.running_revision;
     if (!revision) return;
@@ -156,6 +186,8 @@ function App() {
   // requires a session. Both render the same pages. Hash-only navigation keeps `?mode=` in the address.
   const previewPage = mode === 'mock' && !loginRoute;
   const chooseMode = (next: DashboardMode) => {
+    if (settingsHasPendingChanges && !window.confirm('Discard unsaved Settings changes?')) return;
+    if (settingsHasPendingChanges) updateSettingsPending(false);
     const url = new URL(window.location.href);
     url.searchParams.set('mode', next);
     window.history.pushState({}, '', url);
@@ -168,6 +200,10 @@ function App() {
   const goToPage = (href: string) => {
     const page = href.slice(1);
     if (!pageIDs.includes(page)) return;
+    const leavingSettings = activePage === 'settings' && settingsHasPendingChanges &&
+      page !== 'settings' && page !== 'integrations';
+    if (leavingSettings && !window.confirm('Discard unsaved Settings changes?')) return;
+    if (leavingSettings) updateSettingsPending(false);
     const oneShotParams: Record<string, string[]> = {
       objectives: ['create', 'product_id', 'objective', 'tab', 'workflow', 'project', 'graph_id', 'decision', 'publication_graph'],
       agents: ['profile'],
@@ -377,9 +413,11 @@ function App() {
             />
           ) : activePage === 'objectives' ? <ObjectivesPage sampleData={previewPage} operator={auth.data?.local === false ? auth.data.login : ''} /> : ['integrations', 'settings'].includes(activePage) ? (
             <SystemPage
+              key={mode}
               section={activePage === 'settings' ? 'settings' : 'integrations'}
               designPreview={previewPage}
               canManageUpdates={localDevelopment}
+              onPendingChangesChange={updateSettingsPending}
               apiOnline={!previewPage && health.isSuccess}
               githubLogin={auth.data?.local === false}
               githubWriteConfigured={auth.data?.github_write_configured}
