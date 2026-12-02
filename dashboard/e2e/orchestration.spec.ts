@@ -641,7 +641,8 @@ test('an objective plan approved in the dashboard runs through decision, review,
   await expect(readiness).toContainText('codex-cli not ready');
   await expect(readiness).toContainText('runs wait until ready');
   await page.goto('/?mode=live#overview');
-  const pendingPlan = page.getByRole('region', { name: 'Action Required' }).getByRole('link');
+  const pendingPlan = page.getByRole('region', { name: 'Action Required' })
+    .locator(`a[href*="objective=${created.objectiveID}"]`);
   await expect(pendingPlan).toContainText('Plan revision 1 · Plan approval');
   await expect(pendingPlan).toContainText('Plan subject');
   await expect(pendingPlan).toContainText('WorkUnit not started · Run not started');
@@ -659,11 +660,11 @@ test('an objective plan approved in the dashboard runs through decision, review,
   await expect(decisionForm).toContainText('E2E: which format?', { timeout: 90_000 });
   await page.goto('/?mode=live#overview');
   const actionRequired = page.getByRole('region', { name: 'Action Required' });
-  await expect(actionRequired).toContainText('1 waiting');
-  await expect(actionRequired).toContainText('Plan revision 1 · produce: API producer');
-  await expect(actionRequired).toContainText('E2E: which format?');
-  await expect(actionRequired).toContainText(/Run [a-f0-9]{32}/);
-  const exactDecision = actionRequired.getByRole('link');
+  const exactDecision = actionRequired.locator(`a[href*="objective=${created.objectiveID}"][href*="decision="]`);
+  await expect(exactDecision).toHaveCount(1);
+  await expect(exactDecision).toContainText('Plan revision 1 · produce: API producer');
+  await expect(exactDecision).toContainText('E2E: which format?');
+  await expect(exactDecision).toContainText(/Run [a-f0-9]{32}/);
   await expect(exactDecision).toHaveAttribute('href', new RegExp(`objective=${created.objectiveID}.*graph_id=.*decision=`));
   await exactDecision.click();
   await expect(page.getByRole('form', { name: 'Decision for step-1' })).toContainText('E2E: which format?');
