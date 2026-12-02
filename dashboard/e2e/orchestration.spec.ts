@@ -246,6 +246,7 @@ test('delivery report shows an unknown result attempt while a run is active', as
 });
 
 test('delivery report retries a failed read and renders the recovered record', async ({ page }) => {
+  await page.clock.install();
   await mockOrchestration(page, { graphs: [graph], plans: [plan] });
   let reportStatus = 503;
   let reportRequests = 0;
