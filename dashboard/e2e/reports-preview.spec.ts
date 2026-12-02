@@ -32,15 +32,16 @@ test('local Reports mock Insights selector filters and restores its fixture summ
 
 test('local Reports mock chart tooltips show the hovered fixture values', async ({ page }) => {
   await page.goto('/#reports');
-  for (const [chart, mark, expected] of [
-    ['.reports-ci-chart', '.recharts-bar-rectangle path', '390'],
-    ['.reports-latency-chart', '.recharts-dot', '11.5'],
-    ['.reports-spend-chart', '.recharts-dot', '5'],
-    ['.reports-acceptance-chart', '.recharts-dot', '89'],
+  for (const [chart, mark, label, value] of [
+    ['.reports-ci-chart', '.recharts-bar-rectangle path', 'Completed runs', '390'],
+    ['.reports-latency-chart', '.recharts-dot', 'Review latency P50 (h)', '11.5'],
+    ['.reports-spend-chart', '.recharts-dot', 'Spend (USD)', '5'],
+    ['.reports-acceptance-chart', '.recharts-dot', 'Acceptance rate', '89'],
   ]) {
     const target = page.locator(`${chart} ${mark}`).first();
     await target.hover();
-    await expect(page.locator(`${chart} .recharts-tooltip-wrapper`)).toContainText(expected);
+    await expect(page.locator(`${chart} .recharts-tooltip-wrapper`)).toContainText(label);
+    await expect(page.locator(`${chart} .recharts-tooltip-wrapper`)).toContainText(value);
     await page.mouse.move(10, 10);
   }
 
