@@ -239,6 +239,11 @@ test('GitHub integration status reflects control-plane write credential configur
 test('Live organization profile saves confirmed revisions and preserves edits after failure', async ({ page }) => {
   let settings: { revision: number; name: string; slug: string; timezone: string; default_product_id: string; updated_at: string } | null = null;
   let rejectNextSave = false;
+  let holdNextSave = false;
+  let notifySaveStarted: () => void = () => {};
+  let releaseSave: () => void = () => {};
+  const saveStarted = new Promise<void>((resolve) => { notifySaveStarted = resolve; });
+  const saveGate = new Promise<void>((resolve) => { releaseSave = resolve; });
   await page.route('**/api/v1/auth/session', (route) => route.fulfill({ json: {
     authenticated: true, local: false, login: 'admin',
   } }));
@@ -249,6 +254,11 @@ test('Live organization profile saves confirmed revisions and preserves edits af
     if (rejectNextSave) {
       rejectNextSave = false;
       return route.fulfill({ status: 500, body: 'could not persist organization settings' });
+    }
+    if (holdNextSave) {
+      holdNextSave = false;
+      notifySaveStarted();
+      await saveGate;
     }
     const body = route.request().postDataJSON() as {
       expected_revision: number; name: string; slug: string; timezone: string; default_product_id: string;
@@ -274,7 +284,13 @@ test('Live organization profile saves confirmed revisions and preserves edits af
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: 'test-results/organization-settings-admin-mobile.png', fullPage: true });
   await page.setViewportSize({ width: 1672, height: 941 });
-  await page.getByRole('button', { name: /Save Changes/ }).click();
+  const saveButton = page.getByRole('button', { name: /Save Changes/ });
+  holdNextSave = true;
+  await saveButton.click();
+  await saveStarted;
+  await expect(page.getByRole('status')).toContainText('Saving organization profile…');
+  await expect(saveButton).toBeDisabled();
+  releaseSave();
   await expect(page.getByRole('status')).toContainText('Organization profile saved.');
   expect(settings).toMatchObject({ revision: 1, name: 'Zenchron Engineering', slug: 'zenchron-engineering',
     timezone: 'Europe/Bucharest', default_product_id: 'product-1' });

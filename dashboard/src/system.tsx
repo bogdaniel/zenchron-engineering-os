@@ -187,6 +187,7 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, .
     changesPending: !profileSave.isPending && profileDraft !== null && JSON.stringify(profileDraft) !== JSON.stringify(liveProfile),
     notice: profileSave.isPending ? 'Saving organization profile…'
       : profileSave.error instanceof Error ? profileSave.error.message : profileNotice,
+    noticeIsError: profileSave.isError,
     profileActions: organization.data?.can_edit ? {
       setProfile: (change) => {
         profileSave.reset(); setProfileNotice('');
@@ -524,7 +525,7 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
         </PanelCard>
       </div>
       <div className="system-preview-actions">
-        {source.notice && <span role={profileSaveError(source) ? 'alert' : 'status'}>{source.notice}</span>}
+        {source.notice && <span role={source.noticeIsError ? 'alert' : 'status'}>{source.notice}</span>}
         <button type="button" disabled={!source.changesPending} onClick={() => { actions?.discard(); profileActions?.discard(); }}>Discard Changes</button>
         <button type="button" disabled={!source.connectionTest} title={source.connectionTest ? undefined : locked}
           onClick={() => showInfo(source.connectionTest ?? null)}>Test Connections</button>
@@ -538,8 +539,4 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
 function validTimezone(value: string) {
   try { new Intl.DateTimeFormat('en', { timeZone: value }); return true; }
   catch { return false; }
-}
-
-function profileSaveError(source: SystemSource) {
-  return Boolean(source.profileActions && source.notice && source.notice !== 'Organization profile saved.');
 }

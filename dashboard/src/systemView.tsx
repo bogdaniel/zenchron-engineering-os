@@ -78,6 +78,7 @@ export type SystemSource = {
   localSuffix: string;
   changesPending: boolean;
   notice: string;
+  noticeIsError?: boolean;
   actions?: SystemActions;
   profileActions?: Pick<SystemActions, 'setProfile' | 'save' | 'discard'>;
 };
