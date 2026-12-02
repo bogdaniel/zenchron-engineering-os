@@ -62,6 +62,52 @@ func TestOrganizationSettingsRequireConfiguredAdministratorAndPersist(t *testing
 	}
 }
 
+func TestOrganizationSettingsAPIRequiresAdminFromConfiguredAccessPolicy(t *testing.T) {
+	productID := strings.Repeat("c", 32)
+	now := time.Now().UTC()
+	path := filepath.Join(t.TempDir(), "products.json")
+	products := &productStore{items: map[string]product{productID: {ID: productID, Name: "Core", RepositoryIDs: []string{},
+		CreatedAt: now, UpdatedAt: now}}, path: path}
+	if err := products.persistLocked(); err != nil {
+		t.Fatalf("persist product fixture: %v", err)
+	}
+	accessPath := writeAccessFile(t, `{"admins":["operator"],"workers":[],"users":{"viewer":[]}}`)
+	config := testAuthConfig()
+	config.allowedUsers = []string{"operator", "viewer"}
+	config.access = &accessPolicy{path: accessPath}
+	registry, agents := newWorkerRegistry(), newAgentProfileStore()
+	mux := newMuxWithStores(newObjectiveStore(products), newWorkflowStore(), agents, products, registry,
+		newAgentRunStore(registry, agents))
+	server := authHandler(mux, config)
+	body := `{"expected_revision":0,"name":"Zenchron","slug":"zenchron","timezone":"UTC","default_product_id":"` + productID + `"}`
+	update := func(handler http.Handler, login string) *httptest.ResponseRecorder {
+		t.Helper()
+		session, err := signSession(authUser{Login: login, ExpiresAt: time.Now().Add(time.Hour).Unix()}, config.sessionKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequest(http.MethodPut, "/api/v1/system/organization", strings.NewReader(body))
+		request.RemoteAddr = "203.0.113.10:41000"
+		request.Header.Set("Content-Type", "application/json")
+		request.AddCookie(&http.Cookie{Name: authSessionCookie, Value: session})
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response
+	}
+
+	unconfigured := *config
+	unconfigured.access = nil
+	if response := update(authHandler(mux, &unconfigured), "operator"); response.Code != http.StatusForbidden {
+		t.Fatalf("signed-in operator without an access policy returned HTTP %d, want forbidden", response.Code)
+	}
+	if response := update(server, "viewer"); response.Code != http.StatusForbidden {
+		t.Fatalf("configured non-admin returned HTTP %d, want forbidden", response.Code)
+	}
+	if response := update(server, "operator"); response.Code != http.StatusOK {
+		t.Fatalf("configured administrator returned HTTP %d, want success: %s", response.Code, response.Body.String())
+	}
+}
+
 func TestOrganizationSettingsReadRedactsInaccessibleDefaultProduct(t *testing.T) {
 	now := time.Now().UTC()
 	accessibleID, hiddenID := strings.Repeat("d", 32), strings.Repeat("e", 32)
