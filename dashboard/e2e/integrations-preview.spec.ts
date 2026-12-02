@@ -156,6 +156,7 @@ test('local Integrations mock filters and updates its fixture without provider w
   await page.getByRole('menuitem', { name: 'View details' }).click();
   const roleDetails = page.getByRole('dialog', { name: 'Admin role' });
   await expect(roleDetails).toContainText('Role access and membership are sample data in this preview.');
+  await expect(page.getByRole('menu')).toBeHidden();
   await page.keyboard.press('Escape');
   await expect(roleDetails).toBeHidden();
   await expect(adminRoleMenu).toBeFocused();

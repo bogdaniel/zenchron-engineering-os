@@ -9,21 +9,14 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   `9abf0aca88517721ae843095da806e62e33e9cba`. The source branch under review is separate from that installed binary.
 - Source branch `fix/dashboard-reconciliation` is proposed in
   [open PR #577](https://github.com/bogdaniel/zenchron-engineering-os/pull/577) against the installed revision above.
-  Code/test head `312d36fed122083b55f87c7b51f81e5b852e4fd1` passed CI run
-  [46828777090](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46828777090) (Go, macOS, dashboard
-  typecheck/build, full Playwright suite, and first-workflow browser suite). The PR is unmerged; branch behavior is not
-  installed at port 8080, and the reproduced Settings navigation regression still requires post-deployment verification.
-  Latest docs-only PR head `b7f69081c2109deacc687a81c8789ba45c48620c` also passed full CI run
-  [46830069356](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46830069356). Current docs-only head
-  `70c882a` passed CI run [46860614288](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46860614288)
-  (Go, macOS, dashboard typecheck/build, full Playwright, and first-workflow browser suite).
-  Latest docs-only head `3b7adae` passed the same checks in
-  [46862139653](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46862139653).
-- Latest code/test head `c37a40b` passed the focused Live Overview Playwright check (1), dashboard typecheck, file-size
-  check (no FAIL), and `git diff --check`. At this audit update, GitHub returned no workflow run or combined status for
-  `c37a40b`; the latest verified full CI is
-  [46863447336](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46863447336) on prior head `0591893`.
-  The PR remains open and unmerged.
+  Code/test head `f0cf295` passed full CI run
+  [46876277255](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46876277255) (Go, macOS, full
+  dashboard Playwright, and first-workflow browser suite). Run
+  [46877711955](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46877711955) on `6ff9cc1` passed
+  Go and macOS but found one intermittent Mock Integrations dialog failure (205 browser tests passed). The focused
+  rerun passed after the spec began waiting for the context menu's exit before asserting Escape closes the dialog;
+  full CI for that regression-test synchronization is pending. The PR is unmerged and the branch is not installed at
+  port 8080, so post-deployment verification remains outstanding.
 - The canonical authenticated Chrome session was inspected at the supplied URLs:
   `http://127.0.0.1:8080/?mode=mock#settings` and `http://127.0.0.1:8080/?mode=live#settings`. Switching only
   `mode` preserves the Settings route and uses the same page layout. The same parameter-only route pattern was
