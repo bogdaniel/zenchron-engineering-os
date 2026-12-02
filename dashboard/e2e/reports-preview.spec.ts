@@ -31,6 +31,11 @@ test('local Reports mock Insights selector filters and restores its fixture summ
 });
 
 test('local Reports mock applies all scope controls and resets the preview', async ({ page }) => {
+  const apiRequests: { method: string; path: string }[] = [];
+  await page.route('**/api/v1/**', async (route) => {
+    apiRequests.push({ method: route.request().method(), path: new URL(route.request().url()).pathname });
+    await route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"preview fixture expected"}' });
+  });
   await page.goto('/#reports');
   const productRows = page.locator('.product-summary-panel tbody .reports-preview-row-label');
   const workspaceRows = page.locator('.inventory-panel tbody .reports-preview-row-label');
@@ -40,9 +45,9 @@ test('local Reports mock applies all scope controls and resets the preview', asy
   };
 
   await choose('Time Range', 'Last 12 Months');
-  await expect(page.getByRole('status')).toHaveCount(0);
+  await expect(page.locator('.reports-preview-scope-status')).toHaveCount(0);
   await page.getByRole('button', { name: 'Apply Filters' }).click();
-  await expect(page.getByRole('status')).toContainText('Last 12 Months');
+  await expect(page.locator('.reports-preview-scope-status')).toContainText('Last 12 Months');
   await expect(page.locator('.work-outcomes-panel .shared-panel-heading h3'))
     .toHaveText('Work Outcomes (All Workflows)');
 
@@ -76,6 +81,8 @@ test('local Reports mock applies all scope controls and resets the preview', asy
   await expect(page.locator('.reports-preview-scope-status')).toHaveCount(0);
   await expect(productRows).toHaveCount(5);
   await expect(workspaceRows).toHaveCount(5);
+  expect(apiRequests.filter(({ path }) => path !== '/api/v1/auth/session')).toEqual([]);
+  expect(apiRequests.filter(({ method }) => method !== 'GET')).toEqual([]);
 });
 
 test('local Reports mock renders its fixture without protected reads or exports', async ({ page }) => {
