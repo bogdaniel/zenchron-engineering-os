@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 const dashboardPort = Number((globalThis as typeof globalThis & {
   process?: { env?: Record<string, string | undefined> };
 }).process?.env?.ZENCHRON_E2E_DASHBOARD_PORT) || 4173;
-test.use({ baseURL: `http://127.0.0.1:${dashboardPort}` });
+test.use({ baseURL: `http://127.0.0.1:${dashboardPort}`, locale: 'en-US', timezoneId: 'UTC' });
 
 const pages = [
   ['Overview', 'overview'], ['Objectives', 'objectives'], ['Workflows', 'workflows'], ['Agents', 'agents'],
@@ -12,6 +12,7 @@ const pages = [
 ] as const;
 
 test('every dashboard route renders without horizontal overflow in Mock and Live', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-01-15T12:00:00Z') });
   const browserErrors: string[] = [];
   page.on('console', (message) => { if (message.type() === 'error') browserErrors.push(message.text()); });
   page.on('pageerror', (error) => browserErrors.push(error.message));
@@ -41,6 +42,7 @@ test('every dashboard route renders without horizontal overflow in Mock and Live
         await expect(page.locator('.page-error-region')).toHaveCount(0);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
           `${mode} ${route} at ${viewport.width}px has no horizontal page overflow`).toBe(true);
+        await expect(page).toHaveScreenshot(`dashboard-${route}-${mode}-${viewport.width}.png`, { animations: 'disabled' });
       }
     }
   }
