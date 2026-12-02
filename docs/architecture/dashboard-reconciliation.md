@@ -405,8 +405,8 @@ is demonstrated.
 
 ## GitHub tracking checked
 
-Current head `2c8db4973d6baba69afcde88d0bd3d6ab7327cfa` passed CI run
-[46796026458](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46796026458): Go, macOS, dashboard
+Current head `ee9d569977644dddd82fd1c6ffc1016d940d340b` passed CI run
+[46812620427](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46812620427): Go, macOS, dashboard
 typecheck/build, full dashboard Playwright, and first-workflow browser jobs. The PR remains open and unmerged, so
 the canonical Live fixes still await review and deployment.
 
