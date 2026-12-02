@@ -28,6 +28,10 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   names. Clicking Policies in Live still left Organization Profile highlighted, reproducing the installed regression;
   the branch fix is not installed yet. The local browser sweep was read-only. Focused Playwright tests remain isolated
   fixture tests and do not replace this canonical observation or certify other Live operations.
+- On the next continuation, port 8080 was down again. `./dev.sh` first timed out while checking the active release;
+  rerunning the canonical launcher with local-network access restored it. The supplied Live URL returned HTTP 200.
+  Authenticated Chrome displayed installed revision `9abf0aca8851`; clicking Policies again left Organization Profile
+  highlighted, and the screenshot confirmed the installed #572 regression. No settings or other Live data was changed.
 - During objective form validation inspection, a titled audit record was submitted to the canonical Live control plane.
   The Create form correctly treats title as its only required field; the record is now persisted. The objective API
   exposes create and patch but no delete or archive operation, so there is no supported cleanup path. No further
@@ -390,6 +394,8 @@ Ready-for-review [PR #577](https://github.com/bogdaniel/zenchron-engineering-os/
 Code/test head `8e6d8b0726b7e557b54d88206ed87b2645fcb237` passed CI run [46741668619](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46741668619) on the docs-only descendant `db11fa1`: Go formatting, vet, full Go tests/build, and file-size checks; dashboard typecheck/build, full Playwright suite, and first-workflow browser suite; and macOS companion tests. The full dashboard suite includes the Mock Reports Insights and percentile regressions. Additional focused local verification: 6 Agents Mock/isolated Live tests plus 1 isolated worker journey; 2 Integrations Mock/isolated Live tests; 4 Projects Mock/isolated Live/navigation/error tests; 6 Reviews Mock/isolated Live/API-contract tests; 5 Workflow Builder Mock/isolated Live/persistence tests; 5 Objectives view/form tests; and 4 Planner/WorkGraph tests including a complete isolated governed run. Reports Mock passed 2 tests in the preceding focused run. Dashboard typecheck and file-size check pass. CI for the last pushed documentation head `8079f3e` was in progress as [46751912091](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46751912091) and [46751904042](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46751904042).
 
 CI run [46765690900](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46765690900) passed all jobs on head `d3f778f`: Go formatting, vet, full tests/build and file-size check; dashboard typecheck/build, full Playwright suite and first-workflow browser suite; and macOS companion tests. On this resumed session, the focused Settings mode-history browser test passed (1 test), and the combined Mock Settings section and isolated Live Settings capability-boundary tests passed (2 tests).
+
+CI run [46778792455](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46778792455) passed Go formatting, vet, full Go tests/build, and the file-size check; dashboard typecheck/build, the full Playwright suite, and the first-workflow browser suite; and macOS companion tests on current branch head `be3473a`.
 
 The shared Shell notification menu had reported “No new notifications” in both modes without reading a notification source. The branch now identifies Mock notification data as absent from the preview and Live notifications as unavailable. Regression checks passed after reproducing the old copy failure in both modes; issue [#584](https://github.com/bogdaniel/zenchron-engineering-os/issues/584) tracks canonical post-deployment verification.
 
