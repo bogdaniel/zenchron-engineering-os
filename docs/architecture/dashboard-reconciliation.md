@@ -100,7 +100,7 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   the managed installation.
 - The 16 tracked image assets in `mocks/` were opened and inspected. Several show conceptual sample data or controls
   the current API does not provide. Their values and apparent success states are not backend contracts.
-- Current branch head `eb95966c99895c190301017d4d8f9da1220ca033` passed exact-head full CI run
+- Functional code head `eb95966c99895c190301017d4d8f9da1220ca033` passed exact-head full CI run
   [46920565066](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46920565066), including Go, macOS,
   dashboard typecheck/build, full Playwright, and first-workflow browser checks. The added all-route Mock network
   isolation check passed locally (3 tests); the Settings authorization middleware check passed with `-race`.
