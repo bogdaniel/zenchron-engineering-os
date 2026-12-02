@@ -84,7 +84,9 @@ flowchart LR
 and card geometry, real worker, checkout, model-endpoint, and session state, empty and populated category filters,
 "Not connected" for services that are not integrated, every disabled control, the rail filter and "View status"
 dialog, Settings Roles and Budget usage dialogs (named close control, Escape dismissal, and focus restoration),
-including returning focus from the provider overflow menu, the phone layout, and the no-write assertion. Run it with:
+including returning focus from the provider overflow menu, the phone layout, and the no-write assertion. Settings
+visual assertions capture desktop (1672×941) and mobile (390×844) in both Mock and isolated Live. Playwright uses the
+inspected platform-specific Darwin and Linux baselines. Run the focused Live route spec with:
 
 ```sh
 cd dashboard && npm run test:e2e -- e2e/system.spec.ts --grep "settings and integrations"
