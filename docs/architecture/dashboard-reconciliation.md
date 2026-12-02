@@ -31,6 +31,11 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   `?mode=live#settings` and the real session/runtime values. Repeated this check on 2026-12-02 at the supplied local
   installation: the same Settings layout rendered for both modes, the identity and capability data changed, and the
   route remained `#settings`. The user-facing mode switch did not submit settings.
+- On this resumed turn, authenticated Chrome rechecked the canonical installation after the existing launcher
+  restored it; the verified installed revision remains `9abf0aca88517721ae843095da806e62e33e9cba`. Live `#settings`
+  showed unavailable organization fields and actual runtime facts; clicking Policies left Organization Profile
+  selected, reproducing #572. Switching only `mode` produced Mock `#settings` with fixture values and preserved the
+  route. No settings or other operation was submitted; this does not verify PR #577's not-yet-installed fix.
 - The authenticated canonical Live browser reproduced issue #592: after scrolling down Integrations, clicking the
   fixed Settings sidebar link navigated to `?mode=live#settings` but retained the prior deep vertical offset, leaving
   Settings initially scrolled to its lower cards. The screenshot showed the lower Settings content while the fixed
