@@ -61,6 +61,12 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   rerunning the canonical launcher with local-network access restored it. The supplied Live URL returned HTTP 200.
   Authenticated Chrome displayed installed revision `9abf0aca8851`; clicking Policies again left Organization Profile
   highlighted, and the screenshot confirmed the installed #572 regression. No settings or other Live data was changed.
+- Authenticated Chrome on the canonical installation (`9abf0aca8851`) opened `/?mode=live#workflows` read-only;
+  the page showed `Workflow list failed: 401`, so workflow tabs and operations could not be verified against this
+  installation. Opening `/?mode=live#settings` showed the API online, unavailable/disabled organization fields, and
+  disabled save controls. Clicking Policies left Organization Profile selected, reproducing the installed #572
+  selection defect. No writes were submitted. These are installed-baseline observations; PR #577 is unmerged and
+  not installed.
 - During objective form validation inspection, a titled audit record was submitted to the canonical Live control plane.
   The Create form correctly treats title as its only required field; the record is now persisted. The objective API
   exposes create and patch but no delete or archive operation, so there is no supported cleanup path. No further
