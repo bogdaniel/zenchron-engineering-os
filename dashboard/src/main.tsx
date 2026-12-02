@@ -238,7 +238,7 @@ function App() {
       workspace: 'Workspace', hasNotifications: false,
       notificationMessage: 'Notifications are not available in this workspace.' };
   if (auth.isLoading && !previewPage) return <div className="auth-screen"><span className="brand-mark" /><p>Checking your Zenchron session…</p></div>;
-  if (!previewPage && ((auth.isError && unauthorized) || loginRoute)) return <div className="auth-screen">
+  if (!previewPage && ((auth.isError && unauthorized) || auth.data?.authenticated === false || loginRoute)) return <div className="auth-screen">
     <div className="auth-card">
       <span className="brand-mark" aria-hidden="true" />
       <div><h1>Zenchron Engineering</h1><p>Sign in to access your engineering control plane.</p></div>
@@ -298,7 +298,9 @@ function App() {
                 try {
                   const response = await fetch('/api/v1/auth/logout', { method: 'POST' });
                   if (!response.ok) throw new Error(`Sign-out failed: ${response.status}`);
-                  await auth.refetch();
+                  queryClient.setQueryData(['auth-session'], { authenticated: false, local: false, login: '' });
+                  queryClient.removeQueries({ predicate: ({ queryKey }) =>
+                    queryKey[0] !== 'auth-session' && queryKey[0] !== 'control-plane-health' && queryKey[0] !== 'managed-release' });
                 } catch {
                   setLogoutError('Sign-out could not be confirmed. Please try again.');
                 }

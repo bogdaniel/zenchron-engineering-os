@@ -203,3 +203,33 @@ test('reports failed sign-out and keeps the session available to retry', async (
   await expect(signOut).toBeVisible();
   expect(logoutRequests).toBe(2);
 });
+
+test('successful sign-out stops protected dashboard polling', async ({ page }) => {
+  let protectedRequests = 0;
+  let sessionChecks = 0;
+  await page.clock.install();
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v1/auth/session') {
+      sessionChecks += 1;
+      return route.fulfill({ status: sessionChecks === 1 ? 200 : 401, contentType: 'application/json',
+        body: JSON.stringify({ authenticated: true, local: false, login: 'Engineer' }) });
+    }
+    if (path === '/api/v1/auth/logout') return route.fulfill({ status: 204, body: '' });
+    protectedRequests += 1;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+
+  await page.goto('/?mode=live#settings');
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect.poll(() => protectedRequests).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { name: 'Zenchron Engineering' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Continue with GitHub' })).toHaveAttribute('href',
+    '/auth/github?return=%2F%3Fmode%3Dlive%23settings');
+  expect(sessionChecks).toBe(1);
+
+  const requestsAfterLogout = protectedRequests;
+  await page.clock.fastForward(10_000);
+  expect(protectedRequests).toBe(requestsAfterLogout);
+});
