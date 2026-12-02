@@ -730,3 +730,15 @@ Full page-by-page control audits, canonical Live persistence journeys, visual co
 and remaining desktop/mobile states across the dashboard (including Settings) are `INCOMPLETE`. Do not mark those
 areas complete based only on source inspection, this matrix, or the route smoke suite. Continue adding item-level rows
 and evidence here as each page is audited.
+
+## Canonical availability and Settings keyboard check (2026-12-03)
+
+- The Settings Configuration rail now has an isolated Playwright regression for keyboard-only Policies/Permissions
+  navigation in Mock and Live at 390×844. The focused Settings rail test passed (1 test); `go vet ./...`, dashboard
+  typecheck, gofmt, file-size, and `git diff --check` passed. The test and matrix entry are commit
+  `350f4011172f7c4d74adff96addc15f808d1a1fb` on PR #577.
+- After a sandboxed launcher attempt timed out, the documented `./dev.sh` succeeded with loopback access. The existing
+  canonical service returned HTTP 200 from `/healthz` and `/`, at the older installed revision
+  `9abf0aca88517721ae843095da806e62e33e9cba`. No authenticated browser interaction or data write was performed in
+  this check; PR #577 remains undeployed. Exact-head CI run [46998800719](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46998800719)
+  is in progress.
