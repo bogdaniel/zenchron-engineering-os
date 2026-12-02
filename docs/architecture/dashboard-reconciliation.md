@@ -654,6 +654,10 @@ isolated Live: active rail state, route scroll reset, and truthful Live provider
 report failed loads and saves”) using the isolated test control plane and worker. These browser runs are not tests
 against the authenticated installation. Canonical verification of Live Settings persistence and Workflow Builder
 create/save remains blocked because the managed installation at port 8080 did not start; do not close #573 or #578.
+After the unsaved-draft guard was added, the focused Settings spec passed 4 tests for reload, sidebar/history
+navigation, mode switching, confirmed save, and failed-save retention. The shared route regression passed 4 tests
+across all ten routes and Mock/Live switching, and `mode-host-boundary.spec.ts` passed 3 isolation tests on commit
+`4a226d2`. These use isolated test services and do not replace authenticated canonical verification.
 
 ## Additional page-level browser sweeps
 
