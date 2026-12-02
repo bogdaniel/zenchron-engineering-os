@@ -92,7 +92,7 @@ Prompt editor labels are programmatically associated with Monaco's editor surfac
 - `cd dashboard && npm run test:e2e -- e2e/z_agents.spec.ts --grep 'Live personas persist'` exercises persona CRUD and
   profile binding against the isolated real control plane.
 - `cd dashboard && npm run test:e2e -- e2e/agents-selection.spec.ts` checks that filtering keeps the selected profile
-  and its unsaved edits.
+  and its unsaved edits, and that an API conflict reports the failure while keeping the profile draft open.
 - `cd dashboard && npm run test:e2e -- e2e/z_agents.spec.ts` checks runtime readiness, profile search and edits, and a
   completed worker run against a loopback model stub; local preview checks cover filters, sorting, and actions
   without API calls.
