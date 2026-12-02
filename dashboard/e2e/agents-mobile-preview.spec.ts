@@ -86,6 +86,9 @@ test('Live Agents phone summary opens profile, history, review, and run controls
 
   const summary = page.locator('.agents-mobile-preview');
   await expect(summary).toBeVisible();
+  await page.getByRole('tab', { name: 'Evidence' }).click();
+  await expect(page.getByRole('heading', { name: 'Evidence Health' })).toBeVisible();
+  await expect(summary).toContainText('Evidence health is not reported by the control plane.');
   await page.getByRole('tab', { name: 'Reviews' }).click();
   await expect(page.getByRole('heading', { name: 'Pull Request Reviews' })).toBeVisible();
   await page.getByRole('tab', { name: 'Agents' }).click();
