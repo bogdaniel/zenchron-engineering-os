@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -76,6 +77,48 @@ func TestOrganizationSettingsReadRedactsInaccessibleDefaultProduct(t *testing.T)
 	}
 }
 
+func TestOrganizationSettingsConcurrentUpdatesUseRevisionConflict(t *testing.T) {
+	productID := strings.Repeat("f", 32)
+	now := time.Now().UTC()
+	path := filepath.Join(t.TempDir(), "products.json")
+	store := &productStore{items: map[string]product{productID: {ID: productID, Name: "Core", RepositoryIDs: []string{},
+		CreatedAt: now, UpdatedAt: now}}, path: path}
+	if err := store.persistLocked(); err != nil {
+		t.Fatalf("persist product fixture: %v", err)
+	}
+	body := `{"expected_revision":0,"name":"Zenchron","slug":"zenchron","timezone":"UTC","default_product_id":"` + productID + `"}`
+	admin := requestAccess{enforced: true, user: "operator", admin: true, policy: &accessFile{Admins: []string{"operator"}}}
+	start := make(chan struct{})
+	statuses := make(chan int, 2)
+	var updates sync.WaitGroup
+	for range 2 {
+		updates.Add(1)
+		go func() {
+			defer updates.Done()
+			<-start
+			statuses <- updateOrganizationRequest(store, admin, body).Code
+		}()
+	}
+	close(start)
+	updates.Wait()
+	close(statuses)
+	var saved, conflicted int
+	for status := range statuses {
+		switch status {
+		case http.StatusOK:
+			saved++
+		case http.StatusConflict:
+			conflicted++
+		}
+	}
+	if saved != 1 || conflicted != 1 || store.organizationSettings == nil || store.organizationSettings.Revision != 1 {
+		t.Fatalf("concurrent updates produced %d saves, %d conflicts, settings %#v", saved, conflicted, store.organizationSettings)
+	}
+	if _, err := openProductStore(path); err != nil {
+		t.Fatalf("concurrent update left invalid persisted state: %v", err)
+	}
+}
+
 func TestOrganizationSettingsRejectInvalidUpdatesWithoutMutation(t *testing.T) {
 	productID := strings.Repeat("b", 32)
 	now := time.Now().UTC()
@@ -86,6 +129,8 @@ func TestOrganizationSettingsRejectInvalidUpdatesWithoutMutation(t *testing.T) {
 	admin := requestAccess{enforced: true, admin: true, policy: &accessFile{Admins: []string{"operator"}}}
 
 	for _, body := range []string{
+		`{"expected_revision":1,"name":" ","slug":"changed","timezone":"UTC","default_product_id":"` + productID + `"}`,
+		`{"expected_revision":1,"name":"` + strings.Repeat("a", 101) + `","slug":"changed","timezone":"UTC","default_product_id":"` + productID + `"}`,
 		`{"expected_revision":1,"name":"Changed","slug":"bad slug","timezone":"UTC","default_product_id":"` + productID + `"}`,
 		`{"expected_revision":1,"name":"Changed","slug":"changed","timezone":"Mars/Olympus","default_product_id":"` + productID + `"}`,
 		`{"expected_revision":1,"name":"Changed","slug":"changed","timezone":"Local","default_product_id":"` + productID + `"}`,
