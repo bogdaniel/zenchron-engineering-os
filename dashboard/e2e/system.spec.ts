@@ -350,7 +350,7 @@ test('Live organization profile saves confirmed revisions and preserves edits af
   });
 
   await page.setViewportSize({ width: 1672, height: 941 });
-  await page.goto('/?mode=live#settings');
+  await page.goto(`http://127.0.0.1:${dashboardPort}/?mode=live#settings`);
   await page.getByRole('textbox', { name: 'Organization Name' }).fill('Zenchron Engineering');
   await page.getByRole('textbox', { name: 'Organization Slug' }).fill('zenchron-engineering');
   await page.getByRole('textbox', { name: 'Timezone' }).fill('Mars/Olympus');
@@ -377,6 +377,14 @@ test('Live organization profile saves confirmed revisions and preserves edits af
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Overview' }).click();
   expect(saveNavigationMessage).toBe('Settings are saving. Wait for the save to finish before navigating.');
   await expect(page).toHaveURL(/#settings$/);
+  let saveModeMessage = '';
+  page.once('dialog', async (dialog) => {
+    saveModeMessage = dialog.message();
+    await dialog.accept();
+  });
+  await page.getByRole('radiogroup', { name: 'Data mode' }).getByText('Mock', { exact: true }).click();
+  expect(saveModeMessage).toBe('Settings are saving. Wait for the save to finish before switching modes.');
+  await expect(page).toHaveURL(/mode=live#settings$/);
   await expect(page.getByRole('textbox', { name: 'Organization Name' })).toBeDisabled();
   await expect(saveButton).toBeDisabled();
   releaseSave();
