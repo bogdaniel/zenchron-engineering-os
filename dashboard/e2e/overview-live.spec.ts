@@ -31,6 +31,12 @@ test('Live header search and menus preserve the selected mode', async ({ page })
   await expect(search).toBeVisible();
   await page.keyboard.press('Control+k');
   await expect(search).toBeFocused();
+  await search.fill('no matching page');
+  await expect(page.getByRole('menuitem', { name: 'No pages match your search.' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\?mode=live#overview$/);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitem', { name: 'No pages match your search.' })).toBeHidden();
   await search.fill('workflows');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\?mode=live#workflows$/);
