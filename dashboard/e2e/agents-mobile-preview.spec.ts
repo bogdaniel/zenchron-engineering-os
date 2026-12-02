@@ -65,3 +65,36 @@ test('Agents phone dashboard tabs and quick actions respond locally', async ({ p
   await expect(page).toHaveURL(/#reviews$/);
   await expect(page.getByRole('heading', { name: 'Reviews' })).toBeVisible();
 });
+
+test('Live Agents phone summary opens profile history and run controls without queuing a run', async ({ page }) => {
+  const writes: string[] = [];
+  await page.route('**/api/v1/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ authenticated: true, local: true, login: 'E2E' }),
+  }));
+  await page.route('**/api/v1/agents', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify([{
+      id: '01'.repeat(16), name: 'Mobile profile', description: '', provider: 'custom', model: 'default',
+      status: 'active', system_prompt: 'System prompt.', goal_prompt: 'Goal prompt.', tools: [], version: 1,
+      updated_at: new Date().toISOString(),
+    }]),
+  }));
+  page.on('request', (request) => { if (request.method() !== 'GET') writes.push(request.method()); });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?mode=live#agents');
+
+  const summary = page.locator('.agents-mobile-preview');
+  await expect(summary).toBeVisible();
+  await page.getByRole('tab', { name: 'Reviews' }).click();
+  await expect(page.getByRole('heading', { name: 'Pull Request Reviews' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Agents' }).click();
+  await page.getByRole('button', { name: /All Runs/ }).click();
+  await expect(page.getByRole('tab', { name: 'Run History' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: '← Agents & Reviews' }).click();
+  await page.getByRole('button', { name: /Run Agent/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Queue agent run' })).toBeVisible();
+  await expect(page).toHaveURL(/\?mode=live#agents$/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  expect(writes).toEqual([]);
+});

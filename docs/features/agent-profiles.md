@@ -101,6 +101,8 @@ Prompt editor labels are programmatically associated with Monaco's editor surfac
   checks verify that the profile, detail, and run panels do not overlap.
 - `cd dashboard && npm run test:e2e -- e2e/agents-mobile-preview.spec.ts` verifies the 390×844 summary, local tabs and
   actions, return to profile management, and absence of agent API reads.
+- `cd dashboard && npm run test:e2e -- e2e/agents-mobile-preview.spec.ts --grep 'Live Agents phone summary'` checks
+  Live phone tabs, profile history navigation, and opening the real queue dialog without submitting a run.
 - `cd dashboard && npm run test:e2e -- e2e/agents-desktop-preview.spec.ts` verifies prompt-card editing saves only to
   the local fixture and makes no agent API requests; it also checks Overview panel links, local tool/governance edits,
   Performance Trends range selection, and the detail toolbar's mock-sized buttons and icons.
