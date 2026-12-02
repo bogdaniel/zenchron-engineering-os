@@ -405,10 +405,11 @@ is demonstrated.
 
 ## GitHub tracking checked
 
-Latest head `b28036ce0b335390bf5de03524fd0fc1cb32ab82` passed CI run
-[46816887205](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46816887205): Go formatting, vet, full tests/build
+Code/test head `cd75e4f26e90498dee5f50ff9ff967ed323ff7c0` passed CI run
+[46820669459](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46820669459): Go formatting, vet, full tests/build
 and file-size check; dashboard typecheck/build, full Playwright and first-workflow browser suites; and macOS companion tests.
-After that run, the focused mode-switch and Settings browser-history tests passed 2/2, and Reports Mock passed 2/2.
+In this resumed audit, the focused Mock Settings section test and isolated Live Settings boundary test also passed (1 each).
+The following matrix-only evidence update does not change code or tests.
 The canonical Reports Mock capture at 1672×941 was inspected against its reference; this does not certify the remaining
 visual states. PR #577 remains open and unmerged, so branch fixes still await review and deployment.
 
