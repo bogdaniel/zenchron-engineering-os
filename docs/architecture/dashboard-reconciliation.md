@@ -24,12 +24,13 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   context deadline exceeded`; ports 8080 and 4173 both refused connections. The CUA browser inventory confirmed the
   browser access host was unavailable. Canonical verification is blocked by the local managed control plane, not by
   an application test failure; no Live operation was attempted. On the latest status query, PR #577 remained open at
-  head `4d4c16a`; GitHub reported `mergeable: true` / `mergeable_state: blocked`, with zero Actions runs and zero
+  head `a523051`; GitHub reported `mergeable: true` / `mergeable_state: blocked`, with zero Actions runs and zero
   check runs for that head. The comparison showed no merge conflict; the exact blocking review/check requirement is
   not exposed by these responses. The code/test head `75d3b36` has focused Workspace E2E plus required local checks
   recorded below; the most recent full CI evidence is on earlier code head `eb95966`. The later evidence commits
-  `b919c53`, `da1e8c4`, `8ceefbc`, and `4d4c16a` only update reconciliation documentation. Issues #573 and #578 remain
-  open and now have comments distinguishing the passing isolated tests from required canonical Live verification.
+  `b919c53`, `da1e8c4`, `8ceefbc`, `4d4c16a`, and `a523051` only update reconciliation documentation. Issues #573 and
+  #578 remain open and now have comments distinguishing the passing isolated tests from required canonical Live
+  verification.
 - Source branch `fix/dashboard-reconciliation` is proposed in
   [open PR #577](https://github.com/bogdaniel/zenchron-engineering-os/pull/577) against the installed revision above.
   Code/test head `f0cf295` passed full CI run
@@ -646,6 +647,19 @@ persona persistence against the isolated control plane, save/load failures, Mock
 queue gating, responsive layout, and worker/run/review journeys using the repository's fake CLI. These runs used
 isolated test services and do not replace authenticated canonical Live verification; both page rows remain
 `INCOMPLETE` pending their remaining control audits and Live installation checks.
+
+Further route suites passed on 2026-12-02: Objectives/Planner/WorkGraph (39 tests across `objectives-views.spec.ts`,
+`workflow-builder-plan.spec.ts`, and `orchestration.spec.ts`); Workflow Builder (6 tests across `workflows-live.spec.ts`,
+`workflows.spec.ts`, and `workflow-mobile-preview.spec.ts`); Product Workspace (18 tests across `workspace.spec.ts`
+and `workspace-preview.spec.ts`); Reviews (7 tests across `reviews-preview.spec.ts` and `github-reviews.spec.ts`);
+Integrations/Settings (8 tests across `system.spec.ts` and `integrations-preview.spec.ts`); Projects (7 focused tests
+across `home.spec.ts` and `keyboard-selection.spec.ts`); Overview/Action Required (22 tests across `overview.spec.ts`,
+`overview-live.spec.ts`, and `action-required.spec.ts`); and auth/shell (13 tests across `auth.spec.ts` and
+`shell.spec.ts`). The four-test `dashboard-regression.spec.ts` suite passed for all ten routes in both modes and its
+desktop/mobile assertions; the three-test `mode-host-boundary.spec.ts` suite passed for non-local mode suppression and
+Mock's session-only network boundary. All used isolated test services or intercepted API fixtures; none touched
+canonical Live. No new defect was exposed by these runs. Their scoped success does not turn the page rows into full-audit
+`PASS` statuses.
 
 ## Remaining audit work
 
