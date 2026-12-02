@@ -66,7 +66,7 @@ test('Agents phone dashboard tabs and quick actions respond locally', async ({ p
   await expect(page.getByRole('heading', { name: 'Reviews' })).toBeVisible();
 });
 
-test('Live Agents phone summary opens profile history and run controls without queuing a run', async ({ page }) => {
+test('Live Agents phone summary opens profile, history, review, and run controls safely', async ({ page }) => {
   const writes: string[] = [];
   await page.route('**/api/v1/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
   await page.route('**/api/v1/auth/session', (route) => route.fulfill({
@@ -89,6 +89,15 @@ test('Live Agents phone summary opens profile history and run controls without q
   await page.getByRole('tab', { name: 'Reviews' }).click();
   await expect(page.getByRole('heading', { name: 'Pull Request Reviews' })).toBeVisible();
   await page.getByRole('tab', { name: 'Agents' }).click();
+  await page.getByRole('button', { name: /New Review/ }).click();
+  await expect(page).toHaveURL(/\?mode=live#reviews$/);
+  await expect(page.getByRole('heading', { name: 'Reviews' })).toBeVisible();
+
+  await page.goto('/?mode=live#agents');
+  await page.getByRole('button', { name: /Manage profiles/ }).click();
+  await expect(page.locator('.agents-preview-main')).toBeVisible();
+  await page.getByRole('button', { name: '← Agents & Reviews' }).click();
+  await expect(summary).toBeVisible();
   await page.getByRole('button', { name: /All Runs/ }).click();
   await expect(page.getByRole('tab', { name: 'Run History' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: '← Agents & Reviews' }).click();
