@@ -289,6 +289,7 @@ test('Live organization profile saves confirmed revisions and preserves edits af
   await saveButton.click();
   await saveStarted;
   await expect(page.getByRole('status')).toContainText('Saving organization profile…');
+  await expect(page.getByRole('textbox', { name: 'Organization Name' })).toBeDisabled();
   await expect(saveButton).toBeDisabled();
   releaseSave();
   await expect(page.getByRole('status')).toContainText('Organization profile saved.');

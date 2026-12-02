@@ -188,7 +188,7 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, .
     notice: profileSave.isPending ? 'Saving organization profile…'
       : profileSave.error instanceof Error ? profileSave.error.message : profileNotice,
     noticeIsError: profileSave.isError,
-    profileActions: organization.data?.can_edit ? {
+    profileActions: organization.data?.can_edit && !profileSave.isPending ? {
       setProfile: (change) => {
         profileSave.reset(); setProfileNotice('');
         setProfileDraftRevision((current) => current ?? organization.data?.settings?.revision ?? 0);
