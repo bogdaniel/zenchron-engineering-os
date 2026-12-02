@@ -43,7 +43,10 @@ test('local Integrations mock filters and updates its fixture without provider w
   await expect(page.getByRole('heading', { name: 'Integrations Overview' })).toBeVisible();
   await expect(page.locator('.system-section-heading p'))
     .toHaveText('Connect your engineering tools, model providers, infrastructure, and data backends.');
-  await expect(page.locator('.system-integration-filters button').first()).toHaveText('All (12)');
+  await expect(page.locator('.system-integration-filters button').first()).toHaveText('All (10)');
+  await expect(page.locator('.system-integration-filters button')).toContainText([
+    'All (10)', 'SCM (2)', 'Work Mgmt (2)', 'Models (3)', 'Infra (2)', 'Storage (1)',
+  ]);
   await expect(page.locator('.system-preview-provider')).toHaveCount(10);
   await expect(page.locator('.system-preview-provider .system-preview-status')).toHaveCount(10);
   const clippedDescriptions = await page.locator('.system-preview-provider').evaluateAll((cards) =>
@@ -122,6 +125,7 @@ test('local Integrations mock filters and updates its fixture without provider w
   await addDialog.getByRole('textbox', { name: 'Integration name' }).fill('Preview Connector');
   await addDialog.getByRole('button', { name: 'Add to preview' }).click();
   await expect(page.locator('.system-preview-provider')).toHaveCount(11);
+  await expect(page.locator('.system-integration-filters button').first()).toHaveText('All (11)');
   await page.locator('.system-preview-add-integration').click();
   const duplicateDialog = page.getByRole('dialog', { name: 'Add integration · preview only' });
   await duplicateDialog.getByRole('textbox', { name: 'Integration name' }).fill('Preview Connector');

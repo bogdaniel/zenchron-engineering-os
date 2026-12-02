@@ -42,6 +42,8 @@ flowchart LR
   Profile in the rail. The rail
   filters provider groups or scrolls to a settings card in both modes. The selected Settings item remains highlighted
   while the user scrolls and is exposed as the current location to assistive technology.
+- **Provider category counts.** All and standard category badge counts derive from each mode's current provider list.
+  Mock additions update All immediately; Live counts use only actual Live provider facts.
 - **Top-level route navigation.** Sidebar, search, and header navigation reset the document viewport to the top when
   changing routes, so Settings does not inherit the scroll position from Integrations or another long page. Settings
   rail actions keep their intentional in-page scrolling behavior.
@@ -124,5 +126,6 @@ at desktop, provider link and badge visibility at 682 px, title-case Connected b
 Settings rail state after clicks and scroll, and mobile selected-state/overflow behavior, and
 status-dot alignment without badge/toggle overlap. The desktop check also keeps the lower settings row within 152 px
 and aligns Notification Rules with the supplied mock.
+The focused Live `system.spec.ts` also checks that provider category badges match the Live provider source.
 Set `ZENCHRON_E2E_DASHBOARD_PORT` to a free port to force Playwright to start a fresh dashboard instead of reusing
 a running preview.

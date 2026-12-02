@@ -98,7 +98,7 @@ export interface SystemFacts {
 }
 
 const unavailable = 'Unavailable';
-const liveCategories = ['SCM', 'Work Mgmt', 'Models', 'Infra', 'Storage'];
+export const systemProviderCategories = ['SCM', 'Work Mgmt', 'Models', 'Infra', 'Storage'];
 const onlineWorkers = (count: number) => `${count} online worker${count === 1 ? '' : 's'}`;
 
 // ponytail: status badges sit over the card copy, sized in the design for "Connected"; Live details stay short so
@@ -175,7 +175,7 @@ export function liveSystemSource(facts: SystemFacts): SystemSource {
   return {
     description: 'Review connected runtime services and the current control-plane boundary.',
     health: apiOnline ? 'API online' : 'API offline',
-    categories: [['All', String(providers.length)], ...liveCategories.map((category): [string, string] =>
+    categories: [['All', String(providers.length)], ...systemProviderCategories.map((category): [string, string] =>
       [category, String(providers.filter((provider) => provider.category === category).length)])],
     providers,
     profile: { name: unavailable, slug: unavailable, timezone: unavailable, product: unavailable },

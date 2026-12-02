@@ -6,6 +6,7 @@ import { useState } from 'react';
 import type {
   SystemController, SystemNotificationRule, SystemProfile, SystemProvider, SystemSecret, SystemSource,
 } from './systemView';
+import { systemProviderCategories } from './systemView';
 
 const connected = { status: 'Connected', healthy: true };
 const providers: SystemProvider[] = [
@@ -72,7 +73,8 @@ export function useMockSystem(): SystemSource {
     ...settings,
     description: 'Manage your organization, connect integrations, set policies, and control platform behavior.',
     health: 'All Systems Operational',
-    categories: [['All', '12'], ['SCM', '2'], ['Work Mgmt', '2'], ['Models', '3'], ['Infra', '2'], ['Storage', '2']],
+    categories: [['All', String(settings.providers.length)], ...systemProviderCategories.map((category): [string, string] =>
+      [category, String(settings.providers.filter((provider) => provider.category === category).length)])],
     profileOptions: {
       timezone: ['UTC-08:00 (Pacific Time)', 'UTC+00:00 (UTC)', 'UTC+01:00 (Europe/Bucharest)'],
       product: ['Core Product', 'Nova Platform', 'Orion Analytics'],

@@ -40,6 +40,9 @@ test('settings and integrations routes show live runtime and honest provider sta
   await expect(page.locator('.system-preview-note').first()).toHaveCSS('font-size', '9px');
   const integrationGrid = page.locator('.system-preview-service-grid');
   const serviceCards = page.locator('.system-preview-provider');
+  await expect(page.locator('.system-integration-filters button')).toContainText([
+    'All (11)', 'SCM (2)', 'Work Mgmt (2)', 'Models (3)', 'Infra (3)', 'Storage (1)',
+  ]);
   const configRail = await page.locator('.system-config-nav').boundingBox();
   const settingsTabs = await page.locator('.system-tabs').boundingBox();
   const integrationBounds = await integrationGrid.boundingBox();
