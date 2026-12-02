@@ -75,6 +75,9 @@ test('Projects pagination keeps selection aligned across pages', async ({ page }
   const pageSize = page.getByRole('combobox', { name: 'Page Size' });
   await expect(pageSize).toHaveText('8');
   await pageSize.click();
+  for (const size of ['8', '20', '50', '100']) {
+    await expect(page.getByRole('option', { name: size })).toBeVisible();
+  }
   await page.getByRole('option', { name: '20' }).click();
   await expect(rows).toHaveCount(10);
   await expect(page.locator('.project-detail-heading h3')).toHaveText('Repository 9');
