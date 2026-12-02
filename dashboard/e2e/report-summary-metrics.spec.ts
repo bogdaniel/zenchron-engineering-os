@@ -60,3 +60,49 @@ test('product and workspace summaries use scoped GitHub PR and Actions evidence'
     'Local workspace', '0', '0.2 / wk', '24 h', '50%', 'N/A',
   ]);
 });
+
+test('Reports suppress partial GitHub metrics when one repository history request fails', async ({ page }) => {
+  const projectIDs = ['a'.repeat(32), 'b'.repeat(32)];
+  const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill(json({
+    authenticated: true, local: true, login: 'Reports E2E',
+  })));
+  await page.route('**/healthz', (route) => route.fulfill(json({ status: 'ok' })));
+  for (const resource of ['objectives', 'workers', 'workflows', 'agents', 'agent-runs', 'products']) {
+    await page.route(`**/api/v1/${resource}`, (route) => route.fulfill(json([])));
+  }
+  const projects = projectIDs.map((id, index) => ({
+    id, name: `Repository ${index + 1}`, branch: 'main', git_remote: `github.com/acme/repo-${index + 1}`,
+    worker_id: 'c'.repeat(32), worker_name: 'Mac', worker_status: 'online', last_seen: new Date().toISOString(),
+  }));
+  await page.route('**/api/v1/projects', (route) => route.fulfill(json(projects)));
+  for (const path of ['pull-request-history', 'workflow-run-history']) {
+    await page.route(`**/api/v1/projects/*/${path}*`, (route) => {
+      const failedRepository = route.request().url().includes(projectIDs[1]);
+      if (failedRepository) return route.fulfill({ status: 502, body: `${path} unavailable` });
+      const items = path === 'pull-request-history' ? [{
+        created_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+        closed_at: new Date().toISOString(), merged_at: new Date().toISOString(),
+      }] : [{
+        created_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(), status: 'completed',
+        conclusion: 'success', run_started_at: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
+        updated_at: new Date().toISOString(),
+      }];
+      return route.fulfill(json({ complete: true, items }));
+    });
+  }
+
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto('/?mode=live#reports');
+  await expect(page.locator('.reports-metric').filter({ hasText: /Delivery Velocity/i }).locator('strong'))
+    .toHaveText('Unavailable');
+  await expect(page.locator('.reports-metric').filter({ hasText: /Cycle Time/i }).locator('strong'))
+    .toHaveText('Unavailable');
+  await expect(page.locator('.reports-metric').filter({ hasText: /CI Duration/i }).locator('strong'))
+    .toHaveText('Unavailable');
+  await expect(page.locator('.delivery-velocity-panel .reports-empty-chart'))
+    .toContainText('GitHub pull-request history is unavailable.', { timeout: 15_000 });
+  await expect(page.locator('.ci-distribution-panel .reports-empty-chart'))
+    .toContainText('GitHub Actions run history is unavailable.', { timeout: 15_000 });
+  await expect(page.locator('.reports-metric .metric-sparkline')).toHaveCount(0);
+});
