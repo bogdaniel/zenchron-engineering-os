@@ -304,6 +304,7 @@ test('Projects Mock remains empty without Live inventory requests', async ({ pag
   await page.goto(`http://127.0.0.1:${dashboardPort}/?mode=mock#projects`);
   await expect(page).toHaveURL(/\?mode=mock#projects$/);
   await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Page Size' })).toHaveText('8');
   await expect(page.locator('.projects-empty-detail')).toContainText('Worker checkouts are never mocked.');
   expect(liveReads).toEqual([]);
 });

@@ -15,6 +15,7 @@ flowchart LR
     Query --> Validate[Zod project schema]
     Validate --> Grid[AG Grid repository inventory]
     Search[Repository or worker search] -->|Filter visible rows| Grid
+    PageSize[Page size: 8, 20, 50, or 100] --> Grid
     Grid -->|Select row or press Enter / Space| Detail[Worker and checkout details]
     Grid -->|Selected row filtered out| Detail
     Inventory -->|GET /api/v1/agent-runs, 3 second refresh| Runs[Zod agent run schema]
@@ -24,6 +25,7 @@ flowchart LR
 ## Behavior
 
 - The page lists checkouts and current branch names discovered by connected local workers and refreshes through the existing five-second projects query.
+- The grid starts at eight rows per page and allows 20, 50, or 100 rows per page when inventory size requires it.
 - Search matches repository and worker names; the detail panel follows the first visible match when its current
   selection is filtered out. A search with no matches explains that state in both the grid and detail panel.
 - Selecting a visible row shows its worker heartbeat and opaque identities.
@@ -44,3 +46,4 @@ flowchart LR
 `cd dashboard && npm run test:e2e -- e2e/keyboard-selection.spec.ts` verifies Enter and Space selection in the Projects grid.
 `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'Projects search keeps checkout details aligned'` verifies filtered selection and empty search feedback.
 `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'Projects loading and failure states'` verifies pending and failed inventory requests with controlled responses.
+`cd dashboard && npm run test:e2e -- e2e/keyboard-selection.spec.ts e2e/home.spec.ts --grep 'Projects pagination keeps selection aligned across pages|Projects Mock remains empty without Live inventory requests'` verifies the visible page-size value in Mock and Live, changing page size while retaining row selection, and Mock's lack of inventory requests.

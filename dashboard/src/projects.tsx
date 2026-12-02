@@ -112,6 +112,7 @@ export function ProjectsPage({ items, isLoading, isError, sampleData = false }: 
               headerHeight={38}
               pagination
               paginationPageSize={8}
+              paginationPageSizeSelector={[8, 20, 50, 100]}
               onRowClicked={({ data }) => { if (data) setSelectedID(data.id); }}
               onCellKeyDown={({ data, event }) => {
                 if (!data || !(event instanceof KeyboardEvent) || (event.key !== 'Enter' && event.key !== ' ')) return;

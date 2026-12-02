@@ -53,6 +53,7 @@ test('Projects pagination keeps selection aligned across pages', async ({ page }
   await page.setViewportSize({ width: 1672, height: 941 });
   await page.goto('/?mode=live#projects');
 
+  await expect(page.getByRole('combobox', { name: 'Page Size' })).toHaveText('8');
   const rows = page.getByRole('row').filter({ hasText: /Repository \d+/ });
   await expect(rows).toHaveCount(8);
   await rows.nth(1).click();
@@ -69,6 +70,13 @@ test('Projects pagination keeps selection aligned across pages', async ({ page }
   await expect(rows).toHaveCount(8);
   await expect(page.locator('.project-detail-heading h3')).toHaveText('Repository 9');
   await page.getByRole('button', { name: 'Next Page' }).click();
+  await expect(page.locator('.project-detail-heading h3')).toHaveText('Repository 9');
+
+  const pageSize = page.getByRole('combobox', { name: 'Page Size' });
+  await expect(pageSize).toHaveText('8');
+  await pageSize.click();
+  await page.getByRole('option', { name: '20' }).click();
+  await expect(rows).toHaveCount(10);
   await expect(page.locator('.project-detail-heading h3')).toHaveText('Repository 9');
 });
 
