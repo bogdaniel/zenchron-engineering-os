@@ -272,7 +272,8 @@ test('Reviews syncs provider queues and submits GitHub PR reviews', async ({ pag
   await page.getByRole('button', { name: 'Conversations' }).click();
   await page.getByLabel('GitHub pull request review').fill('Draft for the selected PR 42');
   await search.fill('43');
-  await expect(page.locator('.reviews-detail-heading')).toContainText('No open pull requests');
+  await expect(page.locator('.reviews-provider-card').filter({ hasText: '#43' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.reviews-detail-heading')).toContainText('Selected item is outside the current queue filters');
   await expect(page.getByLabel('GitHub pull request review')).toHaveCount(0);
   await search.fill('');
   await expect(page.locator('.reviews-detail-heading')).toContainText('#42 Improve agent review flow');

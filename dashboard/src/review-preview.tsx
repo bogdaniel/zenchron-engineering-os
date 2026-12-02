@@ -40,10 +40,10 @@ const reviewPreviewPullRequests = [
 ];
 
 const reviewPreviewCardDetails: Record<number, ReviewSignals & {
-  openedAge?: string; commits?: number; additions?: number; deletions?: number; updatedAge?: string;
+  openedAge?: string; commits?: number; files?: number; additions?: number; deletions?: number; updatedAge?: string;
 }> = {
   4827: { category: 'Feature', risk: 78, evidence: 94, ciPassed: true, comments: 3, otherReviewers: 2,
-    openedAge: '2h ago', commits: 12, additions: 427, deletions: 68, updatedAge: '18m ago' },
+    openedAge: '2h ago', commits: 12, files: 6, additions: 427, deletions: 68, updatedAge: '18m ago' },
   4819: { category: 'Fix', risk: 42, evidence: 100, ciPassed: true, comments: 2, otherReviewers: 1 },
   4816: { category: 'Refactor', risk: 55, evidence: 96, ciPassed: true, comments: 0, otherReviewers: 3 },
   4812: { category: 'Security', risk: 91, evidence: 87, ciPassed: false, comments: 5, otherReviewers: 2 },
@@ -163,29 +163,47 @@ export function useMockReviews(): ReviewsSource {
     issues: { items: [], loading: false, failed: false, syncing: false },
     runs: { items: [], loading: false, failed: false, syncing: false },
     view: (pullRequest) => {
-      const status = pullRequest && statusOf(pullRequest);
-      const merged = Boolean(pullRequest && mergedNumbers.includes(pullRequest.number));
-      const details = pullRequest && reviewPreviewCardDetails[pullRequest.number];
+      if (!pullRequest) return {
+        stages: [],
+        conversation: { note: 'Select a pull request to view its conversation.', announced: false },
+        stats: {},
+        governance: {},
+        mergeLabel: 'Merge to Trusted-main',
+      };
+      const status = statusOf(pullRequest);
+      const merged = mergedNumbers.includes(pullRequest.number);
+      const details = reviewPreviewCardDetails[pullRequest.number];
       return {
-        badge: pullRequest && (merged ? 'Merged' : statusLabels[status!]),
-        metadata: !pullRequest ? undefined : details?.commits !== undefined
+        badge: merged ? 'Merged' : statusLabels[status],
+        metadata: details?.commits !== undefined
           ? `Opened by ${pullRequest.user.login} · ${details.openedAge} · ${details.commits} commits · +${details.additions} −${details.deletions} · Updated ${details.updatedAge}`
           : `${reviewPreviewProject.name} · opened by ${pullRequest.user.login}`,
-        stages: [
+        stages: details ? [
           status === 'approved' ? '3/3 approved' : status === 'changes-requested' ? '1/3 approved' : '2/3 approved',
-          '94% complete', 'All passed', '8/8 passed', merged ? 'Merged to trusted-main' : 'Ready',
-        ],
+          `${details.evidence}% complete`, details.ciPassed ? 'All passed' : 'Failed',
+          details.ciPassed ? '8/8 passed' : 'Failed', merged ? 'Merged to trusted-main' : 'Ready',
+        ] : [statusLabels[status]],
         conversation: {
-          note: pullRequest && statuses[pullRequest.number] === 'changes-requested'
+          note: statuses[pullRequest.number] === 'changes-requested'
             ? `Changes requested on PR #${pullRequest.number} · simulated locally for this preview.`
             : 'Existing GitHub conversation history is not synchronized yet.',
           announced: status === 'changes-requested',
         },
-        diff: { file: 'src/review/evidence_capture.ts', added: '+37', removed: '−12', thread },
-        stats: { files: '6', added: '+427', commits: '12', removed: '−68', risk: '78 / 100 (High)', evidence: '94%' },
-        evidencePercent: 94,
-        checks: { summary: '8/8 All Passed', items: checks },
-        governance: { strategy: 'Squash & Merge', target: 'trusted-main', policy: 'Core Product v2.4' },
+        diff: details?.commits === undefined ? undefined
+          : { file: 'src/review/evidence_capture.ts', added: '+37', removed: '−12', thread },
+        stats: {
+          files: details?.files === undefined ? undefined : String(details.files),
+          added: details?.additions === undefined ? undefined : `+${details.additions}`,
+          commits: details?.commits === undefined ? undefined : String(details.commits),
+          removed: details?.deletions === undefined ? undefined : `−${details.deletions}`,
+          risk: details ? `${details.risk} / 100` : undefined,
+          evidence: details ? `${details.evidence}%` : undefined,
+        },
+        evidencePercent: details?.evidence,
+        checks: details?.commits === undefined ? undefined
+          : { summary: details.ciPassed ? '8/8 All Passed' : 'Checks failed', items: checks },
+        governance: details?.commits !== undefined ? { strategy: 'Squash & Merge', target: 'trusted-main', policy: 'Core Product v2.4' }
+          : { target: pullRequest.base.ref },
         mergeLabel: merged ? 'Merged to Trusted-main' : 'Merge to Trusted-main',
       };
     },
