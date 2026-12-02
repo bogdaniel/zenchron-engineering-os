@@ -7,6 +7,9 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
 
 - The canonical managed dashboard is `http://127.0.0.1:8080`; its installed revision during this audit was
   `9abf0aca88517721ae843095da806e62e33e9cba`. The source branch under review is separate from that installed binary.
+- On this resumed turn, the authenticated browser bridge reported that its browser access host was unavailable.
+  `curl http://127.0.0.1:8080/api/v1/system/status` could not connect; the documented `./dev.sh` launcher returned
+  successfully, but the port remained unavailable. No canonical Live state was inspected or changed in this turn.
 - Source branch `fix/dashboard-reconciliation` is proposed in
   [open PR #577](https://github.com/bogdaniel/zenchron-engineering-os/pull/577) against the installed revision above.
   Code/test head `f0cf295` passed full CI run
