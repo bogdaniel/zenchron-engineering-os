@@ -23,13 +23,13 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
 - Latest continuation on 2026-12-02: `./dev.sh` exited with `managed control plane did not report the active release:
   context deadline exceeded`; ports 8080 and 4173 both refused connections. The CUA browser inventory confirmed the
   browser access host was unavailable. Canonical verification is blocked by the local managed control plane, not by
-  an application test failure; no Live operation was attempted. PR #577 is open at `b919c53`, GitHub reports
-  `mergeable: true` / `mergeable_state: blocked`, and the head has zero Actions runs and zero check runs. There is no
-  merge conflict; the exact blocking review/check requirement is not exposed by these responses. The code/test head
-  `75d3b36` has focused Workspace E2E plus the required local checks recorded below; the most recent full CI evidence
-  is on earlier code head `eb95966`. The documentation-only evidence commits `b919c53`, `da1e8c4`, and `8ceefbc`
-  contain no dashboard code changes. After the latest push, GitHub still reports `mergeable: true` /
-  `mergeable_state: blocked`, with zero Actions runs and zero check runs on exact head `8ceefbc`.
+  an application test failure; no Live operation was attempted. On the latest status query, PR #577 remained open at
+  head `4d4c16a`; GitHub reported `mergeable: true` / `mergeable_state: blocked`, with zero Actions runs and zero
+  check runs for that head. The comparison showed no merge conflict; the exact blocking review/check requirement is
+  not exposed by these responses. The code/test head `75d3b36` has focused Workspace E2E plus required local checks
+  recorded below; the most recent full CI evidence is on earlier code head `eb95966`. The later evidence commits
+  `b919c53`, `da1e8c4`, `8ceefbc`, and `4d4c16a` only update reconciliation documentation. Issues #573 and #578 remain
+  open and now have comments distinguishing the passing isolated tests from required canonical Live verification.
 - Source branch `fix/dashboard-reconciliation` is proposed in
   [open PR #577](https://github.com/bogdaniel/zenchron-engineering-os/pull/577) against the installed revision above.
   Code/test head `f0cf295` passed full CI run
