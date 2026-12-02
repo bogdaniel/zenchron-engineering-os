@@ -14,7 +14,9 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   typecheck/build, full Playwright suite, and first-workflow browser suite). The PR is unmerged; branch behavior is not
   installed at port 8080, and the reproduced Settings navigation regression still requires post-deployment verification.
   Latest docs-only PR head `b7f69081c2109deacc687a81c8789ba45c48620c` also passed full CI run
-  [46830069356](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46830069356).
+  [46830069356](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46830069356). Current docs-only head
+  `70c882a` passed CI run [46860614288](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46860614288)
+  (Go, macOS, dashboard typecheck/build, full Playwright, and first-workflow browser suite).
 - The canonical authenticated Chrome session was inspected at the supplied URLs:
   `http://127.0.0.1:8080/?mode=mock#settings` and `http://127.0.0.1:8080/?mode=live#settings`. Switching only
   `mode` preserves the Settings route and uses the same page layout. The same parameter-only route pattern was
