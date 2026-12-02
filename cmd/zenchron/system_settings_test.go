@@ -1,0 +1,108 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestOrganizationSettingsRequireConfiguredAdministratorAndPersist(t *testing.T) {
+	productID := strings.Repeat("a", 32)
+	productRecord := product{ID: productID, Name: "Core", RepositoryIDs: []string{}, CreatedAt: time.Now(), UpdatedAt: time.Now()}
+	path := filepath.Join(t.TempDir(), "products.json")
+	store := &productStore{items: map[string]product{productID: productRecord}, path: path}
+	if err := store.persistLocked(); err != nil {
+		t.Fatalf("persist product fixture: %v", err)
+	}
+	body := `{"expected_revision":0,"name":"Zenchron","slug":"zenchron","timezone":"Europe/Bucharest","default_product_id":"` + productID + `"}`
+
+	for _, access := range []requestAccess{{user: "operator"}, {enforced: true, user: "viewer", policy: &accessFile{}}} {
+		response := updateOrganizationRequest(store, access, body)
+		if response.Code != http.StatusForbidden {
+			t.Fatalf("non-admin update returned HTTP %d, want forbidden", response.Code)
+		}
+	}
+	admin := requestAccess{enforced: true, user: "operator", admin: true, policy: &accessFile{Admins: []string{"operator"}}}
+	response := updateOrganizationRequest(store, admin, body)
+	var saved organizationSettings
+	if err := json.NewDecoder(response.Body).Decode(&saved); err != nil || response.Code != http.StatusOK || saved.Revision != 1 {
+		t.Fatalf("admin update = %#v, decode error = %v, HTTP %d", saved, err, response.Code)
+	}
+	productsState, err := os.ReadFile(path)
+	if err != nil || strings.Contains(string(productsState), "organization_settings") {
+		t.Fatalf("profile update changed the legacy products snapshot: %s, error %v", productsState, err)
+	}
+	if _, err := os.Stat(organizationSettingsPath(path)); err != nil {
+		t.Fatalf("organization settings snapshot was not written: %v", err)
+	}
+
+	reopened, err := openProductStore(path)
+	if err != nil || reopened.organizationSettings == nil || *reopened.organizationSettings != saved {
+		t.Fatalf("reloaded organization settings = %#v, error %v; want %#v", reopened, err, saved)
+	}
+	if linked, exists := reopened.items[productID]; !exists || linked.ID != productID {
+		t.Fatalf("slug update changed its stable product reference: %#v", reopened.items)
+	}
+	stale := updateOrganizationRequest(reopened, admin, body)
+	if stale.Code != http.StatusConflict || reopened.organizationSettings.Revision != 1 {
+		t.Fatalf("stale update returned HTTP %d or changed revision to %d", stale.Code, reopened.organizationSettings.Revision)
+	}
+}
+
+func TestOrganizationSettingsReadRedactsInaccessibleDefaultProduct(t *testing.T) {
+	now := time.Now().UTC()
+	accessibleID, hiddenID := strings.Repeat("d", 32), strings.Repeat("e", 32)
+	store := &productStore{items: map[string]product{
+		accessibleID: {ID: accessibleID, Name: "Visible", RepositoryIDs: []string{}, CreatedAt: now, UpdatedAt: now,
+			AccessRepositories: map[string]string{"project-visible": "github.com/acme/visible"}},
+		hiddenID: {ID: hiddenID, Name: "Hidden", RepositoryIDs: []string{}, CreatedAt: now, UpdatedAt: now,
+			AccessRepositories: map[string]string{"project-hidden": "github.com/acme/hidden"}},
+	}, organizationSettings: &organizationSettings{Revision: 1, Name: "Acme", Slug: "acme", Timezone: "UTC",
+		DefaultProductID: hiddenID, UpdatedAt: now}}
+	request := withRequestAccess(jsonRequest(http.MethodGet, "/api/v1/system/organization", nil),
+		requestAccess{enforced: true, user: "viewer", repositories: []string{"github.com/acme/visible"}, policy: &accessFile{}})
+	response := httptest.NewRecorder()
+	store.organization(response, request)
+	var result organizationSettingsResponse
+	if err := json.NewDecoder(response.Body).Decode(&result); err != nil || response.Code != http.StatusOK || result.CanEdit ||
+		result.Settings == nil || result.Settings.DefaultProductID != "" || len(result.Products) != 1 ||
+		result.Products[0].ID != accessibleID || result.Products[0].Name != "Visible" {
+		t.Fatalf("organization read leaked inaccessible product: %#v, decode error = %v, HTTP %d", result, err, response.Code)
+	}
+}
+
+func TestOrganizationSettingsRejectInvalidUpdatesWithoutMutation(t *testing.T) {
+	productID := strings.Repeat("b", 32)
+	now := time.Now().UTC()
+	current := &organizationSettings{Revision: 1, Name: "Existing", Slug: "existing", Timezone: "UTC",
+		DefaultProductID: productID, UpdatedAt: now}
+	store := &productStore{items: map[string]product{productID: {ID: productID, Name: "Core", RepositoryIDs: []string{}, CreatedAt: now, UpdatedAt: now}},
+		organizationSettings: current, path: filepath.Join(t.TempDir(), "missing", "products.json")}
+	admin := requestAccess{enforced: true, admin: true, policy: &accessFile{Admins: []string{"operator"}}}
+
+	for _, body := range []string{
+		`{"expected_revision":1,"name":"Changed","slug":"bad slug","timezone":"UTC","default_product_id":"` + productID + `"}`,
+		`{"expected_revision":1,"name":"Changed","slug":"changed","timezone":"Mars/Olympus","default_product_id":"` + productID + `"}`,
+		`{"expected_revision":1,"name":"Changed","slug":"changed","timezone":"Local","default_product_id":"` + productID + `"}`,
+		`{"expected_revision":1,"name":"Changed","slug":"changed","timezone":"UTC","default_product_id":"` + strings.Repeat("c", 32) + `"}`,
+		`{"expected_revision":1,"name":"Changed","slug":"changed","timezone":"UTC","default_product_id":"` + productID + `"}`,
+	} {
+		response := updateOrganizationRequest(store, admin, body)
+		if response.Code == http.StatusOK || store.organizationSettings != current || current.Name != "Existing" || current.Revision != 1 {
+			t.Fatalf("invalid or unpersistable update returned HTTP %d and state %#v", response.Code, store.organizationSettings)
+		}
+	}
+}
+
+func updateOrganizationRequest(store *productStore, access requestAccess, body string) *httptest.ResponseRecorder {
+	request := jsonRequest(http.MethodPut, "/api/v1/system/organization", strings.NewReader(body))
+	request = withRequestAccess(request, access)
+	response := httptest.NewRecorder()
+	store.updateOrganization(response, request)
+	return response
+}

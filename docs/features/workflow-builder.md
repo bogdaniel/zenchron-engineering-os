@@ -90,15 +90,16 @@ flowchart LR
   below. Auto-layout preserves model order, so Code Reviewer stays above Test Generator and Coverage Analyzer.
 - The Settings tab edits the saved name, description, and status in the General card; "Save Settings" is the same
   save. Repository, target branch, execution limits, connected services, and notifications are Unavailable.
-- The version badge reads `v<version> (<Status>)`. Versions lists the one saved version with its save time; there is
-  nothing to compare, restore, or publish.
+- The version badge reads `v<version> (<Status>)`. Versions lists the current persisted revision and its save time;
+  historical revisions cannot be retrieved, compared, restored, or published.
 - The canvas Run action remains unavailable because plans are approved from Objectives. The Run Preview makes no
   claim that a workflow ran; it directs the user to compile the workflow in an Objective plan. WorkGraph run history
   remains visible from Objectives and Product Workspace.
 - The inspector's Prompt, Variables, and Advanced tabs are disabled; Routing Parameters, Budgets & Limits, Retry
   Rules, and Execution Conditions read Unavailable because only a component's name and description are stored.
-- Runs, Schedules, and Permissions show their headings with "Unavailable" values, an empty state that gives the reason,
-  and disabled controls.
+- Runs explicitly state that workflow-linked history is unavailable because WorkGraph runs cannot be reliably
+  associated with the selected workflow and version; execution and run review stay on the Objective's WorkGraph.
+  Schedules and Permissions show "Unavailable" with the reason and disabled controls.
 - On phones, Run Status shows the component and connection counts and "Not run", Task Progress lists the stages
   derived from the saved graph as "Not run", and Approvals lists each Human Approval component as "Not requested".
 

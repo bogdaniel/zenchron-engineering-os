@@ -57,6 +57,7 @@ type productConfigurationRevision struct {
 type productStore struct {
 	mu                            sync.RWMutex
 	items                         map[string]product
+	organizationSettings          *organizationSettings
 	organizationKnowledgeRevision int
 	organizationKnowledge         []productKnowledge
 	path                          string
@@ -152,29 +153,38 @@ func openProductStore(path string) (*productStore, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load products: %w", err)
 	}
-	if !exists {
-		return store, nil
-	}
-	if state.Version != stateFileVersion || state.Items == nil {
-		return nil, fmt.Errorf("load products: unsupported or invalid state")
-	}
-	for id, item := range state.Items {
-		if id != item.ID || !validStoredProduct(item) {
-			return nil, fmt.Errorf("load products: invalid record %q", id)
+	if exists {
+		if state.Version != stateFileVersion || state.Items == nil {
+			return nil, fmt.Errorf("load products: unsupported or invalid state")
 		}
+		for id, item := range state.Items {
+			if id != item.ID || !validStoredProduct(item) {
+				return nil, fmt.Errorf("load products: invalid record %q", id)
+			}
+		}
+		if state.OrganizationKnowledge == nil {
+			state.OrganizationKnowledge = []productKnowledge{}
+		}
+		if !validProductKnowledge(state.OrganizationKnowledge, state.OrganizationKnowledgeRevision, productKnowledgeOrganization) {
+			return nil, fmt.Errorf("load products: invalid organization knowledge")
+		}
+		if !validOrganizationKnowledge(state.OrganizationKnowledge, state.Items) {
+			return nil, fmt.Errorf("load products: organization knowledge has no matching product source")
+		}
+		store.items = state.Items
+		store.organizationKnowledgeRevision = state.OrganizationKnowledgeRevision
+		store.organizationKnowledge = state.OrganizationKnowledge
 	}
-	if state.OrganizationKnowledge == nil {
-		state.OrganizationKnowledge = []productKnowledge{}
+	var settingsState organizationSettingsState
+	settingsExists, err := loadStateFile(organizationSettingsPath(path), &settingsState)
+	if err != nil {
+		return nil, fmt.Errorf("load organization settings: %w", err)
 	}
-	if !validProductKnowledge(state.OrganizationKnowledge, state.OrganizationKnowledgeRevision, productKnowledgeOrganization) {
-		return nil, fmt.Errorf("load products: invalid organization knowledge")
+	if settingsExists && (settingsState.Version != stateFileVersion || settingsState.Settings == nil ||
+		!validStoredOrganizationSettings(*settingsState.Settings, store.items)) {
+		return nil, fmt.Errorf("load organization settings: unsupported or invalid state")
 	}
-	if !validOrganizationKnowledge(state.OrganizationKnowledge, state.Items) {
-		return nil, fmt.Errorf("load products: organization knowledge has no matching product source")
-	}
-	store.items = state.Items
-	store.organizationKnowledgeRevision = state.OrganizationKnowledgeRevision
-	store.organizationKnowledge = state.OrganizationKnowledge
+	store.organizationSettings = settingsState.Settings
 	return store, nil
 }
 

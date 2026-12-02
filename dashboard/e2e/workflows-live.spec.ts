@@ -340,7 +340,7 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   await expect(page.locator('.workflow-run-metric b')).toHaveText(['Unavailable', 'Unavailable', 'Unavailable', 'Unavailable']);
   await expect(page.locator('.workflow-table-row')).toHaveCount(0);
   await expect(emptyStates).toHaveText(
-    /^No runs are recorded on this canvas\. Select this workflow in an Objective plan to execute it through WorkGraph/
+    /^Workflow-linked run history is unavailable because WorkGraph runs cannot be reliably associated with this workflow and version\. Select this workflow in an Objective plan to execute it through WorkGraph/
   );
   await expect(page.locator('.workflow-run-facts b')).toHaveText(['Unavailable', 'Unavailable', 'Unavailable']);
   for (const control of ['Run Workflow', 'View all →', /Export logs/, 'Review Approval']) {

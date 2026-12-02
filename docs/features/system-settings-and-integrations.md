@@ -19,13 +19,18 @@ flowchart LR
     Worker[Local worker] -->|"PUT /api/v1/workers/{id}/heartbeat<br/>endpoint flag, CLI readiness"| CP
     Shell -->|"facts as props · designPreview = mode is mock"| Page["SystemPage · dashboard/src/system.tsx<br/>one layout for #integrations and #settings"]
     Page -->|Mock| Mock["useMockSystem · system-preview-data.tsx<br/>fixtures in useState, actions change this tab only"]
-    Page -->|Live| Live["liveSystemSource · systemView.tsx<br/>pure function of the shell facts, no actions"]
+    Page -->|Live| Live["liveSystemSource + organization settings query<br/>one layout, real provider facts"]
     Mock --> Source{"SystemSource"}
     Live --> Source
     Source --> Cards["Provider cards · category filters · rail"]
     Cards -->|selected category has no providers| Empty["Accessible empty-category status"]
-    Source --> Settings["Profile · Policies · Permissions · Budgets<br/>Secrets · Controller · Notifications · Audit"]
-    Source -->|"actions absent"| Disabled["Disabled controls with a reason<br/>and a note in each card"]
+    Source --> Profile["Organization Profile · editable only to configured admins"]
+    Profile -->|"GET /api/v1/system/organization"| SettingsAPI[Go control plane]
+    Profile -->|"PUT with expected revision"| SettingsAPI
+    SettingsAPI --> Access["Existing access file · first admin seeded by operator"]
+    SettingsAPI --> Store[(Versioned atomic organization-settings.json snapshot)]
+    Source --> Settings["Policies · Permissions · Budgets<br/>Secrets · Controller · Notifications · Audit"]
+    Source -->|"unsupported contracts absent"| Disabled["Unavailable or read-only with a reason"]
 ```
 
 ## Behavior
@@ -51,16 +56,26 @@ flowchart LR
 - **Card status in full.** A card's link line is one line and truncates. Its options menu has "View status", which
   opens the full sentence in a dialog; the line also carries it as a tooltip. Settings informational dialogs expose
   a named close control, close on Escape, and restore focus to the invoking action or overflow-menu trigger.
-- **Live settings cards.** The control plane persists no organization settings, so the Live source has no actions:
-  profile fields read "Unavailable" and are disabled; Policies, Secrets, Notification Rules, and the audit table are
-  empty; Budgets reads "Unavailable" with "Not tracked" rows; Permissions shows the one real access rule (allowlisted
-  GitHub users, or the local workspace) with members unavailable. Each card carries a note saying why. Controller
-  Configuration shows the API status and the real facts as read-only rows: dashboard auth, state storage, online
-  workers, local checkouts, and the coding CLIs ready on online workers; version, run limits, and its switches are disabled.
-- **Live writes nothing.** Add Integration, Add Policy, Add Secret, Add Rule, Audit log, Import / Export, Activity &
-  audit, View Full Audit Log, Discard, Test Connections, and Save are disabled with a reason. The page sends no
-  request of its own; it reuses the shell's health, session, worker, and project queries. While those are loading or
-  have failed it shows zero counts and "Unavailable" statuses, never fixtures.
+- **Live organization profile.** Name, slug, IANA timezone, and the default accessible product load from
+  `GET /api/v1/system/organization`; only a configured administrator can save them with `PUT` and the current
+  revision. The control plane uses its existing versioned state loader and atomic writer for one sibling
+  `organization-settings.json` snapshot, rejects stale revisions, and rolls back an in-memory change if persistence
+  fails. The separate file keeps `products.json` readable by the currently installed version during rollback. A slug
+  is a singleton value in this one-organization control plane; product,
+  objective, workflow, and run references use stable IDs and never use this slug. A configured administrator can
+  create the profile when none is saved. A signed-in user without `ZENCHRON_ACCESS_FILE` remains read-only. Operators
+  seed the first administrator in that access file as documented in
+  [worker enrollment and project access](worker-enrollment-and-project-access.md).
+- **Other Live settings cards.** Policies, Secrets, Notification Rules, and audit remain unavailable or empty because
+  their persistence or delivery contracts are not implemented; Budgets reads "Unavailable" with "Not tracked" rows;
+  Permissions shows the real local/access-policy boundary read-only. Controller Configuration shows API status and
+  real facts as read-only rows: dashboard auth, state storage, online workers, local checkouts, and coding CLIs ready
+  on online workers; version, run limits, and switches remain unavailable.
+- **Live writes.** Only the organization profile Save / Discard controls can write, and only for a configured admin.
+  Add Integration, Add Policy, Add Secret, Add Rule, Audit log, Import / Export, Activity & audit, View Full Audit
+  Log, and Test Connections remain disabled with explanations. A success notice follows a confirmed API response;
+  failure retains the draft and reports the control-plane error. While other shell queries load or fail, they show
+  unavailable values and never fixtures.
 - **Mock.** Category filters, connection switches, secret reveal labels, provider menus, Add Integration, profile
   edits, policy and secret list changes, notification rules, Test Connections, Save, and Discard change fixture state
   in the tab only and say "preview" in their labels. Audit log opens the fixture events and Import / Export downloads
@@ -91,6 +106,11 @@ inspected platform-specific Darwin and Linux baselines. Run the focused Live rou
 ```sh
 cd dashboard && npm run test:e2e -- e2e/system.spec.ts --grep "settings and integrations"
 ```
+
+The focused `Live organization profile saves confirmed revisions and preserves edits after failure` browser spec
+uses a controlled API response to cover administrator affordances, confirmation, reload rendering, and draft retention;
+the Go `TestOrganizationSettings` cases cover real validation, configured-admin enforcement, conflicts, atomic
+persistence/reload, and rollback. This route fixture is not a canonical authenticated-installation verification.
 
 `dashboard/e2e/z_run_evidence.spec.ts` ("Settings reports which coding CLIs are ready on online workers") checks the
 coding-CLI sentence on the Local workers card.

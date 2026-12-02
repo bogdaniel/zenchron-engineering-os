@@ -11,7 +11,7 @@ import { SystemStatusCompanionPanel } from './systemStatusCompanion';
 import { PanelCard } from './PanelCard';
 import { PanelHeading } from './PanelHeading';
 import { useMockSystem } from './system-preview-data';
-import { liveSystemSource, type SystemFacts, type SystemInfo, type SystemSource } from './systemView';
+import { liveSystemSource, type SystemFacts, type SystemInfo, type SystemProfile, type SystemSource } from './systemView';
 import './system.css';
 import './system-preview.css';
 
@@ -40,8 +40,9 @@ function Status({ children, healthy = true }: { children: string; healthy?: bool
   </Badge>;
 }
 
-function StaticField({ label, value, onChange, options }: { label: string; value: string; onChange?: (value: string) => void; options?: string[] }) {
-  return <label className="system-preview-field"><span>{label}</span>{options
+function StaticField({ label, value, onChange, options }: { label: string; value: string; onChange?: (value: string) => void;
+  options?: (string | { value: string; label: string })[] }) {
+  return <label className="system-preview-field"><span>{label}</span>{options?.length
     ? <Select aria-label={label} value={value} disabled={!onChange} onChange={(next) => next && onChange?.(next)} data={options} />
     : <TextInput aria-label={label} value={value} disabled={!onChange} onChange={(event) => onChange?.(event.currentTarget.value)} />}</label>;
 }
@@ -120,7 +121,85 @@ function SystemUpdatePanel({ designPreview, canManage }: { designPreview: boolea
 
 export function SystemPage({ section, designPreview = false, canManageUpdates, ...facts }: SystemPageProps) {
   const mock = useMockSystem();
-  const source = designPreview ? mock : liveSystemSource(facts);
+  const queryClient = useQueryClient();
+  const organizationSchema = z.object({
+    settings: z.object({ revision: z.number(), name: z.string(), slug: z.string(), timezone: z.string(),
+      default_product_id: z.string(), updated_at: z.string() }).nullable(),
+    can_edit: z.boolean(),
+    products: z.array(z.object({ id: z.string(), name: z.string() })),
+  });
+  const organization = useQuery({
+    queryKey: ['system-organization'],
+    enabled: !designPreview,
+    queryFn: async () => {
+      const response = await fetch('/api/v1/system/organization');
+      if (!response.ok) throw new Error((await response.text()).trim() || `Organization settings failed: ${response.status}`);
+      return organizationSchema.parse(await response.json());
+    },
+  });
+  const [profileDraft, setProfileDraft] = useState<SystemProfile | null>(null);
+  const [profileDraftRevision, setProfileDraftRevision] = useState<number | null>(null);
+  const [profileNotice, setProfileNotice] = useState('');
+  const profileSave = useMutation({
+    mutationFn: async (profile: SystemProfile) => {
+      const response = await fetch('/api/v1/system/organization', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          expected_revision: profileDraftRevision ?? organization.data?.settings?.revision ?? 0,
+          name: profile.name, slug: profile.slug, timezone: profile.timezone, default_product_id: profile.product,
+        }),
+      });
+      if (!response.ok) throw new Error((await response.text()).trim() || `Save failed: ${response.status}`);
+      return organizationSchema.shape.settings.unwrap().parse(await response.json());
+    },
+    onSuccess: async (saved) => {
+      queryClient.setQueryData(['system-organization'], (current: z.infer<typeof organizationSchema> | undefined) =>
+        current ? { ...current, settings: saved } : current);
+      setProfileDraft(null);
+      setProfileDraftRevision(null);
+      setProfileNotice('Organization profile saved.');
+      await queryClient.invalidateQueries({ queryKey: ['system-organization'] });
+    },
+  });
+  const liveSource = liveSystemSource(facts);
+  const storedProfile = organization.data?.settings;
+  const liveProfile: SystemProfile = storedProfile
+    ? { name: storedProfile.name, slug: storedProfile.slug, timezone: storedProfile.timezone,
+      product: storedProfile.default_product_id }
+    : organization.data?.can_edit ? { name: '', slug: '', timezone: '', product: '' }
+      : { name: 'Unavailable', slug: 'Unavailable', timezone: 'Unavailable', product: 'Unavailable' };
+  const source: SystemSource = designPreview ? mock : {
+    ...liveSource,
+    profile: profileDraft ?? liveProfile,
+    profileOptions: {
+      timezone: organization.data?.can_edit || storedProfile ? [] : liveSource.profileOptions.timezone,
+      product: storedProfile ? (organization.data?.products ?? []).map(({ id, name }) => ({ value: id, label: name }))
+        : organization.data?.can_edit ? organization.data.products.map(({ id, name }) => ({ value: id, label: name }))
+          : liveSource.profileOptions.product,
+    },
+    notes: { ...liveSource.notes, profile: organization.error instanceof Error
+      ? 'Organization profile could not be loaded.'
+      : organization.data?.can_edit
+        ? storedProfile ? 'Organization profile values are persisted by the control plane.'
+          : 'No organization profile is configured yet. Save the first profile to persist these values.'
+        : storedProfile ? 'Only an administrator listed in the configured access policy can edit organization profile values.'
+          : liveSource.notes.profile },
+    changesPending: !profileSave.isPending && profileDraft !== null && JSON.stringify(profileDraft) !== JSON.stringify(liveProfile),
+    notice: profileSave.isPending ? 'Saving organization profile…'
+      : profileSave.error instanceof Error ? profileSave.error.message : profileNotice,
+    profileActions: organization.data?.can_edit ? {
+      setProfile: (change) => {
+        profileSave.reset(); setProfileNotice('');
+        setProfileDraftRevision((current) => current ?? organization.data?.settings?.revision ?? 0);
+        setProfileDraft((current) => ({ ...(current ?? liveProfile), ...change }));
+      },
+      save: () => { if (profileDraft) profileSave.mutate(profileDraft); },
+      discard: () => {
+        profileSave.reset(); setProfileDraft(null); setProfileDraftRevision(null); setProfileNotice('');
+        void queryClient.invalidateQueries({ queryKey: ['system-organization'] });
+      },
+    } : undefined,
+  };
   const [auditOpen, setAuditOpen] = useState(false);
   const { audit } = source;
   const hasAudit = audit.events.length > 0;
@@ -189,7 +268,7 @@ function ManagedOAuthSetupPanel() {
 }
 
 function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSection; source: SystemSource; onShowAudit: () => void }) {
-  const { actions, profile, controller, audit } = source;
+  const { actions, profileActions, profile, controller, audit } = source;
   const [category, setCategory] = useState('All');
   const [selectedSettingsSection, setSelectedSettingsSection] = useState('profile');
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
@@ -201,6 +280,12 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const infoReturnFocus = useRef<HTMLElement | null>(null);
   const locked = actions ? undefined : noActionsReason;
+  const profileValidationError = profileActions
+    ? !profile.name.trim() ? 'Organization name is required.'
+      : !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(profile.slug) ? 'Use a lowercase slug with letters, numbers, and internal hyphens.'
+        : !profile.timezone || !validTimezone(profile.timezone) ? 'Enter a valid IANA timezone.'
+          : !profile.product ? 'Select a default product.' : ''
+    : '';
   const note = (key: keyof SystemSource['notes']) => source.notes[key] && <p className="system-preview-note">{source.notes[key]}</p>;
   const visibleProviders = source.providers.filter((provider) => category === 'All' || provider.category === category);
   const providerExists = source.providers.some((provider) => provider.name.toLowerCase() === newProvider.trim().toLowerCase());
@@ -343,14 +428,18 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
         <PanelCard id="system-preview-profile" className="system-preview-card system-preview-profile" withBorder>
           <SettingsHeading title="Organization Profile" icon={<IconBuilding size={15} />} />
           <div className="system-preview-profile-fields">
-            <StaticField label="Organization Name" value={profile.name} onChange={actions && ((name) => actions.setProfile({ name }))} />
-            <StaticField label="Organization Slug" value={profile.slug} onChange={actions && ((slug) => actions.setProfile({ slug }))} />
+            <StaticField label="Organization Name" value={profile.name}
+              onChange={profileActions ? (name) => profileActions.setProfile({ name }) : actions && ((name) => actions.setProfile({ name }))} />
+            <StaticField label="Organization Slug" value={profile.slug}
+              onChange={profileActions ? (slug) => profileActions.setProfile({ slug }) : actions && ((slug) => actions.setProfile({ slug }))} />
             <StaticField label="Timezone" value={profile.timezone} options={source.profileOptions.timezone}
-              onChange={actions && ((timezone) => actions.setProfile({ timezone }))} />
+              onChange={profileActions ? (timezone) => profileActions.setProfile({ timezone }) : actions && ((timezone) => actions.setProfile({ timezone }))} />
             <StaticField label="Default Product" value={profile.product} options={source.profileOptions.product}
-              onChange={actions && ((product) => actions.setProfile({ product }))} />
+              onChange={profileActions ? (product) => profileActions.setProfile({ product }) : actions && ((product) => actions.setProfile({ product }))} />
           </div>
-          {note('profile')}
+          {profileValidationError && <p className="system-preview-note" role="alert">{profileValidationError}</p>}
+          {source.notes.profile === 'Organization profile could not be loaded.'
+            ? <p className="system-preview-note" role="alert">{source.notes.profile}</p> : note('profile')}
         </PanelCard>
         <PanelCard id="system-preview-policy" className="system-preview-card system-preview-policy" withBorder>
           <SettingsHeading title="Policies" icon={<IconShieldCheck size={15} />} />
@@ -435,12 +524,22 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
         </PanelCard>
       </div>
       <div className="system-preview-actions">
-        {source.notice && <span role="status">{source.notice}</span>}
-        <button type="button" disabled={!source.changesPending} onClick={() => actions?.discard()}>Discard Changes</button>
+        {source.notice && <span role={profileSaveError(source) ? 'alert' : 'status'}>{source.notice}</span>}
+        <button type="button" disabled={!source.changesPending} onClick={() => { actions?.discard(); profileActions?.discard(); }}>Discard Changes</button>
         <button type="button" disabled={!source.connectionTest} title={source.connectionTest ? undefined : locked}
           onClick={() => showInfo(source.connectionTest ?? null)}>Test Connections</button>
-        <button type="button" className="primary" disabled={!source.changesPending} onClick={() => actions?.save()}>✓ Save Changes</button>
+        <button type="button" className="primary" disabled={!source.changesPending || Boolean(profileValidationError)}
+          onClick={() => { actions?.save(); profileActions?.save(); }}>✓ Save Changes</button>
       </div>
     </div>
   </div>;
+}
+
+function validTimezone(value: string) {
+  try { new Intl.DateTimeFormat('en', { timeZone: value }); return true; }
+  catch { return false; }
+}
+
+function profileSaveError(source: SystemSource) {
+  return source.notice !== '' && source.notice !== 'Organization profile saved.';
 }

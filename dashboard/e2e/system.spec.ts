@@ -22,7 +22,7 @@ test('settings and integrations routes show live runtime and honest provider sta
   const readyCLIs = [['codex-cli', reported.codex], ['claude-code', reported.claude]].filter(([, count]) => count)
     .map(([id, count]) => `${id} on ${count}`);
   await page.reload();
-  // Live has no settings to persist, so nothing on this page may write to the control plane.
+  // This local E2E control plane has no configured access policy, so profile writes stay disabled.
   const writes: string[] = [];
   page.on('request', (request) => { if (request.method() !== 'GET') writes.push(`${request.method()} ${request.url()}`); });
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Integrations' }).click();
@@ -234,4 +234,61 @@ test('GitHub integration status reflects control-plane write credential configur
   await page.reload();
   await expect(card).toContainText('Read-only sync');
   await expect(card).toContainText('need a configured control-plane credential');
+});
+
+test('Live organization profile saves confirmed revisions and preserves edits after failure', async ({ page }) => {
+  let settings: { revision: number; name: string; slug: string; timezone: string; default_product_id: string; updated_at: string } | null = null;
+  let rejectNextSave = false;
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill({ json: {
+    authenticated: true, local: false, login: 'admin',
+  } }));
+  await page.route('**/api/v1/system/organization', async (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: {
+      settings, can_edit: true, products: [{ id: 'product-1', name: 'Core Product' }],
+    } });
+    if (rejectNextSave) {
+      rejectNextSave = false;
+      return route.fulfill({ status: 500, body: 'could not persist organization settings' });
+    }
+    const body = route.request().postDataJSON() as {
+      expected_revision: number; name: string; slug: string; timezone: string; default_product_id: string;
+    };
+    expect(body.expected_revision).toBe(settings?.revision ?? 0);
+    settings = { revision: body.expected_revision + 1, name: body.name, slug: body.slug, timezone: body.timezone,
+      default_product_id: body.default_product_id, updated_at: new Date().toISOString() };
+    return route.fulfill({ json: settings });
+  });
+
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto('/?mode=live#settings');
+  await page.getByRole('textbox', { name: 'Organization Name' }).fill('Zenchron Engineering');
+  await page.getByRole('textbox', { name: 'Organization Slug' }).fill('zenchron-engineering');
+  await page.getByRole('textbox', { name: 'Timezone' }).fill('Mars/Olympus');
+  await expect(page.getByRole('alert')).toContainText('Enter a valid IANA timezone.');
+  await expect(page.getByRole('button', { name: /Save Changes/ })).toBeDisabled();
+  await page.getByRole('textbox', { name: 'Timezone' }).fill('Europe/Bucharest');
+  await page.getByRole('combobox', { name: 'Default Product' }).click();
+  await page.getByRole('option', { name: 'Core Product' }).click();
+  await page.screenshot({ path: 'test-results/organization-settings-admin-desktop.png', fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: 'test-results/organization-settings-admin-mobile.png', fullPage: true });
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.getByRole('button', { name: /Save Changes/ }).click();
+  await expect(page.getByRole('status')).toContainText('Organization profile saved.');
+  expect(settings).toMatchObject({ revision: 1, name: 'Zenchron Engineering', slug: 'zenchron-engineering',
+    timezone: 'Europe/Bucharest', default_product_id: 'product-1' });
+
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'Organization Name' })).toHaveValue('Zenchron Engineering');
+  await expect(page.getByRole('textbox', { name: 'Organization Slug' })).toHaveValue('zenchron-engineering');
+  await expect(page.getByRole('textbox', { name: 'Timezone' })).toHaveValue('Europe/Bucharest');
+  await expect(page.getByRole('combobox', { name: 'Default Product' })).toHaveValue('Core Product');
+
+  await page.getByRole('textbox', { name: 'Organization Name' }).fill('Uncommitted name');
+  rejectNextSave = true;
+  await page.getByRole('button', { name: /Save Changes/ }).click();
+  await expect(page.getByRole('alert')).toContainText('could not persist organization settings');
+  await expect(page.getByRole('textbox', { name: 'Organization Name' })).toHaveValue('Uncommitted name');
+  await expect(page.getByRole('button', { name: /Save Changes/ })).toBeEnabled();
 });
