@@ -246,7 +246,8 @@ test('delivery report shows an unknown result attempt while a run is active', as
 });
 
 test('delivery report retries a failed read and renders the recovered record', async ({ page }) => {
-  await page.clock.install();
+  const clockStart = new Date('2026-12-02T00:00:00Z');
+  await page.clock.install({ time: clockStart });
   await mockOrchestration(page, { graphs: [graph], plans: [plan] });
   let reportStatus = 503;
   let reportRequests = 0;
@@ -261,11 +262,19 @@ test('delivery report retries a failed read and renders the recovered record', a
     } : 'temporarily unavailable', reportStatus));
   });
   const panel = await openPlan(page);
+  await expect(panel.getByText('Delivery evidence')).toBeVisible();
+  await page.clock.pauseAt(new Date(clockStart.getTime() + 60_000));
   const report = panel.getByRole('region', { name: 'Objective delivery report' });
+  const firstResponse = page.waitForResponse((response) => response.url().includes(`/work-graphs/${graphID}/report`));
   await report.getByRole('button', { name: 'View delivery report' }).click();
+  await firstResponse;
+  await page.clock.fastForward(0);
   await expect(report.getByRole('alert')).toContainText('temporarily unavailable');
   reportStatus = 200;
+  const retryResponse = page.waitForResponse((response) => response.url().includes(`/work-graphs/${graphID}/report`));
   await report.getByRole('button', { name: 'Retry' }).click();
+  await retryResponse;
+  await page.clock.fastForward(0);
   await expect(report).toContainText(`WorkGraph ${graphID}`);
   await expect(report).toContainText(objective.title);
   expect(reportRequests).toBe(2);
