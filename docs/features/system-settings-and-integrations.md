@@ -27,6 +27,10 @@ flowchart LR
     Source --> Profile["Organization Profile · editable only to configured admins"]
     Profile -->|"GET /api/v1/system/organization"| SettingsAPI[Go control plane]
     Profile -->|"PUT with expected revision"| SettingsAPI
+    Profile -->|"unsaved draft"| DraftGuard[Confirm before discarding]
+    Profile -->|"save pending"| SaveGuard[Wait before navigating]
+    DraftGuard --> Navigation[Sidebar · history · mode switch · reload]
+    SaveGuard --> Navigation
     SettingsAPI --> Access["Existing access file · first admin seeded by operator"]
     SettingsAPI --> Store[(Versioned atomic organization-settings.json snapshot)]
     Source --> Settings["Policies · Permissions · Budgets<br/>Secrets · Controller · Notifications · Audit"]
@@ -78,8 +82,10 @@ flowchart LR
   Log, and Test Connections remain disabled with explanations. A success notice follows a confirmed API response;
   failure retains the draft and reports the control-plane error. Leaving a dirty Live profile through top-level
   navigation, browser history, mode switching, or reload asks before discarding it; canceling navigation keeps the
-  draft. A confirmed discard clears the guard and mode-specific profile state, while Mock remains tab-local and does
-  not install a reload guard. While other shell queries load or fail, they show unavailable values and never fixtures.
+  draft. While a save is in progress, route and mode changes are blocked with a clear wait message because the request
+  cannot be canceled safely. A confirmed discard clears the guard and mode-specific profile state, while Mock remains
+  tab-local and does not install a reload guard. While other shell queries load or fail, they show unavailable values
+  and never fixtures.
 - **Mock.** Category filters, connection switches, secret reveal labels, provider menus, Add Integration, profile
   edits, policy and secret list changes, notification rules, Test Connections, Save, and Discard change fixture state
   in the tab only and say "preview" in their labels. Audit log opens the fixture events and Import / Export downloads
@@ -115,10 +121,10 @@ The focused `Live organization profile saves confirmed revisions and preserves e
 uses a controlled API response to cover administrator affordances, confirmation, reload rendering, and draft retention;
 the Go `TestOrganizationSettings` cases cover real validation, configured-admin enforcement, conflicts, atomic
 persistence/reload, and rollback. This route fixture is not a canonical authenticated-installation verification.
-The focused `Live organization profile warns before (reloading|leaving) an unsaved draft` and `switching dashboard modes
-confirms and clears an unsaved Live Settings draft` browser cases verify that reload, sidebar/history navigation, and
-mode switching preserve a draft when canceled and clear it when confirmed. They use isolated API fixtures, not the
-canonical installation.
+The focused `Live organization profile warns before (reloading|leaving) an unsaved draft`, `switching dashboard modes
+confirms and clears an unsaved Live Settings draft`, and `Live organization profile saves confirmed revisions and
+preserves edits after failure` browser cases verify draft confirmation, failed-save retention, and blocked navigation
+while a write is in flight. They use isolated API fixtures, not the canonical installation.
 
 `dashboard/e2e/z_run_evidence.spec.ts` ("Settings reports which coding CLIs are ready on online workers") checks the
 coding-CLI sentence on the Local workers card.

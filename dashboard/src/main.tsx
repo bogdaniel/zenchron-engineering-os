@@ -113,9 +113,14 @@ function App() {
   const [settingsHasPendingChanges, setSettingsHasPendingChanges] = useState(false);
   const settingsPendingRef = useRef(settingsHasPendingChanges);
   settingsPendingRef.current = settingsHasPendingChanges;
-  const updateSettingsPending = useCallback((pending: boolean) => {
+  const [settingsSaveInProgress, setSettingsSaveInProgress] = useState(false);
+  const settingsSavePendingRef = useRef(settingsSaveInProgress);
+  settingsSavePendingRef.current = settingsSaveInProgress;
+  const updateSettingsPending = useCallback((pending: boolean, saving: boolean) => {
     settingsPendingRef.current = pending;
     setSettingsHasPendingChanges(pending);
+    settingsSavePendingRef.current = saving;
+    setSettingsSaveInProgress(saving);
   }, []);
   const skipHashChangeAt = useRef('');
   const searchInput = useRef<HTMLInputElement>(null);
@@ -131,16 +136,23 @@ function App() {
         if (skip) return;
       }
       const page = pageFromHash();
-      const leavingSettings = activePageRef.current === 'settings' && settingsPendingRef.current &&
-        page !== 'settings' && page !== 'integrations';
-      if (leavingSettings && !window.confirm('Discard unsaved Settings changes?')) {
+      const leavingSettings = activePageRef.current === 'settings' && page !== 'settings' && page !== 'integrations';
+      if (leavingSettings && settingsSavePendingRef.current) {
+        window.alert('Settings are saving. Wait for the save to finish before navigating.');
         if (event.type === 'popstate') {
           skipHashChangeAt.current = location;
           window.history.forward();
         }
         return;
       }
-      if (leavingSettings) updateSettingsPending(false);
+      if (leavingSettings && settingsPendingRef.current && !window.confirm('Discard unsaved Settings changes?')) {
+        if (event.type === 'popstate') {
+          skipHashChangeAt.current = location;
+          window.history.forward();
+        }
+        return;
+      }
+      if (leavingSettings && settingsPendingRef.current) updateSettingsPending(false, false);
       setActivePage(page);
       setMode(modeFromLocation());
     };
@@ -186,8 +198,12 @@ function App() {
   // requires a session. Both render the same pages. Hash-only navigation keeps `?mode=` in the address.
   const previewPage = mode === 'mock' && !loginRoute;
   const chooseMode = (next: DashboardMode) => {
+    if (settingsSaveInProgress) {
+      window.alert('Settings are saving. Wait for the save to finish before switching modes.');
+      return;
+    }
     if (settingsHasPendingChanges && !window.confirm('Discard unsaved Settings changes?')) return;
-    if (settingsHasPendingChanges) updateSettingsPending(false);
+    if (settingsHasPendingChanges) updateSettingsPending(false, false);
     const url = new URL(window.location.href);
     url.searchParams.set('mode', next);
     window.history.pushState({}, '', url);
@@ -200,10 +216,13 @@ function App() {
   const goToPage = (href: string) => {
     const page = href.slice(1);
     if (!pageIDs.includes(page)) return;
-    const leavingSettings = activePage === 'settings' && settingsHasPendingChanges &&
-      page !== 'settings' && page !== 'integrations';
-    if (leavingSettings && !window.confirm('Discard unsaved Settings changes?')) return;
-    if (leavingSettings) updateSettingsPending(false);
+    const leavingSettings = activePage === 'settings' && page !== 'settings' && page !== 'integrations';
+    if (leavingSettings && settingsSaveInProgress) {
+      window.alert('Settings are saving. Wait for the save to finish before navigating.');
+      return;
+    }
+    if (leavingSettings && settingsHasPendingChanges && !window.confirm('Discard unsaved Settings changes?')) return;
+    if (leavingSettings && settingsHasPendingChanges) updateSettingsPending(false, false);
     const oneShotParams: Record<string, string[]> = {
       objectives: ['create', 'product_id', 'objective', 'tab', 'workflow', 'project', 'graph_id', 'decision', 'publication_graph'],
       agents: ['profile'],

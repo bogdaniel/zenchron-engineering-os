@@ -21,7 +21,7 @@ interface SystemPageProps extends SystemFacts {
   section: SystemSection;
   designPreview?: boolean;
   canManageUpdates: boolean;
-  onPendingChangesChange: (pending: boolean) => void;
+  onPendingChangesChange: (pending: boolean, saving: boolean) => void;
 }
 
 const noActionsReason = 'Not available from the control plane';
@@ -159,7 +159,7 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, o
       setProfileDraft(null);
       setProfileDraftRevision(null);
       setProfileNotice('Organization profile saved.');
-      onPendingChangesChange(false);
+      onPendingChangesChange(false, false);
       await queryClient.invalidateQueries({ queryKey: ['system-organization'] });
     },
   });
@@ -196,18 +196,19 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, o
         setProfileDraftRevision((current) => current ?? organization.data?.settings?.revision ?? 0);
         const nextProfile = { ...(profileDraft ?? liveProfile), ...change };
         setProfileDraft(nextProfile);
-        onPendingChangesChange(JSON.stringify(nextProfile) !== JSON.stringify(liveProfile));
+        onPendingChangesChange(JSON.stringify(nextProfile) !== JSON.stringify(liveProfile), false);
       },
       save: () => { if (profileDraft) profileSave.mutate(profileDraft); },
       discard: () => {
         profileSave.reset(); setProfileDraft(null); setProfileDraftRevision(null); setProfileNotice('');
-        onPendingChangesChange(false);
+        onPendingChangesChange(false, false);
         void queryClient.invalidateQueries({ queryKey: ['system-organization'] });
       },
     } : undefined,
   };
   const pendingChanges = profileSave.isPending || source.changesPending;
-  useEffect(() => onPendingChangesChange(pendingChanges), [onPendingChangesChange, pendingChanges]);
+  useEffect(() => onPendingChangesChange(source.changesPending, profileSave.isPending),
+    [onPendingChangesChange, profileSave.isPending, source.changesPending]);
   useEffect(() => {
     if (designPreview || !pendingChanges) return;
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {

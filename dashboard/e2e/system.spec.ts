@@ -369,6 +369,14 @@ test('Live organization profile saves confirmed revisions and preserves edits af
   await saveButton.click();
   await saveStarted;
   await expect(page.getByRole('status')).toContainText('Saving organization profile…');
+  let saveNavigationMessage = '';
+  page.once('dialog', async (dialog) => {
+    saveNavigationMessage = dialog.message();
+    await dialog.accept();
+  });
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Overview' }).click();
+  expect(saveNavigationMessage).toBe('Settings are saving. Wait for the save to finish before navigating.');
+  await expect(page).toHaveURL(/#settings$/);
   await expect(page.getByRole('textbox', { name: 'Organization Name' })).toBeDisabled();
   await expect(saveButton).toBeDisabled();
   releaseSave();
