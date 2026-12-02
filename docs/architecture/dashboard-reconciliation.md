@@ -15,7 +15,9 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   [46877711955](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46877711955) on `6ff9cc1` passed
   Go and macOS but found one intermittent Mock Integrations dialog failure (205 browser tests passed). The focused
   rerun passed after the spec began waiting for the context menu's exit before asserting Escape closes the dialog;
-  full CI for that regression-test synchronization is pending. The PR is unmerged and the branch is not installed at
+  updated full CI on `f77a6ea` passed run
+  [46879054320](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46879054320), including Go, macOS,
+  full dashboard Playwright, and first-workflow browser checks. The PR is unmerged and the branch is not installed at
   port 8080, so post-deployment verification remains outstanding.
 - The canonical authenticated Chrome session was inspected at the supplied URLs:
   `http://127.0.0.1:8080/?mode=mock#settings` and `http://127.0.0.1:8080/?mode=live#settings`. Switching only
@@ -81,7 +83,7 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
 - `dashboard/e2e/dashboard-regression.spec.ts` uses the repository's isolated Playwright dashboard/control-plane
   fixture. Its Live route checks use stubbed API responses; they are browser tests, not integration evidence against
   the managed installation.
-- The 17 tracked image assets in `mocks/` were opened and inspected. Several show conceptual sample data or controls
+- The 16 tracked image assets in `mocks/` were opened and inspected. Several show conceptual sample data or controls
   the current API does not provide. Their values and apparent success states are not backend contracts.
 - Workflow Builder visual comparison: the Mock route screenshot and `workflows-image-gen-3(2).png` share the same
   shell, palette/canvas/inspector arrangement, and run-preview hierarchy. Their exact spacing and crop differ, and
