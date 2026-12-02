@@ -294,6 +294,37 @@ test('Projects search keeps checkout details aligned and explains no matches', a
   await expect(page.locator('.projects-empty-detail')).toContainText('No repositories match your search.');
 });
 
+test('Projects does not show cached Live inventory after switching to Mock', async ({ page }) => {
+  await useTestShell(page);
+  let projectRequests = 0;
+  let runRequests = 0;
+  await page.route('**/api/v1/projects', (route) => {
+    projectRequests++;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{
+      id: 'a'.repeat(32), name: 'live-checkout-secret', branch: 'main', git_remote: 'github.com/acme/private',
+      worker_id: 'b'.repeat(32), worker_name: 'Live worker', worker_status: 'online',
+      last_seen: new Date().toISOString(),
+    }]) });
+  });
+  await page.route('**/api/v1/agent-runs', (route) => {
+    runRequests++;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+
+  await page.goto(`http://127.0.0.1:${dashboardPort}/?mode=live#projects`);
+  await expect(page.locator('.project-detail-heading h3')).toHaveText('live-checkout-secret');
+  const liveProjectRequests = projectRequests;
+  const liveRunRequests = runRequests;
+
+  await page.getByRole('radiogroup', { name: 'Data mode' }).getByText('Mock', { exact: true }).click();
+  await expect(page).toHaveURL(/\?mode=mock#projects$/);
+  await expect(page.locator('.projects-live-badge')).toHaveText('No sample data');
+  await expect(page.getByText('live-checkout-secret', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Live worker', { exact: true })).toHaveCount(0);
+  expect(projectRequests).toBe(liveProjectRequests);
+  expect(runRequests).toBe(liveRunRequests);
+});
+
 test('Projects Mock remains empty without Live inventory requests', async ({ page }) => {
   await useTestShell(page);
   const liveReads: string[] = [];

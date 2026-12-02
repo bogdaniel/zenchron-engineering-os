@@ -213,7 +213,6 @@ function App() {
     refetchInterval: 5_000,
     enabled: auth.data?.authenticated === true && !previewPage,
   });
-  const onlineWorkers = workers.data?.filter((worker) => worker.status === 'online') ?? [];
   const projects = useQuery({
     queryKey: ['projects'],
     queryFn: async () => {
@@ -235,6 +234,11 @@ function App() {
     },
     enabled: auth.data?.authenticated === true && !previewPage,
   });
+  const liveWorkers = previewPage ? [] : workers.data ?? [];
+  const liveProjects = previewPage ? [] : projects.data ?? [];
+  const liveObjectives = previewPage ? undefined : objectives.data;
+  const liveAgentRuns = previewPage ? undefined : agentRuns.data;
+  const onlineWorkers = liveWorkers.filter((worker) => worker.status === 'online');
   const sessionUnavailable = auth.isError && !unauthorized;
   // Who the header shows: the sample person in Mock, the signed-in account in Live. The header itself is the same.
   const identity = previewPage
@@ -349,39 +353,39 @@ function App() {
             <p>The dashboard shell is available, but page data stays hidden until your session can be verified.</p>
             <button className="github-login-button" onClick={() => void auth.refetch()}>Retry session check</button>
           </PanelCard></section> : activePage === 'overview' ? <OverviewPage sampleData={previewPage}
-            projects={projects.data} projectsLoading={projects.isLoading} projectsError={projects.isError}
-            objectives={objectives.data} objectivesLoading={objectives.isLoading} objectivesError={objectives.isError}
-            agentRuns={agentRuns.data} agentRunsLoading={agentRuns.isLoading} agentRunsError={agentRuns.isError}
+            projects={liveProjects} projectsLoading={!previewPage && projects.isLoading} projectsError={!previewPage && projects.isError}
+            objectives={liveObjectives} objectivesLoading={!previewPage && objectives.isLoading} objectivesError={!previewPage && objectives.isError}
+            agentRuns={liveAgentRuns} agentRunsLoading={!previewPage && agentRuns.isLoading} agentRunsError={!previewPage && agentRuns.isError}
             onlineWorkers={onlineWorkers.length} onlineWorkerNames={onlineWorkers.map((worker) => worker.name)}
-          controlPlaneOnline={health.isSuccess} /> : activePage === 'agents' ? <AgentsPage projects={projects.data ?? []} workers={workers.data ?? []} designPreview={previewPage} onNavigate={goToPage} /> : activePage === 'reviews' ? <ReviewsPage runs={agentRuns.data ?? []} runsLoading={agentRuns.isLoading} runsFailed={agentRuns.isError} projects={projects.data ?? []} designPreview={previewPage} /> : activePage === 'workflows' ? <WorkflowsPage designPreview={previewPage} /> : activePage === 'projects' ? (
-            <ProjectsPage items={projects.data ?? []} isLoading={projects.isLoading} isError={projects.isError} sampleData={previewPage} />
+          controlPlaneOnline={!previewPage && health.isSuccess} /> : activePage === 'agents' ? <AgentsPage projects={liveProjects} workers={liveWorkers} designPreview={previewPage} onNavigate={goToPage} /> : activePage === 'reviews' ? <ReviewsPage runs={liveAgentRuns ?? []} runsLoading={!previewPage && agentRuns.isLoading} runsFailed={!previewPage && agentRuns.isError} projects={liveProjects} designPreview={previewPage} /> : activePage === 'workflows' ? <WorkflowsPage designPreview={previewPage} /> : activePage === 'projects' ? (
+            <ProjectsPage items={liveProjects} isLoading={!previewPage && projects.isLoading} isError={!previewPage && projects.isError} sampleData={previewPage} />
           ) : activePage === 'workspace' ? (
             <WorkspacePage
               designPreview={previewPage}
-              projects={projects.data}
-              objectives={objectives.data}
-              projectsLoading={projects.isLoading}
-              projectsError={projects.isError}
-              objectivesLoading={objectives.isLoading}
-              objectivesError={objectives.isError}
-              workers={workers.data}
-              workersLoading={workers.isLoading}
-              agentRuns={agentRuns.data}
-              agentRunsLoading={agentRuns.isLoading}
-              agentRunsError={agentRuns.isError}
+              projects={previewPage ? undefined : projects.data}
+              objectives={liveObjectives}
+              projectsLoading={!previewPage && projects.isLoading}
+              projectsError={!previewPage && projects.isError}
+              objectivesLoading={!previewPage && objectives.isLoading}
+              objectivesError={!previewPage && objectives.isError}
+              workers={previewPage ? undefined : workers.data}
+              workersLoading={!previewPage && workers.isLoading}
+              agentRuns={liveAgentRuns}
+              agentRunsLoading={!previewPage && agentRuns.isLoading}
+              agentRunsError={!previewPage && agentRuns.isError}
             />
           ) : activePage === 'objectives' ? <ObjectivesPage sampleData={previewPage} operator={auth.data?.local === false ? auth.data.login : ''} /> : ['integrations', 'settings'].includes(activePage) ? (
             <SystemPage
               section={activePage === 'settings' ? 'settings' : 'integrations'}
               designPreview={previewPage}
               canManageUpdates={localDevelopment}
-              apiOnline={health.isSuccess}
+              apiOnline={!previewPage && health.isSuccess}
               githubLogin={auth.data?.local === false}
               githubWriteConfigured={auth.data?.github_write_configured}
-              workerCount={workers.data?.length ?? 0}
+              workerCount={liveWorkers.length}
               onlineWorkerCount={onlineWorkers.length}
-              projectCount={projects.data?.length ?? 0}
-              gitHubProjectCount={projects.data?.filter((project) => project.git_remote.startsWith('github.com/')).length ?? 0}
+              projectCount={liveProjects.length}
+              gitHubProjectCount={liveProjects.filter((project) => project.git_remote.startsWith('github.com/')).length}
               cliReadyWorkers={Object.fromEntries(['codex-cli', 'claude-code'].map((id) => [id,
                 onlineWorkers.filter((worker) => worker.providers?.some((item) => item.id === id && item.ready)).length]))}
               workerCLIs={onlineWorkers.map((worker): [string, string] => [worker.name,
@@ -389,10 +393,10 @@ function App() {
             />
           ) : activePage === 'reports' ? (
             <ReportsPage designPreview={previewPage}
-              apiOnline={health.isSuccess}
-              objectives={objectives.data}
-              projects={projects.data}
-              workers={workers.data}
+              apiOnline={!previewPage && health.isSuccess}
+              objectives={liveObjectives}
+              projects={previewPage ? undefined : projects.data}
+              workers={previewPage ? undefined : workers.data}
             />
           ) : null}
           </PageErrorBoundary>
