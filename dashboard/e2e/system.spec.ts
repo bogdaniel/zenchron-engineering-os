@@ -173,6 +173,7 @@ test('settings and integrations routes show live runtime and honest provider sta
     await expect(page.locator(target)).toBeInViewport();
     await expect(activeSetting).toContainText(label);
     await expect(activeSetting).toHaveAttribute('aria-current', 'location');
+    await expect(activeSetting).toHaveClass(/active/);
     await page.locator('#system-preview-profile').evaluate((element) => element.scrollIntoView());
     await expect(activeSetting).toContainText(label);
   }
@@ -181,6 +182,8 @@ test('settings and integrations routes show live runtime and honest provider sta
     await page.locator('.system-config-nav button').filter({ hasText: label }).click();
     await expect(page.locator(target)).toBeInViewport();
     await expect(activeSetting).toContainText(label);
+    await expect(activeSetting).toHaveAttribute('aria-current', 'location');
+    await expect(activeSetting).toHaveClass(/active/);
     await page.locator('#system-preview-profile').evaluate((element) => element.scrollIntoView());
     await expect(activeSetting).toContainText(label);
   }
