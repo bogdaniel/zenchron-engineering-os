@@ -30,7 +30,7 @@ test('local Reports mock Insights selector filters and restores its fixture summ
   }
 });
 
-test('local Reports mock applies product, team, workflow, and repository filters until reset', async ({ page }) => {
+test('local Reports mock applies all scope controls and resets the preview', async ({ page }) => {
   await page.goto('/#reports');
   const productRows = page.locator('.product-summary-panel tbody .reports-preview-row-label');
   const workspaceRows = page.locator('.inventory-panel tbody .reports-preview-row-label');
@@ -38,6 +38,13 @@ test('local Reports mock applies product, team, workflow, and repository filters
     await page.getByRole('combobox', { name: label }).click();
     await page.getByRole('option', { name: option }).click();
   };
+
+  await choose('Time Range', 'Last 12 Months');
+  await expect(page.getByRole('status')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Apply Filters' }).click();
+  await expect(page.getByRole('status')).toContainText('Last 12 Months');
+  await expect(page.locator('.work-outcomes-panel .shared-panel-heading h3'))
+    .toHaveText('Work Outcomes (All Workflows)');
 
   await choose('Product', 'AI Platform');
   await expect(productRows).toHaveCount(5);
@@ -62,6 +69,7 @@ test('local Reports mock applies product, team, workflow, and repository filters
 
   await page.getByRole('button', { name: 'Reset' }).click();
   await expect(page.getByRole('combobox', { name: 'Product' })).toHaveValue('All Products');
+  await expect(page.getByRole('combobox', { name: 'Time Range' })).toHaveValue('Last 30 Days');
   await expect(page.getByRole('combobox', { name: 'Team' })).toHaveValue('All Teams');
   await expect(page.getByRole('combobox', { name: 'Workflow' })).toHaveValue('All Workflows');
   await expect(page.getByRole('combobox', { name: 'Repository' })).toHaveValue('All Repositories');
