@@ -27,7 +27,7 @@ export type WorkflowPhoneRun = {
   approvalsSummary: string;
   approvals: { label: string; status: string; isApproved: boolean; action?: string }[];
 };
-/** Per-component settings beyond the saved name and description. */
+/** Advanced per-component controls that Live does not persist. */
 export type WorkflowNodeSettings = {
   strategy: string; rules: [condition: string, target: string][]; newRuleTarget: string;
   budget: [label: string, value: string][];

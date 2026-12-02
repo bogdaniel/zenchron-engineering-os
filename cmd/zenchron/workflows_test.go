@@ -72,6 +72,9 @@ func TestWorkflowCreatorCanSaveButOtherUserCannotAndRevisionSurvivesReload(t *te
 		created.CreatedBy != "alice" {
 		t.Fatalf("workflow create = %#v, decode error = %v, HTTP %d", created, err, createdResponse.Code)
 	}
+	created.Nodes[1].Data.AgentID = strings.Repeat("a", 32)
+	created.Nodes[1].Data.PersonaID = strings.Repeat("b", 32)
+	created.Nodes[1].Data.Acceptance = []string{"Acceptance survives reload"}
 	body, err := json.Marshal(struct {
 		Name        string         `json:"name"`
 		Description string         `json:"description"`
@@ -106,6 +109,11 @@ func TestWorkflowCreatorCanSaveButOtherUserCannotAndRevisionSurvivesReload(t *te
 	if saved := reloaded.items[created.ID]; saved.Version != 2 || saved.Name != "Alice workflow" ||
 		saved.Description != "Saved by creator" || saved.Status != "active" || saved.CreatedBy != "alice" {
 		t.Fatalf("reloaded workflow = %#v", saved)
+	}
+	if node := reloaded.items[created.ID].Nodes[1].Data; node.AgentID != strings.Repeat("a", 32) ||
+		node.PersonaID != strings.Repeat("b", 32) || len(node.Acceptance) != 1 ||
+		node.Acceptance[0] != "Acceptance survives reload" {
+		t.Fatalf("reloaded workflow node data = %#v", node)
 	}
 	reloaded.path = filepath.Join(t.TempDir(), "missing", "workflows.json")
 	failedBody, err := json.Marshal(struct {

@@ -95,8 +95,9 @@ flowchart LR
 - The canvas Run action remains unavailable because plans are approved from Objectives. The Run Preview makes no
   claim that a workflow ran; it directs the user to compile the workflow in an Objective plan. WorkGraph run history
   remains visible from Objectives and Product Workspace.
-- The inspector's Prompt, Variables, and Advanced tabs are disabled; Routing Parameters, Budgets & Limits, Retry
-  Rules, and Execution Conditions read Unavailable because only a component's name and description are stored.
+- The inspector's Prompt, Variables, and Advanced tabs are disabled. Node names, descriptions, profile and persona
+  assignments, and acceptance criteria are stored with the graph. Routing Parameters, Budgets & Limits, Retry Rules,
+  and Execution Conditions remain unavailable because the control plane has no persistence contract for them.
 - Runs explicitly state that workflow-linked history is unavailable because WorkGraph runs cannot be reliably
   associated with the selected workflow and version; execution and run review stay on the Objective's WorkGraph.
   Schedules and Permissions show "Unavailable" with the reason and disabled controls.

@@ -536,7 +536,8 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
           {nodeSettingsTabs.map((tab) => <button key={tab}
             type="button" role="tab" aria-selected={settingsTab === tab} aria-controls="router-settings-panel"
             className={settingsTab === tab ? 'selected' : ''} disabled={tab !== 'Properties' && !view.nodeSettings}
-            title={tab !== 'Properties' && !view.nodeSettings ? 'Unavailable · only a component\'s name and description are stored' : undefined}
+            title={tab !== 'Properties' && !view.nodeSettings
+              ? 'Unavailable · prompts, variables, and advanced settings are not stored by the control plane' : undefined}
             onClick={() => setSettingsTab(tab)}>{tab}</button>)}
         </div>
         {selected ? <>
