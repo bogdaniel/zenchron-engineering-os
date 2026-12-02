@@ -34,6 +34,13 @@ func TestOrganizationSettingsRequireConfiguredAdministratorAndPersist(t *testing
 	if err := json.NewDecoder(response.Body).Decode(&saved); err != nil || response.Code != http.StatusOK || saved.Revision != 1 {
 		t.Fatalf("admin update = %#v, decode error = %v, HTTP %d", saved, err, response.Code)
 	}
+	renamedBody := `{"expected_revision":1,"name":"Zenchron","slug":"zenchron-renamed",` +
+		`"timezone":"Europe/Bucharest","default_product_id":"` + productID + `"}`
+	renamed := updateOrganizationRequest(store, admin, renamedBody)
+	if err := json.NewDecoder(renamed.Body).Decode(&saved); err != nil || renamed.Code != http.StatusOK ||
+		saved.Revision != 2 || saved.Slug != "zenchron-renamed" {
+		t.Fatalf("organization slug update = %#v, decode error = %v, HTTP %d", saved, err, renamed.Code)
+	}
 	productsState, err := os.ReadFile(path)
 	if err != nil || strings.Contains(string(productsState), "organization_settings") {
 		t.Fatalf("profile update changed the legacy products snapshot: %s, error %v", productsState, err)
@@ -50,7 +57,7 @@ func TestOrganizationSettingsRequireConfiguredAdministratorAndPersist(t *testing
 		t.Fatalf("slug update changed its stable product reference: %#v", reopened.items)
 	}
 	stale := updateOrganizationRequest(reopened, admin, body)
-	if stale.Code != http.StatusConflict || reopened.organizationSettings.Revision != 1 {
+	if stale.Code != http.StatusConflict || reopened.organizationSettings.Revision != 2 {
 		t.Fatalf("stale update returned HTTP %d or changed revision to %d", stale.Code, reopened.organizationSettings.Revision)
 	}
 }
