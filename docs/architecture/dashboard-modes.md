@@ -36,8 +36,9 @@ flowchart LR
   failed session check hides page data. Data comes only from the API. When a request fails the page says so; it does
   not fall back to fixtures. Where the control plane holds nothing for a part of the design, that part shows
   "Unavailable", an empty state, or a disabled control with the reason.
-- **Same layout.** Both modes render the same components, class names, and responsive rules. Only values,
-  capabilities, and permitted operations differ, and those come from the page's source object.
+- **Shared presentation.** Both modes use the same page implementations, shared shell, class names, and responsive
+  rules. Values, capabilities, and permitted operations come from their page sources. A few capability-specific
+  sections are intentionally mode-specific, such as Live Action Required; these do not create a second page layout.
 
 ## The pattern for a page
 
@@ -68,8 +69,15 @@ loaders).
 | Integrations and Settings | One layout | `SystemSource` | Control plane health, worker heartbeats and coding CLIs, GitHub checkouts, and session auth are real; GitLab, Slack, Linear / Jira, Docker / Registry, and Google are Not connected; profile, policies, roles, budgets, secrets, controller limits, notification rules, and audit are Unavailable or empty with a note; every write control is disabled |
 | Reports | One layout | `ReportsSource` | Delivery velocity, cycle time, acceptance rate, and work outcomes from GitHub pull-request history, CI duration with its distribution and p50 / p95 from GitHub Actions history, agent spend from the cost providers report on agent runs, objective, run, worker, and source insights, the product and workspace summary tables, and four CSV exports are real and follow the report scope; review latency and autonomous completion are Unavailable with the reason and their percentile buttons are disabled; KPI trend deltas, the autonomy series, the summary total rows, and PDF / XLSX exports are left out; the Workflow filter is disabled because runs carry no workflow ID; a chart with no complete history shows an empty plot with the reason |
 
-No page is pending. Every page renders the approved layout in both modes, the approved shell styling always
-applies, and the header has one markup fed by an identity: the sample person in Mock, the signed-in account in Live.
+The shared-layout migration is in place, but it does not mean every page has passed visual or interaction
+reconciliation. See `dashboard-reconciliation.md` for current page-level status; several areas remain incomplete,
+including exact reference comparisons and full control audits. Both modes use the same header markup, fed by the
+sample identity in Mock or the signed-in account in Live.
+
+The source boundary already implements the requested direction: page structure and styling are shared, while Mock
+fixtures and Live API queries/operations provide mode-specific data and capabilities. Remaining `designPreview` and
+`sampleData` branches should be reduced only when a specific duplication can be removed without hiding capability or
+availability differences. The current evidence does not justify a dashboard-wide refactor.
 
 ## Mock and Live side by side
 
@@ -99,8 +107,8 @@ eleven recorded runs; it has no objectives or products, so those pages show thei
 - Live-only components: `AgentExecutionOverview`, `AgentPerformanceTrend`, `LiveWorkspacePage` and its helpers,
   `UnavailableMetricsPanel`, and `workspace.css`.
 - Mode selection from the hostname and the session, the `?live` flag, and the temporary `unifiedPages` list.
-- References to the mode flag in page components fell from about 400 to about 50, and those that remain choose a
-  data source or pass the flag down; none of them chooses a layout.
+- References to the mode flag in page components fell from about 400 to about 50. Most select a data source or pass
+  mode to a capability-aware component; a small number also gate mode-specific states or sections.
 - Stylesheet rules no component used, including eleven classes left from earlier layouts.
 
 Class and file names that still contain "preview" (for example `agents-design-preview`, `reviews-preview.css`,
