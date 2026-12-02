@@ -490,6 +490,8 @@ regression is covered, pending reviewed deployment.
 - Delivery-report failure and retry: `cd dashboard && npm run test:e2e -- e2e/orchestration.spec.ts --grep 'delivery report retries a failed read'`.
 - Delivery-report Hide and polling: `cd dashboard && npm run test:e2e -- e2e/orchestration.spec.ts --grep 'hiding the delivery report stops'`.
 - Live Overview connection state: `cd dashboard && npm run test:e2e -- e2e/overview-live.spec.ts --grep 'dashboard displays the connected control plane and local worker'`.
+- Notifications Mock/Live provider boundaries: `cd dashboard && npm run test:e2e -- e2e/shell.spec.ts e2e/overview-live.spec.ts --grep 'header search and menus navigate within the local preview|Live notifications explain'`.
+- Sign-out failure and protected-polling regressions: `cd dashboard && npm run test:e2e -- e2e/auth.spec.ts --grep 'failed sign-out|successful sign-out stops protected dashboard polling'`.
 - Projects worker inventory: `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'Projects page shows the live local worker inventory'`.
 - Projects search/detail, Mock isolation, and loading/error copy: `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'Projects search keeps checkout details aligned|Projects Mock remains empty|Projects loading and failure states'`.
 - Workflow Builder Mock references: `cd dashboard && npm run test:e2e -- e2e/workflows.spec.ts --grep 'local Workflow Builder mock preview uses its fixture without API reads or writes'`.
