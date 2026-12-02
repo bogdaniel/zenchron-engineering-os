@@ -7,10 +7,10 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
 
 - The canonical managed dashboard is `http://127.0.0.1:8080`; its installed revision during this audit was
   `9abf0aca88517721ae843095da806e62e33e9cba`. The source branch under review is separate from that installed binary.
-- Latest continuation check: the installed `zenchron serve` process now listens on `127.0.0.1:8080`, but its status
-  endpoint returns `authentication required`; the CUA browser bridge reports that its access host is unavailable.
-  Native Chrome still exposed the existing authenticated tab, so read-only verification continued there; no canonical
-  mutation was submitted. Focused Product Workspace browser suites use isolated fixtures.
+- Earlier canonical evidence below records authenticated read-only inspection on the installed build. On the latest
+  continuation, both `127.0.0.1:8080` and `127.0.0.1:4173` refused connections and the CUA browser bridge reported its
+  access host unavailable. No canonical state was inspected or changed during that check. Focused browser suites use
+  isolated fixtures.
 - Authenticated Chrome on `9abf0aca8851` inspected Product Workspace Live: actual persisted products, objectives,
   linked checkout and WorkGraph/configuration history appeared; Knowledge reported no recorded entries. Switching
   Settings Live → Mock preserved `#settings` and changed the values/source. In both modes clicking Policies left
@@ -20,17 +20,16 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
 - On this resumed turn, the authenticated browser bridge reported that its browser access host was unavailable.
   `curl http://127.0.0.1:8080/api/v1/system/status` could not connect; the documented `./dev.sh` launcher returned
   successfully, but the port remained unavailable. No canonical Live state was inspected or changed in this turn.
-- Latest continuation on 2026-12-02: `./dev.sh` exited with `managed control plane did not report the active release:
-  context deadline exceeded`; ports 8080 and 4173 both refused connections. The CUA browser inventory confirmed the
-  browser access host was unavailable. Canonical verification is blocked by the local managed control plane, not by
-  an application test failure; no Live operation was attempted. On the latest status query, PR #577 remained open at
-  head `5df4f07`; GitHub reported `mergeable: true` / `mergeable_state: blocked`, with zero Actions runs and zero
-  check runs for that head. The comparison showed no merge conflict; the exact blocking review/check requirement is
-  not exposed by these responses. The code/test head `75d3b36` has focused Workspace E2E plus required local checks
-  recorded below; the most recent full CI evidence is on earlier code head `eb95966`. The later evidence commits
-  `b919c53`, `da1e8c4`, `8ceefbc`, `4d4c16a`, `a523051`, `c6dadab`, and `5df4f07` only update reconciliation documentation.
-  Issues #573 and #578 remain open and have comments distinguishing passing isolated tests from required canonical
-  Live verification.
+- Latest status check on 2026-12-02: `./dev.sh` exited with `managed control plane did not report the active release:
+  context deadline exceeded`; ports 8080 and 4173 refused connections, and the CUA browser access host was unavailable.
+  Canonical verification is blocked by the local managed installation, not by an application test failure; no Live
+  operation was attempted. PR #577 is open at documentation head `4b3f0f2`; GitHub reports `mergeable: true` and
+  `mergeable_state: blocked`, with no conflict. The connector does not expose the exact blocking branch rule. CI run
+  [46945878459](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46945878459), attempt 2, is running
+  on application-code head `75d3b36`; Go and macOS jobs passed, and the dashboard job is in progress. This run is not
+  evidence for the later documentation-only head. Four older review threads are resolved/outdated; the current
+  Playwright clock review is also resolved after the fix and repeated focused test recorded below. Issues #573 and
+  #578 remain open pending canonical authenticated verification.
 - Source branch `fix/dashboard-reconciliation` is proposed in
   [open PR #577](https://github.com/bogdaniel/zenchron-engineering-os/pull/577) against the installed revision above.
   Code/test head `f0cf295` passed full CI run
