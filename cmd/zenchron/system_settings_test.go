@@ -206,6 +206,107 @@ func TestOrganizationSettingsRejectInvalidUpdatesWithoutMutation(t *testing.T) {
 	}
 }
 
+func TestOrganizationSettingsRejectInvalidTimezoneWithWritableStore(t *testing.T) {
+	productID := strings.Repeat("a", 32)
+	now := time.Now().UTC()
+	path := filepath.Join(t.TempDir(), "products.json")
+	store := &productStore{items: map[string]product{productID: {ID: productID, Name: "Core", RepositoryIDs: []string{},
+		CreatedAt: now, UpdatedAt: now}}, path: path}
+	if err := store.persistLocked(); err != nil {
+		t.Fatal(err)
+	}
+	admin := requestAccess{enforced: true, user: "operator", admin: true, policy: &accessFile{Admins: []string{"operator"}}}
+	body := `{"expected_revision":0,"name":"Existing","slug":"existing","timezone":"UTC","default_product_id":"` + productID + `"}`
+	if response := updateOrganizationRequest(store, admin, body); response.Code != http.StatusOK {
+		t.Fatalf("seed settings: HTTP %d: %s", response.Code, response.Body.String())
+	}
+	before := *store.organizationSettings
+	settingsPath := organizationSettingsPath(path)
+	snapshot, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name  string
+		field string
+	}{
+		{"omitted", ""},
+		{"empty", `"timezone":"",`},
+		{"null", `"timezone":null,`},
+		{"local", `"timezone":"Local",`},
+		{"invalid", `"timezone":"Mars/Olympus",`},
+		{"oversized", `"timezone":"` + strings.Repeat("a", 101) + `",`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `{"expected_revision":1,"name":"Changed","slug":"changed",` + tc.field +
+				`"default_product_id":"` + productID + `"}`
+			response := updateOrganizationRequest(store, admin, body)
+			if response.Code != http.StatusBadRequest || response.Body.String() != "timezone must be a valid IANA timezone\n" {
+				t.Fatalf("invalid timezone returned HTTP %d: %s", response.Code, response.Body.String())
+			}
+			if store.organizationSettings == nil || *store.organizationSettings != before {
+				t.Fatalf("invalid timezone changed in-memory settings: %#v", store.organizationSettings)
+			}
+			after, err := os.ReadFile(settingsPath)
+			if err != nil || string(after) != string(snapshot) {
+				t.Fatalf("invalid timezone changed persisted settings: %v", err)
+			}
+		})
+	}
+}
+
+func TestOrganizationSettingsTimezoneReload(t *testing.T) {
+	productID := strings.Repeat("b", 32)
+	now := time.Now().UTC()
+	path := filepath.Join(t.TempDir(), "products.json")
+	store := &productStore{items: map[string]product{productID: {ID: productID, Name: "Core", RepositoryIDs: []string{},
+		CreatedAt: now, UpdatedAt: now}}, path: path}
+	if err := store.persistLocked(); err != nil {
+		t.Fatal(err)
+	}
+	settingsPath := organizationSettingsPath(path)
+	for _, tc := range []struct {
+		name string
+		zone string
+		want string
+	}{
+		{"UTC", "UTC", "UTC"},
+		{"IANA", "Europe/Bucharest", "Europe/Bucharest"},
+		{"legacy empty", "", "UTC"},
+		{"local", "Local", ""},
+		{"invalid", "Mars/Olympus", ""},
+		{"oversized", strings.Repeat("a", 101), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := organizationSettings{Revision: 1, Name: "Existing", Slug: "existing", Timezone: tc.zone,
+				DefaultProductID: productID, UpdatedAt: now}
+			if err := writeStateFile(settingsPath, organizationSettingsState{Version: stateFileVersion, Settings: &settings}); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(settingsPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reopened, err := openProductStore(path)
+			if tc.want == "" {
+				if err == nil {
+					t.Fatal("invalid persisted timezone was accepted")
+				}
+			} else {
+				settings.Timezone = tc.want
+				if err != nil || reopened.organizationSettings == nil || *reopened.organizationSettings != settings {
+					t.Fatalf("unexpected reloaded settings: %#v, error %v", reopened, err)
+				}
+			}
+			after, err := os.ReadFile(settingsPath)
+			if err != nil || string(after) != string(before) {
+				t.Fatalf("reload changed persisted settings: %v", err)
+			}
+		})
+	}
+}
+
 func updateOrganizationRequest(store *productStore, access requestAccess, body string) *httptest.ResponseRecorder {
 	request := jsonRequest(http.MethodPut, "/api/v1/system/organization", strings.NewReader(body))
 	request = withRequestAccess(request, access)

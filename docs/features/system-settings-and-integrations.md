@@ -69,7 +69,9 @@ flowchart LR
   `GET /api/v1/system/organization`; only a configured administrator can save them with `PUT` and the current
   revision. The control plane uses its existing versioned state loader and atomic writer for one sibling
   `organization-settings.json` snapshot, rejects stale revisions, and rolls back an in-memory change if persistence
-  fails. The separate file keeps `products.json` readable by the currently installed version during rollback. A slug
+  fails. Writes require a nonempty timezone accepted by Go's timezone loader (UTC is valid; Local is not).
+  Reload applies the same validation after interpreting legacy empty values as UTC, without rewriting the snapshot.
+  The next authorized save persists the explicit timezone. The separate file keeps `products.json` readable by the currently installed version during rollback. A slug
   is a singleton value in this one-organization control plane; product,
   objective, workflow, and run references use stable IDs and never use this slug. A configured administrator can
   create the profile when none is saved. A signed-in user without `ZENCHRON_ACCESS_FILE` remains read-only. Operators
