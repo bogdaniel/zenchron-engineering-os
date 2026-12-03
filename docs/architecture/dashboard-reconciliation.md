@@ -1182,3 +1182,18 @@ pending canonical checks.
 - Canonical Live Roles, Budget Usage, and Secrets dialogs exposed the named “Close dialog” control; Escape or Close dismissed them and restored focus to the opener. Focused `system.spec.ts` passed the same accessibility/no-write contract against isolated fixtures. Issue [#582](https://github.com/bogdaniel/zenchron-engineering-os/issues/582) was closed with this evidence.
 - The Projects empty-state E2E now asserts that the empty result explains how to start a local worker with `ZENCHRON_PROJECTS_ROOT`.
 - This follow-up updates only the scoped checks above; the full reference inventory, Settings admin-persistence decision (#573), and remaining route/action audit are still incomplete.
+
+## Open dashboard issue search (2026-12-04)
+
+A GitHub search for open issues matching `dashboard` confirmed these items still need continued reconciliation; they were not closed based on older PR or fixture evidence:
+
+- [#573](https://github.com/bogdaniel/zenchron-engineering-os/issues/573): authorized canonical organization Settings save/reload is blocked until the documented operator-managed organization/access configuration exists.
+- [#594](https://github.com/bogdaniel/zenchron-engineering-os/issues/594): reference-by-reference screenshots and additional stable states remain unaudited.
+- [#585](https://github.com/bogdaniel/zenchron-engineering-os/issues/585): canonical post-deployment logout/cache-clear verification remains pending; no logout was submitted during this session.
+- [#583](https://github.com/bogdaniel/zenchron-engineering-os/issues/583): stale authenticated shell after an Action Required 401 remains open; current acceptance needs reconciliation against the merged release.
+- [#592](https://github.com/bogdaniel/zenchron-engineering-os/issues/592): route navigation scroll behavior remains open; the scoped Settings cross-route reset check does not establish route-wide acceptance.
+- [#303](https://github.com/bogdaniel/zenchron-engineering-os/issues/303): Agents heading regression is reported fixed in source, but the issue remains open and requires status reconciliation.
+- [#580](https://github.com/bogdaniel/zenchron-engineering-os/issues/580) and [#581](https://github.com/bogdaniel/zenchron-engineering-os/issues/581): Product Workspace roadmap clipping and delivery-metric overlap were fixed on the merged source path, but the open issue records need canonical visual acceptance before closure.
+- [#584](https://github.com/bogdaniel/zenchron-engineering-os/issues/584): notification empty-feed behavior remains open and needs product-contract verification.
+
+This issue search is a tracking snapshot, not verification of the listed fixes. The full dashboard initiative remains incomplete.
