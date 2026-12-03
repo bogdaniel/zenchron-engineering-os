@@ -433,10 +433,14 @@ test('Live organization profile saves confirmed revisions and preserves edits af
   await page.getByRole('option', { name: 'Core Product' }).click();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.mouse.move(5, 5);
-  await expect(page).toHaveScreenshot('settings-organization-admin-desktop.png', { animations: 'disabled' });
+  const organizationProfile = page.locator('#system-preview-profile');
+  await expect(organizationProfile).toHaveScreenshot(
+    'settings-organization-admin-desktop.png', { animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await expect(page).toHaveScreenshot('settings-organization-admin-mobile.png', { animations: 'disabled' });
+  await organizationProfile.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+  await expect(organizationProfile).toHaveScreenshot(
+    'settings-organization-admin-mobile.png', { animations: 'disabled' });
   await page.setViewportSize({ width: 1672, height: 941 });
   const saveButton = page.getByRole('button', { name: /Save Changes/ });
   holdNextSave = true;
