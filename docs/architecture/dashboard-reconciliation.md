@@ -918,3 +918,12 @@ and evidence here as each page is audited.
   performance chart retain the same overall hierarchy. The reference is composed inside a monitor frame, so its
   app-screen inset and the 1672×941 browser viewport are not a calibrated pixel comparison. This verifies the Mock
   desktop structure only; Live and mobile visual states remain as scoped in the route matrix.
+
+## Latest continuation status (2026-12-03)
+
+- Exact-head full CI [47025756011](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47025756011)
+  passed on `0864fd4`, including Go format/vet/tests/build/file-size checks, macOS, dashboard typecheck/build/full
+  Playwright, and first-workflow browser checks.
+- The canonical LaunchAgent was kickstarted without opening a browser. A read-only `/healthz` request returned
+  `status: ok` at installed revision `9abf0aca88517721ae843095da806e62e33e9cba`. The branch remains undeployed;
+  this does not verify its Live UI or persisted Settings behavior, and no data operation was submitted.
