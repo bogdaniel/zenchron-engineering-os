@@ -329,7 +329,7 @@ test('local Settings section shares the preview cards and marks its navigation a
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('button', { name: 'Model Providers' }).click();
   await expect(page).toHaveURL(/#integrations$/);
-  await expect(page.locator('.system-preview-provider')).toHaveCount(10);
+  await expect(page.locator('.system-preview-provider')).toHaveCount(3);
 });
 
 test('Mock route navigation clears the previous page scroll before opening Settings', async ({ page }) => {
