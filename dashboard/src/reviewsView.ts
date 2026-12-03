@@ -92,9 +92,11 @@ export type PullRequestView = {
   diff?: { file: string; added: string; removed: string; thread?: { initials: string; color: string; author: string; text: string }[] };
   stats: { files?: string; added?: string; commits?: string; removed?: string; risk?: string; evidence?: string };
   evidencePercent?: number;
+  context?: ReviewContextData;
   checks?: { summary: string; items: [string, string][] };
   governance: { strategy?: string; target?: string; policy?: string };
   mergeLabel: string;
+  mergeBlockedReason?: string;
 };
 
 /**
@@ -123,7 +125,6 @@ export type ReviewsSource = {
   view: (pullRequest: GitHubPullRequest | undefined, patch: string | undefined) => PullRequestView;
   detailTabCounts?: number[];
   notes: { suggestions: [string, string]; approvals: [string, string] };
-  context?: ReviewContextData;
   pagination: { note: string; reason: string };
   createPullRequest?: (title: string, branch: string) => number;
   /** Approve and merge return the confirmation to show. */

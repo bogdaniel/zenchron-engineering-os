@@ -25,6 +25,9 @@ flowchart LR
     Page --> Queue["ReviewQueue.tsx<br/>cards for GitHub items, AG Grid for runs"]
     Page --> Detail["ReviewDetail.tsx<br/>pipeline, detail tabs, composers"]
     Page --> Summary["ReviewSummary.tsx<br/>statistics, checks, actions, governance"]
+    Mock -->|selected pull request status and details| FixtureView["Per-PR pipeline, context and merge readiness"]
+    FixtureView --> Detail
+    FixtureView --> Summary
     Detail --> Patch["PullRequestPatch · Split / Unified<br/>read-only Monaco"]
     Detail --> Local["LocalBranchReview.tsx<br/>run diff, comment, request changes, cancel"]
     Detail --> Evidence["RunEvidence · runEvidence.tsx"]
@@ -126,7 +129,10 @@ Mock only:
 
 - One queue, Pull Requests, with five sample pull requests on a single sample page, their categories, review states,
   risk / evidence / CI / comment signals, and reviewer counts; trend badges and sparklines on the metrics; the inline
-  discussion over the diff (at most 210px wide and clear of the minimap on desktop, a full-width card on phones).
+  discussion over the detailed PR's diff (at most 210px wide and clear of the minimap on desktop, a full-width card on phones).
+- Pipeline status, displayed checks, context, readiness, and merge availability are scoped to the selected fixture.
+  Blocked, changes-requested, in-review, and draft PRs cannot be merged; approved fixtures without a detailed diff
+  report that the diff is unavailable and cannot be merged. Missing fixture details stay unavailable.
 - New PR, Approve, Request changes, Merge to Trusted-main, Export evidence, the bookmark, Auto-merge, the Last 7 / 14 /
   30 Days and All Repos / Nova Platform menus, and "Apply" on the sample suggestion change this tab's state only. The
   Approve and Merge confirm with "in this preview only", a requested change is marked "simulated locally for this
