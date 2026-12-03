@@ -747,5 +747,7 @@ and evidence here as each page is audited.
   [47002701857](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47002701857) passed Go and macOS
   but failed the dashboard Playwright step because the two Linux baselines were missing. The retained Linux desktop
   and mobile actuals were inspected; those baselines have now been added from the CI render. The full relevant
-  workflow spec, `go vet ./...`, dashboard typecheck, file-size check, and diff check pass locally. CI for this
-  baseline-complete tree is pending; canonical verification remains against the older installed release.
+  workflow spec, `go vet ./...`, dashboard typecheck, file-size check, and diff check pass locally. Exact-head CI
+  run [47003959960](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47003959960) passed Go,
+  macOS, dashboard typecheck/build, the full dashboard Playwright suite, and the first-workflow browser suite on
+  `789344b`. Canonical verification remains against the older installed release.
