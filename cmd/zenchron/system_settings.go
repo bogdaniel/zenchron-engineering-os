@@ -46,12 +46,20 @@ type organizationProductOption struct {
 
 var organizationSlugPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 
+func validOrganizationTimezone(zone string) bool {
+	if zone == "" || zone == "Local" || len(zone) > 100 {
+		return false
+	}
+	_, err := time.LoadLocation(zone)
+	return err == nil
+}
+
 func validStoredOrganizationSettings(settings organizationSettings, products map[string]product) bool {
 	if settings.Revision < 1 || strings.TrimSpace(settings.Name) == "" || len(settings.Name) > 100 ||
 		!organizationSlugPattern.MatchString(settings.Slug) || settings.UpdatedAt.IsZero() {
 		return false
 	}
-	if _, err := time.LoadLocation(settings.Timezone); err != nil {
+	if !validOrganizationTimezone(settings.Timezone) {
 		return false
 	}
 	_, exists := products[settings.DefaultProductID]
@@ -115,11 +123,7 @@ func (store *productStore) updateOrganization(w http.ResponseWriter, r *http.Req
 		http.Error(w, "organization name or slug is invalid", http.StatusBadRequest)
 		return
 	}
-	if input.Timezone == "Local" || len(input.Timezone) > 100 {
-		http.Error(w, "timezone must be a valid IANA timezone", http.StatusBadRequest)
-		return
-	}
-	if _, err := time.LoadLocation(input.Timezone); err != nil {
+	if !validOrganizationTimezone(input.Timezone) {
 		http.Error(w, "timezone must be a valid IANA timezone", http.StatusBadRequest)
 		return
 	}

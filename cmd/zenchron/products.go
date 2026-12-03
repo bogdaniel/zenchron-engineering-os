@@ -180,6 +180,11 @@ func openProductStore(path string) (*productStore, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load organization settings: %w", err)
 	}
+	// Earlier versions accepted an empty timezone as UTC. Preserve that meaning on
+	// reload without rewriting the snapshot; the next authorized save persists UTC.
+	if settingsExists && settingsState.Settings != nil && settingsState.Settings.Timezone == "" {
+		settingsState.Settings.Timezone = "UTC"
+	}
 	if settingsExists && (settingsState.Version != stateFileVersion || settingsState.Settings == nil ||
 		!validStoredOrganizationSettings(*settingsState.Settings, store.items)) {
 		return nil, fmt.Errorf("load organization settings: unsupported or invalid state")
