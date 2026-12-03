@@ -33,7 +33,13 @@ test('local Integrations mock filters and updates its fixture without provider w
   await page.getByRole('button', { name: 'Audit log', exact: true }).click();
   const auditDialog = page.getByRole('dialog', { name: 'Activity & audit · preview' });
   await expect(auditDialog.locator('tbody tr')).toHaveCount(3);
+  const auditClose = auditDialog.getByRole('button', { name: 'Close dialog' });
+  await expect(auditClose).toBeVisible();
+  await auditClose.click();
+  await expect(page.getByRole('button', { name: 'Audit log', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Audit log', exact: true }).click();
   await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Audit log', exact: true })).toBeFocused();
   const auditDownload = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Import / Export' }).click();
   expect((await auditDownload).suggestedFilename()).toBe('zenchron-preview-audit.json');

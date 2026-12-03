@@ -62,6 +62,7 @@ flowchart LR
 - **Card status in full.** A card's link line is one line and truncates. Its options menu has "View status", which
   opens the full sentence in a dialog; the line also carries it as a tooltip. Settings informational dialogs expose
   a named close control, close on Escape, and restore focus to the invoking action or overflow-menu trigger.
+- **Audit Log dialog.** Its close control is named, Escape closes the dialog, and focus returns to the Audit log action.
 - **Live organization profile.** Name, slug, IANA timezone, and the default accessible product load from
   `GET /api/v1/system/organization`; only a configured administrator can save them with `PUT` and the current
   revision. The control plane uses its existing versioned state loader and atomic writer for one sibling

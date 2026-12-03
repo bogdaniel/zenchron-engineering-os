@@ -257,7 +257,8 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, o
         </button>
       </nav>
 
-      <Modal opened={auditOpen} onClose={() => setAuditOpen(false)} title={audit.dialogTitle} centered size="lg">
+      <Modal opened={auditOpen} onClose={() => setAuditOpen(false)} title={audit.dialogTitle}
+        closeButtonProps={{ 'aria-label': 'Close dialog' }} centered size="lg">
         <AuditTable events={audit.events} className="system-preview-audit-table" />
       </Modal>
 
