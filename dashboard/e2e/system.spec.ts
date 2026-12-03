@@ -421,6 +421,7 @@ test('Live organization profile saves confirmed revisions and preserves edits af
   });
 
   await page.setViewportSize({ width: 1672, height: 941 });
+  await page.clock.install({ time: new Date('2026-12-03T09:00:00Z') });
   await page.goto(`http://127.0.0.1:${dashboardPort}/?mode=live#settings`);
   await page.getByRole('textbox', { name: 'Organization Name' }).fill('Zenchron Engineering');
   await page.getByRole('textbox', { name: 'Organization Slug' }).fill('zenchron-engineering');
@@ -430,10 +431,12 @@ test('Live organization profile saves confirmed revisions and preserves edits af
   await page.getByRole('textbox', { name: 'Timezone' }).fill('Europe/Bucharest');
   await page.getByRole('combobox', { name: 'Default Product' }).click();
   await page.getByRole('option', { name: 'Core Product' }).click();
-  await page.screenshot({ path: 'test-results/organization-settings-admin-desktop.png', fullPage: true });
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.mouse.move(5, 5);
+  await expect(page).toHaveScreenshot('settings-organization-admin-desktop.png', { animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: 'test-results/organization-settings-admin-mobile.png', fullPage: true });
+  await expect(page).toHaveScreenshot('settings-organization-admin-mobile.png', { animations: 'disabled' });
   await page.setViewportSize({ width: 1672, height: 941 });
   const saveButton = page.getByRole('button', { name: /Save Changes/ });
   holdNextSave = true;
