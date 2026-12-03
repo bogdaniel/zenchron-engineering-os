@@ -382,6 +382,10 @@ test('local Workflow Builder mock preview uses its fixture without API reads or 
       await expect(page.getByRole('button', { name: 'Restore Draft' })).toHaveCSS('background-color', 'rgb(27, 25, 40)');
     }
     if (section === 'Settings') {
+      const recoveryHeading = page.getByRole('heading', { name: 'Execution & Recovery' });
+      await recoveryHeading.scrollIntoViewIfNeeded();
+      await expect(recoveryHeading).toBeInViewport();
+      await expect(page).toHaveScreenshot('workflow-settings-mock-execution-recovery-desktop.png', { animations: 'disabled' });
       const lifecycleStates = page.getByRole('img', { name: 'On' });
       await expect(lifecycleStates).toHaveCount(2);
       await expect(lifecycleStates.first()).toHaveCSS('width', '82px');

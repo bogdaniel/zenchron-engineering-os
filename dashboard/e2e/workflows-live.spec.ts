@@ -352,6 +352,10 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   await expect(page.getByLabel('Workflow name')).toHaveValue(workflowName);
   await expect(page.getByLabel('Description')).toHaveValue('Created from the workflow builder.');
   await expect(page.getByLabel('Status')).toHaveValue('draft');
+  const recoveryHeading = page.getByRole('heading', { name: 'Execution & Recovery' });
+  await recoveryHeading.scrollIntoViewIfNeeded();
+  await expect(recoveryHeading).toBeInViewport();
+  await expect(page).toHaveScreenshot('workflow-settings-live-execution-recovery-desktop.png', { animations: 'disabled' });
   for (const field of ['Repository', 'Target branch', 'Maximum run duration', 'Concurrent runs', 'Maximum retries', 'Retry backoff']) {
     await expect(page.getByLabel(field)).toHaveText('Unavailable');
   }
