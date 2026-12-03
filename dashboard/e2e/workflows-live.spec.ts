@@ -100,12 +100,18 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   await expect(page.getByRole('region', { name: 'Basic configuration' })).toBeVisible();
   await expect(page.locator('.workflow-properties .workflow-subheading h3')).toHaveText('Test Generator');
   const settingsTabs = page.getByRole('tablist', { name: 'Component settings' });
-  await expect(settingsTabs.getByRole('tab', { name: 'Properties' })).toHaveAttribute('aria-selected', 'true');
+  const propertiesTab = settingsTabs.getByRole('tab', { name: 'Properties' });
+  await expect(propertiesTab).toHaveAttribute('aria-selected', 'true');
+  await expect(propertiesTab).toHaveAttribute('tabindex', '0');
   for (const tab of ['Prompt', 'Variables', 'Advanced']) {
     await expect(settingsTabs.getByRole('tab', { name: tab })).toBeDisabled();
+    await expect(settingsTabs.getByRole('tab', { name: tab })).toHaveAttribute('tabindex', '-1');
     await expect(settingsTabs.getByRole('tab', { name: tab })).toHaveAttribute('title',
       'Unavailable · prompts, variables, and advanced settings are not stored by the control plane');
   }
+  await propertiesTab.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(propertiesTab).toBeFocused();
   await expect(page.getByRole('tabpanel', { name: 'Component settings' })).toContainText(
     'Advanced settings are unavailable for this component.',
   );
@@ -119,7 +125,11 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   await expect(runPreview.getByRole('status')).toContainText('Execution preview unavailable');
   await expect(runPreview.getByRole('status')).toContainText('9 components and 10 connections');
   await expect(runPreview.getByRole('tab')).toHaveCount(4);
-  for (const tab of await runPreview.getByRole('tab').all()) await expect(tab).toBeDisabled();
+  await expect(runPreview.getByRole('tablist')).not.toContainText('Run Preview');
+  for (const tab of await runPreview.getByRole('tab').all()) {
+    await expect(tab).toBeDisabled();
+    await expect(tab).toHaveAttribute('tabindex', '-1');
+  }
   await expect(page.getByRole('switch', { name: 'Simulate Run' })).toBeDisabled();
   await expect(page.getByRole('switch', { name: 'Simulate Run' })).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByRole('region', { name: 'Simulated run timeline' })).toHaveCount(0);
@@ -370,6 +380,11 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
     /^Workflow-linked run history is unavailable: WorkGraph runs cannot be reliably associated with this workflow and version\. Run and review executions from the Objective WorkGraph\./
   );
   await expect(page.locator('.workflow-run-facts b')).toHaveText(['Unavailable', 'Unavailable', 'Unavailable']);
+  const runDetailTabs = page.getByRole('tablist', { name: 'Run detail views' });
+  for (const tab of await runDetailTabs.getByRole('tab').all()) {
+    await expect(tab).toBeDisabled();
+    await expect(tab).toHaveAttribute('tabindex', '-1');
+  }
   for (const control of ['Run Workflow', 'View all →', /Export logs/, 'Review Approval']) {
     await expect(page.getByRole('button', { name: control })).toBeDisabled();
   }

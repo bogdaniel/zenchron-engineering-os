@@ -6,6 +6,7 @@ import {
 } from '@tabler/icons-react';
 import { PanelCard } from './PanelCard';
 import { PanelHeading } from './PanelHeading';
+import { navigateTabList } from './tabKeyboardNavigation';
 import './workflow-sections-preview.css';
 import { runDetailTabs, workflowStatusLabels } from './workflowsView';
 import type { WorkflowDraft, WorkflowSectionsData } from './workflowsView';
@@ -96,7 +97,12 @@ function RunSection({ data, unavailable, onAction }: SectionProps<'runs'>) {
         </div>
         <nav className="workflow-detail-tabs" aria-label="Run detail views" role="tablist">
           {runDetailTabs.map((tab) => <button type="button" role="tab" key={tab} disabled={!detail}
-            aria-selected={detailTab === tab} onClick={() => { setDetailTab(tab); onAction?.(`${tab} view selected`); }}>{tab}</button>)}
+            aria-selected={detailTab === tab} tabIndex={detail && detailTab === tab ? 0 : -1}
+            onKeyDown={(event) => navigateTabList(event, runDetailTabs, (selected) => {
+              setDetailTab(selected);
+              onAction?.(`${selected} view selected`);
+            })}
+            onClick={() => { setDetailTab(tab); onAction?.(`${tab} view selected`); }}>{tab}</button>)}
         </nav>
         <div className="workflow-run-steps">
           {detail?.views[detailTab].map(([label, detailText, state]) => <div className={`workflow-run-step ${state}`} key={label}>

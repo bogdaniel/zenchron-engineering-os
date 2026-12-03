@@ -21,6 +21,7 @@ import type { NodeSettingsTab } from './WorkflowNodeSettings';
 import { customBlock, WorkflowPalette } from './WorkflowPalette';
 import { WorkflowPhoneRunCards, WorkflowRunPreview } from './WorkflowRun';
 import { WorkflowSectionTabs, WorkflowSectionView } from './WorkflowSections';
+import { navigateTabList } from './tabKeyboardNavigation';
 import type { WorkflowSection } from './WorkflowSections';
 import { useMockWorkflows } from './workflow-preview-data';
 import { loadAgents, loadPersonas } from './agentsData';
@@ -503,13 +504,15 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
         <Panel id="preview" className="workflow-center-panel" minSize="25%">
           <div className="workflow-run-preview" aria-label="Workflow execution preview">
             <div className="workflow-preview-heading">
-              <div role="tablist" aria-label="Run preview views"><b>Run Preview</b>
+              <div className="workflow-preview-tabs"><b>Run Preview</b><div role="tablist" aria-label="Run preview views">
                 {runPreviewViews.map((name) => <button
                   key={name} type="button" role="tab" aria-selected={runPreviewView === name}
                   className={runPreviewView === name ? 'selected' : ''} disabled={!view.timeline || !simulateRun}
+                  tabIndex={view.timeline && simulateRun && runPreviewView === name ? 0 : -1}
                   title={view.timeline ? undefined : 'Run a workflow to view execution details'}
+                  onKeyDown={(event) => navigateTabList(event, runPreviewViews, setRunPreviewView)}
                   onClick={() => setRunPreviewView(name)}>{name}</button>)}
-              </div>
+              </div></div>
               <label className="workflow-simulate-control">Simulate Run
                 <button type="button" role="switch" aria-label="Simulate Run" aria-checked={Boolean(view.timeline) && simulateRun}
                   className="workflow-preview-toggle" disabled={!view.timeline} title={view.timeline ? undefined : runnerOffline}
@@ -545,10 +548,12 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
         <div className="workflow-inspector-tabs" role="tablist" aria-label="Component settings">
           {nodeSettingsTabs.map((tab) => <button key={tab}
             type="button" role="tab" aria-selected={settingsTab === tab} aria-controls="router-settings-panel"
+            tabIndex={tab === settingsTab && !(tab !== 'Properties' && !selectedNodeSettings) ? 0 : -1}
             className={settingsTab === tab ? 'selected' : ''} disabled={tab !== 'Properties' && !selectedNodeSettings}
             title={tab !== 'Properties' && !selectedNodeSettings
               ? designPreview ? 'Unavailable · this preview has no advanced settings for this component'
                 : 'Unavailable · prompts, variables, and advanced settings are not stored by the control plane' : undefined}
+            onKeyDown={(event) => navigateTabList(event, nodeSettingsTabs, setSettingsTab)}
             onClick={() => setSettingsTab(tab)}>{tab}</button>)}
         </div>
         {selected ? <>
