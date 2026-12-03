@@ -11,13 +11,13 @@ before static-file handling.
 
 ```mermaid
 flowchart LR
-    Navigation[Sidebar route links] -->|hash navigation and viewport reset| Shell
+    Navigation[Sidebar · direct hash · browser history · mode switch] -->|navigation| Shell
     Shell["App shell · dashboard/src/main.tsx"] -->|"Live only · GET /healthz"| CP[(Go control plane)]
     Shell -->|"GET /api/v1/auth/session<br>GitHub credential configured"| CP
     Shell -->|"GET /api/v1/workers"| CP
     Shell -->|"GET /api/v1/projects"| CP
     Worker[Local worker] -->|"PUT /api/v1/workers/{id}/heartbeat<br/>endpoint flag, CLI readiness"| CP
-    Shell -->|"facts as props · designPreview = mode is mock"| Page["SystemPage · dashboard/src/system.tsx<br/>one layout for #integrations and #settings"]
+    Shell -->|"facts as props · designPreview = mode is mock"| Page["SystemPage · dashboard/src/system.tsx<br/>shared state across #integrations and #settings"]
     Page -->|Mock| Mock["useMockSystem · system-preview-data.tsx<br/>fixtures in useState, actions change this tab only"]
     Page -->|Live| Live["liveSystemSource + organization settings query<br/>one layout, real provider facts"]
     Mock --> Source{"SystemSource"}
@@ -29,7 +29,9 @@ flowchart LR
     Profile -->|"PUT with expected revision"| SettingsAPI
     Profile -->|"unsaved draft"| DraftGuard[Confirm before discarding]
     Profile -->|"save pending"| SaveGuard[Wait before navigating]
-    DraftGuard --> Navigation[Sidebar · history · mode switch · reload]
+    Shell -->|"popstate and hashchange"| DraftGuard
+    Shell -->|"popstate and hashchange"| SaveGuard
+    DraftGuard --> Navigation
     SaveGuard --> Navigation
     SettingsAPI --> Access["Existing access file · first admin seeded by operator"]
     SettingsAPI --> Store[(Versioned atomic organization-settings.json snapshot)]
@@ -83,10 +85,12 @@ flowchart LR
 - **Live writes.** Only the organization profile Save / Discard controls can write, and only for a configured admin.
   Add Integration, Add Policy, Add Secret, Add Rule, Audit log, Import / Export, Activity & audit, View Full Audit
   Log, and Test Connections remain disabled with explanations. A success notice follows a confirmed API response;
-  failure retains the draft and reports the control-plane error. Leaving a dirty Live profile through top-level
-  navigation, browser history, mode switching, or reload asks before discarding it; canceling navigation keeps the
-  draft for both Back and Forward history traversal. While a save is in progress, route and mode changes are blocked with a clear wait message because the request
-  cannot be canceled safely. A confirmed discard clears the guard and mode-specific profile state, while Mock remains
+  failure retains the draft and reports the control-plane error. A Live profile draft and pending save stay mounted
+  while switching between Settings and Integrations. Leaving either route through top-level navigation, direct hash
+  changes, browser history, or mode switching asks before discarding a dirty draft; canceling Back or Forward restores
+  the prior URL and keeps the draft. While a save is in progress, route and mode changes outside Settings and
+  Integrations are blocked with a clear wait message because the request cannot be canceled safely. A confirmed
+  discard clears the guard and mode-specific profile state, while Mock remains
   tab-local and does not install a reload guard. While other shell queries load or fail, they show unavailable values
   and never fixtures.
 - **Mock.** Category filters, connection switches, secret reveal labels, provider menus, Add Integration, profile
