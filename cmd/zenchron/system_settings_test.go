@@ -82,17 +82,23 @@ func TestOrganizationSettingsAPIRequiresAdminFromConfiguredAccessPolicy(t *testi
 	body := `{"expected_revision":0,"name":"Zenchron","slug":"zenchron","timezone":"UTC","default_product_id":"` + productID + `"}`
 	update := func(handler http.Handler, login string) *httptest.ResponseRecorder {
 		t.Helper()
-		session, err := signSession(authUser{Login: login, ExpiresAt: time.Now().Add(time.Hour).Unix()}, config.sessionKey)
-		if err != nil {
-			t.Fatal(err)
-		}
 		request := httptest.NewRequest(http.MethodPut, "/api/v1/system/organization", strings.NewReader(body))
 		request.RemoteAddr = "203.0.113.10:41000"
 		request.Header.Set("Content-Type", "application/json")
-		request.AddCookie(&http.Cookie{Name: authSessionCookie, Value: session})
+		if login != "" {
+			session, err := signSession(authUser{Login: login, ExpiresAt: time.Now().Add(time.Hour).Unix()}, config.sessionKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.AddCookie(&http.Cookie{Name: authSessionCookie, Value: session})
+		}
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		return response
+	}
+
+	if response := update(server, ""); response.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous organization PUT returned HTTP %d, want unauthorized", response.Code)
 	}
 
 	unconfigured := *config
@@ -105,6 +111,98 @@ func TestOrganizationSettingsAPIRequiresAdminFromConfiguredAccessPolicy(t *testi
 	}
 	if response := update(server, "operator"); response.Code != http.StatusOK {
 		t.Fatalf("configured administrator returned HTTP %d, want success: %s", response.Code, response.Body.String())
+	}
+}
+
+func TestOrganizationSettingsReadRespectsAuthenticatedProductVisibility(t *testing.T) {
+	now := time.Now().UTC()
+	visibleID, hiddenID, archivedID := strings.Repeat("1", 32), strings.Repeat("2", 32), strings.Repeat("3", 32)
+	archivedAt := now.Add(-time.Hour)
+	products := &productStore{items: map[string]product{
+		visibleID: {ID: visibleID, Name: "Visible", RepositoryIDs: []string{}, CreatedAt: now, UpdatedAt: now,
+			AccessRepositories: map[string]string{"project-visible": "github.com/acme/visible"}},
+		hiddenID: {ID: hiddenID, Name: "Hidden", RepositoryIDs: []string{}, CreatedAt: now, UpdatedAt: now,
+			AccessRepositories: map[string]string{"project-hidden": "github.com/acme/hidden"}},
+		archivedID: {ID: archivedID, Name: "Archived", RepositoryIDs: []string{}, CreatedAt: now, UpdatedAt: now,
+			ArchivedAt: &archivedAt},
+	}, organizationSettings: &organizationSettings{Revision: 1, Name: "Acme", Slug: "acme", Timezone: "UTC",
+		DefaultProductID: hiddenID, UpdatedAt: now}}
+	accessPath := writeAccessFile(t, `{"admins":["operator"],"workers":[],"users":{"viewer":["github.com/acme/visible"]}}`)
+	config := testAuthConfig()
+	config.allowedUsers = []string{"operator", "viewer"}
+	config.access = &accessPolicy{path: accessPath}
+	registry, agents := newWorkerRegistry(), newAgentProfileStore()
+	mux := newMuxWithStores(newObjectiveStore(products), newWorkflowStore(), agents, products, registry,
+		newAgentRunStore(registry, agents))
+	request := func(handler http.Handler, login string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/system/organization", nil)
+		req.RemoteAddr = "203.0.113.10:41000"
+		if login != "" {
+			session, err := signSession(authUser{Login: login, ExpiresAt: time.Now().Add(time.Hour).Unix()}, config.sessionKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.AddCookie(&http.Cookie{Name: authSessionCookie, Value: session})
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, req)
+		return response
+	}
+	decode := func(response *httptest.ResponseRecorder) organizationSettingsResponse {
+		t.Helper()
+		var result organizationSettingsResponse
+		if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+			t.Fatalf("decode organization response (HTTP %d): %v", response.Code, err)
+		}
+		return result
+	}
+
+	server := authHandler(mux, config)
+	if response := request(server, ""); response.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous organization GET returned HTTP %d, want unauthorized", response.Code)
+	}
+	unconfigured := *config
+	unconfigured.access = nil
+	response := request(authHandler(mux, &unconfigured), "operator")
+	if response.Code != http.StatusOK {
+		t.Fatalf("unconfigured signed-in organization GET returned HTTP %d", response.Code)
+	}
+	if result := decode(response); result.CanEdit || result.Settings == nil || result.Settings.DefaultProductID != hiddenID ||
+		len(result.Products) != 2 {
+		t.Fatalf("unconfigured read = %#v; want read-only access to active products", result)
+	}
+	response = request(server, "viewer")
+	if response.Code != http.StatusOK {
+		t.Fatalf("configured non-admin organization GET returned HTTP %d", response.Code)
+	}
+	if result := decode(response); result.CanEdit || result.Settings == nil || result.Settings.DefaultProductID != "" ||
+		len(result.Products) != 1 || result.Products[0].ID != visibleID {
+		t.Fatalf("non-admin read = %#v; want only visible products and a redacted default", result)
+	}
+	response = request(server, "operator")
+	if response.Code != http.StatusOK {
+		t.Fatalf("configured admin organization GET returned HTTP %d", response.Code)
+	}
+	if result := decode(response); !result.CanEdit || result.Settings == nil || result.Settings.DefaultProductID != hiddenID ||
+		len(result.Products) != 2 {
+		t.Fatalf("admin read = %#v; want both active products and the default reference", result)
+	}
+
+	products.organizationSettings.DefaultProductID = archivedID
+	for _, login := range []string{"viewer", "operator"} {
+		response = request(server, login)
+		if response.Code != http.StatusOK {
+			t.Fatalf("%s archived-product GET returned HTTP %d", login, response.Code)
+		}
+		result := decode(response)
+		wantProducts := 1
+		if login == "operator" {
+			wantProducts = 2
+		}
+		if result.Settings == nil || result.Settings.DefaultProductID != "" || len(result.Products) != wantProducts {
+			t.Fatalf("%s archived-product read = %#v; want redacted default and no archived product", login, result)
+		}
 	}
 }
 
