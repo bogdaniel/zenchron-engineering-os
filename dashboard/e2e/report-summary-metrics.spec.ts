@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 
 test('product and workspace summaries use scoped GitHub PR and Actions evidence', async ({ page }) => {
-  const now = Date.now();
+  const now = new Date('2026-12-03T09:00:00Z').getTime();
+  await page.clock.install({ time: new Date(now) });
   const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
   const firstProject = 'a'.repeat(32);
   const secondProject = 'b'.repeat(32);
@@ -59,6 +60,15 @@ test('product and workspace summaries use scoped GitHub PR and Actions evidence'
   await expect(page.locator('.inventory-panel .report-summary-table tbody tr td')).toHaveText([
     'Local workspace', '0', '0.2 / wk', '24 h', '50%', 'N/A',
   ]);
+  await expect(page).toHaveScreenshot('reports-populated-live-desktop.png', {
+    fullPage: true, animations: 'disabled',
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await expect(page).toHaveScreenshot('reports-populated-live-mobile.png', {
+    fullPage: true, animations: 'disabled',
+  });
 });
 
 test('Reports suppress partial GitHub metrics when one repository history request fails', async ({ page }) => {
