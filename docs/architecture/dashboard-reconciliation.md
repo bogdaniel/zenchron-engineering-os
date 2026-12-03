@@ -971,3 +971,8 @@ and evidence here as each page is audited.
   narrowly masked using the row's rendered background. Darwin baselines were visually inspected; matching Linux
   baselines and mobile subview visuals remain pending CI and review. Live uses the isolated control-plane fixture,
   not the authenticated canonical installation.
+- Also compared the Workflow phone in `image-gen-2(3).png` with the 390×844 Mock route and populated Live screenshots.
+  The Mock phone shows the fixture's running objective, 78% progress, tasks, and approvals; Live shows the saved graph's
+  stages as `Not run` and explicitly has no workflow-associated run. The two images retain the same phone hierarchy,
+  and that mode-specific difference follows the Objective → Plan Approval → WorkGraph execution boundary. Existing
+  mobile E2E asserts the Mock sample and Live no-run state; the screenshots were visually inspected this turn.
