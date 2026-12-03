@@ -796,3 +796,23 @@ and evidence here as each page is audited.
   descendants. GitHub returned no combined status checks for the latest documentation commit `1bd38ff`; the last
   full CI run recorded before the documentation descendants passed on `39defea` in
   [run 47007664386](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47007664386).
+
+## Approved Live capability contract recheck (2026-12-03)
+
+- Backend Settings and Workflow Builder checks passed on the current code tree:
+  `go test ./cmd/zenchron -run 'TestOrganizationSettings|TestWorkflow(CreatorCanSaveButOtherUserCannotAndRevisionSurvivesReload|CreateRollsBackWhenPersistenceFails|RejectsBrokenGraphAndUnknownFields|CreateStartsWithValidGraph)' -count=1`
+  returned `ok .../cmd/zenchron 0.463s`; the race-enabled concurrent Settings revision test also passed:
+  `go test -race ./cmd/zenchron -run 'TestOrganizationSettingsConcurrentUpdatesUseRevisionConflict' -count=1`
+  returned `ok .../cmd/zenchron 1.361s`.
+- Isolated browser/API journeys passed:
+
+  ```sh
+  npm run test:e2e -- e2e/system.spec.ts --grep 'Live organization profile saves confirmed revisions and preserves edits after failure'
+  npm run test:e2e -- e2e/workflows-live.spec.ts --grep 'workflow graph can be edited and saved to the control plane|Live workflows can create the first workflow and report failed loads and saves'
+  npm run test:e2e -- e2e/reports.spec.ts --grep 'Reports panel rows match the desktop mockup proportions'
+  npm run test:e2e -- e2e/dashboard-regression.spec.ts
+  ```
+
+  Results were 1, 2, 1, and 4 passed respectively. These verify UI/API contracts against controlled responses and an
+  isolated control plane, not authenticated writes to canonical Live. No application source changed in these
+  rechecks; PR #577 remains unmerged and the installed build remains `9abf0aca88517721ae843095da806e62e33e9cba`.
