@@ -367,6 +367,7 @@ test('Projects loading and failure states explain why details are empty', async 
     releaseFirstRequest?.();
   }
   await expect(page.locator('.projects-empty-detail')).toContainText('No repositories found');
+  await expect(page.locator('.projects-empty-detail')).toContainText(/Start the local worker with ZENCHRON_PROJECTS_ROOT/);
 
   failProjects = true;
   await page.reload();
