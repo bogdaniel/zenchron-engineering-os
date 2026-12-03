@@ -1152,3 +1152,9 @@ pending canonical checks.
 
 - `cd dashboard && npm run test:e2e -- e2e/mode-host-boundary.spec.ts --grep 'local Mock mode requests no Live endpoints beyond session verification'` passed (1 test) on current `main`. With a controlled clock, Mock issued no Live endpoint requests beyond session verification, Live health appeared after switching to Live, and advancing five seconds after returning to Mock produced no additional health poll.
 - The test uses isolated browser/API fixtures. Canonical network verification remains unavailable because the local authenticated service refuses connections; issue [#596](https://github.com/bogdaniel/zenchron-engineering-os/issues/596) remains open.
+
+
+## Mock Integrations category-count regression rerun (2026-12-04)
+
+- `cd dashboard && npm run test:e2e -- e2e/integrations-preview.spec.ts --grep 'local Integrations mock filters and updates its fixture without provider writes'` passed (1 test) on current `main`. It checks fixture-derived category counts, the count update after adding a local preview provider, and absence of provider write calls.
+- The test uses Mock fixtures, not the canonical Live backend. Issue [#597](https://github.com/bogdaniel/zenchron-engineering-os/issues/597) remains open pending canonical verification; no provider operation was submitted.
