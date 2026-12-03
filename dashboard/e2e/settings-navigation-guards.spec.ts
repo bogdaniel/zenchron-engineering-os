@@ -98,6 +98,61 @@ test('pending profile save stays alive across System routes and blocks leaving t
   await expect(page.getByRole('textbox', { name: 'Organization Name' })).toHaveValue('Saved organization');
 });
 
+test('browser history cannot leave Settings while a profile save is pending', async ({ page }) => {
+  let savedProfile: Profile | null = null;
+  const writes: string[] = [];
+  let markStarted: () => void = () => {};
+  let releaseSave: () => void = () => {};
+  const started = new Promise<void>((resolve) => { markStarted = resolve; });
+  const saveReleased = new Promise<void>((resolve) => { releaseSave = resolve; });
+  await stubAdminSession(page);
+  await page.route('**/api/v1/system/organization', async (route) => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({ json: { settings: savedProfile, can_edit: true, products: [product] } });
+      return;
+    }
+    writes.push(route.request().method());
+    markStarted();
+    await saveReleased;
+    savedProfile = { revision: 1, name: 'History save', slug: 'history-save', timezone: 'UTC',
+      default_product_id: product.id, updated_at: '2026-12-03T00:00:00Z' };
+    await route.fulfill({ json: savedProfile });
+  });
+  await page.goto(`http://127.0.0.1:${dashboardPort}/?mode=mock#settings`);
+  const modeSwitch = page.getByRole('radiogroup', { name: 'Data mode' }).first();
+  await modeSwitch.getByText('Live', { exact: true }).click();
+  expect(writes).toEqual([]);
+  const name = page.getByRole('textbox', { name: 'Organization Name' });
+  await name.fill('History save');
+  await page.getByRole('textbox', { name: 'Organization Slug' }).fill('history-save');
+  await page.getByRole('textbox', { name: 'Timezone' }).fill('UTC');
+  await page.getByRole('combobox', { name: 'Default Product' }).click();
+  await page.getByRole('option', { name: 'Core Product' }).click();
+  await page.getByRole('button', { name: /Save Changes/ }).click();
+  await started;
+  await expect(page.getByRole('status')).toContainText('Saving organization profile');
+
+  const backDialog = page.waitForEvent('dialog').then(async (dialog) => {
+    const type = dialog.type();
+    await dialog.dismiss();
+    return type;
+  });
+  await page.goBack();
+  expect(await backDialog).toBe('alert');
+  await expect(page).toHaveURL(/mode=live.*#settings$/);
+  await expect(name).toHaveValue('History save');
+
+  const savedResponse = page.waitForResponse((response) => response.request().method() === 'PUT' &&
+    response.url().endsWith('/api/v1/system/organization'));
+  releaseSave();
+  await savedResponse;
+  expect(writes).toEqual(['PUT']);
+  expect(savedProfile).toMatchObject({ revision: 1, name: 'History save', slug: 'history-save' });
+  await page.goBack();
+  await expect(page).toHaveURL(/mode=mock.*#settings$/);
+  await expect(page.getByRole('heading', { name: 'Organization profile' })).toBeVisible();
+});
+
 test('Back, Forward and direct hash navigation guard drafts and restore canceled URLs', async ({ page }) => {
   await stubOrganization(page);
   await page.goto(`http://127.0.0.1:${dashboardPort}/?mode=mock#settings`);
