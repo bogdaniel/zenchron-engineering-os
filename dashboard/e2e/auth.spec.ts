@@ -398,6 +398,7 @@ test('a late organization save cannot overwrite a new account draft', async ({ p
 
 test('a session check failure ends pending-settings navigation protection', async ({ page }) => {
   let sessionChecks = 0;
+  let organizationReads = 0;
   let markSaveStarted: () => void = () => {};
   let releaseSave: () => void = () => {};
   const saveStarted = new Promise<void>((resolve) => { markSaveStarted = resolve; });
@@ -409,13 +410,15 @@ test('a session check failure ends pending-settings navigation protection', asyn
     const path = new URL(request.url()).pathname;
     if (path === '/api/v1/auth/session') {
       sessionChecks += 1;
-      return sessionChecks === 1
-        ? route.fulfill({ json: { authenticated: true, local: false, login: 'Previous account' } })
-        : route.fulfill({ status: 503, body: 'session check unavailable' });
+      if (sessionChecks === 2) return route.fulfill({ status: 503, body: 'session check unavailable' });
+      return route.fulfill({ json: { authenticated: true, local: false, login: 'Previous account' } });
     }
-    if (path === '/api/v1/system/organization' && request.method() === 'GET') return route.fulfill({ json: {
-      settings: savedProfile, can_edit: true, products: [{ id: 'product-1', name: 'Core Product' }],
-    } });
+    if (path === '/api/v1/system/organization' && request.method() === 'GET') {
+      organizationReads++;
+      if (organizationReads > 1) return route.fulfill({ status: 503, body: 'organization read unavailable' });
+      return route.fulfill({ json: { settings: savedProfile, can_edit: true,
+        products: [{ id: 'product-1', name: 'Core Product' }] } });
+    }
     if (path === '/api/v1/system/organization' && request.method() === 'PUT') {
       markSaveStarted();
       await saveReleased;
@@ -444,6 +447,17 @@ test('a session check failure ends pending-settings navigation protection', asyn
   await savedResponse.finished();
   await expect(page.getByRole('heading', { name: 'Session check unavailable' })).toBeVisible();
   await expect(page.getByText('Organization profile saved.', { exact: true })).toHaveCount(0);
+
+  const sessionRetry = page.waitForResponse((response) => response.url().endsWith('/api/v1/auth/session'));
+  await page.getByRole('button', { name: 'Retry session check' }).click();
+  const recoveredSession = await sessionRetry;
+  await recoveredSession.finished();
+  const failedOrganizationRead = page.waitForResponse((response) =>
+    response.url().endsWith('/api/v1/system/organization') && response.request().method() === 'GET' && response.status() === 503);
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Settings' }).click();
+  await expect(page.getByRole('textbox', { name: 'Organization Name' })).toHaveValue('Unavailable');
+  await failedOrganizationRead;
+  await expect(page.getByRole('textbox', { name: 'Organization Name' })).not.toHaveValue('Saved after session check failed');
 });
 
 test('an unauthenticated session response clears protected data and polling', async ({ page }) => {

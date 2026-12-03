@@ -146,7 +146,9 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, a
   const notifyPendingChanges = (pending: boolean, saving: boolean) => {
     if (!designPreview) {
       const session = queryClient.getQueryData<{ authenticated?: boolean; sessionGeneration?: number }>(['auth-session']);
-      if (session?.authenticated !== true || session.sessionGeneration !== authSessionGeneration) return;
+      const currentGeneration = queryClient.getQueryData<number>(['auth-session-generation']) ?? authSessionGeneration;
+      if (session?.authenticated !== true || session.sessionGeneration !== authSessionGeneration ||
+        currentGeneration !== authSessionGeneration) return;
     }
     onPendingChangesChange(pending, saving, authSessionGeneration);
   };
@@ -165,8 +167,9 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, a
     onMutate: () => ({ sessionGeneration: authSessionGeneration }),
     onSuccess: async (saved, _profile, context) => {
       const session = queryClient.getQueryData<{ authenticated?: boolean; sessionGeneration?: number }>(['auth-session']);
+      const currentGeneration = queryClient.getQueryData<number>(['auth-session-generation']) ?? authSessionGeneration;
       if (session?.authenticated !== true || context?.sessionGeneration === undefined ||
-        session.sessionGeneration !== context.sessionGeneration) return;
+        session.sessionGeneration !== context.sessionGeneration || currentGeneration !== context.sessionGeneration) return;
       queryClient.setQueryData(['system-organization'], (current: z.infer<typeof organizationSchema> | undefined) =>
         current ? { ...current, settings: saved } : current);
       setProfileDraft(null);

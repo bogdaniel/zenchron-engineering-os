@@ -79,6 +79,7 @@ const dashboardHistoryPositionKey = 'zenchronDashboardHistoryPosition';
 let authSessionGeneration = 0;
 async function clearProtectedQueryData(updateSessionCache = true) {
   authSessionGeneration += 1;
+  queryClient.setQueryData(['auth-session-generation'], authSessionGeneration);
   const cachedSession = queryClient.getQueryData<{ sessionGeneration?: number }>(['auth-session']);
   if (updateSessionCache && cachedSession?.sessionGeneration !== undefined) {
     queryClient.setQueryData(['auth-session'], { ...cachedSession, sessionGeneration: authSessionGeneration });
