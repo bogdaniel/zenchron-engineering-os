@@ -216,15 +216,22 @@ test('successful sign-out stops protected dashboard polling', async ({ page }) =
         body: JSON.stringify({ authenticated: true, local: false, login: 'Engineer' }) });
     }
     if (path === '/api/v1/auth/logout') return route.fulfill({ status: 204, body: '' });
+    if (path === '/api/v1/system/organization') return route.fulfill({ json: {
+      settings: { revision: 1, name: 'Protected Organization', slug: 'protected-organization', timezone: 'UTC',
+        default_product_id: '', updated_at: '2026-01-15T12:00:00Z' },
+      can_edit: false, products: [],
+    } });
     protectedRequests += 1;
     return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
   });
 
   await page.goto('/?mode=live#settings');
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Organization Name' })).toHaveValue('Protected Organization');
   await expect.poll(() => protectedRequests).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Zenchron Engineering' })).toBeVisible();
+  await expect(page.getByText('Protected Organization', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Continue with GitHub' })).toHaveAttribute('href',
     '/auth/github?return=%2F%3Fmode%3Dlive%23settings');
   expect(sessionChecks).toBe(1);
