@@ -40,6 +40,13 @@ test('Live workflow keeps saved node positions when loading the canvas', async (
 });
 
 test('workflow graph can be edited and saved to the control plane', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-03T12:00:00Z') });
+  const controlWrites: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'GET' && request.url().includes('/api/v1/workflows/')) {
+      controlWrites.push(`${request.method()} ${request.url()}`);
+    }
+  });
   await page.addInitScript(() => {
     if (!crypto.randomUUID) Object.defineProperty(Crypto.prototype, 'randomUUID', {
       value: () => crypto.getRandomValues(new Uint32Array(4)).join('-'),
@@ -75,6 +82,13 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   expect(titleBox?.height).toBeLessThan(30);
   expect(titleBox && toolbarBox && Math.abs(titleBox.y - toolbarBox.y)).toBeLessThan(16);
   await expect(page.locator('.workflow-version')).toHaveText(/^v\d+ \((Draft|Active)\)/);
+  await page.locator('.workflow-canvas .workflow-node.agent-router').click();
+  await expect(page.getByRole('textbox', { name: 'Node Name' })).toHaveValue('Agent Router');
+  await expect(page).toHaveScreenshot('workflow-live-populated-desktop.png', { animations: 'disabled' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('.workflow-mobile-overview')).toBeVisible();
+  await expect(page).toHaveScreenshot('workflow-live-populated-mobile.png', { animations: 'disabled' });
+  await page.setViewportSize({ width: 1672, height: 941 });
   await page.getByRole('button', { name: 'Workflow menu' }).click();
   await expect(page.getByRole('menuitem', { name: seededWorkflow })).toHaveAttribute('aria-current', 'true');
   await page.keyboard.press('Escape');
@@ -86,8 +100,21 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   await expect(page.getByRole('region', { name: 'Basic configuration' })).toBeVisible();
   await expect(page.locator('.workflow-properties .workflow-subheading h3')).toHaveText('Test Generator');
   const settingsTabs = page.getByRole('tablist', { name: 'Component settings' });
-  await expect(settingsTabs.getByRole('tab', { name: 'Properties' })).toHaveAttribute('aria-selected', 'true');
-  for (const tab of ['Prompt', 'Variables', 'Advanced']) await expect(settingsTabs.getByRole('tab', { name: tab })).toBeDisabled();
+  const propertiesTab = settingsTabs.getByRole('tab', { name: 'Properties' });
+  await expect(propertiesTab).toHaveAttribute('aria-selected', 'true');
+  await expect(propertiesTab).toHaveAttribute('tabindex', '0');
+  for (const tab of ['Prompt', 'Variables', 'Advanced']) {
+    await expect(settingsTabs.getByRole('tab', { name: tab })).toBeDisabled();
+    await expect(settingsTabs.getByRole('tab', { name: tab })).toHaveAttribute('tabindex', '-1');
+    await expect(settingsTabs.getByRole('tab', { name: tab })).toHaveAttribute('title',
+      'Unavailable · prompts, variables, and advanced settings are not stored by the control plane');
+  }
+  await propertiesTab.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(propertiesTab).toBeFocused();
+  await expect(page.getByRole('tabpanel', { name: 'Component settings' })).toContainText(
+    'Advanced settings are unavailable for this component.',
+  );
   const componentSettings = page.getByRole('tabpanel', { name: 'Component settings' });
   await expect(componentSettings.locator('header')).toHaveText([
     /Routing Parameters\s*Unavailable/, /Budgets & Limits\s*Unavailable/, /Retry Rules\s*Unavailable/, /Execution Conditions\s*Unavailable/,
@@ -98,7 +125,11 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   await expect(runPreview.getByRole('status')).toContainText('Execution preview unavailable');
   await expect(runPreview.getByRole('status')).toContainText('9 components and 10 connections');
   await expect(runPreview.getByRole('tab')).toHaveCount(4);
-  for (const tab of await runPreview.getByRole('tab').all()) await expect(tab).toBeDisabled();
+  await expect(runPreview.getByRole('tablist')).not.toContainText('Run Preview');
+  for (const tab of await runPreview.getByRole('tab').all()) {
+    await expect(tab).toBeDisabled();
+    await expect(tab).toHaveAttribute('tabindex', '-1');
+  }
   await expect(page.getByRole('switch', { name: 'Simulate Run' })).toBeDisabled();
   await expect(page.getByRole('switch', { name: 'Simulate Run' })).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByRole('region', { name: 'Simulated run timeline' })).toHaveCount(0);
@@ -113,8 +144,21 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   expect((await page.locator('.workflow-component-row').first().boundingBox())?.height).toBe(34);
   expect(await page.locator('.workflow-component-copy small').first().evaluate((description) =>
     description.scrollHeight <= description.clientHeight)).toBe(true);
-  await expect(page.getByRole('group', { name: 'Component categories' }).getByRole('button'))
-    .toHaveText(['All', 'Agents', 'Actions', 'Control', 'Integrations']);
+  const categories = page.getByRole('group', { name: 'Component categories' });
+  await expect(categories.getByRole('button')).toHaveText(['All', 'Agents', 'Actions', 'Control', 'Integrations']);
+  await categories.getByRole('button', { name: 'Agents' }).click();
+  await expect(page.locator('.workflow-component-add b')).toHaveText([
+    'Planner', 'Agent Router', 'Agent Task', 'Code Reviewer', 'Test Generator', 'Coverage Analyzer',
+  ]);
+  await categories.getByRole('button', { name: 'All' }).click();
+  const coreToggle = page.getByRole('button', { name: 'Toggle Core' });
+  const coreComponents = page.locator('#workflow-group-core');
+  await expect(coreToggle).toHaveAttribute('aria-expanded', 'true');
+  await coreToggle.click();
+  await expect(coreToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(coreComponents).toBeHidden();
+  await coreToggle.click();
+  await expect(coreComponents).toBeVisible();
   const palette = await page.locator('.workflow-palette').boundingBox();
   const canvasPanel = await page.locator('.workflow-canvas-wrap').boundingBox();
   const preview = await page.locator('.workflow-run-preview').boundingBox();
@@ -161,6 +205,33 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   await expect(page.locator('.workflow-canvas .react-flow__background')).toHaveCount(0);
   await expect(page.locator('.workflow-canvas .react-flow__controls')).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Canvas tools' })).toBeVisible();
+  const selectNodes = page.getByRole('button', { name: 'Select nodes' });
+  const panCanvas = page.getByRole('button', { name: 'Pan canvas' });
+  await expect(selectNodes).toHaveAttribute('aria-pressed', 'true');
+  await panCanvas.click();
+  await expect(panCanvas).toHaveAttribute('aria-pressed', 'true');
+  await expect(selectNodes).toHaveAttribute('aria-pressed', 'false');
+  await selectNodes.click();
+  const minimapToggle = page.getByRole('button', { name: 'Toggle minimap' });
+  await minimapToggle.click();
+  await expect(minimapToggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.workflow-canvas .react-flow__minimap')).toHaveCount(0);
+  await minimapToggle.click();
+  await expect(page.locator('.workflow-canvas .react-flow__minimap')).toBeVisible();
+  const canvasWrap = page.locator('.workflow-canvas-wrap');
+  const fullscreen = page.getByRole('button', { name: 'Toggle canvas fullscreen' });
+  await fullscreen.click();
+  await expect.poll(() => canvasWrap.evaluate((element) => document.fullscreenElement === element)).toBe(true);
+  await fullscreen.click();
+  await expect.poll(() => canvasWrap.evaluate((element) => document.fullscreenElement === element)).toBe(false);
+  expect(controlWrites, 'palette and fullscreen controls do not persist workflow changes').toEqual([]);
+  const initialNodeCount = await page.locator('.workflow-canvas .react-flow__node').count();
+  await page.getByRole('button', { name: 'Add custom block' }).click();
+  await expect(page.locator('.workflow-canvas .react-flow__node')).toHaveCount(initialNodeCount + 1);
+  await expect(page.getByRole('textbox', { name: 'Node Name' })).toHaveValue('Custom Block');
+  await page.getByRole('button', { name: 'Component options' }).click();
+  await page.getByRole('menuitem', { name: 'Delete component' }).click();
+  await expect(page.locator('.workflow-canvas .react-flow__node')).toHaveCount(initialNodeCount);
   const miniMap = await page.locator('.workflow-canvas .react-flow__minimap').boundingBox();
   const attribution = page.locator('.workflow-canvas .react-flow__attribution');
   await expect(attribution).toBeVisible();
@@ -230,14 +301,19 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   const addAgentTask = page.locator('.workflow-component-add').filter({ hasText: 'Agent Task' });
   await addAgentTask.click();
   await expect(page.locator('.workflow-canvas .workflow-node')).toHaveCount(10);
+  await page.getByRole('textbox', { name: 'Acceptance criteria (one per line)' }).fill('Acceptance survives save');
   await expect(page.locator('.workflow-status')).toContainText('Block added · save to keep it');
   const saveRequest = page.waitForRequest((request) => request.method() === 'PUT' && request.url().includes('/api/v1/workflows/'));
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText(/Saved v\d+/)).toBeVisible();
-  const savedGraph = (await saveRequest).postDataJSON() as { name: string; nodes: { type: string }[]; edges: unknown[] };
+  const savedGraph = (await saveRequest).postDataJSON() as {
+    name: string; nodes: { type: string; data: { acceptance: string[] } }[]; edges: unknown[];
+  };
   expect(savedGraph.name).toBe(seededWorkflow);
   expect(savedGraph.nodes).toHaveLength(10);
   expect(savedGraph.nodes.filter((node) => node.type === 'agent-task')).toHaveLength(1);
+  expect(savedGraph.nodes.find((node) => node.type === 'agent-task')?.data.acceptance)
+    .toEqual(['Acceptance survives save']);
   expect(savedGraph.edges).toHaveLength(10);
   await page.locator('.workflow-canvas .workflow-node').filter({ hasText: 'Trigger' }).click();
   await expect(page.getByRole('textbox', { name: 'Node Name' })).toHaveValue('Trigger');
@@ -250,7 +326,7 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   await page.getByRole('menuitem', { name: 'Delete component' }).click();
   await expect(page.locator('.workflow-canvas .workflow-node')).toHaveCount(9);
   await expect(page.getByText('Select a node on the canvas to edit it.')).toBeVisible();
-  const workflowName = `E2E workflow ${Date.now()}`;
+  const workflowName = 'E2E workflow for section screenshots';
   await chooseFromWorkflowMenu(page, 'New workflow…');
   const createDialog = page.getByRole('dialog', { name: 'New Workflow' });
   await createDialog.getByLabel('Workflow name').fill(workflowName);
@@ -266,6 +342,9 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   const emptyStates = page.locator('.workflow-section-empty');
   await sectionTab('Settings').click();
   await expect(page.locator('.workflow-section-preview-title h2')).toHaveText('Workflow Settings');
+  await expect(page).toHaveScreenshot('workflow-settings-live-desktop.png', { animations: 'disabled' });
+  await expect(page.locator('.workflow-section-preview-title p'))
+    .toHaveText('Only workflow name, description, status, and graph are persisted; other workflow settings are unavailable.');
   await expect(page.locator('.workflow-section-meta')).toContainText('v1');
   await expect(page.locator('.workflow-section-meta')).toContainText('3 Nodes');
   await expect(page.locator('.workflow-section-meta')).toContainText('Execution via Objectives');
@@ -291,17 +370,34 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   await expect(page.getByRole('heading', { name: `Workflow Builder — ${renamedWorkflow}` })).toBeVisible();
 
   await sectionTab('Runs').click();
+  await expect(page).toHaveScreenshot('workflow-runs-live-desktop.png', { animations: 'disabled' });
+  await expect(page.locator('.workflow-section-preview-title p')).toHaveText(
+    'Workflow-linked run history is unavailable: WorkGraph runs cannot be reliably associated with this workflow and version. Run and review executions from the Objective WorkGraph.',
+  );
   await expect(page.locator('.workflow-run-metric b')).toHaveText(['Unavailable', 'Unavailable', 'Unavailable', 'Unavailable']);
   await expect(page.locator('.workflow-table-row')).toHaveCount(0);
   await expect(emptyStates).toHaveText(
-    /^No runs are recorded on this canvas\. Select this workflow in an Objective plan to execute it through WorkGraph/
+    /^Workflow-linked run history is unavailable: WorkGraph runs cannot be reliably associated with this workflow and version\. Run and review executions from the Objective WorkGraph\./
   );
   await expect(page.locator('.workflow-run-facts b')).toHaveText(['Unavailable', 'Unavailable', 'Unavailable']);
+  const runDetailTabs = page.getByRole('tablist', { name: 'Run detail views' });
+  for (const tab of await runDetailTabs.getByRole('tab').all()) {
+    await expect(tab).toBeDisabled();
+    await expect(tab).toHaveAttribute('tabindex', '-1');
+  }
   for (const control of ['Run Workflow', 'View all →', /Export logs/, 'Review Approval']) {
     await expect(page.getByRole('button', { name: control })).toBeDisabled();
   }
-  await expect(page.getByRole('button', { name: 'Run Workflow' })).toHaveAttribute('title', /Select this workflow in an Objective plan/);
+  await expect(page.getByRole('button', { name: 'Run Workflow' })).toHaveAttribute('title', /WorkGraph runs cannot be reliably associated/);
   await sectionTab('Versions').click();
+  await expect(page).toHaveScreenshot('workflow-versions-live-desktop.png', {
+    animations: 'disabled',
+    mask: [page.locator('.workflow-version-row small').last()],
+    maskColor: await page.locator('.workflow-version-row').evaluate((row) => getComputedStyle(row).backgroundColor),
+  });
+  await expect(page.getByRole('heading', { name: 'Current saved revision' })).toBeVisible();
+  await expect(page.locator('.workflow-section-preview-title p'))
+    .toHaveText('Unavailable · the control plane keeps only the latest saved version');
   await expect(page.locator('.workflow-version-row')).toHaveCount(1);
   await expect(page.locator('.workflow-version-row')).toContainText('v2');
   await expect(page.locator('.workflow-version-row')).toContainText('ACTIVE');
@@ -312,12 +408,18 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
     await expect(page.getByRole('button', { name: control, exact: true })).toBeDisabled();
   }
   await sectionTab('Schedules').click();
+  await expect(page).toHaveScreenshot('workflow-schedules-live-desktop.png', { animations: 'disabled' });
+  await expect(page.locator('.workflow-section-preview-title p'))
+    .toHaveText('Unavailable · workflow schedules and triggers are not connected');
   await expect(page.locator('.workflow-schedule-row')).toHaveCount(0);
   await expect(page.locator('.workflow-calendar-day')).toHaveCount(0);
   await expect(emptyStates).toHaveText([/schedules and triggers are not connected/, 'No runs are scheduled.']);
   await expect(page.locator('.workflow-schedule-calendar output')).toHaveText(['Unavailable', 'Unavailable', 'Unavailable', 'Unavailable']);
   for (const control of ['New Schedule', 'Save Schedule']) await expect(page.getByRole('button', { name: control })).toBeDisabled();
   await sectionTab('Permissions').click();
+  await expect(page).toHaveScreenshot('workflow-permissions-live-desktop.png', { animations: 'disabled' });
+  await expect(page.locator('.workflow-section-preview-title p'))
+    .toHaveText('Unavailable · access follows the dashboard session; per-workflow roles are not stored');
   await expect(page.locator('.workflow-collaborator')).toHaveCount(0);
   await expect(page.getByRole('switch')).toHaveCount(0);
   await expect(emptyStates).toHaveText([
@@ -418,7 +520,20 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
       return viewport && parseFloat(getComputedStyle(label).fontSize) * new DOMMatrix(getComputedStyle(viewport).transform).a;
     });
   expect(mobileGraphLabelSize).toBeGreaterThanOrEqual(7);
-  await page.getByRole('button', { name: 'Approvals', exact: true }).click();
+  const mobileSections = page.getByRole('navigation', { name: 'Workflow mobile sections' });
+  const mobileOverview = mobileSections.getByRole('button', { name: 'Overview', exact: true });
+  await expect(mobileOverview).toHaveAttribute('aria-current', 'page');
+  await mobileOverview.focus();
+  await page.keyboard.press('Tab');
+  const mobileRuns = mobileSections.getByRole('button', { name: 'Runs', exact: true });
+  await expect(mobileRuns).toBeFocused();
+  expect(await mobileRuns.evaluate((button) => button.matches(':focus-visible'))).toBe(true);
+  await page.keyboard.press('Enter');
+  await expect(mobileRuns).toHaveAttribute('aria-current', 'page');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(mobileSections.getByRole('button', { name: 'Approvals', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('#workflow-mobile-run-approvals')).toBeInViewport();
   for (const text of ['Run #8821', '78%', 'Platform Lead', 'Ship AI code review v2']) {
     await expect(page.locator('.workflow-page')).not.toContainText(text);

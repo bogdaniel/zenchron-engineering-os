@@ -6,6 +6,7 @@ import {
 } from '@tabler/icons-react';
 import { PanelCard } from './PanelCard';
 import { PanelHeading } from './PanelHeading';
+import { navigateTabList } from './tabKeyboardNavigation';
 import './workflow-sections-preview.css';
 import { runDetailTabs, workflowStatusLabels } from './workflowsView';
 import type { WorkflowDraft, WorkflowSectionsData } from './workflowsView';
@@ -63,7 +64,9 @@ function RunSection({ data, unavailable, onAction }: SectionProps<'runs'>) {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   return <>
-    <SectionTitle title="Run History & Execution Monitoring" description="Inspect every execution, trace agent activity, and act on pending reviews." action="Run Workflow" actionIcon={<IconPlayerPlay size={14} />} unavailable={unavailable} onAction={onAction} />
+    <SectionTitle title="Run History & Execution Monitoring"
+      description={unavailable ?? 'Inspect every execution, trace agent activity, and act on pending reviews.'}
+      action="Run Workflow" actionIcon={<IconPlayerPlay size={14} />} unavailable={unavailable} onAction={onAction} />
     <div className="workflow-run-metrics">
       {runMetricCards.map(([label, icon], index) => <PanelCard className="workflow-section-card workflow-run-metric" key={label}>
         <span className="workflow-section-icon">{icon}</span><small>{label}</small><b>{data.metrics[index][0]}</b><em>{data.metrics[index][1]}</em>
@@ -94,7 +97,12 @@ function RunSection({ data, unavailable, onAction }: SectionProps<'runs'>) {
         </div>
         <nav className="workflow-detail-tabs" aria-label="Run detail views" role="tablist">
           {runDetailTabs.map((tab) => <button type="button" role="tab" key={tab} disabled={!detail}
-            aria-selected={detailTab === tab} onClick={() => { setDetailTab(tab); onAction?.(`${tab} view selected`); }}>{tab}</button>)}
+            aria-selected={detailTab === tab} tabIndex={detail && detailTab === tab ? 0 : -1}
+            onKeyDown={(event) => navigateTabList(event, runDetailTabs, (selected) => {
+              setDetailTab(selected);
+              onAction?.(`${selected} view selected`);
+            })}
+            onClick={() => { setDetailTab(tab); onAction?.(`${tab} view selected`); }}>{tab}</button>)}
         </nav>
         <div className="workflow-run-steps">
           {detail?.views[detailTab].map(([label, detailText, state]) => <div className={`workflow-run-step ${state}`} key={label}>
@@ -111,7 +119,9 @@ function RunSection({ data, unavailable, onAction }: SectionProps<'runs'>) {
 function VersionsSection({ data, unavailable, onAction }: SectionProps<'versions'>) {
   const { compare } = data;
   return <>
-    <SectionTitle title="Workflow Versions" description="Review draft changes, compare history, and publish known-good definitions." action="Publish Draft" actionIcon={<IconArrowUp size={14} />} unavailable={unavailable} onAction={onAction} />
+    <SectionTitle title="Workflow Versions"
+      description={unavailable ?? 'Review draft changes, compare history, and publish known-good definitions.'}
+      action="Publish Draft" actionIcon={<IconArrowUp size={14} />} unavailable={unavailable} onAction={onAction} />
     <div className="workflow-version-columns">
       <PanelCard className="workflow-section-card workflow-version-history">
         <PanelHeading title="Version History" description={data.summary} />
@@ -144,7 +154,9 @@ const scheduleFields = ['Schedule name', 'Timezone', 'Frequency', 'Run at'];
 function SchedulesSection({ data, unavailable, onAction }: SectionProps<'schedules'>) {
   const [enabled, setEnabled] = useState(() => data.rows.map((row) => row.isEnabled));
   return <>
-    <SectionTitle title="Schedules & Triggers" description="Control how and when the workflow starts, and preview upcoming runs." action="New Schedule" actionIcon={<IconPlus size={14} />} unavailable={unavailable} onAction={onAction} />
+    <SectionTitle title="Schedules & Triggers"
+      description={unavailable ?? 'Control how and when the workflow starts, and preview upcoming runs.'}
+      action="New Schedule" actionIcon={<IconPlus size={14} />} unavailable={unavailable} onAction={onAction} />
     <div className="workflow-schedule-columns">
       <PanelCard className="workflow-section-card workflow-schedule-list">
         <PanelHeading title="Active Triggers" description={data.summary} />
@@ -181,7 +193,9 @@ const permissionRoles = ['Owner', 'Editor', 'Operator', 'Viewer'];
 function PermissionsSection({ data, unavailable, onAction }: SectionProps<'permissions'>) {
   const [protections, setProtections] = useState(() => data.protections.map((protection) => protection.isEnabled));
   return <>
-    <SectionTitle title="Workflow Permissions" description="Manage collaborators, roles, and approvals for sensitive operations." action="Invite Member" actionIcon={<IconPlus size={14} />} unavailable={unavailable} onAction={onAction} />
+    <SectionTitle title="Workflow Permissions"
+      description={unavailable ?? 'Manage collaborators, roles, and approvals for sensitive operations.'}
+      action="Invite Member" actionIcon={<IconPlus size={14} />} unavailable={unavailable} onAction={onAction} />
     <div className="workflow-permission-columns">
       <div className="workflow-permission-left">
         <PanelCard className="workflow-section-card">
@@ -223,7 +237,9 @@ function SettingsSection({ data, unavailable, onAction, definition, isSaving, on
   const isEditable = data.name === undefined;
   return <>
     <div className="workflow-section-preview-title">
-      <div><h2>Workflow Settings</h2><p>Configure identity, execution budgets, recovery behavior, and integrations.</p></div>
+      <div><h2>Workflow Settings</h2><p>{isEditable
+        ? 'Only workflow name, description, status, and graph are persisted; other workflow settings are unavailable.'
+        : 'Configure identity, execution budgets, recovery behavior, and integrations.'}</p></div>
       <Button className="workflow-section-primary-action" loading={isEditable && isSaving} disabled={!isEditable && !onAction}
         onClick={() => isEditable ? onSave() : onAction?.('Save Settings')}>Save Settings</Button>
     </div>

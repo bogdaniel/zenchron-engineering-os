@@ -6,7 +6,7 @@ const environment = (
 const dashboardPort = Number(environment.ZENCHRON_E2E_DASHBOARD_PORT) || 4173;
 test.use({ baseURL: `http://127.0.0.1:${dashboardPort}` });
 
-test('local Product Workspace mock matches the supplied overview without protected API traffic', async ({ page }) => {
+test('local Product Workspace mock matches the supplied overview without protected API traffic', async ({ page }, testInfo) => {
   const apiRequests: { method: string; path: string }[] = [];
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request();
@@ -96,6 +96,17 @@ test('local Product Workspace mock matches the supplied overview without protect
     await expect(page.locator(`.workspace-mock-card.${card}`)).toBeVisible();
     await expect(page.locator('div.workspace-mock-grid')).toHaveClass(new RegExp(tab.toLowerCase()));
   }
+  await page.getByRole('button', { name: 'Knowledge' }).click();
+  await expect(page.getByRole('button', { name: 'Knowledge' })).toHaveAttribute('aria-current', 'page');
+  const knowledge = page.locator('.workspace-mock-card.knowledge');
+  await expect(knowledge).toBeVisible();
+  await expect(knowledge).toContainText('unavailable in this preview fixture');
+  await expect(knowledge.getByRole('button', { name: /View All/ })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('workspace-mock-knowledge-desktop.png'), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.screenshot({ path: testInfo.outputPath('workspace-mock-knowledge-mobile.png'), fullPage: true });
+  await page.setViewportSize({ width: 1672, height: 941 });
   await page.getByRole('button', { name: 'Overview' }).click();
   await page.locator('.workspace-mock-card.objectives').getByRole('button', { name: /View All/ }).click();
   await expect(page.getByRole('button', { name: 'Objectives' })).toHaveAttribute('aria-current', 'page');

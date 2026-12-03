@@ -13,6 +13,7 @@ async function chooseFromWorkflowMenu(page: Page, item: string | RegExp) {
 }
 
 test('local Workflow Builder mock preview uses its fixture without API reads or writes', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-03T12:00:00Z') });
   const workflowRequests: string[] = [];
   await page.route('**/api/v1/workflows**', (route) => {
     workflowRequests.push(route.request().method());
@@ -242,9 +243,16 @@ test('local Workflow Builder mock preview uses its fixture without API reads or 
   await expect(conditionsSwitch).toHaveAttribute('aria-checked', 'false');
   await expect(page.locator('.workflow-preview-expression')).toHaveText('Execution conditions disabled');
   await routerTab('Properties').click();
+  const addRouterRule = page.getByRole('button', { name: 'Add Rule' });
+  await addRouterRule.click();
+  await expect(page.getByRole('textbox', { name: 'New routing condition 1' })).toBeVisible();
+  await page.getByRole('textbox', { name: 'New routing condition 1' }).fill('changes.contains("*.ts")');
+  await addRouterRule.click();
+  await expect(page.getByRole('textbox', { name: 'New routing condition 2' })).toBeVisible();
   await page.getByRole('button', { name: 'Component options' }).click();
   await page.getByRole('menuitem', { name: 'Reset selection' }).click();
   await expect(page.getByRole('textbox', { name: 'Node Name' })).toHaveValue('Agent Router');
+  await routerTab('Prompt').click();
   const canvasWidthWithInspector = (await page.locator('.workflow-canvas-wrap').boundingBox())!.width;
   await page.getByRole('button', { name: 'Close component settings' }).click();
   await expect(page.locator('.workflow-properties')).toBeHidden();
@@ -254,15 +262,15 @@ test('local Workflow Builder mock preview uses its fixture without API reads or 
   await page.locator('.workflow-canvas .workflow-node.code-reviewer').click();
   await expect(page.locator('.workflow-properties')).toBeVisible();
   await expect(page.locator('.workflow-properties .workflow-subheading h3')).toHaveText('Code Reviewer');
-  const addRule = page.getByRole('button', { name: 'Add Rule' });
-  await addRule.click();
-  await expect(page.getByRole('textbox', { name: 'New routing condition 1' })).toBeVisible();
-  await page.getByRole('textbox', { name: 'New routing condition 1' }).fill('changes.contains("*.ts")');
-  await addRule.click();
-  await expect(page.getByRole('textbox', { name: 'New routing condition 2' })).toBeVisible();
-  await routerTab('Advanced').click();
-  await expect(page.getByRole('switch', { name: 'Retry Rules' })).toHaveAttribute('aria-checked', 'false');
-  await routerTab('Properties').click();
+  await expect(routerTab('Properties')).toHaveAttribute('aria-selected', 'true');
+  for (const tab of ['Prompt', 'Variables', 'Advanced']) {
+    await expect(routerTab(tab)).toBeDisabled();
+    await expect(routerTab(tab)).toHaveAttribute('title',
+      'Unavailable · this preview has no advanced settings for this component');
+  }
+  await expect(page.getByRole('tabpanel', { name: 'Component settings' }))
+    .toContainText('Advanced settings are unavailable for this component.');
+  await expect(page.getByRole('region', { name: 'Routing Parameters' })).toHaveCount(0);
   await page.getByRole('button', { name: /Custom Block/ }).click();
   await expect(page.locator('.workflow-canvas .workflow-node')).toHaveCount(12);
   const sections = [
@@ -278,6 +286,7 @@ test('local Workflow Builder mock preview uses its fixture without API reads or 
     await expect(tab).toBeEnabled();
     await tab.click();
     await expect(page.locator('.workflow-section-preview-title h2')).toHaveText(title);
+    await expect(page).toHaveScreenshot(`workflow-${section.toLowerCase()}-mock-desktop.png`, { animations: 'disabled' });
     const sectionActionIcon = section === 'Runs' ? 'player-play' : section === 'Versions' ? 'arrow-up' : section === 'Settings' ? '' : 'plus';
     const actionIcon = page.locator('.workflow-section-preview-title .mantine-Button-section svg');
     expect((await page.locator('.workflow-section-preview-title .mantine-Button-root').boundingBox())?.width).toBe(159);

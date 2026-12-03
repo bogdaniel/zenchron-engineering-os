@@ -27,7 +27,7 @@ export type WorkflowPhoneRun = {
   approvalsSummary: string;
   approvals: { label: string; status: string; isApproved: boolean; action?: string }[];
 };
-/** Per-component settings beyond the saved name and description. */
+/** Advanced per-component controls that Live does not persist. */
 export type WorkflowNodeSettings = {
   strategy: string; rules: [condition: string, target: string][]; newRuleTarget: string;
   budget: [label: string, value: string][];
@@ -118,7 +118,7 @@ export type WorkflowsSource = {
 
 const canvasExecution = 'Select this workflow in an Objective plan to execute it through WorkGraph';
 const liveUnavailable: NonNullable<WorkflowSectionsData['unavailable']> = {
-  runs: `No runs are recorded on this canvas. ${canvasExecution}; run history appears with the objective's WorkGraph.`,
+  runs: 'Workflow-linked run history is unavailable: WorkGraph runs cannot be reliably associated with this workflow and version. Run and review executions from the Objective WorkGraph.',
   versions: 'Unavailable · the control plane keeps only the latest saved version',
   schedules: 'Unavailable · workflow schedules and triggers are not connected',
   permissions: 'Unavailable · access follows the dashboard session; per-workflow roles are not stored',
@@ -152,12 +152,12 @@ function describeLiveWorkflow(workflow: Workflow): WorkflowView {
     } : {}),
     sections: {
       unavailable: liveUnavailable,
-      runs: { metrics: Array.from({ length: 4 }, () => ['Unavailable', '']), rows: [], footer: 'No runs recorded' },
+      runs: { metrics: Array.from({ length: 4 }, () => ['Unavailable', '']), rows: [], footer: 'Workflow-linked run history unavailable' },
       versions: {
         summary: '1 saved version · earlier versions are not kept',
         rows: [[`v${workflow.version}`, workflow.status === 'active' ? 'ACTIVE' : 'CURRENT DRAFT',
           workflow.description || 'No description', `Saved ${saved}`]],
-        compareTitle: 'Compare versions',
+        compareTitle: 'Current saved revision',
         compareDescription: `Current ${status.toLowerCase()} · ${workflow.nodes.length} nodes · ${workflow.edges.length} edges`,
       },
       schedules: {

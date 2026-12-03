@@ -12,6 +12,7 @@ that file.
 ```mermaid
 sequenceDiagram
     participant User as Dashboard user
+    participant Dashboard as Dashboard shell
     participant CLI as Managed CLI setup
     participant API as Go control plane
     participant GitHub
@@ -41,11 +42,22 @@ sequenceDiagram
     API->>API: On loopback, require loopback Host and same-origin unauthenticated mutations
     API->>API: Require application/json for decoded JSON bodies
     GitHub->>API: Signed webhook may use external Host; validate HMAC at the webhook handler
-    User->>API: POST /api/v1/auth/logout
+    User->>Dashboard: Select Sign out
+    Dashboard->>API: POST /api/v1/auth/logout
     API->>State: Persist per-login session cutoff
-    API-->>User: Revoke earlier sessions and expire cookie
+    API-->>Dashboard: Revoke earlier sessions and expire cookie
+    Dashboard->>Dashboard: Clear authenticated cache and keep mode and route
+    Dashboard-->>User: Show sign-in for the selected destination
     API->>API: Validate worker credential
 ```
+
+## Dashboard logout behavior
+
+A successful logout response is issued only after the control plane persists the login cutoff. The dashboard then clears
+authenticated query data, stops protected polling, and shows the GitHub sign-in link with the current mode and route.
+When Action Required receives 401, it revalidates the session; if that check also returns 401, the shell clears
+authenticated query data, stops the other protected polling, and preserves the current mode and route for sign-in. A
+failed logout keeps the current session available to retry.
 
 ## Configuration
 
@@ -129,8 +141,9 @@ refuse HTTP control-plane URLs and missing tokens. Loopback worker setup does no
 
 ## Verification
 
-Automated checks cover managed OAuth config, the full allowlisted callback against a local provider stub, and the
-Dashboard local-workspace setup/pairing states. `cd dashboard && npm run test:e2e:agent-runtime` launches real
+Automated checks cover managed OAuth config, the full allowlisted callback against a local provider stub, the Dashboard
+local-workspace setup/pairing states, and successful/failed logout browser behavior in isolated API fixtures
+(`dashboard/e2e/auth.spec.ts`). `cd dashboard && npm run test:e2e:agent-runtime` launches real
 control-plane and worker processes with auth enabled, confirms anonymous API and wrong worker-token requests fail, then
 verifies the authenticated worker completes a model run on an isolated branch. A live GitHub sign-in still requires an
 owner-created OAuth App and must be accepted manually on the loopback installation; CI never receives its credentials.

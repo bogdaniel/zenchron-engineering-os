@@ -21,6 +21,7 @@ import type { NodeSettingsTab } from './WorkflowNodeSettings';
 import { customBlock, WorkflowPalette } from './WorkflowPalette';
 import { WorkflowPhoneRunCards, WorkflowRunPreview } from './WorkflowRun';
 import { WorkflowSectionTabs, WorkflowSectionView } from './WorkflowSections';
+import { navigateTabList } from './tabKeyboardNavigation';
 import type { WorkflowSection } from './WorkflowSections';
 import { useMockWorkflows } from './workflow-preview-data';
 import { loadAgents, loadPersonas } from './agentsData';
@@ -172,7 +173,11 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
     : '';
   const activeWorkflow = source.workflows.find((workflow) => workflow.id === selectedWorkflowId) ?? source.workflows[0];
   const kindOf = (id: string | null) => nodes.find((node) => node.id === id)?.data.kind;
-  const openWorkflow = (id: string) => { setSelectedWorkflowId(id); setSelectedId(''); };
+  const openWorkflow = (id: string) => {
+    setSelectedWorkflowId(id);
+    setSelectedId('');
+    setSettingsTab('Properties');
+  };
   const save = async () => {
     if (!activeWorkflow) return;
     try {
@@ -268,6 +273,7 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
       data: { label, description: defaultDescriptions[type], kind: type },
     }]);
     setSelectedId(id);
+    setSettingsTab('Properties');
     setInspectorOpen(true);
     report(source.blockAddedNotice);
   };
@@ -346,6 +352,7 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
     </section>;
   }
   const view = source.describe(activeWorkflow);
+  const selectedNodeSettings = selected?.data.kind === 'agent-router' ? view.nodeSettings : undefined;
   const { acknowledge, publish } = source;
   const isBuilder = section === 'Builder';
   const layoutClasses = [
@@ -478,7 +485,11 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
             onInit={(instance) => { flow.current = instance; setCanvasZoom(instance.getZoom()); }}
             onMoveEnd={(_, viewport) => setCanvasZoom(viewport.zoom)}
             nodesDraggable={canvasMode === 'select'} panOnDrag={canvasMode === 'pan'}
-            onNodeClick={(_, node) => { setSelectedId(node.id); setInspectorOpen(true); }} fitView minZoom={0.2} attributionPosition="bottom-left"
+            onNodeClick={(_, node) => {
+              setSelectedId(node.id);
+              if (node.data.kind !== 'agent-router') setSettingsTab('Properties');
+              setInspectorOpen(true);
+            }} fitView minZoom={0.2} attributionPosition="bottom-left"
           >
             {miniMapVisible && <MiniMap style={{ width: 128, height: 54 }} nodeColor="#8e52db" maskColor="#0b0b14bb" />}
           </ReactFlow>
@@ -493,13 +504,15 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
         <Panel id="preview" className="workflow-center-panel" minSize="25%">
           <div className="workflow-run-preview" aria-label="Workflow execution preview">
             <div className="workflow-preview-heading">
-              <div role="tablist" aria-label="Run preview views"><b>Run Preview</b>
+              <div className="workflow-preview-tabs"><b>Run Preview</b><div role="tablist" aria-label="Run preview views">
                 {runPreviewViews.map((name) => <button
                   key={name} type="button" role="tab" aria-selected={runPreviewView === name}
                   className={runPreviewView === name ? 'selected' : ''} disabled={!view.timeline || !simulateRun}
+                  tabIndex={view.timeline && simulateRun && runPreviewView === name ? 0 : -1}
                   title={view.timeline ? undefined : 'Run a workflow to view execution details'}
+                  onKeyDown={(event) => navigateTabList(event, runPreviewViews, setRunPreviewView)}
                   onClick={() => setRunPreviewView(name)}>{name}</button>)}
-              </div>
+              </div></div>
               <label className="workflow-simulate-control">Simulate Run
                 <button type="button" role="switch" aria-label="Simulate Run" aria-checked={Boolean(view.timeline) && simulateRun}
                   className="workflow-preview-toggle" disabled={!view.timeline} title={view.timeline ? undefined : runnerOffline}
@@ -535,8 +548,12 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
         <div className="workflow-inspector-tabs" role="tablist" aria-label="Component settings">
           {nodeSettingsTabs.map((tab) => <button key={tab}
             type="button" role="tab" aria-selected={settingsTab === tab} aria-controls="router-settings-panel"
-            className={settingsTab === tab ? 'selected' : ''} disabled={tab !== 'Properties' && !view.nodeSettings}
-            title={tab !== 'Properties' && !view.nodeSettings ? 'Unavailable · only a component\'s name and description are stored' : undefined}
+            tabIndex={tab === settingsTab && !(tab !== 'Properties' && !selectedNodeSettings) ? 0 : -1}
+            className={settingsTab === tab ? 'selected' : ''} disabled={tab !== 'Properties' && !selectedNodeSettings}
+            title={tab !== 'Properties' && !selectedNodeSettings
+              ? designPreview ? 'Unavailable · this preview has no advanced settings for this component'
+                : 'Unavailable · prompts, variables, and advanced settings are not stored by the control plane' : undefined}
+            onKeyDown={(event) => navigateTabList(event, nodeSettingsTabs, setSettingsTab)}
             onClick={() => setSettingsTab(tab)}>{tab}</button>)}
         </div>
         {selected ? <>
@@ -586,7 +603,7 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
               {!designPreview && selected.data.kind === 'integrate' && <Text size="xs" role="status">Zenchron integrates reviewed candidates and publishes the pull request.</Text>}
             </div>
           </section>}
-          <WorkflowNodeSettings settings={view.nodeSettings} tab={settingsTab} />
+          <WorkflowNodeSettings settings={selectedNodeSettings} tab={settingsTab} />
         </> : <p className="workflow-hint">Select a node on the canvas to edit it.</p>}
       </aside>
       </> : <WorkflowSectionView section={section} data={view.sections}

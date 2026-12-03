@@ -2,6 +2,8 @@
 .workspace-mock button:disabled, .workspace-mock input:disabled { cursor: default; opacity: 1; }
 .workspace-mock-directory { min-width: 0; align-self: start; padding: 11px; border: 1px solid #29263b; border-radius: 12px; background: #11111b; }
 .workspace-mock-bottom { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 154px; gap: 8px; }
+.workspace-mock-bottom.chartless-metrics { grid-auto-rows: auto; }
+.workspace-mock-bottom.chartless-metrics > .workspace-mock-card { height: auto; min-height: 154px; }
 .workspace-mock-bottom > .workspace-mock-card { grid-column: auto; }
 .workspace-mock-directory > .shared-panel-heading { display: block; min-height: 67px; margin-bottom: 9px; }
 .workspace-mock-directory > .shared-panel-heading h3 { font-size: 13px; }
@@ -150,7 +152,9 @@
 .workspace-mock-track { position: relative; height: 20px; border: 1px solid #292638; background: repeating-linear-gradient(90deg, transparent 0 calc(20% - 1px), #2b273a calc(20% - 1px) 20%); }
 .workspace-mock-track::after { position: absolute; z-index: 2; top: -12px; bottom: -3px; left: var(--workspace-today); width: 1px; background: #c55cf0; content: ''; }
 .workspace-mock-roadmap:not([data-today]) .workspace-mock-track::after { display: none; }
-.workspace-mock-track > span { position: absolute; top: 2px; display: flex; height: 15px; align-items: center; justify-content: center; overflow: hidden; border-radius: 8px; color: #fff; background: linear-gradient(90deg, #13bd87, #32d59f); font-size: 9px; font-weight: 700; line-height: 1; white-space: nowrap; }
+.workspace-mock-track > span { position: absolute; z-index: 1; top: 2px; display: flex; height: 15px; align-items: center; justify-content: center; overflow: hidden; border-radius: 8px; color: #fff; background: linear-gradient(90deg, #13bd87, #32d59f); container-type: inline-size; font-size: 9px; font-weight: 700; line-height: 1; white-space: nowrap; }
+.workspace-mock-track > span > span { white-space: nowrap; }
+@container (max-width: 52px) { .workspace-mock-track > span > span { display: none; } }
 .workspace-mock-track > span.purple { background: linear-gradient(90deg, #8e3ada, #cc69f6); }
 .workspace-mock-track > span.blue { background: linear-gradient(90deg, #287de8, #5a9cff); }
 .workspace-mock-track > span.teal { background: linear-gradient(90deg, #22b8b4, #4bd5d0); }
@@ -239,6 +243,11 @@
 .workspace-mock-analytics > div:nth-of-type(3) { grid-row: 3; }
 .workspace-mock-analytics > div b { color: #e8e3ee; font-size: 9px; font-weight: 500; white-space: nowrap; }
 .workspace-mock-analytics > div small { margin-left: 3px; color: #37d79e; font-size: 8px; }
+.workspace-mock-analytics:not(.with-chart) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+.workspace-mock-analytics:not(.with-chart) > div { grid-column: 1; grid-row: auto; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); white-space: normal; }
+.workspace-mock-analytics:not(.with-chart) > div span { min-width: 0; }
+.workspace-mock-analytics:not(.with-chart) > div b { display: grid; min-width: 0; grid-template-columns: auto minmax(0, 1fr); gap: 0 3px; white-space: normal; }
+.workspace-mock-analytics:not(.with-chart) > div small { margin: 0; text-align: right; white-space: normal; }
 .workspace-mock-analytics svg { grid-column: 2; grid-row: 1 / span 3; width: 100%; height: 84px; overflow: visible; }
 .workspace-mock-analytics .workspace-mock-grid path { fill: none; stroke: #302b43; stroke-width: .7; vector-effect: non-scaling-stroke; }
 .workspace-mock-analytics .workspace-mock-area { fill: url(#workspace-mock-chart-fill); stroke: none; }

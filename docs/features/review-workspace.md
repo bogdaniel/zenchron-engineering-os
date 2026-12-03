@@ -67,7 +67,8 @@ Both modes:
 - **Queue.** Pull requests and issues are selectable cards with number, state, title, author, branch, and update date.
   Search matches number, title, author, and (for pull requests) source branch in the loaded list; the chips filter it.
   The pager states that there is one page. Selection stays pinned while search, filters, or refreshed ordering change;
-  when that item is hidden, its detail actions are unavailable until it is visible or another item is selected.
+  when that item is hidden, a neutral no-target state replaces its details and summary values, and its actions are
+  unavailable until it is visible or another item is selected.
 - **Detail.** The header shows the item, its state, and for a pull request the bookmark, copy-link, and overflow
   actions. A copied link carries `?pull=<number>` and opens that pull request. The diff bar names the file (or the
   number of files), the added and removed line counts, and the Split / Unified switch. A one-file patch omits its Git

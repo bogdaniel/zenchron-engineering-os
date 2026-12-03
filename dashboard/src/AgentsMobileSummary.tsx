@@ -6,10 +6,13 @@ import {
 import { Badge } from '@mantine/core';
 import { PanelCard } from './PanelCard';
 import { PanelHeading } from './PanelHeading';
+import { navigateTabList } from './tabKeyboardNavigation';
 import type { AgentsView } from './agentsView';
 import './agents-mobile-preview.css';
 
 type Section = 'agents' | 'reviews' | 'evidence';
+const sections = [['agents', 'Agents'], ['reviews', 'Reviews'], ['evidence', 'Evidence']] as const;
+const sectionIDs = sections.map(([value]) => value);
 
 /** The phone-sized Agents landing view: recent runs, pull-request review, and evidence health at a glance. */
 export function AgentsMobileSummary({ dataLabel, summary, onRunAgent, onOpenRunHistory, onOpenReviews, onManageProfiles }: {
@@ -29,9 +32,9 @@ export function AgentsMobileSummary({ dataLabel, summary, onRunAgent, onOpenRunH
       {dataLabel && <Badge className="agents-mobile-preview-label">{dataLabel}</Badge>}
     </header>
     <div className="agents-mobile-tabs" role="tablist" aria-label="Agents dashboard sections">
-      {([['agents', 'Agents'], ['reviews', 'Reviews'], ['evidence', 'Evidence']] as const).map(([value, label]) =>
-        <button key={value} type="button" role="tab" aria-selected={section === value}
-          onClick={() => setSection(value)}>{label}</button>)}
+      {sections.map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={section === value}
+        tabIndex={section === value ? 0 : -1} onKeyDown={(event) => navigateTabList(event, sectionIDs, setSection)}
+        onClick={() => setSection(value)}>{label}</button>)}
     </div>
     <div className="agents-mobile-metrics" aria-label="Agent metrics">
       <article><span><IconRobot size={15} /> Agent Runs</span>

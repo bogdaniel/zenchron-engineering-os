@@ -113,7 +113,7 @@
 }
 .system-config-nav > button { border: 0; background: transparent; cursor: pointer; text-align: left; }
 .system-config-nav > a > svg, .system-config-nav > button > svg { flex: 0 0 auto; color: #9c86be; }
-.system-config-nav > a.active { border: 1px solid #604098; color: #efe5ff; background: linear-gradient(100deg,#542683,#261b3d); }
+.system-config-nav > a.active, .system-config-nav > button.active { border: 1px solid #604098; color: #efe5ff; background: linear-gradient(100deg,#542683,#261b3d); }
 .system-workspace-main { min-width: 0; }
 .system-integration-header { display: flex; min-height: 36px; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 9px; }
 .system-integration-header .system-section-heading { margin: 0; }

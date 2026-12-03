@@ -359,5 +359,64 @@ test('local Reviews mock uses its fixture without provider reads or review write
   await page.getByRole('menuitem', { name: 'Reset queue filters' }).click();
   await expect(mobileDateRange).toHaveText('Last 14 Days');
   await expect(mobileRepository).toHaveText('All Repos');
+  const mobilePullRequest = page.locator('.reviews-provider-card').filter({ hasText: '#4819' });
+  const pullRequestIndex = await mobilePullRequest.evaluate((card) =>
+    [...document.querySelectorAll('.reviews-provider-card')].indexOf(card));
+  await page.locator('.reviews-queue-states button').last().focus();
+  await page.keyboard.press('Tab');
+  for (let index = 0; index < pullRequestIndex; index += 1) await page.keyboard.press('Tab');
+  await expect(mobilePullRequest).toBeFocused();
+  await expect(mobilePullRequest).toHaveCSS('border-color', 'rgb(120, 81, 170)');
+  await page.keyboard.press('Enter');
+  await expect(mobilePullRequest).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.reviews-detail-heading')).toContainText('#4819 Resolve flaky test in evidence pipeline');
+  const mobileDetailTabs = page.getByRole('group', { name: 'Review detail sections' });
+  const mobileCodeChanges = mobileDetailTabs.getByRole('button', { name: 'Code changes' });
+  const mobileConversations = mobileDetailTabs.getByRole('button', { name: 'Conversations' });
+  await mobileCodeChanges.focus();
+  await page.keyboard.press('Tab');
+  await expect(mobileConversations).toBeFocused();
+  await expect(mobileConversations).toHaveCSS('outline-style', 'solid');
+  await page.keyboard.press('Enter');
+  await expect(mobileConversations).toHaveAttribute('aria-pressed', 'true');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  expect(apiRequests.filter(({ path }) => path !== '/api/v1/auth/session')).toEqual([]);
+});
+
+test('local Reviews keeps its selected detail aligned with queue search results', async ({ page }) => {
+  await page.goto('/#reviews');
+
+  const search = page.getByRole('textbox', { name: 'Search pull requests' });
+  const matchingPR = page.locator('.reviews-provider-card').filter({ hasText: '#4819' });
+  await search.fill('flaky test');
+  await expect(matchingPR).toBeVisible();
+  await expect(matchingPR).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.reviews-detail-heading')).toContainText('Selected item is outside the current queue filters');
+  await expect(page.locator('.reviews-summary-stats')).not.toContainText('94%');
+  await expect(page.locator('.reviews-stage small')).toHaveText(Array(5).fill('Unavailable'));
+  const detailTabs = page.getByRole('group', { name: 'Review detail sections' });
+  await detailTabs.getByRole('button', { name: 'Evidence' }).click();
+  await expect(page.locator('.reviews-detail-tab-panel')).toContainText('Clear the current search or filters');
+  await expect(page.locator('.reviews-detail-tab-panel')).not.toContainText('evidence.json');
+  await detailTabs.getByRole('button', { name: 'Code changes' }).click();
+
+  await matchingPR.click();
+  await expect(matchingPR).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.reviews-detail-heading')).toContainText('#4819 Resolve flaky test in evidence pipeline');
+  await expect(page.locator('.reviews-summary-stats')).toContainText('42 / 100');
+  await expect(page.locator('.reviews-summary-stats')).toContainText('100%');
+  await expect(page.locator('.reviews-change-empty')).toContainText('No readable diff is available for this pull request.');
+  await expect(page.locator('.reviews-context-panels')).toHaveCount(0);
+  await detailTabs.getByRole('button', { name: 'AI Suggestions' }).click();
+  await expect(page.locator('.reviews-detail-tab-panel')).toContainText('AI suggestions unavailable');
+  await detailTabs.getByRole('button', { name: 'Code changes' }).click();
+
+  await search.fill('no matching result');
+  await expect(page.locator('.reviews-grid-wrap')).toContainText('No pull requests match this search.');
+  await expect(page.locator('.reviews-detail-heading')).toContainText('Selected item is outside the current queue filters');
+  await expect(page.locator('.reviews-summary-stats')).toContainText('Unavailable');
+  await expect(page.locator('.reviews-summary-stats')).not.toContainText('100%');
+
+  await search.fill('');
+  await expect(page.locator('.reviews-detail-heading')).toContainText('#4819 Resolve flaky test in evidence pipeline');
 });

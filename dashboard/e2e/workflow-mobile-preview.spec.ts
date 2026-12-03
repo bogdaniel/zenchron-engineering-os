@@ -5,6 +5,32 @@ const dashboardPort = Number((globalThis as typeof globalThis & {
 }).process?.env?.ZENCHRON_E2E_DASHBOARD_PORT) || 4173;
 test.use({ baseURL: `http://127.0.0.1:${dashboardPort}` });
 
+test('phone Workflow Builder sections support keyboard navigation in Mock', async ({ page }) => {
+  const apiRequests: string[] = [];
+  await page.route('**/api/v1/**', async (route) => {
+    apiRequests.push(new URL(route.request().url()).pathname);
+    await route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"preview fixture expected"}' });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?mode=mock#workflows');
+
+  const sections = page.getByRole('navigation', { name: 'Workflow mobile sections' });
+  const overview = sections.getByRole('button', { name: 'Overview', exact: true });
+  await expect(overview).toHaveAttribute('aria-current', 'page');
+  await overview.focus();
+  for (const [name, target] of [['Runs', 'workflow-mobile-run-summary'], ['Tasks', 'workflow-mobile-run-tasks'],
+    ['Approvals', 'workflow-mobile-run-approvals']]) {
+    await page.keyboard.press('Tab');
+    const section = sections.getByRole('button', { name, exact: true });
+    await expect(section).toBeFocused();
+    expect(await section.evaluate((button) => button.matches(':focus-visible'))).toBe(true);
+    await page.keyboard.press('Enter');
+    await expect(section).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator(`#${target}`)).toBeInViewport();
+  }
+  expect(apiRequests.filter((path) => path !== '/api/v1/auth/session')).toEqual([]);
+});
+
 test('phone Workflow mock shows the sample run, task progress, and approvals without API reads', async ({ page }) => {
   const apiRequests: { method: string; path: string }[] = [];
   await page.route('**/api/v1/**', async (route) => {

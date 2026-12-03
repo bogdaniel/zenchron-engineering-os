@@ -516,6 +516,7 @@
 }
 .workflow-preview-heading { display: flex; min-height: 38px; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 10px; border-bottom: 1px solid #302a46; }
 .workflow-preview-heading > div { display: flex; align-items: center; gap: 12px; }
+.workflow-preview-tabs > [role='tablist'] { display: flex; align-items: center; gap: 12px; }
 .workflow-preview-heading b { color: #e5deef; font-size: 10px; }
 .workflow-preview-heading button { padding: 5px 0; border: 0; color: #8f899e; background: transparent; font: inherit; font-size: 9px; }
 .workflow-preview-heading button[aria-selected='true'] { color: #e7d5ff; }

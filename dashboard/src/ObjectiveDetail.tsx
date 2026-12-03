@@ -7,6 +7,7 @@ import { IconActivity, IconAlertTriangle, IconCalendar, IconChecklist, IconCube,
 import { ObjectivePlanPanel } from './ObjectivePlanPanel';
 import { PanelCard } from './PanelCard';
 import { PanelHeading } from './PanelHeading';
+import { navigateTabList } from './tabKeyboardNavigation';
 import { formatObjectiveDate, objectiveEditSchema, objectiveFormErrors } from './objectivesView';
 import type { Objective, ObjectiveDetails, ObjectiveEdit, ObjectivesSource } from './objectivesView';
 
@@ -23,6 +24,7 @@ const detailTabs = [
   ['overview', 'Overview', IconTarget], ['plan', 'Plan', IconListCheck], ['milestones', 'Milestones', IconCalendar],
   ['pull-requests', 'Related PRs', IconGitPullRequest], ['activity', 'Activity', IconActivity],
 ] as const;
+const detailTabIDs = detailTabs.map(([id]) => id);
 const unavailable = 'Unavailable';
 
 export function objectiveProductName(item: Objective) {
@@ -178,6 +180,13 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
   const details = source.view.details(item);
   const favorite = source.favorites?.ids.includes(item.id) ?? false;
 
+  function navigateTabs(event: React.KeyboardEvent<HTMLButtonElement>) {
+    navigateTabList(event, detailTabIDs, (nextTab) => {
+      onEditing(false);
+      onTab(nextTab);
+    });
+  }
+
   async function copyLink() {
     const url = new URL(window.location.href);
     url.searchParams.set('objective', item.id);
@@ -227,6 +236,7 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
     </div>
     <div className="objective-detail-tabs" role="tablist" aria-label="Objective details">
       {detailTabs.map(([id, label, Icon]) => <button key={id} type="button" role="tab" aria-selected={tab === id}
+        tabIndex={tab === id ? 0 : -1} onKeyDown={navigateTabs}
         className={tab === id ? 'active' : ''} onClick={() => { onEditing(false); onTab(id); }}>
         <Icon size={13} aria-hidden="true" />{label}</button>)}
     </div>

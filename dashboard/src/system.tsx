@@ -5,13 +5,13 @@ import {
 } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { PageHeading } from './PageHeading';
 import { SystemStatusCompanionPanel } from './systemStatusCompanion';
 import { PanelCard } from './PanelCard';
 import { PanelHeading } from './PanelHeading';
 import { useMockSystem } from './system-preview-data';
-import { liveSystemSource, type SystemFacts, type SystemInfo, type SystemSource } from './systemView';
+import { liveSystemSource, type SystemFacts, type SystemInfo, type SystemProfile, type SystemSource } from './systemView';
 import './system.css';
 import './system-preview.css';
 
@@ -21,6 +21,7 @@ interface SystemPageProps extends SystemFacts {
   section: SystemSection;
   designPreview?: boolean;
   canManageUpdates: boolean;
+  onPendingChangesChange: (pending: boolean, saving: boolean) => void;
 }
 
 const noActionsReason = 'Not available from the control plane';
@@ -40,8 +41,9 @@ function Status({ children, healthy = true }: { children: string; healthy?: bool
   </Badge>;
 }
 
-function StaticField({ label, value, onChange, options }: { label: string; value: string; onChange?: (value: string) => void; options?: string[] }) {
-  return <label className="system-preview-field"><span>{label}</span>{options
+function StaticField({ label, value, onChange, options }: { label: string; value: string; onChange?: (value: string) => void;
+  options?: (string | { value: string; label: string })[] }) {
+  return <label className="system-preview-field"><span>{label}</span>{options?.length
     ? <Select aria-label={label} value={value} disabled={!onChange} onChange={(next) => next && onChange?.(next)} data={options} />
     : <TextInput aria-label={label} value={value} disabled={!onChange} onChange={(event) => onChange?.(event.currentTarget.value)} />}</label>;
 }
@@ -118,9 +120,104 @@ function SystemUpdatePanel({ designPreview, canManage }: { designPreview: boolea
   </PanelCard>;
 }
 
-export function SystemPage({ section, designPreview = false, canManageUpdates, ...facts }: SystemPageProps) {
+export function SystemPage({ section, designPreview = false, canManageUpdates, onPendingChangesChange, ...facts }: SystemPageProps) {
   const mock = useMockSystem();
-  const source = designPreview ? mock : liveSystemSource(facts);
+  const queryClient = useQueryClient();
+  const organizationSchema = z.object({
+    settings: z.object({ revision: z.number(), name: z.string(), slug: z.string(), timezone: z.string(),
+      default_product_id: z.string(), updated_at: z.string() }).nullable(),
+    can_edit: z.boolean(),
+    products: z.array(z.object({ id: z.string(), name: z.string() })),
+  });
+  const organization = useQuery({
+    queryKey: ['system-organization'],
+    enabled: !designPreview,
+    queryFn: async () => {
+      const response = await fetch('/api/v1/system/organization');
+      if (!response.ok) throw new Error((await response.text()).trim() || `Organization settings failed: ${response.status}`);
+      return organizationSchema.parse(await response.json());
+    },
+  });
+  const [profileDraft, setProfileDraft] = useState<SystemProfile | null>(null);
+  const [profileDraftRevision, setProfileDraftRevision] = useState<number | null>(null);
+  const [profileNotice, setProfileNotice] = useState('');
+  const profileSave = useMutation({
+    mutationFn: async (profile: SystemProfile) => {
+      const response = await fetch('/api/v1/system/organization', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          expected_revision: profileDraftRevision ?? organization.data?.settings?.revision ?? 0,
+          name: profile.name, slug: profile.slug, timezone: profile.timezone, default_product_id: profile.product,
+        }),
+      });
+      if (!response.ok) throw new Error((await response.text()).trim() || `Save failed: ${response.status}`);
+      return organizationSchema.shape.settings.unwrap().parse(await response.json());
+    },
+    onSuccess: async (saved) => {
+      queryClient.setQueryData(['system-organization'], (current: z.infer<typeof organizationSchema> | undefined) =>
+        current ? { ...current, settings: saved } : current);
+      setProfileDraft(null);
+      setProfileDraftRevision(null);
+      setProfileNotice('Organization profile saved.');
+      onPendingChangesChange(false, false);
+      await queryClient.invalidateQueries({ queryKey: ['system-organization'] });
+    },
+  });
+  const liveSource = liveSystemSource(facts);
+  const storedProfile = organization.data?.settings;
+  const liveProfile: SystemProfile = storedProfile
+    ? { name: storedProfile.name, slug: storedProfile.slug, timezone: storedProfile.timezone,
+      product: storedProfile.default_product_id }
+    : organization.data?.can_edit ? { name: '', slug: '', timezone: '', product: '' }
+      : { name: 'Unavailable', slug: 'Unavailable', timezone: 'Unavailable', product: 'Unavailable' };
+  const source: SystemSource = designPreview ? mock : {
+    ...liveSource,
+    profile: profileDraft ?? liveProfile,
+    profileOptions: {
+      timezone: organization.data?.can_edit || storedProfile ? [] : liveSource.profileOptions.timezone,
+      product: storedProfile ? (organization.data?.products ?? []).map(({ id, name }) => ({ value: id, label: name }))
+        : organization.data?.can_edit ? organization.data.products.map(({ id, name }) => ({ value: id, label: name }))
+          : liveSource.profileOptions.product,
+    },
+    notes: { ...liveSource.notes, profile: organization.error instanceof Error
+      ? 'Organization profile could not be loaded.'
+      : organization.data?.can_edit
+        ? storedProfile ? 'Organization profile values are persisted by the control plane.'
+          : 'No organization profile is configured yet. Save the first profile to persist these values.'
+        : storedProfile ? 'Only an administrator listed in the configured access policy can edit organization profile values.'
+          : liveSource.notes.profile },
+    changesPending: !profileSave.isPending && profileDraft !== null && JSON.stringify(profileDraft) !== JSON.stringify(liveProfile),
+    notice: profileSave.isPending ? 'Saving organization profile…'
+      : profileSave.error instanceof Error ? profileSave.error.message : profileNotice,
+    noticeIsError: profileSave.isError,
+    profileActions: organization.data?.can_edit && !profileSave.isPending ? {
+      setProfile: (change) => {
+        profileSave.reset(); setProfileNotice('');
+        setProfileDraftRevision((current) => current ?? organization.data?.settings?.revision ?? 0);
+        const nextProfile = { ...(profileDraft ?? liveProfile), ...change };
+        setProfileDraft(nextProfile);
+        onPendingChangesChange(JSON.stringify(nextProfile) !== JSON.stringify(liveProfile), false);
+      },
+      save: () => { if (profileDraft) profileSave.mutate(profileDraft); },
+      discard: () => {
+        profileSave.reset(); setProfileDraft(null); setProfileDraftRevision(null); setProfileNotice('');
+        onPendingChangesChange(false, false);
+        void queryClient.invalidateQueries({ queryKey: ['system-organization'] });
+      },
+    } : undefined,
+  };
+  const pendingChanges = profileSave.isPending || source.changesPending;
+  useEffect(() => onPendingChangesChange(source.changesPending, profileSave.isPending),
+    [onPendingChangesChange, profileSave.isPending, source.changesPending]);
+  useEffect(() => {
+    if (designPreview || !pendingChanges) return;
+    const warnBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warnBeforeUnload);
+    return () => window.removeEventListener('beforeunload', warnBeforeUnload);
+  }, [designPreview, pendingChanges]);
   const [auditOpen, setAuditOpen] = useState(false);
   const { audit } = source;
   const hasAudit = audit.events.length > 0;
@@ -160,7 +257,8 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, .
         </button>
       </nav>
 
-      <Modal opened={auditOpen} onClose={() => setAuditOpen(false)} title={audit.dialogTitle} centered size="lg">
+      <Modal opened={auditOpen} onClose={() => setAuditOpen(false)} title={audit.dialogTitle}
+        closeButtonProps={{ 'aria-label': 'Close dialog' }} centered size="lg">
         <AuditTable events={audit.events} className="system-preview-audit-table" />
       </Modal>
 
@@ -189,8 +287,9 @@ function ManagedOAuthSetupPanel() {
 }
 
 function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSection; source: SystemSource; onShowAudit: () => void }) {
-  const { actions, profile, controller, audit } = source;
+  const { actions, profileActions, profile, controller, audit } = source;
   const [category, setCategory] = useState('All');
+  const [selectedSettingsSection, setSelectedSettingsSection] = useState('profile');
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const [addOpen, setAddOpen] = useState(false);
   const [newProvider, setNewProvider] = useState('');
@@ -198,7 +297,14 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
   const [newSecretName, setNewSecretName] = useState('');
   const [newSecretType, setNewSecretType] = useState('API Key');
   const [info, setInfo] = useState<SystemInfo | null>(null);
+  const infoReturnFocus = useRef<HTMLElement | null>(null);
   const locked = actions ? undefined : noActionsReason;
+  const profileValidationError = profileActions
+    ? !profile.name.trim() ? 'Organization name is required.'
+      : !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(profile.slug) ? 'Use a lowercase slug with letters, numbers, and internal hyphens.'
+        : !profile.timezone || !validTimezone(profile.timezone) ? 'Enter a valid IANA timezone.'
+          : !profile.product ? 'Select a default product.' : ''
+    : '';
   const note = (key: keyof SystemSource['notes']) => source.notes[key] && <p className="system-preview-note">{source.notes[key]}</p>;
   const visibleProviders = source.providers.filter((provider) => category === 'All' || provider.category === category);
   const providerExists = source.providers.some((provider) => provider.name.toLowerCase() === newProvider.trim().toLowerCase());
@@ -208,9 +314,24 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
     window.location.hash = '#integrations';
     document.querySelector('.system-preview-service-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
-  const showSettingsPanel = (id: string) => {
+  const showSettingsPanel = (id: string, selected: string) => {
+    setSelectedSettingsSection(selected);
     window.location.hash = '#settings';
     requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  };
+  const showInfo = (value: SystemInfo | null) => {
+    infoReturnFocus.current = null;
+    setInfo(value);
+  };
+  const showMenuInfo = (event: MouseEvent<HTMLElement>, value: SystemInfo) => {
+    const targetId = event.currentTarget.closest('[role="menu"]')?.getAttribute('aria-labelledby');
+    const target = targetId ? document.getElementById(targetId) : null;
+    infoReturnFocus.current = target instanceof HTMLElement ? target : null;
+    setInfo(value);
+  };
+  const restoreInfoFocus = () => {
+    infoReturnFocus.current?.focus();
+    infoReturnFocus.current = null;
   };
   const addProvider = () => {
     const name = newProvider.trim();
@@ -237,7 +358,8 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
         data={['API Key', 'Service Account']} />
       <Button mt="md" disabled={!newSecretName.trim() || secretExists} onClick={addSecret}>Add secret to preview</Button>
     </Modal>
-    <Modal opened={info !== null} onClose={() => setInfo(null)} title={info?.title} centered>
+    <Modal opened={info !== null} onClose={() => setInfo(null)} onExitTransitionEnd={restoreInfoFocus} title={info?.title}
+      closeButtonProps={{ 'aria-label': 'Close dialog' }} centered>
       <p>{info?.body}</p>
     </Modal>
     <nav className="system-config-nav" aria-label="Configuration categories">
@@ -248,14 +370,28 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
       <button type="button" onClick={() => showCategory('Infra')}><IconCloud size={12} />Runners &amp; Infrastructure</button>
       <button type="button" onClick={() => showCategory('Storage')}><IconDatabase size={12} />Storage &amp; Evidence</button>
       <small>SETTINGS</small>
-      <a className={section === 'settings' ? 'active' : ''} href="#settings" onClick={() => showSettingsPanel('system-preview-profile')} aria-current={section === 'settings' ? 'page' : undefined}>
+      <a className={section === 'settings' && selectedSettingsSection === 'profile' ? 'active' : ''} href="#settings"
+        onClick={() => showSettingsPanel('system-preview-profile', 'profile')}
+        aria-current={section === 'settings' && selectedSettingsSection === 'profile' ? 'location' : undefined}>
         <IconBuilding size={12} />Organization Profile</a>
-      <button type="button" onClick={() => showSettingsPanel('system-preview-policy')}><IconShieldCheck size={12} />Policies</button>
-      <button type="button" onClick={() => showSettingsPanel('system-preview-permissions')}><IconUsers size={12} />Permissions</button>
-      <button type="button" onClick={() => showSettingsPanel('system-preview-budget')}><span className="system-preview-dollar">$</span>Budgets</button>
-      <button type="button" onClick={() => showSettingsPanel('system-preview-secrets')}><IconKey size={12} />Secrets</button>
-      <button type="button" onClick={() => showSettingsPanel('system-preview-controller')}><IconSettings size={12} />Controller Configuration</button>
-      <button type="button" onClick={() => showSettingsPanel('system-preview-notifications')}><IconBell size={12} />Notification Rules</button>
+      <button className={section === 'settings' && selectedSettingsSection === 'policies' ? 'active' : ''}
+        aria-current={section === 'settings' && selectedSettingsSection === 'policies' ? 'location' : undefined}
+        type="button" onClick={() => showSettingsPanel('system-preview-policy', 'policies')}><IconShieldCheck size={12} />Policies</button>
+      <button className={section === 'settings' && selectedSettingsSection === 'permissions' ? 'active' : ''}
+        aria-current={section === 'settings' && selectedSettingsSection === 'permissions' ? 'location' : undefined}
+        type="button" onClick={() => showSettingsPanel('system-preview-permissions', 'permissions')}><IconUsers size={12} />Permissions</button>
+      <button className={section === 'settings' && selectedSettingsSection === 'budgets' ? 'active' : ''}
+        aria-current={section === 'settings' && selectedSettingsSection === 'budgets' ? 'location' : undefined}
+        type="button" onClick={() => showSettingsPanel('system-preview-budget', 'budgets')}><span className="system-preview-dollar">$</span>Budgets</button>
+      <button className={section === 'settings' && selectedSettingsSection === 'secrets' ? 'active' : ''}
+        aria-current={section === 'settings' && selectedSettingsSection === 'secrets' ? 'location' : undefined}
+        type="button" onClick={() => showSettingsPanel('system-preview-secrets', 'secrets')}><IconKey size={12} />Secrets</button>
+      <button className={section === 'settings' && selectedSettingsSection === 'controller' ? 'active' : ''}
+        aria-current={section === 'settings' && selectedSettingsSection === 'controller' ? 'location' : undefined}
+        type="button" onClick={() => showSettingsPanel('system-preview-controller', 'controller')}><IconSettings size={12} />Controller Configuration</button>
+      <button className={section === 'settings' && selectedSettingsSection === 'notifications' ? 'active' : ''}
+        aria-current={section === 'settings' && selectedSettingsSection === 'notifications' ? 'location' : undefined}
+        type="button" onClick={() => showSettingsPanel('system-preview-notifications', 'notifications')}><IconBell size={12} />Notification Rules</button>
     </nav>
 
     <div className="system-workspace-main">
@@ -275,6 +411,9 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
       </div>
 
       <div className="system-service-grid system-preview-service-grid">
+        {!visibleProviders.length && <div className="shared-panel-surface system-provider-empty" role="status">
+          No integrations are available in this category.
+        </div>}
         {visibleProviders.map((provider) => {
           const link = provider.secret && revealed[provider.name] ? provider.secret : provider.link;
           return <PanelCard className="system-service-card system-preview-provider" key={provider.name} withBorder>
@@ -286,7 +425,7 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
                   onClick={() => setRevealed((current) => ({ ...current, [provider.name]: !current[provider.name] }))}><IconEye size={12} /></button>}
                 <Menu position="bottom-end"><Menu.Target><button type="button" aria-label={`${provider.name} options`}><IconDots size={13} /></button></Menu.Target>
                   <Menu.Dropdown>
-                    <Menu.Item onClick={() => setInfo({ title: `${provider.name} · ${provider.status}`, body: `${provider.detail}. ${link}` })}>View status</Menu.Item>
+                    <Menu.Item onClick={(event) => showMenuInfo(event, { title: `${provider.name} · ${provider.status}`, body: `${provider.detail}. ${link}` })}>View status</Menu.Item>
                     <Menu.Item disabled={!actions} title={locked} onClick={() => actions?.setConnected(provider.name, !provider.healthy)}>
                       {provider.healthy ? 'Disconnect' : 'Connect'}{source.localSuffix}</Menu.Item>
                   </Menu.Dropdown>
@@ -308,14 +447,18 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
         <PanelCard id="system-preview-profile" className="system-preview-card system-preview-profile" withBorder>
           <SettingsHeading title="Organization Profile" icon={<IconBuilding size={15} />} />
           <div className="system-preview-profile-fields">
-            <StaticField label="Organization Name" value={profile.name} onChange={actions && ((name) => actions.setProfile({ name }))} />
-            <StaticField label="Organization Slug" value={profile.slug} onChange={actions && ((slug) => actions.setProfile({ slug }))} />
+            <StaticField label="Organization Name" value={profile.name}
+              onChange={profileActions ? (name) => profileActions.setProfile({ name }) : actions && ((name) => actions.setProfile({ name }))} />
+            <StaticField label="Organization Slug" value={profile.slug}
+              onChange={profileActions ? (slug) => profileActions.setProfile({ slug }) : actions && ((slug) => actions.setProfile({ slug }))} />
             <StaticField label="Timezone" value={profile.timezone} options={source.profileOptions.timezone}
-              onChange={actions && ((timezone) => actions.setProfile({ timezone }))} />
+              onChange={profileActions ? (timezone) => profileActions.setProfile({ timezone }) : actions && ((timezone) => actions.setProfile({ timezone }))} />
             <StaticField label="Default Product" value={profile.product} options={source.profileOptions.product}
-              onChange={actions && ((product) => actions.setProfile({ product }))} />
+              onChange={profileActions ? (product) => profileActions.setProfile({ product }) : actions && ((product) => actions.setProfile({ product }))} />
           </div>
-          {note('profile')}
+          {profileValidationError && <p className="system-preview-note" role="alert">{profileValidationError}</p>}
+          {source.notes.profile === 'Organization profile could not be loaded.'
+            ? <p className="system-preview-note" role="alert">{source.notes.profile}</p> : note('profile')}
         </PanelCard>
         <PanelCard id="system-preview-policy" className="system-preview-card system-preview-policy" withBorder>
           <SettingsHeading title="Policies" icon={<IconShieldCheck size={15} />} />
@@ -327,11 +470,11 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
         </PanelCard>
         <PanelCard id="system-preview-permissions" className="system-preview-card system-preview-permissions" withBorder>
           <SettingsHeading title="Permissions" icon={<IconUsers size={15} />} />
-          <button className="system-preview-card-action" type="button" onClick={() => setInfo(source.info.roles)}>Manage Roles →</button>
+          <button className="system-preview-card-action" type="button" onClick={() => showInfo(source.info.roles)}>Manage Roles →</button>
           <div className="system-preview-table-scroll"><table><thead><tr><th>Role</th><th>Members</th><th>Access</th><th aria-label="Actions" /></tr></thead><tbody>
             {source.roles.map(([role, members, access]) => <tr key={role}><td>{role}</td><td>{members}</td><td>{access}</td>
               <td><Menu position="bottom-end"><Menu.Target><button type="button" aria-label={`${role} role options`}><IconDots size={13} /></button></Menu.Target>
-                <Menu.Dropdown><Menu.Item onClick={() => setInfo(source.roleInfo(role))}>View details</Menu.Item></Menu.Dropdown>
+                <Menu.Dropdown><Menu.Item onClick={(event) => showMenuInfo(event, source.roleInfo(role))}>View details</Menu.Item></Menu.Dropdown>
               </Menu></td></tr>)}
           </tbody></table></div>
           {note('permissions')}
@@ -339,7 +482,7 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
 
         <PanelCard id="system-preview-budget" className="system-preview-card system-preview-budget" withBorder>
           <SettingsHeading title="Budgets" icon={<span className="system-preview-dollar">$</span>} />
-          <button className="system-preview-card-action" type="button" onClick={() => setInfo(source.info.usage)}>View Usage →</button>
+          <button className="system-preview-card-action" type="button" onClick={() => showInfo(source.info.usage)}>View Usage →</button>
           <div className="system-preview-budget-value"><strong>{source.budget.spent}</strong><span>{source.budget.limit}</span><b>{source.budget.share}</b></div>
           <Progress value={source.budget.percent} color="violet" />
           <div className="system-preview-budget-rows">
@@ -349,7 +492,7 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
         </PanelCard>
         <PanelCard id="system-preview-secrets" className="system-preview-card system-preview-secrets" withBorder>
           <SettingsHeading title="Secrets" icon={<IconKey size={15} />} />
-          <button className="system-preview-card-action" type="button" onClick={() => setInfo(source.info.secrets)}>Manage Secrets →</button>
+          <button className="system-preview-card-action" type="button" onClick={() => showInfo(source.info.secrets)}>Manage Secrets →</button>
           <div className="system-preview-table-scroll"><table><thead><tr><th>Name</th><th>Type</th><th>Last Rotated</th><th>Status</th><th aria-label="Actions" /></tr></thead><tbody>
             {source.secrets.map(([name, type, date]) => <tr key={name}><td><IconKey size={11} />{name}</td><td>{type}</td><td>{date}</td><td><Status>Active</Status></td>
               <td><Menu position="bottom-end"><Menu.Target><button type="button" aria-label={`${name} secret options`}><IconDots size={13} /></button></Menu.Target>
@@ -385,7 +528,7 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
             {source.notificationRules.map((rule) => <tr key={rule.label}><td>◉ {rule.event}</td><td>{rule.channel === 'Slack' ? '◉' : '✉'} {rule.channel}</td><td>{rule.recipient}</td>
               <td><Toggle label={rule.label} checked={source.switches[rule.label] ?? true} onChange={actions && ((value) => actions.setSwitch(rule.label, value))} /></td>
               <td><Menu position="bottom-end"><Menu.Target><button type="button" aria-label={`${rule.label} options`}><IconDots size={13} /></button></Menu.Target>
-                <Menu.Dropdown><Menu.Item onClick={() => setInfo({ title: rule.event, body: `${rule.channel} notifications go to ${rule.recipient}.` })}>View rule</Menu.Item>
+                <Menu.Dropdown><Menu.Item onClick={(event) => showMenuInfo(event, { title: rule.event, body: `${rule.channel} notifications go to ${rule.recipient}.` })}>View rule</Menu.Item>
                   <Menu.Item color="red" disabled={!actions} onClick={() => actions?.removeRule(rule.label)}>Remove rule</Menu.Item></Menu.Dropdown>
               </Menu></td></tr>)}
           </tbody></table></div>
@@ -400,12 +543,18 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
         </PanelCard>
       </div>
       <div className="system-preview-actions">
-        {source.notice && <span role="status">{source.notice}</span>}
-        <button type="button" disabled={!source.changesPending} onClick={() => actions?.discard()}>Discard Changes</button>
+        {source.notice && <span role={source.noticeIsError ? 'alert' : 'status'}>{source.notice}</span>}
+        <button type="button" disabled={!source.changesPending} onClick={() => { actions?.discard(); profileActions?.discard(); }}>Discard Changes</button>
         <button type="button" disabled={!source.connectionTest} title={source.connectionTest ? undefined : locked}
-          onClick={() => setInfo(source.connectionTest ?? null)}>Test Connections</button>
-        <button type="button" className="primary" disabled={!source.changesPending} onClick={() => actions?.save()}>✓ Save Changes</button>
+          onClick={() => showInfo(source.connectionTest ?? null)}>Test Connections</button>
+        <button type="button" className="primary" disabled={!source.changesPending || Boolean(profileValidationError)}
+          onClick={() => { actions?.save(); profileActions?.save(); }}>✓ Save Changes</button>
       </div>
     </div>
   </div>;
+}
+
+function validTimezone(value: string) {
+  try { new Intl.DateTimeFormat('en', { timeZone: value }); return true; }
+  catch { return false; }
 }

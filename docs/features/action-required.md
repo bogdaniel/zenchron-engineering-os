@@ -10,6 +10,8 @@ waiting reason, and available actions; missing values remain explicitly unrecord
 current caller may act based on the same repository and worker-dispatch grants each plan/decision mutation checks.
 Reviewed-candidate authorization follows repository access, the same permission checked by the existing agent-run
 publish endpoint.
+If the protected queue read returns 401, the dashboard revalidates its existing session query; an expired or revoked
+session returns to sign-in with the current Live route preserved, and the queue's polling stops when it unmounts.
 Unavailable actions remain navigable for review and name their blocker. Plan approval is not a separate authorization
 system: the existing plan endpoint rechecks whether the caller may start work. Graph resolution remains owned by the
 existing decision endpoint, and publication authorization is recorded by the existing agent-run publish endpoint
@@ -23,6 +25,9 @@ deep link and label decisions in cancelled graphs as cancelled.
 flowchart LR
     Link["Action Required deep link<br/>objective · tab · plan revision · graph · decision"] -->|Retain selection until navigation or approval| Overview
     Overview[Live Overview] -->|GET /api/v1/action-required| CP[(Existing Go control plane)]
+    CP -->|401 response| Overview
+    Overview -->|revalidate on 401| Auth[Existing auth-session query]
+    Auth -->|expired or revoked · preserve Live route| Login[Sign-in screen]
     CP -->|visible proposed plans and unresolved typed decisions| Overview
     CP -->|reviewed candidate awaiting a person| Overview
     Overview -->|objective_id · plan revision| Objective[Existing Objective Plan view]
@@ -43,7 +48,7 @@ flowchart LR
 
 `cd dashboard && npm run test:e2e -- e2e/action-required.spec.ts` checks exact graph decision and reviewed-candidate
 authorization context, proposed-plan review navigation, server-authorized action guidance, desktop and phone layouts,
-cancelled-graph filtering, empty and error states, and unknown fields.
+cancelled-graph filtering, empty and error states, unknown fields, and session expiry after a queue 401.
 `cd dashboard && npm run test:e2e -- e2e/orchestration.spec.ts --grep 'an objective plan approved in the dashboard runs through decision'`
 checks plan approval and graph decisions through the real control plane and worker. `go test ./cmd/zenchron -run
 'TestActionRequiredProjectsCurrentPlanAndGraphDecisionsAcrossRestart|TestActionRequiredMarksWorkerAuthorizationFromCurrentAccess|TestActionRequiredRechecksCurrentRepositoryAuthorization|TestProductEnvironmentReferencesOnlyItsOwnObjectivesGraphsAndDecisions' -count=1`

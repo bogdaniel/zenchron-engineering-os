@@ -77,7 +77,8 @@ function IssueComposer({ source, issue, draft }: { source: ReviewsSource; issue:
 
 /** The middle pane: the selected pull request, issue, or agent-run branch with its pipeline, tabs, and actions. */
 export function ReviewDetail({
-  source, section, view, pullRequest, issue, run, pullRequestDiff, runDiff, detailTab, onDetailTab, draft, message, onMessage,
+  source, section, view, pullRequest, issue, run, selectedItemFilteredOut, pullRequestDiff, runDiff, detailTab, onDetailTab,
+  draft, message, onMessage,
 }: {
   source: ReviewsSource;
   section: ReviewSection;
@@ -85,6 +86,7 @@ export function ReviewDetail({
   pullRequest?: GitHubPullRequest;
   issue?: GitHubIssue;
   run?: AgentRun;
+  selectedItemFilteredOut: boolean;
   pullRequestDiff: PullRequestDiff;
   runDiff: RunDiff;
   detailTab: DetailTab;
@@ -119,9 +121,11 @@ export function ReviewDetail({
       className="reviews-detail-heading"
       icon={<span className="reviews-pr-icon"><IconGitPullRequest size={18} /></span>}
       title={local ? run?.branch ?? 'No local branch selected'
-        : item ? `#${item.number} ${item.title}` : `No open ${noun}s`}
+        : item ? `#${item.number} ${item.title}` : selectedItemFilteredOut ? 'Selected item is outside the current queue filters'
+          : `No open ${noun}s`}
       description={local
         ? run ? `${run.project_name} · ${run.agent_name} · ${run.worker_name}` : 'Agent-run diffs will appear when a worker completes a run.'
+        : selectedItemFilteredOut ? 'Clear the search or filters to return to this item, or select a visible item.'
         : pullRequest ? <>
           <span className="reviews-preview-pr-metadata">{view.metadata}</span>
           <span className="reviews-preview-branch-meta">{pullRequest.head.ref} → {pullRequest.base.ref}</span>
@@ -165,7 +169,10 @@ export function ReviewDetail({
         <Icon size={14} /> {label}{source.detailTabCounts && <small>{source.detailTabCounts[index]}</small>}
       </button>)}
     </div>
-    {detailTab === 'conversations' ? <div className="reviews-change-empty reviews-detail-tab-panel">
+    {selectedItemFilteredOut ? <div className="reviews-change-empty reviews-detail-tab-panel" role="status">
+      <b>Selected item is not in this queue</b>
+      <span>Clear the current search or filters, or select a visible item to continue.</span>
+    </div> : detailTab === 'conversations' ? <div className="reviews-change-empty reviews-detail-tab-panel">
       <div className="reviews-conversation-panel">
         {run?.review_comments.length ? (
           <div className="reviews-comments" aria-label="Review comments">
@@ -182,9 +189,11 @@ export function ReviewDetail({
       <RunEvidence run={run} />
     </div> : detailTab !== 'code-changes' ? <div className="reviews-change-empty reviews-detail-tab-panel">
       {detailTab === 'ai-suggestions' ? <div role="status"><IconSparkles size={24} />
-        <b>{source.notes.suggestions[0]}</b><span>{source.notes.suggestions[1]}</span></div>
+        <b>{view.diff ? source.notes.suggestions[0] : 'AI suggestions unavailable'}</b>
+        <span>{view.diff ? source.notes.suggestions[1] : 'No preview suggestions are available for this pull request.'}</span></div>
         : detailTab === 'approvals' ? <div role="status"><IconUserCheck size={24} />
-          <b>{source.notes.approvals[0]}</b><span>{source.notes.approvals[1]}</span></div>
+          <b>{view.diff ? source.notes.approvals[0] : 'Approvals unavailable'}</b>
+          <span>{view.diff ? source.notes.approvals[1] : 'No preview approval data is available for this pull request.'}</span></div>
           : <div role="status">
             {detailTab === 'evidence' ? <IconShieldCheck size={24} /> : <IconChecks size={24} />}
             <b>{detailTab === 'evidence' ? 'Evidence unavailable' : 'Required checks unavailable'}</b>
@@ -194,7 +203,8 @@ export function ReviewDetail({
     </div> : <div className="reviews-change-empty">
       {pullRequest && view.diff ? <div className="reviews-provider-detail">
         <PullRequestPatch diff={pullRequestDiff} view={view.diff} />
-      </div> : issue ? <div className="reviews-provider-detail">
+      </div> : pullRequest ? <span>No readable diff is available for this pull request.</span>
+        : issue ? <div className="reviews-provider-detail">
         <div className="reviews-diff-meta">
           <span>{issue.labels.map((label) => label.name).join(' · ') || 'No labels'}</span>
           <a href={issue.html_url} target="_blank" rel="noreferrer">Open issue on GitHub ↗</a>
@@ -215,6 +225,6 @@ export function ReviewDetail({
               </>}
     </div>}
     {local && <LocalBranchActions run={run} onCommented={() => onDetailTab('conversations')} />}
-    {detailTab === 'code-changes' && pullRequest && <ReviewContext data={source.context} />}
+    {detailTab === 'code-changes' && pullRequest && view.diff && <ReviewContext data={source.context} />}
   </PanelCard>;
 }

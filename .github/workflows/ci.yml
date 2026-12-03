@@ -45,6 +45,14 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - run: npm run test:e2e -- --config=playwright.first-workflow.config.ts
+      - name: Retain Playwright failure evidence
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dashboard-playwright-results
+          path: dashboard/test-results
+          if-no-files-found: warn
+          retention-days: 1
 
   macos:
     runs-on: macos-latest

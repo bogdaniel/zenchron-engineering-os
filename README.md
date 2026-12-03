@@ -83,7 +83,9 @@ Feature docs:
 - [Objective orchestration: plan, parallel agents, review, integration, one pull request](docs/features/objective-orchestration.md)
 - [Objective delivery report](docs/features/objective-delivery-report.md)
 
-See [One dashboard, two data modes](docs/architecture/dashboard-modes.md) for how Mock and Live share one layout, and
+See [One dashboard, two data modes](docs/architecture/dashboard-modes.md) for how Mock and Live share one layout,
+[Dashboard reconciliation matrix](docs/architecture/dashboard-reconciliation.md) for the current route, reference,
+capability, and regression inventory, and
 [Backend architecture and decisions](docs/architecture/backend-architecture.md) for component ownership, the
 control-plane and worker boundary, and what is not implemented,
 [Objective orchestration: architecture and decisions](docs/architecture/objective-orchestration.md) for plans,

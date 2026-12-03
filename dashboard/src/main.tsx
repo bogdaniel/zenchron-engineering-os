@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MantineProvider, Menu, SegmentedControl, Text, TextInput } from '@mantine/core';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
@@ -72,6 +72,12 @@ function dashboardOAuthReturnPath(location: URL): string {
 }
 
 const queryClient = new QueryClient();
+const dashboardHistoryPositionKey = 'zenchronDashboardHistoryPosition';
+function clearAuthenticatedQueryData() {
+  queryClient.setQueryData(['auth-session'], { authenticated: false, local: false, login: '' });
+  queryClient.removeQueries({ predicate: ({ queryKey }) =>
+    queryKey[0] !== 'auth-session' && queryKey[0] !== 'control-plane-health' && queryKey[0] !== 'managed-release' });
+}
 const healthResponse = z.object({ status: z.literal('ok') });
 const authResponse = z.object({ authenticated: z.boolean(), local: z.boolean(), login: z.string(),
   avatar_url: z.string().optional(), github_write_configured: z.boolean().optional() });
@@ -86,6 +92,8 @@ const workersResponse = z.array(
 );
 function App() {
   const [activePage, setActivePage] = useState(pageFromHash);
+  const activePageRef = useRef(activePage);
+  activePageRef.current = activePage;
   const [mode, setMode] = useState(modeFromLocation);
   const activeRelease = useQuery({
     queryKey: ['managed-release'],
@@ -103,19 +111,84 @@ function App() {
   const [searchTerm, setSearchTerm] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
+  const [settingsHasPendingChanges, setSettingsHasPendingChanges] = useState(false);
+  const settingsPendingRef = useRef(settingsHasPendingChanges);
+  settingsPendingRef.current = settingsHasPendingChanges;
+  const [settingsSaveInProgress, setSettingsSaveInProgress] = useState(false);
+  const settingsSavePendingRef = useRef(settingsSaveInProgress);
+  settingsSavePendingRef.current = settingsSaveInProgress;
+  const historyPositionRef = useRef(0);
+  const updateSettingsPending = useCallback((pending: boolean, saving: boolean) => {
+    settingsPendingRef.current = pending;
+    setSettingsHasPendingChanges(pending);
+    settingsSavePendingRef.current = saving;
+    setSettingsSaveInProgress(saving);
+  }, []);
+  const skipHashChangeAt = useRef('');
   const searchInput = useRef<HTMLInputElement>(null);
   const loginRoute = activePage === 'login';
   const signInReturnTo = loginRoute ? undefined : dashboardOAuthReturnPath(new URL(window.location.href));
   const signInHref = signInReturnTo ? `/auth/github?return=${encodeURIComponent(signInReturnTo)}` : '/auth/github';
+  const pushDashboardHistory = (url: string) => {
+    const state = window.history.state && typeof window.history.state === 'object' ? window.history.state : {};
+    const position = historyPositionRef.current + 1;
+    window.history.pushState({ ...state, [dashboardHistoryPositionKey]: position }, '', url);
+    historyPositionRef.current = position;
+  };
   useEffect(() => {
-    const syncPage = () => { setActivePage(pageFromHash()); setMode(modeFromLocation()); };
+    const state = window.history.state && typeof window.history.state === 'object' ? window.history.state : {};
+    const storedPosition = (state as Record<string, unknown>)[dashboardHistoryPositionKey];
+    const initialPosition = typeof storedPosition === 'number' && Number.isSafeInteger(storedPosition) ? storedPosition : 0;
+    if (initialPosition !== storedPosition) {
+      window.history.replaceState({ ...state, [dashboardHistoryPositionKey]: initialPosition }, '');
+    }
+    historyPositionRef.current = initialPosition;
+    const syncPage = (event: Event) => {
+      const location = window.location.href;
+      if (event.type === 'hashchange' && skipHashChangeAt.current) {
+        const skip = skipHashChangeAt.current === location;
+        skipHashChangeAt.current = '';
+        if (skip) return;
+      }
+      let historyDirection = 0;
+      if (event.type === 'popstate') {
+        const currentPosition = historyPositionRef.current;
+        const poppedState = (event as PopStateEvent).state;
+        const poppedPosition = poppedState && typeof poppedState === 'object'
+          ? (poppedState as Record<string, unknown>)[dashboardHistoryPositionKey] : undefined;
+        const nextPosition = typeof poppedPosition === 'number' && Number.isSafeInteger(poppedPosition)
+          ? poppedPosition : currentPosition - 1;
+        historyDirection = Math.sign(nextPosition - currentPosition) || -1;
+        historyPositionRef.current = nextPosition;
+      }
+      const page = pageFromHash();
+      const leavingSettings = activePageRef.current === 'settings' && page !== 'settings' && page !== 'integrations';
+      if (leavingSettings && settingsSavePendingRef.current) {
+        window.alert('Settings are saving. Wait for the save to finish before navigating.');
+        if (event.type === 'popstate') {
+          skipHashChangeAt.current = location;
+          window.history.go(-historyDirection);
+        }
+        return;
+      }
+      if (leavingSettings && settingsPendingRef.current && !window.confirm('Discard unsaved Settings changes?')) {
+        if (event.type === 'popstate') {
+          skipHashChangeAt.current = location;
+          window.history.go(-historyDirection);
+        }
+        return;
+      }
+      if (leavingSettings && settingsPendingRef.current) updateSettingsPending(false, false);
+      setActivePage(page);
+      setMode(modeFromLocation());
+    };
     window.addEventListener('popstate', syncPage);
     window.addEventListener('hashchange', syncPage);
     return () => {
       window.removeEventListener('popstate', syncPage);
       window.removeEventListener('hashchange', syncPage);
     };
-  }, []);
+  }, [updateSettingsPending]);
   useEffect(() => {
     const revision = activeRelease.data?.running_revision;
     if (!revision) return;
@@ -144,13 +217,22 @@ function App() {
     retry: false,
   });
   const unauthorized = (auth.error as (Error & { status?: number }) | null)?.status === 401;
+  useEffect(() => {
+    if (unauthorized) clearAuthenticatedQueryData();
+  }, [unauthorized]);
   // Mock shows the approved fixtures and never calls a mutation endpoint; Live uses the control plane and
   // requires a session. Both render the same pages. Hash-only navigation keeps `?mode=` in the address.
   const previewPage = mode === 'mock' && !loginRoute;
   const chooseMode = (next: DashboardMode) => {
+    if (settingsSaveInProgress) {
+      window.alert('Settings are saving. Wait for the save to finish before switching modes.');
+      return;
+    }
+    if (settingsHasPendingChanges && !window.confirm('Discard unsaved Settings changes?')) return;
+    if (settingsHasPendingChanges) updateSettingsPending(false, false);
     const url = new URL(window.location.href);
     url.searchParams.set('mode', next);
-    window.history.pushState({}, '', url);
+    pushDashboardHistory(url.href);
     setMode(next);
   };
   // Rendered twice: in the sidebar, and in the header on phones where the sidebar becomes the bottom bar.
@@ -160,6 +242,13 @@ function App() {
   const goToPage = (href: string) => {
     const page = href.slice(1);
     if (!pageIDs.includes(page)) return;
+    const leavingSettings = activePage === 'settings' && page !== 'settings' && page !== 'integrations';
+    if (leavingSettings && settingsSaveInProgress) {
+      window.alert('Settings are saving. Wait for the save to finish before navigating.');
+      return;
+    }
+    if (leavingSettings && settingsHasPendingChanges && !window.confirm('Discard unsaved Settings changes?')) return;
+    if (leavingSettings && settingsHasPendingChanges) updateSettingsPending(false, false);
     const oneShotParams: Record<string, string[]> = {
       objectives: ['create', 'product_id', 'objective', 'tab', 'workflow', 'project', 'graph_id', 'decision', 'publication_graph'],
       agents: ['profile'],
@@ -174,7 +263,8 @@ function App() {
       changed = true;
     }
     if (changed) window.history.replaceState(window.history.state, '', currentURL);
-    window.history.pushState({}, '', href);
+    pushDashboardHistory(href);
+    window.scrollTo(0, 0);
     setActivePage(page);
     setSearchTerm('');
     setSearchOpen(false);
@@ -187,6 +277,7 @@ function App() {
   const searchResults = searchablePages.filter(([label]) => label.toLowerCase().includes(searchTerm.trim().toLowerCase()));
   const health = useQuery({
     queryKey: ['control-plane-health'],
+    enabled: !previewPage,
     queryFn: async () => {
       const response = await fetch('/healthz');
       if (!response.ok) throw new Error(`Health check failed: ${response.status}`);
@@ -204,7 +295,6 @@ function App() {
     refetchInterval: 5_000,
     enabled: auth.data?.authenticated === true && !previewPage,
   });
-  const onlineWorkers = workers.data?.filter((worker) => worker.status === 'online') ?? [];
   const projects = useQuery({
     queryKey: ['projects'],
     queryFn: async () => {
@@ -226,17 +316,24 @@ function App() {
     },
     enabled: auth.data?.authenticated === true && !previewPage,
   });
+  const liveWorkers = previewPage ? [] : workers.data ?? [];
+  const liveProjects = previewPage ? [] : projects.data ?? [];
+  const liveObjectives = previewPage ? undefined : objectives.data;
+  const liveAgentRuns = previewPage ? undefined : agentRuns.data;
+  const onlineWorkers = liveWorkers.filter((worker) => worker.status === 'online');
   const sessionUnavailable = auth.isError && !unauthorized;
   // Who the header shows: the sample person in Mock, the signed-in account in Live. The header itself is the same.
   const identity = previewPage
     ? { greeting: 'Alex', name: 'Alex Chen', role: 'Engineering Lead', avatar: '/alex-chen-avatar.jpg', initial: 'A',
-      workspace: 'Core Product', hasNotifications: true }
+      workspace: 'Core Product', hasNotifications: true,
+      notificationMessage: 'Notification data is not included in this preview.' }
     : { greeting: auth.data?.login ?? '', name: auth.data?.local ? 'Local workspace' : auth.data?.login ?? 'Session unavailable',
       role: auth.data?.local ? 'Local workspace' : auth.data?.login ? 'GitHub account' : 'Signed out',
       avatar: auth.data?.avatar_url, initial: auth.data?.local ? 'Z' : auth.data?.login?.slice(0, 1).toUpperCase() ?? '?',
-      workspace: 'Workspace', hasNotifications: false };
+      workspace: 'Workspace', hasNotifications: false,
+      notificationMessage: 'Notifications are not available in this workspace.' };
   if (auth.isLoading && !previewPage) return <div className="auth-screen"><span className="brand-mark" /><p>Checking your Zenchron session…</p></div>;
-  if (!previewPage && ((auth.isError && unauthorized) || loginRoute)) return <div className="auth-screen">
+  if (!previewPage && ((auth.isError && unauthorized) || auth.data?.authenticated === false || loginRoute)) return <div className="auth-screen">
     <div className="auth-card">
       <span className="brand-mark" aria-hidden="true" />
       <div><h1>Zenchron Engineering</h1><p>Sign in to access your engineering control plane.</p></div>
@@ -287,14 +384,16 @@ function App() {
               <Menu position="bottom-end" withinPortal>
                 <Menu.Target><button className="icon-button notification-button" aria-label="Notifications" type="button"><IconBell size={19} />
                   {identity.hasNotifications && <span className="notification-indicator" aria-hidden="true" />}</button></Menu.Target>
-                <Menu.Dropdown><Menu.Label>Notifications</Menu.Label><Menu.Item disabled>No new notifications.</Menu.Item></Menu.Dropdown>
+                <Menu.Dropdown><Menu.Label>Notifications</Menu.Label>
+                  <Menu.Item disabled>{identity.notificationMessage}</Menu.Item>
+                </Menu.Dropdown>
               </Menu>
               {!previewPage && auth.data?.authenticated && auth.data.local === false && <button className="icon-button" aria-label="Sign out" title="Sign out" onClick={async () => {
                 setLogoutError(null);
                 try {
                   const response = await fetch('/api/v1/auth/logout', { method: 'POST' });
                   if (!response.ok) throw new Error(`Sign-out failed: ${response.status}`);
-                  await auth.refetch();
+                  clearAuthenticatedQueryData();
                 } catch {
                   setLogoutError('Sign-out could not be confirmed. Please try again.');
                 }
@@ -336,39 +435,41 @@ function App() {
             <p>The dashboard shell is available, but page data stays hidden until your session can be verified.</p>
             <button className="github-login-button" onClick={() => void auth.refetch()}>Retry session check</button>
           </PanelCard></section> : activePage === 'overview' ? <OverviewPage sampleData={previewPage}
-            projects={projects.data} projectsLoading={projects.isLoading} projectsError={projects.isError}
-            objectives={objectives.data} objectivesLoading={objectives.isLoading} objectivesError={objectives.isError}
-            agentRuns={agentRuns.data} agentRunsLoading={agentRuns.isLoading} agentRunsError={agentRuns.isError}
+            projects={liveProjects} projectsLoading={!previewPage && projects.isLoading} projectsError={!previewPage && projects.isError}
+            objectives={liveObjectives} objectivesLoading={!previewPage && objectives.isLoading} objectivesError={!previewPage && objectives.isError}
+            agentRuns={liveAgentRuns} agentRunsLoading={!previewPage && agentRuns.isLoading} agentRunsError={!previewPage && agentRuns.isError}
             onlineWorkers={onlineWorkers.length} onlineWorkerNames={onlineWorkers.map((worker) => worker.name)}
-          controlPlaneOnline={health.isSuccess} /> : activePage === 'agents' ? <AgentsPage projects={projects.data ?? []} workers={workers.data ?? []} designPreview={previewPage} onNavigate={goToPage} /> : activePage === 'reviews' ? <ReviewsPage runs={agentRuns.data ?? []} runsLoading={agentRuns.isLoading} runsFailed={agentRuns.isError} projects={projects.data ?? []} designPreview={previewPage} /> : activePage === 'workflows' ? <WorkflowsPage designPreview={previewPage} /> : activePage === 'projects' ? (
-            <ProjectsPage items={projects.data ?? []} isLoading={projects.isLoading} isError={projects.isError} sampleData={previewPage} />
+          controlPlaneOnline={!previewPage && health.isSuccess} /> : activePage === 'agents' ? <AgentsPage projects={liveProjects} workers={liveWorkers} designPreview={previewPage} onNavigate={goToPage} /> : activePage === 'reviews' ? <ReviewsPage runs={liveAgentRuns ?? []} runsLoading={!previewPage && agentRuns.isLoading} runsFailed={!previewPage && agentRuns.isError} projects={liveProjects} designPreview={previewPage} /> : activePage === 'workflows' ? <WorkflowsPage designPreview={previewPage} /> : activePage === 'projects' ? (
+            <ProjectsPage items={liveProjects} isLoading={!previewPage && projects.isLoading} isError={!previewPage && projects.isError} sampleData={previewPage} />
           ) : activePage === 'workspace' ? (
             <WorkspacePage
               designPreview={previewPage}
-              projects={projects.data}
-              objectives={objectives.data}
-              projectsLoading={projects.isLoading}
-              projectsError={projects.isError}
-              objectivesLoading={objectives.isLoading}
-              objectivesError={objectives.isError}
-              workers={workers.data}
-              workersLoading={workers.isLoading}
-              agentRuns={agentRuns.data}
-              agentRunsLoading={agentRuns.isLoading}
-              agentRunsError={agentRuns.isError}
+              projects={previewPage ? undefined : projects.data}
+              objectives={liveObjectives}
+              projectsLoading={!previewPage && projects.isLoading}
+              projectsError={!previewPage && projects.isError}
+              objectivesLoading={!previewPage && objectives.isLoading}
+              objectivesError={!previewPage && objectives.isError}
+              workers={previewPage ? undefined : workers.data}
+              workersLoading={!previewPage && workers.isLoading}
+              agentRuns={liveAgentRuns}
+              agentRunsLoading={!previewPage && agentRuns.isLoading}
+              agentRunsError={!previewPage && agentRuns.isError}
             />
           ) : activePage === 'objectives' ? <ObjectivesPage sampleData={previewPage} operator={auth.data?.local === false ? auth.data.login : ''} /> : ['integrations', 'settings'].includes(activePage) ? (
             <SystemPage
+              key={mode}
               section={activePage === 'settings' ? 'settings' : 'integrations'}
               designPreview={previewPage}
               canManageUpdates={localDevelopment}
-              apiOnline={health.isSuccess}
+              onPendingChangesChange={updateSettingsPending}
+              apiOnline={!previewPage && health.isSuccess}
               githubLogin={auth.data?.local === false}
               githubWriteConfigured={auth.data?.github_write_configured}
-              workerCount={workers.data?.length ?? 0}
+              workerCount={liveWorkers.length}
               onlineWorkerCount={onlineWorkers.length}
-              projectCount={projects.data?.length ?? 0}
-              gitHubProjectCount={projects.data?.filter((project) => project.git_remote.startsWith('github.com/')).length ?? 0}
+              projectCount={liveProjects.length}
+              gitHubProjectCount={liveProjects.filter((project) => project.git_remote.startsWith('github.com/')).length}
               cliReadyWorkers={Object.fromEntries(['codex-cli', 'claude-code'].map((id) => [id,
                 onlineWorkers.filter((worker) => worker.providers?.some((item) => item.id === id && item.ready)).length]))}
               workerCLIs={onlineWorkers.map((worker): [string, string] => [worker.name,
@@ -376,10 +477,10 @@ function App() {
             />
           ) : activePage === 'reports' ? (
             <ReportsPage designPreview={previewPage}
-              apiOnline={health.isSuccess}
-              objectives={objectives.data}
-              projects={projects.data}
-              workers={workers.data}
+              apiOnline={!previewPage && health.isSuccess}
+              objectives={liveObjectives}
+              projects={previewPage ? undefined : projects.data}
+              workers={previewPage ? undefined : workers.data}
             />
           ) : null}
           </PageErrorBoundary>

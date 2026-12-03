@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -51,6 +53,100 @@ func TestWorkflowCanBeReadAndSaved(t *testing.T) {
 	}
 	if response.Code != http.StatusOK || updated.Version != item.Version+1 || updated.Description != item.Description {
 		t.Fatalf("updated workflow = %#v (HTTP %d)", updated, response.Code)
+	}
+}
+
+func TestWorkflowCreatorCanSaveButOtherUserCannotAndRevisionSurvivesReload(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "workflows.json")
+	store, err := openWorkflowStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice := requestAccess{enforced: true, user: "alice", policy: &accessFile{Users: map[string][]string{"alice": {}}}}
+	create := withRequestAccess(jsonRequest(http.MethodPost, "/api/v1/workflows",
+		strings.NewReader(`{"name":"Alice workflow","description":"First revision"}`)), alice)
+	createdResponse := httptest.NewRecorder()
+	store.create(createdResponse, create)
+	var created workflow
+	if err := json.NewDecoder(createdResponse.Body).Decode(&created); err != nil || createdResponse.Code != http.StatusCreated ||
+		created.CreatedBy != "alice" {
+		t.Fatalf("workflow create = %#v, decode error = %v, HTTP %d", created, err, createdResponse.Code)
+	}
+	created.Nodes[1].Data.AgentID = strings.Repeat("a", 32)
+	created.Nodes[1].Data.PersonaID = strings.Repeat("b", 32)
+	created.Nodes[1].Data.Acceptance = []string{"Acceptance survives reload"}
+	body, err := json.Marshal(struct {
+		Name        string         `json:"name"`
+		Description string         `json:"description"`
+		Status      string         `json:"status"`
+		Nodes       []workflowNode `json:"nodes"`
+		Edges       []workflowEdge `json:"edges"`
+	}{"Alice workflow", "Saved by creator", "active", created.Nodes, created.Edges})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pathValue := "/api/v1/workflows/" + created.ID
+	request := jsonRequest(http.MethodPut, pathValue, strings.NewReader(string(body)))
+	request.SetPathValue("id", created.ID)
+	outsider := withRequestAccess(request, requestAccess{enforced: true, user: "bob", policy: &accessFile{Users: map[string][]string{"bob": {}}}})
+	forbidden := httptest.NewRecorder()
+	store.save(forbidden, outsider)
+	if forbidden.Code != http.StatusForbidden {
+		t.Fatalf("non-creator save returned HTTP %d, want forbidden", forbidden.Code)
+	}
+
+	ownerRequest := jsonRequest(http.MethodPut, pathValue, strings.NewReader(string(body)))
+	ownerRequest.SetPathValue("id", created.ID)
+	ownerResponse := httptest.NewRecorder()
+	store.save(ownerResponse, withRequestAccess(ownerRequest, alice))
+	if ownerResponse.Code != http.StatusOK {
+		t.Fatalf("creator save returned HTTP %d: %s", ownerResponse.Code, ownerResponse.Body)
+	}
+	reloaded, err := openWorkflowStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved := reloaded.items[created.ID]; saved.Version != 2 || saved.Name != "Alice workflow" ||
+		saved.Description != "Saved by creator" || saved.Status != "active" || saved.CreatedBy != "alice" {
+		t.Fatalf("reloaded workflow = %#v", saved)
+	}
+	if node := reloaded.items[created.ID].Nodes[1].Data; node.AgentID != strings.Repeat("a", 32) ||
+		node.PersonaID != strings.Repeat("b", 32) || len(node.Acceptance) != 1 ||
+		node.Acceptance[0] != "Acceptance survives reload" {
+		t.Fatalf("reloaded workflow node data = %#v", node)
+	}
+	reloaded.path = filepath.Join(t.TempDir(), "missing", "workflows.json")
+	failedBody, err := json.Marshal(struct {
+		Name        string         `json:"name"`
+		Description string         `json:"description"`
+		Status      string         `json:"status"`
+		Nodes       []workflowNode `json:"nodes"`
+		Edges       []workflowEdge `json:"edges"`
+	}{"Alice workflow", "Must roll back", "draft", created.Nodes, created.Edges})
+	if err != nil {
+		t.Fatal(err)
+	}
+	failedRequest := jsonRequest(http.MethodPut, pathValue, strings.NewReader(string(failedBody)))
+	failedRequest.SetPathValue("id", created.ID)
+	failedResponse := httptest.NewRecorder()
+	reloaded.save(failedResponse, withRequestAccess(failedRequest, alice))
+	if failedResponse.Code != http.StatusInternalServerError || reloaded.items[created.ID].Version != 2 ||
+		reloaded.items[created.ID].Description != "Saved by creator" || reloaded.items[created.ID].Status != "active" {
+		t.Fatalf("failed save returned HTTP %d and left state %#v", failedResponse.Code, reloaded.items[created.ID])
+	}
+}
+
+func TestWorkflowCreateRollsBackWhenPersistenceFails(t *testing.T) {
+	store := &workflowStore{items: map[string]workflow{}, path: filepath.Join(t.TempDir(), "missing", "workflows.json")}
+	request := jsonRequest(http.MethodPost, "/api/v1/workflows", strings.NewReader(
+		`{"name":"Cannot persist","description":"Failure path"}`))
+	response := httptest.NewRecorder()
+	store.create(response, request)
+	if response.Code != http.StatusInternalServerError || len(store.items) != 0 {
+		t.Fatalf("failed workflow create returned HTTP %d with %d persisted items", response.Code, len(store.items))
+	}
+	if _, err := os.Stat(filepath.Dir(store.path)); !os.IsNotExist(err) {
+		t.Fatalf("failure unexpectedly created state directory: %v", err)
 	}
 }
 
