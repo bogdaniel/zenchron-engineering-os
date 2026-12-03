@@ -769,10 +769,21 @@ and evidence here as each page is audited.
   explicitly keeps the metric unavailable until its
   evidence source exists. No backend semantics or feature issue were invented; the existing open issue search found
   no Reports review-latency tracking issue.
-- The matrix update is commit `5cd5512`. `git diff --check`, the five-column row self-check, and
+- The initial matrix correction is commit `5cd5512`; commit `385f7b6` records the exact API contract and launcher
+  attempt. `git diff --check`, the five-column row self-check, and
   `python3 scripts/check_file_sizes.py` passed; the file-size checker reports the existing WARN/REVIEW files listed
   in its output. GitHub returned no combined status checks for this documentation-only commit; the latest full CI
   before it passed on code parent `39defea` in [run 47007664386](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47007664386).
-- A fresh documented `./dev.sh` start ended with `managed control plane did not report the active release; dashboard
-  was not opened: context deadline exceeded`. A follow-up `/healthz` request was refused. No authenticated browser
-  verification or Live write was possible; do not retry the same launch until the managed-release condition changes.
+- The sandboxed documented `./dev.sh` start ended with `managed control plane did not report the active release;
+  dashboard was not opened: context deadline exceeded`. A follow-up `/healthz` request was refused. A retry with
+  authorized local-network access is recorded below.
+
+## Canonical launch recheck with loopback permission (2026-12-03)
+
+- The documented `./dev.sh` launcher succeeded with authorized local-network access. Read-only checks returned
+  `/healthz` `{"revision":"9abf0aca88517721ae843095da806e62e33e9cba","status":"ok"}` and dashboard root HTTP 200.
+  `zenchron-engineering status` reported installed/latest revision `9abf0aca88517721ae843095da806e62e33e9cba` and
+  the last persisted update state as idle; its status API was unavailable to the CLI. This is the existing older
+  installation, not PR #577.
+- No browser session was used and no authenticated route, settings write, or workflow write was verified in this
+  recheck. Canonical browser verification of the reviewed branch remains incomplete.
