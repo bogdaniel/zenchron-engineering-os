@@ -773,7 +773,7 @@ and evidence here as each page is audited.
   attempt. `git diff --check`, the five-column row self-check, and
   `python3 scripts/check_file_sizes.py` passed; the file-size checker reports the existing WARN/REVIEW files listed
   in its output. GitHub returned no combined status checks for this documentation-only commit; the latest full CI
-  before it passed on code parent `39defea` in [run 47007664386](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47007664386).
+  before it passed on code parent `39defea` in [run 47007670569](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47007670569).
 - The sandboxed documented `./dev.sh` start ended with `managed control plane did not report the active release;
   dashboard was not opened: context deadline exceeded`. A follow-up `/healthz` request was refused. A retry with
   authorized local-network access is recorded below.
@@ -793,9 +793,9 @@ and evidence here as each page is audited.
   sandboxed E2E attempt failed to bind `127.0.0.1:4173` with `EPERM`; the same tests passed when rerun with the local
   network access required by the repository's E2E setup.
 - No code changed since code head `39defea`; these tests exercise that code with the current documentation-only
-  descendants. GitHub returned no combined status checks for the latest documentation commit `1bd38ff`; the last
+  descendants. GitHub returned no combined status checks for documentation commit `eb6b7cb`; the last
   full CI run recorded before the documentation descendants passed on `39defea` in
-  [run 47007664386](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47007664386).
+  [run 47007670569](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47007670569).
 
 ## Approved Live capability contract recheck (2026-12-03)
 
