@@ -3,6 +3,19 @@
 Status as of 2026-12-03. This is a working matrix: `PASS` means a behavior was exercised and observed, not merely found
 in source or a test. `INCOMPLETE` means the row has not had a full real-browser interaction audit in both modes.
 
+## Issue and PR status (2026-12-03)
+
+- The current branch contains fixes for 19 tracked dashboard defects: #303, #572, #574–#576, #579–#585,
+  #591–#593, and #595–#598. These issues remain open until the reviewed branch is deployed and their acceptance
+  checks are verified; implementation and isolated tests do not count as issue closure.
+- The owner-approved Live Settings and Workflow Builder scopes (#573 and #578) are implemented on the branch but
+  remain open pending review, deployment, and canonical authenticated verification. They are feature issues, not part
+  of the 19-defect count.
+- #594 has deterministic desktop/mobile screenshots for all ten routes in both modes, but reference-by-reference and
+  additional-state comparisons remain incomplete. The unrelated shell E2E flake #555 is closed.
+- PR #577 remains open. Exact-head full CI [47026778482](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47026778482)
+  passed on `ccd5962`. The canonical service is healthy at installed revision `9abf0aca`, which predates the branch.
+
 ## Evidence and boundaries
 
 - The documented `./dev.sh` launcher restored the canonical service when run with local-network access. `/healthz` returned HTTP 200 at installed revision `9abf0aca88517721ae843095da806e62e33e9cba`. Fresh authenticated Chrome opened Live `#settings`: organization profile fields and unsupported writes were disabled; the runtime panel showed actual controller, worker, and checkout facts. Clicking Policies still left Organization Profile highlighted, reproducing #572 on the installed build; the desktop screenshot was visually inspected. Switching Live → Mock → Live preserved `#settings`, changed from the real signed-in identity/runtime facts to the illustrative Alex/Core Product fixture and back, and submitted no operation. This confirms the installed mode boundary and the outstanding #572 baseline, not the unmerged branch fix.
