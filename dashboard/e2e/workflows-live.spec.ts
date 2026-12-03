@@ -40,6 +40,7 @@ test('Live workflow keeps saved node positions when loading the canvas', async (
 });
 
 test('workflow graph can be edited and saved to the control plane', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-03T12:00:00Z') });
   const controlWrites: string[] = [];
   page.on('request', (request) => {
     if (request.method() !== 'GET' && request.url().includes('/api/v1/workflows/')) {
@@ -81,6 +82,13 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   expect(titleBox?.height).toBeLessThan(30);
   expect(titleBox && toolbarBox && Math.abs(titleBox.y - toolbarBox.y)).toBeLessThan(16);
   await expect(page.locator('.workflow-version')).toHaveText(/^v\d+ \((Draft|Active)\)/);
+  await page.locator('.workflow-canvas .workflow-node.agent-router').click();
+  await expect(page.getByRole('textbox', { name: 'Node Name' })).toHaveValue('Agent Router');
+  await expect(page).toHaveScreenshot('workflow-live-populated-desktop.png', { animations: 'disabled' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('.workflow-mobile-overview')).toBeVisible();
+  await expect(page).toHaveScreenshot('workflow-live-populated-mobile.png', { animations: 'disabled' });
+  await page.setViewportSize({ width: 1672, height: 941 });
   await page.getByRole('button', { name: 'Workflow menu' }).click();
   await expect(page.getByRole('menuitem', { name: seededWorkflow })).toHaveAttribute('aria-current', 'true');
   await page.keyboard.press('Escape');
