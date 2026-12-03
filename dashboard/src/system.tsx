@@ -174,7 +174,10 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, a
       const session = queryClient.getQueryData<{ authenticated?: boolean; sessionGeneration?: number }>(['auth-session']);
       const currentGeneration = queryClient.getQueryData<number>(['auth-session-generation']) ?? authSessionGeneration;
       if (session?.authenticated !== true || context?.sessionGeneration === undefined ||
-        session.sessionGeneration !== context.sessionGeneration || currentGeneration !== context.sessionGeneration) return;
+        session.sessionGeneration !== context.sessionGeneration || currentGeneration !== context.sessionGeneration) {
+        window.dispatchEvent(new Event('zenchron:stale-organization-save-ignored'));
+        return;
+      }
       queryClient.setQueryData(['system-organization'], (current: z.infer<typeof organizationSchema> | undefined) =>
         current ? { ...current, settings: saved } : current);
       setProfileDraft(null);

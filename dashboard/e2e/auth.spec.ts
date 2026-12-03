@@ -337,6 +337,7 @@ test('a settings save finishing after sign-out cannot show protected settings or
   const savedResponse = page.waitForResponse((response) => response.request().method() === 'PUT' &&
     response.url().endsWith('/api/v1/system/organization'));
   const waitForSaveSettled = await observeApplicationEvent(page, 'zenchron:organization-save-settled');
+  const waitForStaleSaveIgnored = await observeApplicationEvent(page, 'zenchron:stale-organization-save-ignored');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Zenchron Engineering' })).toBeVisible();
 
@@ -344,6 +345,7 @@ test('a settings save finishing after sign-out cannot show protected settings or
   const completedSave = await savedResponse;
   await completedSave.finished();
   await waitForSaveSettled();
+  await waitForStaleSaveIgnored();
   await expect(page.getByRole('heading', { name: 'Zenchron Engineering' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Organization Name' })).toHaveCount(0);
