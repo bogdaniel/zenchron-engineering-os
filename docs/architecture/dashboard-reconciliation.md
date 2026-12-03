@@ -976,3 +976,18 @@ and evidence here as each page is audited.
   stages as `Not run` and explicitly has no workflow-associated run. The two images retain the same phone hierarchy,
   and that mode-specific difference follows the Objective → Plan Approval → WorkGraph execution boundary. Existing
   mobile E2E asserts the Mock sample and Live no-run state; the screenshots were visually inspected this turn.
+
+## Reconciliation continuation (2026-12-03)
+
+- Reopened the Overview full-screen reference `overview-image-gen-1(4).png` and Objectives reference
+  `objectives-image-gen-2(4).png` beside their Mock 1672×941 route baselines. Both preserve the intended page hierarchy
+  and card/table structure. Overview's reference says “View Runs” while the current dashboard links to Objectives;
+  a workflow-local run destination is not supported under the approved #578 execution contract, so no Live action was
+  added. The Objectives reference is monitor-framed; no exact screen-crop calibration is claimed.
+- Exact-head full CI [47035869951](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47035869951)
+  passed on `3d35409fb79603c1dde86d312e3efdfac8eefb87`: Go format, vet, tests, build and file-size checks; macOS;
+  dashboard typecheck, build, full Playwright suite, and first-workflow browser suite.
+- The canonical launcher `./dev.sh` was retried. It exited with `managed control plane did not report the active
+  release: context deadline exceeded`; `http://127.0.0.1:8080/healthz` returned connection refused (HTTP 000).
+  The installed dashboard remains unavailable for current-branch authenticated verification. No browser write was
+  attempted. The PR is still unmerged, and the 19 defect issues plus #573/#578 remain open pending canonical checks.
