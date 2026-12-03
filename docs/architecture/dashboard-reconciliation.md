@@ -13,10 +13,11 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   of the 22-defect count.
 - #594 has deterministic desktop/mobile screenshots for all ten routes in both modes, but reference-by-reference and
   additional-state comparisons remain incomplete. The unrelated shell E2E flake #555 is closed.
-- PR #577 remains open. Exact head `d4087a24f657b7b927c4239529382e1e3c4beda4` passed full CI
-  [47059198600](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47059198600), including Go, macOS,
-  dashboard typecheck/build/full Playwright, and first-workflow browser checks. The canonical service is installed at
-  revision `9abf0aca`, which predates the branch. Authenticated post-deployment checks remain pending.
+- PR #577 remains open and unmerged. Current head `0df3ff1d7dd32c366563fcb8b19007efcee53533` passed exact-head full CI
+  [47060581300](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47060581300), including Go, macOS,
+  dashboard typecheck/build/full Playwright, and first-workflow browser checks. GitHub reports the PR mergeable; the
+  recorded reviews are comments, not an owner approval. The canonical service remains on older revision `9abf0aca`,
+  so authenticated post-deployment checks remain pending.
 
 ## Evidence and boundaries
 
