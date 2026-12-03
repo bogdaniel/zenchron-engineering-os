@@ -242,7 +242,7 @@ func TestOrganizationSettingsRejectInvalidTimezoneWithWritableStore(t *testing.T
 			body := `{"expected_revision":1,"name":"Changed","slug":"changed",` + tc.field +
 				`"default_product_id":"` + productID + `"}`
 			response := updateOrganizationRequest(store, admin, body)
-			if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "timezone") {
+			if response.Code != http.StatusBadRequest || response.Body.String() != "timezone must be a valid IANA timezone\n" {
 				t.Fatalf("invalid timezone returned HTTP %d: %s", response.Code, response.Body.String())
 			}
 			if store.organizationSettings == nil || *store.organizationSettings != before {
