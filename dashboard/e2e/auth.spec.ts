@@ -326,3 +326,29 @@ test('a settings save finishing after sign-out cannot show protected settings or
   await expect(page.getByRole('textbox', { name: 'Organization Name' })).toHaveCount(0);
   expect(protectedReadsAfterSignOut).toBe(0);
 });
+
+test('an unauthenticated session response clears protected data and polling', async ({ page }) => {
+  let sessionChecks = 0;
+  let protectedRequests = 0;
+  await page.clock.install();
+  await page.route('**/api/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v1/auth/session') {
+      sessionChecks += 1;
+      return route.fulfill({ json: sessionChecks === 1
+        ? { authenticated: true, local: false, login: 'Previous account' }
+        : { authenticated: false, local: false, login: '' } });
+    }
+    if (path === '/api/v1/action-required') return route.fulfill({ status: 401, body: 'session expired' });
+    protectedRequests += 1;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+
+  await page.goto('/?mode=live#overview');
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Continue with GitHub' })).toBeVisible();
+  expect(sessionChecks).toBe(2);
+  const readsAfterExpiry = protectedRequests;
+  await page.clock.fastForward(10_000);
+  expect(protectedRequests).toBe(readsAfterExpiry);
+});
