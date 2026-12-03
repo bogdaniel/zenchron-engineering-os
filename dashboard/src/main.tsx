@@ -275,6 +275,11 @@ function App() {
     },
     retry: false,
   });
+  useEffect(() => queryClient.getQueryCache().subscribe((event) => {
+    if (event.query.queryKey[0] === 'auth-session' && event.type === 'updated' && event.action.type === 'success') {
+      window.dispatchEvent(new Event('zenchron:auth-session-applied'));
+    }
+  }), []);
   const unauthorized = (auth.error as (Error & { status?: number }) | null)?.status === 401;
   const endAuthenticatedSession = useCallback(async () => {
     const cachedSession = queryClient.getQueryData<AuthSession>(['auth-session']);

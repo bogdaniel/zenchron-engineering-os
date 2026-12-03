@@ -184,6 +184,7 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, a
       notifyPendingChanges(false, false);
       await queryClient.invalidateQueries({ queryKey: ['system-organization'] });
     },
+    onSettled: () => window.dispatchEvent(new Event('zenchron:organization-save-settled')),
   });
   const previousSessionGeneration = useRef(authSessionGeneration);
   useEffect(() => {

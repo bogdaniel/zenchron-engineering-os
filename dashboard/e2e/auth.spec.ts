@@ -1,4 +1,19 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+
+declare global {
+  interface Window { __zenchronE2EEvents: string[] }
+}
+
+async function observeApplicationEvent(page: Page, name: string) {
+  await page.evaluate((eventName) => {
+    window.__zenchronE2EEvents ??= [];
+    window.addEventListener(eventName, () => window.__zenchronE2EEvents.push(eventName));
+  }, name);
+  return () => expect.poll(
+    () => page.evaluate((eventName) => window.__zenchronE2EEvents.includes(eventName), name),
+    { timeout: 10_000 },
+  ).toBe(true);
+}
 
 test('shows GitHub sign-in and keeps dashboard data gated without a session', async ({ page }) => {
   let dashboardRequests = 0;
@@ -273,10 +288,11 @@ test('a session refresh that finishes after sign-out cannot restore the old sess
   await expect(page.getByRole('link', { name: 'Continue with GitHub' })).toBeVisible();
 
   const staleRefreshPromise = page.waitForResponse((response) => response.url().endsWith('/api/v1/auth/session'));
+  const waitForSessionApplied = await observeApplicationEvent(page, 'zenchron:auth-session-applied');
   releaseRefresh();
   const staleRefresh = await staleRefreshPromise;
   await staleRefresh.finished();
-  await page.waitForLoadState('networkidle');
+  await waitForSessionApplied();
   await expect(page.getByRole('link', { name: 'Continue with GitHub' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
   expect(sessionChecks).toBe(2);
@@ -320,13 +336,14 @@ test('a settings save finishing after sign-out cannot show protected settings or
   await saveStarted;
   const savedResponse = page.waitForResponse((response) => response.request().method() === 'PUT' &&
     response.url().endsWith('/api/v1/system/organization'));
+  const waitForSaveSettled = await observeApplicationEvent(page, 'zenchron:organization-save-settled');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Zenchron Engineering' })).toBeVisible();
 
   releaseSave();
   const completedSave = await savedResponse;
   await completedSave.finished();
-  await page.waitForLoadState('networkidle');
+  await waitForSaveSettled();
   await expect(page.getByRole('heading', { name: 'Zenchron Engineering' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Organization Name' })).toHaveCount(0);
@@ -382,10 +399,11 @@ test('a late organization save cannot overwrite a new account draft', async ({ p
 
   const savedResponse = page.waitForResponse((response) => response.request().method() === 'PUT' &&
     response.url().endsWith('/api/v1/system/organization'));
+  const waitForSaveSettled = await observeApplicationEvent(page, 'zenchron:organization-save-settled');
   releaseSave();
   const response = await savedResponse;
   await response.finished();
-  await page.waitForLoadState('networkidle');
+  await waitForSaveSettled();
   await expect(name).toHaveValue('Next account draft');
   await expect(page.getByText('Organization profile saved.', { exact: true })).toHaveCount(0);
 
@@ -442,9 +460,11 @@ test('a session check failure ends pending-settings navigation protection', asyn
   await expect(page).toHaveURL(/#overview$/);
   const pendingSave = page.waitForResponse((response) => response.request().method() === 'PUT' &&
     response.url().endsWith('/api/v1/system/organization'));
+  const waitForSaveSettled = await observeApplicationEvent(page, 'zenchron:organization-save-settled');
   releaseSave();
   const savedResponse = await pendingSave;
   await savedResponse.finished();
+  await waitForSaveSettled();
   await expect(page.getByRole('heading', { name: 'Session check unavailable' })).toBeVisible();
   await expect(page.getByText('Organization profile saved.', { exact: true })).toHaveCount(0);
 
