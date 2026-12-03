@@ -1164,3 +1164,9 @@ pending canonical checks.
 
 - `cd dashboard && npm run test:e2e -- e2e/workspace-preview.spec.ts --grep 'local Product Workspace mock matches the supplied overview without protected API traffic'` passed (1 test) on current `main`. It verifies the Knowledge tab selection, explicit unavailable-fixture note, absence of the no-op View All action, no protected API traffic, and desktop/mobile screenshot states.
 - This uses Mock fixtures, not the canonical Live service. Issue [#598](https://github.com/bogdaniel/zenchron-engineering-os/issues/598) remains open pending canonical post-merge verification; no Live write was submitted.
+
+## Shared tab keyboard regression rerun (2026-12-04)
+
+- Focused current-main Playwright command: `cd dashboard && npm run test:e2e -- e2e/objectives-views.spec.ts e2e/agents-mobile-preview.spec.ts e2e/workflow-tabs.spec.ts e2e/workflows-live.spec.ts --grep 'Objectives tabs support keyboard navigation in Mock and Live|Agents mobile section tabs support keyboard navigation in Mock and Live|Mock Workflow Builder tablists support keyboard navigation|workflow graph can be edited and saved to the control plane'` passed all 4 tests.
+- Coverage exercised Objective tablists in Mock and isolated Live, Agents mobile tabs in Mock and isolated Live, all three Mock Workflow Builder tablists, and the isolated Live workflow editor's unavailable tabs and save path. These are fixture-backed browser tests, not canonical Live verification; no canonical write occurred.
+- Issues [#599](https://github.com/bogdaniel/zenchron-engineering-os/issues/599), [#600](https://github.com/bogdaniel/zenchron-engineering-os/issues/600), and [#601](https://github.com/bogdaniel/zenchron-engineering-os/issues/601) remain open pending canonical post-merge verification.
