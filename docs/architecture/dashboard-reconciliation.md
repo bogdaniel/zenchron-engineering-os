@@ -11,6 +11,10 @@ policy is not configured, so its authorized Live profile write cannot be exercis
 reference-by-reference and remaining-state visual review. The dated notes below preserve evidence and GitHub state
 as observed when written; older open-PR, pre-deployment, and issue-state references are historical, not current claims.
 
+Current reconciliation evidence and its focused empty-state assertion are under review in draft PR
+[#617](https://github.com/bogdaniel/zenchron-engineering-os/pull/617). This PR is a progress checkpoint; it does not
+claim completion of the full dashboard audit.
+
 Status as of 2026-12-04. This is a working matrix: `PASS` means a behavior was exercised and observed, not merely found
 in source or a test. `INCOMPLETE` means the row has not had a full real-browser interaction audit in both modes.
 
