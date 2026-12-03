@@ -1005,3 +1005,19 @@ and evidence here as each page is audited.
 - A fresh read-only `curl --max-time 3 -fsS http://127.0.0.1:8080/healthz` on this continuation failed immediately with
   connection refused. No authenticated browser action or dashboard write was attempted; canonical verification is
   currently blocked by service availability as well as the pending browser confirmation.
+- The documented `./dev.sh` launcher was then run with local-network access and returned successfully. A fresh health
+  check returned HTTP 200 at installed revision `9abf0aca88517721ae843095da806e62e33e9cba`. This restores the existing
+  installation only; it is not PR #577, and authenticated browser verification remains pending.
+
+## Populated Live Reports visual regression (2026-12-03)
+
+- Added controlled-clock desktop and mobile full-page screenshot assertions to
+  `report-summary-metrics.spec.ts` for two repositories with source-backed pull-request and Actions history. The Live
+  layout keeps the Reports hierarchy while unsupported review latency, provider cost, and autonomous-completion data
+  remain clearly unavailable. The 390×844 render stays within the viewport.
+- `npm run test:e2e -- e2e/report-summary-metrics.spec.ts` passed both tests locally; the Darwin desktop/mobile
+  captures and Linux CI desktop/mobile captures were visually inspected against `reports-image-gen-7(1).png` and the
+  existing Reports route baseline. The first CI attempt [47048823902](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47048823902)
+  failed only because the two Linux baselines did not yet exist; those reviewed captures are now added. Exact-head CI
+  after adding them is pending. This adds one populated Live visual state; reference and interaction audits remain
+  incomplete, so #594 stays open.
