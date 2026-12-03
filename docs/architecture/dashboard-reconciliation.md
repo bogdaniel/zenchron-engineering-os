@@ -1002,3 +1002,6 @@ and evidence here as each page is audited.
 - The authenticated browser was not opened while the credential-safety confirmation is pending. No dashboard state
   or credentials were read or changed. Current-branch Live acceptance still requires review, deployment, and
   authenticated verification against the canonical installation.
+- A fresh read-only `curl --max-time 3 -fsS http://127.0.0.1:8080/healthz` on this continuation failed immediately with
+  connection refused. No authenticated browser action or dashboard write was attempted; canonical verification is
+  currently blocked by service availability as well as the pending browser confirmation.
