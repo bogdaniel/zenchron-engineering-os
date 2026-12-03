@@ -301,6 +301,14 @@ test('settings and integrations routes show live runtime and honest provider sta
 });
 
 test('Settings section rail supports keyboard navigation in Mock and Live', async ({ page }) => {
+  const sections = [
+    { name: 'Policies', target: '#system-preview-policy' },
+    { name: 'Permissions', target: '#system-preview-permissions' },
+    { name: 'Budgets', target: '#system-preview-budget' },
+    { name: 'Secrets', target: '#system-preview-secrets' },
+    { name: 'Controller Configuration', target: '#system-preview-controller' },
+    { name: 'Notification Rules', target: '#system-preview-notifications' },
+  ];
   await page.route('**/api/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/v1/auth/session') {
@@ -317,22 +325,25 @@ test('Settings section rail supports keyboard navigation in Mock and Live', asyn
   for (const mode of ['mock', 'live']) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/?mode=${mode}#settings`);
-    const policies = page.getByRole('button', { name: 'Policies' });
-    const permissions = page.getByRole('button', { name: 'Permissions' });
+    const sectionRail = page.locator('.system-config-nav');
     const activeSection = page.locator('.system-config-nav [aria-current="location"]');
 
-    await policies.focus();
-    await page.keyboard.press('Tab');
-    await expect(permissions).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(page.locator('#system-preview-permissions')).toBeInViewport();
-    await expect(activeSection).toHaveText('Permissions');
+    await sectionRail.locator('button').filter({ hasText: sections[0].name }).focus();
+    for (const { name, target } of sections.slice(1)) {
+      await page.keyboard.press('Tab');
+      await expect(sectionRail.locator('button').filter({ hasText: name })).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(page.locator(target)).toBeInViewport();
+      await expect(activeSection).toContainText(name);
+    }
 
-    await page.keyboard.press('Shift+Tab');
-    await expect(policies).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(page.locator('#system-preview-policy')).toBeInViewport();
-    await expect(activeSection).toHaveText('Policies');
+    for (const { name, target } of sections.slice(0, -1).reverse()) {
+      await page.keyboard.press('Shift+Tab');
+      await expect(sectionRail.locator('button').filter({ hasText: name })).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(page.locator(target)).toBeInViewport();
+      await expect(activeSection).toContainText(name);
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
 });
