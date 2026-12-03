@@ -84,7 +84,7 @@ const metrics: ReviewsSource['metrics'] = [
   { value: '98.7%', trend: <Badge className="reviews-preview-metric-change">↑ +1.9pp</Badge> },
   { value: '99.2%', trend: <Badge className="reviews-preview-metric-change">↑ +0.8pp</Badge> },
 ];
-const context: ReviewContextData = {
+const detailedPullRequestContext: ReviewContextData = {
   suggestions: [
     { title: 'Add schema version to evidence artifacts', impact: 'Traceability · High' },
     { title: 'Handle artifact collection failures', impact: 'Reliability · Medium' },
@@ -104,7 +104,7 @@ const context: ReviewContextData = {
   },
   approvals: { summary: '2/3', lines: ['Jordan Kim · Approved · 1h ago', 'Riley Torres · Approved · 47m ago', 'Casey Morgan · Pending'] },
   policyGates: { summary: '5/5', lines: ['✓ Security　✓ Quality　✓ Compliance', '✓ Risk　✓ Evidence'] },
-  readiness: ['Ready to Merge', 'All governance checks passed.'],
+  readiness: ['Awaiting required approval.', 'Casey Morgan’s approval is still pending.'],
 };
 const thread = [
   { initials: 'AC', color: 'violet', author: 'Alex Chen · 32m ago', text: 'Good addition. Can we include artifact schema version for traceability?' },
@@ -173,16 +173,38 @@ export function useMockReviews(): ReviewsSource {
       const status = statusOf(pullRequest);
       const merged = mergedNumbers.includes(pullRequest.number);
       const details = reviewPreviewCardDetails[pullRequest.number];
+      const mergeBlockedReason = merged ? 'This pull request is already merged.'
+        : status === 'blocked' ? 'Resolve the failed checks before merging.'
+          : status === 'changes-requested' ? 'Resolve the requested changes before merging.'
+            : status === 'draft' ? 'Mark this draft pull request ready before merging.'
+              : status === 'in-review' ? 'A required approval is still pending.'
+                : !details?.ciPassed ? 'Resolve the failed checks before merging.'
+                  : !details.commits ? 'This preview has no detailed diff for this pull request.' : undefined;
+      const reviewContext = pullRequest.number !== 4827 ? undefined : {
+        ...detailedPullRequestContext,
+        approvals: status === 'approved'
+          ? { summary: '3/3', lines: ['Jordan Kim · Approved · 1h ago', 'Riley Torres · Approved · 47m ago', 'Casey Morgan · Approved · just now'] }
+          : status === 'changes-requested'
+            ? { summary: '2/3', lines: ['Jordan Kim · Approved · 1h ago', 'Riley Torres · Changes requested · just now', 'Casey Morgan · Pending'] }
+            : detailedPullRequestContext.approvals,
+        readiness: status === 'approved'
+          ? ['Ready to Merge', 'Required approvals and displayed checks passed.']
+          : status === 'changes-requested'
+            ? ['Not ready to merge.', 'Requested changes must be resolved.']
+            : ['Awaiting required approval.', 'Casey Morgan’s approval is still pending.'],
+      };
+      const finalStage = merged ? 'Merged to trusted-main'
+        : status === 'approved' && !mergeBlockedReason ? 'Ready'
+          : status === 'in-review' ? 'Awaiting approval'
+            : mergeBlockedReason?.includes('detailed diff') ? 'Diff unavailable' : statusLabels[status];
       return {
         badge: merged ? 'Merged' : statusLabels[status],
         metadata: details?.commits !== undefined
           ? `Opened by ${pullRequest.user.login} · ${details.openedAge} · ${details.commits} commits · +${details.additions} −${details.deletions} · Updated ${details.updatedAge}`
           : `${reviewPreviewProject.name} · opened by ${pullRequest.user.login}`,
-        stages: details ? [
-          status === 'approved' ? '3/3 approved' : status === 'changes-requested' ? '1/3 approved' : '2/3 approved',
-          `${details.evidence}% complete`, details.ciPassed ? 'All passed' : 'Failed',
-          details.ciPassed ? '8/8 passed' : 'Failed', merged ? 'Merged to trusted-main' : 'Ready',
-        ] : [statusLabels[status]],
+        stages: details ? [statusLabels[status], `${details.evidence}% complete`, reviewContext?.policyGates.summary ?? 'Unavailable',
+          details.ciPassed ? (details.commits === undefined ? 'Passed' : '8/8 passed') : 'Failed',
+          finalStage] : [statusLabels[status]],
         conversation: {
           note: statuses[pullRequest.number] === 'changes-requested'
             ? `Changes requested on PR #${pullRequest.number} · simulated locally for this preview.`
@@ -200,11 +222,13 @@ export function useMockReviews(): ReviewsSource {
           evidence: details ? `${details.evidence}%` : undefined,
         },
         evidencePercent: details?.evidence,
+        context: reviewContext,
         checks: details?.commits === undefined ? undefined
           : { summary: details.ciPassed ? '8/8 All Passed' : 'Checks failed', items: checks },
         governance: details?.commits !== undefined ? { strategy: 'Squash & Merge', target: 'trusted-main', policy: 'Core Product v2.4' }
           : { target: pullRequest.base.ref },
-        mergeLabel: merged ? 'Merged to Trusted-main' : 'Merge to Trusted-main',
+        mergeLabel: merged ? 'Merged to Trusted-main' : mergeBlockedReason ? `${statusLabels[status]} · cannot merge` : 'Merge to Trusted-main',
+        mergeBlockedReason,
       };
     },
     detailTabCounts: [14, 8, 4, 7, 12, 2],
@@ -212,7 +236,6 @@ export function useMockReviews(): ReviewsSource {
       suggestions: ['AI Suggestions · 4', 'Add schema version to artifact metadata · High impact'],
       approvals: ['Approvals · 2 of 3 approved', 'Jordan Kim and Riley Torres approved. Casey Morgan is pending.'],
     },
-    context,
     pagination: { note: 'Sample page · 5 pull requests', reason: 'Only one local sample page is available' },
     createPullRequest: (title, branch) => {
       const number = Math.max(...items.map((item) => item.number), 4827) + 1;

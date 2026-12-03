@@ -55,7 +55,7 @@ test('local Reviews mock uses its fixture without provider reads or review write
   expect(summaryLayout.paragraphBottom).toBeLessThanOrEqual(summaryLayout.copy.bottom);
   expect(summaryLayout.copy.bottom).toBeLessThanOrEqual(summaryLayout.metricsTop);
   expect(summaryLayout.actions).toEqual(['review', 'merge', 'export']);
-  await expect(page.getByRole('button', { name: 'Merge to Trusted-main' })).toHaveCSS('background-image', /linear-gradient/);
+  await expect(page.locator('.reviews-merge-button')).toHaveCSS('background-image', /linear-gradient/);
   await expect(page.locator('.reviews-metric').nth(0)).toContainText('428');
   await expect(page.locator('.reviews-metric').nth(5)).toContainText('99.2%');
   await expect(page.locator('.reviews-preview-metric-trend')).toHaveCount(4);
@@ -250,6 +250,8 @@ test('local Reviews mock uses its fixture without provider reads or review write
   await expect(page.locator('.reviews-detail-tabs button')).toHaveCount(6);
   await expect(page.locator('.reviews-context-card')).toHaveCount(6);
   await expect(page.locator('.reviews-context-panels')).toContainText('Trusted-main Readiness');
+  await expect(page.locator('.reviews-context-panels')).toContainText('Awaiting required approval');
+  await expect(page.locator('.reviews-context-panels')).not.toContainText('All governance checks passed');
   await expect(page.locator('.reviews-preview-suggestions li')).toHaveCount(3);
   await expect(page.locator('.reviews-preview-artifacts li')).toHaveCount(7);
   await expect(page.locator('.reviews-preview-checklist li')).toHaveCount(7);
@@ -288,6 +290,11 @@ test('local Reviews mock uses its fixture without provider reads or review write
   await expect(page.locator('.reviews-preview-action-message')).toHaveText('PR #4827 approved in this preview only');
   await page.getByRole('button', { name: 'Request changes' }).click();
   await expect(page.locator('.reviews-detail-tab-panel')).toContainText('Changes requested on PR #4827');
+  await page.locator('.reviews-detail-tabs').getByRole('button', { name: /Code changes/i }).click();
+  await expect(page.locator('.reviews-context-panels')).toContainText('Requested changes must be resolved');
+  await expect(page.getByRole('button', { name: /cannot merge/ })).toBeDisabled();
+  await page.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(page.locator('.reviews-context-panels')).toContainText('Ready to Merge');
   const autoMerge = page.getByRole('switch', { name: 'Auto-merge when ready' });
   await page.locator('.reviews-governance-row').filter({ hasText: 'Auto-merge (when ready)' }).locator('label').click();
   await expect(autoMerge).not.toBeChecked();
@@ -298,6 +305,7 @@ test('local Reviews mock uses its fixture without provider reads or review write
   await expect(page.locator('.reviews-detail-heading .reviews-required')).toHaveText('Merged');
   await expect(page.getByRole('button', { name: 'Merged to Trusted-main' })).toBeVisible();
   await expect(page.locator('.reviews-preview-action-message')).toHaveText('PR #4827 merged in this preview only');
+  await page.locator('.reviews-detail-tabs').getByRole('button', { name: /Conversations/i }).click();
   await expect(page.getByLabel('GitHub pull request review')).toBeDisabled();
   expect(apiRequests.filter(({ path }) => path !== '/api/v1/auth/session')).toEqual([]);
   expect(apiRequests.filter(({ method }) => method !== 'GET')).toEqual([]);
