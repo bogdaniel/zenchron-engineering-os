@@ -871,3 +871,26 @@ and evidence here as each page is audited.
 - Both commands use the repository's isolated local browser/control-plane fixtures. They do not prove canonical Live
   organization-settings persistence or post-deployment Settings behavior; the installed revision remains older than
   PR #577. No application source or Live data changed.
+
+## Cross-dashboard browser regression sweep (2026-12-03)
+
+- Workflow Builder and governed planning: `npm run test:e2e -- e2e/workflows.spec.ts e2e/workflows-live.spec.ts
+  e2e/workflow-builder-plan.spec.ts` passed 7 tests; focused workflow authorization/persistence Go cases also passed.
+- Agents: `npm run test:e2e -- e2e/z_agents.spec.ts e2e/agents-selection.spec.ts e2e/agents-performance.spec.ts
+  e2e/agents-mobile-preview.spec.ts` passed 20 tests across preview-local actions, API-backed profile/persona
+  persistence, draft retention, worker queue/run/evidence journeys, mode separation, and mobile summaries.
+- Reviews and run evidence: `npm run test:e2e -- e2e/reviews-preview.spec.ts e2e/github-reviews.spec.ts
+  e2e/z_run_evidence.spec.ts` passed 22 tests across Mock isolation, provider errors, selected PR targeting, review
+  requests, exact-head merge contract, queue authorization/readiness, run cancellation, and desktop/mobile evidence.
+- Projects and Product Workspace: `npm run test:e2e -- e2e/home.spec.ts e2e/keyboard-selection.spec.ts
+  e2e/workspace-preview.spec.ts e2e/workspace.spec.ts e2e/repository-requests.spec.ts` passed 41 tests across Live
+  inventory, Mock cache isolation, search/detail alignment, keyboard/pagination, loading/error states, product saves,
+  archive/restore, governed decisions, repository requests, and mobile/long-content layout.
+- Objectives, Planner and WorkGraph: `npm run test:e2e -- e2e/objectives-views.spec.ts e2e/orchestration.spec.ts`
+  passed 37 tests across views/forms, deep links, loading/failure states, authorization gates, decision handling,
+  report refresh, and one complete isolated governed execution journey.
+- All browser suites above use isolated API/control-plane/worker fixtures. They are not canonical authenticated Live
+  writes or provider/GitHub end-to-end verification. No application code or canonical data changed in these reruns.
+- Full CI run [47021138696](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47021138696) passed on
+  the preceding docs head `ba4a47d`, including Go, macOS, dashboard typecheck/build/full Playwright and first-workflow
+  browser checks. The current matrix-only continuation is a docs descendant; its exact-head CI remains pending.
