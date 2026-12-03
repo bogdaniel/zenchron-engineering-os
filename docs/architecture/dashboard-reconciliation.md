@@ -832,4 +832,6 @@ and evidence here as each page is audited.
   `npm run typecheck`, `go vet ./...`, `gofmt -l $(git ls-files '*.go')`,
   `python3 scripts/check_file_sizes.py`, and `git diff --check` passed. The file-size check reports the repository's
   existing WARN/REVIEW files only. The test and matrix update are on PR #577; the Linux baseline has been captured
-  from run `47016255476`. Exact-head CI after adding that baseline is pending.
+  from run `47016255476`. Exact-head CI [47017419904](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47017419904)
+  passed on `6dd9937811c88290621eba21367deb77910333e7`: Go formatting/vet/tests/build and file-size validation,
+  macOS checks, dashboard typecheck/build/full Playwright, and first-workflow browser checks.
