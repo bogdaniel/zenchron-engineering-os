@@ -893,7 +893,9 @@ and evidence here as each page is audited.
   writes or provider/GitHub end-to-end verification. No application code or canonical data changed in these reruns.
 - Full CI run [47021138696](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47021138696) passed on
   the preceding docs head `ba4a47d`, including Go, macOS, dashboard typecheck/build/full Playwright and first-workflow
-  browser checks. The current matrix-only continuation is a docs descendant; its exact-head CI remains pending.
+  browser checks. Exact-head full CI [47024285985](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47024285985)
+  passed on `d5d8a16`, including Go format/vet/tests/build/file-size checks, macOS, dashboard typecheck/build/full
+  Playwright, and first-workflow browser checks.
 
 ## Authentication and shared-shell regression recheck (2026-12-03)
 
@@ -907,3 +909,12 @@ and evidence here as each page is audited.
   no update check was triggered on the canonical installation.
 - PR #577 currently has six resolved/outdated review threads and no unresolved inline threads. No owner approval is
   recorded, so the PR remains open under the repository review policy.
+
+## Agents reference comparison (2026-12-03)
+
+- Viewed `mocks/agents-image-gen-4(2).png` alongside the deterministic Mock screenshot
+  `dashboard/e2e/dashboard-regression.spec.ts-snapshots/dashboard-agents-mock-1672-darwin.png`. The metric row,
+  profile list and selected detail, tabs, profile/performance cards, prompts, tool/governance panels, run history, and
+  performance chart retain the same overall hierarchy. The reference is composed inside a monitor frame, so its
+  app-screen inset and the 1672×941 browser viewport are not a calibrated pixel comparison. This verifies the Mock
+  desktop structure only; Live and mobile visual states remain as scoped in the route matrix.
