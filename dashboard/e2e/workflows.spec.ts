@@ -13,6 +13,7 @@ async function chooseFromWorkflowMenu(page: Page, item: string | RegExp) {
 }
 
 test('local Workflow Builder mock preview uses its fixture without API reads or writes', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-03T12:00:00Z') });
   const workflowRequests: string[] = [];
   await page.route('**/api/v1/workflows**', (route) => {
     workflowRequests.push(route.request().method());
@@ -285,6 +286,7 @@ test('local Workflow Builder mock preview uses its fixture without API reads or 
     await expect(tab).toBeEnabled();
     await tab.click();
     await expect(page.locator('.workflow-section-preview-title h2')).toHaveText(title);
+    await expect(page).toHaveScreenshot(`workflow-${section.toLowerCase()}-mock-desktop.png`, { animations: 'disabled' });
     const sectionActionIcon = section === 'Runs' ? 'player-play' : section === 'Versions' ? 'arrow-up' : section === 'Settings' ? '' : 'plus';
     const actionIcon = page.locator('.workflow-section-preview-title .mantine-Button-section svg');
     expect((await page.locator('.workflow-section-preview-title .mantine-Button-root').boundingBox())?.width).toBe(159);

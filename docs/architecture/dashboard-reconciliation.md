@@ -956,3 +956,18 @@ and evidence here as each page is audited.
   not a pixel-calibrated comparison to the monitor crop; there is no Settings-specific mobile reference.
 - Screenshots are deterministic Playwright route baselines using isolated fixtures, not a fresh authenticated
   canonical browser capture. The canonical Live installation remains at revision `9abf0aca`.
+
+## Workflow Builder subview reference pass (2026-12-03)
+
+- Viewed `workflow_tabs_overview.png` and the individual `workflow_runs.png`, `workflow_versions.png`,
+  `workflow_schedules.png`, `workflow_permissions.png`, and `workflow_settings.png` references beside the rendered
+  1672×941 Mock and isolated Live subview screenshots. Mock preserves the reference hierarchy for metrics/history,
+  version comparison, schedule/calendar, permissions/protections, and general/settings cards. Live keeps the same
+  structure while showing unavailable history, schedules, permissions, and unsupported settings honestly; it shows
+  the current persisted revision only. The reference data is concept-only and is not treated as a Live contract.
+- Added screenshot assertions for all five subtabs in both modes. `npm run test:e2e -- e2e/workflows.spec.ts
+  e2e/workflows-live.spec.ts --grep 'local Workflow Builder mock preview uses|workflow graph can be edited and saved'`
+  passed 2 tests on 2026-12-03. Screenshots are deterministic except the Live current-revision timestamp, which is
+  narrowly masked using the row's rendered background. Darwin baselines were visually inspected; matching Linux
+  baselines and mobile subview visuals remain pending CI and review. Live uses the isolated control-plane fixture,
+  not the authenticated canonical installation.

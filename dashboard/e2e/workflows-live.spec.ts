@@ -316,7 +316,7 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   await page.getByRole('menuitem', { name: 'Delete component' }).click();
   await expect(page.locator('.workflow-canvas .workflow-node')).toHaveCount(9);
   await expect(page.getByText('Select a node on the canvas to edit it.')).toBeVisible();
-  const workflowName = `E2E workflow ${Date.now()}`;
+  const workflowName = 'E2E workflow for section screenshots';
   await chooseFromWorkflowMenu(page, 'New workflow…');
   const createDialog = page.getByRole('dialog', { name: 'New Workflow' });
   await createDialog.getByLabel('Workflow name').fill(workflowName);
@@ -332,6 +332,7 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   const emptyStates = page.locator('.workflow-section-empty');
   await sectionTab('Settings').click();
   await expect(page.locator('.workflow-section-preview-title h2')).toHaveText('Workflow Settings');
+  await expect(page).toHaveScreenshot('workflow-settings-live-desktop.png', { animations: 'disabled' });
   await expect(page.locator('.workflow-section-preview-title p'))
     .toHaveText('Only workflow name, description, status, and graph are persisted; other workflow settings are unavailable.');
   await expect(page.locator('.workflow-section-meta')).toContainText('v1');
@@ -359,6 +360,7 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   await expect(page.getByRole('heading', { name: `Workflow Builder — ${renamedWorkflow}` })).toBeVisible();
 
   await sectionTab('Runs').click();
+  await expect(page).toHaveScreenshot('workflow-runs-live-desktop.png', { animations: 'disabled' });
   await expect(page.locator('.workflow-section-preview-title p')).toHaveText(
     'Workflow-linked run history is unavailable: WorkGraph runs cannot be reliably associated with this workflow and version. Run and review executions from the Objective WorkGraph.',
   );
@@ -373,6 +375,11 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   }
   await expect(page.getByRole('button', { name: 'Run Workflow' })).toHaveAttribute('title', /WorkGraph runs cannot be reliably associated/);
   await sectionTab('Versions').click();
+  await expect(page).toHaveScreenshot('workflow-versions-live-desktop.png', {
+    animations: 'disabled',
+    mask: [page.locator('.workflow-version-row small').last()],
+    maskColor: await page.locator('.workflow-version-row').evaluate((row) => getComputedStyle(row).backgroundColor),
+  });
   await expect(page.getByRole('heading', { name: 'Current saved revision' })).toBeVisible();
   await expect(page.locator('.workflow-section-preview-title p'))
     .toHaveText('Unavailable · the control plane keeps only the latest saved version');
@@ -386,6 +393,7 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
     await expect(page.getByRole('button', { name: control, exact: true })).toBeDisabled();
   }
   await sectionTab('Schedules').click();
+  await expect(page).toHaveScreenshot('workflow-schedules-live-desktop.png', { animations: 'disabled' });
   await expect(page.locator('.workflow-section-preview-title p'))
     .toHaveText('Unavailable · workflow schedules and triggers are not connected');
   await expect(page.locator('.workflow-schedule-row')).toHaveCount(0);
@@ -394,6 +402,7 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   await expect(page.locator('.workflow-schedule-calendar output')).toHaveText(['Unavailable', 'Unavailable', 'Unavailable', 'Unavailable']);
   for (const control of ['New Schedule', 'Save Schedule']) await expect(page.getByRole('button', { name: control })).toBeDisabled();
   await sectionTab('Permissions').click();
+  await expect(page).toHaveScreenshot('workflow-permissions-live-desktop.png', { animations: 'disabled' });
   await expect(page.locator('.workflow-section-preview-title p'))
     .toHaveText('Unavailable · access follows the dashboard session; per-workflow roles are not stored');
   await expect(page.locator('.workflow-collaborator')).toHaveCount(0);
