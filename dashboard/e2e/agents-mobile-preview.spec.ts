@@ -66,6 +66,52 @@ test('Agents phone dashboard tabs and quick actions respond locally', async ({ p
   await expect(page.getByRole('heading', { name: 'Reviews' })).toBeVisible();
 });
 
+test('Agents mobile section tabs support keyboard navigation in Mock and Live', async ({ page }) => {
+  let mode: 'mock' | 'live' = 'mock';
+  const protectedRequests: Record<'mock' | 'live', Array<{ method: string; path: string }>> = { mock: [], live: [] };
+  await page.route('**/api/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path !== '/api/v1/auth/session') protectedRequests[mode].push({ method: route.request().method(), path });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ authenticated: true, local: true, login: 'E2E' }),
+  }));
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  for (const currentMode of ['mock', 'live'] as const) {
+    mode = currentMode;
+    await page.goto(`/?mode=${mode}#agents`);
+    const tabs = page.getByRole('tablist', { name: 'Agents dashboard sections' });
+    const agents = tabs.getByRole('tab', { name: 'Agents', exact: true });
+    const reviews = tabs.getByRole('tab', { name: 'Reviews', exact: true });
+    const evidence = tabs.getByRole('tab', { name: 'Evidence', exact: true });
+    await expect(agents).toHaveAttribute('tabindex', '0');
+    await expect(reviews).toHaveAttribute('tabindex', '-1');
+    await agents.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(reviews).toBeFocused();
+    await expect(reviews).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('End');
+    await expect(evidence).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(agents).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await expect(evidence).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(agents).toBeFocused();
+  }
+
+  expect(protectedRequests.mock).toEqual([]);
+  expect(protectedRequests.live.some(({ path }) => path === '/api/v1/agents')).toBe(true);
+  const allowedLiveRequests = new Set([
+    '/api/v1/agents', '/api/v1/system/update', '/api/v1/personas', '/api/v1/agent-runs', '/api/v1/workers',
+    '/api/v1/projects', '/api/v1/objectives',
+  ]);
+  expect(protectedRequests.live.filter(({ method, path }) => method !== 'GET' || !allowedLiveRequests.has(path))).toEqual([]);
+});
+
 test('Live Agents phone summary opens profile, history, review, and run controls safely', async ({ page }) => {
   const writes: string[] = [];
   await page.route('**/api/v1/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));

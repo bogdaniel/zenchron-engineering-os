@@ -5,18 +5,19 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
 
 ## Issue and PR status (2026-12-03)
 
-- The current branch contains fixes for 20 tracked dashboard defects: #303, #572, #574–#576, #579–#585,
-  #591–#593, #595–#599. These issues remain open until the reviewed branch is deployed and their acceptance
+- The current branch contains fixes for 21 tracked dashboard defects: #303, #572, #574–#576, #579–#585,
+  #591–#593, #595–#600. These issues remain open until the reviewed branch is deployed and their acceptance
   checks are verified; implementation and isolated tests do not count as issue closure.
 - The owner-approved Live Settings and Workflow Builder scopes (#573 and #578) are implemented on the branch but
   remain open pending review, deployment, and canonical authenticated verification. They are feature issues, not part
-  of the 20-defect count.
+  of the 21-defect count.
 - #594 has deterministic desktop/mobile screenshots for all ten routes in both modes, but reference-by-reference and
   additional-state comparisons remain incomplete. The unrelated shell E2E flake #555 is closed.
 - PR #577 remains open. Branch head `1219f2e25086fc7d5f19f3462b5281003e6f82e1` passed full CI
-  [47053474183](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47053474183), including the full
-  dashboard Playwright suite. The expanded #599 keyboard-navigation change still needs exact-head CI. The canonical
-  service is healthy at installed revision `9abf0aca`, which predates the branch.
+  [47053474183](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47053474183). CI for the subsequent
+  head `2de230c0631ff71c79c0730c0b5326076ce7e88f` is in progress in [47055116315](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47055116315);
+  it does not include the current #600 change. Exact-head CI for the current work is pending. The canonical service is
+  healthy at installed revision `9abf0aca`, which predates the branch.
 
 ## Evidence and boundaries
 
@@ -407,7 +408,7 @@ control-plane and worker fixtures unless a canonical read-only observation is na
 | Run Agent, project/issue selectors, prompt, Queue run | Queue only when the profile, worker, provider and project are eligible; show pending/error/result state from real execution | `PASS` for preview actions remain local/simulated; no real queue API request from Mock | `PASS` in isolated control-plane/worker E2E, including readiness gating, queue, run history, review continuation and cancellation; no canonical run submitted | `z_agents.spec.ts`, `z_run_evidence.spec.ts`, `z_run_evidence` worker harness; worker queue and run APIs |
 | Personas list/editor and profile binding | Validate persona fields, persist supported persona mutations, and preserve bindings | `NOT_APPLICABLE`: Personas is not rendered in the design preview | `PASS` in isolated persistence/error tests for create, edit, duplicate, enable/disable and profile binding; duplicate validation and API failure have focused coverage; canonical Personas view opened read-only | `z_agents.spec.ts`, `agents-personas-errors.spec.ts`; `/api/v1/personas` and agent profile binding |
 | Performance range and recent-run/review links | Select supported trend range and navigate to full run/review context | `PASS` for Last 7/30 Days chart changes and View Details/View All Runs shortcuts opening Run History | `INCOMPLETE`: range changes the truthful empty state and both history shortcuts open Run History in isolated Live without writes; individual run/review links and canonical range behavior remain unaudited | `agents-performance.spec.ts`; `AgentsMobileSummary.tsx`; run and review routes |
-| Mobile section tabs, run/review shortcuts and profile management | Keep sections reachable, expose named actions, and avoid horizontal overflow | `INCOMPLETE`: 390×844 preview/action suite passes (3 tests); full action matrix remains unaudited | `INCOMPLETE`: isolated Live phone journey covers all three tabs, honest Evidence unavailability, New Review, Manage profiles, All Runs, and Run Agent opening its queue dialog without writes; queue submission is separately covered by the isolated desktop/mobile run-evidence journeys, while failed submissions and canonical mobile remain unaudited | `agents-mobile-preview.spec.ts`, `z_run_evidence.spec.ts`, `AgentsMobileSummary.tsx` |
+| Mobile section tabs, run/review shortcuts and profile management | Keep sections reachable, expose named actions, and avoid horizontal overflow | `INCOMPLETE`: 390×844 suite covers ArrowLeft/ArrowRight/Home/End tab navigation and no protected reads; remaining actions are not fully audited | `INCOMPLETE`: isolated Live 390×844 suite covers keyboard tab navigation, honest Evidence state, New Review, Manage profiles, All Runs, and Run Agent without writes; only the observed shell/Agents API reads occur in the fixture, while canonical mobile remains unaudited | `agents-mobile-preview.spec.ts`, `z_run_evidence.spec.ts`, `AgentsMobileSummary.tsx`; #600 |
 
 ### Projects control-level inventory
 
@@ -621,6 +622,7 @@ Relevant open dashboard issues verified on 2026-12-02:
 - [#597](https://github.com/bogdaniel/zenchron-engineering-os/issues/597): Mock provider category badges were hardcoded and disagreed with the rendered fixture. Counts now derive from the shared provider category list and each mode's own provider records; focused Mock/Live browser assertions pass. Refreshed desktop/mobile Darwin/Linux route baselines show the inspected 10-provider fixture; the focused route screenshot test passes, and exact-head CI [46933801260](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46933801260) passes on `042c8ac`. Keep open pending PR review and canonical post-deployment verification.
 - [#598](https://github.com/bogdaniel/zenchron-engineering-os/issues/598): Mock Product Workspace Knowledge selected an empty section. The branch now mounts its explicit unavailable state without API traffic and removes the no-op View All action; the focused browser test and desktop/mobile screenshot checks passed in prior runs. The installed `9abf0aca8851` build still needs the branch deployed and canonical Mock recheck.
 - [#599](https://github.com/bogdaniel/zenchron-engineering-os/issues/599): Objective section and detail tablists lacked keyboard focus management and arrow navigation in both modes. The active tab now has the only tab stop; Left/Right wrap and Home/End select the expected tab. Pre-fix regressions failed, the focused Mock/isolated-Live test passed, the 18-test Objectives views spec and 20-test Planner/WorkGraph spec passed. Canonical post-deployment verification remains pending.
+- [#600](https://github.com/bogdaniel/zenchron-engineering-os/issues/600): Agents mobile tabs lacked keyboard focus management and arrow navigation. Shared tab handling now applies to Agents/Reviews/Evidence at 390×844. The pre-fix test failed; the focused regression and full four-test mobile spec pass in Mock and isolated Live. Mock made no protected reads; Live reads were limited to observed shell and Agents endpoints. Canonical post-deployment verification remains pending.
 - [#303](https://github.com/bogdaniel/zenchron-engineering-os/issues/303): Agents rendered its page-specific title as `h2`; a generic “Good morning” `h1` was present in the shared shell. The route regression failed before the fix because the named Agents level-1 heading was absent. Agents now explicitly renders its title as `h1`, and the Mock/Live route test asserts it. Canonical verification awaits review, deployment, and post-deployment check.
 
 - [#540](https://github.com/bogdaniel/zenchron-engineering-os/issues/540) and [#531](https://github.com/bogdaniel/zenchron-engineering-os/issues/531): Product Workspace/project creation and folder selection remain tracked capability gaps. For #531, the companion currently authenticates only `GET /api/v1/system/status` with a status-scoped grant; it has no command channel to open `NSOpenPanel` or request a worker restart. Reusing the status credential for folder selection or worker control would expand its current authority. The implementation therefore needs a separately defined, narrowly scoped authorization and request lifecycle before it can safely fulfill the issue's "paired companion" flow; no local paths should be sent to the control plane. Issue [#544](https://github.com/bogdaniel/zenchron-engineering-os/issues/544) is open with state `reopened`: merged PR #554 (`b64f3bc`) persists the first hostname-derived ID, and the installed-release upgrade was verified to retain the existing worker ID and repository links. The remaining hostname-change/restart check is explicitly reserved for the owner because it changes machine settings; do not change the live hostname for automation.
@@ -1040,3 +1042,15 @@ and evidence here as each page is audited.
 - These checks verify the branch behavior, not authenticated canonical Live. Issue #599 remains open pending PR review,
   deployment, and post-deployment verification; the wider Objectives interaction audit remains incomplete. The
   expanded change still needs exact-head CI.
+
+## Agents mobile tab keyboard navigation regression (#600, 2026-12-03)
+
+- The mobile Agents/Reviews/Evidence tablist had no roving tab stop or arrow/Home/End navigation. Its regression failed
+  before the fix because the active Agents tab had no explicit `tabindex=0`.
+- `AgentsMobileSummary.tsx` now uses the shared `navigateTabList` function for the three sections.
+- `npm run test:e2e -- e2e/agents-mobile-preview.spec.ts --grep 'Agents mobile section tabs support keyboard navigation in Mock and Live'`
+  passed (1 test); the full `agents-mobile-preview.spec.ts` passed all 4 tests at 390×844. Typecheck, build,
+  file-size, and diff checks passed.
+- Mock generated no protected API reads. The isolated Live fixture read the Agents API plus observed shared-shell
+  sources for update status, personas, agent runs, workers, projects, and objectives; no writes occurred. Issue #600
+  remains open pending PR review, exact-head CI, and canonical post-deployment verification.
