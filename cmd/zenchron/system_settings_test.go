@@ -82,17 +82,23 @@ func TestOrganizationSettingsAPIRequiresAdminFromConfiguredAccessPolicy(t *testi
 	body := `{"expected_revision":0,"name":"Zenchron","slug":"zenchron","timezone":"UTC","default_product_id":"` + productID + `"}`
 	update := func(handler http.Handler, login string) *httptest.ResponseRecorder {
 		t.Helper()
-		session, err := signSession(authUser{Login: login, ExpiresAt: time.Now().Add(time.Hour).Unix()}, config.sessionKey)
-		if err != nil {
-			t.Fatal(err)
-		}
 		request := httptest.NewRequest(http.MethodPut, "/api/v1/system/organization", strings.NewReader(body))
 		request.RemoteAddr = "203.0.113.10:41000"
 		request.Header.Set("Content-Type", "application/json")
-		request.AddCookie(&http.Cookie{Name: authSessionCookie, Value: session})
+		if login != "" {
+			session, err := signSession(authUser{Login: login, ExpiresAt: time.Now().Add(time.Hour).Unix()}, config.sessionKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.AddCookie(&http.Cookie{Name: authSessionCookie, Value: session})
+		}
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		return response
+	}
+
+	if response := update(server, ""); response.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous organization PUT returned HTTP %d, want unauthorized", response.Code)
 	}
 
 	unconfigured := *config
