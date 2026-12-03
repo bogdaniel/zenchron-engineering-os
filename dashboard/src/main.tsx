@@ -73,7 +73,12 @@ function dashboardOAuthReturnPath(location: URL): string {
 
 const queryClient = new QueryClient();
 const dashboardHistoryPositionKey = 'zenchronDashboardHistoryPosition';
-function clearAuthenticatedQueryData() {
+let authSessionGeneration = 0;
+async function clearAuthenticatedQueryData() {
+  authSessionGeneration += 1;
+  queryClient.setQueryData(['auth-session'], { authenticated: false, local: false, login: '' });
+  await queryClient.cancelQueries({ predicate: (query) =>
+    query.queryKey[0] !== 'control-plane-health' && query.queryKey[0] !== 'managed-release' });
   queryClient.setQueryData(['auth-session'], { authenticated: false, local: false, login: '' });
   queryClient.removeQueries({ predicate: ({ queryKey }) =>
     queryKey[0] !== 'auth-session' && queryKey[0] !== 'control-plane-health' && queryKey[0] !== 'managed-release' });
@@ -209,16 +214,18 @@ function App() {
   }, []);
   const auth = useQuery({
     queryKey: ['auth-session'],
-    queryFn: async () => {
-      const response = await fetch('/api/v1/auth/session');
+    queryFn: async ({ signal }) => {
+      const generation = authSessionGeneration;
+      const response = await fetch('/api/v1/auth/session', { signal });
       if (!response.ok) throw Object.assign(new Error(`Session check failed: ${response.status}`), { status: response.status });
-      return authResponse.parse(await response.json());
+      const session = authResponse.parse(await response.json());
+      return generation === authSessionGeneration ? session : { authenticated: false, local: false, login: '' };
     },
     retry: false,
   });
   const unauthorized = (auth.error as (Error & { status?: number }) | null)?.status === 401;
   useEffect(() => {
-    if (unauthorized) clearAuthenticatedQueryData();
+    if (unauthorized) void clearAuthenticatedQueryData();
   }, [unauthorized]);
   // Mock shows the approved fixtures and never calls a mutation endpoint; Live uses the control plane and
   // requires a session. Both render the same pages. Hash-only navigation keeps `?mode=` in the address.
@@ -393,7 +400,7 @@ function App() {
                 try {
                   const response = await fetch('/api/v1/auth/logout', { method: 'POST' });
                   if (!response.ok) throw new Error(`Sign-out failed: ${response.status}`);
-                  clearAuthenticatedQueryData();
+                  await clearAuthenticatedQueryData();
                 } catch {
                   setLogoutError('Sign-out could not be confirmed. Please try again.');
                 }

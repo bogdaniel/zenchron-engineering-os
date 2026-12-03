@@ -240,3 +240,89 @@ test('successful sign-out stops protected dashboard polling', async ({ page }) =
   await page.clock.fastForward(10_000);
   expect(protectedRequests).toBe(requestsAfterLogout);
 });
+
+test('a session refresh that finishes after sign-out cannot restore the old session', async ({ page }) => {
+  let sessionChecks = 0;
+  let markRefreshStarted: () => void = () => {};
+  let releaseRefresh: () => void = () => {};
+  const refreshStarted = new Promise<void>((resolve) => { markRefreshStarted = resolve; });
+  const refreshReleased = new Promise<void>((resolve) => { releaseRefresh = resolve; });
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v1/auth/session') {
+      sessionChecks += 1;
+      if (sessionChecks === 1) return route.fulfill({ json: {
+        authenticated: true, local: false, login: 'Previous account',
+      } });
+      markRefreshStarted();
+      await refreshReleased;
+      return route.fulfill({ json: { authenticated: true, local: false, login: 'Previous account' } });
+    }
+    if (path === '/api/v1/auth/logout') return route.fulfill({ status: 204, body: '' });
+    if (path === '/api/v1/action-required') return route.fulfill({ status: 401, body: 'session expired' });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+
+  await page.goto('/?mode=live#overview');
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await refreshStarted;
+  const logoutResponse = page.waitForResponse((response) => response.request().method() === 'POST' &&
+    response.url().endsWith('/api/v1/auth/logout'));
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await logoutResponse;
+  await expect(page.getByRole('link', { name: 'Continue with GitHub' })).toBeVisible();
+
+  releaseRefresh();
+  await expect(page.getByRole('link', { name: 'Continue with GitHub' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+  expect(sessionChecks).toBe(2);
+});
+
+test('a settings save finishing after sign-out cannot show protected settings or refetch them', async ({ page }) => {
+  let signedOut = false;
+  let markSaveStarted: () => void = () => {};
+  let releaseSave: () => void = () => {};
+  let protectedReadsAfterSignOut = 0;
+  const saveStarted = new Promise<void>((resolve) => { markSaveStarted = resolve; });
+  const saveReleased = new Promise<void>((resolve) => { releaseSave = resolve; });
+  const savedProfile = { revision: 1, name: 'Previous account profile', slug: 'previous-account', timezone: 'UTC',
+    default_product_id: 'product-1', updated_at: '2026-12-03T00:00:00Z' };
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/v1/auth/session') return route.fulfill({ json: {
+      authenticated: true, local: false, login: 'Previous account',
+    } });
+    if (path === '/api/v1/auth/logout') {
+      signedOut = true;
+      return route.fulfill({ status: 204, body: '' });
+    }
+    if (path === '/api/v1/system/organization' && request.method() === 'GET') {
+      if (signedOut) protectedReadsAfterSignOut += 1;
+      return route.fulfill({ json: { settings: savedProfile, can_edit: true,
+        products: [{ id: 'product-1', name: 'Core Product' }] } });
+    }
+    if (path === '/api/v1/system/organization' && request.method() === 'PUT') {
+      markSaveStarted();
+      await saveReleased;
+      return route.fulfill({ json: { ...savedProfile, name: 'Saved after sign-out' } });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+
+  await page.goto('/?mode=live#settings');
+  await page.getByRole('textbox', { name: 'Organization Name' }).fill('Saved after sign-out');
+  await page.getByRole('button', { name: /Save Changes/ }).click();
+  await saveStarted;
+  const savedResponse = page.waitForResponse((response) => response.request().method() === 'PUT' &&
+    response.url().endsWith('/api/v1/system/organization'));
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { name: 'Zenchron Engineering' })).toBeVisible();
+
+  releaseSave();
+  await savedResponse;
+  await expect(page.getByRole('heading', { name: 'Zenchron Engineering' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Organization Name' })).toHaveCount(0);
+  expect(protectedReadsAfterSignOut).toBe(0);
+});

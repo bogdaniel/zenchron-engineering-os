@@ -154,6 +154,7 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, o
       return organizationSchema.shape.settings.unwrap().parse(await response.json());
     },
     onSuccess: async (saved) => {
+      if (queryClient.getQueryData<{ authenticated?: boolean }>(['auth-session'])?.authenticated !== true) return;
       queryClient.setQueryData(['system-organization'], (current: z.infer<typeof organizationSchema> | undefined) =>
         current ? { ...current, settings: saved } : current);
       setProfileDraft(null);
