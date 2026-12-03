@@ -787,3 +787,12 @@ and evidence here as each page is audited.
   installation, not PR #577.
 - No browser session was used and no authenticated route, settings write, or workflow write was verified in this
   recheck. Canonical browser verification of the reviewed branch remains incomplete.
+- After the loopback permission issue was identified, the Reports Playwright case for disabled Live latency controls
+  passed (1 test), and `dashboard-regression.spec.ts` passed all 4 tests for all ten routes in both modes, desktop/mobile
+  overflow, navigation, mode isolation, and Settings history. Both use isolated control-plane/API fixtures. The first
+  sandboxed E2E attempt failed to bind `127.0.0.1:4173` with `EPERM`; the same tests passed when rerun with the local
+  network access required by the repository's E2E setup.
+- No code changed since code head `39defea`; these tests exercise that code with the current documentation-only
+  descendants. GitHub returned no combined status checks for the latest documentation commit `1bd38ff`; the last
+  full CI run recorded before the documentation descendants passed on `39defea` in
+  [run 47007664386](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47007664386).
