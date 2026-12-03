@@ -752,8 +752,10 @@ and evidence here as each page is audited.
   macOS, dashboard typecheck/build, the full dashboard Playwright suite, and the first-workflow browser suite on
   `789344b`. The subsequent documentation-only head `e398675` also passed complete CI runs
   [47004994714](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47004994714) and
-  [47005002361](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47005002361). On this latest
-  continuation, a read-only request to `http://127.0.0.1:8080/healthz` failed with “Couldn't connect to server”; no
-  authenticated browser interaction or data write was possible. The last observed installation was revision
-  `9abf0aca88517721ae843095da806e62e33e9cba`; PR #577 remains unmerged, so canonical verification of the branch is
-  still pending.
+  [47005002361](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47005002361). Exact-head CI
+  run [47006641597](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47006641597) passed all jobs
+  on `66637aa`. At the start of the latest continuation, `/healthz` refused the connection; the documented
+  `./dev.sh` launcher then restored the existing canonical installation. `/healthz` returned `status: ok` at
+  revision `9abf0aca88517721ae843095da806e62e33e9cba`, and `/` returned the dashboard. No authenticated browser
+  interaction or data write was performed. PR #577 remains unmerged and the installed revision is older, so
+  canonical verification of the branch is still pending.
