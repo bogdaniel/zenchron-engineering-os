@@ -793,9 +793,9 @@ and evidence here as each page is audited.
   sandboxed E2E attempt failed to bind `127.0.0.1:4173` with `EPERM`; the same tests passed when rerun with the local
   network access required by the repository's E2E setup.
 - No code changed since code head `39defea`; these tests exercise that code with the current documentation-only
-  descendants. GitHub returned no combined status checks for documentation commit `eb6b7cb`; the last
-  full CI run recorded before the documentation descendants passed on `39defea` in
-  [run 47007670569](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47007670569).
+  descendants. Full exact-head CI [run 47011647698](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47011647698)
+  passed on `8be34794a9e9081877394d1ea72fc4cd87f26cfa`: Go, macOS, dashboard typecheck/build, full Playwright, and
+  first-workflow browser checks. The code parent had also passed full CI in [run 47007670569](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47007670569).
 
 ## Approved Live capability contract recheck (2026-12-03)
 
