@@ -98,6 +98,23 @@ test('pending profile save stays alive across System routes and blocks leaving t
   await expect(page.getByRole('textbox', { name: 'Organization Name' })).toHaveValue('Saved organization');
 });
 
+test('a failed profile save keeps the edited values available for retry', async ({ page }) => {
+  await stubAdminSession(page);
+  await page.route('**/api/v1/system/organization', (route) => route.request().method() === 'GET'
+    ? route.fulfill({ json: { settings: { revision: 1, name: 'Original organization', slug: 'original-organization',
+      timezone: 'UTC', default_product_id: product.id, updated_at: '2026-12-03T00:00:00Z' }, can_edit: true, products: [product] } })
+    : route.fulfill({ status: 500, body: 'could not persist organization settings' }));
+  await page.goto(`http://127.0.0.1:${dashboardPort}/?mode=live#settings`);
+  const name = page.getByRole('textbox', { name: 'Organization Name' });
+  await name.fill('Retry this organization');
+  const failedSave = page.waitForResponse((response) => response.request().method() === 'PUT' && response.status() === 500);
+  await page.getByRole('button', { name: /Save Changes/ }).click();
+  await failedSave;
+  await expect(name).toHaveValue('Retry this organization');
+  await expect(page.getByRole('alert')).toContainText('could not persist organization settings');
+  await expect(page.getByRole('button', { name: /Save Changes/ })).toBeEnabled();
+});
+
 test('browser history cannot leave Settings while a profile save is pending', async ({ page }) => {
   let savedProfile: Profile | null = null;
   const writes: string[] = [];
