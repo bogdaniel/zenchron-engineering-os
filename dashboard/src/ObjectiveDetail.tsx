@@ -7,6 +7,7 @@ import { IconActivity, IconAlertTriangle, IconCalendar, IconChecklist, IconCube,
 import { ObjectivePlanPanel } from './ObjectivePlanPanel';
 import { PanelCard } from './PanelCard';
 import { PanelHeading } from './PanelHeading';
+import { navigateTabList } from './tabKeyboardNavigation';
 import { formatObjectiveDate, objectiveEditSchema, objectiveFormErrors } from './objectivesView';
 import type { Objective, ObjectiveDetails, ObjectiveEdit, ObjectivesSource } from './objectivesView';
 
@@ -23,6 +24,7 @@ const detailTabs = [
   ['overview', 'Overview', IconTarget], ['plan', 'Plan', IconListCheck], ['milestones', 'Milestones', IconCalendar],
   ['pull-requests', 'Related PRs', IconGitPullRequest], ['activity', 'Activity', IconActivity],
 ] as const;
+const detailTabIDs = detailTabs.map(([id]) => id);
 const unavailable = 'Unavailable';
 
 export function objectiveProductName(item: Objective) {
@@ -179,23 +181,10 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
   const favorite = source.favorites?.ids.includes(item.id) ?? false;
 
   function navigateTabs(event: React.KeyboardEvent<HTMLButtonElement>) {
-    const tabs = Array.from(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []);
-    const currentIndex = tabs.indexOf(event.currentTarget);
-    if (currentIndex < 0) return;
-
-    let nextIndex: number;
-    switch (event.key) {
-      case 'ArrowRight': nextIndex = (currentIndex + 1) % tabs.length; break;
-      case 'ArrowLeft': nextIndex = (currentIndex - 1 + tabs.length) % tabs.length; break;
-      case 'Home': nextIndex = 0; break;
-      case 'End': nextIndex = tabs.length - 1; break;
-      default: return;
-    }
-
-    event.preventDefault();
-    tabs[nextIndex].focus();
-    onEditing(false);
-    onTab(detailTabs[nextIndex][0]);
+    navigateTabList(event, detailTabIDs, (nextTab) => {
+      onEditing(false);
+      onTab(nextTab);
+    });
   }
 
   async function copyLink() {

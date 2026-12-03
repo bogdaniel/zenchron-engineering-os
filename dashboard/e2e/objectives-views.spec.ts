@@ -877,7 +877,7 @@ test('Live Objective detail copies its deep link and opens unavailable related P
   expect(writes).toEqual([]);
 });
 
-test('Objective detail tabs support keyboard navigation in Mock and Live', async ({ page }) => {
+test('Objectives tabs support keyboard navigation in Mock and Live', async ({ page }) => {
   await useLocalSession(page);
   await page.route('**/api/v1/objectives', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify(objectives),
@@ -885,6 +885,21 @@ test('Objective detail tabs support keyboard navigation in Mock and Live', async
 
   for (const mode of ['mock', 'live'] as const) {
     await page.goto(`http://127.0.0.1:${dashboardPort}/?mode=${mode}#objectives`);
+    const sections = page.getByRole('tablist', { name: 'Objective sections' });
+    const objectivesSection = sections.getByRole('tab', { name: 'Objectives', exact: true });
+    const planningSection = sections.getByRole('tab', { name: 'Planning', exact: true });
+    const roadmapSection = sections.getByRole('tab', { name: 'Roadmap', exact: true });
+    await expect(objectivesSection).toHaveAttribute('tabindex', '0');
+    await expect(planningSection).toHaveAttribute('tabindex', '-1');
+    await objectivesSection.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(planningSection).toBeFocused();
+    await expect(planningSection).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('End');
+    await expect(roadmapSection).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(objectivesSection).toBeFocused();
+
     const tabs = page.getByRole('tablist', { name: 'Objective details' });
     const overview = tabs.getByRole('tab', { name: 'Overview', exact: true });
     const plan = tabs.getByRole('tab', { name: 'Plan', exact: true });
