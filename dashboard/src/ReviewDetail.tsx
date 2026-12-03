@@ -189,11 +189,15 @@ export function ReviewDetail({
       <RunEvidence run={run} />
     </div> : detailTab !== 'code-changes' ? <div className="reviews-change-empty reviews-detail-tab-panel">
       {detailTab === 'ai-suggestions' ? <div role="status"><IconSparkles size={24} />
-        <b>{view.diff ? source.notes.suggestions[0] : 'AI suggestions unavailable'}</b>
-        <span>{view.diff ? source.notes.suggestions[1] : 'No preview suggestions are available for this pull request.'}</span></div>
+        <b>{view.context ? `AI Suggestions · ${view.context.suggestionCount}`
+          : view.diff ? source.notes.suggestions[0] : 'AI suggestions unavailable'}</b>
+        <span>{view.context ? `${view.context.suggestions[0]?.title} · ${view.context.suggestions[0]?.impact}`
+          : view.diff ? source.notes.suggestions[1] : 'No preview suggestions are available for this pull request.'}</span></div>
         : detailTab === 'approvals' ? <div role="status"><IconUserCheck size={24} />
-          <b>{view.diff ? source.notes.approvals[0] : 'Approvals unavailable'}</b>
-          <span>{view.diff ? source.notes.approvals[1] : 'No preview approval data is available for this pull request.'}</span></div>
+          <b>{view.context ? `Approvals · ${view.context.approvals.summary}`
+            : view.diff ? source.notes.approvals[0] : 'Approvals unavailable'}</b>
+          <span>{view.context ? view.context.approvals.lines.join('. ')
+            : view.diff ? source.notes.approvals[1] : 'No preview approval data is available for this pull request.'}</span></div>
           : <div role="status">
             {detailTab === 'evidence' ? <IconShieldCheck size={24} /> : <IconChecks size={24} />}
             <b>{detailTab === 'evidence' ? 'Evidence unavailable' : 'Required checks unavailable'}</b>
@@ -225,6 +229,6 @@ export function ReviewDetail({
               </>}
     </div>}
     {local && <LocalBranchActions run={run} onCommented={() => onDetailTab('conversations')} />}
-    {detailTab === 'code-changes' && pullRequest && view.diff && <ReviewContext data={source.context} />}
+    {detailTab === 'code-changes' && pullRequest && view.diff && <ReviewContext data={view.context} />}
   </PanelCard>;
 }

@@ -71,12 +71,12 @@ export function ReviewSummary({ source, context, copy, view, status, pullRequest
         {issue && <Button variant="default" onClick={onOpenConversations}>Add comment</Button>}
       </div>
       <Button className="reviews-merge-button" disabled={!source.merge || !pullRequest?.head.sha || !inspectedHeadSHA ||
-        inspectedHeadSHA !== pullRequest.head.sha || diffLoading || Boolean(diffError) || mergePending}
+        inspectedHeadSHA !== pullRequest.head.sha || diffLoading || Boolean(diffError) || mergePending || Boolean(view.mergeBlockedReason)}
         loading={mergePending} fullWidth
-        title={!source.merge ? 'Merging is done on GitHub; this view does not provide a merge operation'
+        title={view.mergeBlockedReason ?? (!source.merge ? 'Merging is done on GitHub; this view does not provide a merge operation'
           : inspectedHeadSHA === pullRequest?.head.sha ? undefined
             : diffLoading ? 'Loading the current pull request revision for review'
-              : 'Inspect the current pull request diff before merging'}
+              : 'Inspect the current pull request diff before merging')}
         onClick={() => void merge()}>{view.mergeLabel}</Button>
       <Button variant="default" disabled={!source.exportEvidence || !pullRequest} fullWidth
         title={source.exportEvidence ? undefined : 'The control plane holds no evidence bundle for GitHub items'}
