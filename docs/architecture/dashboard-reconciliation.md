@@ -822,12 +822,14 @@ and evidence here as each page is audited.
 - The Reports reference shows the Jan 30 delivery tooltip. Added a screenshot assertion for the delivery chart panel
   after hovering the final fixture point; it checks the visual state containing `42` merged PRs/week and `13.6` hours
   cycle time. Captured and inspected `dashboard/e2e/reports-preview.spec.ts-snapshots/reports-delivery-jan-30-tooltip-darwin.png`.
-- The pixel assertion now runs on both platforms. The Darwin baseline is captured and inspected; the Linux baseline
-  still needs to be captured from the Linux CI renderer because this workstation cannot render it. The existing
-  all-route screenshot suite already covers the Reports route on both macOS and Linux at desktop and mobile sizes.
-  This adds one reference state to #594; reference-by-reference visual comparison remains incomplete.
+- The pixel assertion runs on both platforms. The Darwin baseline and the Linux baseline rendered by CI are captured
+  and visually inspected. Linux image provenance: run [47016255476](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47016255476)
+  failed only because the new expected Linux snapshot was absent; the retained actual was inspected before being
+  copied into the snapshot directory. The existing all-route screenshot suite also covers the Reports route on both
+  macOS and Linux at desktop and mobile sizes. This adds one reference state to #594; reference-by-reference visual
+  comparison remains incomplete.
 - `npm run test:e2e -- e2e/reports-preview.spec.ts` passed all 4 tests, including the new screenshot assertion.
   `npm run typecheck`, `go vet ./...`, `gofmt -l $(git ls-files '*.go')`,
   `python3 scripts/check_file_sizes.py`, and `git diff --check` passed. The file-size check reports the repository's
-  existing WARN/REVIEW files only. The first test and matrix update are in commit `dd90e8d` on PR #577. The
-  cross-platform assertion is part of the current follow-up; its Darwin baseline exists and Linux rendering is pending.
+  existing WARN/REVIEW files only. The test and matrix update are on PR #577; the Linux baseline has been captured
+  from run `47016255476`. Exact-head CI after adding that baseline is pending.
