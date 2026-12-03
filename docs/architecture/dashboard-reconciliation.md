@@ -1064,3 +1064,15 @@ and evidence here as each page is audited.
 - `npm run test:e2e -- e2e/workflow-tabs.spec.ts e2e/workflows-live.spec.ts --grep 'Mock Workflow Builder tablists support keyboard navigation|workflow graph can be edited and saved to the control plane'` passed (2 tests). The full Workflow Builder specs passed (6 tests); `objectives-views.spec.ts` plus `agents-mobile-preview.spec.ts` passed (22 tests) after extending the shared helper.
 - Local typecheck, dashboard build, Go vet, gofmt, file-size check, and diff check passed. The file-size checker reports existing WARN/REVIEW files; `workflows.css` remains cohesive in its existing 719-line review band.
 - Exact-head full CI [47059198600](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47059198600) passed on `d4087a2`. Browser tests used Mock or isolated Live fixtures and submitted no canonical Live operation. Keep #601 open pending PR review, deployment, and post-deployment verification.
+
+## Reference inventory and current verification availability (2026-12-03)
+
+- Recursively enumerated `mocks/` and compared its raster image filenames with the Reference catalog. All 16 images have
+  a catalog row. This verifies image-to-page mapping, not completion of the visual comparisons; route rows remain
+  `INCOMPLETE` where exact crops, states, or interactions have not been checked.
+- After the matrix status correction was committed as `99c89563fb38f19576f9ec032812b064b5cf3636`, exact-head CI run
+  [47062868644](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47062868644) was in progress.
+  PR #577 remains open and unmerged; the canonical installation is still on older revision `9abf0aca`.
+- A fresh read-only `/healthz` request to `127.0.0.1:8080` returned connection refused, and the browser inventory
+  reported `The browser access host is unavailable`. No fresh authenticated browser verification or operation was
+  performed; canonical Live acceptance remains outstanding.
