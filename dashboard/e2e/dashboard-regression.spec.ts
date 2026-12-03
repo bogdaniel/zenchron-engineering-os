@@ -45,6 +45,15 @@ test('every dashboard route renders without horizontal overflow in Mock and Live
             await expect(reviewPage).toContainText('No open pull requests');
           }
         }
+        if (route === 'workflows') {
+          const workflowPage = page.locator('.workflow-page');
+          if (mode === 'mock') {
+            await expect(workflowPage).toContainText('PR Review & Release Orchestration');
+          } else {
+            await expect(workflowPage).toContainText('No workflows available');
+            await expect(workflowPage).not.toContainText('PR Review & Release Orchestration');
+          }
+        }
         const activeLink = page.locator('.nav-link.active');
         if (route === 'projects') await expect(activeLink).toHaveCount(0);
         else await expect(activeLink).toHaveText(label);
