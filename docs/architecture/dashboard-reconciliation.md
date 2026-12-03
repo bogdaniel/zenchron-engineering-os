@@ -991,3 +991,13 @@ and evidence here as each page is audited.
   release: context deadline exceeded`; `http://127.0.0.1:8080/healthz` returned connection refused (HTTP 000).
   The installed dashboard remains unavailable for current-branch authenticated verification. No browser write was
   attempted. The PR is still unmerged, and the 19 defect issues plus #573/#578 remain open pending canonical checks.
+
+## Canonical availability recheck (2026-12-03)
+
+- The first `./dev.sh` attempt could not reach loopback in the restricted shell. Retrying with local-network access
+  restored the existing canonical installation; `/healthz` returned HTTP 200, `status: ok`, revision
+  `9abf0aca88517721ae843095da806e62e33e9cba`. `zenchron-engineering doctor` confirmed that the canonical entrypoint
+  is valid and resolves to that release. This is the installed release, not PR #577's source head.
+- The authenticated browser was not opened while the credential-safety confirmation is pending. No dashboard state
+  or credentials were read or changed. Current-branch Live acceptance still requires review, deployment, and
+  authenticated verification against the canonical installation.
