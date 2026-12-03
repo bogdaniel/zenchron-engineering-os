@@ -210,6 +210,9 @@ test('Overview PR queue and CI health use complete GitHub history', async ({ pag
 
 test('Live Overview fills the approved panels with control-plane records and sends no writes', async ({ page }) => {
   await page.setViewportSize({ width: 1672, height: 941 });
+  const referenceTime = new Date('2026-12-03T12:00:00Z');
+  const timestampAt = (minutesAgo: number) => new Date(referenceTime.getTime() - minutesAgo * 60_000).toISOString();
+  await page.clock.install({ time: referenceTime });
   const writes: string[] = [];
   page.on('request', (request) => {
     if (request.method() !== 'GET') writes.push(`${request.method()} ${request.url()}`);
@@ -217,7 +220,7 @@ test('Live Overview fills the approved panels with control-plane records and sen
   await useLiveSession(page);
   const objective = (id: string, title: string, status: string, progress: number) => ({
     id, title, description: '', owner: 'E2E', product: 'Core', status, progress, due_date: '2030-01-01',
-    created_at: ago(600), updated_at: ago(30),
+    created_at: timestampAt(600), updated_at: timestampAt(30),
   });
   await page.route('**/api/v1/objectives', (route) => route.fulfill(json([
     objective('1'.repeat(32), 'Ship the unified dashboard with a deliberately long objective title that must truncate', 'on_track', 40),
@@ -227,11 +230,22 @@ test('Live Overview fills the approved panels with control-plane records and sen
   const run = (id: string, agent: string, status: string, minutes: number) => ({
     id, agent_id: 'a'.repeat(32), agent_name: agent, project_id: 'b'.repeat(32), project_name: 'Nova Platform',
     worker_id: 'c'.repeat(32), worker_name: 'Mac', branch: `zenchron/agent-run/${id.slice(0, 4)}`, prompt: 'Do the work',
-    status, attempts: 1, created_at: ago(minutes + 5), updated_at: ago(minutes), review_comments: [],
+    status, attempts: 1, created_at: timestampAt(minutes + 5), updated_at: timestampAt(minutes), review_comments: [],
   });
   await page.route('**/api/v1/agent-runs', (route) => route.fulfill(json([
     run('d'.repeat(32), 'Planner', 'running', 3), run('e'.repeat(32), 'Fixer', 'failed', 125),
   ])));
+  await page.route('**/api/v1/workflows', (route) => route.fulfill(json([{
+    id: 'f'.repeat(32), name: 'Dashboard verification workflow', description: 'Validate the supported Live overview.',
+    status: 'active', version: 2, updated_at: timestampAt(10),
+    nodes: [
+      ['trigger', 'trigger', 'Trigger', 'Objective updated'], ['plan', 'planner', 'Plan', 'Generate plan'],
+      ['build', 'agent-router', 'Build', 'Run agents'], ['test', 'test-generator', 'Test', 'Run test suite'],
+      ['review', 'code-reviewer', 'Review', 'AI and human review'], ['merge', 'merge-gate', 'Merge', 'Approved integration'],
+    ].map(([id, type, label, description]) => ({ id, type, position: { x: 0, y: 0 }, data: { label, description } })),
+    edges: [['trigger', 'plan'], ['plan', 'build'], ['build', 'test'], ['build', 'review'], ['test', 'merge'], ['review', 'merge']]
+      .map(([source, target]) => ({ id: `${source}-${target}`, source, target, label: '' })),
+  }])));
   await page.goto('/');
 
   const cards = page.locator('.metric-grid .metric-card');
@@ -278,6 +292,11 @@ test('Live Overview fills the approved panels with control-plane records and sen
     panels.map((panel) => panel.getBoundingClientRect().width));
   expect(middlePanels).toEqual([342, 312, 328, 371]);
   expect(writes).toEqual([]);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.mouse.move(5, 5);
+  await expect(page).toHaveScreenshot('overview-live-populated-desktop.png', { animations: 'disabled' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page).toHaveScreenshot('overview-live-populated-mobile.png', { animations: 'disabled' });
 });
 
 test('Live Overview reports failed requests instead of sample values', async ({ page }) => {
