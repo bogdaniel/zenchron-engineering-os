@@ -1140,3 +1140,9 @@ pending canonical checks.
 - GitHub confirms PR #577 is merged. The canonical launcher reports revision `b47258d52ec355ee37b6df903a4de1112721d0f1`, matching `main`, but `/healthz` returned connection refused, preventing authenticated Live verification.
 - `cd dashboard && npm run test:e2e -- e2e/z_agents.spec.ts --grep 'Agents populated desktop layout matches the reference panel geometry'` passed (1 test). Its long-description profile assertions check status/action clipping at 1672×941 and 390×844, page overflow, and desktop/mobile screenshot baselines. This run uses isolated API fixtures.
 - Issue [#576](https://github.com/bogdaniel/zenchron-engineering-os/issues/576) remains open pending canonical authenticated verification. No profile mutation was submitted.
+
+
+## Projects Live-to-Mock cache boundary rerun (2026-12-04)
+
+- `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'Projects does not show cached Live inventory after switching to Mock'` passed (1 test). The canary checkout and worker disappear after switching to Mock, and neither Projects nor Agent Runs receives another request. This uses isolated API fixtures, not the canonical authenticated browser.
+- Issue [#595](https://github.com/bogdaniel/zenchron-engineering-os/issues/595) remains open pending canonical post-merge verification; no Live mutation was attempted.
