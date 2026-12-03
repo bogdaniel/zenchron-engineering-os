@@ -1158,3 +1158,9 @@ pending canonical checks.
 
 - `cd dashboard && npm run test:e2e -- e2e/integrations-preview.spec.ts --grep 'local Integrations mock filters and updates its fixture without provider writes'` passed (1 test) on current `main`. It checks fixture-derived category counts, the count update after adding a local preview provider, and absence of provider write calls.
 - The test uses Mock fixtures, not the canonical Live backend. Issue [#597](https://github.com/bogdaniel/zenchron-engineering-os/issues/597) remains open pending canonical verification; no provider operation was submitted.
+
+
+## Mock Product Workspace Knowledge regression rerun (2026-12-04)
+
+- `cd dashboard && npm run test:e2e -- e2e/workspace-preview.spec.ts --grep 'local Product Workspace mock matches the supplied overview without protected API traffic'` passed (1 test) on current `main`. It verifies the Knowledge tab selection, explicit unavailable-fixture note, absence of the no-op View All action, no protected API traffic, and desktop/mobile screenshot states.
+- This uses Mock fixtures, not the canonical Live service. Issue [#598](https://github.com/bogdaniel/zenchron-engineering-os/issues/598) remains open pending canonical post-merge verification; no Live write was submitted.
