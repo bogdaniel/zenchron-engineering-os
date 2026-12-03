@@ -57,6 +57,9 @@ function pageFromHash() {
   const page = window.location.hash.slice(1);
   return pageIDs.includes(page) ? page : 'overview';
 }
+function isSystemRoute(page: string) {
+  return page === 'settings' || page === 'integrations';
+}
 function dashboardOAuthReturnPath(location: URL): string {
   const selection = new URLSearchParams();
   const encoder = new TextEncoder();
@@ -109,6 +112,8 @@ function App() {
   const activePageRef = useRef(activePage);
   activePageRef.current = activePage;
   const [mode, setMode] = useState(modeFromLocation);
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
   const activeRelease = useQuery({
     queryKey: ['managed-release'],
     enabled: localDevelopment && mode === 'live',
@@ -134,6 +139,7 @@ function App() {
   const activeAuthSessionGeneration = useRef<number | null>(null);
   const [currentAuthSessionGeneration, setCurrentAuthSessionGeneration] = useState(authSessionGeneration);
   const historyPositionRef = useRef(0);
+  const popstateLocationRef = useRef('');
   const updateSettingsPending = useCallback((pending: boolean, saving: boolean, sessionGeneration?: number) => {
     const currentSession = queryClient.getQueryData<AuthSession>(['auth-session']);
     if (sessionGeneration !== undefined && currentSession?.sessionGeneration !== sessionGeneration) return;
@@ -142,7 +148,6 @@ function App() {
     settingsSavePendingRef.current = saving;
     setSettingsSaveInProgress(saving);
   }, []);
-  const skipHashChangeAt = useRef('');
   const searchInput = useRef<HTMLInputElement>(null);
   const loginRoute = activePage === 'login';
   const signInReturnTo = loginRoute ? undefined : dashboardOAuthReturnPath(new URL(window.location.href));
@@ -163,42 +168,68 @@ function App() {
     historyPositionRef.current = initialPosition;
     const syncPage = (event: Event) => {
       const location = window.location.href;
-      if (event.type === 'hashchange' && skipHashChangeAt.current) {
-        const skip = skipHashChangeAt.current === location;
-        skipHashChangeAt.current = '';
-        if (skip) return;
-      }
       let historyDirection = 0;
+      let isDirectNavigation = false;
       if (event.type === 'popstate') {
         const currentPosition = historyPositionRef.current;
         const poppedState = (event as PopStateEvent).state;
         const poppedPosition = poppedState && typeof poppedState === 'object'
           ? (poppedState as Record<string, unknown>)[dashboardHistoryPositionKey] : undefined;
-        const nextPosition = typeof poppedPosition === 'number' && Number.isSafeInteger(poppedPosition)
-          ? poppedPosition : currentPosition - 1;
-        historyDirection = Math.sign(nextPosition - currentPosition) || -1;
-        historyPositionRef.current = nextPosition;
+        const nextURL = new URL(location);
+        const changedHashWithoutPosition = !Number.isSafeInteger(poppedPosition) &&
+          nextURL.hash.slice(1) !== activePageRef.current;
+        if (changedHashWithoutPosition || poppedPosition === currentPosition) {
+          isDirectNavigation = true;
+          const position = currentPosition + 1;
+          window.history.replaceState({ ...poppedState, [dashboardHistoryPositionKey]: position }, '', location);
+          historyPositionRef.current = position;
+        } else {
+          const nextPosition = typeof poppedPosition === 'number' && Number.isSafeInteger(poppedPosition)
+            ? poppedPosition : currentPosition - 1;
+          historyDirection = Math.sign(nextPosition - currentPosition) || -1;
+          historyPositionRef.current = nextPosition;
+        }
+        popstateLocationRef.current = location;
+      }
+      if (event.type === 'hashchange') {
+        if (popstateLocationRef.current === location) {
+          popstateLocationRef.current = '';
+          return;
+        }
+        popstateLocationRef.current = '';
+        const state = window.history.state && typeof window.history.state === 'object' ? window.history.state : {};
+        const position = historyPositionRef.current + 1;
+        window.history.replaceState({ ...state, [dashboardHistoryPositionKey]: position }, '', location);
+        historyPositionRef.current = position;
+        historyDirection = 1;
+        isDirectNavigation = true;
       }
       const page = pageFromHash();
-      const leavingSettings = activePageRef.current === 'settings' && page !== 'settings' && page !== 'integrations';
+      const nextMode = modeFromLocation();
+      const leavingSettings = isSystemRoute(activePageRef.current) &&
+        (!isSystemRoute(page) || nextMode !== modeRef.current);
+      const restoreNavigation = () => {
+        if (isDirectNavigation) {
+          const previousURL = new URL(window.location.href);
+          previousURL.hash = activePageRef.current;
+          previousURL.searchParams.set('mode', modeRef.current);
+          window.history.replaceState(window.history.state, '', previousURL);
+          return;
+        }
+        window.history.go(-historyDirection);
+      };
       if (leavingSettings && settingsSavePendingRef.current) {
         window.alert('Settings are saving. Wait for the save to finish before navigating.');
-        if (event.type === 'popstate') {
-          skipHashChangeAt.current = location;
-          window.history.go(-historyDirection);
-        }
+        restoreNavigation();
         return;
       }
       if (leavingSettings && settingsPendingRef.current && !window.confirm('Discard unsaved Settings changes?')) {
-        if (event.type === 'popstate') {
-          skipHashChangeAt.current = location;
-          window.history.go(-historyDirection);
-        }
+        restoreNavigation();
         return;
       }
       if (leavingSettings && settingsPendingRef.current) updateSettingsPending(false, false);
       setActivePage(page);
-      setMode(modeFromLocation());
+      setMode(nextMode);
     };
     window.addEventListener('popstate', syncPage);
     window.addEventListener('hashchange', syncPage);
@@ -294,7 +325,7 @@ function App() {
   const goToPage = (href: string) => {
     const page = href.slice(1);
     if (!pageIDs.includes(page)) return;
-    const leavingSettings = activePage === 'settings' && page !== 'settings' && page !== 'integrations';
+    const leavingSettings = isSystemRoute(activePage) && !isSystemRoute(page);
     if (leavingSettings && settingsSaveInProgress) {
       window.alert('Settings are saving. Wait for the save to finish before navigating.');
       return;
@@ -479,7 +510,7 @@ function App() {
             <a href="#activity">Alerts</a>
           </nav>}
 
-          <PageErrorBoundary key={`${activePage}-${previewPage ? 'mock' : 'live'}-${sessionUnavailable}`}
+          <PageErrorBoundary key={`${isSystemRoute(activePage) ? 'system' : activePage}-${previewPage ? 'mock' : 'live'}-${sessionUnavailable}`}
             onRetry={() => document.querySelector<HTMLElement>('.reports-greeting h1')?.focus()}>
           {sessionUnavailable && !previewPage ? <section className="session-preview-region" aria-labelledby="session-preview-title"><PanelCard className="session-preview-card" withBorder>
             <IconActivity size={24} aria-hidden="true" />
