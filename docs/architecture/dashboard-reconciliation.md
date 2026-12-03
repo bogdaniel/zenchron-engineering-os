@@ -1,9 +1,18 @@
 # Dashboard reconciliation and regression inventory
 
+## Current integration status (2026-12-03)
+
+PR #577 was merged to `main` at `d62422d71dc887cdebf5aed79975279a26c11189` before its complete independent review.
+That records code integration only; it does not establish product acceptance or canonical deployment. The canonical
+installation was last observed at `9abf0aca88517721ae843095da806e62e33e9cba`, before the merge, and authenticated
+post-merge verification remains pending. The dated notes below preserve the evidence and GitHub state observed when
+they were written; references there to an open PR, a pending merge, or an older head are historical and are not
+current-state claims.
+
 Status as of 2026-12-03. This is a working matrix: `PASS` means a behavior was exercised and observed, not merely found
 in source or a test. `INCOMPLETE` means the row has not had a full real-browser interaction audit in both modes.
 
-## Issue and PR status (2026-12-03)
+## Historical issue and PR status before the accidental merge (2026-12-03)
 
 - The current branch contains fixes for 22 tracked dashboard defects: #303, #572, #574–#576, #579–#585,
   #591–#593, #595–#601. These issues remain open until the reviewed branch is deployed and their acceptance
@@ -13,7 +22,8 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   of the 22-defect count.
 - #594 has deterministic desktop/mobile screenshots for all ten routes in both modes, but reference-by-reference and
   additional-state comparisons remain incomplete. The unrelated shell E2E flake #555 is closed.
-- PR #577 remains open and unmerged. Latest application/test head `d4087a24f657b7b927c4239529382e1e3c4beda4` passed
+- At the time this status was recorded, PR #577 was open and unmerged. Latest application/test head
+  `d4087a24f657b7b927c4239529382e1e3c4beda4` passed
   full CI [47059198600](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47059198600). The later
   documentation-only head `26b04e32a4ba72ab5275b8c449cac59dbddaf42c` also passed exact-head full CI
   [47063133393](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47063133393). GitHub reports the PR
@@ -50,7 +60,8 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   context deadline exceeded`; ports 8080 and 4173 refused connections, and the CUA browser access host was unavailable.
   Later in this audit, the existing authenticated Chrome session reached the canonical installation again; the
   read-only evidence is recorded below. This was an availability interruption, not an application test failure.
-  PR #577 remains open; GitHub reports `mergeable: true`, with no conflict, but `mergeable_state: blocked`. The
+  At the time of this observation, PR #577 was open; GitHub reported `mergeable: true`, with no conflict, but
+  `mergeable_state: blocked`. The
   connector does not expose the exact blocking branch rule. Full CI run
   [46955937579](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46955937579) passed on exact
   application/docs head `c58a93e87ca31df02d79c7663678d94f85fd59ed`, including Go formatting/vet/tests/build and
@@ -75,7 +86,8 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   tests; the new View All regression assertion failed before removal and passed afterward. Desktop 1672×941 and mobile
   390×844 screenshots were inspected. Typecheck, dashboard build, `go vet ./...`, gofmt, and the file-size check passed.
   The GitHub workflow-run query returned no runs and combined commit status returned no statuses for this head; no
-  exact-head CI result is available yet. PR #577 remains open and the installed build still needs deployment.
+  exact-head CI result was available yet. At that time, PR #577 remained open and the installed build still needed
+  deployment.
 - The canonical authenticated Chrome session was inspected at the supplied URLs:
   `http://127.0.0.1:8080/?mode=mock#settings` and `http://127.0.0.1:8080/?mode=live#settings`. Switching only
   `mode` preserves the Settings route and uses the same page layout. The same parameter-only route pattern was
@@ -584,9 +596,10 @@ In this resumed audit, `npm run test:e2e -- e2e/dashboard-regression.spec.ts` pa
 the focused Mock Settings section test and isolated Live Settings boundary test also passed (1 each).
 The following matrix-only evidence update does not change code or tests.
 The canonical Reports Mock capture at 1672×941 was inspected against its reference; this does not certify the remaining
-visual states. PR #577 remains open and unmerged, so branch fixes still await review and deployment.
+visual states. At the time this note was written, PR #577 remained open and unmerged, so branch fixes still awaited
+review and deployment.
 
-Ready-for-review [PR #577](https://github.com/bogdaniel/zenchron-engineering-os/pull/577) contains the branch fixes. CI run [46700947692](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46700947692) passed all jobs, including Go, macOS, the full dashboard Playwright suite, and the first-workflow browser scenario, on prior code head `15a3831fe8ca18d8497eb20f25b01149bc3c2967`. CI run [46707609264](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46707609264) on code/test commit `1a6171218adda46a965658e6486be59a1c81e2b3` was canceled after later PR commits: macOS passed, Go format/vet/tests passed before Go build was canceled, and dashboard typecheck/build passed before Playwright installation was canceled and E2E skipped. The later full CI run [46708798635](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46708798635) passed Go, macOS, the full dashboard Playwright suite, and the first-workflow browser suite on code/test-equivalent commit `6968872c1ab538dee4c87ae8201d0ba156e92298`. Subsequent commits `536a243`, `095cd85`, and `679435f` update reconciliation evidence only. Full CI run [46711436243](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46711436243) on `095cd85` was canceled when a newer commit was pushed; full CI run [46711813259](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46711813259) passed Go, macOS, the full dashboard Playwright suite, and the first-workflow browser suite on code-test-equivalent commit `679435f`. CI run [46714988019](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46714988019) passed all Go, macOS, dashboard Playwright, and first-workflow jobs on reconciliation-only head `2cf884d`. Its first dashboard attempt had one 30-second timeout waiting for the Integrations `Other` menu item; all other 185 tests passed. The failed dashboard job was rerun and passed. The affected focused test also passed locally three times, with no behavior change made for the unrepeatable timeout. Latest observed PR state: open and unmerged, no owner approval, latest CodeRabbit review is COMMENTED, and all six inline review threads are resolved. Earlier full CI runs [46722249612](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46722249612) and [46726322698](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46726322698) passed Go, macOS, the full dashboard Playwright suite, and the first-workflow browser suite. The canonical installation remains at `9abf0aca88517721ae843095da806e62e33e9cba`; authenticated Chrome confirmed read-only Mock/Live route switching, reproduced the Settings rail selection gap in both modes, confirmed the roadmap and Live metrics defects in the installed revision, and inspected Workspace and Overview data with real Live values and explicit unavailable states. Keep issues #572, #574, #575, #576, #579, #580, #581, #582, and #583 open until review, deployment, and their canonical acceptance checks.
+Ready-for-review [PR #577](https://github.com/bogdaniel/zenchron-engineering-os/pull/577) contains the branch fixes. CI run [46700947692](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46700947692) passed all jobs, including Go, macOS, the full dashboard Playwright suite, and the first-workflow browser scenario, on prior code head `15a3831fe8ca18d8497eb20f25b01149bc3c2967`. CI run [46707609264](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46707609264) on code/test commit `1a6171218adda46a965658e6486be59a1c81e2b3` was canceled after later PR commits: macOS passed, Go format/vet/tests passed before Go build was canceled, and dashboard typecheck/build passed before Playwright installation was canceled and E2E skipped. The later full CI run [46708798635](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46708798635) passed Go, macOS, the full dashboard Playwright suite, and the first-workflow browser suite on code/test-equivalent commit `6968872c1ab538dee4c87ae8201d0ba156e92298`. Subsequent commits `536a243`, `095cd85`, and `679435f` update reconciliation evidence only. Full CI run [46711436243](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46711436243) on `095cd85` was canceled when a newer commit was pushed; full CI run [46711813259](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46711813259) passed Go, macOS, the full dashboard Playwright suite, and the first-workflow browser suite on code-test-equivalent commit `679435f`. CI run [46714988019](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46714988019) passed all Go, macOS, dashboard Playwright, and first-workflow jobs on reconciliation-only head `2cf884d`. Its first dashboard attempt had one 30-second timeout waiting for the Integrations `Other` menu item; all other 185 tests passed. The failed dashboard job was rerun and passed. The affected focused test also passed locally three times, with no behavior change made for the unrepeatable timeout. At the time this note was written, the latest observed PR state was open and unmerged, with no owner approval, a COMMENTED CodeRabbit review, and all six inline review threads resolved. Earlier full CI runs [46722249612](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46722249612) and [46726322698](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46726322698) passed Go, macOS, the full dashboard Playwright suite, and the first-workflow browser suite. The canonical installation remains at `9abf0aca88517721ae843095da806e62e33e9cba`; authenticated Chrome confirmed read-only Mock/Live route switching, reproduced the Settings rail selection gap in both modes, confirmed the roadmap and Live metrics defects in the installed revision, and inspected Workspace and Overview data with real Live values and explicit unavailable states. Keep issues #572, #574, #575, #576, #579, #580, #581, #582, and #583 open until review, deployment, and their canonical acceptance checks.
 
 Code/test head `8e6d8b0726b7e557b54d88206ed87b2645fcb237` passed CI run [46741668619](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46741668619) on the docs-only descendant `db11fa1`: Go formatting, vet, full Go tests/build, and file-size checks; dashboard typecheck/build, full Playwright suite, and first-workflow browser suite; and macOS companion tests. The full dashboard suite includes the Mock Reports Insights and percentile regressions. Additional focused local verification: 6 Agents Mock/isolated Live tests plus 1 isolated worker journey; 2 Integrations Mock/isolated Live tests; 4 Projects Mock/isolated Live/navigation/error tests; 6 Reviews Mock/isolated Live/API-contract tests; 5 Workflow Builder Mock/isolated Live/persistence tests; 5 Objectives view/form tests; and 4 Planner/WorkGraph tests including a complete isolated governed run. Reports Mock passed 2 tests in the preceding focused run. Dashboard typecheck and file-size check pass. CI for the last pushed documentation head `8079f3e` was in progress as [46751912091](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46751912091) and [46751904042](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46751904042).
 
@@ -617,7 +630,7 @@ Relevant open dashboard issues verified on 2026-12-02:
 - [#584](https://github.com/bogdaniel/zenchron-engineering-os/issues/584): the installed notification menu claims “No new notifications” without a feed. The same Overview route was checked by changing only `mode`; the stale message appeared in both modes. The branch now labels Mock data as preview-only and Live notifications as unavailable; canonical post-deployment verification remains pending.
 - [#585](https://github.com/bogdaniel/zenchron-engineering-os/issues/585): successful Live sign-out must clear protected cached dashboard data. The focused isolated browser regression displays a unique organization record before logout, verifies it disappears with the sign-in screen, and confirms protected polling stops; canonical post-deployment verification remains pending.
 - [#592](https://github.com/bogdaniel/zenchron-engineering-os/issues/592): top-level navigation retained the previous route's scroll offset. The branch resets scroll on route changes while preserving Settings subsection scrolling; Mock and isolated Live regressions pass, with canonical post-deployment verification pending.
-- [#593](https://github.com/bogdaniel/zenchron-engineering-os/issues/593): Mock Reviews showed PR #4827's summary/pipeline after its selection was excluded by search and showed the same sample detail for PR #4819. The branch now keeps selection pinned, explains the filtered-out state, and renders only available per-item sample data; focused Mock/Live fixture specs pass. Keep open until PR #577 is reviewed/deployed and the canonical Mock behavior is rechecked.
+- [#593](https://github.com/bogdaniel/zenchron-engineering-os/issues/593): Mock Reviews showed PR #4827's summary/pipeline after its selection was excluded by search and showed the same sample detail for PR #4819. PR #577 includes the selection fix, while PR #612 corrects per-PR readiness/evidence; focused Mock/Live fixture specs pass. Keep open until the canonical Mock behavior is rechecked.
 - [#594](https://github.com/bogdaniel/zenchron-engineering-os/issues/594): all ten routes now have deterministic Mock/Live desktop/mobile screenshot assertions and platform-specific macOS/Linux baselines. The focused all-route test and full CI run 46849471300 pass. Per-page comparison against every approved reference remains incomplete; the route screenshots do not certify every visual detail or state.
 - [#595](https://github.com/bogdaniel/zenchron-engineering-os/issues/595): canonical authenticated Live→Mock Projects switching exposed cached checkout and worker details under the Mock badge. Shared app-to-page props now withhold cached Live query results in Mock; the canary regression passed locally after reproducing the pre-fix failure. All ten Mock routes now also have a no-Live-endpoint browser assertion. Exact-head CI run [46920565066](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46920565066) passed. Canonical verification awaits review and deployment.
 - [#596](https://github.com/bogdaniel/zenchron-engineering-os/issues/596): the shared shell polled `/healthz` every five seconds in local Mock despite the documented session-only boundary. `health` is now disabled in Mock; the controlled-clock mode-host browser test verifies no initial Live endpoint reads and that polling stops after Live→Mock. Exact-head CI run [46920565066](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46920565066) passed. Canonical network verification awaits review/deployment.
@@ -778,7 +791,8 @@ and evidence here as each page is audited.
   on `66637aa`. At the start of the latest continuation, `/healthz` refused the connection; the documented
   `./dev.sh` launcher then restored the existing canonical installation. `/healthz` returned `status: ok` at
   revision `9abf0aca88517721ae843095da806e62e33e9cba`, and `/` returned the dashboard. No authenticated browser
-  interaction or data write was performed. PR #577 remains unmerged and the installed revision is older, so
+interaction or data write was performed. At the time of that check PR #577 was unmerged and the installed revision
+was older, so
   canonical verification of the branch is still pending.
 
 ## Reports latency source and canonical launcher recheck (2026-12-03)
@@ -836,7 +850,8 @@ and evidence here as each page is audited.
 
   Results were 1, 2, 1, and 4 passed respectively. These verify UI/API contracts against controlled responses and an
   isolated control plane, not authenticated writes to canonical Live. No application source changed in these
-  rechecks; PR #577 remains unmerged and the installed build remains `9abf0aca88517721ae843095da806e62e33e9cba`.
+rechecks; at the time of that check PR #577 remained unmerged and the installed build remained
+`9abf0aca88517721ae843095da806e62e33e9cba`.
 
 ## Reports reference tooltip regression (2026-12-03)
 
@@ -998,7 +1013,8 @@ and evidence here as each page is audited.
 - The canonical launcher `./dev.sh` was retried. It exited with `managed control plane did not report the active
   release: context deadline exceeded`; `http://127.0.0.1:8080/healthz` returned connection refused (HTTP 000).
   The installed dashboard remains unavailable for current-branch authenticated verification. No browser write was
-  attempted. The PR is still unmerged, and the 20 defect issues plus #573/#578 remain open pending canonical checks.
+attempted. At the time of that note, the PR was still unmerged, and the 20 defect issues plus #573/#578 remained open
+pending canonical checks.
 
 ## Canonical availability recheck (2026-12-03)
 
@@ -1073,7 +1089,8 @@ and evidence here as each page is audited.
   `INCOMPLETE` where exact crops, states, or interactions have not been checked.
 - The status correction and reference inventory are committed in `99c89563` and `26b04e3`; exact-head CI
   [47063133393](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47063133393) completed successfully.
-  PR #577 remains open and unmerged; the canonical installation is still on older revision `9abf0aca`.
+  At the time of this reference-inventory note, PR #577 remained open and unmerged; the canonical installation was
+  still on older revision `9abf0aca`.
 - A fresh read-only `/healthz` request to `127.0.0.1:8080` returned connection refused, and the browser inventory
   reported `The browser access host is unavailable`. No fresh authenticated browser verification or operation was
   performed; canonical Live acceptance remains outstanding.
