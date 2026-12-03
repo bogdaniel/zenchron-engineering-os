@@ -13,11 +13,12 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
   of the 22-defect count.
 - #594 has deterministic desktop/mobile screenshots for all ten routes in both modes, but reference-by-reference and
   additional-state comparisons remain incomplete. The unrelated shell E2E flake #555 is closed.
-- PR #577 remains open and unmerged. Current head `0df3ff1d7dd32c366563fcb8b19007efcee53533` passed exact-head full CI
-  [47060581300](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47060581300), including Go, macOS,
-  dashboard typecheck/build/full Playwright, and first-workflow browser checks. GitHub reports the PR mergeable; the
-  recorded reviews are comments, not an owner approval. The canonical service remains on older revision `9abf0aca`,
-  so authenticated post-deployment checks remain pending.
+- PR #577 remains open and unmerged. Latest application/test head `d4087a24f657b7b927c4239529382e1e3c4beda4` passed
+  full CI [47059198600](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47059198600). The later
+  documentation-only head `26b04e32a4ba72ab5275b8c449cac59dbddaf42c` also passed exact-head full CI
+  [47063133393](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47063133393). GitHub reports the PR
+  mergeable; the recorded reviews are comments, not an owner approval. The canonical service remains on older revision
+  `9abf0aca`, so authenticated post-deployment checks remain pending.
 
 ## Evidence and boundaries
 
@@ -1070,8 +1071,8 @@ and evidence here as each page is audited.
 - Recursively enumerated `mocks/` and compared its raster image filenames with the Reference catalog. All 16 images have
   a catalog row. This verifies image-to-page mapping, not completion of the visual comparisons; route rows remain
   `INCOMPLETE` where exact crops, states, or interactions have not been checked.
-- After the matrix status correction was committed as `99c89563fb38f19576f9ec032812b064b5cf3636`, exact-head CI run
-  [47062868644](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47062868644) was in progress.
+- The status correction and reference inventory are committed in `99c89563` and `26b04e3`; exact-head CI
+  [47063133393](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47063133393) completed successfully.
   PR #577 remains open and unmerged; the canonical installation is still on older revision `9abf0aca`.
 - A fresh read-only `/healthz` request to `127.0.0.1:8080` returned connection refused, and the browser inventory
   reported `The browser access host is unavailable`. No fresh authenticated browser verification or operation was
