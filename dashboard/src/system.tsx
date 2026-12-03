@@ -21,7 +21,8 @@ interface SystemPageProps extends SystemFacts {
   section: SystemSection;
   designPreview?: boolean;
   canManageUpdates: boolean;
-  onPendingChangesChange: (pending: boolean, saving: boolean) => void;
+  authSessionGeneration?: number;
+  onPendingChangesChange: (pending: boolean, saving: boolean, sessionGeneration?: number) => void;
 }
 
 const noActionsReason = 'Not available from the control plane';
@@ -120,7 +121,8 @@ function SystemUpdatePanel({ designPreview, canManage }: { designPreview: boolea
   </PanelCard>;
 }
 
-export function SystemPage({ section, designPreview = false, canManageUpdates, onPendingChangesChange, ...facts }: SystemPageProps) {
+export function SystemPage({ section, designPreview = false, canManageUpdates, authSessionGeneration,
+  onPendingChangesChange, ...facts }: SystemPageProps) {
   const mock = useMockSystem();
   const queryClient = useQueryClient();
   const organizationSchema = z.object({
@@ -141,6 +143,13 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, o
   const [profileDraft, setProfileDraft] = useState<SystemProfile | null>(null);
   const [profileDraftRevision, setProfileDraftRevision] = useState<number | null>(null);
   const [profileNotice, setProfileNotice] = useState('');
+  const notifyPendingChanges = (pending: boolean, saving: boolean) => {
+    if (!designPreview) {
+      const session = queryClient.getQueryData<{ authenticated?: boolean; sessionGeneration?: number }>(['auth-session']);
+      if (session?.authenticated !== true || session.sessionGeneration !== authSessionGeneration) return;
+    }
+    onPendingChangesChange(pending, saving, authSessionGeneration);
+  };
   const profileSave = useMutation({
     mutationFn: async (profile: SystemProfile) => {
       const response = await fetch('/api/v1/system/organization', {
@@ -153,17 +162,30 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, o
       if (!response.ok) throw new Error((await response.text()).trim() || `Save failed: ${response.status}`);
       return organizationSchema.shape.settings.unwrap().parse(await response.json());
     },
-    onSuccess: async (saved) => {
-      if (queryClient.getQueryData<{ authenticated?: boolean }>(['auth-session'])?.authenticated !== true) return;
+    onMutate: () => ({ sessionGeneration: authSessionGeneration }),
+    onSuccess: async (saved, _profile, context) => {
+      const session = queryClient.getQueryData<{ authenticated?: boolean; sessionGeneration?: number }>(['auth-session']);
+      if (session?.authenticated !== true || context?.sessionGeneration === undefined ||
+        session.sessionGeneration !== context.sessionGeneration) return;
       queryClient.setQueryData(['system-organization'], (current: z.infer<typeof organizationSchema> | undefined) =>
         current ? { ...current, settings: saved } : current);
       setProfileDraft(null);
       setProfileDraftRevision(null);
       setProfileNotice('Organization profile saved.');
-      onPendingChangesChange(false, false);
+      notifyPendingChanges(false, false);
       await queryClient.invalidateQueries({ queryKey: ['system-organization'] });
     },
   });
+  const previousSessionGeneration = useRef(authSessionGeneration);
+  useEffect(() => {
+    if (previousSessionGeneration.current === authSessionGeneration) return;
+    previousSessionGeneration.current = authSessionGeneration;
+    profileSave.reset();
+    setProfileDraft(null);
+    setProfileDraftRevision(null);
+    setProfileNotice('');
+    notifyPendingChanges(false, false);
+  }, [authSessionGeneration, notifyPendingChanges, profileSave]);
   const liveSource = liveSystemSource(facts);
   const storedProfile = organization.data?.settings;
   const liveProfile: SystemProfile = storedProfile
@@ -197,19 +219,19 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, o
         setProfileDraftRevision((current) => current ?? organization.data?.settings?.revision ?? 0);
         const nextProfile = { ...(profileDraft ?? liveProfile), ...change };
         setProfileDraft(nextProfile);
-        onPendingChangesChange(JSON.stringify(nextProfile) !== JSON.stringify(liveProfile), false);
+        notifyPendingChanges(JSON.stringify(nextProfile) !== JSON.stringify(liveProfile), false);
       },
       save: () => { if (profileDraft) profileSave.mutate(profileDraft); },
       discard: () => {
         profileSave.reset(); setProfileDraft(null); setProfileDraftRevision(null); setProfileNotice('');
-        onPendingChangesChange(false, false);
+        notifyPendingChanges(false, false);
         void queryClient.invalidateQueries({ queryKey: ['system-organization'] });
       },
     } : undefined,
   };
   const pendingChanges = profileSave.isPending || source.changesPending;
-  useEffect(() => onPendingChangesChange(source.changesPending, profileSave.isPending),
-    [onPendingChangesChange, profileSave.isPending, source.changesPending]);
+  useEffect(() => notifyPendingChanges(source.changesPending, profileSave.isPending),
+    [authSessionGeneration, designPreview, onPendingChangesChange, profileSave.isPending, source.changesPending]);
   useEffect(() => {
     if (designPreview || !pendingChanges) return;
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {

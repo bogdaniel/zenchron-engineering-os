@@ -74,18 +74,27 @@ function dashboardOAuthReturnPath(location: URL): string {
 const queryClient = new QueryClient();
 const dashboardHistoryPositionKey = 'zenchronDashboardHistoryPosition';
 let authSessionGeneration = 0;
-async function clearAuthenticatedQueryData() {
+async function clearProtectedQueryData(updateSessionCache = true) {
   authSessionGeneration += 1;
-  queryClient.setQueryData(['auth-session'], { authenticated: false, local: false, login: '' });
+  const cachedSession = queryClient.getQueryData<{ sessionGeneration?: number }>(['auth-session']);
+  if (updateSessionCache && cachedSession?.sessionGeneration !== undefined) {
+    queryClient.setQueryData(['auth-session'], { ...cachedSession, sessionGeneration: authSessionGeneration });
+  }
   await queryClient.cancelQueries({ predicate: (query) =>
-    query.queryKey[0] !== 'control-plane-health' && query.queryKey[0] !== 'managed-release' });
-  queryClient.setQueryData(['auth-session'], { authenticated: false, local: false, login: '' });
+    query.queryKey[0] !== 'auth-session' && query.queryKey[0] !== 'control-plane-health' &&
+    query.queryKey[0] !== 'managed-release' });
   queryClient.removeQueries({ predicate: ({ queryKey }) =>
     queryKey[0] !== 'auth-session' && queryKey[0] !== 'control-plane-health' && queryKey[0] !== 'managed-release' });
+}
+async function clearAuthenticatedQueryData() {
+  queryClient.setQueryData(['auth-session'], { authenticated: false, local: false, login: '' });
+  await clearProtectedQueryData();
+  queryClient.setQueryData(['auth-session'], { authenticated: false, local: false, login: '' });
 }
 const healthResponse = z.object({ status: z.literal('ok') });
 const authResponse = z.object({ authenticated: z.boolean(), local: z.boolean(), login: z.string(),
   avatar_url: z.string().optional(), github_write_configured: z.boolean().optional() });
+type AuthSession = z.infer<typeof authResponse> & { sessionGeneration: number };
 const workersResponse = z.array(
   z.object({
     id: z.string(),
@@ -122,8 +131,12 @@ function App() {
   const [settingsSaveInProgress, setSettingsSaveInProgress] = useState(false);
   const settingsSavePendingRef = useRef(settingsSaveInProgress);
   settingsSavePendingRef.current = settingsSaveInProgress;
+  const activeAuthSessionGeneration = useRef<number | null>(null);
+  const [currentAuthSessionGeneration, setCurrentAuthSessionGeneration] = useState(authSessionGeneration);
   const historyPositionRef = useRef(0);
-  const updateSettingsPending = useCallback((pending: boolean, saving: boolean) => {
+  const updateSettingsPending = useCallback((pending: boolean, saving: boolean, sessionGeneration?: number) => {
+    const currentSession = queryClient.getQueryData<AuthSession>(['auth-session']);
+    if (sessionGeneration !== undefined && currentSession?.sessionGeneration !== sessionGeneration) return;
     settingsPendingRef.current = pending;
     setSettingsHasPendingChanges(pending);
     settingsSavePendingRef.current = saving;
@@ -219,14 +232,46 @@ function App() {
       const response = await fetch('/api/v1/auth/session', { signal });
       if (!response.ok) throw Object.assign(new Error(`Session check failed: ${response.status}`), { status: response.status });
       const session = authResponse.parse(await response.json());
-      return generation === authSessionGeneration ? session : { authenticated: false, local: false, login: '' };
+      if (generation !== authSessionGeneration) return { authenticated: false, local: false, login: '',
+        sessionGeneration: authSessionGeneration };
+      const previousSession = queryClient.getQueryData<AuthSession>(['auth-session']);
+      if (previousSession?.authenticated && session.authenticated &&
+        (previousSession.login !== session.login || previousSession.local !== session.local)) {
+        await clearProtectedQueryData();
+      }
+      return { ...session, sessionGeneration: authSessionGeneration };
     },
     retry: false,
   });
   const unauthorized = (auth.error as (Error & { status?: number }) | null)?.status === 401;
+  const endAuthenticatedSession = useCallback(async () => {
+    const cachedSession = queryClient.getQueryData<AuthSession>(['auth-session']);
+    if (activeAuthSessionGeneration.current === null && cachedSession?.authenticated !== true) return;
+    activeAuthSessionGeneration.current = null;
+    updateSettingsPending(false, false);
+    await clearAuthenticatedQueryData();
+  }, [updateSettingsPending]);
   useEffect(() => {
-    if (unauthorized) void clearAuthenticatedQueryData();
-  }, [unauthorized]);
+    if (auth.data?.authenticated === true && !unauthorized && !auth.isError && auth.data.sessionGeneration !== undefined) {
+      const previousGeneration = activeAuthSessionGeneration.current;
+      if (previousGeneration !== null && previousGeneration !== auth.data.sessionGeneration) {
+        updateSettingsPending(false, false);
+      }
+      activeAuthSessionGeneration.current = auth.data.sessionGeneration;
+      setCurrentAuthSessionGeneration(auth.data.sessionGeneration);
+      return;
+    }
+    if (unauthorized || auth.data?.authenticated === false) {
+      void endAuthenticatedSession();
+      return;
+    }
+    if (auth.isError && activeAuthSessionGeneration.current !== null) {
+      activeAuthSessionGeneration.current = null;
+      updateSettingsPending(false, false);
+      void clearProtectedQueryData(false).then(() => setCurrentAuthSessionGeneration(authSessionGeneration));
+    }
+  }, [auth.data?.authenticated, auth.data?.sessionGeneration, auth.isError, endAuthenticatedSession,
+    unauthorized, updateSettingsPending]);
   // Mock shows the approved fixtures and never calls a mutation endpoint; Live uses the control plane and
   // requires a session. Both render the same pages. Hash-only navigation keeps `?mode=` in the address.
   const previewPage = mode === 'mock' && !loginRoute;
@@ -400,7 +445,7 @@ function App() {
                 try {
                   const response = await fetch('/api/v1/auth/logout', { method: 'POST' });
                   if (!response.ok) throw new Error(`Sign-out failed: ${response.status}`);
-                  await clearAuthenticatedQueryData();
+                  await endAuthenticatedSession();
                 } catch {
                   setLogoutError('Sign-out could not be confirmed. Please try again.');
                 }
@@ -468,6 +513,7 @@ function App() {
               key={mode}
               section={activePage === 'settings' ? 'settings' : 'integrations'}
               designPreview={previewPage}
+              authSessionGeneration={currentAuthSessionGeneration}
               canManageUpdates={localDevelopment}
               onPendingChangesChange={updateSettingsPending}
               apiOnline={!previewPage && health.isSuccess}

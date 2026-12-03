@@ -272,7 +272,11 @@ test('a session refresh that finishes after sign-out cannot restore the old sess
   await logoutResponse;
   await expect(page.getByRole('link', { name: 'Continue with GitHub' })).toBeVisible();
 
+  const staleRefreshPromise = page.waitForResponse((response) => response.url().endsWith('/api/v1/auth/session'));
   releaseRefresh();
+  const staleRefresh = await staleRefreshPromise;
+  await staleRefresh.finished();
+  await page.waitForLoadState('networkidle');
   await expect(page.getByRole('link', { name: 'Continue with GitHub' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
   expect(sessionChecks).toBe(2);
@@ -320,11 +324,126 @@ test('a settings save finishing after sign-out cannot show protected settings or
   await expect(page.getByRole('heading', { name: 'Zenchron Engineering' })).toBeVisible();
 
   releaseSave();
-  await savedResponse;
+  const completedSave = await savedResponse;
+  await completedSave.finished();
+  await page.waitForLoadState('networkidle');
   await expect(page.getByRole('heading', { name: 'Zenchron Engineering' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Organization Name' })).toHaveCount(0);
   expect(protectedReadsAfterSignOut).toBe(0);
+});
+
+test('a late organization save cannot overwrite a new account draft', async ({ page }) => {
+  let sessionChecks = 0;
+  let account = 'Previous account';
+  let markSaveStarted: () => void = () => {};
+  let releaseSave: () => void = () => {};
+  let markNewProfileLoaded: () => void = () => {};
+  const saveStarted = new Promise<void>((resolve) => { markSaveStarted = resolve; });
+  const saveReleased = new Promise<void>((resolve) => { releaseSave = resolve; });
+  const newProfileLoaded = new Promise<void>((resolve) => { markNewProfileLoaded = resolve; });
+  const previousProfile = { revision: 1, name: 'Previous account profile', slug: 'previous-account', timezone: 'UTC',
+    default_product_id: 'product-1', updated_at: '2026-12-03T00:00:00Z' };
+  const nextProfile = { revision: 4, name: 'Next account profile', slug: 'next-account', timezone: 'Europe/Bucharest',
+    default_product_id: 'product-1', updated_at: '2026-12-03T00:00:00Z' };
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/v1/auth/session') {
+      sessionChecks += 1;
+      return route.fulfill({ json: { authenticated: true, local: false,
+        login: sessionChecks === 1 ? 'Previous account' : 'Next account' } });
+    }
+    if (path === '/api/v1/system/organization' && request.method() === 'GET') {
+      if (account === 'Next account') markNewProfileLoaded();
+      return route.fulfill({ json: { settings: account === 'Next account' ? nextProfile : previousProfile,
+        can_edit: true, products: [{ id: 'product-1', name: 'Core Product' }] } });
+    }
+    if (path === '/api/v1/system/organization' && request.method() === 'PUT') {
+      markSaveStarted();
+      await saveReleased;
+      return route.fulfill({ json: { ...previousProfile, name: 'Saved for previous account' } });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+
+  await page.goto('/?mode=live#settings');
+  const name = page.getByRole('textbox', { name: 'Organization Name' });
+  await name.fill('Previous account edit');
+  await page.getByRole('button', { name: /Save Changes/ }).click();
+  await saveStarted;
+
+  account = 'Next account';
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => sessionChecks).toBe(2);
+  await newProfileLoaded;
+  await expect(name).toHaveValue('Next account profile');
+  await name.fill('Next account draft');
+
+  const savedResponse = page.waitForResponse((response) => response.request().method() === 'PUT' &&
+    response.url().endsWith('/api/v1/system/organization'));
+  releaseSave();
+  const response = await savedResponse;
+  await response.finished();
+  await page.waitForLoadState('networkidle');
+  await expect(name).toHaveValue('Next account draft');
+  await expect(page.getByText('Organization profile saved.', { exact: true })).toHaveCount(0);
+
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Overview' }).click();
+  await expect(page).toHaveURL(/#settings$/);
+  await page.getByRole('button', { name: 'Discard Changes' }).click();
+  await expect(name).toHaveValue('Next account profile');
+});
+
+test('a session check failure ends pending-settings navigation protection', async ({ page }) => {
+  let sessionChecks = 0;
+  let markSaveStarted: () => void = () => {};
+  let releaseSave: () => void = () => {};
+  const saveStarted = new Promise<void>((resolve) => { markSaveStarted = resolve; });
+  const saveReleased = new Promise<void>((resolve) => { releaseSave = resolve; });
+  const savedProfile = { revision: 1, name: 'Previous account profile', slug: 'previous-account', timezone: 'UTC',
+    default_product_id: 'product-1', updated_at: '2026-12-03T00:00:00Z' };
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/v1/auth/session') {
+      sessionChecks += 1;
+      return sessionChecks === 1
+        ? route.fulfill({ json: { authenticated: true, local: false, login: 'Previous account' } })
+        : route.fulfill({ status: 503, body: 'session check unavailable' });
+    }
+    if (path === '/api/v1/system/organization' && request.method() === 'GET') return route.fulfill({ json: {
+      settings: savedProfile, can_edit: true, products: [{ id: 'product-1', name: 'Core Product' }],
+    } });
+    if (path === '/api/v1/system/organization' && request.method() === 'PUT') {
+      markSaveStarted();
+      await saveReleased;
+      return route.fulfill({ json: { ...savedProfile, name: 'Saved after session check failed' } });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+
+  await page.goto('/?mode=live#settings');
+  await page.getByRole('textbox', { name: 'Organization Name' }).fill('Save in progress');
+  await page.getByRole('button', { name: /Save Changes/ }).click();
+  await saveStarted;
+  const unavailableSession = page.waitForResponse((response) => response.url().endsWith('/api/v1/auth/session') &&
+    response.status() === 503);
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  const failedSession = await unavailableSession;
+  await failedSession.finished();
+  await expect(page.getByRole('heading', { name: 'Session check unavailable' })).toBeVisible();
+
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Overview' }).click();
+  await expect(page).toHaveURL(/#overview$/);
+  const pendingSave = page.waitForResponse((response) => response.request().method() === 'PUT' &&
+    response.url().endsWith('/api/v1/system/organization'));
+  releaseSave();
+  const savedResponse = await pendingSave;
+  await savedResponse.finished();
+  await expect(page.getByRole('heading', { name: 'Session check unavailable' })).toBeVisible();
+  await expect(page.getByText('Organization profile saved.', { exact: true })).toHaveCount(0);
 });
 
 test('an unauthenticated session response clears protected data and polling', async ({ page }) => {
@@ -332,21 +451,33 @@ test('an unauthenticated session response clears protected data and polling', as
   let protectedRequests = 0;
   await page.clock.install();
   await page.route('**/api/v1/**', (route) => {
-    const path = new URL(route.request().url()).pathname;
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
     if (path === '/api/v1/auth/session') {
       sessionChecks += 1;
       return route.fulfill({ json: sessionChecks === 1
         ? { authenticated: true, local: false, login: 'Previous account' }
         : { authenticated: false, local: false, login: '' } });
     }
-    if (path === '/api/v1/action-required') return route.fulfill({ status: 401, body: 'session expired' });
+    if (path === '/api/v1/system/organization' && request.method() === 'GET') return route.fulfill({ json: {
+      settings: { revision: 1, name: 'Protected organization', slug: 'protected-organization', timezone: 'UTC',
+        default_product_id: '', updated_at: '2026-01-15T12:00:00Z' }, can_edit: false, products: [],
+    } });
     protectedRequests += 1;
     return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
   });
 
-  await page.goto('/?mode=live#overview');
+  await page.goto('/?mode=live#settings');
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Organization Name' })).toHaveValue('Protected organization');
+  const sessionRefresh = page.waitForResponse((response) => response.url().endsWith('/api/v1/auth/session'));
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  const response = await sessionRefresh;
+  await response.finished();
+  await page.waitForLoadState('networkidle');
   await expect(page.getByRole('link', { name: 'Continue with GitHub' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Organization Name' })).toHaveCount(0);
+  await expect(page.getByText('Protected organization', { exact: true })).toHaveCount(0);
   expect(sessionChecks).toBe(2);
   const readsAfterExpiry = protectedRequests;
   await page.clock.fastForward(10_000);
