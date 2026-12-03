@@ -816,3 +816,17 @@ and evidence here as each page is audited.
   Results were 1, 2, 1, and 4 passed respectively. These verify UI/API contracts against controlled responses and an
   isolated control plane, not authenticated writes to canonical Live. No application source changed in these
   rechecks; PR #577 remains unmerged and the installed build remains `9abf0aca88517721ae843095da806e62e33e9cba`.
+
+## Reports reference tooltip regression (2026-12-03)
+
+- The Reports reference shows the Jan 30 delivery tooltip. Added a screenshot assertion for the delivery chart panel
+  after hovering the final fixture point; it checks the visual state containing `42` merged PRs/week and `13.6` hours
+  cycle time. Captured and inspected `dashboard/e2e/reports-preview.spec.ts-snapshots/reports-delivery-jan-30-tooltip-darwin.png`.
+- The tooltip values are asserted on every platform; the additional pixel baseline is compared on macOS only because
+  this workstation cannot render the Linux browser baseline. The existing all-route screenshot suite continues to
+  cover the Reports route on both macOS and Linux at desktop and mobile sizes. This adds one reference state to #594;
+  reference-by-reference visual comparison remains incomplete.
+- `npm run test:e2e -- e2e/reports-preview.spec.ts` passed all 4 tests, including the new screenshot assertion.
+  `npm run typecheck`, `go vet ./...`, `gofmt -l $(git ls-files '*.go')`,
+  `python3 scripts/check_file_sizes.py`, and `git diff --check` passed. The file-size check reports the repository's
+  existing WARN/REVIEW files only. The test and matrix update are not yet committed or included in PR #577.

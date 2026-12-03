@@ -155,6 +155,11 @@ test('local Reports mock renders its fixture without protected reads or exports'
   await expect(deliveryTooltip).toContainText('Jan 30');
   await expect(deliveryTooltip).toContainText('13.6');
   await expect(deliveryTooltip).toContainText('42');
+  if ((globalThis as typeof globalThis & { process?: { platform?: string } }).process?.platform === 'darwin') {
+    await expect(page.locator('.delivery-velocity-panel')).toHaveScreenshot('reports-delivery-jan-30-tooltip.png', {
+      animations: 'disabled',
+    });
+  }
   await page.mouse.move(10, 10);
   const ciChartLabels = await page.locator('.reports-ci-chart text').allTextContents();
   expect(ciChartLabels).toEqual(expect.arrayContaining(['Runs', '0', '500', '1K', '1.5K', '2K', '2.5K']));
