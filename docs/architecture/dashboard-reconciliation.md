@@ -829,4 +829,5 @@ and evidence here as each page is audited.
 - `npm run test:e2e -- e2e/reports-preview.spec.ts` passed all 4 tests, including the new screenshot assertion.
   `npm run typecheck`, `go vet ./...`, `gofmt -l $(git ls-files '*.go')`,
   `python3 scripts/check_file_sizes.py`, and `git diff --check` passed. The file-size check reports the repository's
-  existing WARN/REVIEW files only. The test and matrix update are not yet committed or included in PR #577.
+  existing WARN/REVIEW files only. The test, snapshot and matrix update are in commit `dd90e8d` on PR #577; exact-head
+  CI has not yet reported a result.
