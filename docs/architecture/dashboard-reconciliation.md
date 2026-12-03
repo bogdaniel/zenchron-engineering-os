@@ -859,3 +859,15 @@ and evidence here as each page is audited.
 - These are Playwright browser tests with controlled API fixtures; they verify client integration contracts but are
   not authenticated calls to the canonical control plane or GitHub. Existing canonical read-only Reports checks are
   recorded above. No application source changed.
+
+## Settings and route-boundary regression recheck (2026-12-03)
+
+- `npm run test:e2e -- e2e/system.spec.ts e2e/integrations-preview.spec.ts` passed all 13 tests. This rechecks Live
+  settings draft/reload/forward/mode-switch guards, supported save and API-failure draft retention, active rail
+  keyboard navigation in Mock and isolated Live, runtime/provider states, Mock-only integration fixture behavior,
+  and scrolled-route navigation back to Settings.
+- `npm run test:e2e -- e2e/dashboard-regression.spec.ts` passed all 4 tests: all ten routes in both modes at desktop
+  and mobile sizes, overflow, sidebar navigation, mode isolation/no writes, and Settings history navigation.
+- Both commands use the repository's isolated local browser/control-plane fixtures. They do not prove canonical Live
+  organization-settings persistence or post-deployment Settings behavior; the installed revision remains older than
+  PR #577. No application source or Live data changed.
