@@ -1146,3 +1146,9 @@ pending canonical checks.
 
 - `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'Projects does not show cached Live inventory after switching to Mock'` passed (1 test). The canary checkout and worker disappear after switching to Mock, and neither Projects nor Agent Runs receives another request. This uses isolated API fixtures, not the canonical authenticated browser.
 - Issue [#595](https://github.com/bogdaniel/zenchron-engineering-os/issues/595) remains open pending canonical post-merge verification; no Live mutation was attempted.
+
+
+## Mock health-polling boundary rerun (2026-12-04)
+
+- `cd dashboard && npm run test:e2e -- e2e/mode-host-boundary.spec.ts --grep 'local Mock mode requests no Live endpoints beyond session verification'` passed (1 test) on current `main`. With a controlled clock, Mock issued no Live endpoint requests beyond session verification, Live health appeared after switching to Live, and advancing five seconds after returning to Mock produced no additional health poll.
+- The test uses isolated browser/API fixtures. Canonical network verification remains unavailable because the local authenticated service refuses connections; issue [#596](https://github.com/bogdaniel/zenchron-engineering-os/issues/596) remains open.
