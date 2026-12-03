@@ -1018,6 +1018,7 @@ and evidence here as each page is audited.
 - `npm run test:e2e -- e2e/report-summary-metrics.spec.ts` passed both tests locally; the Darwin desktop/mobile
   captures and Linux CI desktop/mobile captures were visually inspected against `reports-image-gen-7(1).png` and the
   existing Reports route baseline. The first CI attempt [47048823902](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47048823902)
-  failed only because the two Linux baselines did not yet exist; those reviewed captures are now added. Exact-head CI
-  after adding them is pending. This adds one populated Live visual state; reference and interaction audits remain
-  incomplete, so #594 stays open.
+  failed only because the two Linux baselines did not yet exist; those reviewed captures are now added. Exact-head full
+  CI [47050193182](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47050193182) passed on `d96cef7`,
+  including the full dashboard Playwright suite. This adds one populated Live visual state; reference and interaction
+  audits remain incomplete, so #594 stays open.
