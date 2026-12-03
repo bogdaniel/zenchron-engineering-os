@@ -112,8 +112,8 @@ export function RepositoryRequests({ opened, onClose, onOpenProduct }: {
         {workers.isError && <LoadFailure message={workers.error.message} onRetry={() => void workers.refetch()} />}
         <Checkbox label="Private repository" checked={isPrivate} onChange={(event) => setIsPrivate(event.currentTarget.checked)} />
         <Button type="submit" disabled={busy || !owner || !name.trim() || !workerID} loading={create.isPending}>Create request</Button>
-        <Text size="xs" c="dimmed">Nothing is created until you authorize on GitHub. The worker clones with its own
-          credentials and must list the repository in its worker.json.</Text>
+        <Text size="xs" c="dimmed">Nothing is created until you authorize on GitHub. The worker clones with its own Git
+          credentials and serves repositories of the GitHub account it is signed in to.</Text>
       </form>}
     {operationError && <Text className="form-error" role="alert" mt="xs">{operationError}</Text>}
     <Text fw={600} size="sm" mt="md" component="h3">Requests</Text>
