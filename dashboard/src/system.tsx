@@ -140,6 +140,7 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, o
   });
   const [profileDraft, setProfileDraft] = useState<SystemProfile | null>(null);
   const [profileDraftRevision, setProfileDraftRevision] = useState<number | null>(null);
+  const [profileConflict, setProfileConflict] = useState(false);
   const [profileNotice, setProfileNotice] = useState('');
   const profileSave = useMutation({
     mutationFn: async (profile: SystemProfile) => {
@@ -150,6 +151,10 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, o
           name: profile.name, slug: profile.slug, timezone: profile.timezone, default_product_id: profile.product,
         }),
       });
+      if (response.status === 409) {
+        setProfileConflict(true);
+        void queryClient.invalidateQueries({ queryKey: ['system-organization'] });
+      }
       if (!response.ok) throw new Error((await response.text()).trim() || `Save failed: ${response.status}`);
       return organizationSchema.shape.settings.unwrap().parse(await response.json());
     },
@@ -158,9 +163,9 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, o
         current ? { ...current, settings: saved } : current);
       setProfileDraft(null);
       setProfileDraftRevision(null);
+      setProfileConflict(false);
       setProfileNotice('Organization profile saved.');
       onPendingChangesChange(false, false);
-      await queryClient.invalidateQueries({ queryKey: ['system-organization'] });
     },
   });
   const liveSource = liveSystemSource(facts);
@@ -170,6 +175,13 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, o
       product: storedProfile.default_product_id }
     : organization.data?.can_edit ? { name: '', slug: '', timezone: '', product: '' }
       : { name: 'Unavailable', slug: 'Unavailable', timezone: 'Unavailable', product: 'Unavailable' };
+  useEffect(() => {
+    if (!profileDraft || JSON.stringify(profileDraft) !== JSON.stringify(liveProfile)) return;
+    setProfileDraft(null);
+    setProfileDraftRevision(null);
+    setProfileConflict(false);
+    onPendingChangesChange(false, false);
+  }, [liveProfile, onPendingChangesChange, profileDraft]);
   const source: SystemSource = designPreview ? mock : {
     ...liveSource,
     profile: profileDraft ?? liveProfile,
@@ -200,7 +212,7 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, o
       },
       save: () => { if (profileDraft) profileSave.mutate(profileDraft); },
       discard: () => {
-        profileSave.reset(); setProfileDraft(null); setProfileDraftRevision(null); setProfileNotice('');
+        profileSave.reset(); setProfileDraft(null); setProfileDraftRevision(null); setProfileConflict(false); setProfileNotice('');
         onPendingChangesChange(false, false);
         void queryClient.invalidateQueries({ queryKey: ['system-organization'] });
       },
@@ -262,7 +274,16 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, o
         <AuditTable events={audit.events} className="system-preview-audit-table" />
       </Modal>
 
-      <SystemWorkspace section={section} source={source} onShowAudit={() => setAuditOpen(true)} />
+      <SystemWorkspace section={section} source={source} onShowAudit={() => setAuditOpen(true)}
+        profileConflict={profileConflict} canUseProfileRevision={organization.isSuccess && !organization.isFetching}
+        currentProfile={storedProfile}
+        onUseProfileRevision={() => {
+          if (!storedProfile) return;
+          setProfileDraftRevision(storedProfile.revision);
+          setProfileConflict(false);
+          profileSave.reset();
+          setProfileNotice('Your edits are retained. Review them against the saved profile before saving again.');
+        }} />
       {section === 'settings' && <>
         {!designPreview && canManageUpdates && (facts.githubLogin
           ? <SystemStatusCompanionPanel />
@@ -286,7 +307,15 @@ function ManagedOAuthSetupPanel() {
   </PanelCard>;
 }
 
-function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSection; source: SystemSource; onShowAudit: () => void }) {
+function SystemWorkspace({ section, source, onShowAudit, profileConflict, canUseProfileRevision, currentProfile, onUseProfileRevision }: {
+  section: SystemSection;
+  source: SystemSource;
+  onShowAudit: () => void;
+  profileConflict: boolean;
+  canUseProfileRevision: boolean;
+  currentProfile: { revision: number; name: string; slug: string; timezone: string; default_product_id: string } | null | undefined;
+  onUseProfileRevision: () => void;
+}) {
   const { actions, profileActions, profile, controller, audit } = source;
   const [category, setCategory] = useState('All');
   const [selectedSettingsSection, setSelectedSettingsSection] = useState('profile');
@@ -457,6 +486,22 @@ function SystemWorkspace({ section, source, onShowAudit }: { section: SystemSect
               onChange={profileActions ? (product) => profileActions.setProfile({ product }) : actions && ((product) => actions.setProfile({ product }))} />
           </div>
           {profileValidationError && <p className="system-preview-note" role="alert">{profileValidationError}</p>}
+          {profileConflict && <div role="alert" aria-label="Organization profile conflict" className="system-preview-note">
+            <p>These saved values changed while you were editing. Your draft is retained below; review the current profile before retrying.</p>
+            {currentProfile && <dl>
+              <dt>Saved revision</dt><dd>{currentProfile.revision}</dd>
+              <dt>Organization Name</dt><dd>{currentProfile.name}</dd>
+              <dt>Organization Slug</dt><dd>{currentProfile.slug}</dd>
+              <dt>Timezone</dt><dd>{currentProfile.timezone}</dd>
+              <dt>Default Product</dt><dd>{currentProfile.default_product_id}</dd>
+            </dl>}
+            <button type="button" disabled={!canUseProfileRevision || !currentProfile}
+              onClick={onUseProfileRevision}>Keep my edits and use revision {currentProfile?.revision ?? '…'}</button>
+            <button type="button" onClick={() => {
+              if (!window.confirm('Discard your organization profile edits and load the saved values?')) return;
+              profileActions?.discard();
+            }}>Discard edits and load saved values</button>
+          </div>}
           {source.notes.profile === 'Organization profile could not be loaded.'
             ? <p className="system-preview-note" role="alert">{source.notes.profile}</p> : note('profile')}
         </PanelCard>
