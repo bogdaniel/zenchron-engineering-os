@@ -178,6 +178,26 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
   const details = source.view.details(item);
   const favorite = source.favorites?.ids.includes(item.id) ?? false;
 
+  function navigateTabs(event: React.KeyboardEvent<HTMLButtonElement>) {
+    const tabs = Array.from(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []);
+    const currentIndex = tabs.indexOf(event.currentTarget);
+    if (currentIndex < 0) return;
+
+    let nextIndex: number;
+    switch (event.key) {
+      case 'ArrowRight': nextIndex = (currentIndex + 1) % tabs.length; break;
+      case 'ArrowLeft': nextIndex = (currentIndex - 1 + tabs.length) % tabs.length; break;
+      case 'Home': nextIndex = 0; break;
+      case 'End': nextIndex = tabs.length - 1; break;
+      default: return;
+    }
+
+    event.preventDefault();
+    tabs[nextIndex].focus();
+    onEditing(false);
+    onTab(detailTabs[nextIndex][0]);
+  }
+
   async function copyLink() {
     const url = new URL(window.location.href);
     url.searchParams.set('objective', item.id);
@@ -227,6 +247,7 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
     </div>
     <div className="objective-detail-tabs" role="tablist" aria-label="Objective details">
       {detailTabs.map(([id, label, Icon]) => <button key={id} type="button" role="tab" aria-selected={tab === id}
+        tabIndex={tab === id ? 0 : -1} onKeyDown={navigateTabs}
         className={tab === id ? 'active' : ''} onClick={() => { onEditing(false); onTab(id); }}>
         <Icon size={13} aria-hidden="true" />{label}</button>)}
     </div>

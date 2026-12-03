@@ -877,6 +877,38 @@ test('Live Objective detail copies its deep link and opens unavailable related P
   expect(writes).toEqual([]);
 });
 
+test('Objective detail tabs support keyboard navigation in Mock and Live', async ({ page }) => {
+  await useLocalSession(page);
+  await page.route('**/api/v1/objectives', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify(objectives),
+  }));
+
+  for (const mode of ['mock', 'live'] as const) {
+    await page.goto(`http://127.0.0.1:${dashboardPort}/?mode=${mode}#objectives`);
+    const tabs = page.getByRole('tablist', { name: 'Objective details' });
+    const overview = tabs.getByRole('tab', { name: 'Overview', exact: true });
+    const plan = tabs.getByRole('tab', { name: 'Plan', exact: true });
+    const activity = tabs.getByRole('tab', { name: 'Activity', exact: true });
+
+    await expect(overview).toHaveAttribute('tabindex', '0');
+    await expect(plan).toHaveAttribute('tabindex', '-1');
+    await overview.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(plan).toBeFocused();
+    await expect(plan).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('End');
+    await expect(activity).toBeFocused();
+    await expect(activity).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowRight');
+    await expect(overview).toBeFocused();
+    await expect(overview).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowLeft');
+    await expect(activity).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(overview).toBeFocused();
+  }
+});
+
 test('Objectives in Live reports failed loads and saves without showing fixtures', async ({ page }) => {
   await useLocalSession(page);
   let listStatus = 500;

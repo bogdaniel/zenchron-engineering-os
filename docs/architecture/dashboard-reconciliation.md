@@ -5,17 +5,18 @@ in source or a test. `INCOMPLETE` means the row has not had a full real-browser 
 
 ## Issue and PR status (2026-12-03)
 
-- The current branch contains fixes for 19 tracked dashboard defects: #303, #572, #574–#576, #579–#585,
-  #591–#593, and #595–#598. These issues remain open until the reviewed branch is deployed and their acceptance
+- The current branch contains fixes for 20 tracked dashboard defects: #303, #572, #574–#576, #579–#585,
+  #591–#593, #595–#599. These issues remain open until the reviewed branch is deployed and their acceptance
   checks are verified; implementation and isolated tests do not count as issue closure.
 - The owner-approved Live Settings and Workflow Builder scopes (#573 and #578) are implemented on the branch but
   remain open pending review, deployment, and canonical authenticated verification. They are feature issues, not part
-  of the 19-defect count.
+  of the 20-defect count.
 - #594 has deterministic desktop/mobile screenshots for all ten routes in both modes, but reference-by-reference and
   additional-state comparisons remain incomplete. The unrelated shell E2E flake #555 is closed.
-- PR #577 remains open. Exact-head full CI [47041604474](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47041604474)
-  passed on `fa7ce26`, including the full dashboard Playwright suite with populated Live Overview snapshots on Linux.
-  The canonical service is healthy at installed revision `9abf0aca`, which predates the branch.
+- PR #577 remains open. The preceding branch head `81cbb2903d720283114be15bc0d8e2d9332f48d3` passed full CI
+  [47051278084](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47051278084), including the full
+  dashboard Playwright suite. This does not include the current #599 keyboard-navigation change, which still needs
+  exact-head CI. The canonical service is healthy at installed revision `9abf0aca`, which predates the branch.
 
 ## Evidence and boundaries
 
@@ -430,7 +431,7 @@ worker. The full scenario tests use isolated APIs and a test worker, not the can
 |---|---|---|---|---|
 | Product/owner/status/quarter filters, search, Objectives/Planning/Roadmap tabs, Table/Cards/Kanban views, pagination | Filter one objective set consistently across views and show empty/loading/failure states with a usable retry | `PASS`: cross-view records, quarter filter, create/edit, deep links, empty states and responsive layout covered | `INCOMPLETE`: approved layout, create/edit API payloads, quarter/pagination behavior and error states have isolated browser coverage; full combinations and keyboard view switching remain unverified | `objectives-views.spec.ts`; `/api/v1/objectives` and product catalog |
 | New Objective and detail Edit forms: title, owner, due date, status, progress, product | Validate inputs and persist only supported objective fields; preserve values on failure | `PASS`: create/edit are local and do not call Live mutations | `PASS` for isolated POST/PATCH payloads and persistence; canonical creation was verified but has no API delete/archive cleanup path | `objectives-views.spec.ts`, `home.spec.ts`; Objective API |
-| Objective table selection, row actions, favorite, copy link, Overview/Plan/Pull Requests/Activity tabs | Keep selected details aligned with filtered rows and navigate to the correct related state | `INCOMPLETE`: Mock favorite toggle, copied link, and View activity action are covered; remaining detail actions are not all exercised | `INCOMPLETE`: isolated Live browser regression confirms favorites stay disabled without persistence, the copied deep link targets the Live Objective, and the View related PRs menu opens its honest unavailable state; other details/actions and canonical route behavior remain unaudited | `ObjectiveDetail.tsx`, `objectives-views.spec.ts`, `orchestration.spec.ts` |
+| Objective table selection, row actions, favorite, copy link, Overview/Plan/Pull Requests/Activity tabs | Keep selected details aligned with filtered rows and navigate to the correct related state | `INCOMPLETE`: keyboard focus and ArrowLeft/ArrowRight/Home/End navigation across the detail tablist are covered in Mock; remaining detail actions are not all exercised | `INCOMPLETE`: isolated Live browser regression confirms disabled favorites without persistence, the copied deep link targets the Live Objective, honest unavailable related PRs, and keyboard detail-tab navigation; remaining actions and canonical route behavior remain unaudited | `ObjectiveDetail.tsx`, `objectives-views.spec.ts`, `orchestration.spec.ts`; #599 |
 | Plan proposer: checkout, workflow/planner strategy, eligible planner, optional workflow guidance, Propose plan | Require linked online checkout and a runnable workflow or read-only planner; persist the exact selected provenance | `NOT_APPLICABLE`: proposal is disabled and no real operation is sent | `PASS` in isolated control-plane/worker integration for workflow and planner provenance; invalid checkout/workflow and offline CLI cases refuse submission | `ObjectivePlanPanel.tsx`, `orchestration.spec.ts`, `workflow-builder-plan.spec.ts`; plan proposal APIs |
 | Plan revisions, retry load, Approve plan | Show the current revision/status/problems, gate approval on worker/readiness/policy state, and only approve the displayed proposal | `PASS`: sample plan is read-only and proposal/approval remain disabled | `PASS` in isolated API/worker tests for revision display, empty/error/retry paths, refused approval and eligible approval; canonical persisted plan was inspected read-only | `orchestration.spec.ts`, `workflow-builder-plan.spec.ts`; persisted plan revisions and decision APIs |
 | WorkGraph units, status, decisions and handoff messages | Show each unit's persisted state; accept bounded decision text; keep the run/decision link on the correct graph revision | `NOT_APPLICABLE`: sample Plan is illustrative and does not create a WorkGraph | `PASS` in isolated governed run for approval, decisions, review, remediation, integration and persisted messages; loading/failure states covered; not a managed-worker execution | `orchestration.spec.ts`; WorkGraph and graph-message APIs; test worker |
@@ -619,6 +620,7 @@ Relevant open dashboard issues verified on 2026-12-02:
 - [#596](https://github.com/bogdaniel/zenchron-engineering-os/issues/596): the shared shell polled `/healthz` every five seconds in local Mock despite the documented session-only boundary. `health` is now disabled in Mock; the controlled-clock mode-host browser test verifies no initial Live endpoint reads and that polling stops after Live→Mock. Exact-head CI run [46920565066](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46920565066) passed. Canonical network verification awaits review/deployment.
 - [#597](https://github.com/bogdaniel/zenchron-engineering-os/issues/597): Mock provider category badges were hardcoded and disagreed with the rendered fixture. Counts now derive from the shared provider category list and each mode's own provider records; focused Mock/Live browser assertions pass. Refreshed desktop/mobile Darwin/Linux route baselines show the inspected 10-provider fixture; the focused route screenshot test passes, and exact-head CI [46933801260](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/46933801260) passes on `042c8ac`. Keep open pending PR review and canonical post-deployment verification.
 - [#598](https://github.com/bogdaniel/zenchron-engineering-os/issues/598): Mock Product Workspace Knowledge selected an empty section. The branch now mounts its explicit unavailable state without API traffic and removes the no-op View All action; the focused browser test and desktop/mobile screenshot checks passed in prior runs. The installed `9abf0aca8851` build still needs the branch deployed and canonical Mock recheck.
+- [#599](https://github.com/bogdaniel/zenchron-engineering-os/issues/599): Objective details tabs lacked keyboard focus management and arrow navigation in both modes. The active tab now has the only tab stop; Left/Right wrap and Home/End select the expected tab. The pre-fix regression failed, the focused Mock/isolated-Live test passed, and the complete 18-test Objectives views spec passed. Canonical post-deployment verification remains pending.
 - [#303](https://github.com/bogdaniel/zenchron-engineering-os/issues/303): Agents rendered its page-specific title as `h2`; a generic “Good morning” `h1` was present in the shared shell. The route regression failed before the fix because the named Agents level-1 heading was absent. Agents now explicitly renders its title as `h1`, and the Mock/Live route test asserts it. Canonical verification awaits review, deployment, and post-deployment check.
 
 - [#540](https://github.com/bogdaniel/zenchron-engineering-os/issues/540) and [#531](https://github.com/bogdaniel/zenchron-engineering-os/issues/531): Product Workspace/project creation and folder selection remain tracked capability gaps. For #531, the companion currently authenticates only `GET /api/v1/system/status` with a status-scoped grant; it has no command channel to open `NSOpenPanel` or request a worker restart. Reusing the status credential for folder selection or worker control would expand its current authority. The implementation therefore needs a separately defined, narrowly scoped authorization and request lifecycle before it can safely fulfill the issue's "paired companion" flow; no local paths should be sent to the control plane. Issue [#544](https://github.com/bogdaniel/zenchron-engineering-os/issues/544) is open with state `reopened`: merged PR #554 (`b64f3bc`) persists the first hostname-derived ID, and the installed-release upgrade was verified to retain the existing worker ID and repository links. The remaining hostname-change/restart check is explicitly reserved for the owner because it changes machine settings; do not change the live hostname for automation.
@@ -991,7 +993,7 @@ and evidence here as each page is audited.
 - The canonical launcher `./dev.sh` was retried. It exited with `managed control plane did not report the active
   release: context deadline exceeded`; `http://127.0.0.1:8080/healthz` returned connection refused (HTTP 000).
   The installed dashboard remains unavailable for current-branch authenticated verification. No browser write was
-  attempted. The PR is still unmerged, and the 19 defect issues plus #573/#578 remain open pending canonical checks.
+  attempted. The PR is still unmerged, and the 20 defect issues plus #573/#578 remain open pending canonical checks.
 
 ## Canonical availability recheck (2026-12-03)
 
@@ -1022,3 +1024,15 @@ and evidence here as each page is audited.
   CI [47050193182](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47050193182) passed on `d96cef7`,
   including the full dashboard Playwright suite. This adds one populated Live visual state; reference and interaction
   audits remain incomplete, so #594 stays open.
+
+## Objectives detail keyboard navigation regression (#599, 2026-12-03)
+
+- The Objective details tablist exposed tab roles and selected state but had no roving tab stop or arrow/Home/End
+  navigation. The new Playwright regression failed before the fix because the active tab had no explicit `tabindex=0`.
+- `ObjectiveDetail.tsx` now keeps only the selected tab in the Tab sequence; Left/Right arrows move focus and activate
+  neighboring tabs with wraparound, while Home/End select the first and last tab.
+- `npm run test:e2e -- e2e/objectives-views.spec.ts --grep 'Objective detail tabs support keyboard navigation in Mock and Live'`
+  passed (1 test) against Mock and isolated Live browser fixtures. The full `objectives-views.spec.ts` passed all 18
+  tests, and `npm run typecheck` passed.
+- These checks verify the branch behavior, not authenticated canonical Live. Issue #599 remains open pending PR review,
+  deployment, and post-deployment verification; the wider Objectives interaction audit remains incomplete.
