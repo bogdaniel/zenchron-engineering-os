@@ -36,8 +36,9 @@ flowchart LR
   failed session check hides page data. Data comes only from the API. When a request fails the page says so; it does
   not fall back to fixtures. Where the control plane holds nothing for a part of the design, that part shows
   "Unavailable", an empty state, or a disabled control with the reason.
-- **Same layout.** Both modes render the same components, class names, and responsive rules. Only values,
-  capabilities, and permitted operations differ, and those come from the page's source object.
+- **Shared presentation.** Both modes use the same page implementations, shared shell, class names, and responsive
+  rules. Values, capabilities, and permitted operations come from their page sources. A few capability-specific
+  sections are intentionally mode-specific, such as Live Action Required; these do not create a second page layout.
 
 ## The pattern for a page
 
@@ -61,15 +62,22 @@ loaders).
 | Agents | One layout | `AgentsSource` | Runs, success rate, duration, and provider-reported cost from real runs; owner, created date, variables, templates, and earlier versions are Unavailable; safety lists the worker's real safeguards; import is disabled |
 | Overview | One layout | `OverviewSource` | Open objectives and their progress, running agents, online workers, the open PR queue, CI pass rate, recent activity, the last three agent runs, the latest local branch diff with its first changed lines, the saved workflow's stages, and merged-PR, cycle-time, and CI-duration charts are real; budget, plan approvals, trusted-main and evidence health, the sprint timeline, workflow execution, KPI trend deltas, sparklines, and the PR bars are Unavailable, empty, or left out |
 | Objectives | One layout | `ObjectivesSource` | Objectives, their owner, product, status, progress, and due date, the status counts, completed count and completion share, and the plan summary (target, created, and last-updated dates) are real, and objectives are created and edited through the API; approval, linked workflows, blockers, acceptance criteria, related PRs, activity, milestones, the capacity chart, and the KPI trend graphics are Unavailable or left out; favorites are disabled |
-| Workflows | One layout | `WorkflowsSource` | Saved workflows, their graph, name, description, status, and version are real, and workflows are created, edited, laid out, validated, and saved through the API; the Run Preview, the run timeline, runs, schedules, permissions, approvals, earlier versions, publishing, and component settings beyond name and description are Unavailable or empty with the reason; Run, Publish, Simulate Run, and every control on those tabs are disabled; no component carries a passed-step marker |
+| Workflows | One layout | `WorkflowsSource` | Saved workflows, their graph, name, description, status, and version are real, and workflows are created, edited, laid out, validated, and saved through the API; the Run Preview, canvas run timeline, workflow run records, schedules, per-workflow permissions, approvals, earlier versions, and publishing are Unavailable or empty with the reason; Live Run, Publish, and Simulate Run are disabled. The Settings tab persists the supported workflow name, description, and status; execution limits, retries, notifications, and provider settings remain unavailable; no component carries a passed-step marker |
 | Projects | One layout; no fixtures | props from the shell | Live lists worker checkouts and, for the selected one, its agent run branches. Mock has no sample inventory and says so ("Live data only") instead of showing an empty one |
 | Product Workspace | One layout | `WorkspaceSource` | Products, linked repositories with worker and branch, repository health, objectives, the roadmap (bars run from an objective's creation to its due date), workflow definitions, and agent profiles are real, and products are created and edited through the API; files, stakeholders, release streams, decisions, delivery metrics, and every trend graphic are Unavailable with the reason; favorites and the delivery range are disabled |
 | Reviews | One layout | `ReviewsSource` | Open pull requests and issues of a connected GitHub checkout, their state, author, branch, and date, the pull-request diff with its file and line counts, the base branch, agent-run branches with their diff, comments, and evidence, and the counts on the queue tabs are real; GitHub comments, reviews, issue close / reopen, run comments, request changes, and cancel go through the API; review time, merge rate, policy gate pass, commits, risk, evidence completeness, required checks, merge strategy, policy, AI suggestions, artifacts, checklist, approvals, and trusted-main readiness are Unavailable; trend graphics, card signals, and the inline discussion are left out; New PR, Approve, Merge, Export evidence, bookmarks, the date range, and Auto-merge are disabled with the reason |
 | Integrations and Settings | One layout | `SystemSource` | Control plane health, worker heartbeats and coding CLIs, GitHub checkouts, and session auth are real; GitLab, Slack, Linear / Jira, Docker / Registry, and Google are Not connected; profile, policies, roles, budgets, secrets, controller limits, notification rules, and audit are Unavailable or empty with a note; every write control is disabled |
 | Reports | One layout | `ReportsSource` | Delivery velocity, cycle time, acceptance rate, and work outcomes from GitHub pull-request history, CI duration with its distribution and p50 / p95 from GitHub Actions history, agent spend from the cost providers report on agent runs, objective, run, worker, and source insights, the product and workspace summary tables, and four CSV exports are real and follow the report scope; review latency and autonomous completion are Unavailable with the reason and their percentile buttons are disabled; KPI trend deltas, the autonomy series, the summary total rows, and PDF / XLSX exports are left out; the Workflow filter is disabled because runs carry no workflow ID; a chart with no complete history shows an empty plot with the reason |
 
-No page is pending. Every page renders the approved layout in both modes, the approved shell styling always
-applies, and the header has one markup fed by an identity: the sample person in Mock, the signed-in account in Live.
+The shared-layout migration is in place, but it does not mean every page has passed visual or interaction
+reconciliation. See `dashboard-reconciliation.md` for current page-level status; several areas remain incomplete,
+including exact reference comparisons and full control audits. Both modes use the same header markup, fed by the
+sample identity in Mock or the signed-in account in Live.
+
+The source boundary already implements the requested direction: page structure and styling are shared, while Mock
+fixtures and Live API queries/operations provide mode-specific data and capabilities. Remaining `designPreview` and
+`sampleData` branches should be reduced only when a specific duplication can be removed without hiding capability or
+availability differences. The current evidence does not justify a dashboard-wide refactor.
 
 ## Mock and Live side by side
 
@@ -99,8 +107,8 @@ eleven recorded runs; it has no objectives or products, so those pages show thei
 - Live-only components: `AgentExecutionOverview`, `AgentPerformanceTrend`, `LiveWorkspacePage` and its helpers,
   `UnavailableMetricsPanel`, and `workspace.css`.
 - Mode selection from the hostname and the session, the `?live` flag, and the temporary `unifiedPages` list.
-- References to the mode flag in page components fell from about 400 to about 50, and those that remain choose a
-  data source or pass the flag down; none of them chooses a layout.
+- References to the mode flag in page components fell from about 400 to about 50. Most select a data source or pass
+  mode to a capability-aware component; a small number also gate mode-specific states or sections.
 - Stylesheet rules no component used, including eleven classes left from earlier layouts.
 
 Class and file names that still contain "preview" (for example `agents-design-preview`, `reviews-preview.css`,
@@ -216,7 +224,7 @@ Class and file names that still contain "preview" (for example `agents-design-pr
   local control plane" hint (the version badge and the Versions tab).
 - The Live-only Run Preview body ("Runner unavailable" badge, the empty panel, the Graph definition summary) and the
   Live-only phone summary, task list, and approval state; the design's paused panel and phone cards carry those facts.
-- The disabled Runs, Versions, Schedules, Permissions, and Settings tabs in Live; each opens the design's frame.
+- The old disabled-tab presentation in Live; the shared Runs, Versions, Schedules, Permissions, and Settings sections now open their design frames, with unsupported writes disabled while the Settings tab saves supported workflow identity fields.
 - CSS only those used: `workflow-select`, `workflow-canvas-actions`, `workflow-settings`, `workflow-field`,
   `workflow-divider`, `workflow-preview-empty`, `workflow-preview-summary`, `workflow-mobile-summary`,
   `workflow-mobile-details`, `workflow-mobile-detail-panel`, `workflow-mobile-task-list`, `workflow-mobile-task-row`,

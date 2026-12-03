@@ -334,10 +334,15 @@
 .agents-preview-link { padding: 0; border: 0; color: #c7a1ff; background: transparent; font: inherit; cursor: pointer; }
 .agents-preview-period.mantine-Button-root { min-height: 24px; height: 24px; padding: 2px 7px; border-color: #38324c; color: #e4deed; background: #191724; font-size: 9px; }
 .agents-detail-actions {
+  flex: 0 0 auto;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 7px;
 }
+.agents-detail-actions .agent-status,
+.agents-detail-actions .mantine-Button-root { flex: 0 0 auto; }
 .agents-run-button.mantine-Button-root {
   border: 1px solid #315e87;
   color: #d9efff;
@@ -590,6 +595,8 @@
   }
 }
 @media (max-width: 700px) {
+  .agents-detail-heading { align-items: flex-start; flex-direction: column; }
+  .agents-detail-actions { justify-content: flex-start; }
   .agents-title-row {
     align-items: flex-start;
     flex-direction: column;

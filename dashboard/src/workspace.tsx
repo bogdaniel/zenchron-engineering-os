@@ -271,7 +271,9 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
               key={`${label.text}-${index}`} className={label.today ? 'today' : undefined}>{label.text}</span>)}</div>
             {roadmap.rows.map((row) => <div className="workspace-mock-roadmap-row" key={row.name}>
               <span className={`workspace-mock-dot ${row.tone}`} /> <b title={row.detail}>{row.name}</b><div className="workspace-mock-track">
-                {row.bar && <span className={row.tone} style={row.bar}>{row.status}</span>}</div>
+                {row.bar && <span className={row.tone} style={row.bar} role="img"
+                  aria-label={`${row.status}${row.detail ? ` · ${row.detail}` : ''}`}
+                  title={`${row.status}${row.detail ? ` · ${row.detail}` : ''}`}><span>{row.status}</span></span>}</div>
             </div>)}
           </div> : <div className="workspace-mock-timeline">{roadmap.rows.map((row) => <div className="workspace-mock-timeline-row" key={row.name}>
             <span className={`workspace-mock-dot ${row.tone}`} /><b>{row.name}</b><small>{row.detail ? `${row.status} · ${row.detail}` : row.status}</small></div>)}</div>}
@@ -322,7 +324,7 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
       </div>
     </div>
 
-    <div className={`workspace-mock-bottom ${activeTab.toLowerCase()}`}>
+    <div className={`workspace-mock-bottom ${activeTab.toLowerCase()}${delivery.chart ? '' : ' chartless-metrics'}`}>
       <Card className="release" title="Release Streams" description="Coordinated release trains and environments" icon={<IconRocket size={15} />} action="View All"
         onAction={() => setActiveTab('Templates')}
         hidden={cardIsHidden('release', ['Overview', 'Templates'])}>
@@ -363,10 +365,10 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
           </div>)}
         </div>}
       </Card>}
-      {!designPreview && <Card className="knowledge" title={`Product Knowledge (${knowledge.rows.length})`}
-        icon={<IconBook size={15} />} action="View All" onAction={() => setActiveTab('Knowledge')}
-        hidden={cardIsHidden('knowledge', ['Overview', 'Knowledge'])}>
-        {knowledge.note ? <Note note={knowledge.note} /> : selected && <WorkspaceProductKnowledge productID={selected.id}
+      {(!designPreview || activeTab === 'Knowledge') && <Card className="knowledge" title={`Product Knowledge (${knowledge.rows.length})`}
+        icon={<IconBook size={15} />} hidden={cardIsHidden('knowledge', ['Overview', 'Knowledge'])}>
+        {designPreview ? knowledge.note && <Note note={knowledge.note} />
+          : knowledge.note ? <Note note={knowledge.note} /> : selected && <WorkspaceProductKnowledge productID={selected.id}
           rows={showAll ? knowledge.rows : knowledge.rows.slice(0, 5)} productRevision={knowledge.productRevision}
           organizationRevision={knowledge.organizationRevision} />}
       </Card>}
@@ -379,7 +381,7 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
             {delivery.ranges.length ? deliveryRange : 'No time trend'}<IconChevronDown size={11} /></button></Menu.Target>
           <Menu.Dropdown>{delivery.ranges.map((range) => <Menu.Item key={range} onClick={() => setDeliveryRange(range)}>{range}</Menu.Item>)}</Menu.Dropdown>
         </Menu>}>
-        {delivery.note ? <Note note={delivery.note} /> : <div className="workspace-mock-analytics">
+        {delivery.note ? <Note note={delivery.note} /> : <div className={`workspace-mock-analytics${delivery.chart && chartLine ? ' with-chart' : ''}`}>
           {delivery.metrics(deliveryRange).map(([label, value, delta]) => <div key={label}><span>{label}</span><b>{value} <small>{delta}</small></b></div>)}
           {delivery.chart && chartLine && <svg viewBox="0 0 150 90" preserveAspectRatio="none" role="img" aria-label={delivery.chart.label}>
             <defs><linearGradient id="workspace-mock-chart-fill" x1="0" x2="0" y1="0" y2="1"><stop stopColor="#c878ff" stopOpacity=".3" /><stop offset="1" stopColor="#c878ff" stopOpacity="0" /></linearGradient></defs>

@@ -9,6 +9,7 @@
 .system-preview-category-more { display: grid; width: 25px; height: 24px; flex: 0 0 25px; place-items: center; padding: 0; border: 1px solid #353148; border-radius: 9px; color: #bbb5c9; background: #181725; }
 .system-preview-category-more:disabled { opacity: 1; }
 .system-preview-service-grid { gap: 7px; }
+.system-provider-empty { grid-column: 1 / -1; min-height: 57px; padding: 18px 15px; color: #a9a5b9; font-size: 10px; }
 .system-preview-provider.system-service-card {
   position: relative;
   min-height: 57px;

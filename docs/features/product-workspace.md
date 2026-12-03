@@ -5,6 +5,9 @@ layout has a product directory, a product heading with actions, four metric card
 **Mock** keeps its browser-local fixture behavior. **Live** reads product-scoped WorkGraph and configuration history
 from the control plane and says "Unavailable" where that runtime has not recorded a fact.
 Mock does not show the Configuration tab; it does not fabricate durable revisions or actors.
+The Mock Knowledge tab remains navigable and displays the fixture's explicit unavailable note; it does not call the
+Live knowledge API or fabricate knowledge records. The Knowledge section is already the full view, so it has no
+redundant View All action.
 
 ## Feature diagram
 
@@ -13,6 +16,8 @@ flowchart LR
     Shell["App shell · main.tsx<br/>mode, projects, objectives, workers, agent runs"] -->|"designPreview, WorkspaceFacts"| Page["WorkspacePage · workspace.tsx<br/>one layout, focus and UI state"]
     Page -->|"Share link includes selected product ID"| URL["Workspace URL · ?product={id}"]
     URL -->|"Restore selected product on mount"| Page
+    Page -->|"Roadmap / Timeline · accessible labels on short bars"| Roadmap["Shared roadmap views · workspace.tsx"]
+    Page -->|"delivery.metrics(range), optional chart"| Metrics["Shared Delivery Metrics renderer<br/>chart layout when present · wrapping rows when absent"]
     Page -->|"source.view(product, quarter)"| Source{"WorkspaceSource"}
     Source -->|Mock| Mock["useMockWorkspace<br/>workspace-preview-data.tsx · useState"]
     Source -->|Live| Live["useLiveWorkspace<br/>workspaceView.tsx · TanStack Query"]
@@ -51,6 +56,7 @@ flowchart LR
     Environment -->|"configuration revision snapshots and recorded provenance"| Page
     Environment -->|"scoped product and organization knowledge"| KnowledgeUI["WorkspaceProductKnowledge · exact source links"]
     Page -->|"Knowledge tab"| KnowledgeUI
+    Mock -->|"Knowledge tab · unavailable fixture note"| KnowledgeNote["No product knowledge in preview fixture"]
     Execution -->|"finding + user-curated bounded text"| Capture["WorkspaceFindingKnowledge"]
     Capture -->|"POST product knowledge with exact graph and finding IDs"| Knowledge
     KnowledgeUI -->|"POST explicit organization promotion"| Knowledge
@@ -212,6 +218,9 @@ Both modes:
 - At phone widths, section tabs use three columns and the workspace-focus selector occupies a full row so labels stay
   readable and do not overlap.
 - The roadmap has Roadmap and Timeline views and a "Quarterly" menu that chooses the first quarter shown.
+- Roadmap bars keep their date-scaled width. When a bar is too short to fit its status label, the text is hidden rather
+  than clipped; the bar exposes status and due/progress details to assistive technology and on hover, and Timeline
+  keeps the full visible status.
 - A card with no rows shows one line saying why; failed requests are announced with `role="alert"`.
 
 Mock:
@@ -347,6 +356,9 @@ npm run test:e2e -- e2e/home.spec.ts --grep 'Product Workspace groups live repos
 `workspace.spec.ts` checks that an inline Product Workspace decision submits the selected graph ID, request ID, and
 resolution to the existing action endpoint. The multi-WorkUnit provider and publication journey remains partially
 verified; deterministic fake-CLI coverage lives in `orchestration.spec.ts`.
+
+Live Delivery Metrics uses a wrapping single-column layout when its source has no chart; chart-present Mock data keeps
+the reference chart layout. `workspace.spec.ts` checks metric row overlap and page overflow at 1672×941 and 390×844.
 
 ## Product environment
 

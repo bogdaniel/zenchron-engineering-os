@@ -90,15 +90,17 @@ flowchart LR
   below. Auto-layout preserves model order, so Code Reviewer stays above Test Generator and Coverage Analyzer.
 - The Settings tab edits the saved name, description, and status in the General card; "Save Settings" is the same
   save. Repository, target branch, execution limits, connected services, and notifications are Unavailable.
-- The version badge reads `v<version> (<Status>)`. Versions lists the one saved version with its save time; there is
-  nothing to compare, restore, or publish.
+- The version badge reads `v<version> (<Status>)`. Versions lists the current persisted revision and its save time;
+  historical revisions cannot be retrieved, compared, restored, or published.
 - The canvas Run action remains unavailable because plans are approved from Objectives. The Run Preview makes no
   claim that a workflow ran; it directs the user to compile the workflow in an Objective plan. WorkGraph run history
   remains visible from Objectives and Product Workspace.
-- The inspector's Prompt, Variables, and Advanced tabs are disabled; Routing Parameters, Budgets & Limits, Retry
-  Rules, and Execution Conditions read Unavailable because only a component's name and description are stored.
-- Runs, Schedules, and Permissions show their headings with "Unavailable" values, an empty state that gives the reason,
-  and disabled controls.
+- The inspector's Prompt, Variables, and Advanced tabs are disabled. Node names, descriptions, profile and persona
+  assignments, and acceptance criteria are stored with the graph. Routing Parameters, Budgets & Limits, Retry Rules,
+  and Execution Conditions remain unavailable because the control plane has no persistence contract for them.
+- Runs explicitly state that workflow-linked history is unavailable because WorkGraph runs cannot be reliably
+  associated with the selected workflow and version; execution and run review stay on the Objective's WorkGraph.
+  Schedules and Permissions show "Unavailable" with the reason and disabled controls.
 - On phones, Run Status shows the component and connection counts and "Not run", Task Progress lists the stages
   derived from the saved graph as "Not run", and Approvals lists each Human Approval component as "Not requested".
 
@@ -108,8 +110,9 @@ flowchart LR
 - Save acknowledges the draft locally, Publish marks only the preview, "New workflow…" adds a workflow "in this
   preview only", and added blocks are local. Run shows the illustrative PR #4827 timeline; the Simulate Run switch
   hides and restores it. Green check markers on the cards belong to that illustrative run.
-- The inspector is read-only and shows the fixture's routing rules, budgets, retry rules, execution conditions, and
-  labelled illustrative prompt and variables; added rules and switches change local state only.
+- The Agent Router shows its fixture's routing rules, budgets, retry rules, execution conditions, and labelled
+  illustrative prompt and variables. Other components do not reuse that router sample; their advanced settings are
+  unavailable. Added rules and switches change local state only.
 - Runs, Versions, Schedules, Permissions, and Settings show fixture data marked "CONCEPT · ILLUSTRATIVE DATA". Their
   actions answer "previewed · no workflow changes were saved"; Export logs downloads a sample log. The phone shows
   sample run #8821 at 78% with its tasks and approvals.
@@ -141,8 +144,9 @@ cd dashboard && npm run test:e2e -- e2e/workflows.spec.ts
 cd dashboard && npm run test:e2e -- e2e/workflow-mobile-preview.spec.ts
 ```
 
-`workflows-live.spec.ts` covers the frame in Live against the test control plane: the workflow menu, the automatic
-layout, honest unavailable parts on every tab, add, rename, delete, drag placement, save and its request body,
+`workflows-live.spec.ts` covers the frame in Live against the test control plane: the workflow menu, canvas select/pan,
+zoom/fit and minimap controls, toolbar custom-block add/delete, palette search/add, automatic layout, honest unavailable
+parts on every tab, add, rename, delete, drag placement, save and its request body,
 create, the Settings rename, resizing, and the phone view; and, with stubbed responses, failed loads, an empty list,
 and rejected saves and creates. A separate empty-state case simulates only the initial empty list response, then
 creates, edits, saves, and reloads through the real local control-plane API. `workflow-builder-plan.spec.ts` configures an assignment and acceptance criterion in

@@ -14,6 +14,7 @@ import { PanelHeading } from './PanelHeading';
 import { ObjectiveDetail, ObjectiveMilestones, objectiveDisplayID, objectiveProductName, objectiveStatusBadge,
   objectiveStatusOptions } from './ObjectiveDetail';
 import type { ObjectiveDetailTab } from './ObjectiveDetail';
+import { navigateTabList } from './tabKeyboardNavigation';
 import { useMockObjectives } from './objective-preview';
 import { formatObjectiveDate, objectiveFormErrors, objectiveInputSchema, useLiveObjectives } from './objectivesView';
 import type { Objective, ObjectiveInput } from './objectivesView';
@@ -25,6 +26,7 @@ export type { Objective } from './objectivesView';
 ModuleRegistry.registerModules([AllCommunityModule]);
 
 const pageSize = 6;
+const objectiveSections = ['objectives', 'planning', 'roadmap'] as const;
 const selectChevron = <IconChevronDown size={12} aria-hidden="true" />;
 const notProvided = <span title="Unavailable: not provided by the control plane" aria-label="Unavailable">—</span>;
 
@@ -296,8 +298,10 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
         <div className="objective-table-stack">
           <div className="objectives-tabs">
             <div className="objective-section-tabs" role="tablist" aria-label="Objective sections">
-              {(['objectives', 'planning', 'roadmap'] as const).map((tab) => (
+              {objectiveSections.map((tab) => (
                 <button key={tab} type="button" role="tab" aria-selected={section === tab}
+                  tabIndex={section === tab ? 0 : -1}
+                  onKeyDown={(event) => navigateTabList(event, objectiveSections, setSection)}
                   className={section === tab ? 'objective-section-active' : ''} onClick={() => setSection(tab)}>
                   {tab[0].toUpperCase() + tab.slice(1)}
                 </button>

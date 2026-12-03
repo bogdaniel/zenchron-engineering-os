@@ -92,7 +92,7 @@ Prompt editor labels are programmatically associated with Monaco's editor surfac
 - `cd dashboard && npm run test:e2e -- e2e/z_agents.spec.ts --grep 'Live personas persist'` exercises persona CRUD and
   profile binding against the isolated real control plane.
 - `cd dashboard && npm run test:e2e -- e2e/agents-selection.spec.ts` checks that filtering keeps the selected profile
-  and its unsaved edits.
+  and its unsaved edits, and that an API conflict reports the failure while keeping the profile draft open.
 - `cd dashboard && npm run test:e2e -- e2e/z_agents.spec.ts` checks runtime readiness, profile search and edits, and a
   completed worker run against a loopback model stub; local preview checks cover filters, sorting, and actions
   without API calls.
@@ -101,6 +101,11 @@ Prompt editor labels are programmatically associated with Monaco's editor surfac
   checks verify that the profile, detail, and run panels do not overlap.
 - `cd dashboard && npm run test:e2e -- e2e/agents-mobile-preview.spec.ts` verifies the 390×844 summary, local tabs and
   actions, return to profile management, and absence of agent API reads.
+- `cd dashboard && npm run test:e2e -- e2e/agents-mobile-preview.spec.ts --grep 'Live Agents phone summary'` checks
+  Live phone tabs, profile history navigation, and opening the real queue dialog without submitting a run.
+- `cd dashboard && npm run test:e2e -- e2e/agents-performance.spec.ts` checks that the Mock range changes chart
+  points without API reads, the Live range updates its empty state without writes, and five Overview shortcuts open
+  their target tabs in both modes without writes.
 - `cd dashboard && npm run test:e2e -- e2e/agents-desktop-preview.spec.ts` verifies prompt-card editing saves only to
   the local fixture and makes no agent API requests; it also checks Overview panel links, local tool/governance edits,
   Performance Trends range selection, and the detail toolbar's mock-sized buttons and icons.

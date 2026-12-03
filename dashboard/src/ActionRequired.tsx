@@ -1,6 +1,6 @@
 import { Button } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { PanelCard } from './PanelCard';
 import { PanelHeading } from './PanelHeading';
@@ -15,12 +15,6 @@ const actionsSchema = z.array(z.object({
 }));
 type ActionRequiredItem = z.infer<typeof actionsSchema>[number];
 
-async function loadActions() {
-  const response = await fetch('/api/v1/action-required');
-  if (!response.ok) throw new Error(`Human actions unavailable (${response.status})`);
-  return actionsSchema.parse(await response.json());
-}
-
 function actionHref(action: ActionRequiredItem) {
   return livePageHref('objectives', {
     objective: action.objective_id, tab: 'plan',
@@ -34,7 +28,15 @@ function actionHref(action: ActionRequiredItem) {
 
 /** The Live queue projects current plan approvals, typed decisions, and exact reviewed-candidate publication actions. */
 export function ActionRequired() {
-  const actions = useQuery({ queryKey: ['action-required'], queryFn: loadActions, retry: false, refetchInterval: 5_000 });
+  const queryClient = useQueryClient();
+  const actions = useQuery({ queryKey: ['action-required'], queryFn: async () => {
+    const response = await fetch('/api/v1/action-required');
+    if (!response.ok) {
+      if (response.status === 401) await queryClient.invalidateQueries({ queryKey: ['auth-session'] });
+      throw new Error(`Human actions unavailable (${response.status})`);
+    }
+    return actionsSchema.parse(await response.json());
+  }, retry: false, refetchInterval: 5_000 });
   const pending = actions.data ?? [];
   if (actions.isSuccess && pending.length === 0) return null;
 

@@ -5,6 +5,108 @@ const dashboardPort = Number((globalThis as typeof globalThis & {
 }).process?.env?.ZENCHRON_E2E_DASHBOARD_PORT) || 4173;
 test.use({ baseURL: `http://127.0.0.1:${dashboardPort}` });
 
+test('local Reports mock Insights selector filters and restores its fixture summaries', async ({ page }) => {
+  await page.goto('/#reports');
+  const insightsView = page.getByRole('combobox', { name: 'Insights view' });
+  const insights = page.locator('.reports-insight');
+  const titles = insights.locator('b');
+
+  await expect(titles).toHaveText([
+    'Overall engineering performance is up', 'Faster delivery', 'Higher autonomy & strong quality',
+    'Agent spend trended higher', 'Product & workspace highlights',
+  ]);
+  for (const [view, expected] of [
+    ['Delivery', ['Overall engineering performance is up', 'Faster delivery']],
+    ['Execution', ['Higher autonomy & strong quality', 'Agent spend trended higher']],
+    ['Objectives', ['Product & workspace highlights']],
+    ['Executive Summary', [
+      'Overall engineering performance is up', 'Faster delivery', 'Higher autonomy & strong quality',
+      'Agent spend trended higher', 'Product & workspace highlights',
+    ]],
+  ] as const) {
+    await insightsView.click();
+    await page.getByRole('option', { name: view }).click();
+    await expect(titles).toHaveText(expected);
+  }
+});
+
+test('local Reports mock chart tooltips show the hovered fixture values', async ({ page }) => {
+  await page.goto('/#reports');
+  for (const [chart, mark, label, value] of [
+    ['.reports-ci-chart', '.recharts-bar-rectangle path', 'Completed runs', '390'],
+    ['.reports-latency-chart', '.recharts-dot', 'Review latency P50 (h)', '11.5'],
+    ['.reports-spend-chart', '.recharts-dot', 'Spend (USD)', '5'],
+    ['.reports-acceptance-chart', '.recharts-dot', 'Acceptance rate', '89'],
+  ]) {
+    const target = page.locator(`${chart} ${mark}`).first();
+    await target.hover();
+    await expect(page.locator(`${chart} .recharts-tooltip-wrapper`)).toContainText(label);
+    await expect(page.locator(`${chart} .recharts-tooltip-wrapper`)).toContainText(value);
+    await page.mouse.move(10, 10);
+  }
+
+  const outcomes = page.locator('.reports-outcomes-donut');
+  const outcomeSector = outcomes.locator('.recharts-sector').first();
+  await outcomeSector.hover({ position: { x: 60, y: 10 } });
+  await expect(outcomes.locator('.recharts-tooltip-wrapper')).toContainText('Accepted / Merged');
+  await expect(outcomes.locator('.recharts-tooltip-wrapper')).toContainText('94.8');
+});
+
+test('local Reports mock applies all scope controls and resets the preview', async ({ page }) => {
+  const apiRequests: { method: string; path: string }[] = [];
+  await page.route('**/api/v1/**', async (route) => {
+    apiRequests.push({ method: route.request().method(), path: new URL(route.request().url()).pathname });
+    await route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"preview fixture expected"}' });
+  });
+  await page.goto('/#reports');
+  const productRows = page.locator('.product-summary-panel tbody .reports-preview-row-label');
+  const workspaceRows = page.locator('.inventory-panel tbody .reports-preview-row-label');
+  const choose = async (label: string, option: string) => {
+    await page.getByRole('combobox', { name: label }).click();
+    await page.getByRole('option', { name: option }).click();
+  };
+
+  await choose('Time Range', 'Last 12 Months');
+  await expect(page.locator('.reports-preview-scope-status')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Apply Filters' }).click();
+  await expect(page.locator('.reports-preview-scope-status')).toContainText('Last 12 Months');
+  await expect(page.locator('.work-outcomes-panel .shared-panel-heading h3'))
+    .toHaveText('Work Outcomes (All Workflows)');
+
+  await choose('Product', 'AI Platform');
+  await expect(productRows).toHaveCount(5);
+  await page.getByRole('button', { name: 'Apply Filters' }).click();
+  await expect(productRows).toHaveText(['AI Platform', 'Total / Avg.']);
+  await expect(page.locator('.reports-preview-scope-status')).toContainText('AI Platform');
+
+  await choose('Team', 'Platform');
+  await page.getByRole('button', { name: 'Apply Filters' }).click();
+  await expect(workspaceRows).toHaveText(['Platform', 'Total / Avg.']);
+  await expect(productRows).toHaveText(['AI Platform', 'Total / Avg.']);
+
+  await choose('Repository', 'zenchron/agent-sdk');
+  await page.getByRole('button', { name: 'Apply Filters' }).click();
+  await expect(productRows).toHaveText(['AI Platform', 'Total / Avg.']);
+
+  await choose('Workflow', 'Production Deployment');
+  await page.getByRole('button', { name: 'Apply Filters' }).click();
+  await expect(productRows).toHaveText(['Total / Avg.']);
+  await expect(page.locator('.work-outcomes-panel .shared-panel-heading h3'))
+    .toHaveText('Work Outcomes (Production Deployment)');
+
+  await page.getByRole('button', { name: 'Reset' }).click();
+  await expect(page.getByRole('combobox', { name: 'Product' })).toHaveValue('All Products');
+  await expect(page.getByRole('combobox', { name: 'Time Range' })).toHaveValue('Last 30 Days');
+  await expect(page.getByRole('combobox', { name: 'Team' })).toHaveValue('All Teams');
+  await expect(page.getByRole('combobox', { name: 'Workflow' })).toHaveValue('All Workflows');
+  await expect(page.getByRole('combobox', { name: 'Repository' })).toHaveValue('All Repositories');
+  await expect(page.locator('.reports-preview-scope-status')).toHaveCount(0);
+  await expect(productRows).toHaveCount(5);
+  await expect(workspaceRows).toHaveCount(5);
+  expect(apiRequests.filter(({ path }) => path !== '/api/v1/auth/session')).toEqual([]);
+  expect(apiRequests.filter(({ method }) => method !== 'GET')).toEqual([]);
+});
+
 test('local Reports mock renders its fixture without protected reads or exports', async ({ page }) => {
   const apiRequests: { method: string; path: string }[] = [];
   await page.route('**/api/v1/**', async (route) => {
@@ -53,6 +155,9 @@ test('local Reports mock renders its fixture without protected reads or exports'
   await expect(deliveryTooltip).toContainText('Jan 30');
   await expect(deliveryTooltip).toContainText('13.6');
   await expect(deliveryTooltip).toContainText('42');
+  await expect(page.locator('.delivery-velocity-panel')).toHaveScreenshot('reports-delivery-jan-30-tooltip.png', {
+    animations: 'disabled',
+  });
   await page.mouse.move(10, 10);
   const ciChartLabels = await page.locator('.reports-ci-chart text').allTextContents();
   expect(ciChartLabels).toEqual(expect.arrayContaining(['Runs', '0', '500', '1K', '1.5K', '2K', '2.5K']));
@@ -107,6 +212,10 @@ test('local Reports mock renders its fixture without protected reads or exports'
   const latencyPercentiles = page.getByRole('group', { name: 'Illustrative review latency percentile' });
   await expect(latencyPercentiles.getByRole('button')).toHaveCount(3);
   await expect(latencyPercentiles.getByRole('button', { name: 'P50' })).toHaveAttribute('aria-pressed', 'true');
+  await latencyPercentiles.getByRole('button', { name: 'P75' }).click();
+  await expect(latencyPercentiles.getByRole('button', { name: 'P75' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.reports-latency-chart'))
+    .toHaveAttribute('aria-label', 'Illustrative P75 review latency trend');
   await latencyPercentiles.getByRole('button', { name: 'P95' }).click();
   await expect(latencyPercentiles.getByRole('button', { name: 'P95' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.reports-latency-chart')).toHaveAttribute('aria-label', 'Illustrative P95 review latency trend');

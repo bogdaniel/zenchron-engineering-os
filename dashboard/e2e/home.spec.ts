@@ -266,6 +266,116 @@ test('Projects page shows the live local worker inventory', async ({ page }) => 
   await expect(page.locator('.project-detail-note')).toContainText('remote credentials stay here');
 });
 
+test('Projects search keeps checkout details aligned and explains no matches', async ({ page }) => {
+  await useTestShell(page);
+  const project = (id: string, name: string) => ({
+    id, name, branch: 'main', git_remote: '', worker_id: 'c'.repeat(32), worker_name: 'Local worker',
+    worker_status: 'online', last_seen: new Date().toISOString(),
+  });
+  await page.route('**/api/v1/projects', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify([
+      project('a'.repeat(32), 'alpha-repo'), project('b'.repeat(32), 'beta-repo'),
+    ]),
+  }));
+
+  await page.goto('/?mode=live#projects');
+  await expect(page.locator('.project-detail-heading h3')).toHaveText('alpha-repo');
+  const search = page.getByRole('textbox', { name: 'Search repositories' });
+  await search.fill('beta-repo');
+  await expect(page.getByRole('row', { name: /beta-repo/ })).toBeVisible();
+  await expect(page.locator('.project-detail-heading h3')).toHaveText('beta-repo');
+
+  await search.clear();
+  await expect(page.locator('.projects-panel-heading')).toContainText('2 repositories');
+  await expect(page.locator('.project-detail-heading h3')).toHaveText('alpha-repo');
+
+  await search.fill('missing-repo');
+  await expect(page.locator('.projects-grid-wrap')).toContainText('No repositories match your search.');
+  await expect(page.locator('.projects-empty-detail')).toContainText('No repositories match your search.');
+});
+
+test('Projects does not show cached Live inventory after switching to Mock', async ({ page }) => {
+  await useTestShell(page);
+  let projectRequests = 0;
+  let runRequests = 0;
+  await page.route('**/api/v1/projects', (route) => {
+    projectRequests++;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{
+      id: 'a'.repeat(32), name: 'live-checkout-secret', branch: 'main', git_remote: 'github.com/acme/private',
+      worker_id: 'b'.repeat(32), worker_name: 'Live worker', worker_status: 'online',
+      last_seen: new Date().toISOString(),
+    }]) });
+  });
+  await page.route('**/api/v1/agent-runs', (route) => {
+    runRequests++;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+
+  await page.goto(`http://127.0.0.1:${dashboardPort}/?mode=live#projects`);
+  await expect(page.locator('.project-detail-heading h3')).toHaveText('live-checkout-secret');
+  const liveProjectRequests = projectRequests;
+  const liveRunRequests = runRequests;
+
+  await page.getByRole('radiogroup', { name: 'Data mode' }).getByText('Mock', { exact: true }).click();
+  await expect(page).toHaveURL(/\?mode=mock#projects$/);
+  await expect(page.locator('.projects-live-badge')).toHaveText('No sample data');
+  await expect(page.getByText('live-checkout-secret', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Live worker', { exact: true })).toHaveCount(0);
+  expect(projectRequests).toBe(liveProjectRequests);
+  expect(runRequests).toBe(liveRunRequests);
+});
+
+test('Projects Mock remains empty without Live inventory requests', async ({ page }) => {
+  await useTestShell(page);
+  const liveReads: string[] = [];
+  page.on('request', (request) => {
+    if (/\/api\/v1\/(projects|agent-runs)(?:\?|$)/.test(request.url())) liveReads.push(request.url());
+  });
+
+  await page.goto(`http://127.0.0.1:${dashboardPort}/?mode=mock#projects`);
+  await expect(page).toHaveURL(/\?mode=mock#projects$/);
+  await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Page Size' })).toHaveText('8');
+  await expect(page.locator('.projects-empty-detail')).toContainText('Worker checkouts are never mocked.');
+  expect(liveReads).toEqual([]);
+});
+
+test('Projects loading and failure states explain why details are empty', async ({ page }) => {
+  await useTestShell(page);
+  let releaseFirstRequest: (() => void) | undefined;
+  let signalFirstRequest: (() => void) | undefined;
+  let projectRequestCount = 0;
+  let failProjects = false;
+  const firstRequestStarted = new Promise<void>((resolve) => { signalFirstRequest = resolve; });
+  await page.route('**/api/v1/projects', async (route) => {
+    projectRequestCount++;
+    if (projectRequestCount === 1) {
+      signalFirstRequest?.();
+      await new Promise<void>((resolve) => { releaseFirstRequest = resolve; });
+    }
+    await route.fulfill({
+      status: failProjects ? 500 : 200, contentType: 'application/json', body: '[]',
+    });
+  });
+
+  try {
+    await page.goto('/?mode=live#projects');
+    await firstRequestStarted;
+    await expect(page.locator('.projects-grid-wrap')).toContainText('Loading worker inventory…');
+    await expect(page.locator('.projects-empty-detail')).toContainText('Loading worker inventory…');
+  } finally {
+    releaseFirstRequest?.();
+  }
+  await expect(page.locator('.projects-empty-detail')).toContainText('No repositories found');
+
+  failProjects = true;
+  await page.reload();
+  await expect(page.locator('.projects-grid-wrap').getByRole('alert'))
+    .toHaveText('Could not load repository inventory.', { timeout: 15_000 });
+  await expect(page.locator('.projects-empty-detail'))
+    .toContainText('Could not load repository inventory.', { timeout: 15_000 });
+});
+
 for (const viewport of [{ name: 'desktop', width: 1672, height: 941 }, { name: 'mobile', width: 390, height: 844 }]) {
   test(`Projects page lists a checkout's agent run branches (${viewport.name})`, async ({ page }, testInfo) => {
     await page.setViewportSize(viewport);

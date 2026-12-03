@@ -17,6 +17,7 @@ export type SystemProvider = {
   secret?: string;
 };
 export type SystemProfile = { name: string; slug: string; timezone: string; product: string };
+export type SystemOption = string | { value: string; label: string };
 export type SystemController = { version: string; maxRuns: number | null; timeout: string };
 export type SystemSecret = [name: string, type: string, rotatedAt: string];
 export type SystemNotificationRule = { event: string; channel: string; recipient: string; label: string };
@@ -24,7 +25,7 @@ export type SystemInfo = { title: string; body: string };
 type SystemNoteKey = 'integrations' | 'profile' | 'policy' | 'permissions' | 'budget' | 'secrets' | 'controller'
   | 'notifications' | 'audit';
 
-/** Changes a mode can make. Live has none: the control plane persists no settings, so the page disables them. */
+/** Local fixture changes available in Mock; Live settings use only separately supported capabilities. */
 export type SystemActions = {
   setConnected: (name: string, connected: boolean) => void;
   addProvider: (name: string) => void;
@@ -42,14 +43,14 @@ export type SystemActions = {
   discard: () => void;
 };
 
-/** Everything the Settings & Integrations layout shows, in the same shape for Mock and Live. */
+/** Everything the shared Settings & Integrations layout shows in Mock and Live. */
 export type SystemSource = {
   description: string;
   health: string;
   categories: [name: string, count: string][];
   providers: SystemProvider[];
   profile: SystemProfile;
-  profileOptions: { timezone: string[]; product: string[] };
+  profileOptions: { timezone: string[]; product: SystemOption[] };
   policies: string[];
   addablePolicies: string[];
   roles: [role: string, members: string, access: string][];
@@ -77,7 +78,9 @@ export type SystemSource = {
   localSuffix: string;
   changesPending: boolean;
   notice: string;
+  noticeIsError?: boolean;
   actions?: SystemActions;
+  profileActions?: Pick<SystemActions, 'setProfile' | 'save' | 'discard'>;
 };
 
 export interface SystemFacts {
@@ -95,7 +98,7 @@ export interface SystemFacts {
 }
 
 const unavailable = 'Unavailable';
-const liveCategories = ['SCM', 'Work Mgmt', 'Models', 'Infra', 'Storage'];
+export const systemProviderCategories = ['SCM', 'Work Mgmt', 'Models', 'Infra', 'Storage'];
 const onlineWorkers = (count: number) => `${count} online worker${count === 1 ? '' : 's'}`;
 
 // ponytail: status badges sit over the card copy, sized in the design for "Connected"; Live details stay short so
@@ -150,10 +153,7 @@ function liveProviders(facts: SystemFacts): SystemProvider[] {
   ];
 }
 
-/**
- * The Live source. It is built from the shell's existing health, session, worker, and project queries, so the page
- * adds no requests of its own. The control plane stores no organization settings, which is why there are no actions.
- */
+/** Base Live facts; SystemPage overlays persisted organization settings and their supported actions. */
 export function liveSystemSource(facts: SystemFacts): SystemSource {
   const { apiOnline, githubLogin, workerCount, onlineWorkerCount, projectCount } = facts;
   const providers = liveProviders(facts);
@@ -175,7 +175,7 @@ export function liveSystemSource(facts: SystemFacts): SystemSource {
   return {
     description: 'Review connected runtime services and the current control-plane boundary.',
     health: apiOnline ? 'API online' : 'API offline',
-    categories: [['All', String(providers.length)], ...liveCategories.map((category): [string, string] =>
+    categories: [['All', String(providers.length)], ...systemProviderCategories.map((category): [string, string] =>
       [category, String(providers.filter((provider) => provider.category === category).length)])],
     providers,
     profile: { name: unavailable, slug: unavailable, timezone: unavailable, product: unavailable },

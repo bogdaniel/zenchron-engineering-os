@@ -10,6 +10,67 @@ async function useLiveSession(page: Page) {
   await page.route('**/healthz', (route) => route.fulfill(json({ status: 'ok' })));
 }
 
+test('Live notifications explain that notification data is unavailable', async ({ page }) => {
+  await useLiveSession(page);
+  await page.goto('/?mode=live#overview');
+  const writes: string[] = [];
+  page.on('request', (request) => { if (request.method() !== 'GET') writes.push(request.method()); });
+  await page.getByRole('button', { name: 'Notifications' }).click();
+  await expect(page.getByText('Notifications are not available in this workspace.')).toBeVisible();
+  await expect(page.getByText('No new notifications.')).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
+
+test('Live header search and menus preserve the selected mode', async ({ page }) => {
+  await page.setViewportSize({ width: 1490, height: 829 });
+  await useLiveSession(page);
+  await page.goto('/?mode=live#overview');
+  const writes: string[] = [];
+  page.on('request', (request) => { if (request.method() !== 'GET') writes.push(request.method()); });
+  const search = page.getByRole('textbox', { name: 'Search pages' });
+  await expect(search).toBeVisible();
+  await page.keyboard.press('Control+k');
+  await expect(search).toBeFocused();
+  await search.fill('no matching page');
+  await expect(page.getByRole('menuitem', { name: 'No pages match your search.' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\?mode=live#overview$/);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitem', { name: 'No pages match your search.' })).toBeHidden();
+  await search.fill('workflows');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\?mode=live#workflows$/);
+  await page.getByRole('button', { name: 'Choose workspace' }).click();
+  await page.getByRole('menuitem', { name: 'Open Product Workspace' }).click();
+  await expect(page).toHaveURL(/\?mode=live#workspace$/);
+  await page.getByRole('button', { name: 'User profile menu' }).click();
+  await page.getByRole('menuitem', { name: 'Open Settings' }).click();
+  await expect(page).toHaveURL(/\?mode=live#settings$/);
+  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Settings' }))
+    .toHaveClass(/active/);
+  expect(writes).toEqual([]);
+});
+
+test('Live Overview shortcuts reach Objectives and Recent Activity on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await useLiveSession(page);
+  await page.goto('/?mode=live#overview');
+  const writes: string[] = [];
+  page.on('request', (request) => { if (request.method() !== 'GET') writes.push(request.method()); });
+  const shortcuts = page.getByRole('navigation', { name: 'Overview shortcuts' });
+  await expect(shortcuts.getByRole('link')).toHaveText(['Overview', 'My Work', 'Alerts']);
+  await shortcuts.getByRole('link', { name: 'My Work' }).click();
+  await expect(page).toHaveURL(/\?mode=live#objectives$/);
+  await expect(page.getByRole('heading', { name: 'Objectives' })).toBeVisible();
+
+  await page.goto('/?mode=live#overview');
+  await page.getByRole('navigation', { name: 'Overview shortcuts' }).getByRole('link', { name: 'Alerts' }).click();
+  await expect(page).toHaveURL(/\?mode=live#activity$/);
+  await expect(page.locator('.activity-panel')).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(writes).toEqual([]);
+});
+
 test('dashboard displays the connected control plane and local worker', async ({ page }) => {
   await page.setViewportSize({ width: 1490, height: 829 });
   await page.route((url) => url.hostname === 'zenchron.test'
@@ -149,6 +210,9 @@ test('Overview PR queue and CI health use complete GitHub history', async ({ pag
 
 test('Live Overview fills the approved panels with control-plane records and sends no writes', async ({ page }) => {
   await page.setViewportSize({ width: 1672, height: 941 });
+  const referenceTime = new Date('2026-12-03T12:00:00Z');
+  const timestampAt = (minutesAgo: number) => new Date(referenceTime.getTime() - minutesAgo * 60_000).toISOString();
+  await page.clock.install({ time: referenceTime });
   const writes: string[] = [];
   page.on('request', (request) => {
     if (request.method() !== 'GET') writes.push(`${request.method()} ${request.url()}`);
@@ -156,7 +220,7 @@ test('Live Overview fills the approved panels with control-plane records and sen
   await useLiveSession(page);
   const objective = (id: string, title: string, status: string, progress: number) => ({
     id, title, description: '', owner: 'E2E', product: 'Core', status, progress, due_date: '2030-01-01',
-    created_at: ago(600), updated_at: ago(30),
+    created_at: timestampAt(600), updated_at: timestampAt(30),
   });
   await page.route('**/api/v1/objectives', (route) => route.fulfill(json([
     objective('1'.repeat(32), 'Ship the unified dashboard with a deliberately long objective title that must truncate', 'on_track', 40),
@@ -166,11 +230,22 @@ test('Live Overview fills the approved panels with control-plane records and sen
   const run = (id: string, agent: string, status: string, minutes: number) => ({
     id, agent_id: 'a'.repeat(32), agent_name: agent, project_id: 'b'.repeat(32), project_name: 'Nova Platform',
     worker_id: 'c'.repeat(32), worker_name: 'Mac', branch: `zenchron/agent-run/${id.slice(0, 4)}`, prompt: 'Do the work',
-    status, attempts: 1, created_at: ago(minutes + 5), updated_at: ago(minutes), review_comments: [],
+    status, attempts: 1, created_at: timestampAt(minutes + 5), updated_at: timestampAt(minutes), review_comments: [],
   });
   await page.route('**/api/v1/agent-runs', (route) => route.fulfill(json([
     run('d'.repeat(32), 'Planner', 'running', 3), run('e'.repeat(32), 'Fixer', 'failed', 125),
   ])));
+  await page.route('**/api/v1/workflows', (route) => route.fulfill(json([{
+    id: 'f'.repeat(32), name: 'Dashboard verification workflow', description: 'Validate the supported Live overview.',
+    status: 'active', version: 2, updated_at: timestampAt(10),
+    nodes: [
+      ['trigger', 'trigger', 'Trigger', 'Objective updated'], ['plan', 'planner', 'Plan', 'Generate plan'],
+      ['build', 'agent-router', 'Build', 'Run agents'], ['test', 'test-generator', 'Test', 'Run test suite'],
+      ['review', 'code-reviewer', 'Review', 'AI and human review'], ['merge', 'merge-gate', 'Merge', 'Approved integration'],
+    ].map(([id, type, label, description]) => ({ id, type, position: { x: 0, y: 0 }, data: { label, description } })),
+    edges: [['trigger', 'plan'], ['plan', 'build'], ['build', 'test'], ['build', 'review'], ['test', 'merge'], ['review', 'merge']]
+      .map(([source, target]) => ({ id: `${source}-${target}`, source, target, label: '' })),
+  }])));
   await page.goto('/');
 
   const cards = page.locator('.metric-grid .metric-card');
@@ -185,6 +260,8 @@ test('Live Overview fills the approved panels with control-plane records and sen
   await expect(objectives).toHaveCount(2);
   await expect(objectives.nth(0).locator('small')).toHaveText('On Track');
   await expect(objectives.nth(0).locator('b')).toHaveText('40%');
+  expect(await objectives.nth(0).locator('small').evaluate((element) => element.scrollWidth <= element.clientWidth),
+    'Objective status remains readable beside a long title').toBe(true);
   await expect(objectives.nth(1).locator('small[data-risk="true"]')).toHaveText('Blocked');
   await expect(objectives.nth(1).locator('.mantine-Progress-section')).toHaveCSS('background-image', /rgb\(232, 167, 25\)/);
   await expect(objectives.nth(0).locator('.mantine-Progress-section')).toHaveCSS('background-image', /rgb\(8, 197, 138\)/);
@@ -215,6 +292,11 @@ test('Live Overview fills the approved panels with control-plane records and sen
     panels.map((panel) => panel.getBoundingClientRect().width));
   expect(middlePanels).toEqual([342, 312, 328, 371]);
   expect(writes).toEqual([]);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.mouse.move(5, 5);
+  await expect(page).toHaveScreenshot('overview-live-populated-desktop.png', { animations: 'disabled' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page).toHaveScreenshot('overview-live-populated-mobile.png', { animations: 'disabled' });
 });
 
 test('Live Overview reports failed requests instead of sample values', async ({ page }) => {

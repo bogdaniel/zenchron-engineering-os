@@ -13,7 +13,7 @@ export function WorkflowNodeSettings({ settings, tab }: { settings?: NodeSetting
   if (!settings) {
     return <section className="workflow-preview-config" id="router-settings-panel" role="tabpanel" aria-label="Component settings">
       {settingGroups.map((group) => <header key={group}><b>{group}</b><span>Unavailable</span></header>)}
-      <p className="workflow-hint">The control plane stores a component&apos;s name and description only.</p>
+      <p className="workflow-hint">Advanced settings are unavailable for this component.</p>
     </section>;
   }
   return <div id="router-settings-panel" role="tabpanel" aria-label={`${tab} settings`}>

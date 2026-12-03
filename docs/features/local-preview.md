@@ -17,6 +17,12 @@ The dashboard has one React application. `?mode=mock` selects sample data; `?mod
 After a trusted-main release activates, the open Live dashboard reloads the versioned dashboard bundle at its current
 URL so its hash route, query mode, cookie session and persisted engineering state remain available.
 
+On a local loopback host, changing `mode` preserves the hash route and switches the shared page components between
+Mock and Live providers. Live queries remain cached for a quick return to Live, but `main.tsx` withholds their cached
+results, loading state and errors from Mock page props. Mock does not poll Live health or read/mutate Live data, and a
+failed Live request remains an actual Live error instead of falling back to sample data. The local-only mode selector
+is not available on remote hosts.
+
 ## Update and activation
 
 The managed supervisor polls the configured repository's `main` every five minutes and accepts only a full commit/tree
@@ -96,8 +102,23 @@ sequenceDiagram
     participant W as Local worker
     participant D as Settings System Update page
     participant DP as Dashboard dev/test proxy
+    participant UI as Shared dashboard pages
+    participant M as Local Mock/Live selector
+    participant Q as React Query Live cache
+    participant F as Mock data providers
     participant U as system-update.json
     participant A as agent-runs.json and in-memory admission
+    O->>M: Select Mock or Live while on the local dashboard
+    alt Mock selected
+        M->>UI: Keep the current hash route and render Mock mode
+        UI->>F: Read the page's approved fixture provider
+        UI->>Q: Withhold cached Live results/query state; disable health polling
+    else Live selected
+        M->>UI: Keep the current hash route and render Live mode
+        UI->>CP: Read authenticated page data
+        CP-->>Q: Return and cache validated Live results
+        UI->>Q: Render current Live results
+    end
     O->>G: Configure App ID, installation ID and local PEM file
     G->>CP: GET /healthz
     CP-->>G: Return health and active-release revision

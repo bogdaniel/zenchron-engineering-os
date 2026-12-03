@@ -11,27 +11,46 @@ before static-file handling.
 
 ```mermaid
 flowchart LR
-    Shell["App shell · dashboard/src/main.tsx"] -->|"GET /healthz"| CP[(Go control plane)]
+    Navigation[Sidebar route links] -->|hash navigation and viewport reset| Shell
+    Shell["App shell · dashboard/src/main.tsx"] -->|"Live only · GET /healthz"| CP[(Go control plane)]
     Shell -->|"GET /api/v1/auth/session<br>GitHub credential configured"| CP
     Shell -->|"GET /api/v1/workers"| CP
     Shell -->|"GET /api/v1/projects"| CP
     Worker[Local worker] -->|"PUT /api/v1/workers/{id}/heartbeat<br/>endpoint flag, CLI readiness"| CP
     Shell -->|"facts as props · designPreview = mode is mock"| Page["SystemPage · dashboard/src/system.tsx<br/>one layout for #integrations and #settings"]
     Page -->|Mock| Mock["useMockSystem · system-preview-data.tsx<br/>fixtures in useState, actions change this tab only"]
-    Page -->|Live| Live["liveSystemSource · systemView.tsx<br/>pure function of the shell facts, no actions"]
+    Page -->|Live| Live["liveSystemSource + organization settings query<br/>one layout, real provider facts"]
     Mock --> Source{"SystemSource"}
     Live --> Source
     Source --> Cards["Provider cards · category filters · rail"]
-    Source --> Settings["Profile · Policies · Permissions · Budgets<br/>Secrets · Controller · Notifications · Audit"]
-    Source -->|"actions absent"| Disabled["Disabled controls with a reason<br/>and a note in each card"]
+    Cards -->|selected category has no providers| Empty["Accessible empty-category status"]
+    Source --> Profile["Organization Profile · editable only to configured admins"]
+    Profile -->|"GET /api/v1/system/organization"| SettingsAPI[Go control plane]
+    Profile -->|"PUT with expected revision"| SettingsAPI
+    Profile -->|"unsaved draft"| DraftGuard[Confirm before discarding]
+    Profile -->|"save pending"| SaveGuard[Wait before navigating]
+    DraftGuard --> Navigation[Sidebar · history · mode switch · reload]
+    SaveGuard --> Navigation
+    SettingsAPI --> Access["Existing access file · first admin seeded by operator"]
+    SettingsAPI --> Store[(Versioned atomic organization-settings.json snapshot)]
+    Source --> Settings["Policies · Permissions · Budgets<br/>Secrets · Controller · Notifications · Audit"]
+    Source -->|"unsupported contracts absent"| Disabled["Unavailable or read-only with a reason"]
 ```
 
 ## Behavior
 
 - **One layout.** Both modes render the same markup, class names, and responsive rules: the page heading and tabs, the
   configuration rail, the provider card grid with category filters, eight settings cards, and the Discard / Test
-  Connections / Save row. `#settings` hides the provider grid and marks Organization Profile in the rail. The rail
-  filters provider groups or scrolls to the related settings card in both modes.
+  Connections / Save row. An empty provider filter shows an accessible status message; Live keeps provider setup
+  disabled, while Mock can add a local preview provider. `#settings` hides the provider grid and marks Organization
+  Profile in the rail. The rail
+  filters provider groups or scrolls to a settings card in both modes. The selected Settings item remains highlighted
+  while the user scrolls and is exposed as the current location to assistive technology.
+- **Provider category counts.** All and standard category badge counts derive from each mode's current provider list.
+  Mock additions update All immediately; Live counts use only actual Live provider facts.
+- **Top-level route navigation.** Sidebar, search, and header navigation reset the document viewport to the top when
+  changing routes, so Settings does not inherit the scroll position from Integrations or another long page. Settings
+  rail actions keep their intentional in-page scrolling behavior.
 - **Live provider cards.** Eleven cards. Five report real state: Control plane API (`/healthz`, online or offline),
   Local workers (heartbeat counts and which coding CLIs are ready on online workers), GitHub (github.com checkouts
   detected, plus whether a control-plane write credential is configured), OpenAI and Anthropic (the Codex and Claude
@@ -41,17 +60,33 @@ flowchart LR
   with the control plane." Category counts are computed from these cards. A card's switch reflects its status and is
   disabled.
 - **Card status in full.** A card's link line is one line and truncates. Its options menu has "View status", which
-  opens the full sentence in a dialog; the line also carries it as a tooltip.
-- **Live settings cards.** The control plane persists no organization settings, so the Live source has no actions:
-  profile fields read "Unavailable" and are disabled; Policies, Secrets, Notification Rules, and the audit table are
-  empty; Budgets reads "Unavailable" with "Not tracked" rows; Permissions shows the one real access rule (allowlisted
-  GitHub users, or the local workspace) with members unavailable. Each card carries a note saying why. Controller
-  Configuration shows the API status and the real facts as read-only rows: dashboard auth, state storage, online
-  workers, local checkouts, and the coding CLIs ready on online workers; version, run limits, and its switches are disabled.
-- **Live writes nothing.** Add Integration, Add Policy, Add Secret, Add Rule, Audit log, Import / Export, Activity &
-  audit, View Full Audit Log, Discard, Test Connections, and Save are disabled with a reason. The page sends no
-  request of its own; it reuses the shell's health, session, worker, and project queries. While those are loading or
-  have failed it shows zero counts and "Unavailable" statuses, never fixtures.
+  opens the full sentence in a dialog; the line also carries it as a tooltip. Settings informational dialogs expose
+  a named close control, close on Escape, and restore focus to the invoking action or overflow-menu trigger.
+- **Audit Log dialog.** Its close control is named, Escape closes the dialog, and focus returns to the Audit log action.
+- **Live organization profile.** Name, slug, IANA timezone, and the default accessible product load from
+  `GET /api/v1/system/organization`; only a configured administrator can save them with `PUT` and the current
+  revision. The control plane uses its existing versioned state loader and atomic writer for one sibling
+  `organization-settings.json` snapshot, rejects stale revisions, and rolls back an in-memory change if persistence
+  fails. The separate file keeps `products.json` readable by the currently installed version during rollback. A slug
+  is a singleton value in this one-organization control plane; product,
+  objective, workflow, and run references use stable IDs and never use this slug. A configured administrator can
+  create the profile when none is saved. A signed-in user without `ZENCHRON_ACCESS_FILE` remains read-only. Operators
+  seed the first administrator in that access file as documented in
+  [worker enrollment and project access](worker-enrollment-and-project-access.md).
+- **Other Live settings cards.** Policies, Secrets, Notification Rules, and audit remain unavailable or empty because
+  their persistence or delivery contracts are not implemented; Budgets reads "Unavailable" with "Not tracked" rows;
+  Permissions shows the real local/access-policy boundary read-only. Controller Configuration shows API status and
+  real facts as read-only rows: dashboard auth, state storage, online workers, local checkouts, and coding CLIs ready
+  on online workers; version, run limits, and switches remain unavailable.
+- **Live writes.** Only the organization profile Save / Discard controls can write, and only for a configured admin.
+  Add Integration, Add Policy, Add Secret, Add Rule, Audit log, Import / Export, Activity & audit, View Full Audit
+  Log, and Test Connections remain disabled with explanations. A success notice follows a confirmed API response;
+  failure retains the draft and reports the control-plane error. Leaving a dirty Live profile through top-level
+  navigation, browser history, mode switching, or reload asks before discarding it; canceling navigation keeps the
+  draft for both Back and Forward history traversal. While a save is in progress, route and mode changes are blocked with a clear wait message because the request
+  cannot be canceled safely. A confirmed discard clears the guard and mode-specific profile state, while Mock remains
+  tab-local and does not install a reload guard. While other shell queries load or fail, they show unavailable values
+  and never fixtures.
 - **Mock.** Category filters, connection switches, secret reveal labels, provider menus, Add Integration, profile
   edits, policy and secret list changes, notification rules, Test Connections, Save, and Discard change fixture state
   in the tab only and say "preview" in their labels. Audit log opens the fixture events and Import / Export downloads
@@ -72,23 +107,40 @@ flowchart LR
 ## Verification
 
 `dashboard/e2e/system.spec.ts` covers Live: navigation to both routes and direct hash changes, the approved rail, grid,
-and card geometry, real worker, checkout, model-endpoint, and session state, "Not connected" for services that are not
-integrated, every disabled control, the rail filter and "View status" dialog, the phone layout, and that the page
-sends no write request. Run it with:
+and card geometry, real worker, checkout, model-endpoint, and session state, empty and populated category filters,
+"Not connected" for services that are not integrated, every disabled control, the rail filter and "View status"
+dialog, Settings Roles and Budget usage dialogs (named close control, Escape dismissal, and focus restoration),
+including returning focus from the provider overflow menu, the phone layout, and the no-write assertion. Settings
+visual assertions capture desktop (1672×941) and mobile (390×844) in both Mock and isolated Live. Playwright uses the
+inspected platform-specific Darwin and Linux baselines. Run the focused Live route spec with:
 
 ```sh
 cd dashboard && npm run test:e2e -- e2e/system.spec.ts --grep "settings and integrations"
 ```
+
+The focused `Live organization profile saves confirmed revisions and preserves edits after failure` browser spec
+uses a controlled API response to cover administrator affordances, confirmation, reload rendering, and draft retention;
+the Go `TestOrganizationSettings` cases cover real validation, configured-admin enforcement, conflicts, atomic
+persistence/reload, and rollback. This route fixture is not a canonical authenticated-installation verification.
+The focused `Live organization profile warns before (reloading|leaving) an unsaved draft`, `switching dashboard modes
+confirms and clears an unsaved Live Settings draft`, and `Live organization profile saves confirmed revisions and
+preserves edits after failure` browser cases verify draft confirmation, failed-save retention, and blocked navigation
+while a write is in flight. `Live organization profile keeps its draft when Forward navigation is canceled` also
+verifies that canceling Forward restores the Settings route and retains the unsaved value. These use isolated API
+fixtures, not the canonical installation.
 
 `dashboard/e2e/z_run_evidence.spec.ts` ("Settings reports which coding CLIs are ready on online workers") checks the
 coding-CLI sentence on the Local workers card.
 
 `cd dashboard && npm run test:e2e -- e2e/integrations-preview.spec.ts` verifies Mock uses frontend data without
 protected reads or writes, checks category filtering, local connection updates and the switched-off colour, the status
-dialog, preview key labels, adding a placeholder integration, editing settings, local policy/secret/rule actions,
+and role-detail dialogs with focus restoration, preview key labels, adding a placeholder integration, editing settings,
+local policy/secret/rule actions,
 Save/Discard, connection testing, and viewing/exporting audit fixture data, then checks provider descriptions and links
-at desktop, provider link and badge visibility at 682 px, title-case Connected badge text and label styling, and
+at desktop, provider link and badge visibility at 682 px, title-case Connected badge text and label styling, selected
+Settings rail state after clicks and scroll, and mobile selected-state/overflow behavior, and
 status-dot alignment without badge/toggle overlap. The desktop check also keeps the lower settings row within 152 px
 and aligns Notification Rules with the supplied mock.
+The focused Live `system.spec.ts` also checks that provider category badges match the Live provider source.
 Set `ZENCHRON_E2E_DASHBOARD_PORT` to a free port to force Playwright to start a fresh dashboard instead of reusing
 a running preview.

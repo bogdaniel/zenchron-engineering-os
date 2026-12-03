@@ -75,6 +75,10 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
     ? items[0] : items.find((item) => item.number === selectedNumber);
   const pullRequest = section === 'pull-requests' ? pick(visiblePullRequests) : undefined;
   const issue = section === 'issues' ? pick(visibleIssues) : undefined;
+  const selectedListing = section === 'issues' ? source.issues : source.pullRequests;
+  const selectedItemFilteredOut = section !== 'local-branches' && selectedNumber !== null
+    && !selectedListing.loading && !selectedListing.failed && selectedListing.items.length > 0
+    && !(section === 'issues' ? visibleIssues : visiblePullRequests).some((item) => item.number === selectedNumber);
   const run = section === 'local-branches'
     ? selectedRunID ? (designPreview ? source.runs.items : runs).find((item) => item.id === selectedRunID)
       : source.runs.items[0] : undefined;
@@ -227,7 +231,8 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
         <Separator id="queue-detail-separator" className="reviews-resize-handle" aria-label="Resize pull request queue and review detail" />
         <Panel id="detail" className="reviews-pane" minSize="340px">
           <ReviewDetail key={selectionKey} source={source} section={section} view={view} pullRequest={pullRequest} issue={issue} run={run}
-            pullRequestDiff={pullRequestDiff} runDiff={runDiff} detailTab={detailTab} onDetailTab={setDetailTab}
+            selectedItemFilteredOut={selectedItemFilteredOut} pullRequestDiff={pullRequestDiff} runDiff={runDiff}
+            detailTab={detailTab} onDetailTab={setDetailTab}
             draft={{ value: selectionDraft, set: setSelectionDraft }} message={selectionMessage} onMessage={setSelectionMessage} />
         </Panel>
         <Separator id="detail-summary-separator" className="reviews-resize-handle" aria-label="Resize review detail and summary" />

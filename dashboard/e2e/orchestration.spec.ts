@@ -245,6 +245,67 @@ test('delivery report shows an unknown result attempt while a run is active', as
   await expect(execution).not.toContainText('result attempt 0');
 });
 
+test('delivery report retries a failed read and renders the recovered record', async ({ page }) => {
+  const clockStart = new Date('2026-12-02T00:00:00Z');
+  await page.clock.install({ time: clockStart });
+  await mockOrchestration(page, { graphs: [graph], plans: [plan] });
+  let reportStatus = 503;
+  let reportRequests = 0;
+  await page.route(`**/api/v1/work-graphs/${graphID}/report`, (route) => {
+    reportRequests++;
+    return route.fulfill(json(reportStatus === 200 ? {
+      graph_id: graphID, objective_id: objectiveID, objective_title: objective.title, plan_revision: 1, status: 'completed',
+      units: [], handoffs: [], decisions: [], outstanding_steps: [],
+      measurements: { unit_count: 0, run_count: 0, attempt_count: 0, failed_attempts: 0, review_rounds: 0,
+        findings: 0, remediation_passes: 0, decisions_requested: 0, decisions_resolved: 0, human_actions: 0,
+        human_actions_complete: true, max_concurrency: 0, runs_with_usage: 0, runs_with_cost: 0, unknown: [] },
+    } : 'temporarily unavailable', reportStatus));
+  });
+  const panel = await openPlan(page);
+  await expect(panel.getByText('Delivery evidence')).toBeVisible();
+  await page.clock.pauseAt(new Date(clockStart.getTime() + 60_000));
+  const report = panel.getByRole('region', { name: 'Objective delivery report' });
+  const firstResponse = page.waitForResponse((response) => response.url().includes(`/work-graphs/${graphID}/report`));
+  await report.getByRole('button', { name: 'View delivery report' }).click();
+  await firstResponse;
+  await page.clock.fastForward(0);
+  await expect(report.getByRole('alert')).toContainText('temporarily unavailable');
+  reportStatus = 200;
+  const retryResponse = page.waitForResponse((response) => response.url().includes(`/work-graphs/${graphID}/report`));
+  await report.getByRole('button', { name: 'Retry' }).click();
+  await retryResponse;
+  await page.clock.fastForward(0);
+  await expect(report).toContainText(`WorkGraph ${graphID}`);
+  await expect(report).toContainText(objective.title);
+  expect(reportRequests).toBe(2);
+});
+
+test('hiding the delivery report stops its periodic refresh', async ({ page }) => {
+  await page.clock.install();
+  await mockOrchestration(page, { graphs: [graph], plans: [plan] });
+  let reportRequests = 0;
+  await page.route(`**/api/v1/work-graphs/${graphID}/report`, (route) => {
+    reportRequests++;
+    return route.fulfill(json({
+      graph_id: graphID, objective_id: objectiveID, objective_title: objective.title,
+      plan_revision: 1, status: 'completed',
+      units: [], handoffs: [], decisions: [], outstanding_steps: [],
+      measurements: { unit_count: 0, run_count: 0, attempt_count: 0, failed_attempts: 0, review_rounds: 0,
+        findings: 0, remediation_passes: 0, decisions_requested: 0, decisions_resolved: 0, human_actions: 0,
+        human_actions_complete: true, max_concurrency: 0, runs_with_usage: 0, runs_with_cost: 0, unknown: [] },
+    }));
+  });
+  const panel = await openPlan(page);
+  const report = panel.getByRole('region', { name: 'Objective delivery report' });
+  await report.getByRole('button', { name: 'View delivery report' }).click();
+  await expect(report).toContainText('WorkGraph ' + graphID);
+  expect(reportRequests).toBe(1);
+  await report.getByRole('button', { name: 'Hide report' }).click();
+  await expect(report.getByRole('button', { name: 'View delivery report' })).toBeVisible();
+  await page.clock.fastForward(10_000);
+  expect(reportRequests).toBe(1);
+});
+
 const noHorizontalScroll = (page: Page) => page.evaluate(() =>
   document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
@@ -580,7 +641,8 @@ test('an objective plan approved in the dashboard runs through decision, review,
   await expect(readiness).toContainText('codex-cli not ready');
   await expect(readiness).toContainText('runs wait until ready');
   await page.goto('/?mode=live#overview');
-  const pendingPlan = page.getByRole('region', { name: 'Action Required' }).getByRole('link');
+  const pendingPlan = page.getByRole('region', { name: 'Action Required' })
+    .locator(`a[href*="objective=${created.objectiveID}"]`);
   await expect(pendingPlan).toContainText('Plan revision 1 · Plan approval');
   await expect(pendingPlan).toContainText('Plan subject');
   await expect(pendingPlan).toContainText('WorkUnit not started · Run not started');
@@ -598,11 +660,11 @@ test('an objective plan approved in the dashboard runs through decision, review,
   await expect(decisionForm).toContainText('E2E: which format?', { timeout: 90_000 });
   await page.goto('/?mode=live#overview');
   const actionRequired = page.getByRole('region', { name: 'Action Required' });
-  await expect(actionRequired).toContainText('1 waiting');
-  await expect(actionRequired).toContainText('Plan revision 1 · produce: API producer');
-  await expect(actionRequired).toContainText('E2E: which format?');
-  await expect(actionRequired).toContainText(/Run [a-f0-9]{32}/);
-  const exactDecision = actionRequired.getByRole('link');
+  const exactDecision = actionRequired.locator(`a[href*="objective=${created.objectiveID}"][href*="decision="]`);
+  await expect(exactDecision).toHaveCount(1);
+  await expect(exactDecision).toContainText('Plan revision 1 · produce: API producer');
+  await expect(exactDecision).toContainText('E2E: which format?');
+  await expect(exactDecision).toContainText(/Run [a-f0-9]{32}/);
   await expect(exactDecision).toHaveAttribute('href', new RegExp(`objective=${created.objectiveID}.*graph_id=.*decision=`));
   await exactDecision.click();
   await expect(page.getByRole('form', { name: 'Decision for step-1' })).toContainText('E2E: which format?');
