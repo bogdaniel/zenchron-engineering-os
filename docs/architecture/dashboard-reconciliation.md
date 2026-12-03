@@ -1,15 +1,17 @@
 # Dashboard reconciliation and regression inventory
 
-## Current integration status (2026-12-03)
+## Current integration status (2026-12-04)
 
-PR #577 was merged to `main` at `d62422d71dc887cdebf5aed79975279a26c11189` before its complete independent review.
-That records code integration only; it does not establish product acceptance or canonical deployment. The canonical
-installation was last observed at `9abf0aca88517721ae843095da806e62e33e9cba`, before the merge, and authenticated
-post-merge verification remains pending. The dated notes below preserve the evidence and GitHub state observed when
-they were written; references there to an open PR, a pending merge, or an older head are historical and are not
-current-state claims.
+PR #577 was merged to `main` at `d62422d71dc887cdebf5aed79975279a26c11189`. The canonical installation now runs
+`b47258d52ec355ee37b6df903a4de1112721d0f1`. Authenticated read-only Chrome verification on 2026-12-04 mounted all ten
+Live routes and confirmed the Settings rail's visible selected state and in-page scroll. Issue #572 was closed after
+that deployed check and focused Mock/Live regression coverage; #578 was closed on 2026-12-03 after canonical
+Workflow Builder save/reload verification. Issue #573 remains open because the operator-managed organization/access
+policy is not configured, so its authorized Live profile write cannot be exercised. Issue #594 remains open for
+reference-by-reference and remaining-state visual review. The dated notes below preserve evidence and GitHub state
+as observed when written; older open-PR, pre-deployment, and issue-state references are historical, not current claims.
 
-Status as of 2026-12-03. This is a working matrix: `PASS` means a behavior was exercised and observed, not merely found
+Status as of 2026-12-04. This is a working matrix: `PASS` means a behavior was exercised and observed, not merely found
 in source or a test. `INCOMPLETE` means the row has not had a full real-browser interaction audit in both modes.
 
 ## Historical issue and PR status before the accidental merge (2026-12-03)
@@ -351,7 +353,7 @@ disables writes where the control plane has no matching store or API; a disabled
 | Controls | Expected behavior | Mock | Live | Evidence / dependency |
 |---|---|---|---|---|
 | Header Audit log, Import / Export, Activity & Audit | Open audit history and export the available audit data | `PASS`: canonical Mock opened the sample audit dialog and Import / Export downloaded `zenchron-preview-audit.json`. The installed revision's close button was unnamed; branch now names it and focused E2E verifies dismissal restores focus to the opener | `BACKEND_MISSING`: disabled; no audit store or events API | `integrations-preview.spec.ts` (4 passed; close-name assertion reproduced before fix); `system.spec.ts` Live no-write assertions; issue #582 / PR #577; canonical deployed verification pending |
-| Integrations / Settings tabs and Configuration rail | Navigate to the matching route/filter/section and show the current selection | `PASS`: Settings stays on `#settings`; six section buttons select and scroll to their cards; keyboard Tab/Enter and Shift+Tab/Enter traverse all six sections at 390×844 | Branch fixture `PASS`; installed revision `REGRESSION`: clicking Policies leaves Organization Profile highlighted in authenticated Mock and Live Chrome, reproduced on 2026-12-02; fixed in PR #577 | `integrations-preview.spec.ts`, `system.spec.ts`; issue #572; focused keyboard rail test passed in both modes; Settings and Integrations specs passed 13 tests on 2026-12-03 |
+| Integrations / Settings tabs and Configuration rail | Navigate to the matching route/filter/section and show the current selection | `PASS`: Settings stays on `#settings`; six section buttons select and scroll to their cards; keyboard and roving-focus navigation work at 390×844 | `PASS`: isolated Live/Mock browser coverage verifies selection, `aria-current`, keyboard navigation, and responsive overflow; authenticated canonical Live on `b47258d` visibly selected Policies, Permissions, and Notification Rules, and scrolled to Notification Rules while retaining its active state | `integrations-preview.spec.ts`, `system.spec.ts`; issue #572 closed after canonical verification; focused active-rail rerun passed 2 tests on 2026-12-04 |
 | Organization Name, Slug, Timezone, Default Product | Edit and persist profile values through the active provider; preserve drafts on errors and reject stale/invalid writes | `PASS`: canonical Mock edit/save remains tab-local; reload restores fixture. | `INCOMPLETE`: source branch adds configured-admin-only API persistence, revision conflict handling, validation, reload, and failure retention. `TestOrganizationSettingsRequireConfiguredAdministratorAndPersist` changes the singleton slug, reloads revision 2, and confirms the product ID remains stable; focused Go test and Playwright save/reload/failure test pass with controlled API responses. On 2026-12-03, the Live configured-admin profile card gained desktop/mobile screenshot assertions in `system.spec.ts`; focused save/failure test passed. Darwin and Linux baselines were visually inspected. Exact-head full CI [47045928768](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47045928768) passed on `4e8e91f`, including full Playwright. Authenticated canonical Live verification remains pending. Focused Settings Playwright rerun on 2026-12-02 passed 3 tests for profile save/error feedback, active rail selection, and scroll reset. | `integrations-preview.spec.ts`, `system.spec.ts`, `TestOrganizationSettings`; #573/#594; `/api/v1/system/organization`; existing `products.json` snapshot |
 | Policy add/remove controls | Add/remove a supported policy and persist it | `PASS`: sample add/remove exercised | `BACKEND_MISSING`: no policy store/enforcement; controls disabled | `integrations-preview.spec.ts`; canonical policy section |
 | Role table, row menus, Manage Roles | Show role details and manage enforced grants | `PASS` for Manage Roles and row-menu role details: explanatory content, Escape dismissal, and focus return to the invoking control verified; role data remains illustrative | `BACKEND_MISSING`: no RBAC API/store; Manage Roles opens an explanatory dialog and no role membership is exposed; branch names its close control | Focused `integrations-preview.spec.ts` and `system.spec.ts` checks passed; the 2026-12-02 focused rerun passed the Live Settings route interaction; full CI run 1783 passed on `e5796a6`; issue #582; canonical Chrome read-only dialog |
@@ -1094,3 +1096,33 @@ pending canonical checks.
 - A fresh read-only `/healthz` request to `127.0.0.1:8080` returned connection refused, and the browser inventory
   reported `The browser access host is unavailable`. No fresh authenticated browser verification or operation was
   performed; canonical Live acceptance remains outstanding.
+
+## Canonical route and Settings recheck (2026-12-04)
+
+- The documented `./dev.sh` launcher returned successfully. `/healthz` returned HTTP 200 with revision
+  `b47258d52ec355ee37b6df903a4de1112721d0f1`, matching current `main`. An authenticated Chrome session opened
+  `?mode=live` and mounted all ten supported routes: Overview, Objectives, Workflow Builder, Agents, Product
+  Workspace, Reviews, Projects, Integrations, Reports, and Settings. This was a route-mount/read-only sweep, not a
+  control-by-control or settled-network audit. Reviews and Reports showed in-progress GitHub history states during
+  capture.
+- On canonical Live `#settings`, organization identity/default fields were disabled because no organization/access
+  policy is configured. Policies and role enforcement, budget tracking, secret management, notifications, and audit
+  history were accurately unavailable; runtime/controller facts were read-only. Policies, Permissions, and
+  Notification Rules selections visibly moved the active rail state; selecting Notification Rules scrolled to its
+  card while preserving the selection. No Settings, pairing, update, or workflow write was submitted. This satisfies
+  the deployed Settings-rail acceptance for [#572](https://github.com/bogdaniel/zenchron-engineering-os/issues/572),
+  now closed after the focused E2E rerun below.
+- `cd dashboard && npm run test:e2e -- e2e/settings-navigation-guards.spec.ts e2e/dashboard-regression.spec.ts e2e/mode-host-boundary.spec.ts`
+  passed 13 tests, including all ten routes in Mock and isolated Live at desktop/mobile sizes, Mock's protected-endpoint
+  boundary, route/mode preservation, and Settings draft/save guards. The focused active-rail rerun
+  `cd dashboard && npm run test:e2e -- e2e/integrations-preview.spec.ts e2e/system.spec.ts --grep 'marks its navigation active|Settings section rail supports keyboard navigation'`
+  passed 2 tests for Mock and isolated Live, including keyboard navigation and selected-state semantics.
+- GitHub state was rechecked: PR #577 is merged; #572 is closed as completed; #578 is closed after its 2026-12-03
+  canonical save/reload check; #573 remains open pending operator configuration and authorized profile persistence;
+  #594 remains open for the broader visual/reference audit. The Mock/Live test runs use isolated fixtures and do not
+  represent canonical Live writes.
+- Visual coverage remains partial. All 16 raster references in `mocks/` were opened and mapped to the existing
+  catalog. The canonical Settings desktop screenshot was compared structurally with
+  `mocks/inttegrations-image-gen-8.png`; the shared Settings hierarchy and active rail are present. Exact pixel
+  calibration, all references at matching viewports, mobile Settings, and additional loading/error/overflow states
+  remain `INCOMPLETE`. The authenticated route sweep did not capture or inspect screenshots for every route.
