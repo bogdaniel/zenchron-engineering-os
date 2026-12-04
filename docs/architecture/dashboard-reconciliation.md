@@ -16,13 +16,13 @@ Current reconciliation evidence and its focused empty-state assertion are under 
 [#617](https://github.com/bogdaniel/zenchron-engineering-os/pull/617). This PR is a progress checkpoint; it does not
 claim completion of the full dashboard audit.
 
-Latest pushed evidence head on draft PR #617 is `1962be38261d1582fca92b884d8e45c145c30399`. Exact-head CI is running
-in [run 47276577657](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47276577657): Go and macOS have
-passed; the dashboard job is running full Playwright. Local `go vet ./...`, dashboard typecheck/build, all 15 auth E2E
-tests, formatting, diff, and file-size checks passed on this head. The current head adds canonical Live Reports filter,
-Insights, and structural screenshot evidence recorded below, plus the updater authentication gate regression fix. Issue
-#618 awaits the owner's choice of mobile WorkGraph navigation; #573 still requires the operator-managed access policy
-for a canonical settings write.
+The latest application-code head on draft PR #617 is `1962be38261d1582fca92b884d8e45c145c30399`, and its exact-head
+full CI passed in [run 47276577657](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47276577657).
+Local `go vet ./...`, dashboard typecheck/build, all 15 auth E2E tests, formatting, diff, and file-size checks passed on
+that application head. Its changes include canonical Live Reports filter, Insights, structural screenshot evidence
+recorded below, and the updater authentication gate regression fix. Evidence-only documentation commits are tracked by
+PR #617 and its current checks. Issue #618 awaits the owner's choice of mobile WorkGraph navigation; #573 still requires
+the operator-managed access policy for a canonical settings write.
 
 Authenticated read-only Chrome verification on 2026-12-04 confirmed the deployed Settings rail updates its selected
 state when Policies is clicked, correcting the installed #572 behavior. Live Organization Profile fields and
@@ -1208,9 +1208,9 @@ pending canonical checks.
 - Canonical Agents long-description layout was inspected; status and action labels remained visible. The page-specific Agents heading was also exposed as level 1 in the authenticated Live accessibility tree. Issues [#303](https://github.com/bogdaniel/zenchron-engineering-os/issues/303) and [#576](https://github.com/bogdaniel/zenchron-engineering-os/issues/576) are closed with canonical evidence.
 - Canonical Mock Workspace Knowledge and Integrations preview states were inspected. Issues [#597](https://github.com/bogdaniel/zenchron-engineering-os/issues/597) and [#598](https://github.com/bogdaniel/zenchron-engineering-os/issues/598) are closed with evidence. Shared-tab keyboard regression issues [#599](https://github.com/bogdaniel/zenchron-engineering-os/issues/599), [#600](https://github.com/bogdaniel/zenchron-engineering-os/issues/600), and [#601](https://github.com/bogdaniel/zenchron-engineering-os/issues/601) are closed after focused fixture-backed E2E checks; canonical keyboard coverage was not claimed.
 - Canonical Live Roles, Budget Usage, and Secrets dialogs exposed the named “Close dialog” control; Escape or Close dismissed them and restored focus to the opener. Focused `system.spec.ts` passed the same accessibility/no-write contract against isolated fixtures. Issue [#582](https://github.com/bogdaniel/zenchron-engineering-os/issues/582) was closed with this evidence.
-- Canonical Live sign-out was exercised from Reports. The sign-in screen appeared immediately with `/?mode=live#reports` as its OAuth return destination, and Continue with GitHub restored the authenticated Reports route. No domain data changed. Cache clearing and post-logout polling were not observed; #585 remains open.
+- Canonical Live sign-out was exercised from Reports. The sign-in screen appeared with `/?mode=live#reports` as its OAuth return destination, and Continue with GitHub restored the authenticated Reports route. DevTools then recorded `/api/v1/system/update` returning 401 immediately and twice more over about 90 seconds while signed out on installed revision `b47258d52ec355ee37b6df903a4de1112721d0f1`. The branch now gates this query on a successful authenticated session and clears it on logout or session-check failure; all 15 auth Playwright tests pass with intercepted APIs. The installed build has not received the fix; #585 remains open for post-deployment verification.
 - To verify the deployed #583 shell recovery, a second authenticated Live tab opened Overview while Settings stayed open. Signing out from Settings invalidated the shared session; Overview transitioned to the sign-in screen with `/?mode=live#overview` preserved, and GitHub sign-in restored Overview. This is canonical cross-tab session recovery evidence, but it does not isolate whether the queue 401 or focus revalidation triggered the transition and does not verify polling cessation; #583 remains open.
-- Re-ran focused fixture-backed logout/session-expiry browser coverage: `npm run test:e2e -- e2e/auth.spec.ts e2e/action-required.spec.ts --grep 'successful sign-out stops protected dashboard polling|Action Required 401 revalidates the session and returns to sign-in|session refresh that finishes after sign-out|unauthenticated session response clears protected data and polling'` passed 4 tests. This verifies cache/polling guards in the isolated Playwright environment, not their canonical Live behavior; the browser access host was unavailable for a new canonical capture.
+- The full `dashboard/e2e/auth.spec.ts` passed 15 tests against intercepted APIs after the updater gate change, covering pending and failed session checks and sign-out. This is simulated API verification; the installed Live build still exhibits the post-logout updater request described above.
 - The Projects empty-state E2E now asserts that the empty result explains how to start a local worker with `ZENCHRON_PROJECTS_ROOT`.
 - This follow-up updates only the scoped checks above; the full reference inventory, Settings admin-persistence decision (#573), and remaining route/action audit are still incomplete.
 
