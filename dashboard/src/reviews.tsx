@@ -242,7 +242,8 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
             status={pullRequest && source.pullRequestStatus(pullRequest)}
             context={section === 'local-branches' ? 'Local branch context' : pullRequest ? 'GitHub pull request context'
               : issue ? 'GitHub issue context' : 'Select a GitHub item for context'}
-            copy={section === 'local-branches' ? run?.output ?? run?.error ?? 'Select a local branch to review its agent run.'
+            copy={section === 'local-branches' ? run?.output?.trim() || run?.error?.trim()
+              || (run ? 'No review summary was recorded for this run.' : 'Select a local branch to review its agent run.')
               : (pullRequest ?? issue)?.body ?? 'Select a GitHub item to review its description.'}
             onOpenConversations={() => setDetailTab('conversations')} onMessage={setSelectionMessage} />
         </Panel>

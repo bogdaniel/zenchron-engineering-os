@@ -10,7 +10,8 @@ request through GitHub's protected merge endpoint, comment on an agent run, requ
 branch, cancel an active run, and read a run's evidence. **Mock** shows the approved fixtures and changes only this
 tab's state. Approval and auto-merge remain GitHub-only. Live reports merge refusal reasons from the control plane and
 GitHub. The merge endpoint verifies the signed-in operator's GitHub repository permission before using the control
-plane credential, and GitHub enforces branch protection.
+plane credential, and GitHub enforces branch protection. When a selected run has no nonblank output or error text, the
+summary says no review summary was recorded; the branch-selection prompt is reserved for an empty selection.
 
 ## Feature diagram
 
