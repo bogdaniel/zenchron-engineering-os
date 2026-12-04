@@ -877,6 +877,32 @@ test('Live Objective detail copies its deep link and opens unavailable related P
   expect(writes).toEqual([]);
 });
 
+test('switching modes does not show a different objective for an unavailable deep link', async ({ page }) => {
+  await useLocalSession(page);
+  const writes: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'GET') writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
+  });
+  await page.route('**/api/v1/objectives', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify(objectives),
+  }));
+  await page.goto(`http://127.0.0.1:${dashboardPort}/?mode=mock&objective=${objectives[0].id}&tab=plan&plan_revision=1#objectives`);
+
+  await expect(page.locator('.objective-detail-head .objective-preview-id')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toContainText('The requested objective is unavailable in this mode');
+  expect(await page.evaluate(() => Object.fromEntries(new URLSearchParams(location.search)))).toMatchObject({
+    mode: 'mock', objective: objectives[0].id, tab: 'plan', plan_revision: '1',
+  });
+
+  await page.getByRole('radiogroup', { name: 'Data mode' }).getByText('Live').click();
+  await expect(page.locator('.objective-detail-head')).toContainText('Ship API v2');
+  await expect(page.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute('aria-selected', 'true');
+  expect(await page.evaluate(() => Object.fromEntries(new URLSearchParams(location.search)))).toMatchObject({
+    mode: 'live', objective: objectives[0].id, tab: 'plan', plan_revision: '1',
+  });
+  expect(writes).toEqual([]);
+});
+
 test('Objectives tabs support keyboard navigation in Mock and Live', async ({ page }) => {
   await useLocalSession(page);
   await page.route('**/api/v1/objectives', (route) => route.fulfill({

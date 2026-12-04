@@ -114,7 +114,7 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
   const [view, setView] = useState<'kanban' | 'table' | 'cards'>('table');
   const [objectiveGridApi, setObjectiveGridApi] = useState<GridApi<Objective> | null>(null);
   const [pagination, setPagination] = useState({ page: 0, pages: 1, count: 0 });
-  const selected = items.find((item) => item.id === selectedID) ?? items[0];
+  const selected = selectedID ? items.find((item) => item.id === selectedID) : items[0];
   useEffect(() => {
     const activeRow = selectedID ? objectiveGridApi?.getRowNode(selectedID) : null;
     if (!activeRow || activeRow.isSelected()) return;
@@ -418,7 +418,14 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
         <div className="objective-detail-stack">
         <PanelCard className="objective-detail-panel" withBorder>
           {selected ? <ObjectiveDetail item={selected} source={source} ownerOptions={ownerOptions} sampleData={sampleData} tab={detailTab} editing={editing} notice={actionNotice}
-            onTab={setDetailTab} onEditing={setEditing} onNotice={setActionNotice} /> : (
+            onTab={setDetailTab} onEditing={setEditing} onNotice={setActionNotice} /> : selectedID ? (
+            <div className="objective-detail-empty" role={source.loading ? 'status' : 'alert'}>
+              <span className="detail-objective-icon"><IconTarget size={19} /></span>
+              <h3>Objective unavailable</h3>
+              <p>{source.loading ? 'Loading the requested objective…' : source.failed ? 'Could not load the requested objective.'
+                : 'The requested objective is unavailable in this mode or you do not have access to it.'}</p>
+            </div>
+          ) : (
             <div className="objective-detail-empty"><span className="detail-objective-icon"><IconTarget size={19} /></span><h3>Objective details</h3><p>Select an objective to see its plan and progress, or create the first objective for this workspace.</p><Button className="new-objective-button" onClick={openCreateDialog}>Create objective</Button></div>
           )}
           <ObjectiveMilestones details={selected && sourceView.details(selected)} />
