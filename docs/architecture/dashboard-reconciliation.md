@@ -1607,3 +1607,9 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
 - Extended the Live graph browser regression to assert rendered reviewer, test-generator, and coverage-analyzer cards are 128×53, 128×53, and 128×68 px, matching the Mock fixture and reference sizing contract. The Mock regression already checks all five compact types, including condition and loop cards, which are design-only in the Live fixture.
 - `ZENCHRON_E2E_DASHBOARD_PORT=4175 npm run test:e2e -- e2e/workflows-live.spec.ts --grep 'workflow graph can be edited and saved to the control plane'` passed (1 test) against the isolated control plane. This is not authenticated canonical Live verification.
 - The installed dashboard remains at `b47258d`; PR #617 is still draft, so the shared card-size fix and this added coverage are awaiting the existing review/deployment gate. The authenticated Chrome host was unavailable in this session.
+
+## Reports applied-filter visual regression (2026-12-05)
+
+- `reports.spec.ts` now pins the fixture clock and captures the Live Reports page after applying the Nova Platform filter. The state shows the selected scope, unavailable metrics caused by missing Git remotes/provider usage, and the matching explanation cards.
+- The Darwin screenshot was visually inspected at 1672×941; the layout remains aligned with the Reports reference hierarchy and has no page overflow. The focused run `ZENCHRON_E2E_DASHBOARD_PORT=4175 npm run test:e2e -- e2e/reports.spec.ts --grep 'report scope filters live snapshots by product and resets them'` passed (1 test) against intercepted APIs.
+- Linux baseline verification is pending exact-head CI. This is screenshot regression evidence for an isolated Live fixture, not canonical Live integration verification.
