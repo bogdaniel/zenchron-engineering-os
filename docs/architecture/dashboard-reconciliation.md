@@ -1544,5 +1544,9 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
   Darwin route and populated-Live baselines. The normal focused rerun passed the Mock builder test, Live save/load
   test, and all-route Mock/Live regression (40 route/mode/viewport states). Dashboard typecheck, build,
   `python3 scripts/check_file_sizes.py`, and `git diff --check` passed.
-- The local CUA browser host was unavailable during this follow-up, so this code change has not been rechecked in the
-  authenticated canonical Live browser. Linux baselines and exact-head CI remain pending; issue #594 stays open.
+- Exact-head CI on `3c26255dd8c6eb4db03cfb194e6488e3207c1739` passed Go and macOS. Dashboard Playwright had 239
+  passes and two expected Linux screenshot failures (Mock route and populated Live canvas). I inspected both retained
+  actual/expected pairs and confirmed the Linux renders show the same corrected wrapped titles; the Linux baselines are
+  now updated. Exact-head full CI remains pending for the snapshot update.
+- The local CUA browser host was unavailable during this follow-up, so this CSS change has not been rechecked in the
+  authenticated canonical Live browser. Issue #594 stays open for the broader reference/state audit.
