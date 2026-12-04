@@ -78,7 +78,11 @@ test('local Workflow Builder mock preview uses its fixture without API reads or 
     .filter((node) => node.getBoundingClientRect().width > 0 && node.matches('.trigger, .planner, .agent-router, .human-approval, .merge-gate, .publish-report'))
     .every((node) => {
       const title = node.querySelector('b');
-      return title !== null && title.scrollWidth <= title.clientWidth;
+      const bounds = node.getBoundingClientRect();
+      const style = getComputedStyle(node);
+      const titleBounds = title?.getBoundingClientRect();
+      return titleBounds !== undefined && titleBounds.left >= bounds.left + parseFloat(style.paddingLeft) &&
+        titleBounds.right <= bounds.right - parseFloat(style.paddingRight);
     })), 'primary node titles fit inside uniform mock cards').toBe(true);
   await expect(page.locator('.workflow-canvas .workflow-node.publish-report')).toContainText('Publish Report');
   await expect(page.locator('.workflow-canvas .workflow-node.condition')).toContainText('Coverage ≥ 80% and tests pass');

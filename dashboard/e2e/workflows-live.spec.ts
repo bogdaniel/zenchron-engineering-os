@@ -99,7 +99,8 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
     return {
       width, height, renderedWidth: Math.round(bounds.width), renderedHeight: Math.round(bounds.height),
       titleSize: title && getComputedStyle(title).fontSize,
-      titleFits: title !== null && title.scrollWidth <= title.clientWidth,
+      titleFits: title !== null && title.getBoundingClientRect().left >= bounds.left + parseFloat(styles.paddingLeft) &&
+        title.getBoundingClientRect().right <= bounds.right - parseFloat(styles.paddingRight),
     };
   }))).toEqual(Array.from({ length: 6 }, () => ({
     width: '89px', height: '94px', renderedWidth: 89, renderedHeight: 94, titleSize: '11px', titleFits: true,

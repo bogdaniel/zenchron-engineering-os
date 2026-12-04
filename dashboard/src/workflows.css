@@ -381,7 +381,7 @@
     text-align: center;
   }
   .workflow-canvas .workflow-node-icon { width: 30px; height: 30px; grid-row: auto; border-radius: 7px; }
-  .workflow-canvas .workflow-node b { font-size: 11px; line-height: 1.1; white-space: nowrap; }
+  .workflow-canvas .workflow-node b { font-size: 11px; line-height: 1.1; }
   .workflow-canvas .workflow-node small { font-size: 8px; line-height: 1.2; }
   .workflow-canvas .workflow-node.code-reviewer,
   .workflow-canvas .workflow-node.test-generator,

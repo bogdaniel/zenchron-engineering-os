@@ -1532,3 +1532,17 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
   after sign-out, updater polling stops after sign-out or failed session verification, late session refresh cannot
   restore authentication, and an unauthenticated session clears protected data and polling. These are browser tests
   against intercepted APIs and an isolated control plane, not canonical Live backend verification. No Live data changed.
+
+## Workflow Builder title overflow regression (2026-12-04)
+
+- The all-route Mock/Live screenshot regression on the current branch first failed for the 1672×941 Mock Workflow
+  Builder render. Inspection showed that the compact 89×94 px card rule forced titles onto one line, letting longer
+  labels escape the card and overlap nearby nodes. The approved workflow mock wraps titles inside these cards.
+- Removed the forced no-wrap rule. Strengthened both Mock and Live browser assertions to check title bounds against the
+  card's padded content area; the previous check measured only each title's own box and missed spillover.
+- Inspected the new Mock and Live renders against the existing snapshots and reference. Updated only the affected
+  Darwin route and populated-Live baselines. The normal focused rerun passed the Mock builder test, Live save/load
+  test, and all-route Mock/Live regression (40 route/mode/viewport states). Dashboard typecheck, build,
+  `python3 scripts/check_file_sizes.py`, and `git diff --check` passed.
+- The local CUA browser host was unavailable during this follow-up, so this code change has not been rechecked in the
+  authenticated canonical Live browser. Linux baselines and exact-head CI remain pending; issue #594 stays open.
