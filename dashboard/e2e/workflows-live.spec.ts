@@ -82,6 +82,28 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   expect(titleBox?.height).toBeLessThan(30);
   expect(titleBox && toolbarBox && Math.abs(titleBox.y - toolbarBox.y)).toBeLessThan(16);
   await expect(page.locator('.workflow-version')).toHaveText(/^v\d+ \((Draft|Active)\)/);
+  const primaryNodes = page.locator([
+    '.workflow-canvas .workflow-node.trigger',
+    '.workflow-canvas .workflow-node.planner',
+    '.workflow-canvas .workflow-node.agent-router',
+    '.workflow-canvas .workflow-node.human-approval',
+    '.workflow-canvas .workflow-node.merge-gate',
+    '.workflow-canvas .workflow-node.publish-report',
+  ].join(', '));
+  await expect(primaryNodes).toHaveCount(6);
+  expect(await primaryNodes.evaluateAll((nodes) => nodes.map((node) => {
+    const styles = getComputedStyle(node);
+    const { width, height } = styles;
+    const bounds = node.getBoundingClientRect();
+    const title = node.querySelector('b');
+    return {
+      width, height, renderedWidth: Math.round(bounds.width), renderedHeight: Math.round(bounds.height),
+      titleSize: title && getComputedStyle(title).fontSize,
+      titleFits: title !== null && title.scrollWidth <= title.clientWidth,
+    };
+  }))).toEqual(Array.from({ length: 6 }, () => ({
+    width: '89px', height: '94px', renderedWidth: 89, renderedHeight: 94, titleSize: '11px', titleFits: true,
+  })));
   await page.locator('.workflow-canvas .workflow-node.agent-router').click();
   await expect(page.getByRole('textbox', { name: 'Node Name' })).toHaveValue('Agent Router');
   await expect(page).toHaveScreenshot('workflow-live-populated-desktop.png', { animations: 'disabled' });

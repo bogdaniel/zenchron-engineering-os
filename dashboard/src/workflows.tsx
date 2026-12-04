@@ -52,6 +52,7 @@ function WorkflowDropCanvas({ children }: { children: ReactNode }) {
 }
 
 const flowNodeTypes = { workflow: WorkflowBlock };
+const canvasFitOptions = { padding: 0, maxZoom: 1 };
 
 export function WorkflowOverview({ mobile = false, workflowID, designPreview = false }: {
   mobile?: boolean;
@@ -460,7 +461,8 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
             <button className={canvasMode === 'pan' ? 'selected' : ''} type="button" aria-label="Pan canvas"
               aria-pressed={canvasMode === 'pan'} onClick={() => setCanvasMode('pan')}>✋</button>
             <button type="button" aria-label="Add custom block" onClick={() => addComponent(customBlock.type, customBlock.label)}>＋</button>
-            <button type="button" aria-label="Fit graph to canvas" onClick={() => flow.current?.fitView({ duration: 200 })}>□</button>
+            <button type="button" aria-label="Fit graph to canvas" onClick={() => flow.current?.fitView({ ...canvasFitOptions,
+              duration: 200 })}>□</button>
             <button type="button" aria-label="Toggle canvas fullscreen" onClick={() => {
               const canvas = canvasRef.current;
               if (!canvas) return;
@@ -489,7 +491,7 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
               setSelectedId(node.id);
               if (node.data.kind !== 'agent-router') setSettingsTab('Properties');
               setInspectorOpen(true);
-            }} fitView minZoom={0.2} attributionPosition="bottom-left"
+            }} fitView fitViewOptions={canvasFitOptions} minZoom={0.2} attributionPosition="bottom-left"
           >
             {miniMapVisible && <MiniMap style={{ width: 128, height: 54 }} nodeColor="#8e52db" maskColor="#0b0b14bb" />}
           </ReactFlow>

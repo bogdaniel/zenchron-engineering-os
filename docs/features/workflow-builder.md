@@ -90,6 +90,8 @@ flowchart LR
   below. Auto-layout preserves model order, so Code Reviewer stays above Test Generator and Coverage Analyzer.
 - The shared desktop editor uses uniform 89×94 cards for its six primary workflow nodes, with labels sized to fit;
   parallel, condition, and loop nodes retain their reference-specific compact dimensions.
+- Initial fit and “Fit graph to canvas” cap at 100% without extra padding; larger graphs zoom out as needed to keep every
+  node in view.
 - The Settings tab edits the saved name, description, and status in the General card; "Save Settings" is the same
   save. Repository, target branch, execution limits, connected services, and notifications are Unavailable.
 - The version badge reads `v<version> (<Status>)`. Versions lists the current persisted revision and its save time;
