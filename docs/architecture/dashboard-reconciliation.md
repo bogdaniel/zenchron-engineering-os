@@ -1482,3 +1482,11 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
   baselines for the changed Mock route and populated Live canvas screenshots. I inspected both retained Linux renders
   against the earlier baselines and updated the two snapshots. Exact-head full CI on the follow-up commit
   `a9b8054c953ef2d9a050d6ba0c8730d50bcfd07c` passed in [run 47323676162](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47323676162): Go, macOS, dashboard typecheck/build, all Playwright tests, and the first-workflow browser check.
+
+## Overview screenshot recheck (2026-12-04)
+
+- On PR #617 head `95af2a98346d46e5060072e476e3c5e0019f802a`, the first full CI attempt failed the populated Live Overview
+  desktop screenshot by 264 pixels, localized to the All Activity control. The focused test passed on two local reruns
+  without source changes. The single-job CI retry passed the dashboard Playwright suite and first-workflow browser check
+  on the same head; no snapshot was regenerated. The root cause of this one-off pixel mismatch is not established, so
+  treat it as a transient screenshot result rather than a dashboard fix.
