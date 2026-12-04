@@ -1207,7 +1207,7 @@ pending canonical checks.
 
 ## Open dashboard issue search (2026-12-04)
 
-A GitHub search for open issues matching `dashboard` confirmed these items still need continued reconciliation; they were not closed based on older PR or fixture evidence:
+A GitHub search for open issues matching `dashboard` confirmed the first four items still need continued reconciliation; they were not closed based on older PR or fixture evidence. A direct review of the related open local-auth and companion issue #468 found partial implementation but a remaining canonical onboarding check:
 
 - [#573](https://github.com/bogdaniel/zenchron-engineering-os/issues/573): authorized canonical organization Settings save/reload is blocked until the documented operator-managed organization/access configuration exists.
 - [#594](https://github.com/bogdaniel/zenchron-engineering-os/issues/594): reference-by-reference screenshots and additional stable states remain unaudited.
