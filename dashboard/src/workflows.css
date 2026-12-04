@@ -372,6 +372,7 @@
   }
   .workflow-design-preview .workflow-canvas .workflow-node {
     width: 89px;
+    height: 94px;
     min-height: 94px;
     grid-template-columns: 1fr;
     justify-items: center;
@@ -380,8 +381,13 @@
     text-align: center;
   }
   .workflow-design-preview .workflow-node-icon { width: 30px; height: 30px; grid-row: auto; border-radius: 7px; }
-  .workflow-design-preview .workflow-node b { font-size: 13px; line-height: 1.1; }
-  .workflow-design-preview .workflow-node small { font-size: 9px; }
+  .workflow-design-preview .workflow-node b { font-size: 11px; line-height: 1.1; white-space: nowrap; }
+  .workflow-design-preview .workflow-node small { font-size: 8px; line-height: 1.2; }
+  .workflow-design-preview .workflow-canvas .workflow-node.code-reviewer,
+  .workflow-design-preview .workflow-canvas .workflow-node.test-generator,
+  .workflow-design-preview .workflow-canvas .workflow-node.coverage-analyzer,
+  .workflow-design-preview .workflow-canvas .workflow-node.condition,
+  .workflow-design-preview .workflow-canvas .workflow-node.loop { height: auto; }
   .workflow-design-preview .workflow-canvas .workflow-node.code-reviewer,
   .workflow-design-preview .workflow-canvas .workflow-node.test-generator,
   .workflow-design-preview .workflow-canvas .workflow-node.coverage-analyzer {

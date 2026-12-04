@@ -67,6 +67,19 @@ test('local Workflow Builder mock preview uses its fixture without API reads or 
   expect(await page.locator('.workflow-palette').evaluate((palette) => palette.scrollHeight <= palette.clientHeight),
     'the reference component list fits in the desktop palette without scrolling').toBe(true);
   await expect(page.locator('.workflow-canvas .workflow-node')).toHaveCount(11);
+  const primaryNodeSizes = await page.locator(
+    '.workflow-node.trigger, .workflow-node.planner, .workflow-node.agent-router, .workflow-node.human-approval, .workflow-node.merge-gate, .workflow-node.publish-report',
+  ).evaluateAll((nodes) => nodes.filter((node) => node.getBoundingClientRect().width > 0).map((node) => {
+    const { width, height } = node.getBoundingClientRect();
+    return { width: Math.round(width), height: Math.round(height) };
+  }));
+  expect(primaryNodeSizes).toEqual(Array.from({ length: 6 }, () => ({ width: 89, height: 94 })));
+  expect(await page.locator('.workflow-canvas .workflow-node').evaluateAll((nodes) => nodes
+    .filter((node) => node.getBoundingClientRect().width > 0 && node.matches('.trigger, .planner, .agent-router, .human-approval, .merge-gate, .publish-report'))
+    .every((node) => {
+      const title = node.querySelector('b');
+      return title !== null && title.scrollWidth <= title.clientWidth;
+    })), 'primary node titles fit inside uniform mock cards').toBe(true);
   await expect(page.locator('.workflow-canvas .workflow-node.publish-report')).toContainText('Publish Report');
   await expect(page.locator('.workflow-canvas .workflow-node.condition')).toContainText('Coverage ≥ 80% and tests pass');
   await expect(page.locator('.workflow-canvas .workflow-node.code-reviewer')).toContainText('Analyze changes & provide review');

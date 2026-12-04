@@ -1419,3 +1419,20 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
 - Root cause: Objectives fell back to the first data-source record when an explicit `objective` query ID was absent. It now renders an unavailable/loading/error state for that requested ID and uses the first record only when there is no explicit selection.
 - Regression: `switching modes does not show a different objective for an unavailable deep link` reproduced the prior wrong-record rendering before the fix and passed afterward. It verifies the Mock unavailable state, preserved query, and return to the same Live objective/Plan tab. The full `objectives-views.spec.ts` then passed all 19 tests using the isolated control plane and intercepted objective API; this is not canonical backend verification.
 - The branch fix is not installed at the canonical port; repeat the read-only check directly on the installed dashboard after PR #617 is reviewed and deployed. Issue #594 remains open for its broader reference and route-state acceptance criteria.
+
+## Workflow Builder node card sizing (2026-12-04)
+
+- Compared the desktop Mock Builder canvas at 1672×941 with `mocks/workflows-image-gen-3(2).png`. The six primary
+  nodes had content-driven heights of 94–102 px and oversized labels, while the reference shows uniform compact
+  cards. The palette and branch cards already use separate compact dimensions.
+- Fixed the shared desktop editor's six primary nodes at 89×94 px, reduced their title and description sizing to fit,
+  and preserved the branch, condition, and loop card dimensions. The local browser screenshot was visually inspected
+  after the change. Because this layout is shared, the Live canvas uses the same dimensions.
+- `cd dashboard && ZENCHRON_E2E_DASHBOARD_PORT=4175 npm run test:e2e -- e2e/workflows.spec.ts e2e/workflows-live.spec.ts e2e/workflow-mobile-preview.spec.ts`
+  passed (7 tests), covering Mock card dimensions and fit, Live graph editing/save and failure states, and mobile
+  Mock run-detail keyboard interactions. The new assertion failed before the CSS fix with four 102 px cards; after
+  the fix it checks the exact dimensions and primary-title fit. The Live populated desktop screenshot was visually
+  reviewed and its Darwin baseline updated; Linux baseline review is pending CI.
+- The Mock fixture is API-isolated; the Live browser checks use the repository's isolated control-plane/worker fixture,
+  not the authenticated canonical installation. Mobile run-detail coverage is also included. This does not replace the
+  broader Workflow Builder visual/interaction audit or canonical Live verification.

@@ -88,6 +88,8 @@ flowchart LR
   cannot execute. They are not silently removed or mapped to other behavior.
 - A saved graph is arranged by ELK when it opens, using the compact card sizes from 1051px up and the full cards
   below. Auto-layout preserves model order, so Code Reviewer stays above Test Generator and Coverage Analyzer.
+- The shared desktop editor uses uniform 89×94 cards for its six primary workflow nodes, with labels sized to fit;
+  parallel, condition, and loop nodes retain their reference-specific compact dimensions.
 - The Settings tab edits the saved name, description, and status in the General card; "Save Settings" is the same
   save. Repository, target branch, execution limits, connected services, and notifications are Unavailable.
 - The version badge reads `v<version> (<Status>)`. Versions lists the current persisted revision and its save time;
