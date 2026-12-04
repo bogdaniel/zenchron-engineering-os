@@ -16,17 +16,13 @@ Current reconciliation evidence and its focused empty-state assertion are under 
 [#617](https://github.com/bogdaniel/zenchron-engineering-os/pull/617). This PR is a progress checkpoint; it does not
 claim completion of the full dashboard audit.
 
-Latest pushed source/test head is `6ff807ee5f224e2dad62a7bccaede1ab534941a2`. It adds the reviewed Linux 390×844
-WorkGraph Mock/Live baselines after exact-head run [47266512779](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47266512779)
-found the two snapshots missing; the captures were inspected before being added. Exact-head CI
-[47267662380](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47267662380) was cancelled during
-Chromium installation after a documentation-only follow-up commit. Exact-head CI on documentation head
-`ae8ece3a78d459351dc6e6e82262dad2c167c49b` passed all jobs in
-[47269338676](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47269338676): Go format/vet/tests/build,
-macOS, dashboard typecheck/build, full Playwright, and the first-workflow browser test. The latest local focused
-Playwright run also passed both WorkGraph screenshot tests. The canonical Live workflow validation and Live→Mock→Live
-route-preservation check are recorded below. Issue #618 tracks the unresolved choice of mobile navigation for the
-concept phone; #573 still requires the operator-managed access policy for a canonical settings write.
+Latest pushed evidence head on draft PR #617 is `361cd8835623999cc756488195866633a6f9d5de`. Exact-head CI is pending
+in [run 47273915685](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47273915685); the latest completed
+full CI on ancestor `d626759826ef16ec63e673d2f65ac40442750c72` passed in
+[run 47271843837](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47271843837), including Go, macOS,
+dashboard typecheck/build, full Playwright, and the first-workflow browser check. The current head adds canonical Live
+Reports filter, Insights, and structural screenshot evidence recorded below. Issue #618 awaits the owner's choice of
+mobile WorkGraph navigation; #573 still requires the operator-managed access policy for a canonical settings write.
 
 Authenticated read-only Chrome verification on 2026-12-04 confirmed the deployed Settings rail updates its selected
 state when Policies is clicked, correcting the installed #572 behavior. Live Organization Profile fields and
