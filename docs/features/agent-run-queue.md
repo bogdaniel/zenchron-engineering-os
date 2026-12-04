@@ -182,6 +182,8 @@ and tool-activity limits, and 20,000 bytes of final output.
 
 ## Focused verification
 
+- `GOCACHE=/private/tmp/zenchron-go-cache go test ./cmd/zenchron -run 'TestPullRequestPublicationShowsUnrelatedHistoryReason|TestPullRequestPublicationRetriesWithoutDuplicates|TestGitHubPullRequest422ExplainsUnrelatedHistory' -count=1` verifies that the confirmed unrelated-history diagnosis reaches the persisted run error while other provider failures keep generic copy.
+- `cd dashboard && ZENCHRON_E2E_DASHBOARD_PORT=4183 npm run test:e2e -- e2e/home.spec.ts e2e/z_run_evidence.spec.ts --grep 'Reviews page shows an isolated local branch diff and publication failure accurately|Reviews evidence imports GitHub change requests and retries a failed pull request'` verifies Reviews displays the reason beside the local branch diff and retains the authorized retry flow. These browser APIs are isolated fixtures.
 - `go test ./cmd/zenchron-worker -run 'TestCLI|TestCollectAgentRunDiffBoundsOutput' -count=1` drives a fake CLI through the real process runner (local branch commit, verification, failure, limits, cancellation) and verifies the diff size limit.
 - `go test ./cmd/zenchron -run 'TestAgentRunQueuePersistsAndFencesClaims|TestAgentRunRefusesProfilesWithoutAnExecutionAdapter' -count=1` covers claim fencing, provider gating, bounded diff storage and retrieval, and the 409 for a provider without an execution adapter.
 - `go test ./cmd/zenchron -run 'TestRunLeaseRecoversAfterRestartAndFailsWhenAttemptsAreUsedUp|TestStaleAttemptCannotFinishOrReportAfterRunIsReclaimed' -count=1` covers lease recovery after a control-plane restart, stale-attempt rejection, failure after the last attempt, and refusing to cancel a finished run.
