@@ -34,6 +34,10 @@ The latest evidence-only branch head `04eea8cfb1d78a13c629b824c50bd123ad0cd8f6` 
 [run 47354066277](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47354066277), including Go, macOS,
 dashboard typecheck/build, full Playwright, first-workflow browser verification, and the file-size check.
 
+Exact-head full CI for `544a1c5d94cab21d31b1ceb282bf1a69c8b0fa2a` passed in
+[run 47356902994](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47356902994). The browser and
+service availability evidence below was gathered after that commit; this matrix update has not yet been checked by CI.
+
 Authenticated read-only Chrome verification on 2026-12-04 confirmed the deployed Settings rail updates its selected
 state when Policies is clicked, correcting the installed #572 behavior. Live Organization Profile fields and
 unsupported policy, secret, notification, and audit actions are disabled and describe their control-plane limits;
@@ -46,13 +50,14 @@ Workflow Builder screenshot specs then passed locally (2 tests). Exact-head full
 `e627a93f87d650d534dd4fba1f5ebb747f7f69da` passed in [run 47232162894](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47232162894): Go, macOS, dashboard typecheck/build and all 235 Playwright tests, plus the first-workflow browser test.
 The follow-on reconciliation-only commit `ddadfe63e36ea3fe60db37e095a27a7a61820c07` also passed exact-head full CI in [run 47233518275](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47233518275).
 
-Latest canonical availability check during this continuation: `zenchron-engineering doctor` reports the canonical
-entrypoint is valid and resolves to installed revision `b47258d52ec355ee37b6df903a4de1112721d0f1`, but
-`curl http://127.0.0.1:8080/healthz` could not connect. The documented `./dev.sh` launcher ended with `managed
-control plane did not report the active release: context deadline exceeded`. The doctor result is installation-level,
-not evidence that the process is serving requests. No authenticated browser inspection or Live data operation was
-possible in this check. Do not treat isolated Playwright fixtures as a substitute; retry canonical verification when
-the managed service reports its active release again.
+Latest canonical check during this continuation: `zenchron-engineering doctor` reports the canonical entrypoint is
+valid and resolves to installed revision `b47258d52ec355ee37b6df903a4de1112721d0f1`; an authorized local
+`curl http://127.0.0.1:8080/healthz` returned HTTP 200 at that revision. Authenticated Chrome loaded Live
+`#workflows` and the persisted `E2E executable flow` v4 without submitting a write. Its canvas initially opened at
+166% zoom, enlarging the node cards; resetting to 100% showed the compact card dimensions. The branch dashboard at
+`127.0.0.1:4173` loaded that same Live workflow at 100% and visually matched the reference card scale. This is a
+read-only branch-UI-to-canonical-Live-data check; the installed dashboard still needs deployment before its initial
+fit behavior can be considered fixed.
 
 Status as of 2026-12-04. This is a working matrix: `PASS` means a behavior was exercised and observed, not merely found
 in source or a test. `INCOMPLETE` means the row has not had a full real-browser interaction audit in both modes.
@@ -447,6 +452,7 @@ the UI labels or disables those operations and issue #578 tracks undefined produ
 |---|---|---|---|---|
 | Workflow selector, New Workflow form, Open version history, Auto layout | Open or create a selected definition and keep graph selection coherent | `PASS`: sample selection, local create, and auto layout are covered without API requests | `PASS` for isolated API workflow creation, load/save errors and version-independent identity; version history remains unavailable beyond the current snapshot | `workflows.spec.ts`, `workflows-live.spec.ts`; `/api/v1/workflows` |
 | Canvas select/pan, add/delete component, fit/fullscreen, zoom/reset, minimap; palette search/category/collapse | Operate on the displayed graph and keep selection and inspector synchronized | `PASS`: select/pan, zoom, minimap, fullscreen, custom block add/delete, search, category filters, group collapse/expand, and auto layout tested locally | `PASS` in isolated control-plane journey: select/pan, zoom/fit, minimap, fullscreen enter/exit, custom block add/delete, palette search/add, Agents category filter, Core collapse/expand and auto layout; presentation controls issue no API writes before explicit Save | `workflows.spec.ts`, `workflows-live.spec.ts`; React Flow local state |
+| Primary workflow node card size and initial fit | Match the mock's compact 89×94 px cards at the initial 100% canvas zoom | `PASS`: exact dimensions and title fit asserted; desktop screenshot inspected against `workflows-image-gen-3(2).png` | `PASS` on branch UI with canonical persisted v4 data: first render at 100% and matching card scale; installed dashboard still initializes at 166%, a `VISUAL_MISMATCH` until the branch is deployed | `workflows.spec.ts`, `workflows-live.spec.ts`; canonical read-only Chrome; #594 |
 | Node inspector tabs and graph fields (label, description, CLI profile, persona, acceptance criteria) | Keep component settings aligned with the selected node; validate supported graph fields and persist a complete saved workflow revision | `PASS`: Agent Router-only sample advanced settings; selecting Code Reviewer disables those tabs and resets selection to Properties | `PASS` for isolated graph edit/save and Objective plan provenance; worker/profile eligibility and API validation are exercised in the connected journey | `workflows.spec.ts`, `workflows-live.spec.ts`, `workflow-builder-plan.spec.ts`; versioned workflow snapshot |
 | Run Preview, Component settings and Runs detail tablists | Provide one tab stop and support ArrowLeft/ArrowRight/Home/End across available tabs; keep unsupported Live tabs disabled and outside the tab sequence | `PASS`: keyboard navigation and roving focus verified in all three Mock tablists; Mock mode made no protected requests beyond session verification | `PASS`: selected Properties remains the single enabled inspector tab; unavailable prompt, preview and Run detail tabs are disabled with `tabindex=-1` | `workflow-tabs.spec.ts`, `workflows-live.spec.ts`; #601 |
 | Validate, Run, Publish, Run Preview views and Simulate Run switch | Validate the actual definition, and never imply execution without a real WorkGraph run | `PASS`: Validate/Run and run-preview timeline are explicitly simulated; simulation toggle changes only preview state | `PASS` for Validate endpoint contract; Run and Publish remain disabled with reasons, since Run executes through Objectives → Plan and publish has no backend | `workflows.spec.ts`, `workflows-live.spec.ts`; `/api/v1/workflows/{id}/validate`; Objective WorkGraph APIs |
@@ -1454,6 +1460,12 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
 - The Mock fixture is API-isolated; the Live browser checks use the repository's isolated control-plane/worker fixture,
   not the authenticated canonical installation. Mobile run-detail coverage is also included. This does not replace the
   broader Workflow Builder visual/interaction audit or canonical Live verification.
+- Authenticated canonical Chrome on installed revision `b47258d52ec355ee37b6df903a4de1112721d0f1` opened the
+  persisted v4 workflow read-only. The installed canvas initialized at 166%; after using Reset canvas zoom, its
+  primary cards rendered at the reference's compact 89×94 scale. The branch dashboard at `127.0.0.1:4173` then
+  loaded the same Live workflow from the canonical control plane at 100% on first render, and its screenshot was
+  visually inspected against the 1672×941 mock. No workflow edit or save was submitted. This verifies the corrected
+  branch UI with real Live data, but the canonical installed UI remains on the pre-fix fit behavior until deployment.
 - Exact-head CI run [47322053248](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47322053248) passed
   Go and macOS. Dashboard typecheck/build passed and 239 browser tests passed; the only two failures were missing Linux
   baselines for the changed Mock route and populated Live canvas screenshots. I inspected both retained Linux renders
