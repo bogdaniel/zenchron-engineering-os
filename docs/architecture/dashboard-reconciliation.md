@@ -19,7 +19,10 @@ claim completion of the full dashboard audit.
 Issue #538's publication error path is covered by isolated control-plane and browser tests. A follow-up worker check
 now distinguishes unrelated local/origin history before the planner creates a worktree or starts its provider, and
 the control-plane regression verifies the refusal is persisted as the planner's invalid-plan problem. These checks
-use a local bare Git remote and fake CLI; canonical Live planner verification and current-head CI remain pending.
+use a local bare Git remote and fake CLI; canonical Live planner verification remains unverified. Code head
+`45598b3458fb421bec0f6820fda790e902c851ee` passed exact-head CI in push run
+[47403531485](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47403531485) and pull-request run
+[47403542283](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47403542283).
 
 A follow-up compact-card size check exposed a remaining one-pixel Mock mismatch: the reference condition node is
 126×48, while its text-driven grid rendered at 126×49. The condition node now has an explicit 48px height and a
@@ -27,10 +30,10 @@ A follow-up compact-card size check exposed a remaining one-pixel Mock mismatch:
 and the Live browser test verifies the shared 53px reviewer-card height. The focused Mock/isolated-Live checks passed
 2 tests with `cd dashboard && ZENCHRON_E2E_DASHBOARD_PORT=4183 npm run test:e2e -- e2e/workflows.spec.ts
 e2e/workflows-live.spec.ts --grep 'local Workflow Builder mock preview uses its fixture without API reads or writes|workflow graph can be edited and saved to the control plane'`.
-The first exact-head CI runs on `f4bf50a` failed the all-route screenshot by 530 Darwin and 566 Linux pixels because
-the Workflow Builder page baseline still showed the old condition-card height. I inspected the local and retained
-Linux captures against the workflow mock, refreshed both platform baselines, and reran the focused all-route,
-Mock/Live Workflow Builder screenshot and persistence checks (3 passed).
+The first exact-head Linux CI runs on `f4bf50a` failed the all-route screenshot by 566 pixels; the local Darwin run
+differed by 530 pixels because the Workflow Builder page baseline still showed the old condition-card height. I
+inspected the local and retained Linux captures against the workflow mock, refreshed both platform baselines, and
+reran the focused all-route, Mock/Live Workflow Builder screenshot and persistence checks (3 passed).
 The canonical installation remains on its pre-fix revision until PR #617 is reviewed and deployed.
 
 Projects issues [#574](https://github.com/bogdaniel/zenchron-engineering-os/issues/574) and
