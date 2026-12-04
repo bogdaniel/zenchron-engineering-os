@@ -1480,6 +1480,10 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
 - The Mock fixture is API-isolated; the Live browser checks use the repository's isolated control-plane/worker fixture,
   not the authenticated canonical installation. Mobile run-detail coverage is also included. This does not replace the
   broader Workflow Builder visual/interaction audit or canonical Live verification.
+- Current-branch rerun on 2026-12-04, `ZENCHRON_E2E_DASHBOARD_PORT=4175 npm run test:e2e -- e2e/workflows.spec.ts e2e/workflows-live.spec.ts`,
+  passed all 5 tests. It rechecked the Mock 89×94 assertion/title fit and Live save/error behavior against isolated
+  APIs. I also inspected the current Mock canvas against the reference; this native browser screenshot was not
+  viewport-calibrated, so it is visual review rather than pixel-parity evidence.
 - Authenticated canonical Chrome on installed revision `b47258d52ec355ee37b6df903a4de1112721d0f1` opened the
   persisted v4 workflow read-only. The installed canvas initialized at 166%; after using Reset canvas zoom, its
   primary cards rendered at the reference's compact 89×94 scale. The branch dashboard at `127.0.0.1:4173` then
