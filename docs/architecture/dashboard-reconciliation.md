@@ -1255,10 +1255,10 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
   exact Objective plan revision. Loading, no-pending-approval, and API-error states are explicit. The card does not infer
   approved history. Mock remains fixture-only because the shared Live query is disabled in preview mode. The shared
   query retains the existing five-second refresh and 401 session invalidation.
-- `npm run test:e2e -- e2e/overview-live.spec.ts` passed 9 tests, including pending-item projection, exact deep link,
-  loading/error/empty states, desktop/mobile layout, and no-write assertions. The Mock isolation check also passed
-  (`npm run test:e2e -- e2e/overview.spec.ts --grep 'design preview renders'`); the focused Action Required 401
-  regression passed. Darwin screenshots
+- `npm run test:e2e -- e2e/overview-live.spec.ts` passed 10 tests, including pending-item projection, exact deep link,
+  a deterministic delayed response, loading/error/empty states, desktop/mobile layout, and no-write assertions. The Mock
+  isolation check also passed with `npm run test:e2e -- e2e/overview.spec.ts --grep 'design preview renders'`;
+  the focused Action Required 401 regression passed. Darwin screenshots
   for the pending row and empty state were inspected and updated. Linux visual baselines require the current CI render
   before they can be updated.
 - Canonical evidence is pre-fix only; the installed revision `b47258d52ec355ee37b6df903a4de1112721d0f1` has not received

@@ -40,6 +40,24 @@ test('Live Overview lists pending plan approvals from Action Required and links 
   });
 });
 
+test('Live Overview shows the pending plan approval load before the response arrives', async ({ page }) => {
+  await useLiveSession(page);
+  let releaseResponse: (() => void) | undefined;
+  await page.route('**/api/v1/action-required', async (route) => {
+    await new Promise<void>((resolve) => { releaseResponse = resolve; });
+    await route.fulfill(json([]));
+  });
+  try {
+    await page.goto('/?mode=live#overview');
+    await expect(page.locator('.plan-panel')).toContainText('Loading plan approvals…');
+    expect(releaseResponse).toBeDefined();
+    releaseResponse?.();
+    await expect(page.locator('.plan-panel')).toContainText('No pending plan approvals');
+  } finally {
+    releaseResponse?.();
+  }
+});
+
 test('Live notifications explain that notification data is unavailable', async ({ page }) => {
   await useLiveSession(page);
   await page.goto('/?mode=live#overview');
