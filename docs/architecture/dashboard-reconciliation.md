@@ -1377,3 +1377,19 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
 - The current branch previously enabled the updater query on local host and Live mode alone and excluded it from protected query cleanup. It now waits for a successful authenticated session, cancels and removes its query on sign-out, and passes the query abort signal to `fetch`.
 - The auth Playwright spec reproduces the pre-fix request while session verification is held pending. On the fixed branch, all 15 tests in `auth.spec.ts` passed with intercepted API responses. This is browser automation against simulated APIs, not verification of the deployed fix against the authenticated local backend.
 - The app-code change is not present in the installed revision. Canonical verification after deployment, including protected cache clearing and polling cessation, remains required for #585; keep that issue open.
+
+## Branch-backed Live smoke check (2026-12-04)
+
+- Built the current branch and served its dashboard at `127.0.0.1:4173` through the repository's existing API proxy to
+  the canonical local control plane at `127.0.0.1:8080`. The canonical `/healthz` response was HTTP 200 at installed
+  revision `b47258d52ec355ee37b6df903a4de1112721d0f1`.
+- Authenticated Chrome loaded branch Live Reports and Overview. Reports showed actual provider-unavailable states and
+  the persisted 37-run, 13-objective scope with `$1.59` agent spend; Overview showed the persisted objective and run
+  data. This verifies branch-to-canonical API rendering in a real browser, not the updater's behavior after sign-out.
+  No domain write was submitted.
+- DevTools interaction became unresponsive before the post-sign-out network observation. The branch auth E2E and its
+  pre-fix reproduction remain the evidence for that behavior; canonical after-sign-out polling and cache clearing are
+  still unverified and #585 remains open.
+- Exact-head PR #617 CI run [47278319694](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47278319694)
+  passed on `a11f3e56579b14bb60bab79dc580f99697b85b6d`, including Go, macOS, dashboard typecheck/build, full Playwright,
+  and first-workflow browser checks.
