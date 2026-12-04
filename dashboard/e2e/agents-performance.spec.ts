@@ -31,6 +31,7 @@ test('Mock Agents performance range changes the illustrative chart without API r
 
 test('Live Agents performance range updates the empty state without writes', async ({ page }) => {
   const writes: string[] = [];
+  await page.clock.install({ time: new Date('2026-12-04T12:00:00Z') });
   await page.route('**/api/v1/**', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: '[]',
   }));
@@ -42,7 +43,7 @@ test('Live Agents performance range updates the empty state without writes', asy
     status: 200, contentType: 'application/json', body: JSON.stringify([{
       id: '01'.repeat(16), name: 'Performance profile', description: '', provider: 'custom', model: 'default',
       status: 'active', system_prompt: 'System prompt.', goal_prompt: 'Goal prompt.', tools: [], version: 1,
-      updated_at: new Date().toISOString(),
+      updated_at: '2026-12-04T11:00:00Z',
     }]),
   }));
   page.on('request', (request) => { if (request.method() !== 'GET') writes.push(request.method()); });
@@ -51,6 +52,11 @@ test('Live Agents performance range updates the empty state without writes', asy
 
   const trend = page.locator('.agents-preview-trend');
   await expect(trend).toContainText('No runs recorded for this profile in the last 30 days.');
+  await expect(page).toHaveScreenshot('agents-live-populated-desktop.png', { animations: 'disabled' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expect(page).toHaveScreenshot('agents-live-populated-mobile.png', { animations: 'disabled' });
+  await page.setViewportSize({ width: 1672, height: 941 });
   await page.getByRole('button', { name: 'Performance trend range' }).click();
   await page.getByRole('menuitem', { name: 'Last 7 Days' }).click();
   await expect(trend).toContainText('No runs recorded for this profile in the last 7 days.');
