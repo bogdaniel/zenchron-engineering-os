@@ -1259,7 +1259,12 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
   a deterministic delayed response, loading/error/empty states, desktop/mobile layout, and no-write assertions. The Mock
   isolation check also passed with `npm run test:e2e -- e2e/overview.spec.ts --grep 'design preview renders'`;
   the focused Action Required 401 regression passed. Darwin screenshots
-  for the pending row and empty state were inspected and updated. Linux visual baselines require the current CI render
-  before they can be updated.
+  for the pending row and empty state were inspected and updated. Exact-head CI run [47243763238](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47243763238)
+  passed Go and macOS but its dashboard job reported 235 passed and three screenshot failures. The retained Linux
+  renders were inspected: the pending-row state needed a new baseline, and the empty-state copy changed in both the
+  populated Overview screenshot and the all-route Overview screenshot. Linux baselines were updated from those CI
+  renders; the Darwin all-route Overview baseline was updated from its inspected local render. The focused pending-row
+  and all-route browser cases then passed locally (2 passed). The exact-head CI run remains red until rerun on these
+  reviewed baselines.
 - Canonical evidence is pre-fix only; the installed revision `b47258d52ec355ee37b6df903a4de1112721d0f1` has not received
   this branch change. No approval or other Live operation was submitted; post-deployment verification remains pending.
