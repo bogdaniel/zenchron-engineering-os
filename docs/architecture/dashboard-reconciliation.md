@@ -34,9 +34,9 @@ The latest evidence-only branch head `04eea8cfb1d78a13c629b824c50bd123ad0cd8f6` 
 [run 47354066277](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47354066277), including Go, macOS,
 dashboard typecheck/build, full Playwright, first-workflow browser verification, and the file-size check.
 
-Exact-head full CI for `544a1c5d94cab21d31b1ceb282bf1a69c8b0fa2a` passed in
-[run 47356902994](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47356902994). The browser and
-service availability evidence below was gathered after that commit; this matrix update has not yet been checked by CI.
+Exact-head full CI for `6ffcb3c797e0a7f0fc7d25bd9c5c2861b618c0b3` passed in
+[run 47358551279](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47358551279), including Go, macOS,
+dashboard typecheck/build/full Playwright, first-workflow browser verification, and the file-size check.
 
 Authenticated read-only Chrome verification on 2026-12-04 confirmed the deployed Settings rail updates its selected
 state when Policies is clicked, correcting the installed #572 behavior. Live Organization Profile fields and
