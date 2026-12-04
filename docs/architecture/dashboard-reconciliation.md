@@ -1547,6 +1547,8 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
 - Exact-head CI on `3c26255dd8c6eb4db03cfb194e6488e3207c1739` passed Go and macOS. Dashboard Playwright had 239
   passes and two expected Linux screenshot failures (Mock route and populated Live canvas). I inspected both retained
   actual/expected pairs and confirmed the Linux renders show the same corrected wrapped titles; the Linux baselines are
-  now updated. Exact-head full CI remains pending for the snapshot update.
+  now updated. Exact-head full CI on `2c93ebb215e99b26e3cf1c5b3ea4c406cd58eff7` passed in
+  [run 47388828753](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47388828753): Go, macOS,
+  dashboard typecheck/build, all 241 Playwright tests, and first-workflow verification.
 - The local CUA browser host was unavailable during this follow-up, so this CSS change has not been rechecked in the
   authenticated canonical Live browser. Issue #594 stays open for the broader reference/state audit.
