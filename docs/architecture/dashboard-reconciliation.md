@@ -25,6 +25,7 @@ screenshots lack Linux baselines. This run is failed and must not be reported as
 The two retained Linux screenshots were inspected and added as platform baselines. The focused Mock/isolated-Live
 Workflow Builder screenshot specs then passed locally (2 tests). Exact-head full CI on commit
 `e627a93f87d650d534dd4fba1f5ebb747f7f69da` passed in [run 47232162894](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47232162894): Go, macOS, dashboard typecheck/build and all 235 Playwright tests, plus the first-workflow browser test.
+The follow-on reconciliation-only commit `ddadfe63e36ea3fe60db37e095a27a7a61820c07` also passed exact-head full CI in [run 47233518275](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47233518275).
 
 Status as of 2026-12-04. This is a working matrix: `PASS` means a behavior was exercised and observed, not merely found
 in source or a test. `INCOMPLETE` means the row has not had a full real-browser interaction audit in both modes.
