@@ -1522,3 +1522,13 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
   on `4875962` passed in [run 47371510882](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47371510882).
 - Authenticated browser follow-up remains unverified: the Chrome automation host returned “The browser access host is
   unavailable” before opening the canonical dashboard. No Live route or interaction was inspected in this retry.
+
+## Protected-data cache regression recheck (2026-12-04)
+
+- On current branch head `a9eb0c0c1315a2a4a00cb697a9dc3ab7ded49571`, the focused command
+  `cd dashboard && ZENCHRON_E2E_DASHBOARD_PORT=4176 npm run test:e2e -- e2e/auth.spec.ts e2e/action-required.spec.ts --grep 'Action Required 401|late Action Required response|successful sign-out stops protected dashboard polling|managed updater polling pauses|session refresh that finishes after sign-out|unauthenticated session response clears protected data'`
+  passed all 6 tests.
+- Coverage confirmed that an Action Required 401 ends the session, a delayed protected response cannot restore content
+  after sign-out, updater polling stops after sign-out or failed session verification, late session refresh cannot
+  restore authentication, and an unauthenticated session clears protected data and polling. These are browser tests
+  against intercepted APIs and an isolated control plane, not canonical Live backend verification. No Live data changed.
