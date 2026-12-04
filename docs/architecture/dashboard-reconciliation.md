@@ -1296,3 +1296,7 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
 - This read-only check supports the existing capability-boundary notes and does not verify settings write persistence or
   certify every Settings interaction. Issue [#573](https://github.com/bogdaniel/zenchron-engineering-os/issues/573) remains
   open; the Settings and full dashboard inventory rows remain `INCOMPLETE` where persistence or interaction evidence is absent.
+- Exact-head PR #617 CI run [47262299499](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47262299499)
+  passed on `eace3ae21e8aebb8af8a7a4bcc5310e5b6cb7124`: Go, macOS, dashboard typecheck/build, the complete Playwright
+  suite, and the first-workflow browser check. This validates the current implementation but does not replace canonical
+  post-deployment checks or complete the inventory's remaining `INCOMPLETE` rows.
