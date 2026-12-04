@@ -16,6 +16,15 @@ Current reconciliation evidence and its focused empty-state assertion are under 
 [#617](https://github.com/bogdaniel/zenchron-engineering-os/pull/617). This PR is a progress checkpoint; it does not
 claim completion of the full dashboard audit.
 
+Latest pushed source/test head is `6ff807ee5f224e2dad62a7bccaede1ab534941a2`. It adds the reviewed Linux 390×844
+WorkGraph Mock/Live baselines after exact-head run [47266512779](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47266512779)
+found the two snapshots missing; the captures were inspected before being added. Exact-head CI
+[47267662380](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47267662380) is still in progress at
+`npx playwright install --with-deps chromium`; Go and macOS have passed, as have dashboard typecheck/build. The latest
+local focused Playwright run passed both WorkGraph screenshot tests. The canonical Live workflow validation and
+Live→Mock→Live route-preservation check are recorded below. Issue #618 tracks the unresolved choice of mobile navigation
+for the concept phone; #573 still requires the operator-managed access policy for a canonical settings write.
+
 Authenticated read-only Chrome verification on 2026-12-04 confirmed the deployed Settings rail updates its selected
 state when Policies is clicked, correcting the installed #572 behavior. Live Organization Profile fields and
 unsupported policy, secret, notification, and audit actions are disabled and describe their control-plane limits;
@@ -1307,10 +1316,11 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
   phone shows an Objective detail with Overview/Runs/Tasks/Approvals tabs and Workflows selected in the bottom bar. The
   current app opens the graph under Objectives → Plan and shows persisted graph status, decisions, units and messages;
   its bottom bar marks Home. The separate `#workflows` route is the Workflow Builder and is not the matching screen.
-- The mobile WorkGraph state is now captured in `objective-workgraph-live-mobile-darwin.png` and
-  `objective-workgraph-mock-mobile-darwin.png` under `dashboard/e2e/orchestration.spec.ts-snapshots/`.
-  The focused `orchestration.spec.ts` run passed both relevant tests (2 passed). These use isolated APIs, not canonical
-  Live evidence, and lock the current Objective Plan rendering in each mode.
+- The mobile WorkGraph state is captured at 390×844 in Darwin and Linux baselines:
+  `objective-workgraph-live-mobile-{darwin,linux}.png` and `objective-workgraph-mock-mobile-{darwin,linux}.png` under
+  `dashboard/e2e/orchestration.spec.ts-snapshots/`. The focused `orchestration.spec.ts` run passed both relevant tests
+  (2 passed). These use isolated APIs, not canonical Live evidence, and lock the current Objective Plan rendering in each
+  mode.
 - Exact-head PR #617 run [47266512779](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47266512779)
   passed Go, macOS, dashboard typecheck and build, but Playwright failed because Linux baselines were absent for these
   two screenshots. I inspected both retained Linux captures: Mock and Live align at the WorkGraph scroll position, and
@@ -1321,3 +1331,17 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
   records the two product options and the required accessibility, routing, mode-isolation and visual regression checks.
   Keep the mobile WorkGraph visual reconciliation `BLOCKED` until that decision is recorded; do not infer new Live
   operations from the concept image.
+
+## Canonical Live workflow validation (2026-12-04)
+
+- In authenticated Chrome on installed revision `b47258d52ec355ee37b6df903a4de1112721d0f1`, opened the persisted
+  `E2E executable flow` at v4 in Live `#workflows` and clicked Validate. The page reported “Executable workflow
+  configuration validated · saved identity v4.” Run and Publish were disabled with their control-plane explanations.
+  No save, run, publish, or other data mutation was submitted.
+- Switched Live → Mock → Live on the same route. The URL preserved `#workflows`, Mock showed its separate PR Review &
+  Release Orchestration fixture and labelled simulated run preview, and returning to Live restored the persisted v4
+  workflow with Run/Publish disabled. I did not activate any Mock operation; the no-write API assertion remains covered
+  by the isolated route regression suite.
+- This verifies the actual installed browser journey and its returned validation state, but not every Workflow Builder
+  control or the approved branch implementation. Canonical mutation journeys and the full interaction inventory remain
+  incomplete.
