@@ -1349,3 +1349,16 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
 - This verifies the actual installed browser journey and its returned validation state, but not every Workflow Builder
   control or the approved branch implementation. Canonical mutation journeys and the full interaction inventory remain
   incomplete.
+
+## Canonical Live Reports filter recheck (2026-12-04)
+
+- The documented `./dev.sh` launcher restored the canonical installation; `/healthz` returned healthy at installed
+  revision `b47258d52ec355ee37b6df903a4de1112721d0f1`. Authenticated Chrome on Live `#reports` showed actual provider
+  history unavailable states and reported agent spend of `$1.59` across 17 runs.
+- Selecting Sandbox and applying the filter changed the actual Live summary to 21 runs, 6 objectives, and `$0.97`
+  spend across 10 runs. GitHub history-dependent metrics remained in explicit waiting/unavailable states. Reset restored
+  All Products, 37 runs, 13 objectives, and `$1.59` across 17 runs. No write operation was submitted.
+- This confirms the canonical filter and Reset path for All Products/Sandbox only; other filter combinations, provider
+  history recovery, and error/retry states remain incomplete. Exact-head full CI on `d626759826ef16ec63e673d2f65ac40442750c72`
+  passed in [run 47271843837](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47271843837): Go,
+  macOS, and dashboard jobs, including the full Playwright suite and first-workflow browser test.
