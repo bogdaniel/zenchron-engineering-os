@@ -199,6 +199,10 @@ func (store *agentRunStore) publishResult(ctx context.Context, runID string, pus
 			// Provider details stay in the control-plane log; cleanup failures include a safe recovery action.
 			log.Printf("agent run %s: create pull request: %v", runID, err)
 			publication, publishError = publicationPullRequestFailed, "The branch was pushed, but GitHub could not create the pull request."
+			if errors.Is(err, errGitHubUnprocessableEntity) && strings.Contains(err.Error(), "shares no history") {
+				publishError = "The candidate branch and GitHub base share no history. " +
+					"Check that the product folder is a clone of the configured repository."
+			}
 			var cleanupErr *gitHubPullRequestCleanupError
 			if errors.As(err, &cleanupErr) {
 				publishError = fmt.Sprintf("GitHub created pull request #%d for a different candidate but could not close it. Close it in GitHub before retrying publication.",

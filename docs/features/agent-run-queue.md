@@ -47,13 +47,22 @@ sequenceDiagram
   Worker->>API: Complete with branch-push result
   opt Branch was pushed
     API->>GH: Find or create PR for run branch and base
-    GH-->>API: Pull-request number and URL
-    API->>Store: Persist pull-request link
-    alt Publication state write fails for the same attempt
-      API->>Store: Release only that attempt's in-memory Publishing marker
-      Note over Store: Publishing is not persisted; restart reads it as false
-    else Run moved to a newer attempt
-      API-->>UI: Return 409 without changing the newer attempt's barrier
+    alt GitHub returns 422 for unrelated branch history
+      API->>GH: Confirm both branches, then compare base...head
+      GH-->>API: Both branches exist; no common ancestor
+      API->>Store: Persist a safe, actionable publication error
+      UI->>API: GET /api/v1/agent-runs
+      API-->>UI: pull_request_error
+      UI-->>Reviewer: Explain that the product folder must clone the configured repository
+    else PR created or reused
+      GH-->>API: Pull-request number and URL
+      API->>Store: Persist pull-request link
+      alt Publication state write fails for the same attempt
+        API->>Store: Release only that attempt's in-memory Publishing marker
+        Note over Store: Publishing is not persisted; restart reads it as false
+      else Run moved to a newer attempt
+        API-->>UI: Return 409 without changing the newer attempt's barrier
+      end
     end
   end
   UI->>API: Read run history and selected branch diff
@@ -159,7 +168,11 @@ existing pull request for the same branch and base under the configured token ow
 human-authorized candidate SHA as its head. A stale or missing SHA leaves publication failed. The pull-request link
 appears in Reviews. A push failure leaves the local
 branch and diff reviewable and records a bounded status message. Automatic publication is skipped without the token or
-a GitHub.com origin. Comments and request-changes submitted from the dashboard on a Zenchron PR are attached to its run;
+a GitHub.com origin. If GitHub returns HTTP 422 and confirms that both branches exist but `base...head` has no common
+ancestor, the control plane stores a bounded explanation that tells the reviewer to check whether the product folder
+is a clone of the configured repository. Reviews shows that explanation beside the local branch diff. Other provider
+and transport failures retain the generic dashboard message; provider details remain in the control-plane log.
+Comments and request-changes submitted from the dashboard on a Zenchron PR are attached to its run;
 request-changes queues that same branch when the worker can accept another code pass. Change requests made directly on
 GitHub are imported on demand with `POST /api/v1/agent-runs/{id}/sync-reviews`. Approval and merge stay disabled in
 Reviews.

@@ -26,18 +26,19 @@ type deliveryHarness struct {
 	profile agentProfile
 	path    string
 
-	mu             sync.Mutex
-	pullCreates    int
-	failPullCreate bool
-	failPullStatus bool
-	failPullClose  bool
-	pulls          []string
-	pullHead       string
-	pullCloseCalls int
-	checkHead      string
-	lastPullBody   string
-	reviews        string
-	issueComments  []string
+	mu                   sync.Mutex
+	pullCreates          int
+	failPullCreate       bool
+	failUnrelatedHistory bool
+	failPullStatus       bool
+	failPullClose        bool
+	pulls                []string
+	pullHead             string
+	pullCloseCalls       int
+	checkHead            string
+	lastPullBody         string
+	reviews              string
+	issueComments        []string
 	// duringPullCreate, when set, runs while GitHub is answering a pull-request creation.
 	duringPullCreate func()
 }
@@ -97,6 +98,10 @@ func (harness *deliveryHarness) serveGitHub(w http.ResponseWriter, r *http.Reque
 		_, _ = fmt.Fprintf(w, "[%s]", strings.Join(harness.issueComments[start:end], ","))
 	case r.Method == http.MethodGet && r.URL.Path == repository+"/pulls":
 		_, _ = io.WriteString(w, "["+strings.Join(harness.pulls, ",")+"]")
+	case harness.failUnrelatedHistory && r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, repository+"/branches/"):
+		_, _ = io.WriteString(w, `{}`)
+	case harness.failUnrelatedHistory && r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, repository+"/compare/"):
+		http.NotFound(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == repository+"/pulls":
 		harness.pullCreates++
 		if harness.duringPullCreate != nil {
@@ -104,6 +109,10 @@ func (harness *deliveryHarness) serveGitHub(w http.ResponseWriter, r *http.Reque
 		}
 		if harness.failPullCreate {
 			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		if harness.failUnrelatedHistory {
+			w.WriteHeader(http.StatusUnprocessableEntity)
 			return
 		}
 		var input struct {
@@ -302,7 +311,7 @@ func TestPullRequestPublicationRetriesWithoutDuplicates(t *testing.T) {
 	harness.failPullCreate = true
 	failed, status := harness.finish(run.ID, strings.Replace(pushedResult, `"attempts":1`, `"attempts":2`, 1))
 	if status != http.StatusOK || failed.Status != "succeeded" || failed.Publication != publicationPullRequestFailed ||
-		failed.PullRequestNumber != 0 || failed.PullRequestError == "" {
+		failed.PullRequestNumber != 0 || failed.PullRequestError != "The branch was pushed, but GitHub could not create the pull request." {
 		t.Fatalf("run after GitHub failure = %#v, HTTP %d", failed, status)
 	}
 	harness.mu.Lock()
@@ -325,6 +334,30 @@ func TestPullRequestPublicationRetriesWithoutDuplicates(t *testing.T) {
 	defer harness.mu.Unlock()
 	if harness.pullCreates != 2 {
 		t.Fatalf("GitHub received %d pull request creations, want one failure and one success", harness.pullCreates)
+	}
+}
+
+func TestPullRequestPublicationShowsUnrelatedHistoryReason(t *testing.T) {
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	run := harness.createIssueRun()
+	harness.claim()
+	withoutPush := strings.Replace(pushedResult, `"branch_pushed":true`, `"branch_pushed":false`, 1)
+	if _, status := harness.finish(run.ID, withoutPush); status != http.StatusOK {
+		t.Fatalf("candidate result returned HTTP %d", status)
+	}
+	if response := harness.authorizePublication(run.ID, testCommit); response.Code != http.StatusAccepted {
+		t.Fatalf("authorize candidate returned HTTP %d", response.Code)
+	}
+	harness.claim()
+	harness.mu.Lock()
+	harness.failUnrelatedHistory = true
+	harness.mu.Unlock()
+	result := strings.Replace(pushedResult, `"attempts":1`, `"attempts":2`, 1)
+	failed, status := harness.finish(run.ID, result)
+	if status != http.StatusOK || failed.Publication != publicationPullRequestFailed ||
+		!strings.Contains(failed.PullRequestError, "share no history") ||
+		!strings.Contains(failed.PullRequestError, "clone of the configured repository") {
+		t.Fatalf("publication failure = %#v, HTTP %d", failed, status)
 	}
 }
 
