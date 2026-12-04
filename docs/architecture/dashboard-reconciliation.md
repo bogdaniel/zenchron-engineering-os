@@ -1519,7 +1519,8 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
 - The shared Mock/Live palette now renders one full-width card with its borderless drag grip over the right edge.
   The new width/containment assertion failed before the CSS change in Mock, then passed in Mock and the isolated Live
   graph/save journey. The Live populated screenshot and Mock route screenshot were inspected against the reference;
-  their local Darwin baselines were updated. Linux baselines and exact-head CI remain pending.
+  their local Darwin baselines were updated. The first exact-head CI run failed only these two Linux screenshot
+  baselines; I inspected the retained Linux actuals against the mock and replaced those baselines. Rerun CI is pending.
 - The canvas node sizing in the preceding section is unchanged. This corrects the palette card discrepancy that the
   earlier note did not cover. Issue [#594](https://github.com/bogdaniel/zenchron-engineering-os/issues/594) remains
   open for the broader route and reference-state visual audit.
