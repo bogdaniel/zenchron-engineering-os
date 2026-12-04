@@ -344,6 +344,12 @@ test('local Workflow Builder mock preview uses its fixture without API reads or 
       await expect(rowIcons).toHaveClass([
         /tabler-icon-file-text/, /tabler-icon-file-text/, /tabler-icon-file-text/, /tabler-icon-diamond/,
       ]);
+      await page.getByRole('button', { name: 'New Schedule' }).click();
+      await expect(page.locator('.workflow-section-concept'))
+        .toHaveText('New Schedule previewed · no workflow changes were saved');
+      await page.getByRole('button', { name: /This week/ }).click();
+      await expect(page.locator('.workflow-section-concept'))
+        .toHaveText('This week previewed · no workflow changes were saved');
       const firstScheduleSwitch = page.getByRole('switch', { name: 'Enable Weekday PR Quality Check' });
       await expect(firstScheduleSwitch).toHaveAttribute('aria-checked', 'true');
       await firstScheduleSwitch.click();
