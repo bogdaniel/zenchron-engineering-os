@@ -83,6 +83,9 @@ test('plan tab shows the work graph of the latest plan revision when older graph
   const panel = await openPlan(page);
   await expect(panel).toContainText('plan revision 2');
   await expect(panel).not.toContainText('plan revision 1 ·');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('region', { name: `Work graph for ${objective.title}` }).scrollIntoViewIfNeeded();
+  await expect(page).toHaveScreenshot('objective-workgraph-live-mobile.png', { animations: 'disabled' });
 });
 
 async function openPlan(page: Page) {
@@ -452,6 +455,7 @@ test('plan tab reports an empty objective, a failed load, and Mock keeps operati
   // Mock shows sample data and sends nothing.
   const writes: string[] = [];
   page.on('request', (request) => { if (request.method() !== 'GET') writes.push(request.url()); });
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`http://127.0.0.1:${dashboardPort}/?mode=mock&objective=OBJ-1510#objectives`);
   await page.getByRole('tab', { name: 'Plan', exact: true }).click();
   const mock = page.getByRole('tabpanel');
@@ -463,6 +467,7 @@ test('plan tab reports an empty objective, a failed load, and Mock keeps operati
   await expect(previewRevision.getByRole('link', { name: 'Test Generator' })).toHaveCount(0);
   await expect(mock.getByRole('button', { name: 'Resolve decision' })).toBeDisabled();
   await expect(mock.getByRole('button', { name: 'Cancel work' })).toBeDisabled();
+  await expect(page).toHaveScreenshot('objective-workgraph-mock-mobile.png', { animations: 'disabled' });
   expect(writes).toEqual([]);
 });
 
