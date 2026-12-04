@@ -1311,6 +1311,11 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
   `objective-workgraph-mock-mobile-darwin.png` under `dashboard/e2e/orchestration.spec.ts-snapshots/`.
   The focused `orchestration.spec.ts` run passed both relevant tests (2 passed). These use isolated APIs, not canonical
   Live evidence, and lock the current Objective Plan rendering in each mode.
+- Exact-head PR #617 run [47266512779](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47266512779)
+  passed Go, macOS, dashboard typecheck and build, but Playwright failed because Linux baselines were absent for these
+  two screenshots. I inspected both retained Linux captures: Mock and Live align at the WorkGraph scroll position, and
+  Mock still shows its fixture state with operations disabled. The Linux baselines have now been added; rerun CI before
+  treating this change as verified on Linux.
 - `docs/features/objective-orchestration.md` specifies WorkGraph inside the Objective Plan view but does not define the
   reference's mobile tabs or selected bottom-navigation item. Issue [#618](https://github.com/bogdaniel/zenchron-engineering-os/issues/618)
   records the two product options and the required accessibility, routing, mode-isolation and visual regression checks.
