@@ -408,10 +408,11 @@
   .workflow-canvas .workflow-node.coverage-analyzer small { font-size: 7px; }
   .workflow-canvas .workflow-node.condition {
     width: 126px;
+    height: 48px;
     min-height: 48px;
     grid-template-columns: 22px minmax(0, 1fr);
     justify-items: stretch;
-    gap: 4px 5px;
+    gap: 3px 5px;
     padding: 6px 7px;
     text-align: left;
   }

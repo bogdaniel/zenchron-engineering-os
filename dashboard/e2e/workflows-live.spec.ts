@@ -210,6 +210,7 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   const trigger = page.locator('.workflow-canvas .workflow-node.trigger');
   await expect(trigger).toHaveCSS('width', '89px');
   await expect(page.locator('.workflow-canvas .workflow-node.code-reviewer')).toHaveCSS('width', '128px');
+  await expect(page.locator('.workflow-canvas .workflow-node.code-reviewer')).toHaveCSS('height', '53px');
   await expect(trigger).toHaveCSS('border-top-color', 'rgb(84, 216, 208)');
   expect(await trigger.evaluate((node) => getComputedStyle(node, '::after').content),
     'a saved graph has not run, so no component carries a passed-step marker').toBe('none');

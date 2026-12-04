@@ -74,6 +74,19 @@ test('local Workflow Builder mock preview uses its fixture without API reads or 
     return { width: Math.round(width), height: Math.round(height) };
   }));
   expect(primaryNodeSizes).toEqual(Array.from({ length: 6 }, () => ({ width: 89, height: 94 })));
+  const compactNodeSizes = await page.evaluate(() => Object.fromEntries(
+    ['code-reviewer', 'test-generator', 'coverage-analyzer', 'condition', 'loop'].map((kind) => {
+      const bounds = document.querySelector(`.workflow-canvas .workflow-node.${kind}`)!.getBoundingClientRect();
+      return [kind, { width: Math.round(bounds.width), height: Math.round(bounds.height) }];
+    }),
+  ));
+  expect(compactNodeSizes).toEqual({
+    'code-reviewer': { width: 128, height: 53 },
+    'test-generator': { width: 128, height: 53 },
+    'coverage-analyzer': { width: 128, height: 68 },
+    condition: { width: 126, height: 48 },
+    loop: { width: 154, height: 53 },
+  });
   expect(await page.locator('.workflow-canvas .workflow-node').evaluateAll((nodes) => nodes
     .filter((node) => node.getBoundingClientRect().width > 0 && node.matches('.trigger, .planner, .agent-router, .human-approval, .merge-gate, .publish-report'))
     .every((node) => {
