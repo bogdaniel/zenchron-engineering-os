@@ -1361,6 +1361,9 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
 - After Reset, the Live Insights selector switched among Executive Summary, Delivery, Execution, and Objectives. The
   visible content matched each selected view: all four summaries, delivery sources/takeaway only, agent/worker activity,
   and objective completion respectively. Returning to Executive Summary restored its combined view.
+- The authenticated Live screenshot at the native Chrome viewport retained the reference's content order and hierarchy:
+  scope, KPI row, delivery/CI/outcome charts, operational charts and narrative, then summaries and downloads. It also
+  showed explicit provider-history unavailable states. This was not a viewport-matched or pixel-calibrated comparison.
 - This confirms the canonical filter and Reset path for All Products/Sandbox only; other filter combinations, provider
   history recovery, and error/retry states remain incomplete. Exact-head full CI on `d626759826ef16ec63e673d2f65ac40442750c72`
   passed in [run 47271843837](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47271843837): Go,
