@@ -219,41 +219,93 @@ test('reports failed sign-out and keeps the session available to retry', async (
   expect(logoutRequests).toBe(2);
 });
 
-test('successful sign-out stops protected dashboard polling', async ({ page }) => {
+test('successful sign-out stops protected dashboard polling', async ({ page, baseURL }) => {
   let protectedRequests = 0;
+  let updateRequests = 0;
   let sessionChecks = 0;
+  let markSessionCheckStarted: () => void = () => {};
+  let releaseSessionCheck: () => void = () => {};
+  const sessionCheckStarted = new Promise<void>((resolve) => { markSessionCheckStarted = resolve; });
+  const sessionCheckReleased = new Promise<void>((resolve) => { releaseSessionCheck = resolve; });
   await page.clock.install();
   await page.route('**/api/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/v1/auth/session') {
       sessionChecks += 1;
+      markSessionCheckStarted();
+      await sessionCheckReleased;
       return route.fulfill({ status: sessionChecks === 1 ? 200 : 401, contentType: 'application/json',
         body: JSON.stringify({ authenticated: true, local: false, login: 'Engineer' }) });
     }
     if (path === '/api/v1/auth/logout') return route.fulfill({ status: 204, body: '' });
-    if (path === '/api/v1/system/organization') return route.fulfill({ json: {
-      settings: { revision: 1, name: 'Protected Organization', slug: 'protected-organization', timezone: 'UTC',
-        default_product_id: '', updated_at: '2026-01-15T12:00:00Z' },
-      can_edit: false, products: [],
-    } });
+    if (path === '/api/v1/system/update') {
+      updateRequests += 1;
+      return route.fulfill({ json: {
+        running_revision: 'local', state: 'idle', worker_compatible: true, active_runs: 0,
+      } });
+    }
     protectedRequests += 1;
     return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
   });
 
-  await page.goto('/?mode=live#settings');
+  const local = new URL(baseURL!);
+  local.hostname = '127.0.0.1';
+  await page.goto(`${local.origin}/?mode=live#overview`);
+  await sessionCheckStarted;
+  await page.clock.runFor(1_000);
+  expect(updateRequests).toBe(0);
+  releaseSessionCheck();
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Organization Name' })).toHaveValue('Protected Organization');
+  await expect(page.locator('.metric-grid')).toBeVisible();
   await expect.poll(() => protectedRequests).toBeGreaterThan(0);
+  await expect.poll(() => updateRequests).toBeGreaterThan(0);
+  const updatesBeforeRefresh = updateRequests;
+  await page.clock.runFor(60_000);
+  await expect.poll(() => updateRequests).toBeGreaterThan(updatesBeforeRefresh);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Zenchron Engineering' })).toBeVisible();
-  await expect(page.getByText('Protected Organization', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Continue with GitHub' })).toHaveAttribute('href',
-    '/auth/github?return=%2F%3Fmode%3Dlive%23settings');
+    '/auth/github?return=%2F%3Fmode%3Dlive%23overview');
   expect(sessionChecks).toBe(1);
 
   const requestsAfterLogout = protectedRequests;
-  await page.clock.fastForward(10_000);
+  const updatesAfterLogout = updateRequests;
+  await page.clock.runFor(60_000);
   expect(protectedRequests).toBe(requestsAfterLogout);
+  expect(updateRequests).toBe(updatesAfterLogout);
+});
+
+test('managed updater polling pauses when session verification fails', async ({ page, baseURL }) => {
+  let sessionChecks = 0;
+  let updateRequests = 0;
+  await page.clock.install();
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v1/auth/session') {
+      sessionChecks += 1;
+      return route.fulfill(sessionChecks === 1
+        ? { json: { authenticated: true, local: false, login: 'Engineer' } }
+        : { status: 503, body: 'session check unavailable' });
+    }
+    if (path === '/api/v1/system/update') {
+      updateRequests += 1;
+      return route.fulfill({ json: {
+        running_revision: 'local', state: 'idle', worker_compatible: true, active_runs: 0,
+      } });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+
+  const local = new URL(baseURL!);
+  local.hostname = '127.0.0.1';
+  await page.goto(`${local.origin}/?mode=live#overview`);
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect.poll(() => updateRequests).toBeGreaterThan(0);
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByRole('heading', { name: 'Session check unavailable' })).toBeVisible();
+  const updatesAfterFailedCheck = updateRequests;
+  await page.clock.runFor(60_000);
+  expect(updateRequests).toBe(updatesAfterFailedCheck);
 });
 
 test('a session refresh that finishes after sign-out cannot restore the old session', async ({ page }) => {

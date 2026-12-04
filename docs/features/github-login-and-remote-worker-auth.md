@@ -46,7 +46,8 @@ sequenceDiagram
     Dashboard->>API: POST /api/v1/auth/logout
     API->>State: Persist per-login session cutoff
     API-->>Dashboard: Revoke earlier sessions and expire cookie
-    Dashboard->>Dashboard: Clear authenticated cache and keep mode and route
+    Dashboard->>Dashboard: Gate local updater polling on the verified session
+    Dashboard->>Dashboard: Cancel and clear protected queries after logout
     Dashboard-->>User: Show sign-in for the selected destination
     API->>API: Validate worker credential
 ```
@@ -55,6 +56,9 @@ sequenceDiagram
 
 A successful logout response is issued only after the control plane persists the login cutoff. The dashboard then clears
 authenticated query data, stops protected polling, and shows the GitHub sign-in link with the current mode and route.
+The local managed-release query also waits for a successful authenticated Live session; session-check failure or logout
+cancels its request and removes its cached result. The public control-plane health check remains available without
+authentication.
 When Action Required receives 401, it revalidates the session; if that check also returns 401, the shell clears
 authenticated query data, stops the other protected polling, and preserves the current mode and route for sign-in. A
 failed logout keeps the current session available to retry.
@@ -143,7 +147,9 @@ refuse HTTP control-plane URLs and missing tokens. Loopback worker setup does no
 
 Automated checks cover managed OAuth config, the full allowlisted callback against a local provider stub, the Dashboard
 local-workspace setup/pairing states, and successful/failed logout browser behavior in isolated API fixtures
-(`dashboard/e2e/auth.spec.ts`). `cd dashboard && npm run test:e2e:agent-runtime` launches real
+(`dashboard/e2e/auth.spec.ts`); all 15 tests passed after the updater authentication gate change. The local canonical
+installation showed the old updater poll returning 401 after sign-out before the branch fix; branch Playwright tests
+use intercepted APIs and do not verify the deployed fix against that installation. `cd dashboard && npm run test:e2e:agent-runtime` launches real
 control-plane and worker processes with auth enabled, confirms anonymous API and wrong worker-token requests fail, then
 verifies the authenticated worker completes a model run on an isolated branch. A live GitHub sign-in still requires an
 owner-created OAuth App and must be accepted manually on the loopback installation; CI never receives its credentials.

@@ -85,10 +85,9 @@ async function clearProtectedQueryData(updateSessionCache = true) {
     queryClient.setQueryData(['auth-session'], { ...cachedSession, sessionGeneration: authSessionGeneration });
   }
   await queryClient.cancelQueries({ predicate: (query) =>
-    query.queryKey[0] !== 'auth-session' && query.queryKey[0] !== 'control-plane-health' &&
-    query.queryKey[0] !== 'managed-release' });
+    query.queryKey[0] !== 'auth-session' && query.queryKey[0] !== 'control-plane-health' });
   queryClient.removeQueries({ predicate: ({ queryKey }) =>
-    queryKey[0] !== 'auth-session' && queryKey[0] !== 'control-plane-health' && queryKey[0] !== 'managed-release' });
+    queryKey[0] !== 'auth-session' && queryKey[0] !== 'control-plane-health' });
 }
 async function clearAuthenticatedQueryData() {
   queryClient.setQueryData(['auth-session'], { authenticated: false, local: false, login: '' });
@@ -117,9 +116,10 @@ function App() {
   modeRef.current = mode;
   const activeRelease = useQuery({
     queryKey: ['managed-release'],
-    enabled: localDevelopment && mode === 'live',
-    queryFn: async () => {
-      const response = await fetch('/api/v1/system/update');
+    enabled: localDevelopment && mode === 'live' && queryClient.getQueryState(['auth-session'])?.status === 'success' &&
+      queryClient.getQueryData<AuthSession>(['auth-session'])?.authenticated === true,
+    queryFn: async ({ signal }) => {
+      const response = await fetch('/api/v1/system/update', { signal });
       if (!response.ok) throw new Error(`Managed release check failed: ${response.status}`);
       return z.object({ running_revision: z.string(), state: z.string() }).parse(await response.json());
     },
