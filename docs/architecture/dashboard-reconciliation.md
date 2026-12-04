@@ -1159,7 +1159,8 @@ pending canonical checks.
   Action Required showed one real pending plan approval for `Bootstrap & Create a shopping cart in php 8`, revision 1,
   while the Plan Approvals card said “Approval data unavailable” and “Approval gates are not connected yet.” No
   operation was submitted. Following the Action Required link opened the same objective's Plan tab at revision 1 and
-  displayed the plan-approval action; the approval action was not activated. The installed source at
+  displayed the plan-approval action; the approval action was not activated. Browser Back returned to Live Overview
+  and Forward restored the same objective, Plan tab, revision 1, and Live mode. The installed source at
   `b47258d52ec355ee37b6df903a4de1112721d0f1:dashboard/src/overviewView.tsx` hard-codes an empty approval list and
   the unavailable note.
 - The reconciliation branch derives the Plan Approvals card from the same Action Required query. Its
