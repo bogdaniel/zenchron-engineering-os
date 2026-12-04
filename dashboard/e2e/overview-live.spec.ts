@@ -334,8 +334,10 @@ test('Live Overview fills the approved panels with control-plane records and sen
   ]);
   await expect(page.locator('.activity-panel .activity-list > div').first().locator('svg')).toHaveCSS('border-radius', '50%');
   await page.getByRole('button', { name: 'All Activity' }).click();
-  await expect(page.getByRole('dialog', { name: 'All Activity' }).locator('.activity-list > div')).toHaveCount(3);
+  const activityDialog = page.getByRole('dialog', { name: 'All Activity' });
+  await expect(activityDialog.locator('.activity-list > div')).toHaveCount(3);
   await page.keyboard.press('Escape');
+  await expect(activityDialog).toBeHidden();
 
   await expect(page.getByText('No pending plan approvals', { exact: true })).toBeVisible();
   await expect(page.getByText('No local branch diffs yet', { exact: true })).toBeVisible();
@@ -346,6 +348,7 @@ test('Live Overview fills the approved panels with control-plane records and sen
   expect(middlePanels).toEqual([342, 312, 328, 371]);
   expect(writes).toEqual([]);
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await expect(page.getByRole('button', { name: 'All Activity' })).not.toBeFocused();
   await page.mouse.move(5, 5);
   await expect(page).toHaveScreenshot('overview-live-populated-desktop.png', { animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 844 });
