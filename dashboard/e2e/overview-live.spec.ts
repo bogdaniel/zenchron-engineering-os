@@ -358,6 +358,10 @@ test('Live Overview reports failed requests instead of sample values', async ({ 
   await expect(page.getByText('Agent runs unavailable', { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('Plan approvals unavailable', { exact: true })).toBeVisible();
   await expect(page.locator('.plan-panel')).toContainText('Human actions unavailable (500)');
+  await expect(page.locator('.plan-panel')).toHaveScreenshot(
+    'overview-live-plan-approval-error.png',
+    { animations: 'disabled' },
+  );
   await expect(page.getByText('Review runs unavailable', { exact: true })).toBeVisible();
   await expect(page.getByText('Workflow definition unavailable', { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.metric-grid .metric-card strong')).toHaveText(
