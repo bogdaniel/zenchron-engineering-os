@@ -323,6 +323,11 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   const addAgentTask = page.locator('.workflow-component-add').filter({ hasText: 'Agent Task' });
   await addAgentTask.click();
   await expect(page.locator('.workflow-canvas .workflow-node')).toHaveCount(10);
+  const agentTaskNode = page.locator('.workflow-canvas .workflow-node.agent-task');
+  await expect(agentTaskNode).toHaveCSS('width', '89px');
+  await expect(agentTaskNode).toHaveCSS('height', '94px');
+  expect(await agentTaskNode.locator('b').evaluate((title) => title.scrollWidth <= title.clientWidth))
+    .toBe(true);
   await page.getByRole('textbox', { name: 'Acceptance criteria (one per line)' }).fill('Acceptance survives save');
   await expect(page.locator('.workflow-status')).toContainText('Block added · save to keep it');
   const saveRequest = page.waitForRequest((request) => request.method() === 'PUT' && request.url().includes('/api/v1/workflows/'));

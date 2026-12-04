@@ -59,11 +59,14 @@ The follow-on reconciliation-only commit `ddadfe63e36ea3fe60db37e095a27a7a61820c
 Latest canonical check during this continuation: `zenchron-engineering doctor` reports the canonical entrypoint is
 valid and resolves to installed revision `b47258d52ec355ee37b6df903a4de1112721d0f1`; an authorized local
 `curl http://127.0.0.1:8080/healthz` returned HTTP 200 at that revision. Authenticated Chrome loaded Live
-`#workflows` and the persisted `E2E executable flow` v4 without submitting a write. Its canvas initially opened at
-166% zoom, enlarging the node cards; resetting to 100% showed the compact card dimensions. The branch dashboard at
-`127.0.0.1:4173` loaded that same Live workflow at 100% and visually matched the reference card scale. This is a
-read-only branch-UI-to-canonical-Live-data check; the installed dashboard still needs deployment before its initial
-fit behavior can be considered fixed.
+`#workflows` and the persisted `E2E executable flow` v4 without submitting a workflow write. On initial load the
+canvas reported 166% zoom. Read-only inspection measured a standard 89×94 CSS card at 148×156 rendered pixels and
+the Agent Task card at 89×102 CSS pixels / 148×170 rendered pixels because its title wrapped. This reproduces the
+reported mismatch in the installed app. Branch fix `f5b653e` caps the initial fit at 100%, fixes compact card sizing
+and prevents title wrapping; its isolated-Live browser test now explicitly covers Agent Task width, height and title
+fit. The focused test passed locally, but the canonical installed dashboard remains on the pre-fix revision pending
+PR #617 review and deployment. An earlier branch-UI check at `127.0.0.1:4173` showed the same Live workflow at 100%
+and at the reference card scale; that did not install the branch into the canonical dashboard.
 
 Status as of 2026-12-04. This is a working matrix: `PASS` means a behavior was exercised and observed, not merely found
 in source or a test. `INCOMPLETE` means the row has not had a full real-browser interaction audit in both modes.
