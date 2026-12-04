@@ -1283,3 +1283,16 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
   including all 238 dashboard Playwright tests and the first-workflow browser check.
 - Canonical evidence is pre-fix only; the installed revision `b47258d52ec355ee37b6df903a4de1112721d0f1` has not received
   this branch change. No approval or other Live operation was submitted; post-deployment verification remains pending.
+
+## Canonical Live Settings capability recheck (2026-12-04)
+
+- Reopened the authenticated canonical dashboard in Live mode on installed revision `b47258d52ec355ee37b6df903a4de1112721d0f1`.
+  Settings loaded organization fields as unavailable and disabled, with an explicit explanation that organization identity
+  and defaults are not configured. Policy mutation, secrets, notification rules, audit history, and controller limits were
+  also disabled or described as unavailable; no mock values appeared in these sections.
+- The Policies settings navigation control and System Update state were present. The update service reported the installed
+  and latest trusted revisions as `b47258d52ec3`, with a prior trusted-main lookup failure because `api.github.com` could
+  not resolve. No save, policy change, pairing, revocation, or update operation was submitted.
+- This read-only check supports the existing capability-boundary notes and does not verify settings write persistence or
+  certify every Settings interaction. Issue [#573](https://github.com/bogdaniel/zenchron-engineering-os/issues/573) remains
+  open; the Settings and full dashboard inventory rows remain `INCOMPLETE` where persistence or interaction evidence is absent.

@@ -171,17 +171,21 @@ test('a late Action Required response cannot restore protected content after sig
     return route.fulfill(json([]));
   });
 
-  await page.goto('/?mode=live#overview');
-  await actionStarted;
-  const actionResponse = page.waitForResponse((response) => response.url().endsWith('/api/v1/action-required'));
-  await page.getByRole('button', { name: 'Sign out' }).click();
-  await expect(page.getByRole('link', { name: 'Continue with GitHub' })).toBeVisible();
-  releaseAction();
-  await actionResponse;
-  await page.clock.fastForward(10_000);
-  await expect(page.getByText('Stale approval must stay private', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Continue with GitHub' })).toBeVisible();
-  expect(actionReads).toBe(1);
+  try {
+    await page.goto('/?mode=live#overview');
+    await actionStarted;
+    const actionResponse = page.waitForResponse((response) => response.url().endsWith('/api/v1/action-required'));
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByRole('link', { name: 'Continue with GitHub' })).toBeVisible();
+    releaseAction();
+    await actionResponse;
+    await page.clock.fastForward(10_000);
+    await expect(page.getByText('Stale approval must stay private', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Continue with GitHub' })).toBeVisible();
+    expect(actionReads).toBe(1);
+  } finally {
+    releaseAction();
+  }
 });
 
 test('Action Required deep links stay selected until their action is complete', async ({ page }) => {
