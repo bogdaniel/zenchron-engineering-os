@@ -1134,7 +1134,8 @@ pending canonical checks.
   policy is configured. Policies and role enforcement, budget tracking, secret management, notifications, and audit
   history were accurately unavailable; runtime/controller facts were read-only. Policies, Permissions, and
   Notification Rules selections visibly moved the active rail state; selecting Notification Rules scrolled to its
-  card while preserving the selection. No Settings, pairing, update, or workflow write was submitted. This satisfies
+  card while preserving the selection, and a later page scroll left Notification Rules highlighted. No Settings,
+  pairing, update, or workflow write was submitted. This satisfies
   the deployed Settings-rail acceptance for [#572](https://github.com/bogdaniel/zenchron-engineering-os/issues/572),
   now closed after the focused E2E rerun below.
 - `cd dashboard && npm run test:e2e -- e2e/settings-navigation-guards.spec.ts e2e/dashboard-regression.spec.ts e2e/mode-host-boundary.spec.ts`
