@@ -1510,5 +1510,9 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
   `b47258d52ec355ee37b6df903a4de1112721d0f1`, with no shadowing executable. The unauthenticated loopback `/healthz`
   check returned HTTP 200 and that revision after the documented `./dev.sh` launcher timed out waiting for its
   active-release handshake. No configuration or application data was changed.
+- A read-only GET of the installed `/main.css` confirmed the canonical card rule has `width: 89px` and
+  `min-height: 94px` but no fixed height, so content still makes Live cards taller. The PR branch fixes the shared
+  desktop rule at 89×94 px; the focused Mock/Live workflow specs passed all 5 tests on 2026-12-04. Exact-head full CI
+  on `4875962` passed in [run 47371510882](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47371510882).
 - Authenticated browser follow-up remains unverified: the Chrome automation host returned “The browser access host is
   unavailable” before opening the canonical dashboard. No Live route or interaction was inspected in this retry.
