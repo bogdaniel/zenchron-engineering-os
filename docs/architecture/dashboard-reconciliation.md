@@ -1503,3 +1503,12 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
   without source changes. The single-job CI retry passed the dashboard Playwright suite and first-workflow browser check
   on the same head; no snapshot was regenerated. The root cause of this one-off pixel mismatch is not established, so
   treat it as a transient screenshot result rather than a dashboard fix.
+
+## Canonical service retry (2026-12-04)
+
+- `zenchron-engineering doctor` confirmed the canonical entrypoint still resolves to installed revision
+  `b47258d52ec355ee37b6df903a4de1112721d0f1`, with no shadowing executable. The unauthenticated loopback `/healthz`
+  check returned HTTP 200 and that revision after the documented `./dev.sh` launcher timed out waiting for its
+  active-release handshake. No configuration or application data was changed.
+- Authenticated browser follow-up remains unverified: the Chrome automation host returned “The browser access host is
+  unavailable” before opening the canonical dashboard. No Live route or interaction was inspected in this retry.
