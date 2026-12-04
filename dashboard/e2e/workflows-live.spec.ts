@@ -110,6 +110,15 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   }))).toEqual(Array.from({ length: 6 }, () => ({
     width: '89px', height: '94px', renderedWidth: 89, renderedHeight: 94, titleSize: '11px', titleFits: true,
   })));
+  const compactNodeSizes = await Promise.all(['code-reviewer', 'test-generator', 'coverage-analyzer'].map(async (kind) => {
+    const node = page.locator(`.workflow-canvas .workflow-node.${kind}`);
+    await expect(node).toBeVisible();
+    return node.evaluate((element) => {
+      const { width, height } = element.getBoundingClientRect();
+      return { width: Math.round(width), height: Math.round(height) };
+    });
+  }));
+  expect(compactNodeSizes).toEqual([{ width: 128, height: 53 }, { width: 128, height: 53 }, { width: 128, height: 68 }]);
   await page.locator('.workflow-canvas .workflow-node.agent-router').click();
   await expect(page.getByRole('textbox', { name: 'Node Name' })).toHaveValue('Agent Router');
   await expect(page).toHaveScreenshot('workflow-live-populated-desktop.png', { animations: 'disabled' });
