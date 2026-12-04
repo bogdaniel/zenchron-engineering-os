@@ -19,11 +19,14 @@ claim completion of the full dashboard audit.
 Latest pushed source/test head is `6ff807ee5f224e2dad62a7bccaede1ab534941a2`. It adds the reviewed Linux 390×844
 WorkGraph Mock/Live baselines after exact-head run [47266512779](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47266512779)
 found the two snapshots missing; the captures were inspected before being added. Exact-head CI
-[47267662380](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47267662380) is still in progress at
-`npx playwright install --with-deps chromium`; Go and macOS have passed, as have dashboard typecheck/build. The latest
-local focused Playwright run passed both WorkGraph screenshot tests. The canonical Live workflow validation and
-Live→Mock→Live route-preservation check are recorded below. Issue #618 tracks the unresolved choice of mobile navigation
-for the concept phone; #573 still requires the operator-managed access policy for a canonical settings write.
+[47267662380](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47267662380) was cancelled during
+Chromium installation after a documentation-only follow-up commit. Exact-head CI on documentation head
+`ae8ece3a78d459351dc6e6e82262dad2c167c49b` passed all jobs in
+[47269338676](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47269338676): Go format/vet/tests/build,
+macOS, dashboard typecheck/build, full Playwright, and the first-workflow browser test. The latest local focused
+Playwright run also passed both WorkGraph screenshot tests. The canonical Live workflow validation and Live→Mock→Live
+route-preservation check are recorded below. Issue #618 tracks the unresolved choice of mobile navigation for the
+concept phone; #573 still requires the operator-managed access policy for a canonical settings write.
 
 Authenticated read-only Chrome verification on 2026-12-04 confirmed the deployed Settings rail updates its selected
 state when Policies is clicked, correcting the installed #572 behavior. Live Organization Profile fields and
@@ -1324,8 +1327,9 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
 - Exact-head PR #617 run [47266512779](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47266512779)
   passed Go, macOS, dashboard typecheck and build, but Playwright failed because Linux baselines were absent for these
   two screenshots. I inspected both retained Linux captures: Mock and Live align at the WorkGraph scroll position, and
-  Mock still shows its fixture state with operations disabled. The Linux baselines have now been added; rerun CI before
-  treating this change as verified on Linux.
+  Mock still shows its fixture state with operations disabled. The Linux baselines were added, and exact-head CI
+  [47269338676](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47269338676) passed full Playwright
+  and the first-workflow browser test on the current documentation head.
 - `docs/features/objective-orchestration.md` specifies WorkGraph inside the Objective Plan view but does not define the
   reference's mobile tabs or selected bottom-navigation item. Issue [#618](https://github.com/bogdaniel/zenchron-engineering-os/issues/618)
   records the two product options and the required accessibility, routing, mode-isolation and visual regression checks.
