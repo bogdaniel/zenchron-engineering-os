@@ -16,6 +16,12 @@ Current reconciliation evidence and its focused empty-state assertion are under 
 [#617](https://github.com/bogdaniel/zenchron-engineering-os/pull/617). This PR is a progress checkpoint; it does not
 claim completion of the full dashboard audit.
 
+Projects issues [#574](https://github.com/bogdaniel/zenchron-engineering-os/issues/574) and
+[#575](https://github.com/bogdaniel/zenchron-engineering-os/issues/575) are closed after authenticated canonical Live
+verification of filtered selection, no-match feedback, pending/error/empty states, and worker recovery guidance.
+Their earlier "pending canonical check" entries below record the state at the time; final acceptance evidence is in
+the Projects follow-up section.
+
 The latest dashboard behavior change on draft PR #617 is the corrected Live Workflow Builder card sizing fix
 (`f5b653e`). It shares the 89×94 compact CSS with Mock and now verifies both CSS and rendered dimensions in Live. The
 first exact-head full CI run [47344592639](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47344592639)
