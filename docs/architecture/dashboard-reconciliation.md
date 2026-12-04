@@ -1358,6 +1358,9 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
 - Selecting Sandbox and applying the filter changed the actual Live summary to 21 runs, 6 objectives, and `$0.97`
   spend across 10 runs. GitHub history-dependent metrics remained in explicit waiting/unavailable states. Reset restored
   All Products, 37 runs, 13 objectives, and `$1.59` across 17 runs. No write operation was submitted.
+- After Reset, the Live Insights selector switched among Executive Summary, Delivery, Execution, and Objectives. The
+  visible content matched each selected view: all four summaries, delivery sources/takeaway only, agent/worker activity,
+  and objective completion respectively. Returning to Executive Summary restored its combined view.
 - This confirms the canonical filter and Reset path for All Products/Sandbox only; other filter combinations, provider
   history recovery, and error/retry states remain incomplete. Exact-head full CI on `d626759826ef16ec63e673d2f65ac40442750c72`
   passed in [run 47271843837](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47271843837): Go,
