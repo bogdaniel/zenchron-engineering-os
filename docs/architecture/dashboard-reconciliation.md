@@ -30,6 +30,10 @@ exact-head full CI in [run 47328086670](https://github.com/bogdaniel/zenchron-en
 owner's choice of mobile WorkGraph navigation; #573 still requires the operator-managed access policy for a canonical
 settings write.
 
+The latest evidence-only branch head `04eea8cfb1d78a13c629b824c50bd123ad0cd8f6` also passed exact-head full CI in
+[run 47354066277](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47354066277), including Go, macOS,
+dashboard typecheck/build, full Playwright, first-workflow browser verification, and the file-size check.
+
 Authenticated read-only Chrome verification on 2026-12-04 confirmed the deployed Settings rail updates its selected
 state when Policies is clicked, correcting the installed #572 behavior. Live Organization Profile fields and
 unsupported policy, secret, notification, and audit actions are disabled and describe their control-plane limits;
