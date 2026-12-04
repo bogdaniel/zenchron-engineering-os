@@ -41,6 +41,7 @@ test('Live Overview lists pending plan approvals from Action Required and links 
 });
 
 test('Live Overview shows the pending plan approval load before the response arrives', async ({ page }) => {
+  await page.setViewportSize({ width: 1672, height: 941 });
   await useLiveSession(page);
   let releaseResponse: (() => void) | undefined;
   await page.route('**/api/v1/action-required', async (route) => {
@@ -51,6 +52,10 @@ test('Live Overview shows the pending plan approval load before the response arr
     await page.goto('/?mode=live#overview');
     await expect(page.locator('.plan-panel')).toContainText('Loading plan approvals…');
     expect(releaseResponse).toBeDefined();
+    await expect(page.locator('.plan-panel')).toHaveScreenshot(
+      'overview-live-plan-approval-loading.png',
+      { animations: 'disabled' },
+    );
     releaseResponse?.();
     await expect(page.locator('.plan-panel')).toContainText('No pending plan approvals');
   } finally {
