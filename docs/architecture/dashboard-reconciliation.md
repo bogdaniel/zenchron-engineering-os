@@ -46,11 +46,13 @@ Workflow Builder screenshot specs then passed locally (2 tests). Exact-head full
 `e627a93f87d650d534dd4fba1f5ebb747f7f69da` passed in [run 47232162894](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47232162894): Go, macOS, dashboard typecheck/build and all 235 Playwright tests, plus the first-workflow browser test.
 The follow-on reconciliation-only commit `ddadfe63e36ea3fe60db37e095a27a7a61820c07` also passed exact-head full CI in [run 47233518275](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47233518275).
 
-Latest canonical availability check during this continuation: `curl http://127.0.0.1:8080/healthz` could not connect,
-and the documented `./dev.sh` launcher ended with `managed control plane did not report the active release: context
-deadline exceeded`. No authenticated browser inspection or Live data operation was possible in this check. Do not treat
-the isolated Playwright fixtures as a substitute; retry canonical verification when the managed service reports its
-active release again.
+Latest canonical availability check during this continuation: `zenchron-engineering doctor` reports the canonical
+entrypoint is valid and resolves to installed revision `b47258d52ec355ee37b6df903a4de1112721d0f1`, but
+`curl http://127.0.0.1:8080/healthz` could not connect. The documented `./dev.sh` launcher ended with `managed
+control plane did not report the active release: context deadline exceeded`. The doctor result is installation-level,
+not evidence that the process is serving requests. No authenticated browser inspection or Live data operation was
+possible in this check. Do not treat isolated Playwright fixtures as a substitute; retry canonical verification when
+the managed service reports its active release again.
 
 Status as of 2026-12-04. This is a working matrix: `PASS` means a behavior was exercised and observed, not merely found
 in source or a test. `INCOMPLETE` means the row has not had a full real-browser interaction audit in both modes.
