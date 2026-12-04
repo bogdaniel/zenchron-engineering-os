@@ -110,6 +110,35 @@ func TestPrepareWorktreeStartsFromTheVerifiedCommit(t *testing.T) {
 	}
 }
 
+func TestReusedProductWorktreeRechecksOriginHistory(t *testing.T) {
+	dir, checkout, _ := staleBaseFixture(t)
+	runGit(t, checkout, "pull", "--quiet", "--ff-only")
+	root := filepath.Join(dir, "worktrees")
+	if err := prepareFixtureRun(t, root, checkout); err != nil {
+		t.Fatalf("initial worktree: %v", err)
+	}
+
+	unrelatedOrigin := filepath.Join(dir, "unrelated.git")
+	runGit(t, dir, "init", "--quiet", "--bare", "-b", "main", unrelatedOrigin)
+	unrelatedClone := filepath.Join(dir, "unrelated-clone")
+	runGit(t, dir, "clone", "--quiet", unrelatedOrigin, unrelatedClone)
+	runGit(t, unrelatedClone, "config", "user.name", "Zenchron Test")
+	runGit(t, unrelatedClone, "config", "user.email", "zenchron-test@example.invalid")
+	if err := os.WriteFile(filepath.Join(unrelatedClone, "independent"), []byte("independent\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, unrelatedClone, "add", "independent")
+	runGit(t, unrelatedClone, "commit", "--quiet", "-m", "independent")
+	runGit(t, unrelatedClone, "push", "--quiet", "origin", "main")
+	runGit(t, checkout, "remote", "set-url", "origin", unrelatedOrigin)
+
+	err := prepareFixtureRun(t, root, checkout)
+	var unverified baseVerificationError
+	if !errors.As(err, &unverified) || !strings.Contains(err.Error(), "share no history") {
+		t.Fatalf("reused product worktree with unrelated origin: error = %v", err)
+	}
+}
+
 func TestPrepareWorktreeStartsAtThePinnedGraphBaseEvenAfterOriginAdvances(t *testing.T) {
 	dir, checkout, _ := staleBaseFixture(t)
 	pinned := strings.TrimSpace(runGit(t, checkout, "rev-parse", "main"))
@@ -173,6 +202,30 @@ func TestVerifySourceReportsTheVerifiedCommitOrRefuses(t *testing.T) {
 	want := strings.TrimSpace(runGit(t, checkout, "rev-parse", "main"))
 	if result := runner.verifySource(context.Background(), command, project); result.Status != "succeeded" || result.BaseCommit != want {
 		t.Fatalf("matching checkout: %#v, want base %s", result, want)
+	}
+}
+
+func TestPlannerRefusesUnrelatedHistoryBeforeStartingProvider(t *testing.T) {
+	dir, _, _ := staleBaseFixture(t)
+	harness := newRunHarness(t, "touch \"$ZC_TEST_PROVIDER_STARTED\"", nil)
+	runGit(t, harness.repository, "remote", "add", "origin", "https://github.com/test/repository.git")
+	runGit(t, harness.repository, "config", "url.file://"+filepath.ToSlash(filepath.Join(dir, "origin.git"))+".insteadOf",
+		"https://github.com/test/repository.git")
+	runGit(t, harness.repository, "config", "remote.origin.pushurl", "https://github.com/test/repository")
+	harness.command.Repository = "github.com/test/repository"
+	harness.command.Prompt = "Plan the engineering work for this objective."
+	providerStarted := filepath.Join(t.TempDir(), "provider-started")
+	t.Setenv("ZC_TEST_PROVIDER_STARTED", providerStarted)
+
+	if err := harness.process(); err != nil {
+		t.Fatalf("process planner run: %v", err)
+	}
+	if len(harness.results) != 1 || harness.results[0].Status != "failed" ||
+		!strings.Contains(harness.results[0].Error, "share no history") {
+		t.Fatalf("unrelated-history planner result = %#v", harness.results)
+	}
+	if _, err := os.Stat(providerStarted); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("planner provider started before source history was checked: stat error = %v", err)
 	}
 }
 

@@ -43,6 +43,14 @@ func prepareWorktree(ctx context.Context, root string, project discoveredProject
 	if _, err := verifyOriginIdentity(ctx, project.Path, repository); err != nil {
 		return err
 	}
+	verifiedBase := ""
+	if startCommit == "" && !strings.HasPrefix(baseBranch, workerapi.AgentRunBranch("")) {
+		base, verifyErr := verifyBaseMatchesOrigin(ctx, project.Path, baseBranch, repository)
+		if verifyErr != nil {
+			return verifyErr
+		}
+		verifiedBase = base
+	}
 	absoluteRoot, err := filepath.Abs(root)
 	if err != nil {
 		return fmt.Errorf("resolve worktree root: %w", err)
@@ -90,17 +98,9 @@ func prepareWorktree(ctx context.Context, root string, project discoveredProject
 			return baseVerificationError{fmt.Errorf("the pinned graph base %s is not in this checkout", startCommit)}
 		}
 		args[len(args)-1] = startCommit
-	} else if !strings.HasPrefix(baseBranch, workerapi.AgentRunBranch("")) {
-		// A run that starts from another run's branch inherits that parent's base without rechecking it; only a
-		// product base is compared with origin here.
-		start, err := verifyBaseMatchesOrigin(ctx, project.Path, baseBranch, repository)
-		if err != nil {
-			return err
-		}
-		if start != "" {
-			// Branch from the exact verified commit, not the mutable branch name, so the base cannot move in between.
-			args[len(args)-1] = start
-		}
+	} else if verifiedBase != "" {
+		// Branch from the exact verified commit, not the mutable branch name, so the base cannot move in between.
+		args[len(args)-1] = verifiedBase
 	}
 	if _, err := gitOutput(ctx, args...); err != nil {
 		return fmt.Errorf("create isolated worktree: %w", err)
@@ -202,7 +202,17 @@ func verifyBaseMatchesOrigin(ctx context.Context, repository, baseBranch, wantRe
 	if err != nil {
 		return "", baseVerificationError{fmt.Errorf("resolve origin/%s: %w", remoteBranch, err)}
 	}
-	if local, remote = strings.TrimSpace(local), strings.TrimSpace(remote); local != remote {
+	local, remote = strings.TrimSpace(local), strings.TrimSpace(remote)
+	if _, err := gitOutput(ctx, "-C", repository, "merge-base", local, remote); err != nil {
+		var exitError *exec.ExitError
+		if errors.As(err, &exitError) && exitError.ExitCode() == 1 {
+			return "", baseVerificationError{fmt.Errorf("local branch %s and origin/%s share no history; check that the product folder is a clone of the configured repository",
+				branchLabelForError(baseBranch), branchLabelForError(remoteBranch))}
+		}
+		return "", baseVerificationError{fmt.Errorf("compare local %s with origin/%s: %w",
+			branchLabelForError(baseBranch), branchLabelForError(remoteBranch), err)}
+	}
+	if local != remote {
 		return "", staleBaseError{branch: baseBranch, local: local, remoteBranch: remoteBranch, remote: remote}
 	}
 	return local, nil
