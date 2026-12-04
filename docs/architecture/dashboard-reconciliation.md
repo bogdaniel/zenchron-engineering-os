@@ -1439,4 +1439,5 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
 - Exact-head CI run [47322053248](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47322053248) passed
   Go and macOS. Dashboard typecheck/build passed and 239 browser tests passed; the only two failures were missing Linux
   baselines for the changed Mock route and populated Live canvas screenshots. I inspected both retained Linux renders
-  against the earlier baselines and updated the two snapshots. Full CI on the follow-up snapshot commit is pending.
+  against the earlier baselines and updated the two snapshots. Exact-head full CI on the follow-up commit
+  `a9b8054c953ef2d9a050d6ba0c8730d50bcfd07c` passed in [run 47323676162](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47323676162): Go, macOS, dashboard typecheck/build, all Playwright tests, and the first-workflow browser check.
