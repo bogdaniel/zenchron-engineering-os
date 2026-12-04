@@ -467,6 +467,7 @@ test('plan tab reports an empty objective, a failed load, and Mock keeps operati
   await expect(previewRevision.getByRole('link', { name: 'Test Generator' })).toHaveCount(0);
   await expect(mock.getByRole('button', { name: 'Resolve decision' })).toBeDisabled();
   await expect(mock.getByRole('button', { name: 'Cancel work' })).toBeDisabled();
+  await page.locator('.work-graph').scrollIntoViewIfNeeded();
   await expect(page).toHaveScreenshot('objective-workgraph-mock-mobile.png', { animations: 'disabled' });
   expect(writes).toEqual([]);
 });
