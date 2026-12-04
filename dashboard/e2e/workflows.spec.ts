@@ -386,6 +386,15 @@ test('local Workflow Builder mock preview uses its fixture without API reads or 
       await expect(page.locator('.workflow-change-row.updated .mantine-Badge-root')).toHaveCSS('background-color', 'rgb(51, 34, 63)');
       await expect(page.locator('.workflow-change-row.routed .mantine-Badge-root')).toHaveCSS('background-color', 'rgb(28, 52, 69)');
       await expect(page.getByRole('button', { name: 'Restore Draft' })).toHaveCSS('background-color', 'rgb(27, 25, 40)');
+      await page.getByRole('button', { name: 'Publish Draft' }).click();
+      await expect(page.locator('.workflow-section-concept'))
+        .toHaveText('Publish Draft previewed · no workflow changes were saved');
+      await page.getByRole('button', { name: 'Restore Draft' }).click();
+      await expect(page.locator('.workflow-section-concept'))
+        .toHaveText('Restore Draft previewed · no workflow changes were saved');
+      await page.getByRole('button', { name: 'Publish v2.4.0' }).click();
+      await expect(page.locator('.workflow-section-concept'))
+        .toHaveText('Publish v2.4.0 previewed · no workflow changes were saved');
     }
     if (section === 'Settings') {
       const recoveryHeading = page.getByRole('heading', { name: 'Execution & Recovery' });
