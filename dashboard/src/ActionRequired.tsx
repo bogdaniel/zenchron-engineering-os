@@ -13,9 +13,9 @@ const actionsSchema = z.array(z.object({
   reason: z.string(), options: z.array(z.string()).nullish().transform((items) => items ?? []),
   can_act: z.boolean(), action_blocker: z.string().optional(),
 }));
-type ActionRequiredItem = z.infer<typeof actionsSchema>[number];
+export type ActionRequiredItem = z.infer<typeof actionsSchema>[number];
 
-function actionHref(action: ActionRequiredItem) {
+export function actionHref(action: ActionRequiredItem) {
   return livePageHref('objectives', {
     objective: action.objective_id, tab: 'plan',
     ...(action.kind === 'plan_approval' ? { plan_revision: String(action.plan_revision) } : {}),
@@ -26,17 +26,21 @@ function actionHref(action: ActionRequiredItem) {
   });
 }
 
-/** The Live queue projects current plan approvals, typed decisions, and exact reviewed-candidate publication actions. */
-export function ActionRequired() {
+export function useActionRequired(enabled = true) {
   const queryClient = useQueryClient();
-  const actions = useQuery({ queryKey: ['action-required'], queryFn: async () => {
+  return useQuery({ queryKey: ['action-required'], queryFn: async () => {
     const response = await fetch('/api/v1/action-required');
     if (!response.ok) {
       if (response.status === 401) await queryClient.invalidateQueries({ queryKey: ['auth-session'] });
       throw new Error(`Human actions unavailable (${response.status})`);
     }
     return actionsSchema.parse(await response.json());
-  }, retry: false, refetchInterval: 5_000 });
+  }, enabled, retry: false, refetchInterval: 5_000 });
+}
+
+/** The Live queue projects current plan approvals, typed decisions, and exact reviewed-candidate publication actions. */
+export function ActionRequired() {
+  const actions = useActionRequired();
   const pending = actions.data ?? [];
   if (actions.isSuccess && pending.length === 0) return null;
 

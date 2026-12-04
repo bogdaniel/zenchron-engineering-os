@@ -1245,3 +1245,21 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
 - In Settings, the Policies rail selection was visibly active after selection and remained selected after scrolling away and back. Manage Roles, View Usage, and Manage Secrets opened explanatory dialogs describing capabilities that are not implemented; closing each returned focus to its action. This read-only interaction evidence does not verify administrator settings persistence: organization settings are unavailable because no administrator access policy is configured, so #573 remains open.
 - The Live installation reported revision `b47258d52ec355ee37b6df903a4de1112721d0f1`, matching `/healthz`. It also displayed a prior update-verification failure caused by DNS resolution failure for `api.github.com`; no update retry was submitted.
 - Full authenticated interaction coverage, canonical settings persistence, and remaining reference-specific comparisons are still `INCOMPLETE`. This sweep does not upgrade route rows to `PASS`.
+
+## Live Overview pending plan approvals reconciliation (2026-12-04)
+
+- Authenticated canonical Live showed one real pending plan approval in Action Required while the adjacent Plan Approvals
+  card said approval data was unavailable. The control-plane `GET /api/v1/action-required` contract already returns
+  typed `plan_approval` records with objective ID/title and revision, so the inconsistency was in the Overview projection.
+- Live Overview now shares the Action Required query, lists only current plan approval items, and links each item to its
+  exact Objective plan revision. Loading, no-pending-approval, and API-error states are explicit. The card does not infer
+  approved history. Mock remains fixture-only because the shared Live query is disabled in preview mode. The shared
+  query retains the existing five-second refresh and 401 session invalidation.
+- `npm run test:e2e -- e2e/overview-live.spec.ts` passed 9 tests, including pending-item projection, exact deep link,
+  loading/error/empty states, desktop/mobile layout, and no-write assertions. The Mock isolation check also passed
+  (`npm run test:e2e -- e2e/overview.spec.ts --grep 'design preview renders'`); the focused Action Required 401
+  regression passed. Darwin screenshots
+  for the pending row and empty state were inspected and updated. Linux visual baselines require the current CI render
+  before they can be updated.
+- Canonical evidence is pre-fix only; the installed revision `b47258d52ec355ee37b6df903a4de1112721d0f1` has not received
+  this branch change. No approval or other Live operation was submitted; post-deployment verification remains pending.

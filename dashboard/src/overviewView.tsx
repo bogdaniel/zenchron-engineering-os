@@ -5,6 +5,7 @@ import { relativeRunTime } from './agentsData';
 import type { AgentRun } from './agentsData';
 import type { Objective } from './objectives';
 import type { Project } from './projects';
+import { actionHref, useActionRequired } from './ActionRequired';
 import { useReportPullRequestMetrics } from './reportPullRequests';
 import { useReportWorkflowRunMetrics } from './reportWorkflowRuns';
 import { loadDiff } from './reviews';
@@ -55,7 +56,7 @@ export type OverviewSource = {
   allActivity: OverviewActivity[];
   objectives: { key: string; title: string; progress: number; status: string; atRisk: boolean }[];
   objectivesEmpty: string;
-  approvals: { title: string; pending: boolean }[];
+  approvals: { title: string; pending: boolean; detail?: string; href?: string }[];
   approvalsEmpty?: OverviewNote;
   agentRuns: { key: string; icon: ReactNode; name: string; detail?: string; status: string; pending: boolean; time: string }[];
   agentRunsEmpty: string;
@@ -133,6 +134,7 @@ function diffPreview(diff: string) {
 /** The Live source: figures from the control plane and GitHub history only; what neither holds is stated as unavailable. */
 export function useLiveOverview(data: OverviewLiveData, enabled: boolean): OverviewSource {
   const projects = enabled ? data.projects : undefined;
+  const actionRequired = useActionRequired(enabled);
   const pullRequests = useReportPullRequestMetrics(projects, 'all');
   const workflows = useReportWorkflowRunMetrics(projects, '30d');
   const runs = data.agentRuns ?? [];
@@ -150,6 +152,17 @@ export function useLiveOverview(data: OverviewLiveData, enabled: boolean): Overv
   const pullRequestsLoading = data.projectsLoading || pullRequests.isLoading;
   const workflowsLoading = data.projectsLoading || workflows.isLoading;
   const workerLabel = `${data.onlineWorkers} worker${data.onlineWorkers === 1 ? '' : 's'}`;
+  const planApprovalItems = actionRequired.data?.filter((item) => item.kind === 'plan_approval') ?? [];
+  const approvals = actionRequired.isError ? [] : planApprovalItems.map((item) => ({
+    title: item.objective_title, pending: true, detail: `Plan revision ${item.plan_revision}`, href: actionHref(item),
+  }));
+  const approvalsEmpty = actionRequired.isError ? {
+    title: 'Plan approvals unavailable', note: actionRequired.error.message,
+  } : actionRequired.isLoading ? {
+    title: 'Loading plan approvals…', note: 'Checking for proposed revisions awaiting approval.',
+  } : approvals.length ? undefined : {
+    title: 'No pending plan approvals', note: 'No proposed plan revision is waiting for approval.',
+  };
 
   const pullRequestDetail = () => {
     if (data.projectsLoading) return 'Loading repositories';
@@ -246,8 +259,8 @@ export function useLiveOverview(data: OverviewLiveData, enabled: boolean): Overv
       atRisk: objective.status === 'at_risk' || objective.status === 'blocked',
     })),
     objectivesEmpty: data.objectivesLoading ? 'Loading objectives…' : data.objectivesError ? 'Objectives unavailable' : 'No open objectives',
-    approvals: [],
-    approvalsEmpty: { title: 'Approval data unavailable', note: 'Approval gates are not connected yet.' },
+    approvals,
+    approvalsEmpty,
     agentRuns: runs.slice(0, 3).map((run) => ({
       key: run.id, icon: <IconStack2 />, name: run.agent_name, detail: run.project_name, status: titleCase(run.status),
       pending: run.status !== 'succeeded', time: relativeRunTime(run.updated_at),
