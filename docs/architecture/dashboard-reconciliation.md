@@ -1264,7 +1264,8 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
   renders were inspected: the pending-row state needed a new baseline, and the empty-state copy changed in both the
   populated Overview screenshot and the all-route Overview screenshot. Linux baselines were updated from those CI
   renders; the Darwin all-route Overview baseline was updated from its inspected local render. The focused pending-row
-  and all-route browser cases then passed locally (2 passed). The exact-head CI run remains red until rerun on these
-  reviewed baselines.
+  and all-route browser cases then passed locally (2 passed). Exact-head CI run
+  [47245380638](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47245380638) passed on `4f5d89b`,
+  including all 238 dashboard Playwright tests and the first-workflow browser check.
 - Canonical evidence is pre-fix only; the installed revision `b47258d52ec355ee37b6df903a4de1112721d0f1` has not received
   this branch change. No approval or other Live operation was submitted; post-deployment verification remains pending.
