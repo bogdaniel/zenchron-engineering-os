@@ -1168,6 +1168,10 @@ pending canonical checks.
   pairing, update, or workflow write was submitted. This satisfies
   the deployed Settings-rail acceptance for [#572](https://github.com/bogdaniel/zenchron-engineering-os/issues/572),
   now closed after the focused E2E rerun below.
+- On the current branch at `127.0.0.1:4173/?mode=live#settings`, backed by the canonical control plane, clicking
+  Policies moved the highlight from Organization Profile. Scrolling the page down and back up kept Policies selected;
+  the route stayed `#settings`, and no form or operation was submitted. This directly confirms the branch rail state
+  with actual Live data, complementing the canonical-installed check above.
 - `cd dashboard && npm run test:e2e -- e2e/settings-navigation-guards.spec.ts e2e/dashboard-regression.spec.ts e2e/mode-host-boundary.spec.ts`
   passed 13 tests, including all ten routes in Mock and isolated Live at desktop/mobile sizes, Mock's protected-endpoint
   boundary, route/mode preservation, and Settings draft/save guards. The focused active-rail rerun
