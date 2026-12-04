@@ -75,6 +75,11 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   await page.getByRole('menuitem', { name: seededWorkflow }).click();
   const builderHeading = page.getByRole('heading', { name: /Workflow Builder — PR Review & Release Orchestration/ });
   await expect(builderHeading, `URL: ${page.url()} · workflow page: ${await page.locator('.workflow-page').innerText()}`).toBeVisible();
+  expect(await page.locator('.workflow-component-row').first().evaluate((row) => {
+    const card = row.querySelector('.workflow-component-add')!.getBoundingClientRect();
+    const grip = row.querySelector('.workflow-drag-handle')!.getBoundingClientRect();
+    return Math.round(card.width) === Math.round(row.getBoundingClientRect().width) && grip.right <= card.right;
+  })).toBe(true);
   await expect(page.locator('.workflow-page-heading .eyebrow')).toContainText('Workflow Builder');
   await expect(page.locator('.workflow-mobile-run-preview')).toBeHidden();
   const titleBox = await page.locator('.workflow-page-heading .page-heading h2').boundingBox();

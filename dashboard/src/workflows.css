@@ -185,20 +185,28 @@
   background: #251d38;
 }
 .workflow-component-row {
+  position: relative;
   display: flex;
   min-width: 0;
-  gap: 3px;
 }
-.workflow-component-add { flex: 1; }
+.workflow-component-add { flex: 1; padding-right: 36px; }
 .workflow-drag-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
   width: 28px;
-  flex: 0 0 28px;
+  min-height: 0;
   justify-content: center;
   padding: 0;
+  border-color: transparent;
+  background: transparent;
   cursor: grab;
   touch-action: none;
 }
-.workflow-drag-handle:active { cursor: grabbing; }
+.workflow-drag-handle:hover { border-color: transparent; background: transparent; }
+.workflow-drag-handle:active { background: transparent; cursor: grabbing; }
 .workflow-drag-handle:focus-visible { outline: 2px solid #a36bff; outline-offset: 1px; }
 .workflow-component-icon {
   display: grid;
@@ -243,7 +251,11 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
 }
-.workflow-design-preview .workflow-component-add { min-height: 34px; grid-template-columns: 20px minmax(0, 1fr); padding-inline: 7px; }
+.workflow-design-preview .workflow-component-add {
+  min-height: 34px;
+  grid-template-columns: 20px minmax(0, 1fr);
+  padding: 0 36px 0 7px;
+}
 .workflow-design-preview .workflow-component-icon { width: 18px; height: 18px; }
 .workflow-design-preview .workflow-component-copy { gap: 0; }
 .workflow-design-preview .workflow-component-copy b { font-size: 9px; }

@@ -24,6 +24,14 @@ test('local Workflow Builder mock preview uses its fixture without API reads or 
   await page.goto(mockWorkflowsURL());
 
   await expect(page.getByRole('heading', { name: /Workflow Builder — PR Review & Release Orchestration/ })).toBeVisible();
+  expect(await page.locator('.workflow-component-row').first().evaluate((row) => {
+    const card = row.querySelector('.workflow-component-add')!.getBoundingClientRect();
+    const grip = row.querySelector('.workflow-drag-handle')!.getBoundingClientRect();
+    return {
+      isFullWidth: Math.round(card.width) === Math.round(row.getBoundingClientRect().width),
+      gripInsideCard: grip.right <= card.right,
+    };
+  })).toEqual({ isFullWidth: true, gripInsideCard: true });
   await expect(page.locator('.workflow-page-heading .eyebrow')).toContainText('Workflows');
   await expect(page.getByRole('group', { name: 'Canvas tools' })).toBeVisible();
   await page.getByRole('button', { name: 'Workflow menu' }).click();
