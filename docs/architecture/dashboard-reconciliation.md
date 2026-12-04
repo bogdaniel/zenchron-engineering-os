@@ -12,6 +12,11 @@ policy is not configured, so its authorized Live profile write cannot be exercis
 reference-by-reference and remaining-state visual review. The dated notes below preserve evidence and GitHub state
 as observed when written; older open-PR, pre-deployment, and issue-state references are historical, not current claims.
 
+Latest read-only canonical check: `zenchron-engineering doctor` resolves the valid entrypoint to installed revision
+`b47258d52ec355ee37b6df903a4de1112721d0f1`, but `GET http://127.0.0.1:8080/healthz` returned connection refused.
+The computer-use browser host is also unavailable, so authenticated Live interaction could not be repeated in this
+continuation. No managed service was started or restarted.
+
 Current reconciliation evidence and its focused empty-state assertion are under review in draft PR
 [#617](https://github.com/bogdaniel/zenchron-engineering-os/pull/617). This PR is a progress checkpoint; it does not
 claim completion of the full dashboard audit.
