@@ -1172,6 +1172,11 @@ pending canonical checks.
   Policies moved the highlight from Organization Profile. Scrolling the page down and back up kept Policies selected;
   the route stayed `#settings`, and no form or operation was submitted. This directly confirms the branch rail state
   with actual Live data, complementing the canonical-installed check above.
+- On the current branch at `127.0.0.1:4173/?mode=live#reports`, actual provider spend loaded as `$1.59` for 17
+  runs. Pull-request and Actions history moved from loading to explicit unavailable states; Overview showed the same
+  history limitation, and its Code Review diff was still loading at capture. No writes or downloads were triggered.
+  This confirms honest Live error-state presentation, but the canonical GitHub-provider failure and the outstanding
+  Code Review request still need endpoint-level investigation before those paths can be marked verified.
 - `cd dashboard && npm run test:e2e -- e2e/settings-navigation-guards.spec.ts e2e/dashboard-regression.spec.ts e2e/mode-host-boundary.spec.ts`
   passed 13 tests, including all ten routes in Mock and isolated Live at desktop/mobile sizes, Mock's protected-endpoint
   boundary, route/mode preservation, and Settings draft/save guards. The focused active-rail rerun
