@@ -879,6 +879,7 @@ test('Live Objective detail copies its deep link and opens unavailable related P
 
 test('switching modes does not show a different objective for an unavailable deep link', async ({ page }) => {
   await useLocalSession(page);
+  await page.setViewportSize({ width: 1672, height: 941 });
   const writes: string[] = [];
   page.on('request', (request) => {
     if (request.method() !== 'GET') writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
@@ -890,6 +891,9 @@ test('switching modes does not show a different objective for an unavailable dee
 
   await expect(page.locator('.objective-detail-head .objective-preview-id')).toHaveCount(0);
   await expect(page.getByRole('alert')).toContainText('The requested objective is unavailable in this mode');
+  await expect(page.locator('.objective-detail-panel')).toHaveScreenshot(
+    'objective-detail-mock-unavailable-deep-link.png', { animations: 'disabled' },
+  );
   expect(await page.evaluate(() => Object.fromEntries(new URLSearchParams(location.search)))).toMatchObject({
     mode: 'mock', objective: objectives[0].id, tab: 'plan', plan_revision: '1',
   });
