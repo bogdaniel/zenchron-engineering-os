@@ -1432,7 +1432,11 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
   passed (7 tests), covering Mock card dimensions and fit, Live graph editing/save and failure states, and mobile
   Mock run-detail keyboard interactions. The new assertion failed before the CSS fix with four 102 px cards; after
   the fix it checks the exact dimensions and primary-title fit. The Live populated desktop screenshot was visually
-  reviewed and its Darwin baseline updated; Linux baseline review is pending CI.
+  reviewed and its Darwin baseline updated.
 - The Mock fixture is API-isolated; the Live browser checks use the repository's isolated control-plane/worker fixture,
   not the authenticated canonical installation. Mobile run-detail coverage is also included. This does not replace the
   broader Workflow Builder visual/interaction audit or canonical Live verification.
+- Exact-head CI run [47322053248](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47322053248) passed
+  Go and macOS. Dashboard typecheck/build passed and 239 browser tests passed; the only two failures were missing Linux
+  baselines for the changed Mock route and populated Live canvas screenshots. I inspected both retained Linux renders
+  against the earlier baselines and updated the two snapshots. Full CI on the follow-up snapshot commit is pending.
