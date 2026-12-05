@@ -39,6 +39,7 @@ test('Live GitHub issue dialog creates an issue and the Structure card shows the
   await page.screenshot({ path: testInfo.outputPath('github-issue-dialog.png') });
   await dialog.getByRole('button', { name: 'Create GitHub issue' }).click();
   expect(posted).toEqual([{ project_id: 'r'.repeat(32), create: true }]);
+  await page.getByRole('tab', { name: 'Structure', exact: true }).click();
   const structure = page.getByRole('region', { name: 'Structure' });
   await expect(structure.getByRole('link', { name: 'acme/shop#101' })).toHaveAttribute('href', 'https://github.com/acme/shop/issues/101');
   await expect(structure.getByRole('button', { name: 'Refresh GitHub issue acme/shop#101' })).toBeVisible();

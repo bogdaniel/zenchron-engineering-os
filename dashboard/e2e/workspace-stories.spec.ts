@@ -149,6 +149,7 @@ test('Live proposals split, merge and approve into a traceable Objective', async
   await expect(proposals.getByText('approved', { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('story-proposals-desktop.png'), fullPage: true });
   await proposals.getByRole('link', { name: 'Open the approved objective' }).click();
+  await page.getByRole('tab', { name: 'Structure', exact: true }).click();
   const structure = page.getByRole('region', { name: 'Structure' });
   await expect(structure).toContainText('Requirements (2)');
   await expect(structure).toContainText('Delivers 2 confirmed story requirements');

@@ -32,6 +32,7 @@ test('Live coverage moves from in delivery to delivered on acceptance and flags 
   await expect(coverage.getByText('in delivery', { exact: true })).toBeVisible();
 
   await coverage.getByRole('link', { name: 'Payments' }).click();
+  await page.getByRole('tab', { name: 'Structure', exact: true }).click();
   const structure = page.getByRole('region', { name: 'Structure' });
   await expect(structure).toContainText('Completed, not yet accepted');
   await structure.getByRole('textbox', { name: 'Acceptance evidence for Payments' }).fill('Demoed card and PayPal checkout');

@@ -127,6 +127,9 @@ flowchart LR
   acceptance-scope workflow may optionally steer it, and is pinned by ID and version. The typed verdict per criterion
   (met or not, with the evidence the agent inspected) is admitted on the next read and shown in the Acceptance row. It
   is advisory only and never accepts or rejects the item.
+- Structure tab (#631): the item's hierarchy, requirements, acceptance and GitHub issue live in the **Structure** detail
+  tab (`?tab=structure` deep link). Overview keeps its approved six-card layout and shows a one-line summary with a
+  **View structure** link. Following a link inside Structure keeps the Structure tab selected.
 - Acceptance (#630): the Structure card's **Acceptance** row lets a person accept a completed item whose descendants
   are all completed, bound to the revision they saw (409 when stale), with a required evidence statement. The record
   pins the accepted item revision and the completed WorkGraphs of the item and its descendants. Changing the item's

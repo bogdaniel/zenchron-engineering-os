@@ -20,6 +20,7 @@ test('Live AI acceptance check reports criteria without accepting the work', asy
       product_id: product.id })).id as string;
   }, String(Date.now()));
   await page.goto(`/?mode=live&objective=${taskID}#objectives`);
+  await page.getByRole('tab', { name: 'Structure', exact: true }).click();
   const structure = page.getByRole('region', { name: 'Structure' });
   await structure.getByRole('button', { name: 'Run AI acceptance check' }).click();
   await structure.getByRole('combobox', { name: 'Checking agent (read-only)' }).click();
