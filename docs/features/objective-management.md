@@ -106,6 +106,9 @@ flowchart LR
   cross-product parents and stale `expected_revision` edits (HTTP 409) are rejected.
 - Objectives and Tasks created by approving a story proposal carry `requirement_refs` (story, requirement,
   revision); the API never accepts them from a create or edit request. See [Story workspace](story-workspace.md).
+- Acceptance (#630): the Structure card's **Acceptance** row lets a person accept a completed item whose descendants
+  are all completed, bound to the revision they saw (409 when stale). A completed status, merged pull requests or a
+  closed GitHub issue alone never count as acceptance, and reopening an item clears its acceptance.
 - GitHub issues (#628): **GitHub issue…** (Live; disabled with a reason in Mock or once linked) links an existing
   issue or creates one in a GitHub repository of the item's active product. A created issue contains only the item's
   title and description and a hidden `zenchron:work-item <id>` marker. A retry searches for that marker first, so it
