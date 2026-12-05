@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -22,34 +23,43 @@ type gitHubIssueLink struct {
 	SyncedAt   time.Time `json:"synced_at"`
 	// CreatedByZenchron is true when Zenchron opened the issue; false when an existing issue was linked.
 	CreatedByZenchron bool `json:"created_by_zenchron"`
+	// Pending is a durable creation reservation: Zenchron may have asked GitHub to create the issue but has not
+	// recorded the answer. The next create request reconciles from the issue list before creating anything.
+	Pending bool `json:"pending,omitempty"`
+	// PublishedRevision is the work item revision whose title and description were published.
+	PublishedRevision int `json:"published_revision,omitempty"`
 }
 
 // workItemMarker is the hidden line that identifies the issue Zenchron opened for a work item, so a retried
 // creation finds it instead of opening a duplicate.
 func workItemMarker(id string) string { return "zenchron:work-item " + id }
 
-// findMarkedIssue returns the issue whose body carries marker, if GitHub's search finds one.
-// ponytail: search indexing can lag a just-created issue by seconds; a retry inside that window could duplicate.
-// Record the creation request durably and reconcile from the issue list if that window matters.
+// findMarkedIssue scans the repository's most recent issues (open and closed) for marker. Listing reads GitHub's
+// primary data, so unlike search it sees an issue created a moment ago.
+// ponytail: scans the newest 300 issues; an issue created earlier than that window would not be found.
 func (client gitHubClient) findMarkedIssue(ctx context.Context, owner, repository, marker string) (gitHubIssue, bool, error) {
-	query := url.Values{"q": {fmt.Sprintf("repo:%s/%s in:body %q", owner, repository, marker)}}
-	response, err := client.requestBytes(ctx, http.MethodGet, "/search/issues", "application/vnd.github+json", query, nil)
-	if err != nil {
-		return gitHubIssue{}, false, err
+	for page := 1; page <= 3; page++ {
+		query := url.Values{"state": {"all"}, "sort": {"created"}, "direction": {"desc"}, "per_page": {"100"},
+			"page": {strconv.Itoa(page)}}
+		response, err := client.requestBytes(ctx, http.MethodGet, "/repos/"+owner+"/"+repository+"/issues",
+			"application/vnd.github+json", query, nil)
+		if err != nil {
+			return gitHubIssue{}, false, err
+		}
+		var issues []gitHubIssue
+		if err := json.Unmarshal(response, &issues); err != nil {
+			return gitHubIssue{}, false, err
+		}
+		for _, issue := range issues {
+			if issue.PullRequest == nil && strings.Contains(issue.Body, marker) {
+				return issue, true, nil
+			}
+		}
+		if len(issues) < 100 {
+			break
+		}
 	}
-	var result struct {
-		Items []gitHubIssue `json:"items"`
-	}
-	if err := json.Unmarshal(response, &result); err != nil {
-		return gitHubIssue{}, false, err
-	}
-	index := slices.IndexFunc(result.Items, func(issue gitHubIssue) bool {
-		return issue.PullRequest == nil && strings.Contains(issue.Body, marker)
-	})
-	if index < 0 {
-		return gitHubIssue{}, false, nil
-	}
-	return result.Items[index], true, nil
+	return gitHubIssue{}, false, nil
 }
 
 // issueBody is what Zenchron publishes for a work item: its title and description, which the person reviewed when
@@ -88,8 +98,11 @@ func (store *objectiveStore) linkGitHubIssue(w http.ResponseWriter, r *http.Requ
 	remote, known := store.runs.registry.repositoryOf(strings.ToLower(input.ProjectID))
 	owner, repository, isGitHub := githubRepositoryParts(remote)
 	switch {
-	case item.GitHubIssue != nil:
+	case item.GitHubIssue != nil && !item.GitHubIssue.Pending:
 		http.Error(w, "this work item is already linked to a GitHub issue", http.StatusConflict)
+		return
+	case item.GitHubIssue != nil && !input.Create:
+		http.Error(w, "an issue creation for this work item is unresolved; retry create so it is reconciled first", http.StatusConflict)
 		return
 	case !hasProduct || !linked.active() || !known || !isGitHub || !slices.Contains(linked.RepositoryIDs, strings.ToLower(input.ProjectID)) ||
 		!access.allows(remote):
@@ -99,6 +112,15 @@ func (store *objectiveStore) linkGitHubIssue(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "GitHub authentication is not configured on the control plane", http.StatusServiceUnavailable)
 		return
 	}
+	if input.Create {
+		var status int
+		var err error
+		if item, status, err = store.reserveIssue(id, owner+"/"+repository); err != nil {
+			http.Error(w, err.Error(), status)
+			return
+		}
+		defer store.releaseIssue(id)
+	}
 	issue, created, err := store.resolveIssue(r.Context(), owner, repository, item, input.Number, input.Create)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
@@ -106,6 +128,9 @@ func (store *objectiveStore) linkGitHubIssue(w http.ResponseWriter, r *http.Requ
 	}
 	link := gitHubIssueLink{Repository: owner + "/" + repository, Number: issue.Number, URL: issue.HTMLURL, Title: issue.Title,
 		State: issue.State, SyncedAt: time.Now().UTC(), CreatedByZenchron: created}
+	if created {
+		link.PublishedRevision = item.Revision
+	}
 	status, err := store.recordIssueLink(id, link)
 	if err != nil {
 		http.Error(w, err.Error(), status)
@@ -127,15 +152,50 @@ func (store *objectiveStore) resolveIssue(ctx context.Context, owner, repository
 		return issue, false, nil
 	}
 	if issue, found, err := client.findMarkedIssue(ctx, owner, repository, workItemMarker(item.ID)); err != nil {
-		return gitHubIssue{}, false, fmt.Errorf("GitHub search failed, so no issue was created; retry later")
+		return gitHubIssue{}, false, fmt.Errorf("could not read the repository's issues, so no issue was created; retry later")
 	} else if found {
 		return issue, true, nil
 	}
 	issue, err := client.createIssue(ctx, owner, repository, item.Title, issueBody(item))
 	if err != nil {
-		return gitHubIssue{}, false, fmt.Errorf("GitHub could not create the issue; check the token's issue permission")
+		// The request may still have created the issue. The reservation stays, so a retry reconciles first.
+		return gitHubIssue{}, false, fmt.Errorf("GitHub did not confirm the issue; its outcome is unknown, so retry to reconcile before anything is created again")
 	}
 	return issue, true, nil
+}
+
+// reserveIssue records a durable creation reservation before GitHub is called, and marks the creation in flight in
+// this process so a concurrent request cannot start a second one. It returns the item as reserved.
+func (store *objectiveStore) reserveIssue(id, repository string) (objective, int, error) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if store.issueInFlight[id] {
+		return objective{}, http.StatusConflict, fmt.Errorf("an issue for this work item is being created; wait and reload")
+	}
+	item := store.items[id]
+	if item.GitHubIssue != nil && !item.GitHubIssue.Pending {
+		return objective{}, http.StatusConflict, fmt.Errorf("this work item was linked to a GitHub issue meanwhile")
+	}
+	if item.GitHubIssue == nil {
+		previous := item
+		item.GitHubIssue = &gitHubIssueLink{Repository: repository, Pending: true, SyncedAt: time.Now().UTC()}
+		store.items[id] = item
+		if err := store.persistLocked(); err != nil {
+			store.items[id] = previous
+			return objective{}, http.StatusInternalServerError, fmt.Errorf("could not record the issue creation; nothing was created")
+		}
+	}
+	if store.issueInFlight == nil {
+		store.issueInFlight = map[string]bool{}
+	}
+	store.issueInFlight[id] = true
+	return item, 0, nil
+}
+
+func (store *objectiveStore) releaseIssue(id string) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	delete(store.issueInFlight, id)
 }
 
 // recordIssueLink stores the link unless the item was linked meanwhile or another item already tracks the issue.
@@ -143,7 +203,7 @@ func (store *objectiveStore) recordIssueLink(id string, link gitHubIssueLink) (i
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	item := store.items[id]
-	if item.GitHubIssue != nil {
+	if item.GitHubIssue != nil && !item.GitHubIssue.Pending {
 		return http.StatusConflict, fmt.Errorf("this work item was linked to a GitHub issue meanwhile")
 	}
 	for _, other := range store.items {
@@ -169,7 +229,7 @@ func (store *objectiveStore) refreshGitHubIssue(w http.ResponseWriter, r *http.R
 	access := accessFor(r)
 	id := strings.ToLower(r.PathValue("id"))
 	item, exists := store.get(id)
-	if !exists || !store.visible(access, item) || item.GitHubIssue == nil {
+	if !exists || !store.visible(access, item) || item.GitHubIssue == nil || item.GitHubIssue.Pending {
 		http.NotFound(w, r)
 		return
 	}
@@ -186,7 +246,7 @@ func (store *objectiveStore) refreshGitHubIssue(w http.ResponseWriter, r *http.R
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	current := store.items[id]
-	if current.GitHubIssue == nil || current.GitHubIssue.Number != item.GitHubIssue.Number {
+	if current.GitHubIssue == nil || current.GitHubIssue.Pending || current.GitHubIssue.Number != item.GitHubIssue.Number {
 		http.Error(w, "the GitHub link changed meanwhile; reload", http.StatusConflict)
 		return
 	}

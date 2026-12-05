@@ -204,7 +204,7 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
   const [decomposing, setDecomposing] = useState(false);
   const [linkingIssue, setLinkingIssue] = useState(false);
   const issueUnavailable = sampleData ? 'Unavailable in Mock: GitHub issues are linked in Live only.'
-    : item.github_issue ? 'Already linked to a GitHub issue.' : !item.product_id ? 'Link the item to a product with a GitHub repository first.' : '';
+    : item.github_issue && !item.github_issue.pending ? 'Already linked to a GitHub issue.' : !item.product_id ? 'Link the item to a product with a GitHub repository first.' : '';
   // Decomposition is a Live control-plane action on a product Objective; Mock never starts agent runs.
   const decompositionUnavailable = sampleData ? 'Unavailable in Mock: decomposition starts a real agent run.'
     : item.kind !== 'objective' ? 'Only Objectives are decomposed into Tasks.'
