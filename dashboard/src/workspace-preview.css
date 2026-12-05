@@ -369,3 +369,10 @@
 .objective-delivery { margin-bottom: 10px; font-size: 11px; }
 .objective-delivery a { color: #d8d3e2; }
 .objective-delivery-results { margin: 4px 0 0; padding-left: 16px; }
+.objective-tree, .objective-tree ul { margin: 0; padding: 0; list-style: none; }
+.objective-tree { padding: 8px; overflow: auto; font-size: 11px; }
+.objective-tree-row { display: flex; align-items: center; gap: 6px; min-height: 26px; }
+.objective-tree-row.selected { background: #292039; border-radius: 6px; }
+.objective-tree-row small { color: #a7a1b8; white-space: nowrap; }
+.objective-tree-toggle { display: inline-flex; width: 18px; justify-content: center; border: 0; background: transparent; color: #c49aff; cursor: pointer; }
+.objective-tree-toggle:focus-visible { outline: 2px solid #a36bff; }

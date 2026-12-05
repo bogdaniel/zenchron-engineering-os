@@ -49,6 +49,27 @@ test('Live objective hierarchy creates a Task under an Objective and links both 
   await expect(page.getByRole('region', { name: 'Structure' }).getByRole('button', { name: /Payment methods/ })).toBeVisible();
 });
 
+test('Live tree view nests Tasks and Subtasks and collapses by keyboard', async ({ page }) => {
+  await page.route('**/api/v1/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill({ status: 200, contentType: 'application/json',
+    body: JSON.stringify({ authenticated: true, local: true, login: 'Local workspace' }) }));
+  const items = [record('a', 'Checkout'), record('b', 'Payments', { kind: 'task', parent_id: 'a'.repeat(32) }),
+    record('c', 'Card form', { kind: 'subtask', parent_id: 'b'.repeat(32) }), record('d', 'Reports', { kind: 'task' })];
+  await page.route('**/api/v1/objectives', (route) => route.fulfill({ status: 200, contentType: 'application/json',
+    body: JSON.stringify(items) }));
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto(`http://zenchron.test:${dashboardPort}/#objectives`);
+  await page.getByRole('group', { name: 'Objective views' }).getByRole('button', { name: 'Tree' }).click();
+  const tree = page.getByRole('tree', { name: 'Objective backlog' });
+  await expect(tree.getByRole('treeitem')).toHaveCount(4);
+  await expect(tree.getByRole('treeitem', { name: /Checkout/ }).getByRole('treeitem', { name: /Card form/ })).toBeVisible();
+  await tree.getByRole('button', { name: 'Collapse Checkout' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(tree.getByRole('treeitem')).toHaveCount(2);
+  await tree.getByRole('button', { name: /Reports/ }).click();
+  await expect(page.locator('.objective-detail-head h3')).toContainText('Reports');
+});
+
 test('Mock objective hierarchy stays in the preview and fits mobile', async ({ page }) => {
   const requests: string[] = [];
   page.on('request', (request) => { if (request.url().includes('/api/v1/objectives')) requests.push(request.url()); });
