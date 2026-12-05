@@ -49,6 +49,8 @@ type story struct {
 	// Requirements are structured, sourced statements; Discoveries are the AI passes that proposed some (#622).
 	Requirements []requirement    `json:"requirements,omitempty"`
 	Discoveries  []storyDiscovery `json:"discoveries,omitempty"`
+	// Proposals are suggested Objectives and Tasks for confirmed requirements (#623).
+	Proposals []objectiveProposal `json:"proposals,omitempty"`
 }
 
 type storyStore struct {
@@ -58,6 +60,8 @@ type storyStore struct {
 	products *productStore
 	// runs queues and reports discovery runs; nil in stores that never dispatch.
 	runs *agentRunStore
+	// objectives receives approved proposals and lists the product's existing work for discovery.
+	objectives *objectiveStore
 }
 
 func openStoryStore(path string, products *productStore) (*storyStore, error) {
@@ -108,6 +112,12 @@ func validStory(item story) error {
 	for _, requirement := range item.Requirements {
 		if err := validRequirement(requirement, kinds); err != nil {
 			return err
+		}
+	}
+	for _, proposal := range item.Proposals {
+		if !validProductID(proposal.ID) || proposal.Revision < 1 || !slices.Contains([]string{proposalProposed,
+			proposalApproved, proposalRejected, proposalMerged}, proposal.Status) {
+			return fmt.Errorf("invalid proposal")
 		}
 	}
 	for _, pass := range item.Discoveries {
@@ -271,7 +281,9 @@ func (store *storyStore) admittedLocked(item story) story {
 	updated.Discoveries = slices.Clone(item.Discoveries)
 	updated.Requirements = slices.Clone(item.Requirements)
 	updated.Entries = slices.Clone(item.Entries)
-	if !store.admitDiscoveriesLocked(&updated) {
+	updated.Proposals = slices.Clone(item.Proposals)
+	admitted := store.admitDiscoveriesLocked(&updated)
+	if recovered := store.recoverApprovalsLocked(&updated); !admitted && !recovered {
 		return item
 	}
 	store.items[item.ID] = updated
@@ -344,6 +356,9 @@ func (store *storyStore) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/stories/{id}/discovery", store.requestDiscovery)
 	mux.HandleFunc("POST /api/v1/stories/{id}/requirements", store.saveRequirement)
 	mux.HandleFunc("PATCH /api/v1/stories/{id}/requirements/{requirement}", store.saveRequirement)
+	mux.HandleFunc("POST /api/v1/stories/{id}/proposals", store.saveProposal)
+	mux.HandleFunc("PATCH /api/v1/stories/{id}/proposals/{proposal}", store.saveProposal)
+	mux.HandleFunc("POST /api/v1/stories/{id}/proposals/{proposal}/approve", store.approveProposal)
 	mux.HandleFunc("POST /api/v1/stories/{id}/attachments", store.uploadAttachment)
 	mux.HandleFunc("GET /api/v1/stories/{id}/attachments/{entry}", store.downloadAttachment)
 }

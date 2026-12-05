@@ -10,7 +10,7 @@ export function workItemKindBadge(kind: Objective['kind']) {
 
 /** A plain top-level objective with no links keeps the approved six-card overview. */
 export function hasStructure(item: Objective, items: Objective[]) {
-  return item.kind !== 'objective' || item.parent_id !== '' || item.depends_on.length > 0 ||
+  return item.kind !== 'objective' || item.parent_id !== '' || item.depends_on.length > 0 || item.requirement_refs.length > 0 ||
     items.some((other) => other.parent_id === item.id);
 }
 
@@ -33,6 +33,10 @@ export function ObjectiveStructure({ item, items, onSelect }: {
       <dt>Parent</dt><dd>{item.parent_id ? link(parent, item.parent_id) : 'None (top level)'}</dd>
       <dt>Children ({children.length})</dt>
       <dd>{children.length ? <ul>{children.map((child) => <li key={child.id}>{link(child, child.id)}</li>)}</ul> : 'None'}</dd>
+      <dt>Requirements ({item.requirement_refs.length})</dt>
+      <dd>{item.requirement_refs.length ? `Delivers ${item.requirement_refs.length} confirmed story requirement`
+        + `${item.requirement_refs.length === 1 ? '' : 's'}, pinned at approval; see the product's Stories tab`
+        : 'None linked'}</dd>
       <dt>Depends on ({dependencies.length})</dt>
       <dd>{dependencies.length ? <ul>{dependencies.map((dependency, index) =>
         <li key={item.depends_on[index]}>{link(dependency, item.depends_on[index])}</li>)}</ul> : 'None'}</dd>

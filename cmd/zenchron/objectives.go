@@ -34,6 +34,16 @@ type objective struct {
 	DependsOn []string `json:"depends_on,omitempty"`
 	// WorkflowID binds a reusable workflow to this item and, unless overridden, its descendants (#626).
 	WorkflowID string `json:"workflow_id,omitempty"`
+	// RequirementRefs pin the story requirement revisions an approved proposal delivered (#623).
+	// Proposal is the receipt of the approved proposal revision that created this item, if any (#623).
+	Proposal        *proposalReceipt `json:"proposal,omitempty"`
+	RequirementRefs []requirementRef `json:"requirement_refs,omitempty"`
+}
+
+type requirementRef struct {
+	StoryID       string `json:"story_id"`
+	RequirementID string `json:"requirement_id"`
+	Revision      int    `json:"revision"`
 }
 
 // visible reports whether the caller may see and edit an objective. An objective follows its product;
@@ -138,6 +148,7 @@ func validStoredObjective(item objective) bool {
 		strings.TrimSpace(item.Title) == "" || len(item.Title) > 200 ||
 		len(item.Description) > 5000 || len(item.Owner) > 128 || len(item.Product) > 100 ||
 		(item.ProductID != "" && !validProductID(item.ProductID)) ||
+		len(item.RequirementRefs) > maxProposalRequirements ||
 		!validObjectiveStatus(item.Status) || !validWorkItemKind(item.Kind) || item.Revision < 1 ||
 		(item.ParentID != "" && !validProductID(item.ParentID)) || item.ParentID == item.ID || len(item.WorkflowID) > 100 || item.Progress < 0 || item.Progress > 100 ||
 		(item.Status == "completed" && item.Progress != 100) || item.CreatedAt.IsZero() || item.UpdatedAt.IsZero() {
@@ -243,32 +254,40 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 		Kind: input.Kind, ParentID: input.ParentID, Revision: 1, DependsOn: input.DependsOn,
 		WorkflowID: strings.TrimSpace(input.WorkflowID),
 	}
+	item, status, err := store.insert(accessFor(r), item)
+	if err != nil {
+		http.Error(w, err.Error(), status)
+		return
+	}
+	writeJSON(w, http.StatusCreated, item)
+}
+
+// insert validates and persists a new work item; on failure it returns the HTTP status and reason.
+func (store *objectiveStore) insert(access requestAccess, item objective) (objective, int, error) {
 	store.mu.Lock()
+	defer store.mu.Unlock()
+	// IDs are never reused: an approval whose receipt does not match an existing item must not overwrite it.
+	if _, taken := store.items[item.ID]; taken {
+		return objective{}, http.StatusConflict, fmt.Errorf("a work item with this id already exists; reload the story")
+	}
 	// Recheck under the objective lock: archive also takes this lock to inspect linked objectives
-	// and the product state can have changed since validation above.
+	// and the product state can have changed since validation by the caller.
 	if item.ProductID != "" {
 		linked, exists := store.products.get(item.ProductID)
-		if !exists || !linked.visible(accessFor(r)) || !linked.active() {
-			store.mu.Unlock()
-			http.Error(w, "product_id does not identify a saved product", http.StatusBadRequest)
-			return
+		if !exists || !linked.visible(access) || !linked.active() {
+			return objective{}, http.StatusBadRequest, fmt.Errorf("product_id does not identify a saved product")
 		}
 		item.Product = linked.Name
 	}
-	if err := store.checkPlacementLocked(accessFor(r), item); err != nil {
-		store.mu.Unlock()
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
+	if err := store.checkPlacementLocked(access, item); err != nil {
+		return objective{}, http.StatusBadRequest, err
 	}
 	store.items[item.ID] = item
 	if err := store.persistLocked(); err != nil {
 		delete(store.items, item.ID)
-		store.mu.Unlock()
-		http.Error(w, "could not persist objective", http.StatusInternalServerError)
-		return
+		return objective{}, http.StatusInternalServerError, fmt.Errorf("could not persist objective")
 	}
-	store.mu.Unlock()
-	writeJSON(w, http.StatusCreated, item)
+	return item, 0, nil
 }
 
 func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {

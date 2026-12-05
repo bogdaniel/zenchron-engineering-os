@@ -96,7 +96,8 @@ func (store *storyStore) admitDiscoveriesLocked(item *story) bool {
 			pass.Status, pass.Problems = "failed", []string{"The agent reported no discovery result: " + cmp.Or(errorText(err), "the result carried none")}
 		default:
 			_, received := store.discoveryInput(*item, *pass)
-			pass.Status, pass.Problems = "admitted", item.admitDiscovery(*result.Discovery, run, received)
+			pass.Status, pass.Problems = "admitted", append(item.admitDiscovery(*result.Discovery, run, received),
+				item.admitSuggestions(result.Discovery.Objectives, run, *pass)...)
 		}
 	}
 	return changed

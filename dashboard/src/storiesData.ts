@@ -17,11 +17,20 @@ const discoverySchema = z.object({
   run_id: z.string(), agent_name: z.string(), requested_by: z.string(), created_at: z.string(),
   status: z.enum(['running', 'admitted', 'failed']), problems: z.array(z.string()).default([]),
 });
+const proposalSchema = z.object({
+  id: z.string(), title: z.string(), description: z.string().default(''), rationale: z.string().default(''),
+  kind: z.enum(['objective', 'task']), requirement_ids: z.array(z.string()),
+  status: z.enum(['proposed', 'approved', 'rejected', 'merged']), revision: z.number().int(),
+  proposed_by: z.string(), decided_by: z.string().default(''), merged_into: z.string().default(''),
+  objective_id: z.string().default(''), updated_at: z.string(),
+});
 export const storySchema = z.object({
   id: z.string(), product_id: z.string(), title: z.string(), created_by: z.string().default(''),
   created_at: z.string(), updated_at: z.string(), entries: z.array(entrySchema),
   requirements: z.array(requirementSchema).default([]), discoveries: z.array(discoverySchema).default([]),
+  proposals: z.array(proposalSchema).default([]),
 });
+export type Proposal = Story['proposals'][number];
 export type Story = z.infer<typeof storySchema>;
 export type Requirement = Story['requirements'][number];
 

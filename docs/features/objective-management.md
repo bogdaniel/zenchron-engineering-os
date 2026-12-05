@@ -102,6 +102,8 @@ flowchart LR
 - Objective v2 (#620, [ADR](../architecture/objective-v2-domain.md)): records carry `kind` (objective, task,
   subtask), an optional single `parent_id` within the same product, and a `revision`. Cycles, invalid kind nesting,
   cross-product parents and stale `expected_revision` edits (HTTP 409) are rejected.
+- Objectives and Tasks created by approving a story proposal carry `requirement_refs` (story, requirement,
+  revision); the API never accepts them from a create or edit request. See [Story workspace](story-workspace.md).
 - Workflow bindings (#626): the Live editor's **Workflow binding** sets `workflow_id` (Mock hides it). The Plan tab's
   **Use the effective workflow** strategy proposes with no explicit workflow; the server compiles the nearest bound
   workflow (item, then parent Objectives, then product default) and the revision shows "chosen by the ...". A broken

@@ -25,6 +25,8 @@ const objectiveSchema = z.object({
   parent_id: z.string().default(''),
   revision: z.number().int().positive().default(1),
   depends_on: z.array(z.string()).default([]),
+  requirement_refs: z.array(z.object({ story_id: z.string(), requirement_id: z.string(), revision: z.number().int() }))
+    .default([]),
   workflow_id: z.string().default(''),
 });
 export const objectivesSchema = z.array(objectiveSchema);

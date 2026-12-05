@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { Badge, Button, Select, Textarea, TextInput } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
+import { StoryProposals } from './StoryProposals';
 import { StoryRequirements, authorName } from './StoryRequirements';
 import { storyRequest as request, storySchema } from './storiesData';
 import type { Story } from './storiesData';
@@ -145,6 +146,7 @@ export function WorkspaceStories({ productID }: { productID: string }) {
       <StoryEntries story={selected} />
       <AppendEntry story={selected} onSaved={store} />
       <StoryRequirements story={selected} onSaved={store} />
+      <StoryProposals story={selected} onSaved={store} />
     </section>}
   </div>;
 }

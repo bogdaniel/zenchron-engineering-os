@@ -89,6 +89,8 @@ type discoveryResult struct {
 		Conflict           bool     `json:"conflict"`
 	} `json:"requirements"`
 	Questions []string `json:"questions"`
+	// Objectives may cite only requirements a person has already confirmed.
+	Objectives []objectiveSuggestion `json:"objectives"`
 }
 
 func validRequirementKind(kind string) bool { return kind == "functional" || kind == "non_functional" }
@@ -198,6 +200,15 @@ func (store *storyStore) discoveryInput(item story, pass storyDiscovery) (string
 		}
 		context.WriteString(line)
 	}
+	if store.objectives != nil {
+		for _, work := range store.objectives.ofProduct(item.ProductID) {
+			line := fmt.Sprintf("Existing %s: %s\n", work.Kind, work.Title)
+			if context.Len()+len(line) > maxDiscoveryContext {
+				break
+			}
+			context.WriteString(line)
+		}
+	}
 	return context.String(), included
 }
 
@@ -208,7 +219,10 @@ const discoveryContract = resultContract + "```" + workerapi.ResultFence + `
 Extract only requirements the cited entries state or clearly imply; never invent client confirmations. kind is
 functional or non_functional. Set conflict when cited entries contradict each other. Ask questions only for
 missing or contradictory information that blocks a requirement. Do not change files. At most 30 requirements and
-10 questions.`
+10 questions. You may also add "objectives":[{"title":"...","description":"...","rationale":"why this scope",
+"kind":"objective","requirements":["<confirmed requirement id>"]}] grouping confirmed requirements into
+outcomes; reuse existing objectives instead of duplicating them, and split or merge scope where it delivers
+independently. At most 10 objectives.`
 
 // maxIngestedDocument bounds the text of one uploaded document handed to a discovery run.
 const maxIngestedDocument = 20 << 10
