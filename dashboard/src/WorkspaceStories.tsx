@@ -3,6 +3,9 @@ import type { FormEvent } from 'react';
 import { Badge, Button, Select, Textarea, TextInput } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
+import { StoryRequirements, authorName } from './StoryRequirements';
+import { storyRequest as request, storySchema } from './storiesData';
+import type { Story } from './storiesData';
 
 const entryKinds = [
   { value: 'conversation', label: 'Client conversation' }, { value: 'note', label: 'Note' },
@@ -10,24 +13,6 @@ const entryKinds = [
   { value: 'assumption', label: 'Assumption' }, { value: 'attachment_ref', label: 'Attachment reference' },
 ] as const;
 const kindLabel = Object.fromEntries(entryKinds.map((kind) => [kind.value, kind.label])) as Record<string, string>;
-
-const entrySchema = z.object({
-  id: z.string(), kind: z.string(), text: z.string(), replies_to: z.string().default(''),
-  author: z.string(), created_at: z.string(),
-});
-const storySchema = z.object({
-  id: z.string(), product_id: z.string(), title: z.string(), created_by: z.string().default(''),
-  created_at: z.string(), updated_at: z.string(), entries: z.array(entrySchema),
-});
-type Story = z.infer<typeof storySchema>;
-
-async function request<T>(url: string, schema: z.ZodType<T>, body?: unknown): Promise<T> {
-  const response = await fetch(url, body === undefined ? undefined : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  });
-  if (!response.ok) throw new Error((await response.text()).trim() || `Request failed (${response.status})`);
-  return schema.parse(await response.json());
-}
 
 function StoryEntries({ story }: { story: Story }) {
   const byID = new Map(story.entries.map((entry) => [entry.id, entry]));
@@ -37,7 +22,7 @@ function StoryEntries({ story }: { story: Story }) {
       <Badge variant="light" size="xs">{kindLabel[entry.kind] ?? entry.kind}</Badge>
       {entry.replies_to && <small>Answers: {byID.get(entry.replies_to)?.text.slice(0, 80) ?? entry.replies_to}</small>}
       <p>{entry.text}</p>
-      <small>{entry.author} · {new Date(entry.created_at).toLocaleString()}</small>
+      <small>{authorName(entry.author)} · {new Date(entry.created_at).toLocaleString()}</small>
     </li>)}
   </ol>;
 }
@@ -86,7 +71,10 @@ function AppendEntry({ story, onSaved }: { story: Story; onSaved: (story: Story)
 export function WorkspaceStories({ productID }: { productID: string }) {
   const queryClient = useQueryClient();
   const queryKey = ['stories', productID];
-  const stories = useQuery({ queryKey, retry: false, queryFn: () =>
+  // While a discovery pass runs, reread so its admitted result appears without a manual reload.
+  const stories = useQuery({ queryKey, retry: false,
+    refetchInterval: (query) => query.state.data?.some((story) => story.discoveries.some((pass) => pass.status === 'running')) ? 3_000 : false,
+    queryFn: () =>
     request(`/api/v1/products/${encodeURIComponent(productID)}/stories`, z.array(storySchema)) });
   const [selectedID, setSelectedID] = useState('');
   const [title, setTitle] = useState('');
@@ -135,6 +123,7 @@ export function WorkspaceStories({ productID }: { productID: string }) {
       <h4>{selected.title}</h4>
       <StoryEntries story={selected} />
       <AppendEntry story={selected} onSaved={store} />
+      <StoryRequirements story={selected} onSaved={store} />
     </section>}
   </div>;
 }

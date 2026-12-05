@@ -1,0 +1,34 @@
+import { z } from 'zod';
+
+const entrySchema = z.object({
+  id: z.string(), kind: z.string(), text: z.string(), replies_to: z.string().default(''),
+  author: z.string(), created_at: z.string(),
+});
+const revisionSchema = z.object({
+  revision: z.number().int(), statement: z.string(), acceptance_criteria: z.array(z.string()).default([]),
+  status: z.enum(['proposed', 'conflicting', 'confirmed', 'rejected']), by: z.string(), at: z.string(),
+});
+const requirementSchema = z.object({
+  id: z.string(), kind: z.enum(['functional', 'non_functional']), sources: z.array(z.string()),
+  revisions: z.array(revisionSchema).min(1), discovery_run_id: z.string().default(''),
+});
+const discoverySchema = z.object({
+  run_id: z.string(), agent_name: z.string(), requested_by: z.string(), created_at: z.string(),
+  status: z.enum(['running', 'admitted', 'failed']), problems: z.array(z.string()).default([]),
+});
+export const storySchema = z.object({
+  id: z.string(), product_id: z.string(), title: z.string(), created_by: z.string().default(''),
+  created_at: z.string(), updated_at: z.string(), entries: z.array(entrySchema),
+  requirements: z.array(requirementSchema).default([]), discoveries: z.array(discoverySchema).default([]),
+});
+export type Story = z.infer<typeof storySchema>;
+export type Requirement = Story['requirements'][number];
+
+/** Reads (no body) or POSTs/PATCHes JSON, and validates the response. Errors carry the server's message. */
+export async function storyRequest<T>(url: string, schema: z.ZodType<T>, body?: unknown, method = 'POST'): Promise<T> {
+  const response = await fetch(url, body === undefined ? undefined : {
+    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error((await response.text()).trim() || `Request failed (${response.status})`);
+  return schema.parse(await response.json());
+}
