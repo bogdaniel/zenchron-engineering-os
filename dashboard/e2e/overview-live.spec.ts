@@ -164,6 +164,11 @@ test('dashboard displays the connected control plane and local worker', async ({
   await page.route('**/api/v1/agent-runs', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: '[]',
   }));
+  // Other spec files share this control plane and may hold a proposed plan while this test runs; the empty approvals
+  // state is asserted from an empty list, as agent runs are above.
+  await page.route('**/api/v1/action-required', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: '[]',
+  }));
   await page.goto('/');
   await expect(page.locator('.search-box')).toBeVisible();
   const overviewIconsLeadLabels = await page.locator('.metric-card .metric-top').evaluateAll((headers) =>
