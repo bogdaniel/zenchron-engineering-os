@@ -76,6 +76,53 @@ func TestObjectiveHierarchyRejectsCyclesCrossProductAndStaleWrites(t *testing.T)
 	}
 }
 
+func TestObjectiveDependenciesRejectCyclesAndCrossProduct(t *testing.T) {
+	server := newMux()
+	_, first, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Catalog","kind":"task"}`)
+	code, second, text := send(t, server, http.MethodPost, "/api/v1/objectives",
+		`{"title":"Checkout","kind":"task","depends_on":["`+first.ID+`"]}`)
+	if code != http.StatusCreated || len(second.DependsOn) != 1 {
+		t.Fatalf("dependent create = %d %s", code, text)
+	}
+	if code, _, _ = send(t, server, http.MethodPatch, "/api/v1/objectives/"+first.ID,
+		`{"depends_on":["`+second.ID+`"]}`); code != http.StatusBadRequest {
+		t.Fatalf("dependency cycle = %d, want 400", code)
+	}
+	if code, _, _ = send(t, server, http.MethodPatch, "/api/v1/objectives/"+first.ID,
+		`{"depends_on":["`+first.ID+`"]}`); code != http.StatusBadRequest {
+		t.Fatalf("self dependency = %d, want 400", code)
+	}
+	_, product, _ := send(t, server, http.MethodPost, "/api/v1/products", `{"name":"Shop","repository_ids":[]}`)
+	if code, _, _ = send(t, server, http.MethodPatch, "/api/v1/objectives/"+first.ID,
+		`{"product_id":"`+product.ID+`"}`); code != http.StatusBadRequest {
+		t.Fatalf("product move splitting a dependent = %d, want 400", code)
+	}
+	if code, cleared, _ := send(t, server, http.MethodPatch, "/api/v1/objectives/"+second.ID,
+		`{"depends_on":[]}`); code != http.StatusOK || len(cleared.DependsOn) != 0 {
+		t.Fatalf("clear dependencies = %d %#v", code, cleared)
+	}
+}
+
+func TestMixedHierarchyAndDependencyCyclesAreRejected(t *testing.T) {
+	server := newMux()
+	_, epic, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Checkout"}`)
+	_, task, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Payments","kind":"task","parent_id":"`+epic.ID+`"}`)
+	if code, _, text := send(t, server, http.MethodPatch, "/api/v1/objectives/"+task.ID,
+		`{"depends_on":["`+epic.ID+`"]}`); code != http.StatusBadRequest {
+		t.Fatalf("child depending on its parent = %d %s, want 400", code, text)
+	}
+	_, other, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Reports"}`)
+	send(t, server, http.MethodPatch, "/api/v1/objectives/"+other.ID, `{"depends_on":["`+epic.ID+`"]}`)
+	if code, _, text := send(t, server, http.MethodPatch, "/api/v1/objectives/"+task.ID,
+		`{"depends_on":["`+other.ID+`"]}`); code != http.StatusBadRequest {
+		t.Fatalf("child waiting on an item that waits on its parent = %d %s, want 400", code, text)
+	}
+	if code, _, _ := send(t, server, http.MethodPost, "/api/v1/objectives",
+		`{"title":"Late","kind":"task","parent_id":"`+epic.ID+`","depends_on":["`+epic.ID+`"]}`); code != http.StatusBadRequest {
+		t.Fatalf("created child depending on its parent = %d, want 400", code)
+	}
+}
+
 func TestMalformedPersistedHierarchyIsRefusedAtStartup(t *testing.T) {
 	record := func(id, kind, parent string) string {
 		return `"` + id + `":{"id":"` + id + `","title":"t","status":"in_progress","created_at":"2026-01-01T00:00:00Z",` +

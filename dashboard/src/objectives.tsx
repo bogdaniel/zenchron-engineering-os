@@ -16,7 +16,8 @@ import { ObjectiveDetail, ObjectiveMilestones, objectiveDisplayID, objectiveProd
 import type { ObjectiveDetailTab } from './ObjectiveDetail';
 import { navigateTabList } from './tabKeyboardNavigation';
 import { useMockObjectives } from './objective-preview';
-import { formatObjectiveDate, objectiveFormErrors, objectiveInputSchema, useLiveObjectives } from './objectivesView';
+import { formatObjectiveDate, objectiveFormErrors, objectiveInputSchema, useLiveObjectives, workItemKinds } from './objectivesView';
+import { parentOptions } from './ObjectiveStructure';
 import type { Objective, ObjectiveInput } from './objectivesView';
 import './objectives.css';
 
@@ -122,7 +123,8 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
     activeRow.setSelected(true);
   }, [items, objectiveGridApi, selectedID]);
   const createForm = useForm<ObjectiveInput>({
-    initialValues: { title: '', description: '', owner: operator, product_id: workspaceProductID, due_date: '' },
+    initialValues: { title: '', description: '', owner: operator, product_id: workspaceProductID, due_date: '',
+      kind: 'objective', parent_id: '', depends_on: [] },
     validate: (values) => objectiveFormErrors(objectiveInputSchema, values),
   });
 
@@ -418,7 +420,7 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
         <div className="objective-detail-stack">
         <PanelCard className="objective-detail-panel" withBorder>
           {selected ? <ObjectiveDetail item={selected} source={source} ownerOptions={ownerOptions} sampleData={sampleData} tab={detailTab} editing={editing} notice={actionNotice}
-            onTab={setDetailTab} onEditing={setEditing} onNotice={setActionNotice} /> : selectedID ? (
+            onTab={setDetailTab} onEditing={setEditing} onNotice={setActionNotice} onSelect={selectObjective} /> : selectedID ? (
             <div className="objective-detail-empty" role={source.loading ? 'status' : 'alert'}>
               <span className="detail-objective-icon"><IconTarget size={19} /></span>
               <h3>Objective unavailable</h3>
@@ -445,6 +447,14 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
               disabled={source.productsLoading || source.productsFailed} clearable {...createForm.getInputProps('product_id')} />
           </div>
           {source.productsFailed && <Text className="form-error" role="alert">Product choices are unavailable. You can create this objective without a product.</Text>}
+          <div className="objective-form-row">
+            <Select label="Type" data={workItemKinds.map((kind) => ({ value: kind, label: kind[0].toUpperCase() + kind.slice(1) }))}
+              allowDeselect={false} value={createForm.values.kind}
+              onChange={(value) => { if (value) { createForm.setFieldValue('kind', value as Objective['kind']); createForm.setFieldValue('parent_id', ''); } }} />
+            <Select label="Parent" searchable clearable error={createForm.errors.parent_id}
+              data={parentOptions(createForm.values.kind, createForm.values.product_id, items)}
+              value={createForm.values.parent_id || null} onChange={(value) => createForm.setFieldValue('parent_id', value ?? '')} />
+          </div>
           <TextInput label="Due date" type="date" {...createForm.getInputProps('due_date')} />
           {submitError && <Text className="form-error" role="alert">{submitError}</Text>}
           <div className="objective-form-actions"><Button variant="subtle" type="button" onClick={closeCreateDialog}>Cancel</Button><Button className="new-objective-button" type="submit" loading={creating}>Create objective</Button></div>

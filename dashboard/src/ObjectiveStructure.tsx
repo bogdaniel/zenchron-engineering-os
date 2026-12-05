@@ -1,0 +1,55 @@
+import { Badge } from '@mantine/core';
+import { IconHierarchy } from '@tabler/icons-react';
+import type { Objective } from './objectivesView';
+
+const kindLabels: Record<Objective['kind'], string> = { objective: 'Objective', task: 'Task', subtask: 'Subtask' };
+
+export function workItemKindBadge(kind: Objective['kind']) {
+  return <Badge className={`work-item-kind ${kind}`} variant="outline" size="xs">{kindLabels[kind]}</Badge>;
+}
+
+/** A plain top-level objective with no links keeps the approved six-card overview. */
+export function hasStructure(item: Objective, items: Objective[]) {
+  return item.kind !== 'objective' || item.parent_id !== '' || item.depends_on.length > 0 ||
+    items.some((other) => other.parent_id === item.id);
+}
+
+/** Parent, children and dependencies of one work item, each a button that selects the linked item. */
+export function ObjectiveStructure({ item, items, onSelect }: {
+  item: Objective; items: Objective[]; onSelect: (item: Objective) => void;
+}) {
+  const byID = new Map(items.map((other) => [other.id, other]));
+  const parent = byID.get(item.parent_id);
+  const children = items.filter((other) => other.parent_id === item.id);
+  const dependencies = item.depends_on.map((id) => byID.get(id));
+  const link = (other: Objective | undefined, id: string) => other
+    ? <button type="button" className="objective-structure-link" onClick={() => onSelect(other)}>
+      {workItemKindBadge(other.kind)}<span>{other.title}</span></button>
+    : <span className="objective-structure-missing">{id.slice(0, 8)} (not visible)</span>;
+  return <section className="objective-overview-card objective-structure" aria-label="Structure">
+    <b className="objective-preview-heading"><span><IconHierarchy size={13} aria-hidden="true" />Structure</span>
+      {workItemKindBadge(item.kind)}</b>
+    <dl>
+      <dt>Parent</dt><dd>{item.parent_id ? link(parent, item.parent_id) : 'None (top level)'}</dd>
+      <dt>Children ({children.length})</dt>
+      <dd>{children.length ? <ul>{children.map((child) => <li key={child.id}>{link(child, child.id)}</li>)}</ul> : 'None'}</dd>
+      <dt>Depends on ({dependencies.length})</dt>
+      <dd>{dependencies.length ? <ul>{dependencies.map((dependency, index) =>
+        <li key={item.depends_on[index]}>{link(dependency, item.depends_on[index])}</li>)}</ul> : 'None'}</dd>
+    </dl>
+  </section>;
+}
+
+/** Items that may be chosen as item's parent: allowed kind, same product, not itself or a descendant. */
+export function parentOptions(kind: Objective['kind'], productID: string, items: Objective[], selfID = '') {
+  const allowed = kind === 'subtask' ? ['task', 'subtask'] : ['objective'];
+  const descendants = new Set(selfID ? [selfID] : []);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const other of items) {
+      if (descendants.has(other.parent_id) && !descendants.has(other.id)) { descendants.add(other.id); grew = true; }
+    }
+  }
+  return items.filter((other) => allowed.includes(other.kind) && other.product_id === productID && !descendants.has(other.id))
+    .map((other) => ({ value: other.id, label: `${kindLabels[other.kind]}: ${other.title}` }));
+}

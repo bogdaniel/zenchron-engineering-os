@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { useForm } from '@mantine/form';
-import { Badge, Button, Menu, NumberInput, Progress, Select, Text, Textarea, TextInput } from '@mantine/core';
+import { Badge, Button, Menu, MultiSelect, NumberInput, Progress, Select, Text, Textarea, TextInput } from '@mantine/core';
 import { IconActivity, IconAlertTriangle, IconCalendar, IconChecklist, IconCube, IconDots, IconFileText,
   IconGitPullRequest, IconHierarchy, IconLink, IconListCheck, IconShieldCheck, IconStar, IconTarget,
   IconUser } from '@tabler/icons-react';
 import { ObjectivePlanPanel } from './ObjectivePlanPanel';
+import { ObjectiveStructure, hasStructure, parentOptions } from './ObjectiveStructure';
 import { PanelCard } from './PanelCard';
 import { PanelHeading } from './PanelHeading';
 import { navigateTabList } from './tabKeyboardNavigation';
@@ -60,7 +61,8 @@ function ObjectiveEditForm({ item, source, ownerOptions, onSaved, onCancel }: {
   // Seeded once from the saved record when editing starts; the rest of the panel keeps reading the record itself.
   const form = useForm<ObjectiveEdit>({
     initialValues: { title: item.title, description: item.description, owner: item.owner, product_id: item.product_id,
-      due_date: item.due_date, status: item.status, progress: item.progress },
+      due_date: item.due_date, status: item.status, progress: item.progress, parent_id: item.parent_id,
+      depends_on: item.depends_on },
     validate: (values) => objectiveFormErrors(objectiveEditSchema, values),
   });
   const [saving, setSaving] = useState(false);
@@ -94,6 +96,13 @@ function ObjectiveEditForm({ item, source, ownerOptions, onSaved, onCancel }: {
       disabled={source.productsLoading || source.productsFailed} clearable />
     {source.productsFailed && <Text className="form-error" role="alert">
       Product choices are unavailable; the current assignment is unchanged.</Text>}
+    <Select label="Parent" data={parentOptions(item.kind, form.values.product_id, source.items, item.id)} searchable
+      clearable={item.kind !== 'subtask'} value={form.values.parent_id || null} error={form.errors.parent_id}
+      onChange={(value) => form.setFieldValue('parent_id', value ?? '')} />
+    <MultiSelect label="Depends on" searchable value={form.values.depends_on}
+      data={source.items.filter((other) => other.id !== item.id && other.product_id === form.values.product_id)
+        .map((other) => ({ value: other.id, label: other.title }))}
+      onChange={(value) => form.setFieldValue('depends_on', value)} />
     {saveError && <Text className="form-error" role="alert">{saveError}</Text>}
     <div className="objective-form-actions">
       <Button variant="subtle" type="button" onClick={onCancel}>Cancel edit</Button>
@@ -102,11 +111,13 @@ function ObjectiveEditForm({ item, source, ownerOptions, onSaved, onCancel }: {
   </form>;
 }
 
-function ObjectiveOverview({ item, details, onTab }: {
-  item: Objective; details: ObjectiveDetails; onTab: (tab: ObjectiveDetailTab) => void;
+function ObjectiveOverview({ item, items, details, onTab, onSelect }: {
+  item: Objective; items: Objective[]; details: ObjectiveDetails; onTab: (tab: ObjectiveDetailTab) => void;
+  onSelect: (item: Objective) => void;
 }) {
   const { blocker, acceptanceCriteria, relatedPullRequests, planSummary, activity } = details;
   return <div className="objective-overview-grid objective-preview-overview" role="tabpanel">
+    {hasStructure(item, items) && <ObjectiveStructure item={item} items={items} onSelect={onSelect} />}
     <section className="objective-overview-card">
       <ObjectivePreviewHeading icon={IconFileText}>Description</ObjectivePreviewHeading>
       <p>{item.description || 'No description provided.'}</p>
@@ -165,7 +176,8 @@ function ObjectiveTabPanel({ tab, details }: { tab: Exclude<ObjectiveDetailTab, 
 }
 
 /** The selected objective: header actions, summary, tabs, and the editor that replaces the tab body while editing. */
-export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, editing, notice, onTab, onEditing, onNotice }: {
+export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, editing, notice, onTab, onEditing, onNotice,
+  onSelect }: {
   item: Objective;
   source: ObjectivesSource;
   ownerOptions: string[];
@@ -176,6 +188,7 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
   onTab: (tab: ObjectiveDetailTab) => void;
   onEditing: (editing: boolean) => void;
   onNotice: (notice: string) => void;
+  onSelect: (item: Objective) => void;
 }) {
   const details = source.view.details(item);
   const favorite = source.favorites?.ids.includes(item.id) ?? false;
@@ -243,7 +256,8 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
     {editing ? <ObjectiveEditForm item={item} source={source} ownerOptions={ownerOptions} onCancel={() => onEditing(false)} onSaved={() => {
       onEditing(false);
       onNotice(`Objective updated${source.savedSuffix}`);
-    }} /> : tab === 'overview' ? <ObjectiveOverview item={item} details={details} onTab={onTab} />
+    }} /> : tab === 'overview' ? <ObjectiveOverview item={item} items={source.items} details={details}
+      onTab={onTab} onSelect={onSelect} />
       : tab === 'plan' ? <ObjectivePlanPanel objectiveID={item.id} productID={item.product_id} sampleData={sampleData} />
       : <ObjectiveTabPanel tab={tab} details={details} />}
   </div>;

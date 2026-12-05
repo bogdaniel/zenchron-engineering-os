@@ -1,6 +1,10 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
 
 // Work item kinds share the objective record so existing IDs, plans, WorkGraphs and deep links stay valid.
 const (
@@ -10,6 +14,92 @@ const (
 	// maxHierarchyDepth bounds nesting so ancestor walks and UI trees stay small.
 	maxHierarchyDepth = 8
 )
+
+// maxDependencies bounds one item's depends_on list.
+const maxDependencies = 50
+
+// checkDependenciesLocked validates that item may depend on ids: visible, same product, not itself, and acyclic.
+// The caller holds store.mu.
+func (store *objectiveStore) checkDependenciesLocked(access requestAccess, item objective, ids []string) error {
+	if len(ids) > maxDependencies {
+		return fmt.Errorf("depends_on holds at most %d items", maxDependencies)
+	}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		dependency, exists := store.items[id]
+		if !exists || !store.visible(access, dependency) || seen[id] {
+			return fmt.Errorf("depends_on must list distinct visible work items")
+		}
+		seen[id] = true
+		if id == item.ID || store.dependsOnLocked(id, item.ID, map[string]bool{}) {
+			return fmt.Errorf("depends_on would create a dependency cycle")
+		}
+		if dependency.ProductID != item.ProductID {
+			return fmt.Errorf("dependency belongs to a different product")
+		}
+	}
+	return nil
+}
+
+// dependsOnLocked reports whether from transitively depends on target.
+func (store *objectiveStore) dependsOnLocked(from, target string, visited map[string]bool) bool {
+	if visited[from] {
+		return false
+	}
+	visited[from] = true
+	for _, next := range store.items[from].DependsOn {
+		if next == target || store.dependsOnLocked(next, target, visited) {
+			return true
+		}
+	}
+	return false
+}
+
+// deliveryCycle reports whether the items' delivery order is impossible. Two edges order delivery: a dependency must
+// finish before its dependant, and a child before its parent. Each graph can be acyclic on its own while the
+// combination is not, for example a child that depends on its own parent.
+// ponytail: whole-graph DFS per write, fine for local workspaces below ~10k items; index edges if this grows.
+func deliveryCycle(items map[string]objective) bool {
+	before := map[string][]string{}
+	for id, item := range items {
+		before[id] = append(before[id], item.DependsOn...)
+		if item.ParentID != "" {
+			before[item.ParentID] = append(before[item.ParentID], id)
+		}
+	}
+	const unvisited, active, done = 0, 1, 2
+	state := map[string]int{}
+	var visit func(id string) bool
+	visit = func(id string) bool {
+		switch state[id] {
+		case active:
+			return true
+		case done:
+			return false
+		}
+		state[id] = active
+		for _, next := range before[id] {
+			if visit(next) {
+				return true
+			}
+		}
+		state[id] = done
+		return false
+	}
+	for id := range items {
+		if state[id] == unvisited && visit(id) {
+			return true
+		}
+	}
+	return false
+}
+
+// deliveryCycleWithLocked reports whether storing item would make delivery order impossible. The caller holds store.mu.
+func (store *objectiveStore) deliveryCycleWithLocked(item objective) bool {
+	items := maps.Clone(store.items)
+	items[item.ID] = item
+	return deliveryCycle(items)
+}
 
 func validWorkItemKind(kind string) bool {
 	return kind == kindObjective || kind == kindTask || kind == kindSubtask
@@ -110,10 +200,25 @@ func (store *objectiveStore) subtreeHeightLocked(id string, depth int) int {
 	return height
 }
 
-// hasChildOutsideProductLocked reports whether moving id to productID would split it from a child.
-func (store *objectiveStore) hasChildOutsideProductLocked(id, productID string) bool {
-	for _, child := range store.items {
-		if child.ParentID == id && child.ProductID != productID {
+// checkPlacementLocked validates item's parent and dependencies. The caller holds store.mu.
+func (store *objectiveStore) checkPlacementLocked(access requestAccess, item objective) error {
+	if err := store.checkParentLocked(access, item, item.ParentID); err != nil {
+		return err
+	}
+	if err := store.checkDependenciesLocked(access, item, item.DependsOn); err != nil {
+		return err
+	}
+	if store.deliveryCycleWithLocked(item) {
+		return fmt.Errorf("this parent and dependencies would make delivery order impossible (an item would wait for its own parent or child)")
+	}
+	return nil
+}
+
+// hasRelationOutsideProductLocked reports whether moving id to productID would split it from a child or from an
+// item that depends on it.
+func (store *objectiveStore) hasRelationOutsideProductLocked(id, productID string) bool {
+	for _, other := range store.items {
+		if other.ProductID != productID && (other.ParentID == id || slices.Contains(other.DependsOn, id)) {
 			return true
 		}
 	}

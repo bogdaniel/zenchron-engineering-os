@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { loadProducts } from './productEditor';
 
 const statusSchema = z.enum(['on_track', 'at_risk', 'blocked', 'in_progress', 'completed']);
+export const workItemKinds = ['objective', 'task', 'subtask'] as const;
+const kindSchema = z.enum(workItemKinds);
 const objectiveSchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -17,16 +19,27 @@ const objectiveSchema = z.object({
   updated_at: z.string(),
   approval: z.string().optional(),
   workflow_count: z.number().int().nonnegative().optional(),
+  // Objective v2 (#620): legacy records without these fields read as top-level objectives.
+  kind: kindSchema.default('objective'),
+  parent_id: z.string().default(''),
+  revision: z.number().int().positive().default(1),
+  depends_on: z.array(z.string()).default([]),
 });
 export const objectivesSchema = z.array(objectiveSchema);
-export const objectiveInputSchema = z.object({
+const objectiveFieldsSchema = z.object({
   title: z.string().trim().min(1, 'Add an objective title').max(200),
   description: z.string().max(5000),
   owner: z.string().max(128),
   product_id: z.string().max(32),
   due_date: z.string().max(10),
+  kind: kindSchema,
+  parent_id: z.string().max(32),
+  depends_on: z.array(z.string()).max(50),
 });
-export const objectiveEditSchema = objectiveInputSchema.extend({
+export const objectiveInputSchema = objectiveFieldsSchema.refine((input) => input.kind !== 'subtask' || input.parent_id !== '', {
+  message: 'A subtask needs a parent task', path: ['parent_id'],
+});
+export const objectiveEditSchema = objectiveFieldsSchema.omit({ kind: true }).extend({
   status: statusSchema,
   progress: z.number().int().min(0, 'Progress is between 0 and 100').max(100, 'Progress is between 0 and 100'),
 });
@@ -98,7 +111,8 @@ async function loadObjectives(): Promise<Objective[]> {
   return objectivesSchema.parse(await response.json());
 }
 
-async function sendObjective(method: 'POST' | 'PATCH', path: string, body: ObjectiveInput | ObjectiveEdit) {
+async function sendObjective(method: 'POST' | 'PATCH', path: string,
+  body: ObjectiveInput | (ObjectiveEdit & { expected_revision: number })) {
   const response = await fetch(path, {
     method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
@@ -148,7 +162,9 @@ export function useLiveObjectives(enabled: boolean): ObjectivesSource {
       }),
     },
     create: async (input) => store(await sendObjective('POST', '/api/v1/objectives', input)),
-    update: async (id, input) => store(await sendObjective('PATCH', `/api/v1/objectives/${id}`, input)),
+    // The revision the editor started from makes the server reject an edit made over someone else's change.
+    update: async (id, input) => store(await sendObjective('PATCH', `/api/v1/objectives/${id}`,
+      { ...input, expected_revision: items.find((item) => item.id === id)?.revision ?? 1 })),
     savedSuffix: '',
   };
 }
