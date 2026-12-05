@@ -126,6 +126,10 @@ flowchart LR
   title, description, parent, product or dependencies clears it, and so does a new or changed descendant (on every
   ancestor). Coverage counts a requirement delivered only when work accepted for its current revision delivers it. A completed status, merged pull requests or a
   closed GitHub issue alone never count as acceptance, and reopening an item clears its acceptance.
+  Acceptance records its basis. It is verified when a completed WorkGraph was planned against the item's current
+  scope (an item records the revision of its last scope change, and graphs planned before it do not count).
+  Otherwise the person must explicitly attest to the manual evidence, and the acceptance is shown as attested. It is
+  refused while a delivered requirement has a newer revision than the one the item was approved against.
 - GitHub issues (#628): **GitHub issue…** (Live; disabled with a reason in Mock or once linked) links an existing
   issue or creates one in a GitHub repository of the item's active product. A created issue contains only the item's
   title and description and a hidden `zenchron:work-item <id>` marker, and records the published item revision.
