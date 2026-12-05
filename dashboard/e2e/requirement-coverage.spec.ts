@@ -34,6 +34,7 @@ test('Live coverage moves from in delivery to delivered on acceptance and flags 
   await coverage.getByRole('link', { name: 'Payments' }).click();
   const structure = page.getByRole('region', { name: 'Structure' });
   await expect(structure).toContainText('Completed, not yet accepted');
+  await structure.getByRole('textbox', { name: 'Acceptance evidence for Payments' }).fill('Demoed card and PayPal checkout');
   await structure.getByRole('button', { name: 'Accept Payments' }).click();
   await expect(structure).toContainText('Accepted by');
 
@@ -50,6 +51,8 @@ test('Live coverage moves from in delivery to delivered on acceptance and flags 
   await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
   coverage = page.getByRole('region', { name: 'Requirements coverage' });
   await expect(coverage.getByText('changed since approval')).toBeVisible();
+  // Accepted work for the old revision no longer counts as delivering the changed requirement.
+  await expect(coverage).toContainText('Requirements coverage (0 of 1 delivered)');
   await expect(coverage).toContainText('approved at revision 2');
   await page.screenshot({ path: testInfo.outputPath('coverage.png'), fullPage: true });
 });

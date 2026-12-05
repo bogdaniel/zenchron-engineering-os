@@ -107,7 +107,10 @@ flowchart LR
 - Objectives and Tasks created by approving a story proposal carry `requirement_refs` (story, requirement,
   revision); the API never accepts them from a create or edit request. See [Story workspace](story-workspace.md).
 - Acceptance (#630): the Structure card's **Acceptance** row lets a person accept a completed item whose descendants
-  are all completed, bound to the revision they saw (409 when stale). A completed status, merged pull requests or a
+  are all completed, bound to the revision they saw (409 when stale), with a required evidence statement. The record
+  pins the accepted item revision and the completed WorkGraphs of the item and its descendants. Changing the item's
+  title, description, parent, product or dependencies clears it, and so does a new or changed descendant (on every
+  ancestor). Coverage counts a requirement delivered only when work accepted for its current revision delivers it. A completed status, merged pull requests or a
   closed GitHub issue alone never count as acceptance, and reopening an item clears its acceptance.
 - GitHub issues (#628): **GitHub issue…** (Live; disabled with a reason in Mock or once linked) links an existing
   issue or creates one in a GitHub repository of the item's active product. A created issue contains only the item's

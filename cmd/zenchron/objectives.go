@@ -4,7 +4,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -285,9 +287,11 @@ func (store *objectiveStore) insert(access requestAccess, item objective) (objec
 	if err := store.checkPlacementLocked(access, item); err != nil {
 		return objective{}, http.StatusBadRequest, err
 	}
+	snapshot := maps.Clone(store.items)
 	store.items[item.ID] = item
+	store.clearAncestorAcceptanceLocked(item.ParentID)
 	if err := store.persistLocked(); err != nil {
-		delete(store.items, item.ID)
+		store.items = snapshot
 		return objective{}, http.StatusInternalServerError, fmt.Errorf("could not persist objective")
 	}
 	return item, 0, nil
@@ -437,13 +441,23 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 	if item.Status == "completed" {
 		item.Progress = 100
 	}
-	if item.Status != "completed" {
+	// Acceptance applies to the exact scope that was accepted; leaving completed or changing scope clears it, and a
+	// changed descendant clears it on every ancestor.
+	scopeChanged := item.Title != previous.Title || item.Description != previous.Description || item.ParentID != previous.ParentID ||
+		item.ProductID != previous.ProductID || !slices.Equal(item.DependsOn, previous.DependsOn)
+	if item.Status != "completed" || scopeChanged {
 		item.Acceptance = nil
+	}
+	snapshot := maps.Clone(store.items)
+	if scopeChanged || item.Status != previous.Status {
+		store.clearAncestorAcceptanceLocked(previous.ParentID)
+		store.clearAncestorAcceptanceLocked(item.ParentID)
 	}
 	item.Revision++
 	item.UpdatedAt = time.Now().UTC()
 	store.items[id] = item
 	if err := store.persistLocked(); err != nil {
+		store.items = snapshot
 		store.items[id] = previous
 		store.mu.Unlock()
 		http.Error(w, "could not persist objective", http.StatusInternalServerError)

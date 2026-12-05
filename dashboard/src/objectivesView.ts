@@ -32,7 +32,8 @@ const objectiveSchema = z.object({
     problems: z.array(z.string()).default([]),
   })).default([]),
   decomposed_by_run: z.string().default(''),
-  acceptance: z.object({ accepted_by: z.string(), accepted_at: z.string(), note: z.string().default('') }).optional(),
+  acceptance: z.object({ accepted_by: z.string(), accepted_at: z.string(), revision: z.number(), evidence: z.string(),
+    graph_ids: z.array(z.string()).default([]) }).optional(),
   github_issue: z.object({
     repository: z.string(), number: z.number().int(), url: z.string(), title: z.string(), state: z.string(),
     synced_at: z.string(), created_by_zenchron: z.boolean(), pending: z.boolean().default(false),
