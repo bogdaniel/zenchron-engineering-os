@@ -337,7 +337,7 @@
 @media (max-width: 700px) { .workspace-stories { grid-template-columns: minmax(0, 1fr); } }
 .story-requirements { display: grid; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid #2e2b41; }
 .story-requirements h4 { margin: 0; font-size: 13px; }
-.story-requirements-note, .story-discoveries small { color: #a7a1b8; }
+.story-requirements-note, .story-discoveries small { color: #a7a1b8; font-size: 11px; }
 .story-requirement-list, .story-discoveries { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .story-requirement { display: grid; gap: 4px; padding: 6px 8px; border: 1px solid #2e2b41; border-radius: 8px; }
 .story-requirement p { margin: 0; overflow-wrap: anywhere; }
