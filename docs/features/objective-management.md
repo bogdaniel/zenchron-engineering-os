@@ -23,6 +23,8 @@ flowchart LR
     Live -->|"GET /api/v1/products"| API
     Live -->|"POST /api/v1/objectives"| API
     Live -->|"PATCH /api/v1/objectives/{id}"| API
+    Detail -->|"Decompose into Tasks… · POST /api/v1/objectives/{id}/decomposition"| API
+    API -->|"read-only agent run; admitted on the next GET"| Runs[(agent-runs.json)]
     API --> Store[(Versioned JSON snapshot)]
     API --> Products[(products.json)]
     Products -->|Validate product id and resolve current name| API
@@ -104,6 +106,12 @@ flowchart LR
   cross-product parents and stale `expected_revision` edits (HTTP 409) are rejected.
 - Objectives and Tasks created by approving a story proposal carry `requirement_refs` (story, requirement,
   revision); the API never accepts them from a create or edit request. See [Story workspace](story-workspace.md).
+- Decomposition (#627): **Decompose into Tasks…** (Live, product Objectives only; disabled with a reason in Mock and
+  for Tasks) queues a read-only agent run on an online product checkout. Its stored prompt pins the Objective, its
+  existing children and the typed `decomposition` contract (at most 20 Tasks with 10 Subtasks each). After the run ends,
+  the next objectives read admits a valid result once. Tasks are created under the Objective, Subtasks under their
+  Task, and `depends_on` is mapped from the result's keys. Items are unassigned, with `decomposed_by_run` provenance.
+  An invalid result creates nothing and the pass shows why. Nothing is dispatched.
 - Workflow bindings (#626): the Live editor's **Workflow binding** sets `workflow_id` (Mock hides it). The Plan tab's
   **Use the effective workflow** strategy proposes with no explicit workflow; the server compiles the nearest bound
   workflow (item, then parent Objectives, then product default) and the revision shows "chosen by the ...". A broken
@@ -117,6 +125,10 @@ flowchart LR
   the API.
 
 ## Verification
+
+- `go test ./cmd/zenchron -run TestObjectiveDecomposition -count=1` and
+  `npm run test:e2e -- e2e/objective-decomposition.spec.ts` (real isolated worker with the deterministic fake Codex
+  CLI; proves the pipeline, not decomposition quality).
 
 - `go test ./cmd/zenchron -run 'TestWorkflowBinding|TestProductDefaultWorkflow' -count=1` and
   `npm run test:e2e -- e2e/workflow-binding.spec.ts` (Task plan compiled from its parent Objective's workflow).
