@@ -358,9 +358,11 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 	}
 	access := accessFor(r)
 	profiles := store.agentProfiles()
-	// Read before the graph lock; a dependency reopened after proposal still blocks approval.
-	blocker := store.unresolvedDependency(item)
 	store.mu.Lock()
+	// Checked under the graph lock with the item read fresh: a dependency reopened after proposal blocks approval, and
+	// one reopened after approval holds the graph's undispatched and unleased work (heldGraphsLocked).
+	current, _ := store.objectives.get(item.ID)
+	blocker := store.unresolvedDependency(current)
 	// Serializes with archiveProduct while its unfinished-graph guard and archive commit execute.
 	if item.ProductID != "" {
 		product, exists := store.objectives.products.get(item.ProductID)
