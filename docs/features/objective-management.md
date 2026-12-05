@@ -112,7 +112,11 @@ flowchart LR
   Before calling GitHub, a durable creation reservation is saved and the creation is marked in flight, so a concurrent
   request gets 409. If GitHub's answer is lost, the reservation stays (shown as unconfirmed). The next create first
   scans the repository's recent issues (not search, which can lag) for the marker and links what it finds. Linking a
-  different issue over an unresolved creation is refused.
+  different issue over an unresolved creation is refused. The reservation freezes the repository, the item revision
+  being published and who asked; a retry against another repository is refused. The reservation is marked sent before
+  the create request goes out, and a sent creation is never sent again automatically: when the marker is not found the
+  retry is refused (409) until a person checks GitHub and either links the issue by number or confirms that no issue
+  was created (`confirm_not_created`, a checkbox in the dialog).
   When a work item's parent already tracks an issue in the same repository, the item's issue is attached as a native
   GitHub sub-issue of it, and the Structure card says "sub-issue of #N". If GitHub refuses (for example, sub-issues
   disabled), the link is kept and the reason is shown. Children linked before their parent are not attached
