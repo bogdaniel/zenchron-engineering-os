@@ -605,7 +605,7 @@ test('objective create and edit submit the expected API payloads', async ({ page
     .toContainText('Expand reliability testing');
   expect(createdPayloads).toEqual([{
     title: 'Expand reliability testing', description: 'Add coverage for critical paths.', owner: 'Alex Chen',
-    product_id: '', due_date: '2026-12-10', kind: 'objective', parent_id: '', depends_on: [],
+    product_id: '', due_date: '2026-12-10', kind: 'objective', parent_id: '', depends_on: [], workflow_id: '',
   }]);
 
   await page.getByRole('button', { name: 'More objective actions' }).click();
@@ -625,7 +625,7 @@ test('objective create and edit submit the expected API payloads', async ({ page
   await expect.poll(() => updatedPayloads.length).toBe(1);
   expect(updatedPayloads).toEqual([{
     title: 'Expand reliability review', description: 'Expand critical-path coverage.', owner: 'Alex Chen',
-    due_date: '2027-01-15', status: 'completed', progress: 100, product_id: productID, parent_id: '', depends_on: [],
+    due_date: '2027-01-15', status: 'completed', progress: 100, product_id: productID, parent_id: '', depends_on: [], workflow_id: '',
     expected_revision: 1,
   }]);
   expect(updatedRecords).toEqual([{
@@ -671,7 +671,7 @@ test('a new objective without a due date stays listed under the initial Live fil
   await expect(page.locator('.objective-detail-head h3')).toHaveText('Expand reliability testing55555555');
   expect(createdPayloads).toEqual([{
     title: 'Expand reliability testing', description: '', owner: '', product_id: '', due_date: '',
-    kind: 'objective', parent_id: '', depends_on: [],
+    kind: 'objective', parent_id: '', depends_on: [], workflow_id: '',
   }]);
 
   // The due-quarter filter is left at its initial value: an undated objective must not need "All due dates" chosen.

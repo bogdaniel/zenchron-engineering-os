@@ -164,6 +164,19 @@ test('dashboard displays the connected control plane and local worker', async ({
   await page.route('**/api/v1/agent-runs', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: '[]',
   }));
+  // Other spec files share this control plane and may hold a proposed plan while this test runs; the empty approvals
+  // state is asserted from an empty list, as agent runs are above.
+  // They also save workflows that sort before the built-in one this test inspects, so keep only the built-in workflow
+  // from the real list.
+  await page.route('**/api/v1/workflows', async (route) => {
+    const response = await page.request.get('http://127.0.0.1:8083/api/v1/workflows');
+    const workflows = await response.json() as { id: string }[];
+    await route.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify(workflows.filter((workflow) => workflow.id === 'pr-review-release')) });
+  });
+  await page.route('**/api/v1/action-required', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: '[]',
+  }));
   await page.goto('/');
   await expect(page.locator('.search-box')).toBeVisible();
   const overviewIconsLeadLabels = await page.locator('.metric-card .metric-top').evaluateAll((headers) =>

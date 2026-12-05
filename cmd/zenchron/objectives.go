@@ -32,6 +32,8 @@ type objective struct {
 	Revision int `json:"revision"`
 	// DependsOn lists work items in the same product that must finish first; independent of hierarchy.
 	DependsOn []string `json:"depends_on,omitempty"`
+	// WorkflowID binds a reusable workflow to this item and, unless overridden, its descendants (#626).
+	WorkflowID string `json:"workflow_id,omitempty"`
 }
 
 // visible reports whether the caller may see and edit an objective. An objective follows its product;
@@ -137,7 +139,7 @@ func validStoredObjective(item objective) bool {
 		len(item.Description) > 5000 || len(item.Owner) > 128 || len(item.Product) > 100 ||
 		(item.ProductID != "" && !validProductID(item.ProductID)) ||
 		!validObjectiveStatus(item.Status) || !validWorkItemKind(item.Kind) || item.Revision < 1 ||
-		(item.ParentID != "" && !validProductID(item.ParentID)) || item.ParentID == item.ID || item.Progress < 0 || item.Progress > 100 ||
+		(item.ParentID != "" && !validProductID(item.ParentID)) || item.ParentID == item.ID || len(item.WorkflowID) > 100 || item.Progress < 0 || item.Progress > 100 ||
 		(item.Status == "completed" && item.Progress != 100) || item.CreatedAt.IsZero() || item.UpdatedAt.IsZero() {
 		return false
 	}
@@ -179,6 +181,7 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 		Kind        string   `json:"kind"`
 		ParentID    string   `json:"parent_id"`
 		DependsOn   []string `json:"depends_on"`
+		WorkflowID  string   `json:"workflow_id"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
@@ -187,6 +190,10 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 		input.Kind = kindObjective
 	}
 	input.ParentID = strings.ToLower(strings.TrimSpace(input.ParentID))
+	if input.WorkflowID = strings.TrimSpace(input.WorkflowID); input.WorkflowID != "" && !store.products.validWorkflow(input.WorkflowID) {
+		http.Error(w, "workflow_id does not identify a saved workflow", http.StatusBadRequest)
+		return
+	}
 	if !validWorkItemKind(input.Kind) || (input.ParentID != "" && !validProductID(input.ParentID)) {
 		http.Error(w, "kind must be objective, task or subtask and parent_id a 32-character hexadecimal id", http.StatusBadRequest)
 		return
@@ -234,6 +241,7 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 		Status: "in_progress", DueDate: input.DueDate,
 		CreatedAt: now, UpdatedAt: now, CreatedBy: accessFor(r).user,
 		Kind: input.Kind, ParentID: input.ParentID, Revision: 1, DependsOn: input.DependsOn,
+		WorkflowID: strings.TrimSpace(input.WorkflowID),
 	}
 	store.mu.Lock()
 	// Recheck under the objective lock: archive also takes this lock to inspect linked objectives
@@ -274,6 +282,7 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 		ProductID   *string   `json:"product_id"`
 		ParentID    *string   `json:"parent_id"`
 		DependsOn   *[]string `json:"depends_on"`
+		WorkflowID  *string   `json:"workflow_id"`
 		// ExpectedRevision, when sent, must equal the stored revision or the edit is rejected as stale.
 		ExpectedRevision *int `json:"expected_revision"`
 	}
@@ -281,7 +290,8 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Title == nil && input.Description == nil && input.Owner == nil && input.DueDate == nil &&
-		input.Status == nil && input.Progress == nil && input.ProductID == nil && input.ParentID == nil && input.DependsOn == nil {
+		input.Status == nil && input.Progress == nil && input.ProductID == nil && input.ParentID == nil && input.DependsOn == nil &&
+		input.WorkflowID == nil {
 		http.Error(w, "at least one objective field is required", http.StatusBadRequest)
 		return
 	}
@@ -388,6 +398,15 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 	}
 	if input.DependsOn != nil {
 		item.DependsOn = *input.DependsOn
+	}
+	if input.WorkflowID != nil {
+		item.WorkflowID = strings.TrimSpace(*input.WorkflowID)
+		// A new binding must name a saved workflow; an existing binding is re-checked when a plan is proposed.
+		if item.WorkflowID != "" && item.WorkflowID != previous.WorkflowID && !store.products.validWorkflow(item.WorkflowID) {
+			store.mu.Unlock()
+			http.Error(w, "workflow_id does not identify a saved workflow", http.StatusBadRequest)
+			return
+		}
 	}
 	if err := store.checkPlacementLocked(accessFor(r), item); err != nil {
 		store.mu.Unlock()

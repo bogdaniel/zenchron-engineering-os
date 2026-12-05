@@ -124,7 +124,7 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
   }, [items, objectiveGridApi, selectedID]);
   const createForm = useForm<ObjectiveInput>({
     initialValues: { title: '', description: '', owner: operator, product_id: workspaceProductID, due_date: '',
-      kind: 'objective', parent_id: '', depends_on: [] },
+      kind: 'objective', parent_id: '', depends_on: [], workflow_id: '' },
     validate: (values) => objectiveFormErrors(objectiveInputSchema, values),
   });
 
