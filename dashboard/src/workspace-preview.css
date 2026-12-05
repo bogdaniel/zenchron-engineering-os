@@ -357,3 +357,4 @@
 .story-proposal-new { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr) auto; align-items: end; gap: 6px; }
 .story-proposal-new [role="alert"] { grid-column: 1 / -1; }
 @media (max-width: 700px) { .story-proposal-new { grid-template-columns: minmax(0, 1fr); } }
+.story-upload { display: grid; gap: 4px; color: #a7a1b8; font-size: 11px; }
