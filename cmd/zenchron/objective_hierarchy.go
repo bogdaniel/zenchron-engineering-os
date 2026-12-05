@@ -197,13 +197,14 @@ func (store *objectiveStore) checkParentLocked(access requestAccess, item object
 	if parent.ProductID != item.ProductID {
 		return fmt.Errorf("parent belongs to a different product")
 	}
+	// Levels are counted as hierarchyProblem counts them at startup: every ancestor, the item and its subtree.
 	height := store.subtreeHeightLocked(item.ID, 0)
 	depth := 1
 	for ancestor := parent; ; depth++ {
 		if ancestor.ID == item.ID {
 			return fmt.Errorf("parent_id would create a cycle")
 		}
-		if depth+height > maxHierarchyDepth {
+		if depth+1+height > maxHierarchyDepth {
 			return fmt.Errorf("hierarchy exceeds %d levels", maxHierarchyDepth)
 		}
 		if ancestor.ParentID == "" {
