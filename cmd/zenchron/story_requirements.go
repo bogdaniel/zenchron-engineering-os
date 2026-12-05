@@ -102,7 +102,8 @@ func (store *storyStore) admitDiscoveriesLocked(item *story) bool {
 		case err != nil || result.Discovery == nil:
 			pass.Status, pass.Problems = "failed", []string{"The agent reported no discovery result: " + cmp.Or(errorText(err), "the result carried none")}
 		default:
-			pass.Status, pass.Problems = "admitted", append(item.admitDiscovery(*result.Discovery, run, *pass),
+			_, received := store.discoveryInput(*item, *pass)
+			pass.Status, pass.Problems = "admitted", append(item.admitDiscovery(*result.Discovery, run, received),
 				item.admitSuggestions(result.Discovery.Objectives, run, *pass)...)
 		}
 	}
@@ -111,11 +112,11 @@ func (store *storyStore) admitDiscoveriesLocked(item *story) bool {
 
 // admitDiscovery adds the valid proposals of one result and returns why any were dropped. Questions become
 // question entries authored by the agent; they never replace client statements.
-func (item *story) admitDiscovery(result discoveryResult, run agentRun, pass storyDiscovery) []string {
+func (item *story) admitDiscovery(result discoveryResult, run agentRun, received []storyEntry) []string {
 	var problems []string
-	// Sources must come from the entries the run was given, not entries appended while it ran.
-	snapshot, _, _ := pass.snapshot(*item)
-	entries := story{Entries: snapshot}.entryKinds()
+	// Sources must come from the entries the run actually received: not entries appended while it ran, nor entries
+	// left out because the context limit was reached.
+	entries := story{Entries: received}.entryKinds()
 	now := time.Now().UTC()
 	for _, proposed := range result.Requirements {
 		criteria := slices.Clone(proposed.AcceptanceCriteria)
