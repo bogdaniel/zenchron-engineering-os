@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Badge, Button, Modal, NumberInput, Select, Text } from '@mantine/core';
+import { Badge, Button, Checkbox, Modal, NumberInput, Select, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { loadProducts } from './productEditor';
 import { projectsSchema } from './projects';
@@ -19,8 +19,9 @@ export function GitHubIssueSummary({ item, onChanged }: { item: Objective; onCha
   const issue = item.github_issue;
   if (!issue) return null;
   if (issue.pending) {
-    return <span>Creation in {issue.repository} is unconfirmed. Use GitHub issue… and Create again to reconcile it;
-      Zenchron checks for the existing issue first.</span>;
+    return <span>{issue.sent
+      ? `Creation in ${issue.repository} was sent but not confirmed; it may exist. Check GitHub, then use GitHub issue… to link it or confirm none was created.`
+      : `Creation in ${issue.repository} is unconfirmed. Use GitHub issue… and Create again; Zenchron checks for the existing issue first.`}</span>;
   }
   async function refresh() {
     setRefreshing(true);
@@ -57,6 +58,8 @@ export function GitHubIssueDialog({ item, opened, onClose, onChanged }: {
   const [number, setNumber] = useState<number | ''>('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState('');
+  const [confirmNotCreated, setConfirmNotCreated] = useState(false);
+  const unknownOutcome = Boolean(item.github_issue?.pending && item.github_issue.sent);
   const repositoryIDs = products.data?.find((product) => product.id === item.product_id)?.repository_ids ?? [];
   const options = (projects.data ?? []).filter((project) => repositoryIDs.includes(project.id)
     && project.git_remote.startsWith('github.com/')).map((project) => ({ value: project.id, label: project.git_remote }));
@@ -66,7 +69,8 @@ export function GitHubIssueDialog({ item, opened, onClose, onChanged }: {
     setError('');
     try {
       await send(`/api/v1/objectives/${encodeURIComponent(item.id)}/github-issue`,
-        kind === 'link' ? { project_id: projectID, number } : { project_id: projectID, create: true });
+        kind === 'link' ? { project_id: projectID, number }
+          : { project_id: projectID, create: true, ...(confirmNotCreated ? { confirm_not_created: true } : {}) });
       onChanged();
       onClose();
     } catch (cause) {
@@ -89,6 +93,8 @@ export function GitHubIssueDialog({ item, opened, onClose, onChanged }: {
     <p className="objective-decomposition-note">Or open a new issue. It contains only this item's title and description,
       plus a hidden marker that prevents duplicates. Story conversations, requirements and attachments are never
       published. Closing the issue does not accept the work.</p>
+    {unknownOutcome && <Checkbox size="xs" checked={confirmNotCreated} onChange={(event) => setConfirmNotCreated(event.currentTarget.checked)}
+      label={`I checked ${item.github_issue?.repository} on GitHub and no issue for this item exists`} />}
     <Button size="xs" disabled={!projectID || Boolean(saving)} loading={saving === 'create'} onClick={() => void submit('create')}>
       Create GitHub issue</Button>
     {error && <Text role="alert" className="form-error">{error}</Text>}

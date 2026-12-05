@@ -1,8 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -28,6 +30,12 @@ type gitHubIssueLink struct {
 	Pending bool `json:"pending,omitempty"`
 	// PublishedRevision is the work item revision whose title and description were published.
 	PublishedRevision int `json:"published_revision,omitempty"`
+	// RequestedRevision and RequestedBy freeze a pending creation: the item revision whose content is published and
+	// who asked. Sent records that the create request was sent and its outcome is unknown until reconciled; a sent
+	// creation is never sent again unless a person confirms that no issue was created.
+	RequestedRevision int    `json:"requested_revision,omitempty"`
+	RequestedBy       string `json:"requested_by,omitempty"`
+	Sent              bool   `json:"sent,omitempty"`
 	// ParentIssue is the parent work item's issue this issue was attached to as a native sub-issue; SubIssueProblem
 	// explains why attaching failed. Neither affects the link itself.
 	ParentIssue     int    `json:"parent_issue,omitempty"`
@@ -79,6 +87,8 @@ func (store *objectiveStore) linkGitHubIssue(w http.ResponseWriter, r *http.Requ
 		ProjectID string `json:"project_id"`
 		Number    int    `json:"number"`
 		Create    bool   `json:"create"`
+		// ConfirmNotCreated is a person's statement, after checking GitHub, that an unconfirmed creation made nothing.
+		ConfirmNotCreated bool `json:"confirm_not_created"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
@@ -119,13 +129,17 @@ func (store *objectiveStore) linkGitHubIssue(w http.ResponseWriter, r *http.Requ
 	if input.Create {
 		var status int
 		var err error
-		if item, status, err = store.reserveIssue(id, owner+"/"+repository); err != nil {
+		if item, status, err = store.reserveIssue(id, owner+"/"+repository, cmp.Or(access.user, localOperator), input.ConfirmNotCreated); err != nil {
 			http.Error(w, err.Error(), status)
 			return
 		}
 		defer store.releaseIssue(id)
 	}
 	issue, created, err := store.resolveIssue(r.Context(), owner, repository, item, input.Number, input.Create)
+	if errors.Is(err, errUnknownIssueOutcome) {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -133,7 +147,7 @@ func (store *objectiveStore) linkGitHubIssue(w http.ResponseWriter, r *http.Requ
 	link := gitHubIssueLink{Repository: owner + "/" + repository, Number: issue.Number, URL: issue.HTMLURL, Title: issue.Title,
 		State: issue.State, SyncedAt: time.Now().UTC(), CreatedByZenchron: created}
 	if created {
-		link.PublishedRevision = item.Revision
+		link.PublishedRevision = item.GitHubIssue.RequestedRevision
 	}
 	status, err := store.recordIssueLink(id, link)
 	if err != nil {
@@ -161,6 +175,13 @@ func (store *objectiveStore) resolveIssue(ctx context.Context, owner, repository
 	} else if found {
 		return issue, true, nil
 	}
+	// A creation that was already sent may exist although the list does not show it: never send it again here.
+	if item.GitHubIssue.Sent {
+		return gitHubIssue{}, false, errUnknownIssueOutcome
+	}
+	if err := store.markIssueSent(item.ID); err != nil {
+		return gitHubIssue{}, false, err
+	}
 	issue, err := client.createIssue(ctx, owner, repository, item.Title, issueBody(item))
 	if err != nil {
 		// The request may still have created the issue. The reservation stays, so a retry reconciles first.
@@ -171,7 +192,7 @@ func (store *objectiveStore) resolveIssue(ctx context.Context, owner, repository
 
 // reserveIssue records a durable creation reservation before GitHub is called, and marks the creation in flight in
 // this process so a concurrent request cannot start a second one. It returns the item as reserved.
-func (store *objectiveStore) reserveIssue(id, repository string) (objective, int, error) {
+func (store *objectiveStore) reserveIssue(id, repository, by string, confirmNotCreated bool) (objective, int, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	if store.issueInFlight[id] {
@@ -181,9 +202,16 @@ func (store *objectiveStore) reserveIssue(id, repository string) (objective, int
 	if item.GitHubIssue != nil && !item.GitHubIssue.Pending {
 		return objective{}, http.StatusConflict, fmt.Errorf("this work item was linked to a GitHub issue meanwhile")
 	}
-	if item.GitHubIssue == nil {
+	pending := item.GitHubIssue
+	if pending != nil && !strings.EqualFold(pending.Repository, repository) {
+		return objective{}, http.StatusConflict, fmt.Errorf("an issue creation for this work item is pending in %s; resolve it there first", pending.Repository)
+	}
+	// A new reservation, one whose request was never sent, or one a person confirmed made nothing is (re)frozen at
+	// the current revision. A sent creation keeps its frozen content and is only reconciled.
+	if pending == nil || !pending.Sent || confirmNotCreated {
 		previous := item
-		item.GitHubIssue = &gitHubIssueLink{Repository: repository, Pending: true, SyncedAt: time.Now().UTC()}
+		item.GitHubIssue = &gitHubIssueLink{Repository: repository, Pending: true, SyncedAt: time.Now().UTC(),
+			RequestedRevision: item.Revision, RequestedBy: by}
 		store.items[id] = item
 		if err := store.persistLocked(); err != nil {
 			store.items[id] = previous
@@ -195,6 +223,30 @@ func (store *objectiveStore) reserveIssue(id, repository string) (objective, int
 	}
 	store.issueInFlight[id] = true
 	return item, 0, nil
+}
+
+// errUnknownIssueOutcome means an earlier create request may have created the issue but it cannot be found.
+var errUnknownIssueOutcome = errors.New("an earlier request to create this issue may have succeeded, but the issue was not found; " +
+	"check GitHub, then link the issue by number or retry with confirm_not_created")
+
+// markIssueSent durably records that the create request is about to be sent, before it is sent.
+func (store *objectiveStore) markIssueSent(id string) error {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	item := store.items[id]
+	if item.GitHubIssue == nil || !item.GitHubIssue.Pending {
+		return fmt.Errorf("the issue creation is no longer pending; reload")
+	}
+	previous := item
+	sent := *item.GitHubIssue
+	sent.Sent = true
+	item.GitHubIssue = &sent
+	store.items[id] = item
+	if err := store.persistLocked(); err != nil {
+		store.items[id] = previous
+		return fmt.Errorf("could not record the issue creation; nothing was created")
+	}
+	return nil
 }
 
 func (store *objectiveStore) releaseIssue(id string) {
