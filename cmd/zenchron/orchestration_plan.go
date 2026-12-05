@@ -86,9 +86,12 @@ type objectivePlan struct {
 	WorkflowVersion int    `json:"workflow_version,omitempty"`
 	WorkflowMode    string `json:"workflow_mode,omitempty"`
 	// WorkflowSource explains which record chose WorkflowID (#626); empty for plans before bindings existed.
-	WorkflowSource   string                  `json:"workflow_source,omitempty"`
-	WorkflowGuidance string                  `json:"workflow_guidance,omitempty"`
-	ProfileSnapshots map[string]agentProfile `json:"profile_snapshots,omitempty"`
+	WorkflowSource string `json:"workflow_source,omitempty"`
+	// ObjectiveRevision is the item revision this plan was proposed against; approval requires it to be current.
+	// Zero marks a plan proposed before this field existed, which is approved under the earlier rules.
+	ObjectiveRevision int                     `json:"objective_revision,omitempty"`
+	WorkflowGuidance  string                  `json:"workflow_guidance,omitempty"`
+	ProfileSnapshots  map[string]agentProfile `json:"profile_snapshots,omitempty"`
 	// Hash identifies the plan's content, so an unchanged plan is recognized and not approved twice.
 	Hash string `json:"hash,omitempty"`
 	// Problems says why a proposal is invalid.
