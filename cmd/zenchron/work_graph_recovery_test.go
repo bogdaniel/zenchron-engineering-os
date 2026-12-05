@@ -68,6 +68,22 @@ func TestWorkGraphRecoversAfterRestartWithoutQueueingWorkTwice(t *testing.T) {
 	}
 }
 
+// Remediation never relies on a provider session: after a control-plane restart the next attempt is rebuilt from the
+// durable finding alone.
+func TestRemediationAfterRestartIsRebuiltFromTheDurableFinding(t *testing.T) {
+	harness := newGraphHarness(t)
+	harness.start(harness.reviewedPlan())
+	api, ui := harness.claimUnit("api"), harness.claimUnit("ui")
+	harness.handOff(api, commit(1), "api")
+	harness.handOff(ui, commit(2), "ui")
+	harness.verdict(harness.claimUnit("review-api"), commit(1), blockAPI)
+	harness.restart()
+	remediation := harness.claimUnit("api")
+	if remediation.ID != api.ID || remediation.Attempts != 2 || !strings.Contains(remediation.Prompt, "Header row is missing") {
+		t.Fatalf("remediation after restart = run %s attempt %d, prompt %q", remediation.ID, remediation.Attempts, remediation.Prompt)
+	}
+}
+
 // A diamond A→{B,C}→D runs B and C in parallel only after A, and D only after both.
 func TestDiamondGraphFansOutAfterItsRootAndJoinsAfterBothBranches(t *testing.T) {
 	harness := newGraphHarness(t)
