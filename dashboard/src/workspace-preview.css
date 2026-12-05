@@ -335,3 +335,4 @@
 .workspace-story-entry p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .workspace-story-entry small, .workspace-story-list small { color: #a7a1b8; }
 @media (max-width: 700px) { .workspace-stories { grid-template-columns: minmax(0, 1fr); } }
+.story-upload { display: grid; gap: 4px; color: #a7a1b8; font-size: 11px; }

@@ -52,6 +52,26 @@ test('Live Product Workspace records a client story with an answered question', 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+test('Live story uploads a client document and serves it back to the product', async ({ page }) => {
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto('/?mode=live#workspace');
+  const productID = await page.evaluate(async (name) => {
+    const response = await fetch('/api/v1/products', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, repository_ids: [] }) });
+    return (await response.json()).id as string;
+  }, `Upload shop ${Date.now()}`);
+  await page.goto(`/?mode=live&product=${productID}#workspace`);
+  await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
+  await page.getByRole('textbox', { name: 'New story title' }).fill('Brief');
+  await page.getByRole('button', { name: 'Create story' }).click();
+  await page.getByLabel(/Upload a client document/).setInputFiles({ name: 'brief.txt', mimeType: 'text/plain',
+    buffer: Buffer.from('Ten payment methods and courier rates.') });
+  const link = page.getByRole('link', { name: /Download brief\.txt/ });
+  await expect(link).toBeVisible();
+  const body = await page.evaluate(async (href) => (await fetch(href)).text(), await link.getAttribute('href') ?? '');
+  expect(body).toBe('Ten payment methods and courier rates.');
+});
+
 test('Mock Product Workspace has no Stories tab and requests no stories', async ({ page }) => {
   const requests: string[] = [];
   page.on('request', (request) => { if (request.url().includes('/stories')) requests.push(request.url()); });
