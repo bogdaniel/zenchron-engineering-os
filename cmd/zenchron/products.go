@@ -68,6 +68,8 @@ type productStore struct {
 	repositoryRequests *repositoryRequestStore
 	// checkoutDeletions holds confirmed deletions of removed products' local checkouts (#540).
 	checkoutDeletions *checkoutDeletionStore
+	// stories holds the product's discovery records (#621).
+	stories *storyStore
 	// deletionReserved reports whether a checkout deletion holds the project; such a project cannot be linked to,
 	// or restored with, an active product until the deletion settles.
 	deletionReserved func(projectID string) bool
