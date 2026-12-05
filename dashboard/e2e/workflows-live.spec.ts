@@ -114,11 +114,23 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
     const node = page.locator(`.workflow-canvas .workflow-node.${kind}`);
     await expect(node).toBeVisible();
     return node.evaluate((element) => {
-      const { width, height } = element.getBoundingClientRect();
-      return { width: Math.round(width), height: Math.round(height) };
+      const styles = getComputedStyle(element);
+      const bounds = element.getBoundingClientRect();
+      const title = element.querySelector('b');
+      return {
+        width: styles.width,
+        height: styles.height,
+        renderedWidth: Math.round(bounds.width),
+        renderedHeight: Math.round(bounds.height),
+        titleFits: title !== null && title.getBoundingClientRect().right <= bounds.right - parseFloat(styles.paddingRight),
+      };
     });
   }));
-  expect(compactNodeSizes).toEqual([{ width: 128, height: 53 }, { width: 128, height: 53 }, { width: 128, height: 68 }]);
+  expect(compactNodeSizes).toEqual([
+    { width: '128px', height: '53px', renderedWidth: 128, renderedHeight: 53, titleFits: true },
+    { width: '128px', height: '53px', renderedWidth: 128, renderedHeight: 53, titleFits: true },
+    { width: '128px', height: '68px', renderedWidth: 128, renderedHeight: 68, titleFits: true },
+  ]);
   await page.locator('.workflow-canvas .workflow-node.agent-router').click();
   await expect(page.getByRole('textbox', { name: 'Node Name' })).toHaveValue('Agent Router');
   await expect(page).toHaveScreenshot('workflow-live-populated-desktop.png', { animations: 'disabled' });
