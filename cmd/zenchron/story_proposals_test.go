@@ -1,9 +1,7 @@
 package main
 
 import (
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -29,15 +27,6 @@ func proposalStory(t *testing.T, harness *graphHarness) (story, string, string) 
 	confirmed, unconfirmed := withBoth.Requirements[0].ID, withBoth.Requirements[1].ID
 	decodeStory(t, harness.call(http.MethodPatch, path+"/"+confirmed, `{"status":"confirmed","expected_revision":1}`))
 	return withBoth, confirmed, unconfirmed
-}
-
-func decodeStory(t *testing.T, response *httptest.ResponseRecorder) story {
-	t.Helper()
-	var item story
-	if err := json.NewDecoder(response.Body).Decode(&item); err != nil || response.Code >= 300 {
-		t.Fatalf("story response HTTP %d: %v", response.Code, err)
-	}
-	return item
 }
 
 func TestStoryProposalApprovalCreatesTraceableObjectiveOnce(t *testing.T) {
