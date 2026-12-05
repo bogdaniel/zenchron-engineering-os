@@ -1,0 +1,75 @@
+import { useState } from 'react';
+import { Badge, Button, Select, Text } from '@mantine/core';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { z } from 'zod';
+import { livePageHref } from './livePageHref';
+import { loadProducts } from './productEditor';
+import { projectsSchema } from './projects';
+import { storyRequest } from './storiesData';
+
+const deliverySchema = z.array(z.object({
+  id: z.string(), title: z.string(), kind: z.string(),
+  state: z.enum(['ready', 'blocked', 'planned', 'executing', 'needs_attention', 'completed']),
+  reason: z.string().default(''), plan_revision: z.number().default(0), graph_id: z.string().default(''),
+}));
+const stateTone: Record<string, string> = { ready: 'violet', blocked: 'gray', planned: 'blue', executing: 'teal',
+  needs_attention: 'orange', completed: 'green' };
+
+/**
+ * Delivery of a composite Objective (#629): each child's state from its own plans and WorkGraphs, and proposals for
+ * every ready child with its effective workflow. Each plan still needs its own approval; nothing starts here.
+ */
+export function ObjectiveDelivery({ objectiveID, productID }: { objectiveID: string; productID: string }) {
+  const queryClient = useQueryClient();
+  const delivery = useQuery({ queryKey: ['objective-delivery', objectiveID], retry: false, refetchInterval: 5_000,
+    queryFn: () => storyRequest(`/api/v1/objectives/${encodeURIComponent(objectiveID)}/delivery`, deliverySchema) });
+  const products = useQuery({ queryKey: ['products'], queryFn: loadProducts, retry: false });
+  const projects = useQuery({ queryKey: ['projects'], retry: false, queryFn: () => storyRequest('/api/v1/projects', projectsSchema) });
+  const [projectID, setProjectID] = useState('');
+  const [proposing, setProposing] = useState(false);
+  const [results, setResults] = useState<string[]>([]);
+  const rows = delivery.data ?? [];
+  const ready = rows.filter((row) => row.state === 'ready');
+  const repositoryIDs = products.data?.find((product) => product.id === productID)?.repository_ids ?? [];
+  const checkouts = (projects.data ?? []).filter((project) => repositoryIDs.includes(project.id) && project.worker_status === 'online')
+    .map((project) => ({ value: project.id, label: project.name }));
+
+  async function proposeReady() {
+    setProposing(true);
+    const outcomes: string[] = [];
+    for (const row of ready) {
+      const response = await fetch(`/api/v1/objectives/${encodeURIComponent(row.id)}/plans`, { method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project_id: projectID }) });
+      outcomes.push(response.ok ? `${row.title}: plan proposed`
+        : `${row.title}: ${(await response.text()).trim() || `failed (${response.status})`}`);
+    }
+    setResults(outcomes);
+    setProposing(false);
+    await queryClient.invalidateQueries({ queryKey: ['objective-delivery', objectiveID] });
+  }
+
+  if (delivery.isLoading) return <p role="status">Loading child delivery…</p>;
+  if (delivery.isError) return <div role="alert"><p>Could not load child delivery.</p>
+    <Button size="compact-xs" variant="light" onClick={() => void delivery.refetch()}>Retry</Button></div>;
+  if (!rows.length) return null;
+  return <section className="story-requirements objective-delivery" aria-label="Child delivery">
+    <h4>Child delivery ({rows.filter((row) => row.state === 'completed').length} of {rows.length} completed)</h4>
+    <ul className="story-requirement-list">{rows.map((row) => <li key={row.id} className="story-requirement">
+      <div className="story-requirement-head">
+        <Badge size="xs" variant="light" color={stateTone[row.state]}>{row.state.replace('_', ' ')}</Badge>
+        <a href={livePageHref('objectives', { objective: row.id, tab: 'plan' })}>{row.title}</a>
+        {row.reason && <small>{row.reason}</small>}
+      </div>
+    </li>)}</ul>
+    <div className="objective-github-actions">
+      <Select size="xs" label="Checkout for ready Tasks" data={checkouts} value={projectID || null}
+        placeholder={checkouts.length ? 'Choose a checkout' : 'No online checkout of this product'}
+        onChange={(value) => setProjectID(value ?? '')} />
+      <Button size="xs" disabled={!projectID || !ready.length || proposing} loading={proposing}
+        onClick={() => void proposeReady()}>Propose plans for {ready.length} ready</Button>
+    </div>
+    <p className="story-requirements-note">Each ready child gets a plan from its effective workflow. Approve each plan on
+      the child's Plan tab; independent children then run in parallel WorkGraphs within worker capacity.</p>
+    {results.length > 0 && <Text role="status" component="ul" size="xs" className="objective-delivery-results">{results.map((line) => <li key={line}>{line}</li>)}</Text>}
+  </section>;
+}

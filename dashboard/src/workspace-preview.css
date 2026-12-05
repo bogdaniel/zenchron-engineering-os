@@ -366,3 +366,6 @@
 .objective-github-issue .mantine-Button-root { height: auto; padding: 0 4px; font-size: 10.5px; }
 .requirement-coverage { margin: 0 0 10px; padding-top: 0; border-top: 0; font-size: 11px; }
 .requirement-coverage ul ul { margin: 0; padding-left: 16px; }
+.objective-delivery { margin-bottom: 10px; font-size: 11px; }
+.objective-delivery a { color: #d8d3e2; }
+.objective-delivery-results { margin: 4px 0 0; padding-left: 16px; }
