@@ -1,3 +1,4 @@
+import { useMediaQuery } from '@mantine/hooks';
 import { useEffect, useState } from 'react';
 import { Badge, Button, Textarea } from '@mantine/core';
 import { IconGitPullRequest } from '@tabler/icons-react';
@@ -127,6 +128,36 @@ export function WorkGraphView({ graph, source, showRunLinks = false }: {
   }, [graph.id, requestedPublication]);
   const finished = graph.status === 'completed' || graph.status === 'cancelled';
   const done = graph.units.filter((unit) => unit.state === 'completed').length;
+  // #618: on phones the graph is a dedicated detail with sections instead of one long page; every section is
+  // derived from this graph record and offers only the actions the desktop view offers.
+  const compact = useMediaQuery('(max-width: 600px)');
+  const [section, setSection] = useState<GraphSection>('overview');
+  const decisions = openDecisions(graph);
+  if (compact) {
+    return <section className="work-graph work-graph-compact" aria-label={`Work graph for ${graph.objective_title}`}>
+      <div className="work-graph-head"><StateBadge state={graph.status} />
+        <span>{done} of {graph.units.length} units done</span></div>
+      <GraphSectionTabs graphID={graph.id} section={section} onSection={setSection} openDecisions={decisions.length} />
+      <div role="tabpanel" id={`work-graph-${graph.id}-${section}`} aria-labelledby={`work-graph-${graph.id}-tab-${section}`}>
+        {section === 'overview' && <>
+          <p className="work-graph-summary">Plan revision {graph.plan_revision} · {graph.project_name} · up to {graph.max_parallel} in parallel</p>
+          <ul className="work-graph-states" aria-label="Units by state">{graphStates(graph).map(([state, count]) =>
+            <li key={state}><StateBadge state={state} /> {count}</li>)}</ul>
+          {!finished && <Button size="compact-xs" variant="default" disabled={!source.cancel} title={source.readOnlyReason || undefined}
+            onClick={() => { setError(''); source.cancel?.(graph.id).catch((cause: Error) => setError(cause.message)); }}>
+            Cancel work</Button>}
+          {error && <p className="work-unit-failure" role="alert">{error}</p>}
+        </>}
+        {section === 'units' && <ul className="work-units" aria-label="Work units">
+          {graph.units.map((unit) => <Unit key={unit.key} graph={graph} unit={unit} source={source} showRunLinks={showRunLinks} />)}
+        </ul>}
+        {section === 'decisions' && (decisions.length
+          ? decisions.map((request) => <Decision key={request.id} graph={graph} request={request} source={source} />)
+          : <p>No decision waits for a person.</p>)}
+        {section === 'activity' && <GraphMessages messages={graph.messages} />}
+      </div>
+    </section>;
+  }
   return <section className="work-graph" aria-label={`Work graph for ${graph.objective_title}`}>
     <div className="work-graph-head">
       <StateBadge state={graph.status} />
@@ -144,4 +175,36 @@ export function WorkGraphView({ graph, source, showRunLinks = false }: {
     </ul>
     <GraphMessages messages={graph.messages} />
   </section>;
+}
+
+type GraphSection = 'overview' | 'units' | 'decisions' | 'activity';
+const graphSections: [GraphSection, string][] = [['overview', 'Overview'], ['units', 'Units'], ['decisions', 'Decisions'], ['activity', 'Activity']];
+
+/** Units counted by state, in a stable order. */
+function graphStates(graph: WorkGraph): [string, number][] {
+  const counts = new Map<string, number>();
+  for (const unit of graph.units) counts.set(unit.state, (counts.get(unit.state) ?? 0) + 1);
+  return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+
+/** Section tabs of the phone WorkGraph detail, following the WAI-ARIA tabs pattern. */
+function GraphSectionTabs({ graphID, section, onSection, openDecisions: open }: {
+  graphID: string; section: GraphSection; onSection: (section: GraphSection) => void; openDecisions: number;
+}) {
+  function onKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
+    const index = graphSections.findIndex(([id]) => id === section);
+    const next = event.key === 'ArrowRight' ? (index + 1) % graphSections.length
+      : event.key === 'ArrowLeft' ? (index + graphSections.length - 1) % graphSections.length
+        : event.key === 'Home' ? 0 : event.key === 'End' ? graphSections.length - 1 : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    onSection(graphSections[next][0]);
+    document.getElementById(`work-graph-${graphID}-tab-${graphSections[next][0]}`)?.focus();
+  }
+  return <div className="work-graph-sections" role="tablist" aria-label="Work graph sections">
+    {graphSections.map(([id, label]) => <button key={id} type="button" role="tab" id={`work-graph-${graphID}-tab-${id}`}
+      aria-selected={section === id} aria-controls={`work-graph-${graphID}-${id}`} tabIndex={section === id ? 0 : -1}
+      className={section === id ? 'active' : ''} onKeyDown={onKeyDown} onClick={() => onSection(id)}>
+      {label}{id === 'decisions' && open > 0 && ` (${open})`}</button>)}
+  </div>;
 }

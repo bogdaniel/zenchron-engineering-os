@@ -57,6 +57,12 @@ flowchart LR
 
 ### Plans
 
+- Mobile WorkGraph detail (#618): at widths up to 600 px the WorkGraph under Objective → Plan is a dedicated detail
+  with **Overview**, **Units**, **Decisions** and **Activity** section tabs (WAI-ARIA tabs, arrow keys). Every section is
+  derived from the same graph record and offers only the desktop's actions (cancel, retry, resolve decision); Mock keeps
+  them disabled. The route stays Objectives → Plan, so the selected objective and its tabs are the back navigation; the
+  bottom navigation has no Objectives item and keeps its current selection. The Workflow Builder (`#workflows`) is not
+  the execution view.
 - **Source check at approval.** Approving a plan for a GitHub repository first queues a source-check run on the
   plan's worker (`verify_source`; no provider, no worktree). The approve request answers 202 while it runs, and the
   dashboard asks again until it finishes. Approval then proceeds only on a check that succeeded within the last two
