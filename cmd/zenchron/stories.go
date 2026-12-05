@@ -217,6 +217,9 @@ func (store *storyStore) create(w http.ResponseWriter, r *http.Request) {
 	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	if !store.writableLocked(w, r, productID) {
+		return
+	}
 	store.items[id] = item
 	if err := store.persistLocked(); err != nil {
 		delete(store.items, id)
@@ -224,6 +227,22 @@ func (store *storyStore) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, item)
+}
+
+// writableLocked rechecks, under store.mu, that the caller may still write to the product. Product archiving takes
+// store.mu around its commit, so a write either finishes before an archive or sees the archived product; a grant
+// removed since the first check is seen here too. The caller holds store.mu.
+func (store *storyStore) writableLocked(w http.ResponseWriter, r *http.Request, productID string) bool {
+	item, exists := store.products.get(productID)
+	if !exists || !item.visible(accessFor(r)) {
+		http.NotFound(w, r)
+		return false
+	}
+	if !item.active() {
+		http.Error(w, "archived products do not accept new discovery records", http.StatusConflict)
+		return false
+	}
+	return true
 }
 
 // visibleStory returns the story by path id, or writes 404 when it is missing or its product is not visible.
@@ -295,6 +314,9 @@ func (store *storyStore) appendEntry(w http.ResponseWriter, r *http.Request) {
 	defer store.mu.Unlock()
 	// Reread under the lock so concurrent appends both land in order.
 	item := store.items[strings.ToLower(r.PathValue("id"))]
+	if !store.writableLocked(w, r, item.ProductID) {
+		return
+	}
 	if len(item.Entries) >= maxStoryEntries {
 		http.Error(w, fmt.Sprintf("a story holds at most %d entries", maxStoryEntries), http.StatusConflict)
 		return
