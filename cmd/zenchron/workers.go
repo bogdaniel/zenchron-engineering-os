@@ -166,6 +166,7 @@ func newMuxWithStores(
 	}
 	mux := http.NewServeMux()
 	runs.graphs.routes(mux)
+	products.stories.runs, runs.stories = runs, products.stories
 	products.stories.routes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "revision": os.Getenv("ZENCHRON_RELEASE_REVISION")})

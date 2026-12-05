@@ -236,12 +236,17 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusCreated, publicPlan(plan))
 }
 
+// readOnlyCLIProfile reports whether a profile may run a non-code pass: active, a local CLI, and unable to write code.
+func readOnlyCLIProfile(profile agentProfile) bool {
+	return profile.Status == "active" && workerapi.IsCLIProvider(profile.Provider) && !slices.Contains(profile.Tools, "code.write")
+}
+
 // queuePlanner queues the run in which a read-only agent proposes a plan for the objective.
 func (store *workGraphStore) queuePlanner(
 	item objective, project projectRecord, agentID, user string,
 ) (agentRun, int, string) {
 	profile, exists := store.agentProfiles()[agentID]
-	if !exists || profile.Status != "active" || !workerapi.IsCLIProvider(profile.Provider) || slices.Contains(profile.Tools, "code.write") {
+	if !exists || !readOnlyCLIProfile(profile) {
 		return agentRun{}, http.StatusConflict, "planner_agent_id must name an active, read-only Codex or Claude Code profile"
 	}
 	prompt := "Plan the engineering work for this objective: " + item.Title

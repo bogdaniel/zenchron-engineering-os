@@ -127,7 +127,9 @@ type agentRunStore struct {
 	webhookSecret []byte
 	deliveries    *webhookDeliveries
 	// graphs advances WorkGraphs from run outcomes; nil when no orchestration store is wired.
-	graphs   *workGraphStore
+	graphs *workGraphStore
+	// stories supplies the context of story discovery runs; nil when no story store is wired.
+	stories  *storyStore
 	quiesced bool
 }
 
@@ -478,7 +480,7 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, workerapi.AgentRunCommand{
 		ID: selected.ID, ProjectID: selected.ProjectID, Branch: selected.Branch, BaseBranch: selected.BaseBranch,
 		Repository: selected.Repository, StartCommit: selected.StartCommit, VerifySource: selected.VerifySource,
-		Prompt: agentRunPrompt(selected) + store.graphs.runContext(selected), Attempts: selected.Attempts,
+		Prompt: agentRunPrompt(selected) + store.graphs.runContext(selected) + store.stories.discoveryContext(selected.ID), Attempts: selected.Attempts,
 		PublishPullRequest: selected.PublishOnly, Merge: selected.Merge,
 		PublishCommit: store.publicationCommit(selected),
 		PublishOnly:   selected.PublishOnly,
