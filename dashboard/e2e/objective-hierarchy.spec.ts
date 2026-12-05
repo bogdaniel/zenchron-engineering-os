@@ -102,5 +102,11 @@ test('Mock objective hierarchy stays in the preview and fits mobile', async ({ p
   await structure.getByRole('button', { name: /Engineering objective 11/ }).click();
   await expect(page.getByRole('region', { name: 'Structure' })).toContainText('Depends on (1)');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  // Mock offers the same Tree view as Live, built from the illustrative hierarchy.
+  await page.getByRole('group', { name: 'Objective views' }).getByRole('button', { name: 'Tree' }).click();
+  const tree = page.getByRole('tree', { name: 'Objective backlog' });
+  await expect(tree.getByRole('treeitem', { name: /Expand test coverage/ }).first()
+    .getByRole('treeitem', { name: /Engineering objective 11/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(requests).toEqual([]);
 });
