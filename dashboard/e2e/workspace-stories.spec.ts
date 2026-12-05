@@ -64,8 +64,8 @@ test('Live story uploads a client document and serves it back to the product', a
   await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
   await page.getByRole('textbox', { name: 'New story title' }).fill('Brief');
   await page.getByRole('button', { name: 'Create story' }).click();
-  await page.getByLabel(/Upload a client document/).setInputFiles({ name: 'brief.txt', mimeType: 'text/plain',
-    buffer: Buffer.from('Ten payment methods and courier rates.') });
+  await page.getByLabel(/Upload a client document/).setInputFiles(
+    decodeURIComponent(new URL('./fixture-files/brief.txt', import.meta.url).pathname));
   const link = page.getByRole('link', { name: /Download brief\.txt/ });
   await expect(link).toBeVisible();
   const body = await page.evaluate(async (href) => (await fetch(href)).text(), await link.getAttribute('href') ?? '');
