@@ -40,6 +40,8 @@ type objective struct {
 	DecomposedByRun string              `json:"decomposed_by_run,omitempty"`
 	// GitHubIssue is the issue that tracks this item in a product repository (#628).
 	GitHubIssue *gitHubIssueLink `json:"github_issue,omitempty"`
+	// Acceptance is a person's acceptance after delivery (#630); leaving completed clears it.
+	Acceptance *objectiveAcceptance `json:"acceptance,omitempty"`
 	// RequirementRefs pin the story requirement revisions an approved proposal delivered (#623).
 	RequirementRefs []requirementRef `json:"requirement_refs,omitempty"`
 }
@@ -430,6 +432,9 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 	}
 	if item.Status == "completed" {
 		item.Progress = 100
+	}
+	if item.Status != "completed" {
+		item.Acceptance = nil
 	}
 	item.Revision++
 	item.UpdatedAt = time.Now().UTC()
