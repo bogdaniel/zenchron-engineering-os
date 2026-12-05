@@ -27,6 +27,8 @@ func (store *storyStore) saveProposal(w http.ResponseWriter, r *http.Request) {
 	}
 	previous := item
 	item.Proposals = slices.Clone(item.Proposals)
+	// A pending approval is finished before any change, so nothing can alter a proposal after it was approved.
+	store.recoverApprovalsLocked(&item)
 	proposalID := strings.ToLower(r.PathValue("proposal"))
 	if proposalID == "" {
 		proposal := objectiveProposal{Kind: kindObjective, ProposedBy: by}
@@ -87,6 +89,9 @@ func (store *storyStore) approveProposal(w http.ResponseWriter, r *http.Request)
 	if !store.writableLocked(w, r, item.ProductID) {
 		return
 	}
+	previous := item
+	item.Proposals = slices.Clone(item.Proposals)
+	store.recoverApprovalsLocked(&item)
 	index := slices.IndexFunc(item.Proposals, func(existing objectiveProposal) bool {
 		return existing.ID == strings.ToLower(r.PathValue("proposal"))
 	})
@@ -107,17 +112,11 @@ func (store *storyStore) approveProposal(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "requirement "+stale+" changed after this proposal was made; edit or re-propose it so the change is reviewed", http.StatusConflict)
 		return
 	}
-	created, exists := store.objectives.get(proposal.ID)
-	if !exists {
-		var status int
-		var err error
-		if created, status, err = store.objectives.insert(access, item.workItemFor(proposal, by, input.ParentID)); err != nil {
-			http.Error(w, err.Error(), status)
-			return
-		}
+	created, status, err := store.objectives.insert(access, item.workItemFor(proposal, by, input.ParentID))
+	if err != nil {
+		http.Error(w, err.Error(), status)
+		return
 	}
-	previous := item
-	item.Proposals = slices.Clone(item.Proposals)
 	proposal.Status, proposal.DecidedBy, proposal.ObjectiveID = proposalApproved, by, created.ID
 	proposal.Revision++
 	proposal.UpdatedAt = time.Now().UTC()
@@ -134,12 +133,14 @@ func (item story) workItemFor(proposal objectiveProposal, by, parentID string) o
 	}
 	return objective{ID: proposal.ID, Title: proposal.Title, Description: proposal.Description, ProductID: item.ProductID,
 		Owner: by, Status: "in_progress", CreatedAt: now, UpdatedAt: now, CreatedBy: by, Kind: proposal.Kind,
-		ParentID: strings.ToLower(parentID), Revision: 1, RequirementRefs: refs}
+		ParentID: strings.ToLower(parentID), Revision: 1, RequirementRefs: refs,
+		Proposal: &proposalReceipt{StoryID: item.ID, Revision: proposal.Revision}}
 }
 
-// recoverApprovalsLocked finishes approvals whose work item was created but whose story write then failed: the
-// item carries the proposal's ID, so a proposed proposal with an existing item is marked approved. The caller holds
-// store.mu; it only reads the objective store, keeping the stories-then-objectives lock order.
+// recoverApprovalsLocked finishes approvals whose work item was created but whose story write then failed. The item
+// carries the proposal's ID and a receipt of the story and the exact proposal revision approved; only a proposal that
+// is still at that revision is marked approved, attributed to the item's creator. The caller holds store.mu; it only
+// reads the objective store, keeping the stories-then-objectives lock order.
 func (store *storyStore) recoverApprovalsLocked(item *story) bool {
 	if store.objectives == nil {
 		return false
@@ -150,7 +151,7 @@ func (store *storyStore) recoverApprovalsLocked(item *story) bool {
 			continue
 		}
 		created, exists := store.objectives.get(proposal.ID)
-		if !exists {
+		if !exists || created.Proposal == nil || created.Proposal.StoryID != item.ID || created.Proposal.Revision != proposal.Revision {
 			continue
 		}
 		proposal.Status, proposal.ObjectiveID, proposal.DecidedBy = proposalApproved, created.ID, created.CreatedBy
