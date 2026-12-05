@@ -93,4 +93,11 @@ func TestObjectiveDeliveryOrdersChildTasksByDependenciesAndPlans(t *testing.T) {
 	if unit := harness.unit("integrate"); unit.State != unitQueued {
 		t.Fatalf("integration did not resume after the dependency completed: %s", unit.State)
 	}
+	// Work already queued is not leased while the dependency is open again; it is leased once it completes.
+	harness.call(http.MethodPatch, "/api/v1/objectives/"+catalog.ID, `{"status":"in_progress"}`)
+	harness.nothingToClaim()
+	harness.call(http.MethodPatch, "/api/v1/objectives/"+catalog.ID, `{"status":"completed"}`)
+	if integration := harness.claimUnit("integrate"); integration.ID == "" {
+		t.Fatal("queued integration was not leased after the dependency completed")
+	}
 }
