@@ -8,6 +8,7 @@ const coverageSchema = z.array(z.object({
   story_id: z.string(), story_title: z.string(), requirement_id: z.string(), statement: z.string(), revision: z.number(),
   covered: z.boolean(), delivered: z.boolean(), impacted: z.boolean(),
   items: z.array(z.object({ id: z.string(), title: z.string(), kind: z.string(), status: z.string(), accepted: z.boolean(),
+    acceptance_basis: z.enum(['work_graphs', 'attestation', '']).default(''),
     revision: z.number(), stale: z.boolean() })),
 }));
 
@@ -35,7 +36,7 @@ export function RequirementCoverage({ productID }: { productID: string }) {
         <p>{row.statement}</p>
         {row.items.length > 0 && <ul aria-label={`Work delivering ${row.statement}`}>{row.items.map((item) => <li key={item.id}>
           <a href={livePageHref('objectives', { objective: item.id })}>{item.title}</a> · {item.status.replace('_', ' ')}
-          {item.accepted && ' · accepted'}{item.stale && ` · approved at revision ${item.revision}`}</li>)}</ul>}
+          {item.accepted && (item.acceptance_basis === 'work_graphs' ? ' · accepted (verified by WorkGraph)' : ' · accepted (attested manually)')}{item.stale && ` · approved at revision ${item.revision}`}</li>)}</ul>}
       </li>)}</ul>}
   </section>;
 }

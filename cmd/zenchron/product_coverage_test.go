@@ -126,6 +126,11 @@ func TestAcceptanceEvidenceFollowsTheCurrentScope(t *testing.T) {
 	decodeStory(t, harness.call(http.MethodPatch, "/api/v1/stories/"+item.ID+"/requirements/"+confirmed,
 		`{"statement":"Ten payment methods including Apple Pay","expected_revision":2}`))
 	done = mustGet(t, harness, objectiveID)
+	// Acceptance is a person's decision: an unauthenticated remote client is refused outright.
+	if code := harness.callFrom("203.0.113.7:41000", http.MethodPost, "/api/v1/objectives/"+objectiveID+"/accept",
+		`{"expected_revision":`+strconv.Itoa(done.Revision)+`,"evidence":"Demoed","attest":true}`).Code; code != http.StatusForbidden {
+		t.Fatalf("remote unauthenticated acceptance = %d, want 403", code)
+	}
 	if code := harness.call(http.MethodPost, "/api/v1/objectives/"+objectiveID+"/accept",
 		`{"expected_revision":`+strconv.Itoa(done.Revision)+`,"evidence":"Demoed","attest":true}`).Code; code != http.StatusConflict {
 		t.Fatalf("accepting while a delivered requirement changed = %d, want 409", code)
