@@ -210,6 +210,7 @@ func newMuxWithStores(
 	mux.HandleFunc("POST /api/v1/objectives/{id}/decomposition", objectives.requestDecomposition)
 	mux.HandleFunc("POST /api/v1/objectives/{id}/github-issue", objectives.linkGitHubIssue)
 	mux.HandleFunc("POST /api/v1/objectives/{id}/github-issue/refresh", objectives.refreshGitHubIssue)
+	mux.HandleFunc("POST /api/v1/objectives/{id}/specification", objectives.publishSpecification)
 	mux.HandleFunc("GET /api/v1/workflows", workflows.list)
 	mux.HandleFunc("POST /api/v1/workflows", workflows.create)
 	mux.HandleFunc("PUT /api/v1/workflows/{id}", workflows.save)
