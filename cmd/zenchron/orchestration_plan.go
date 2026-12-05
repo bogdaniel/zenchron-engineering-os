@@ -81,10 +81,12 @@ type objectivePlan struct {
 	ProductKnowledgeRevision      int    `json:"product_knowledge_revision,omitempty"`
 	OrganizationKnowledgeRevision int    `json:"organization_knowledge_revision,omitempty"`
 	// Repository is the repository of the project when the plan was proposed; reading the plan needs a grant for it.
-	Repository       string                  `json:"repository,omitempty"`
-	WorkflowID       string                  `json:"workflow_id,omitempty"`
-	WorkflowVersion  int                     `json:"workflow_version,omitempty"`
-	WorkflowMode     string                  `json:"workflow_mode,omitempty"`
+	Repository      string `json:"repository,omitempty"`
+	WorkflowID      string `json:"workflow_id,omitempty"`
+	WorkflowVersion int    `json:"workflow_version,omitempty"`
+	WorkflowMode    string `json:"workflow_mode,omitempty"`
+	// WorkflowSource explains which record chose WorkflowID (#626); empty for plans before bindings existed.
+	WorkflowSource   string                  `json:"workflow_source,omitempty"`
 	WorkflowGuidance string                  `json:"workflow_guidance,omitempty"`
 	ProfileSnapshots map[string]agentProfile `json:"profile_snapshots,omitempty"`
 	// Hash identifies the plan's content, so an unchanged plan is recognized and not approved twice.

@@ -177,9 +177,10 @@ func TestUnlinkedPlannerRunCannotBeClaimedAfterRestart(t *testing.T) {
 	}
 }
 
-func TestProductDefaultWorkflowIsPinnedIntoNewPlan(t *testing.T) {
-	harness := newGraphHarness(t)
-	createdWorkflow := harness.call(http.MethodPost, "/api/v1/workflows", `{"name":"Product workflow","description":"Build and integrate"}`)
+// saveCompilableWorkflow saves a build-and-integrate workflow the harness can compile into a plan.
+func saveCompilableWorkflow(t *testing.T, harness *graphHarness, name string) workflow {
+	t.Helper()
+	createdWorkflow := harness.call(http.MethodPost, "/api/v1/workflows", `{"name":"`+name+`","description":"Build and integrate"}`)
 	var definition workflow
 	if err := json.NewDecoder(createdWorkflow.Body).Decode(&definition); err != nil || createdWorkflow.Code != http.StatusCreated {
 		t.Fatalf("create workflow: decode error %v, HTTP %d", err, createdWorkflow.Code)
@@ -206,6 +207,12 @@ func TestProductDefaultWorkflowIsPinnedIntoNewPlan(t *testing.T) {
 		t.Fatalf("save workflow returned HTTP %d: %s", saved.Code, saved.Body)
 	}
 	definition.Version++
+	return definition
+}
+
+func TestProductDefaultWorkflowIsPinnedIntoNewPlan(t *testing.T) {
+	harness := newGraphHarness(t)
+	definition := saveCompilableWorkflow(t, harness, "Product workflow")
 	products := harness.store.graphs.objectives.products
 	products.workflows = harness.store.graphs.workflows
 	configured := product{ID: strings.Repeat("d", 32), Name: "Configured product", DefaultWorkflowID: definition.ID,
@@ -221,7 +228,7 @@ func TestProductDefaultWorkflowIsPinnedIntoNewPlan(t *testing.T) {
 	harness.objectiveID = objective.ID
 	plan, response := harness.propose(`{"project_id":"` + testProjectID + `"}`)
 	if response.StatusCode != http.StatusCreated || plan.WorkflowID != definition.ID || plan.WorkflowVersion != definition.Version ||
-		plan.WorkflowMode != workflowModeCompiled || len(plan.Units) != 2 {
+		plan.WorkflowMode != workflowModeCompiled || len(plan.Units) != 2 || plan.WorkflowSource != "product default" {
 		t.Fatalf("plan did not use and pin the product workflow: HTTP %d plan %#v", response.StatusCode, plan)
 	}
 	manual, response := harness.propose(harness.planBody(
