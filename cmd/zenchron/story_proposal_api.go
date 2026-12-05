@@ -97,6 +97,10 @@ func (store *storyStore) approveProposal(w http.ResponseWriter, r *http.Request)
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
+	if stale := item.changedSince(proposal.RequirementIDs, proposal.RequirementRevisions); stale != "" {
+		http.Error(w, "requirement "+stale+" changed after this proposal was made; edit or re-propose it so the change is reviewed", http.StatusConflict)
+		return
+	}
 	created, exists := store.objectives.get(proposal.ID)
 	if !exists {
 		var status int
@@ -120,10 +124,34 @@ func (item story) workItemFor(proposal objectiveProposal, by, parentID string) o
 	now := time.Now().UTC()
 	refs := make([]requirementRef, 0, len(proposal.RequirementIDs))
 	for _, id := range proposal.RequirementIDs {
-		found, _ := item.requirementByID(id)
-		refs = append(refs, requirementRef{StoryID: item.ID, RequirementID: id, Revision: found.current().Revision})
+		refs = append(refs, requirementRef{StoryID: item.ID, RequirementID: id, Revision: proposal.RequirementRevisions[id]})
 	}
 	return objective{ID: proposal.ID, Title: proposal.Title, Description: proposal.Description, ProductID: item.ProductID,
 		Owner: by, Status: "in_progress", CreatedAt: now, UpdatedAt: now, CreatedBy: by, Kind: proposal.Kind,
 		ParentID: strings.ToLower(parentID), Revision: 1, RequirementRefs: refs}
+}
+
+// recoverApprovalsLocked finishes approvals whose work item was created but whose story write then failed: the
+// item carries the proposal's ID, so a proposed proposal with an existing item is marked approved. The caller holds
+// store.mu; it only reads the objective store, keeping the stories-then-objectives lock order.
+func (store *storyStore) recoverApprovalsLocked(item *story) bool {
+	if store.objectives == nil {
+		return false
+	}
+	recovered := false
+	for index, proposal := range item.Proposals {
+		if proposal.Status != proposalProposed {
+			continue
+		}
+		created, exists := store.objectives.get(proposal.ID)
+		if !exists {
+			continue
+		}
+		proposal.Status, proposal.ObjectiveID, proposal.DecidedBy = proposalApproved, created.ID, created.CreatedBy
+		proposal.Revision++
+		proposal.UpdatedAt = time.Now().UTC()
+		item.Proposals[index] = proposal
+		recovered = true
+	}
+	return recovered
 }
