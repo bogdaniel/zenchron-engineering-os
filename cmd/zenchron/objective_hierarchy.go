@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 )
@@ -83,6 +84,52 @@ func (store *objectiveStore) dependsOnLocked(from, target string, visited map[st
 	return false
 }
 
+// deliveryCycle reports whether the items' delivery order is impossible. Two edges order delivery: a dependency must
+// finish before its dependant, and a child before its parent. Each graph can be acyclic on its own while the
+// combination is not, for example a child that depends on its own parent.
+// ponytail: whole-graph DFS per write, fine for local workspaces below ~10k items; index edges if this grows.
+func deliveryCycle(items map[string]objective) bool {
+	before := map[string][]string{}
+	for id, item := range items {
+		before[id] = append(before[id], item.DependsOn...)
+		if item.ParentID != "" {
+			before[item.ParentID] = append(before[item.ParentID], id)
+		}
+	}
+	const unvisited, active, done = 0, 1, 2
+	state := map[string]int{}
+	var visit func(id string) bool
+	visit = func(id string) bool {
+		switch state[id] {
+		case active:
+			return true
+		case done:
+			return false
+		}
+		state[id] = active
+		for _, next := range before[id] {
+			if visit(next) {
+				return true
+			}
+		}
+		state[id] = done
+		return false
+	}
+	for id := range items {
+		if state[id] == unvisited && visit(id) {
+			return true
+		}
+	}
+	return false
+}
+
+// deliveryCycleWithLocked reports whether storing item would make delivery order impossible. The caller holds store.mu.
+func (store *objectiveStore) deliveryCycleWithLocked(item objective) bool {
+	items := maps.Clone(store.items)
+	items[item.ID] = item
+	return deliveryCycle(items)
+}
+
 func validWorkItemKind(kind string) bool {
 	return kind == kindObjective || kind == kindTask || kind == kindSubtask
 }
@@ -96,6 +143,29 @@ func allowedParentKind(kind, parentKind string) bool {
 		return parentKind == kindTask || parentKind == kindSubtask
 	}
 	return false
+}
+
+// hierarchyProblem checks a whole snapshot the way runtime writes are checked: kind nesting, same product, a
+// parent for every Subtask, no cycles, and at most maxHierarchyDepth levels. Loading uses it so malformed persisted
+// state is refused at startup instead of surviving until the next write.
+func hierarchyProblem(items map[string]objective) error {
+	for id, item := range items {
+		if item.Kind == kindSubtask && item.ParentID == "" {
+			return fmt.Errorf("subtask %q has no parent", id)
+		}
+		depth := 1
+		for current := item; current.ParentID != ""; depth++ {
+			parent, exists := items[current.ParentID]
+			if !exists || !allowedParentKind(current.Kind, parent.Kind) || parent.ProductID != current.ProductID {
+				return fmt.Errorf("invalid parent for %q", current.ID)
+			}
+			if parent.ID == id || depth >= maxHierarchyDepth {
+				return fmt.Errorf("hierarchy of %q has a cycle or exceeds %d levels", id, maxHierarchyDepth)
+			}
+			current = parent
+		}
+	}
+	return nil
 }
 
 // migrateLegacyObjective fills v2 fields on records written before hierarchy existed.
@@ -166,7 +236,13 @@ func (store *objectiveStore) checkPlacementLocked(access requestAccess, item obj
 	if err := store.checkParentLocked(access, item, item.ParentID); err != nil {
 		return err
 	}
-	return store.checkDependenciesLocked(access, item, item.DependsOn)
+	if err := store.checkDependenciesLocked(access, item, item.DependsOn); err != nil {
+		return err
+	}
+	if store.deliveryCycleWithLocked(item) {
+		return fmt.Errorf("this parent and dependencies would make delivery order impossible (an item would wait for its own parent or child)")
+	}
+	return nil
 }
 
 // hasRelationOutsideProductLocked reports whether moving id to productID would split it from a child or from an
