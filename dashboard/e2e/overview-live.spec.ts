@@ -12,7 +12,10 @@ async function useLiveSession(page: Page) {
 
 test('Live Overview lists pending plan approvals from Action Required and links to the exact revision', async ({ page }) => {
   await page.setViewportSize({ width: 1672, height: 941 });
+  await page.clock.install({ time: new Date('2026-12-05T12:00:00Z') });
   await useLiveSession(page);
+  const consoleErrors: string[] = [];
+  page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   let actionReads = 0;
   await page.route('**/api/v1/action-required', async (route) => {
     actionReads++;
@@ -31,13 +34,36 @@ test('Live Overview lists pending plan approvals from Action Required and links 
   await expect(approvals).toHaveCount(1);
   await expect(approvals.first().getByRole('link')).toHaveText('Review checkout flow');
   await expect(approvals.first().locator('small')).toHaveText('Plan revision 4');
-  await expect(approvals.first().getByRole('link')).toHaveAttribute('href',
+  await expect(approvals.nth(0).getByRole('link')).toHaveAttribute('href',
     '/?objective=objective-1&tab=plan&plan_revision=4&mode=live#objectives');
   await expect(approvals.first().getByText('Pending')).toBeVisible();
   expect(actionReads).toBe(1);
   await expect(page.locator('.plan-panel')).toHaveScreenshot('overview-live-pending-approval-panel.png', {
     animations: 'disabled',
   });
+});
+
+test('Live Overview keeps duplicate approval titles as separate rows', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-05T12:00:00Z') });
+  await useLiveSession(page);
+  const consoleErrors: string[] = [];
+  page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
+  await page.route('**/api/v1/action-required', (route) => route.fulfill(json([
+    { id: 'plan:objective-1:4', kind: 'plan_approval', objective_id: 'objective-1',
+      objective_title: 'Review checkout flow', plan_revision: 4, stage: 'Plan approval',
+      subject: 'Add checkout validation', reason: 'Approval is needed.', options: [], can_act: true },
+    { id: 'plan:objective-2:4', kind: 'plan_approval', objective_id: 'objective-2',
+      objective_title: 'Review checkout flow', plan_revision: 4, stage: 'Plan approval',
+      subject: 'Add checkout validation', reason: 'Approval is needed.', options: [], can_act: true },
+  ])));
+  await page.goto('/?mode=live#overview');
+  const approvals = page.locator('.preview-approval-list > div');
+  await expect(approvals).toHaveCount(2);
+  await expect(approvals.nth(0).getByRole('link')).toHaveAttribute('href',
+    '/?objective=objective-1&tab=plan&plan_revision=4&mode=live#objectives');
+  await expect(approvals.nth(1).getByRole('link')).toHaveAttribute('href',
+    '/?objective=objective-2&tab=plan&plan_revision=4&mode=live#objectives');
+  expect(consoleErrors.some((message) => message.includes('same key'))).toBe(false);
 });
 
 test('Live Overview shows the pending plan approval load before the response arrives', async ({ page }) => {

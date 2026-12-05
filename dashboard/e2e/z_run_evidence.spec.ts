@@ -252,7 +252,7 @@ for (const viewport of viewports) {
   });
 }
 
-test('Reviews explains when a selected run has no summary and when no run is selected', async ({ page }) => {
+test('Reviews explains selected, unavailable, and unselected run summaries', async ({ page }) => {
   await mockWorkspace(page, { providerReady: true });
   let runs: unknown[] = [{ ...evidenceRun, output: undefined, error: undefined }];
   await page.route('**/api/v1/agent-runs', (route) => route.fulfill(json(runs)));
@@ -261,6 +261,11 @@ test('Reviews explains when a selected run has no summary and when no run is sel
   const summaryCopy = page.locator('.reviews-summary-copy');
   await expect(summaryCopy).toHaveText('No review summary was recorded for this run.');
   await expect(summaryCopy).not.toContainText('Select a local branch');
+
+  runs = [{ ...evidenceRun, output: '    const value = 1;\n    console.log(value);' }];
+  await page.reload();
+  await page.getByRole('button', { name: 'Local branches' }).click();
+  await expect(page.locator('.reviews-summary-copy pre code')).toHaveText('const value = 1;\nconsole.log(value);');
 
   runs = [];
   await page.reload();

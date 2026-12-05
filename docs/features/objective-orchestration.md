@@ -34,9 +34,13 @@ flowchart LR
   Plans -->|persist cancellation intent first| Graphs
   Reconcile -->|retry cancelled graph run stops before lease| Runs
   subgraph Worker["zenchron-worker (ZENCHRON_WORKER_CONCURRENCY slots)"]
-    Dispatch[dispatch] --> BaseGuard["product-base guard<br/>fetch origin default; reject unrelated history or a different commit<br/>before worktree/provider"]
+    Dispatch[dispatch] --> BaseChoice{"Pinned graph startCommit or agent-run base?"}
+    BaseChoice -->|no| BaseGuard["product-base guard<br/>fetch origin default; reject unrelated history or a different commit<br/>before worktree/provider"]
+    BaseChoice -->|yes| PinnedBase["Use graph startCommit or agent-run base<br/>verify graph commit exists when creating a worktree"]
     BaseGuard --> Agent["agent run<br/>worktree + Codex or Claude Code"]
     BaseGuard --> Merge["integration run<br/>worktree + git merge"]
+    PinnedBase --> Agent
+    PinnedBase --> Merge
     Dispatch --> SourceCheck["source check<br/>fetch origin default; local base == origin?<br/>no provider, no worktree"]
     Agent --> Verify[verification]
     Merge --> Verify

@@ -56,7 +56,7 @@ export type OverviewSource = {
   allActivity: OverviewActivity[];
   objectives: { key: string; title: string; progress: number; status: string; atRisk: boolean }[];
   objectivesEmpty: string;
-  approvals: { title: string; pending: boolean; detail?: string; href?: string }[];
+  approvals: { key: string; title: string; pending: boolean; detail?: string; href?: string }[];
   approvalsEmpty?: OverviewNote;
   agentRuns: { key: string; icon: ReactNode; name: string; detail?: string; status: string; pending: boolean; time: string }[];
   agentRunsEmpty: string;
@@ -154,7 +154,7 @@ export function useLiveOverview(data: OverviewLiveData, enabled: boolean): Overv
   const workerLabel = `${data.onlineWorkers} worker${data.onlineWorkers === 1 ? '' : 's'}`;
   const planApprovalItems = actionRequired.data?.filter((item) => item.kind === 'plan_approval') ?? [];
   const approvals = actionRequired.isError ? [] : planApprovalItems.map((item) => ({
-    title: item.objective_title, pending: true, detail: `Plan revision ${item.plan_revision}`, href: actionHref(item),
+    key: item.id, title: item.objective_title, pending: true, detail: `Plan revision ${item.plan_revision}`, href: actionHref(item),
   }));
   const approvalsEmpty = actionRequired.isError ? {
     title: 'Plan approvals unavailable', note: actionRequired.error.message,

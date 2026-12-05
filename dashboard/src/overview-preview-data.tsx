@@ -31,9 +31,9 @@ export const mockOverview: OverviewSource = {
   ],
   objectivesEmpty: 'No open objectives',
   approvals: [
-    { title: 'Add usage analytics (v1.3)', pending: false },
-    { title: 'Refactor agent runtime', pending: false },
-    { title: 'Expand test coverage (v1.1)', pending: true },
+    { key: 'analytics', title: 'Add usage analytics (v1.3)', pending: false },
+    { key: 'runtime', title: 'Refactor agent runtime', pending: false },
+    { key: 'coverage', title: 'Expand test coverage (v1.1)', pending: true },
   ],
   agentRuns: [
     { key: 'reviewer', icon: <IconStack2 />, name: 'Code Reviewer', status: 'Success', pending: false, time: '2m ago' },
