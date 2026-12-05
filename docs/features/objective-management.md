@@ -106,6 +106,30 @@ flowchart LR
   cross-product parents and stale `expected_revision` edits (HTTP 409) are rejected.
 - Objectives and Tasks created by approving a story proposal carry `requirement_refs` (story, requirement,
   revision); the API never accepts them from a create or edit request. See [Story workspace](story-workspace.md).
+- GitHub issues (#628): **GitHub issue…** (Live; disabled with a reason in Mock or once linked) links an existing
+  issue or creates one in a GitHub repository of the item's active product. A created issue contains only the item's
+  title and description and a hidden `zenchron:work-item <id>` marker, and records the published item revision.
+  Before calling GitHub, a durable creation reservation is saved and the creation is marked in flight, so a concurrent
+  request gets 409. If GitHub's answer is lost, the reservation stays (shown as unconfirmed). The next create first
+  scans the repository's recent issues (not search, which can lag) for the marker and links what it finds. Linking a
+  different issue over an unresolved creation is refused. The reservation freezes the repository, the item revision
+  being published and who asked; a retry against another repository is refused. The reservation is marked sent before
+  the create request goes out, and a sent creation is never sent again automatically: when the marker is not found the
+  retry is refused (409) until a person checks GitHub and either links the issue by number or confirms that no issue
+  was created (`confirm_not_created`, a checkbox in the dialog). Confirmation is accepted only from a local or
+  signed-in person with access to the repository, and the resulting link records who confirmed.
+  When a work item's parent already tracks an issue in the same repository, the item's issue is attached as a native
+  GitHub sub-issue of it, and the Structure card says "sub-issue of #N". If GitHub refuses (for example, sub-issues
+  disabled), the link is kept and the reason is shown. Children linked before their parent are not attached
+  retroactively.
+- Specifications (#628): **Write specification…** (Live, product items) queues an ordinary agent run with a
+  file-writing profile on an online product checkout. The run writes `docs/specs/<id>.md` containing the title, the
+  description, the item revision, and each confirmed requirement statement with its acceptance criteria at the
+  revision the item was approved against. Conversations, attachments and unconfirmed material are never included. The
+  change goes through the existing review and publication flow; nothing is published automatically. A specification
+  that does not fit one run's 5,000-byte task is refused with a request to split the item. One work item per issue per product. The Structure card shows the link, its last
+  observed state and title, and **Refresh**. A closed issue never completes or accepts the item. GitHub calls run
+  outside the objective lock. Fixture-based dashboard verification only; no real GitHub issue is created by the tests.
 - Decomposition (#627): **Decompose into Tasks…** (Live, product Objectives only; disabled with a reason in Mock and
   for Tasks) queues a read-only agent run on an online product checkout. Its stored prompt pins the Objective, its
   existing children and the typed `decomposition` contract (at most 20 Tasks with 10 Subtasks each). After the run ends,
@@ -125,6 +149,10 @@ flowchart LR
   the API.
 
 ## Verification
+
+- `go test ./cmd/zenchron -run TestWorkItemGitHubIssues -count=1` (fake GitHub API: link, duplicate refusal,
+  marker-based idempotent creation, refresh) and `npm run test:e2e -- e2e/objective-github-issue.spec.ts`
+  (intercepted API).
 
 - `go test ./cmd/zenchron -run TestObjectiveDecomposition -count=1` and
   `npm run test:e2e -- e2e/objective-decomposition.spec.ts` (real isolated worker with the deterministic fake Codex

@@ -38,6 +38,8 @@ type objective struct {
 	// run that created this item.
 	Decompositions  []decompositionPass `json:"decompositions,omitempty"`
 	DecomposedByRun string              `json:"decomposed_by_run,omitempty"`
+	// GitHubIssue is the issue that tracks this item in a product repository (#628).
+	GitHubIssue *gitHubIssueLink `json:"github_issue,omitempty"`
 	// RequirementRefs pin the story requirement revisions an approved proposal delivered (#623).
 	// Proposal is the receipt of the approved proposal revision that created this item, if any (#623).
 	Proposal        *proposalReceipt `json:"proposal,omitempty"`
@@ -66,6 +68,8 @@ type objectiveStore struct {
 	products *productStore
 	// runs queues decomposition passes; nil in stores that never dispatch.
 	runs *agentRunStore
+	// issueInFlight marks GitHub issue creations running in this process; it is not persisted.
+	issueInFlight map[string]bool
 }
 
 func newObjectiveStore(products *productStore) *objectiveStore {
