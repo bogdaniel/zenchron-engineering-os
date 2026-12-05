@@ -118,7 +118,9 @@ flowchart LR
   counts as acceptance by itself. Each child also shows the provider-reported cost of its WorkGraph runs (#629), and the
   panel shows the total and, when the product has a monthly budget, the share of it used. Runs without a reported cost
   are counted separately, never as zero. This is a display, not a spending limit. There is no second scheduler, and failed children
-  do not block independent ones.
+  do not block independent ones. Proposal and approval are refused while a dependency is not completed. A dependency
+  that reopens after approval holds every unit of the dependant's WorkGraph not yet dispatched (running work
+  finishes) until it is completed again, and the child is shown as blocked before any plan or graph state.
 - AI acceptance check (#630): in Live, **Run AI acceptance check** queues a read-only agent run whose stored task is
   the item's specification (title, description and approved requirements with their acceptance criteria). An
   acceptance-scope workflow may optionally steer it, and is pinned by ID and version. The typed verdict per criterion

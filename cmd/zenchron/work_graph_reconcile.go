@@ -116,6 +116,13 @@ func (store *workGraphStore) reconcile(graph *workGraph) {
 		}
 	}
 	publishable := store.runs.publishable(graph.Repository)
+	// A dependency of the graph's item that reopened after approval holds every unit not yet dispatched; work already
+	// running finishes, and dispatch resumes once the dependency is completed again. Objectives are read under the
+	// graph lock, which keeps the graphs-then-objectives lock order.
+	if item, exists := store.objectives.get(graph.ObjectiveID); exists && store.unresolvedDependency(item) != "" {
+		graph.project(runs, publishable)
+		return
+	}
 	for _, action := range graph.frontier(runs, publishable) {
 		if active >= graph.MaxParallel {
 			break
