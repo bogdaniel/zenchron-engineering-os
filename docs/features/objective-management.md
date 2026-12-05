@@ -99,8 +99,21 @@ flowchart LR
 - Invalid or unsupported state files stop startup; the API does not silently replace existing data with an empty store.
 - Existing objective snapshots without `product_id` load as unlinked. Once a linked record is written, pre-feature
   binaries reject that new field; roll back only after unlinking those records or restoring a compatible snapshot.
+- Objective v2 (#620, [ADR](../architecture/objective-v2-domain.md)): records carry `kind` (objective, task,
+  subtask), an optional single `parent_id` within the same product, and a `revision`. Cycles, invalid kind nesting,
+  cross-product parents and stale `expected_revision` edits (HTTP 409) are rejected.
+- Objective v2 dashboard (#624): New objective takes a Type (Objective, Task, Subtask) and a Parent limited to
+  allowed kinds in the same product. The editor changes Parent and **Depends on** (`depends_on`, same product, acyclic,
+  at most 50). Live edits send the revision the editor loaded as `expected_revision`, so a concurrent change shows the
+  server's conflict message instead of being overwritten. A **Structure** card spans the top of the Overview tab for any
+  item with a kind other than objective, a parent, children or dependencies; each link selects that item. Plain
+  top-level objectives keep the approved six-card overview. Mock shows a sample hierarchy under OBJ-1506 and never calls
+  the API.
 
 ## Verification
+
+- `npm run test:e2e -- e2e/objective-hierarchy.spec.ts` (Live create-under-parent and navigation; Mock hierarchy at
+  390×844 without overflow or API calls).
 
 `go test ./cmd/zenchron` covers objective API updates, product linking, validation, and persistence. The focused E2E
 suite covers the Mock frame with its KPI icons, overview shortcuts, row menus, and local-only create and edit; the Live frame with
