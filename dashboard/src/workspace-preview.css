@@ -369,3 +369,4 @@
 .objective-delivery { margin-bottom: 10px; font-size: 11px; }
 .objective-delivery a { color: #d8d3e2; }
 .objective-delivery-results { margin: 4px 0 0; padding-left: 16px; }
+.story-upload { display: grid; gap: 4px; color: #a7a1b8; font-size: 11px; }

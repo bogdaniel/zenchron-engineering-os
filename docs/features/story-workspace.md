@@ -35,7 +35,12 @@ flowchart LR
   answer must set `replies_to` to a question in the same story; no other kind may set it.
 - Entries are never edited or deleted. Each records its author (the signed-in login, or `local`) and time.
 - Limits: title 1–200 bytes, entry text 1–20,000 bytes, 1,000 entries per story.
-- `attachment_ref` stores a reference and description only; file upload and storage are not implemented.
+- Client documents (PDF, PNG, JPEG, plain text, Markdown, CSV; up to 5 MiB) are uploaded as `attachment` entries
+  (`POST /api/v1/stories/{id}/attachments`, raw body, `X-Zenchron-File-Name`). Bytes are stored under the control-plane
+  data directory at a path built from IDs, written through a temporary file and rename, with their SHA-256 recorded.
+  Downloads (`GET /api/v1/stories/{id}/attachments/{entry}`) need the same product access, are served as attachments
+  with `nosniff`, and are refused if the stored bytes no longer match the digest. `attachment_ref` remains for
+  references to documents held elsewhere.
 - The tab shows loading, load-failure with Retry, empty-workspace and empty-story states, and the server's message
   when a save is refused.
 

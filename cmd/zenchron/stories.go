@@ -16,7 +16,7 @@ import (
 // correction is a new entry (#621).
 var storyEntryKinds = map[string]bool{
 	"conversation": true, "note": true, "question": true, "answer": true, "decision": true,
-	"assumption": true, "attachment_ref": true,
+	"assumption": true, "attachment_ref": true, "attachment": true,
 }
 
 const (
@@ -33,6 +33,8 @@ type storyEntry struct {
 	RepliesTo string    `json:"replies_to,omitempty"`
 	Author    string    `json:"author"`
 	CreatedAt time.Time `json:"created_at"`
+	// Attachment describes an uploaded document; it is set exactly for entries of kind attachment.
+	Attachment *storyAttachment `json:"attachment,omitempty"`
 }
 
 // story is a product-scoped discovery record: client conversations, questions, answers, decisions and references.
@@ -130,6 +132,11 @@ func validStory(item story) error {
 func validStoryEntry(entry storyEntry, earlier map[string]string) error {
 	if !storyEntryKinds[entry.Kind] {
 		return fmt.Errorf("kind must be one of conversation, note, question, answer, decision, assumption, attachment_ref")
+	}
+	if (entry.Kind == "attachment") != (entry.Attachment != nil) || entry.Attachment != nil &&
+		(entry.Attachment.Size < 1 || entry.Attachment.Size > maxStoryAttachment || len(entry.Attachment.SHA256) != 64 ||
+			!slices.Contains(storyAttachmentTypes, entry.Attachment.ContentType)) {
+		return fmt.Errorf("attachments are recorded only by uploading them")
 	}
 	if text := strings.TrimSpace(entry.Text); text == "" || len(entry.Text) > maxStoryEntry {
 		return fmt.Errorf("text must be between 1 and %d bytes", maxStoryEntry)
@@ -353,4 +360,6 @@ func (store *storyStore) routes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/v1/stories/{id}/proposals/{proposal}", store.saveProposal)
 	mux.HandleFunc("POST /api/v1/stories/{id}/proposals/{proposal}/approve", store.approveProposal)
 	mux.HandleFunc("GET /api/v1/products/{id}/coverage", store.coverage)
+	mux.HandleFunc("POST /api/v1/stories/{id}/attachments", store.uploadAttachment)
+	mux.HandleFunc("GET /api/v1/stories/{id}/attachments/{entry}", store.downloadAttachment)
 }
