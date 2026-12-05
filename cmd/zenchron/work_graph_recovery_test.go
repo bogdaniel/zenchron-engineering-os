@@ -213,6 +213,12 @@ func TestDecisionRequestBlocksItsUnitUntilAPersonResolvesIt(t *testing.T) {
 	if response := harness.call(http.MethodPost, path, `{"resolution":"Use a semicolon."}`); response.Code != http.StatusConflict {
 		t.Fatalf("second resolution returned HTTP %d", response.Code)
 	}
+	// A retry after a lost reply replays the identical answer: it succeeds without recording a second resolution.
+	before := harness.graph().Revision
+	if response := harness.call(http.MethodPost, path, `{"resolution":" Use a comma. "}`); response.Code != http.StatusOK ||
+		len(messagesOf(harness.graph(), messageDecisionResolution)) != 1 || harness.graph().Revision != before {
+		t.Fatalf("identical replay returned HTTP %d", response.Code)
+	}
 	// The unit resumes by itself with the decision in its context.
 	resumed := harness.claimUnit("api")
 	if resumed.ID != api.ID || resumed.Attempts != 2 || !strings.Contains(resumed.Prompt, "Use a comma.") ||
