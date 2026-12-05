@@ -51,8 +51,8 @@ func TestStoryDiscoveryProposesSourcedRequirementsThatOnlyPeopleConfirm(t *testi
 		t.Fatalf("discovery prompt lacks the story or contract:\n%s", command.Prompt)
 	}
 	result := `{"discovery":{"requirements":[
-		{"statement":"Support ten payment methods","kind":"functional","sources":["`+source+`"],"acceptance_criteria":["All ten methods complete a test order"]},
-		{"statement":"Invented","kind":"functional","sources":["`+strings.Repeat("9", 32)+`"]}],
+		{"statement":"Support ten payment methods","kind":"functional","sources":["` + source + `"],"acceptance_criteria":["All ten methods complete a test order"]},
+		{"statement":"Invented","kind":"functional","sources":["` + strings.Repeat("9", 32) + `"]}],
 		"questions":["Which ten payment methods?"]}}`
 	harness.report(command, workerapi.AgentRunResult{Status: "succeeded", BaseCommit: commit(9), Output: "Done.", Result: result})
 
