@@ -75,7 +75,7 @@ export function StoryRequirements({ story, onSaved }: { story: Story; onSaved: (
           {pass.status}</Badge> {pass.agent_name} · {new Date(pass.created_at).toLocaleString()}
         {pass.problems.map((problem) => <small key={problem}>{problem}</small>)}
       </li>)}</ul>}
-    <ReadOnlyRunRequest productID={story.product_id} label="Run AI discovery" agentLabel="Discovery agent (read-only)"
+    <ReadOnlyRunRequest productID={story.product_id} label="Run AI discovery" agentLabel="Discovery agent (read-only)" scope="discovery"
       running={story.discoveries.some((pass) => pass.status === 'running')}
       onStart={async (input) => onSaved(await storyRequest(`/api/v1/stories/${encodeURIComponent(story.id)}/discovery`,
         storySchema, input))} />
