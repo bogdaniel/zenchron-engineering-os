@@ -33,10 +33,14 @@ func TestUnknownIssueCreationIsNotRepeatedWithoutConfirmation(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := newMuxWithStores(newObjectiveStore(products), newWorkflowStore(), agents, products, registry, runs)
+	remote := false
 	call := func(method, path, body string) (int, objective, string) {
 		response := httptest.NewRecorder()
 		request := jsonRequest(method, path, strings.NewReader(body))
 		request.RemoteAddr = "127.0.0.1:1234"
+		if remote {
+			request.RemoteAddr = "203.0.113.7:1234"
+		}
 		server.ServeHTTP(response, request)
 		var item objective
 		_ = json.Unmarshal(response.Body.Bytes(), &item)
@@ -65,12 +69,19 @@ func TestUnknownIssueCreationIsNotRepeatedWithoutConfirmation(t *testing.T) {
 		t.Fatalf("pending creation = %#v", pending.GitHubIssue)
 	}
 
+	// Only a local or signed-in person may confirm; an unauthenticated remote client is refused before anything runs.
+	remote = true
+	if code, _, _ := call(http.MethodPost, path, `{"project_id":"`+testProjectID+`","create":true,"confirm_not_created":true}`); code != http.StatusForbidden || fake.creates != 1 {
+		t.Fatalf("remote unauthenticated confirmation = %d, creates %d, want 403", code, fake.creates)
+	}
+	remote = false
 	// The person checked GitHub and confirms nothing was created: only then is the creation sent again.
 	fake.mu.Lock()
 	fake.hideCreated = false
 	fake.mu.Unlock()
 	code, linked, text := call(http.MethodPost, path, `{"project_id":"`+testProjectID+`","create":true,"confirm_not_created":true}`)
-	if code != http.StatusOK || fake.creates != 2 || linked.GitHubIssue.Pending || linked.GitHubIssue.PublishedRevision != reports.Revision {
+	if code != http.StatusOK || fake.creates != 2 || linked.GitHubIssue.Pending || linked.GitHubIssue.PublishedRevision != reports.Revision ||
+		linked.GitHubIssue.ConfirmedNotCreatedBy == "" {
 		t.Fatalf("confirmed retry = %d %s, creates %d", code, text, fake.creates)
 	}
 }
