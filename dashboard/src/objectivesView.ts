@@ -35,6 +35,7 @@ const objectiveSchema = z.object({
   github_issue: z.object({
     repository: z.string(), number: z.number().int(), url: z.string(), title: z.string(), state: z.string(),
     synced_at: z.string(), created_by_zenchron: z.boolean(), pending: z.boolean().default(false),
+    parent_issue: z.number().default(0), sub_issue_problem: z.string().default(''),
   }).optional(),
   requirement_refs: z.array(z.object({ story_id: z.string(), requirement_id: z.string(), revision: z.number().int() }))
     .default([]),
