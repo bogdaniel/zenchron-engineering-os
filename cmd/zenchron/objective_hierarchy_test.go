@@ -1,0 +1,159 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+func send(t *testing.T, server http.Handler, method, target, body string) (int, objective, string) {
+	t.Helper()
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, jsonRequest(method, target, strings.NewReader(body)))
+	text := response.Body.String()
+	var item objective
+	_ = json.Unmarshal([]byte(text), &item)
+	return response.Code, item, text
+}
+
+func TestObjectiveHierarchyPlacesTasksAndSubtasks(t *testing.T) {
+	server := newMux()
+	_, epic, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Checkout"}`)
+	if epic.Kind != kindObjective || epic.Revision != 1 {
+		t.Fatalf("default objective = %#v", epic)
+	}
+	code, task, text := send(t, server, http.MethodPost, "/api/v1/objectives",
+		`{"title":"Payments","kind":"task","parent_id":"`+epic.ID+`"}`)
+	if code != http.StatusCreated || task.ParentID != epic.ID {
+		t.Fatalf("task create = %d %s", code, text)
+	}
+	if code, _, _ = send(t, server, http.MethodPost, "/api/v1/objectives",
+		`{"title":"Card","kind":"subtask","parent_id":"`+task.ID+`"}`); code != http.StatusCreated {
+		t.Fatalf("subtask create = %d", code)
+	}
+	if code, _, _ = send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Orphan","kind":"subtask"}`); code != http.StatusBadRequest {
+		t.Fatalf("parentless subtask = %d, want 400", code)
+	}
+	if code, _, _ = send(t, server, http.MethodPost, "/api/v1/objectives",
+		`{"title":"Bad","kind":"objective","parent_id":"`+task.ID+`"}`); code != http.StatusBadRequest {
+		t.Fatalf("objective under task = %d, want 400", code)
+	}
+	if code, _, _ = send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Standalone","kind":"task"}`); code != http.StatusCreated {
+		t.Fatalf("standalone task = %d", code)
+	}
+}
+
+func TestObjectiveHierarchyRejectsCyclesCrossProductAndStaleWrites(t *testing.T) {
+	server := newMux()
+	_, parent, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Parent"}`)
+	_, child, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Child","parent_id":"`+parent.ID+`"}`)
+	if code, _, _ := send(t, server, http.MethodPatch, "/api/v1/objectives/"+parent.ID,
+		`{"parent_id":"`+child.ID+`"}`); code != http.StatusBadRequest {
+		t.Fatalf("cycle = %d, want 400", code)
+	}
+	if code, _, _ := send(t, server, http.MethodPatch, "/api/v1/objectives/"+parent.ID,
+		`{"parent_id":"`+parent.ID+`"}`); code != http.StatusBadRequest {
+		t.Fatalf("self parent = %d, want 400", code)
+	}
+	_, product, _ := send(t, server, http.MethodPost, "/api/v1/products", `{"name":"Shop","repository_ids":[]}`)
+	if code, _, _ := send(t, server, http.MethodPatch, "/api/v1/objectives/"+parent.ID,
+		`{"product_id":"`+product.ID+`"}`); code != http.StatusBadRequest {
+		t.Fatalf("product change splitting a child = %d, want 400", code)
+	}
+	code, edited, _ := send(t, server, http.MethodPatch, "/api/v1/objectives/"+child.ID, `{"title":"Child v2","expected_revision":1}`)
+	if code != http.StatusOK || edited.Revision != 2 {
+		t.Fatalf("fresh edit = %d %#v", code, edited)
+	}
+	if code, _, _ = send(t, server, http.MethodPatch, "/api/v1/objectives/"+child.ID,
+		`{"title":"Stale","expected_revision":1}`); code != http.StatusConflict {
+		t.Fatalf("stale edit = %d, want 409", code)
+	}
+}
+
+func TestMalformedPersistedHierarchyIsRefusedAtStartup(t *testing.T) {
+	record := func(id, kind, parent string) string {
+		return `"` + id + `":{"id":"` + id + `","title":"t","status":"in_progress","created_at":"2026-01-01T00:00:00Z",` +
+			`"updated_at":"2026-01-01T00:00:00Z","kind":"` + kind + `","parent_id":"` + parent + `","revision":1}`
+	}
+	a, b, c := strings.Repeat("a", 32), strings.Repeat("b", 32), strings.Repeat("c", 32)
+	deep := []string{}
+	for index := 0; index <= maxHierarchyDepth; index++ {
+		id := fmt.Sprintf("%032x", index+1)
+		parent := ""
+		if index > 0 {
+			parent = fmt.Sprintf("%032x", index)
+		}
+		deep = append(deep, record(id, kindObjective, parent))
+	}
+	for name, items := range map[string]string{
+		"two-item cycle":     record(a, kindObjective, b) + "," + record(b, kindObjective, a),
+		"three-item cycle":   record(a, kindObjective, b) + "," + record(b, kindObjective, c) + "," + record(c, kindObjective, a),
+		"parentless subtask": record(a, kindSubtask, ""),
+		"too deep":           strings.Join(deep, ","),
+	} {
+		path := filepath.Join(t.TempDir(), "objectives.json")
+		state := `{"version":` + strconv.Itoa(stateFileVersion) + `,"items":{` + items + `}}`
+		if err := os.WriteFile(path, []byte(state), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := openObjectiveStore(path, newProductStore()); err == nil {
+			t.Fatalf("%s: malformed hierarchy loaded", name)
+		}
+	}
+}
+
+func TestLegacyObjectiveStateMigratesToV2(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "objectives.json")
+	legacy := `{"version":` + strconv.Itoa(stateFileVersion) + `,"items":{"0123456789abcdef0123456789abcdef":{
+		"id":"0123456789abcdef0123456789abcdef","title":"Legacy","status":"in_progress","progress":10,
+		"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}}}`
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := openObjectiveStore(path, newProductStore())
+	if err != nil {
+		t.Fatalf("open legacy state: %v", err)
+	}
+	item, _ := store.get("0123456789abcdef0123456789abcdef")
+	if item.Kind != kindObjective || item.Revision != 1 || item.ParentID != "" || item.Progress != 10 {
+		t.Fatalf("migrated = %#v", item)
+	}
+}
+
+// Creation and reparenting use the same depth rule as startup validation, so a hierarchy the API accepts always reloads.
+func TestHierarchyDepthBoundaryMatchesStartupValidation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "objectives.json")
+	store, err := openObjectiveStore(path, newProductStore())
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := http.NewServeMux()
+	server.HandleFunc("POST /api/v1/objectives", store.create)
+	server.HandleFunc("PATCH /api/v1/objectives/{id}", store.update)
+	parent := ""
+	for level := 1; level <= maxHierarchyDepth; level++ {
+		code, item, text := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Level","parent_id":"`+parent+`"}`)
+		if code != http.StatusCreated {
+			t.Fatalf("level %d = %d %s", level, code, text)
+		}
+		parent = item.ID
+	}
+	if code, _, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Too deep","parent_id":"`+parent+`"}`); code != http.StatusBadRequest {
+		t.Fatalf("level %d = %d, want 400", maxHierarchyDepth+1, code)
+	}
+	// Reparenting a two-level subtree under the deepest item is refused for the same reason.
+	_, root, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Subtree"}`)
+	send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Leaf","parent_id":"`+root.ID+`"}`)
+	if code, _, _ := send(t, server, http.MethodPatch, "/api/v1/objectives/"+root.ID, `{"parent_id":"`+parent+`"}`); code != http.StatusBadRequest {
+		t.Fatalf("deep reparent = %d, want 400", code)
+	}
+	if _, err := openObjectiveStore(path, newProductStore()); err != nil {
+		t.Fatalf("a hierarchy the API accepted does not reload: %v", err)
+	}
+}

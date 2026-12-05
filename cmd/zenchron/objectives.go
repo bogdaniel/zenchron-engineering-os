@@ -25,6 +25,11 @@ type objective struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 	// CreatedBy is the GitHub login that created the objective under an access policy.
 	CreatedBy string `json:"created_by,omitempty"`
+	// Kind is objective, task or subtask; ParentID is the single structural parent (#620).
+	Kind     string `json:"kind"`
+	ParentID string `json:"parent_id,omitempty"`
+	// Revision increments on every write; PATCH with expected_revision rejects stale edits.
+	Revision int `json:"revision"`
 }
 
 // visible reports whether the caller may see and edit an objective. An objective follows its product;
@@ -65,6 +70,8 @@ func openObjectiveStore(path string, products *productStore) (*objectiveStore, e
 		return nil, fmt.Errorf("load objectives: unsupported or invalid state")
 	}
 	for id, item := range state.Items {
+		item = migrateLegacyObjective(item)
+		state.Items[id] = item
 		if id != item.ID || !validStoredObjective(item) {
 			return nil, fmt.Errorf("load objectives: invalid record %q", id)
 		}
@@ -73,6 +80,9 @@ func openObjectiveStore(path string, products *productStore) (*objectiveStore, e
 				return nil, fmt.Errorf("load objectives: product %q does not exist", item.ProductID)
 			}
 		}
+	}
+	if err := hierarchyProblem(state.Items); err != nil {
+		return nil, fmt.Errorf("load objectives: %w", err)
 	}
 	store.items = state.Items
 	return store, nil
@@ -114,7 +124,8 @@ func validStoredObjective(item objective) bool {
 		strings.TrimSpace(item.Title) == "" || len(item.Title) > 200 ||
 		len(item.Description) > 5000 || len(item.Owner) > 128 || len(item.Product) > 100 ||
 		(item.ProductID != "" && !validProductID(item.ProductID)) ||
-		!validObjectiveStatus(item.Status) || item.Progress < 0 || item.Progress > 100 ||
+		!validObjectiveStatus(item.Status) || !validWorkItemKind(item.Kind) || item.Revision < 1 ||
+		(item.ParentID != "" && !validProductID(item.ParentID)) || item.ParentID == item.ID || item.Progress < 0 || item.Progress > 100 ||
 		(item.Status == "completed" && item.Progress != 100) || item.CreatedAt.IsZero() || item.UpdatedAt.IsZero() {
 		return false
 	}
@@ -153,8 +164,18 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 		Product     string `json:"product"`
 		ProductID   string `json:"product_id"`
 		DueDate     string `json:"due_date"`
+		Kind        string `json:"kind"`
+		ParentID    string `json:"parent_id"`
 	}
 	if !decodeJSONBody(w, r, &input) {
+		return
+	}
+	if input.Kind == "" {
+		input.Kind = kindObjective
+	}
+	input.ParentID = strings.ToLower(strings.TrimSpace(input.ParentID))
+	if !validWorkItemKind(input.Kind) || (input.ParentID != "" && !validProductID(input.ParentID)) {
+		http.Error(w, "kind must be objective, task or subtask and parent_id a 32-character hexadecimal id", http.StatusBadRequest)
 		return
 	}
 	input.Title = strings.TrimSpace(input.Title)
@@ -199,6 +220,7 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 		Owner: input.Owner, Product: input.Product, ProductID: input.ProductID,
 		Status: "in_progress", DueDate: input.DueDate,
 		CreatedAt: now, UpdatedAt: now, CreatedBy: accessFor(r).user,
+		Kind: input.Kind, ParentID: input.ParentID, Revision: 1,
 	}
 	store.mu.Lock()
 	// Recheck under the objective lock: archive also takes this lock to inspect linked objectives
@@ -211,6 +233,11 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		item.Product = linked.Name
+	}
+	if err := store.checkParentLocked(accessFor(r), item, item.ParentID); err != nil {
+		store.mu.Unlock()
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
 	store.items[item.ID] = item
 	if err := store.persistLocked(); err != nil {
@@ -232,12 +259,15 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 		Status      *string `json:"status"`
 		Progress    *int    `json:"progress"`
 		ProductID   *string `json:"product_id"`
+		ParentID    *string `json:"parent_id"`
+		// ExpectedRevision, when sent, must equal the stored revision or the edit is rejected as stale.
+		ExpectedRevision *int `json:"expected_revision"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
 	}
 	if input.Title == nil && input.Description == nil && input.Owner == nil && input.DueDate == nil &&
-		input.Status == nil && input.Progress == nil && input.ProductID == nil {
+		input.Status == nil && input.Progress == nil && input.ProductID == nil && input.ParentID == nil {
 		http.Error(w, "at least one objective field is required", http.StatusBadRequest)
 		return
 	}
@@ -311,6 +341,11 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if input.ExpectedRevision != nil && *input.ExpectedRevision != item.Revision {
+		store.mu.Unlock()
+		http.Error(w, "objective changed since it was read; reload and retry", http.StatusConflict)
+		return
+	}
 	previous := item
 	if input.Title != nil {
 		item.Title = *input.Title
@@ -334,9 +369,23 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 		item.ProductID = *input.ProductID
 		item.Product = linkedProduct.Name
 	}
+	if input.ParentID != nil {
+		item.ParentID = strings.ToLower(strings.TrimSpace(*input.ParentID))
+	}
+	if err := store.checkParentLocked(accessFor(r), item, item.ParentID); err != nil {
+		store.mu.Unlock()
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if item.ProductID != previous.ProductID && store.hasChildOutsideProductLocked(id, item.ProductID) {
+		store.mu.Unlock()
+		http.Error(w, "move child work items before changing the product", http.StatusBadRequest)
+		return
+	}
 	if item.Status == "completed" {
 		item.Progress = 100
 	}
+	item.Revision++
 	item.UpdatedAt = time.Now().UTC()
 	store.items[id] = item
 	if err := store.persistLocked(); err != nil {

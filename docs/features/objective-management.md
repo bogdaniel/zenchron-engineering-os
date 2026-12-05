@@ -99,6 +99,10 @@ flowchart LR
 - Invalid or unsupported state files stop startup; the API does not silently replace existing data with an empty store.
 - Existing objective snapshots without `product_id` load as unlinked. Once a linked record is written, pre-feature
   binaries reject that new field; roll back only after unlinking those records or restoring a compatible snapshot.
+- Objective v2 (#620, [ADR](../architecture/objective-v2-domain.md)): records carry `kind` (objective, task,
+  subtask), an optional single `parent_id` within the same product, and a `revision`. Cycles, invalid kind nesting,
+  cross-product parents and stale `expected_revision` edits (HTTP 409) are rejected. The dashboard does not yet show the
+  hierarchy; that is #624.
 
 ## Verification
 
