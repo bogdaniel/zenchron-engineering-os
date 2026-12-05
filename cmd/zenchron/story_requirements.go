@@ -58,7 +58,7 @@ func (store *storyStore) requestDiscovery(w http.ResponseWriter, r *http.Request
 	run, status, message := store.runs.enqueue(agentRun{AgentID: profile.ID, AgentName: profile.Name, ProjectID: project.ID,
 		ProjectName: project.Name, Repository: project.GitRemote, BaseBranch: project.Branch, WorkerID: project.WorkerID,
 		WorkerName: project.WorkerName, Provider: profile.Provider, Profile: &profile, CreatedBy: access.user,
-		Prompt: "Extract structured, sourced requirements and clarification questions from the story: " + item.Title})
+		Prompt: discoveryTask + item.Title})
 	if status != 0 {
 		http.Error(w, message, status)
 		return

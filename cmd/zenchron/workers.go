@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -168,6 +169,9 @@ func newMuxWithStores(
 	mux := http.NewServeMux()
 	runs.graphs.routes(mux)
 	products.stories.runs, runs.stories, products.stories.objectives = runs, products.stories, objectives
+	if cancelled := products.stories.cancelOrphanDiscoveries(); len(cancelled) > 0 {
+		log.Printf("cancelled %d orphan discovery runs left by an interrupted request", len(cancelled))
+	}
 	products.stories.routes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "revision": os.Getenv("ZENCHRON_RELEASE_REVISION")})
