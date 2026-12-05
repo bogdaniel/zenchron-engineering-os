@@ -377,3 +377,5 @@
 .objective-tree-toggle { display: inline-flex; width: 18px; justify-content: center; border: 0; background: transparent; color: #c49aff; cursor: pointer; }
 .objective-tree-toggle:focus-visible { outline: 2px solid #a36bff; }
 .story-upload { display: grid; gap: 4px; color: #a7a1b8; font-size: 11px; }
+.objective-acceptance-check { display: grid; gap: 2px; margin-top: 4px; }
+.objective-acceptance-check small { color: #a7a1b8; }

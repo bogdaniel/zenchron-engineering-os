@@ -44,6 +44,8 @@ type objective struct {
 	GitHubIssue *gitHubIssueLink `json:"github_issue,omitempty"`
 	// Acceptance is a person's acceptance after delivery (#630); leaving completed clears it.
 	Acceptance *objectiveAcceptance `json:"acceptance,omitempty"`
+	// AcceptanceChecks are advisory AI reviews against the acceptance criteria; they never accept by themselves.
+	AcceptanceChecks []acceptanceCheck `json:"acceptance_checks,omitempty"`
 	// RequirementRefs pin the story requirement revisions an approved proposal delivered (#623).
 	RequirementRefs []requirementRef `json:"requirement_refs,omitempty"`
 }
@@ -176,6 +178,7 @@ func validStoredObjective(item objective) bool {
 
 func (store *objectiveStore) list(w http.ResponseWriter, r *http.Request) {
 	store.admitDecompositions()
+	store.admitAcceptanceChecks()
 	access := accessFor(r)
 	store.mu.RLock()
 	items := make([]objective, 0, len(store.items))
