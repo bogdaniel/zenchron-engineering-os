@@ -68,6 +68,28 @@ test('Live tree view nests Tasks and Subtasks and collapses by keyboard', async 
   await expect(tree.getByRole('treeitem')).toHaveCount(2);
   await tree.getByRole('button', { name: /Reports/ }).click();
   await expect(page.locator('.objective-detail-head h3')).toContainText('Reports');
+
+  // Keyboard: the tree is one tab stop; arrows move, expand and collapse; Home, End and Enter work.
+  await tree.getByRole('button', { name: 'Expand Checkout' }).click();
+  await expect(tree.locator('[role="treeitem"][tabindex="0"]')).toHaveCount(1);
+  const item = (name: RegExp) => tree.getByRole('treeitem', { name }).first();
+  await item(/Checkout/).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(item(/Payments/)).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(item(/Payments/)).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('ArrowLeft');
+  await expect(item(/Checkout/)).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(tree.getByRole('treeitem')).toHaveCount(2);
+  await page.keyboard.press('ArrowRight');
+  await expect(tree.getByRole('treeitem')).toHaveCount(3);
+  await page.keyboard.press('End');
+  await expect(item(/Reports/)).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(item(/Checkout/)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.objective-detail-head h3')).toContainText('Checkout');
 });
 
 test('Mock objective hierarchy stays in the preview and fits mobile', async ({ page }) => {
