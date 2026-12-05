@@ -42,7 +42,10 @@ product's default workflow, and otherwise proposes no compiled plan. The plan re
 `objective "Checkout"` or `product default`) beside the pinned `workflow_version`, so later workflow edits never change
 an approved or running plan. A binding that names a workflow that is not saved fails the proposal with an error naming
 the binding's owner. It never falls back to a lower-precedence workflow. Policy, review, budget and authority checks
-apply exactly as for any other plan.
+apply exactly as for any other plan. A plan records the item revision it was proposed against;
+approval is refused when the item was edited since, or when the workflow its binding resolves to has changed (an
+explicit workflow request is not re-resolved). Plans proposed before this field existed carry no revision and are
+approved under the earlier rules.
 
 Workflows carry a fixed **scope** (#625): `engineering` (the default; older records without a scope read as
 engineering), `discovery`, `decomposition` or `acceptance`. Product defaults, item bindings and plan compilation

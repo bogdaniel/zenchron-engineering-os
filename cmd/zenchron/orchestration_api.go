@@ -149,7 +149,7 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	plan := objectivePlan{ObjectiveID: item.ID, ProjectID: project.ID, Repository: project.GitRemote, SourceCommit: project.Head,
-		WorkflowID: input.WorkflowID, WorkflowSource: binding.Source,
+		WorkflowID: input.WorkflowID, WorkflowSource: binding.Source, ObjectiveRevision: item.Revision,
 		Status: planProposed, CreatedBy: access.user, CreatedAt: time.Now().UTC()}
 	if item.ProductID != "" {
 		plan.ProductContext = productContext
@@ -319,6 +319,27 @@ func (store *workGraphStore) admitPlansLocked() bool {
 // approvePlan turns the latest valid proposal into a WorkGraph and starts it. A changed plan is never
 // applied to a graph that is still executing: that graph has to be cancelled first, so work admitted
 // under the accepted plan is not silently rewritten.
+// staleSubjectLocked says why a plan no longer matches its item: the item was edited after the proposal, or the
+// workflow its binding resolves to changed. Plans without a recorded item revision predate this check and pass.
+// The caller holds store.mu; reading objectives under it keeps the graphs-then-objectives lock order.
+func (store *workGraphStore) staleSubjectLocked(itemID string, plan objectivePlan) string {
+	if plan.ObjectiveRevision == 0 {
+		return ""
+	}
+	current, exists := store.objectives.get(itemID)
+	if !exists || current.Revision != plan.ObjectiveRevision {
+		return "the item changed after this plan was proposed; propose the plan again so the change is reviewed"
+	}
+	if plan.WorkflowSource == "request" {
+		return ""
+	}
+	linked, _ := store.objectives.products.get(current.ProductID)
+	if binding := store.objectives.resolveWorkflow(current, linked.DefaultWorkflowID); binding.WorkflowID != plan.WorkflowID {
+		return "the workflow bound to this item changed after this plan was proposed; propose the plan again"
+	}
+	return ""
+}
+
 func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request) {
 	item, ok := store.visibleObjective(w, r)
 	if !ok {
@@ -371,6 +392,8 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 		problem = "the plan's project is offline or you may not dispatch work to its worker"
 	case len(plan.planProposal.problems(profiles)) > 0:
 		problem = "the plan is no longer valid: " + strings.Join(plan.planProposal.problems(profiles), "; ")
+	default:
+		problem = store.staleSubjectLocked(item.ID, *plan)
 	}
 	if problem != "" {
 		store.mu.Unlock()
