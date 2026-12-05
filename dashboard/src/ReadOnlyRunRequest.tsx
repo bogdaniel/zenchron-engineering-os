@@ -14,8 +14,8 @@ import { storyRequest } from './storiesData';
  */
 export function ReadOnlyRunRequest({ productID, running, label, agentLabel, scope, onStart }: {
   productID: string; running: boolean; label: string; agentLabel: string;
-  /** Workflows of this purpose may steer the pass. */
-  scope: 'discovery' | 'decomposition';
+  /** Workflows of this purpose may steer the pass; 'specification' runs a file-writing agent with no workflow. */
+  scope: 'discovery' | 'decomposition' | 'specification';
   onStart: (input: { agent_id: string; project_id: string; workflow_id?: string }) => Promise<void>;
 }) {
   const workflows = useQuery({ queryKey: ['workflows'], queryFn: loadWorkflows, retry: false });
@@ -31,7 +31,8 @@ export function ReadOnlyRunRequest({ productID, running, label, agentLabel, scop
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const repositoryIDs = products.data?.find((product) => product.id === productID)?.repository_ids ?? [];
-  const agentOptions = (agents.data ?? []).filter((agent) => agent.status === 'active' && !agent.tools.includes('code.write'))
+  const agentOptions = (agents.data ?? []).filter((agent) => agent.status === 'active'
+    && agent.tools.includes('code.write') === (scope === 'specification'))
     .map((agent) => ({ value: agent.id, label: agent.name }));
   const projectOptions = (projects.data ?? []).filter((project) => repositoryIDs.includes(project.id)
     && project.worker_status === 'online').map((project) => ({ value: project.id, label: project.name }));
@@ -56,9 +57,9 @@ export function ReadOnlyRunRequest({ productID, running, label, agentLabel, scop
     <Select size="xs" label="Product checkout" data={projectOptions} value={projectID || null}
       placeholder={projectOptions.length ? 'Choose a checkout' : 'No online checkout of this product'}
       onChange={(value) => setProjectID(value ?? '')} />
-    <Select size="xs" label={`${scope === 'discovery' ? 'Discovery' : 'Decomposition'} workflow (optional)`}
+    {scope !== 'specification' && <Select size="xs" label={`${scope === 'discovery' ? 'Discovery' : 'Decomposition'} workflow (optional)`}
       data={workflowOptions} value={workflowID || null} clearable onChange={(value) => setWorkflowID(value ?? '')}
-      placeholder={workflowOptions.length ? 'None' : `No ${scope} workflows saved`} />
+      placeholder={workflowOptions.length ? 'None' : `No ${scope} workflows saved`} />}
     <Button type="submit" size="xs" loading={saving} disabled={!agentID || !projectID || running}>
       {running ? 'Agent pass running…' : label}</Button>
     {error && <p role="alert" className="work-unit-failure">{error}</p>}
