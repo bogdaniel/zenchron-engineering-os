@@ -107,6 +107,11 @@ func (file *accessFile) normalize() error {
 		if login == "" || !validRepositoryGrants(repositories) {
 			return fmt.Errorf("user %q is blank or lists an invalid repository", login)
 		}
+		// Logins are case-insensitive; two spellings of one login would otherwise collapse with one grant list
+		// silently and unpredictably dropped. The ambiguous policy is refused (#560).
+		if _, duplicate := users[login]; duplicate {
+			return fmt.Errorf("user %q is listed more than once under different letter case", login)
+		}
 		users[login] = repositories
 	}
 	file.Users = users

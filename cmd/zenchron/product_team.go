@@ -42,6 +42,11 @@ func (store *productStore) team(w http.ResponseWriter, r *http.Request) {
 			Reason: "This workspace has no access policy, so no operator identity is verified."})
 		return
 	}
+	if len(item.AccessRepositories) == 0 {
+		writeJSON(w, http.StatusOK, productTeam{Members: []productMember{}, Note: teamAuthorityNote,
+			Reason: "This product's repositories were not recorded under the access policy, so no identity can be associated with it."})
+		return
+	}
 	var repositories []string
 	for _, repository := range item.AccessRepositories {
 		if access.allows(repository) && !slices.Contains(repositories, repository) {

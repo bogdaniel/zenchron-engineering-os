@@ -437,6 +437,7 @@ func TestAccessFileRejectsMalformedGrants(t *testing.T) {
 		"blank user":                  `{"workers":[],"users":{" ":["github.com/acme/repo"]}}`,
 		"unknown field":               `{"workers":[],"users":{},"roles":{"alice":"owner"}}`,
 		"blank administrator":         `{"workers":[],"users":{},"admins":[" "]}`,
+		"login under two spellings":   `{"workers":[],"users":{"Alice":["github.com/acme/a"],"alice":["github.com/acme/b"]}}`,
 		"previous token without expiry": `{"workers":[{"id":"` + aliceWorkerID + `","token_sha256":"` + tokenHash(aliceToken) +
 			`","previous_token_sha256":"` + tokenHash(bobToken) + `"}]}`,
 	} {
