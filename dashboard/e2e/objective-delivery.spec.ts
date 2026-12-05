@@ -14,7 +14,8 @@ test('Live child delivery proposes ready Tasks and unblocks dependants', async (
     };
     const writer = await send('/api/v1/agents', { name: `Delivery writer ${suffix}`, provider: 'codex-cli', model: 'default',
       tools: ['code.write'], system_prompt: 'Write code.', goal_prompt: 'Build it.' });
-    const workflow = await send('/api/v1/workflows', { name: `Delivery flow ${suffix}`, description: 'Build and integrate.' });
+    // Workflows list by name and Overview shows the first; sorting last keeps the shared E2E control plane stable.
+    const workflow = await send('/api/v1/workflows', { name: `zz E2E delivery flow ${suffix}`, description: 'Build and integrate.' });
     const node = (id: string, type: string, label: string, agentID = '') => ({ id, type, position: { x: 0, y: 0 },
       data: { label, description: label, agent_id: agentID, acceptance: type === 'agent-task' ? [`${label} works`] : [] } });
     await send(`/api/v1/workflows/${workflow.id}`, { name: workflow.name, description: workflow.description, status: workflow.status,
