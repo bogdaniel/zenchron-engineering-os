@@ -100,6 +100,7 @@ func runControlPlane() error {
 	if err != nil {
 		return fmt.Errorf("initialize control-plane state: %w", err)
 	}
+	background, _ := handler.(controlPlane)
 	handler = authHandler(handler, auth)
 
 	listener, err := net.Listen("tcp", addr)
@@ -115,6 +116,18 @@ func runControlPlane() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// Background reconciliation stops with the server and is joined before run returns.
+	backgroundDone := make(chan struct{})
+	go func() {
+		defer close(backgroundDone)
+		if background.objectives != nil {
+			background.runBackground(ctx)
+		}
+	}()
+	defer func() {
+		stop()
+		<-backgroundDone
+	}()
 	select {
 	case err := <-serveErr:
 		if !errors.Is(err, http.ErrServerClosed) {
