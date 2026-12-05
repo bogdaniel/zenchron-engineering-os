@@ -40,7 +40,10 @@ export function ObjectiveDelivery({ objectiveID, productID }: { objectiveID: str
   const [results, setResults] = useState<string[]>([]);
   const rows = delivery.data ?? [];
   const ready = rows.filter((row) => row.state === 'ready');
-  const repositoryIDs = products.data?.find((product) => product.id === productID)?.repository_ids ?? [];
+  const product = products.data?.find((item) => item.id === productID);
+  const repositoryIDs = product?.repository_ids ?? [];
+  const budgetCents = product?.monthly_budget_cents ?? 0;
+  const totalCost = (delivery.data ?? []).reduce((sum, row) => sum + row.cost_usd, 0);
   const checkouts = (projects.data ?? []).filter((project) => repositoryIDs.includes(project.id) && project.worker_status === 'online')
     .map((project) => ({ value: project.id, label: project.name }));
 
@@ -64,8 +67,10 @@ export function ObjectiveDelivery({ objectiveID, productID }: { objectiveID: str
   if (!rows.length) return null;
   return <section className="story-requirements objective-delivery" aria-label="Child delivery">
     <h4>Child delivery ({rows.filter((row) => row.state === 'completed').length} of {rows.length} completed)</h4>
-    <p className="story-requirements-note">Reported cost: {costText(rows.reduce((sum, row) => sum + row.cost_usd, 0),
-      rows.reduce((sum, row) => sum + row.cost_known_runs, 0), rows.reduce((sum, row) => sum + row.cost_unknown_runs, 0))}</p>
+    <p className="story-requirements-note">Reported cost: {costText(totalCost, rows.reduce((sum, row) => sum + row.cost_known_runs, 0),
+      rows.reduce((sum, row) => sum + row.cost_unknown_runs, 0))}
+      {budgetCents ? ` · ${Math.round(totalCost * 10_000 / budgetCents)}% of the product's ${money.format(budgetCents / 100)} monthly budget`
+        : ' · no monthly product budget set'}</p>
     <ul className="story-requirement-list">{rows.map((row) => <li key={row.id} className="story-requirement">
       <div className="story-requirement-head">
         <Badge size="xs" variant="light" color={stateTone[row.state]}>{row.state.replace('_', ' ')}</Badge>
