@@ -65,7 +65,8 @@ function PlanRevision({ plan, latest, source, live, requested }: {
     {requested && <p role="status">Opened from Action Required for this exact plan revision.
       {plan.status !== 'proposed' && ` This revision is no longer pending approval; its status is ${plan.status}.`}</p>}
     <div className="work-graph-head"><b>Revision {plan.revision}</b><StateBadge state={plan.status} />
-      {plan.approved_by && <span>approved by {plan.approved_by}</span>}
+      {plan.approved_by && <span>{plan.auto_approved_by ? `approved automatically under ${plan.auto_approved_by}'s delegation`
+        : `approved by ${plan.approved_by}`}</span>}
       {latest && plan.status === 'proposed' && <Button size="compact-xs" color="violet" loading={approving}
         disabled={!source.approve || Boolean(approvalBlocker)}
         title={source.readOnlyReason || approvalBlocker || undefined} onClick={() => void approve()}>

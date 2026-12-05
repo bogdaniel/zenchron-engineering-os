@@ -300,3 +300,12 @@ func (acceptance *objectiveAcceptance) basis() string {
 	}
 	return acceptance.Basis
 }
+
+// staleRequirementUnlocked takes the story lock for staleRequirementLocked; call it without the objective lock.
+func (store *objectiveStore) staleRequirementUnlocked(item objective) string {
+	if stories := store.products.stories; stories != nil {
+		stories.mu.Lock()
+		defer stories.mu.Unlock()
+	}
+	return store.staleRequirementLocked(item)
+}
