@@ -112,7 +112,6 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
   const [statusFilter, setStatusFilter] = useState('all');
   const [dueQuarter, setDueQuarter] = useState<'this' | 'last' | 'all'>(sampleData ? 'this' : 'all');
   useEffect(() => setDueQuarter(sampleData ? 'this' : 'all'), [sampleData]);
-  useEffect(() => { if (sampleData) setView((current) => current === 'tree' ? 'table' : current); }, [sampleData]);
   const [section, setSection] = useState<'objectives' | 'planning' | 'roadmap'>('objectives');
   const [view, setView] = useState<'kanban' | 'table' | 'cards' | 'tree'>('table');
   const [objectiveGridApi, setObjectiveGridApi] = useState<GridApi<Objective> | null>(null);
@@ -314,8 +313,8 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
             </div>
             <span />
             {section === 'objectives' && <div className="objective-view-buttons" role="group" aria-label="Objective views">
-              {/* The approved Mock toolbar has three views; the hierarchy tree is a Live addition (#624). */}
-              {(sampleData ? ['kanban', 'table', 'cards'] as const : ['kanban', 'table', 'cards', 'tree'] as const).map((mode) => (
+              {/* Mock and Live share the same four views; Mock's tree shows the illustrative hierarchy (#624). */}
+              {(['kanban', 'table', 'cards', 'tree'] as const).map((mode) => (
                 <button key={mode} type="button" aria-pressed={view === mode}
                   className={view === mode ? 'view-active' : ''} onClick={() => setView(mode)}>
                   {mode === 'kanban' ? 'Kanban' : mode[0].toUpperCase() + mode.slice(1)}
