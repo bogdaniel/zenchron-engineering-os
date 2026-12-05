@@ -104,6 +104,10 @@ flowchart LR
   cross-product parents and stale `expected_revision` edits (HTTP 409) are rejected.
 - Objectives and Tasks created by approving a story proposal carry `requirement_refs` (story, requirement,
   revision); the API never accepts them from a create or edit request. See [Story workspace](story-workspace.md).
+- Workflow bindings (#626): the Live editor's **Workflow binding** sets `workflow_id` (Mock hides it). The Plan tab's
+  **Use the effective workflow** strategy proposes with no explicit workflow; the server compiles the nearest bound
+  workflow (item, then parent Objectives, then product default) and the revision shows "chosen by the ...". A broken
+  binding is reported, never replaced.
 - Objective v2 dashboard (#624): New objective takes a Type (Objective, Task, Subtask) and a Parent limited to
   allowed kinds in the same product. The editor changes Parent and **Depends on** (`depends_on`, same product, acyclic,
   at most 50). Live edits send the revision the editor loaded as `expected_revision`, so a concurrent change shows the
@@ -113,6 +117,9 @@ flowchart LR
   the API.
 
 ## Verification
+
+- `go test ./cmd/zenchron -run 'TestWorkflowBinding|TestProductDefaultWorkflow' -count=1` and
+  `npm run test:e2e -- e2e/workflow-binding.spec.ts` (Task plan compiled from its parent Objective's workflow).
 
 - `npm run test:e2e -- e2e/objective-hierarchy.spec.ts` (Live create-under-parent and navigation; Mock hierarchy at
   390×844 without overflow or API calls).

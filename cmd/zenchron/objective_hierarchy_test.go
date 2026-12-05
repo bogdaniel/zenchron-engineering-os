@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -102,6 +103,58 @@ func TestObjectiveDependenciesRejectCyclesAndCrossProduct(t *testing.T) {
 	}
 }
 
+func TestMixedHierarchyAndDependencyCyclesAreRejected(t *testing.T) {
+	server := newMux()
+	_, epic, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Checkout"}`)
+	_, task, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Payments","kind":"task","parent_id":"`+epic.ID+`"}`)
+	if code, _, text := send(t, server, http.MethodPatch, "/api/v1/objectives/"+task.ID,
+		`{"depends_on":["`+epic.ID+`"]}`); code != http.StatusBadRequest {
+		t.Fatalf("child depending on its parent = %d %s, want 400", code, text)
+	}
+	_, other, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Reports"}`)
+	send(t, server, http.MethodPatch, "/api/v1/objectives/"+other.ID, `{"depends_on":["`+epic.ID+`"]}`)
+	if code, _, text := send(t, server, http.MethodPatch, "/api/v1/objectives/"+task.ID,
+		`{"depends_on":["`+other.ID+`"]}`); code != http.StatusBadRequest {
+		t.Fatalf("child waiting on an item that waits on its parent = %d %s, want 400", code, text)
+	}
+	if code, _, _ := send(t, server, http.MethodPost, "/api/v1/objectives",
+		`{"title":"Late","kind":"task","parent_id":"`+epic.ID+`","depends_on":["`+epic.ID+`"]}`); code != http.StatusBadRequest {
+		t.Fatalf("created child depending on its parent = %d, want 400", code)
+	}
+}
+
+func TestMalformedPersistedHierarchyIsRefusedAtStartup(t *testing.T) {
+	record := func(id, kind, parent string) string {
+		return `"` + id + `":{"id":"` + id + `","title":"t","status":"in_progress","created_at":"2026-01-01T00:00:00Z",` +
+			`"updated_at":"2026-01-01T00:00:00Z","kind":"` + kind + `","parent_id":"` + parent + `","revision":1}`
+	}
+	a, b, c := strings.Repeat("a", 32), strings.Repeat("b", 32), strings.Repeat("c", 32)
+	deep := []string{}
+	for index := 0; index <= maxHierarchyDepth; index++ {
+		id := fmt.Sprintf("%032x", index+1)
+		parent := ""
+		if index > 0 {
+			parent = fmt.Sprintf("%032x", index)
+		}
+		deep = append(deep, record(id, kindObjective, parent))
+	}
+	for name, items := range map[string]string{
+		"two-item cycle":     record(a, kindObjective, b) + "," + record(b, kindObjective, a),
+		"three-item cycle":   record(a, kindObjective, b) + "," + record(b, kindObjective, c) + "," + record(c, kindObjective, a),
+		"parentless subtask": record(a, kindSubtask, ""),
+		"too deep":           strings.Join(deep, ","),
+	} {
+		path := filepath.Join(t.TempDir(), "objectives.json")
+		state := `{"version":` + strconv.Itoa(stateFileVersion) + `,"items":{` + items + `}}`
+		if err := os.WriteFile(path, []byte(state), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := openObjectiveStore(path, newProductStore()); err == nil {
+			t.Fatalf("%s: malformed hierarchy loaded", name)
+		}
+	}
+}
+
 func TestLegacyObjectiveStateMigratesToV2(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "objectives.json")
 	legacy := `{"version":` + strconv.Itoa(stateFileVersion) + `,"items":{"0123456789abcdef0123456789abcdef":{
@@ -117,5 +170,37 @@ func TestLegacyObjectiveStateMigratesToV2(t *testing.T) {
 	item, _ := store.get("0123456789abcdef0123456789abcdef")
 	if item.Kind != kindObjective || item.Revision != 1 || item.ParentID != "" || item.Progress != 10 {
 		t.Fatalf("migrated = %#v", item)
+	}
+}
+
+// Creation and reparenting use the same depth rule as startup validation, so a hierarchy the API accepts always reloads.
+func TestHierarchyDepthBoundaryMatchesStartupValidation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "objectives.json")
+	store, err := openObjectiveStore(path, newProductStore())
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := http.NewServeMux()
+	server.HandleFunc("POST /api/v1/objectives", store.create)
+	server.HandleFunc("PATCH /api/v1/objectives/{id}", store.update)
+	parent := ""
+	for level := 1; level <= maxHierarchyDepth; level++ {
+		code, item, text := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Level","parent_id":"`+parent+`"}`)
+		if code != http.StatusCreated {
+			t.Fatalf("level %d = %d %s", level, code, text)
+		}
+		parent = item.ID
+	}
+	if code, _, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Too deep","parent_id":"`+parent+`"}`); code != http.StatusBadRequest {
+		t.Fatalf("level %d = %d, want 400", maxHierarchyDepth+1, code)
+	}
+	// Reparenting a two-level subtree under the deepest item is refused for the same reason.
+	_, root, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Subtree"}`)
+	send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Leaf","parent_id":"`+root.ID+`"}`)
+	if code, _, _ := send(t, server, http.MethodPatch, "/api/v1/objectives/"+root.ID, `{"parent_id":"`+parent+`"}`); code != http.StatusBadRequest {
+		t.Fatalf("deep reparent = %d, want 400", code)
+	}
+	if _, err := openObjectiveStore(path, newProductStore()); err != nil {
+		t.Fatalf("a hierarchy the API accepted does not reload: %v", err)
 	}
 }

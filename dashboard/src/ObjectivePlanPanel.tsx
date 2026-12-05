@@ -78,7 +78,7 @@ function PlanRevision({ plan, latest, source, live, requested }: {
     {plan.summary && <p>{plan.summary}</p>}
     {plan.workflow_id && <p className="work-unit-reason">{plan.workflow_mode === 'compiled' ? 'Compiled from workflow ' : plan.workflow_mode === 'guidance' ? 'Guided by workflow ' : 'Workflow execution mode unknown · workflow '}{live
       ? <a href={livePageHref('workflows', { workflow: plan.workflow_id })}>{plan.workflow_id}</a> : plan.workflow_id}
-      {' · version '}{plan.workflow_version ?? 'unknown'}</p>}
+      {' · version '}{plan.workflow_version ?? 'unknown'}{plan.workflow_source && ` · chosen by the ${plan.workflow_source}`}</p>}
     {plan.problems.length > 0 && <ul className="plan-problems" aria-label={`Problems in revision ${plan.revision}`}>
       {plan.problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>}
     {readinessChecking && <p className="work-unit-reason" role="status">Checking current CLI readiness for assigned profiles…</p>}
@@ -104,7 +104,7 @@ function ProposeForm({ source }: { source: OrchestrationSource }) {
   const [projectID, setProjectID] = useState<string | null>(() => new URLSearchParams(window.location.search).get('project'));
   const [plannerID, setPlannerID] = useState<string | null>(null);
   const [workflowID, setWorkflowID] = useState<string | null>(() => new URLSearchParams(window.location.search).get('workflow'));
-  const [strategy, setStrategy] = useState<'workflow' | 'planner'>('workflow');
+  const [strategy, setStrategy] = useState<'binding' | 'workflow' | 'planner'>('workflow');
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   const { projects, planners, workflows } = source.options;
@@ -117,7 +117,7 @@ function ProposeForm({ source }: { source: OrchestrationSource }) {
     try {
       await source.propose?.({ project_id: projectID!,
         ...(strategy === 'planner' && plannerID ? { planner_agent_id: plannerID } : {}),
-        ...(workflowID ? { workflow_id: workflowID } : {}) });
+        ...(workflowID && strategy !== 'binding' ? { workflow_id: workflowID } : {}) });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not propose a plan.');
     } finally {
@@ -129,9 +129,12 @@ function ProposeForm({ source }: { source: OrchestrationSource }) {
       data={projects} value={projectID} onChange={setProjectID} disabled={!projects.length} />
     {source.options.projectNotice && <p className="work-unit-reason" role="status">{source.options.projectNotice}</p>}
     <Select label="Planning strategy" data={[{ value: 'workflow', label: 'Compile a saved workflow' },
+      { value: 'binding', label: 'Use the effective workflow (item, parent objective, or product default)' },
       { value: 'planner', label: 'Ask a read-only CLI agent to plan' }]} value={strategy}
-    onChange={(value) => setStrategy(value === 'planner' ? 'planner' : 'workflow')} />
-    {strategy === 'workflow' ? <Select label="Executable workflow" placeholder={workflows.length ? 'Choose a saved workflow' : 'No saved workflows'}
+    onChange={(value) => setStrategy(value === 'planner' || value === 'binding' ? value : 'workflow')} />
+    {strategy === 'binding' ? <p className="work-unit-reason">Zenchron compiles the workflow bound to this item, else the
+      nearest parent Objective's, else the product default, and reports which one it used. A broken binding is reported,
+      never replaced.</p> : strategy === 'workflow' ? <Select label="Executable workflow" placeholder={workflows.length ? 'Choose a saved workflow' : 'No saved workflows'}
       data={workflows} value={workflowID} onChange={setWorkflowID} disabled={!workflows.length} /> : <>
       <Select label="Planning agent" placeholder={planners.length ? 'Choose an eligible profile' : 'No eligible read-only CLI profile'}
         data={planners} value={plannerID} onChange={setPlannerID} disabled={!planners.length} />
@@ -155,7 +158,8 @@ function ProposeForm({ source }: { source: OrchestrationSource }) {
     {error && <p className="work-unit-failure" role="alert">{error}</p>}
     <Button type="submit" size="xs" color="violet" loading={sending} title={source.readOnlyReason || undefined}
       disabled={!source.propose || !projects.some((project) => project.value === projectID)
-        || (strategy === 'planner' ? !plannerID : !workflows.some((workflow) => workflow.value === workflowID))}>Propose plan</Button>
+        || (strategy === 'planner' ? !plannerID : strategy === 'workflow' && !workflows.some((workflow) => workflow.value === workflowID))}>
+      Propose plan</Button>
   </form>;
 }
 

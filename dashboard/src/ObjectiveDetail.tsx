@@ -62,7 +62,7 @@ function ObjectiveEditForm({ item, source, ownerOptions, onSaved, onCancel }: {
   const form = useForm<ObjectiveEdit>({
     initialValues: { title: item.title, description: item.description, owner: item.owner, product_id: item.product_id,
       due_date: item.due_date, status: item.status, progress: item.progress, parent_id: item.parent_id,
-      depends_on: item.depends_on },
+      depends_on: item.depends_on, workflow_id: item.workflow_id },
     validate: (values) => objectiveFormErrors(objectiveEditSchema, values),
   });
   const [saving, setSaving] = useState(false);
@@ -99,6 +99,11 @@ function ObjectiveEditForm({ item, source, ownerOptions, onSaved, onCancel }: {
     <Select label="Parent" data={parentOptions(item.kind, form.values.product_id, source.items, item.id)} searchable
       clearable={item.kind !== 'subtask'} value={form.values.parent_id || null} error={form.errors.parent_id}
       onChange={(value) => form.setFieldValue('parent_id', value ?? '')} />
+    {source.workflows && <Select label="Workflow binding" searchable clearable value={form.values.workflow_id || null}
+      placeholder="Inherit from parent or product default" description="Used when a plan is proposed with the effective workflow"
+      data={source.workflows.some((option) => option.value === item.workflow_id) || !item.workflow_id ? source.workflows
+        : [...source.workflows, { value: item.workflow_id, label: `${item.workflow_id} (not a saved workflow)` }]}
+      onChange={(value) => form.setFieldValue('workflow_id', value ?? '')} />}
     <MultiSelect label="Depends on" searchable value={form.values.depends_on}
       data={source.items.filter((other) => other.id !== item.id && other.product_id === form.values.product_id)
         .map((other) => ({ value: other.id, label: other.title }))}

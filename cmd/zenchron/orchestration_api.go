@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -114,14 +115,24 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	if input.Plan == nil && input.WorkflowID == "" && item.ProductID != "" {
-		input.WorkflowID = linkedProduct.DefaultWorkflowID
+	// An explicit request wins; otherwise the nearest binding on the item or its ancestors, then the product default.
+	binding := workflowBinding{WorkflowID: input.WorkflowID, Source: "request"}
+	if input.Plan == nil && input.WorkflowID == "" {
+		binding = store.objectives.resolveWorkflow(item, linkedProduct.DefaultWorkflowID)
+		input.WorkflowID = binding.WorkflowID
 	}
 	var definition *workflow
 	if input.WorkflowID != "" {
 		item, exists := store.savedWorkflow(input.WorkflowID)
 		if !exists {
-			http.Error(w, "workflow_id does not identify a saved workflow", http.StatusBadRequest)
+			// A broken binding is reported with its owner instead of falling back to another workflow.
+			http.Error(w, fmt.Sprintf("the workflow chosen by the %s (%q) is not a saved workflow; fix that binding or choose a workflow explicitly",
+				binding.Source, input.WorkflowID), http.StatusBadRequest)
+			return
+		}
+		if !item.engineering() {
+			http.Error(w, fmt.Sprintf("the workflow chosen by the %s is a %s workflow; plans need an engineering workflow",
+				binding.Source, item.Scope), http.StatusBadRequest)
 			return
 		}
 		definition = &item
@@ -138,8 +149,8 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	plan := objectivePlan{ObjectiveID: item.ID, ProjectID: project.ID, Repository: project.GitRemote, SourceCommit: project.Head,
-		WorkflowID: input.WorkflowID,
-		Status:     planProposed, CreatedBy: access.user, CreatedAt: time.Now().UTC()}
+		WorkflowID: input.WorkflowID, WorkflowSource: binding.Source, ObjectiveRevision: item.Revision,
+		Status: planProposed, CreatedBy: access.user, CreatedAt: time.Now().UTC()}
 	if item.ProductID != "" {
 		plan.ProductContext = productContext
 		plan.ProductConfigurationRevision = linkedProduct.configurationRevision()
@@ -308,6 +319,27 @@ func (store *workGraphStore) admitPlansLocked() bool {
 // approvePlan turns the latest valid proposal into a WorkGraph and starts it. A changed plan is never
 // applied to a graph that is still executing: that graph has to be cancelled first, so work admitted
 // under the accepted plan is not silently rewritten.
+// staleSubjectLocked says why a plan no longer matches its item: the item was edited after the proposal, or the
+// workflow its binding resolves to changed. Plans without a recorded item revision predate this check and pass.
+// The caller holds store.mu; reading objectives under it keeps the graphs-then-objectives lock order.
+func (store *workGraphStore) staleSubjectLocked(itemID string, plan objectivePlan) string {
+	if plan.ObjectiveRevision == 0 {
+		return ""
+	}
+	current, exists := store.objectives.get(itemID)
+	if !exists || current.Revision != plan.ObjectiveRevision {
+		return "the item changed after this plan was proposed; propose the plan again so the change is reviewed"
+	}
+	if plan.WorkflowSource == "request" {
+		return ""
+	}
+	linked, _ := store.objectives.products.get(current.ProductID)
+	if binding := store.objectives.resolveWorkflow(current, linked.DefaultWorkflowID); binding.WorkflowID != plan.WorkflowID {
+		return "the workflow bound to this item changed after this plan was proposed; propose the plan again"
+	}
+	return ""
+}
+
 func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request) {
 	item, ok := store.visibleObjective(w, r)
 	if !ok {
@@ -360,6 +392,8 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 		problem = "the plan's project is offline or you may not dispatch work to its worker"
 	case len(plan.planProposal.problems(profiles)) > 0:
 		problem = "the plan is no longer valid: " + strings.Join(plan.planProposal.problems(profiles), "; ")
+	default:
+		problem = store.staleSubjectLocked(item.ID, *plan)
 	}
 	if problem != "" {
 		store.mu.Unlock()
@@ -514,8 +548,15 @@ func (store *workGraphStore) changeAfterCommit(
 	}
 	updated := *graph
 	updated.Units, updated.Messages = slices.Clone(graph.Units), slices.Clone(graph.Messages)
-	// A refused change must leave the graph untouched, so apply validates before it mutates.
-	if status, message := apply(&updated); status != 0 {
+	// A refused change must leave the graph untouched, so apply validates before it mutates. HTTP 200 means the graph
+	// is already in the requested state (an idempotent replay): nothing is written and the graph is returned as is.
+	status, message := apply(&updated)
+	if status == http.StatusOK {
+		store.mu.Unlock()
+		store.writeGraph(w, http.StatusOK, graph.ID)
+		return
+	}
+	if status != 0 {
 		store.mu.Unlock()
 		http.Error(w, message, status)
 		return
@@ -592,11 +633,19 @@ func (store *workGraphStore) resolveDecision(w http.ResponseWriter, r *http.Requ
 			return http.StatusNotFound, "decision request not found"
 		}
 		request := graph.Messages[index]
+		by := cmp.Or(accessFor(r).user, localOperator)
+		// A retry after a lost reply replays the identical answer: report success without a second resolution.
+		if slices.ContainsFunc(graph.Messages, func(message graphMessage) bool {
+			return message.Type == messageDecisionResolution && message.Resolves == request.ID && message.By == by &&
+				message.Body == input.Resolution
+		}) {
+			return http.StatusOK, ""
+		}
 		if open, undecided := graph.openDecision(request.From); !undecided || open.ID != request.ID || graph.Status == graphCancelled {
 			return http.StatusConflict, "this decision is already resolved or its work graph was cancelled"
 		}
 		graph.add(graphMessage{Type: messageDecisionResolution, From: "operator", To: []string{request.From},
-			Resolves: request.ID, By: cmp.Or(accessFor(r).user, localOperator), Body: input.Resolution})
+			Resolves: request.ID, By: by, Body: input.Resolution})
 		return 0, ""
 	})
 }

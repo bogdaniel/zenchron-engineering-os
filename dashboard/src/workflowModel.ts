@@ -21,7 +21,15 @@ export const edgeSchema = z.object({ id: z.string(), source: z.string(), target:
 export const workflowSchema = z.object({
   id: z.string(), name: z.string(), description: z.string(), status: z.enum(['draft', 'active']), version: z.number(),
   nodes: z.array(nodeSchema), edges: z.array(edgeSchema), updated_at: z.string(),
+  // Purpose (#625): an empty scope from older records is engineering.
+  scope: z.enum(['', 'engineering', 'discovery', 'decomposition', 'acceptance']).default(''),
 });
+export const workflowScopes = [
+  { value: 'engineering', label: 'Engineering: compiles into plans and WorkGraphs' },
+  { value: 'discovery', label: 'Discovery: guides requirement discovery' },
+  { value: 'decomposition', label: 'Decomposition: guides Objective decomposition' },
+  { value: 'acceptance', label: 'Acceptance: guides acceptance checks' },
+];
 export const workflowsSchema = z.array(workflowSchema);
 export type WorkflowData = z.infer<typeof nodeDataSchema>;
 export type WorkflowNode = Node<WorkflowData & { kind: ComponentType; previewIcon?: typeof IconRoute }>;
@@ -72,7 +80,7 @@ export const mobileOverviewStages: {
 export const designPreviewWorkflow: Workflow = {
   id: 'overview-design-preview', name: 'PR Review & Release Orchestration',
   description: 'Automate code review, test generation, coverage analysis, approval, and release reporting.',
-  status: 'active', version: 1,
+  status: 'active', version: 1, scope: 'engineering',
   updated_at: '',
   nodes: [
     ['trigger', 'trigger', 'Trigger', 'PR opened / updated'],
