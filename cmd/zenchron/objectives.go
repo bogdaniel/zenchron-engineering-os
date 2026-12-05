@@ -38,6 +38,8 @@ type objective struct {
 	// run that created this item.
 	Decompositions  []decompositionPass `json:"decompositions,omitempty"`
 	DecomposedByRun string              `json:"decomposed_by_run,omitempty"`
+	// GitHubIssue is the issue that tracks this item in a product repository (#628).
+	GitHubIssue *gitHubIssueLink `json:"github_issue,omitempty"`
 	// RequirementRefs pin the story requirement revisions an approved proposal delivered (#623).
 	RequirementRefs []requirementRef `json:"requirement_refs,omitempty"`
 }
