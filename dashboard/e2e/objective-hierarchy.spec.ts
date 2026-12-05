@@ -41,6 +41,8 @@ test('Live objective hierarchy creates a Task under an Objective and links both 
   expect(posted).toEqual([{ title: 'Payment methods', description: '', owner: '', product_id: '', due_date: '',
     kind: 'task', parent_id: 'a'.repeat(32), depends_on: [], workflow_id: '' }]);
 
+  await page.getByRole('tab', { name: 'Structure', exact: true }).click();
+
   const structure = page.getByRole('region', { name: 'Structure' });
   await expect(structure).toContainText('Task');
   await structure.getByRole('button', { name: /Checkout/ }).click();
@@ -97,10 +99,17 @@ test('Mock objective hierarchy stays in the preview and fits mobile', async ({ p
   page.on('request', (request) => { if (request.url().includes('/api/v1/objectives')) requests.push(request.url()); });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`http://127.0.0.1:${dashboardPort}/?objective=OBJ-1506#objectives`);
+  await page.getByRole('tab', { name: 'Structure', exact: true }).click();
   const structure = page.getByRole('region', { name: 'Structure' });
   await expect(structure).toContainText('Children (2)');
   await structure.getByRole('button', { name: /Engineering objective 11/ }).click();
   await expect(page.getByRole('region', { name: 'Structure' })).toContainText('Depends on (1)');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  // Mock offers the same Tree view as Live, built from the illustrative hierarchy.
+  await page.getByRole('group', { name: 'Objective views' }).getByRole('button', { name: 'Tree' }).click();
+  const tree = page.getByRole('tree', { name: 'Objective backlog' });
+  await expect(tree.getByRole('treeitem', { name: /Expand test coverage/ }).first()
+    .getByRole('treeitem', { name: /Engineering objective 11/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(requests).toEqual([]);
 });

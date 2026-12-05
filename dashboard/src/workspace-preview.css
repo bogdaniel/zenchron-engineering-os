@@ -381,3 +381,7 @@
 .objective-acceptance-check small { color: #a7a1b8; }
 .objective-tree li[role="treeitem"] { outline: none; }
 .objective-tree li[role="treeitem"]:focus-visible > .objective-tree-row { outline: 2px solid #a36bff; outline-offset: 1px; border-radius: 4px; }
+.story-actions { margin: 0; padding: 0; border: 0; min-width: 0; }
+.story-actions:disabled { opacity: 0.72; }
+.product-delegation { display: grid; gap: 8px; }
+.product-delegation-limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }

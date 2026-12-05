@@ -149,6 +149,7 @@ test('Live proposals split, merge and approve into a traceable Objective', async
   await expect(proposals.getByText('approved', { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('story-proposals-desktop.png'), fullPage: true });
   await proposals.getByRole('link', { name: 'Open the approved objective' }).click();
+  await page.getByRole('tab', { name: 'Structure', exact: true }).click();
   const structure = page.getByRole('region', { name: 'Structure' });
   await expect(structure).toContainText('Requirements (2)');
   await expect(structure).toContainText('Delivers 2 confirmed story requirements');
@@ -174,11 +175,18 @@ test('Live story uploads a client document and serves it back to the product', a
   expect(body).toBe('Ten payment methods and courier rates.');
 });
 
-test('Mock Product Workspace has no Stories tab and requests no stories', async ({ page }) => {
+
+test('Mock Stories show illustrative records with every action disabled and no API calls', async ({ page }) => {
   const requests: string[] = [];
-  page.on('request', (request) => { if (request.url().includes('/stories')) requests.push(request.url()); });
+  page.on('request', (request) => { if (/\/api\/v1\/(stories|products\/[^/]+\/(stories|coverage))/.test(request.url())) requests.push(request.url()); });
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`http://127.0.0.1:${dashboardPort}/#workspace`);
-  await expect(page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Overview' })).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' })).toHaveCount(0);
+  await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
+  await expect(page.getByRole('note')).toContainText('Illustrative sample data');
+  await expect(page.getByRole('region', { name: 'Requirements coverage' })).toContainText('Accept cards, PayPal and bank transfer at launch');
+  await expect(page.getByText('Which payment methods are required at launch?').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create story' })).toBeDisabled();
+  await expect(page.getByRole('combobox', { name: 'Discovery agent (read-only)' })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(requests).toEqual([]);
 });

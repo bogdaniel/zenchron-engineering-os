@@ -36,6 +36,8 @@ test('Live Objective decomposition runs on a real worker and adds an ordered bac
   await page.screenshot({ path: testInfo.outputPath('decomposition-dialog.png') });
   await page.keyboard.press('Escape');
 
+  await page.getByRole('tab', { name: 'Structure', exact: true }).click();
+
   const structure = page.getByRole('region', { name: 'Structure' });
   await expect(structure).toContainText('Children (2)');
   await structure.getByRole('button', { name: /E2E payments task/ }).click();

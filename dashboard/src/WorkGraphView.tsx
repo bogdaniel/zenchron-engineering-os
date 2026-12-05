@@ -131,7 +131,12 @@ export function WorkGraphView({ graph, source, showRunLinks = false }: {
   // #618: on phones the graph is a dedicated detail with sections instead of one long page; every section is
   // derived from this graph record and offers only the actions the desktop view offers.
   const compact = useMediaQuery('(max-width: 600px)');
-  const [section, setSection] = useState<GraphSection>('overview');
+  // A deep link from Action Required opens the section that holds its target: the decision or the publication.
+  const [section, setSection] = useState<GraphSection>(() => {
+    const query = new URLSearchParams(window.location.search);
+    if (query.get('decision') && query.get('graph_id') === graph.id) return 'decisions';
+    return query.get('publication_graph') === graph.id ? 'units' : 'overview';
+  });
   const decisions = openDecisions(graph);
   if (compact) {
     return <section className="work-graph work-graph-compact" aria-label={`Work graph for ${graph.objective_title}`}>

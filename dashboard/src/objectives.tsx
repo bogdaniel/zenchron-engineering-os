@@ -100,7 +100,7 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState(false);
   const [detailTab, setDetailTab] = useState<ObjectiveDetailTab>(() =>
-    new URLSearchParams(window.location.search).get('tab') === 'plan' ? 'plan' : 'overview');
+    (['plan', 'structure'] as const).find((tab) => tab === new URLSearchParams(window.location.search).get('tab')) ?? 'overview');
   const [selectedID, setSelectedID] = useState<string | null>(() => new URLSearchParams(window.location.search).get('objective'));
   const selectedIDRef = useRef(selectedID);
   selectedIDRef.current = selectedID;
@@ -112,7 +112,6 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
   const [statusFilter, setStatusFilter] = useState('all');
   const [dueQuarter, setDueQuarter] = useState<'this' | 'last' | 'all'>(sampleData ? 'this' : 'all');
   useEffect(() => setDueQuarter(sampleData ? 'this' : 'all'), [sampleData]);
-  useEffect(() => { if (sampleData) setView((current) => current === 'tree' ? 'table' : current); }, [sampleData]);
   const [section, setSection] = useState<'objectives' | 'planning' | 'roadmap'>('objectives');
   const [view, setView] = useState<'kanban' | 'table' | 'cards' | 'tree'>('table');
   const [objectiveGridApi, setObjectiveGridApi] = useState<GridApi<Objective> | null>(null);
@@ -152,7 +151,8 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
     selectedIDRef.current = item.id;
     setSelectedID(item.id);
     setEditing(false);
-    setDetailTab('overview');
+    // Following a link in the Structure tab stays on Structure; any other selection opens the overview.
+    setDetailTab((current) => current === 'structure' ? 'structure' : 'overview');
   }
 
   async function createObjective(values: ObjectiveInput) {
@@ -313,8 +313,8 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
             </div>
             <span />
             {section === 'objectives' && <div className="objective-view-buttons" role="group" aria-label="Objective views">
-              {/* The approved Mock toolbar has three views; the hierarchy tree is a Live addition (#624). */}
-              {(sampleData ? ['kanban', 'table', 'cards'] as const : ['kanban', 'table', 'cards', 'tree'] as const).map((mode) => (
+              {/* Mock and Live share the same four views; Mock's tree shows the illustrative hierarchy (#624). */}
+              {(['kanban', 'table', 'cards', 'tree'] as const).map((mode) => (
                 <button key={mode} type="button" aria-pressed={view === mode}
                   className={view === mode ? 'view-active' : ''} onClick={() => setView(mode)}>
                   {mode === 'kanban' ? 'Kanban' : mode[0].toUpperCase() + mode.slice(1)}

@@ -47,6 +47,8 @@ type objective struct {
 	// ScopeRevision is the revision of the last scope change (title, description, parent, product or dependencies);
 	// only WorkGraphs planned at or after it are delivery evidence for the current scope. Zero means never changed.
 	ScopeRevision int `json:"scope_revision,omitempty"`
+	// Delegation replaces the product's plan-approval delegation for this item and its descendants (#629).
+	Delegation *planDelegation `json:"delegation,omitempty"`
 	// AcceptanceChecks are advisory AI reviews against the acceptance criteria; they never accept by themselves.
 	AcceptanceChecks []acceptanceCheck `json:"acceptance_checks,omitempty"`
 	// RequirementRefs pin the story requirement revisions an approved proposal delivered (#623).

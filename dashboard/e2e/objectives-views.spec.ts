@@ -95,7 +95,8 @@ test('Objectives in Mock renders the supplied screen and keeps create and edit l
   await page.getByRole('tab', { name: 'Overview', exact: true }).click();
   await objectiveRows.first().click();
   await expect(page.getByRole('tablist', { name: 'Objective sections' }).getByRole('tab')).toHaveCount(3);
-  await expect(page.getByRole('group', { name: 'Objective views' }).getByRole('button')).toHaveCount(3);
+  // Mock and Live share Kanban, Table, Cards and Tree (#624).
+  await expect(page.getByRole('group', { name: 'Objective views' }).getByRole('button')).toHaveCount(4);
   const tableComposition = await page.evaluate(() => {
     const tabs = document.querySelector('.objectives-tabs')!;
     const panel = document.querySelector('.objective-table-panel')!;
@@ -934,12 +935,15 @@ test('Objectives tabs support keyboard navigation in Mock and Live', async ({ pa
 
     const tabs = page.getByRole('tablist', { name: 'Objective details' });
     const overview = tabs.getByRole('tab', { name: 'Overview', exact: true });
+    const structure = tabs.getByRole('tab', { name: 'Structure', exact: true });
     const plan = tabs.getByRole('tab', { name: 'Plan', exact: true });
     const activity = tabs.getByRole('tab', { name: 'Activity', exact: true });
 
     await expect(overview).toHaveAttribute('tabindex', '0');
     await expect(plan).toHaveAttribute('tabindex', '-1');
     await overview.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(structure).toBeFocused();
     await page.keyboard.press('ArrowRight');
     await expect(plan).toBeFocused();
     await expect(plan).toHaveAttribute('aria-selected', 'true');

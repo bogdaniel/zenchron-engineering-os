@@ -351,3 +351,5 @@
 .work-graph-sections button:focus-visible { outline: 2px solid #a36bff; outline-offset: 1px; }
 .work-graph-states { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; padding: 0; list-style: none; }
 .work-graph-summary { margin: 4px 0; color: #aaa5b9; font-size: 11px; }
+.objective-structure-summary { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; color: #aaa5b9; font-size: 11px; }
+.objective-structure-tab { margin-top: 4px; }

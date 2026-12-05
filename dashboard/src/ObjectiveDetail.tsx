@@ -16,7 +16,7 @@ import { navigateTabList } from './tabKeyboardNavigation';
 import { formatObjectiveDate, objectiveEditSchema, objectiveFormErrors } from './objectivesView';
 import type { Objective, ObjectiveDetails, ObjectiveEdit, ObjectivesSource } from './objectivesView';
 
-export type ObjectiveDetailTab = 'overview' | 'plan' | 'milestones' | 'pull-requests' | 'activity';
+export type ObjectiveDetailTab = 'overview' | 'structure' | 'plan' | 'milestones' | 'pull-requests' | 'activity';
 
 export const objectiveStatusOptions = [
   { value: 'in_progress', label: 'In Progress' },
@@ -26,7 +26,7 @@ export const objectiveStatusOptions = [
   { value: 'completed', label: 'Completed' },
 ];
 const detailTabs = [
-  ['overview', 'Overview', IconTarget], ['plan', 'Plan', IconListCheck], ['milestones', 'Milestones', IconCalendar],
+  ['overview', 'Overview', IconTarget], ['structure', 'Structure', IconHierarchy], ['plan', 'Plan', IconListCheck], ['milestones', 'Milestones', IconCalendar],
   ['pull-requests', 'Related PRs', IconGitPullRequest], ['activity', 'Activity', IconActivity],
 ] as const;
 const detailTabIDs = detailTabs.map(([id]) => id);
@@ -126,8 +126,7 @@ function ObjectiveOverview({ item, items, live, details, onTab, onSelect, onChan
 }) {
   const { blocker, acceptanceCriteria, relatedPullRequests, planSummary, activity } = details;
   return <div className="objective-overview-grid objective-preview-overview" role="tabpanel">
-    {hasStructure(item, items) && <ObjectiveStructure item={item} items={items} live={live}
-      onSelect={onSelect} onChanged={onChanged} />}
+    {hasStructure(item, items) && <StructureSummary item={item} items={items} onTab={onTab} />}
     <section className="objective-overview-card">
       <ObjectivePreviewHeading icon={IconFileText}>Description</ObjectivePreviewHeading>
       <p>{item.description || 'No description provided.'}</p>
@@ -166,6 +165,17 @@ function ObjectiveOverview({ item, items, live, details, onTab, onSelect, onChan
         : <p>{notRecorded('activity')}</p>}
     </section>
   </div>;
+}
+
+/** One-line hierarchy summary on Overview; the full Structure card has its own tab so the overview cards keep their size. */
+function StructureSummary({ item, items, onTab }: { item: Objective; items: Objective[]; onTab: (tab: ObjectiveDetailTab) => void }) {
+  const children = items.filter((other) => other.parent_id === item.id).length;
+  const parts = [item.kind, children ? `${children} ${children === 1 ? 'child' : 'children'}` : '',
+    item.requirement_refs.length ? `${item.requirement_refs.length} requirement${item.requirement_refs.length === 1 ? '' : 's'}` : '',
+    item.acceptance ? 'accepted' : item.status === 'completed' ? 'awaiting acceptance' : '',
+    item.github_issue && !item.github_issue.pending ? `${item.github_issue.repository}#${item.github_issue.number}` : ''].filter(Boolean);
+  return <p className="objective-structure-summary">{parts.join(' · ')}
+    <button type="button" className="objective-structure-link" onClick={() => onTab('structure')}>View structure →</button></p>;
 }
 
 function ObjectiveTabPanel({ tab, details }: { tab: Exclude<ObjectiveDetailTab, 'overview' | 'plan'>; details: ObjectiveDetails }) {
@@ -284,6 +294,8 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
       onNotice(`Objective updated${source.savedSuffix}`);
     }} /> : tab === 'overview' ? <ObjectiveOverview item={item} items={source.items} live={!sampleData} details={details}
       onTab={onTab} onSelect={onSelect} onChanged={() => source.retry?.()} />
+      : tab === 'structure' ? <div role="tabpanel" className="objective-structure-tab"><ObjectiveStructure item={item} items={source.items}
+        live={!sampleData} onSelect={onSelect} onChanged={() => source.retry?.()} /></div>
       : tab === 'plan' ? <>
         {!sampleData && source.items.some((other) => other.parent_id === item.id)
           && <ObjectiveDelivery objectiveID={item.id} productID={item.product_id} />}
