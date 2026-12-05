@@ -31,11 +31,18 @@ func TestStaleProposalApprovalIsRejectedAndInterruptedApprovalRecovers(t *testin
 	stories := harness.store.stories
 	stories.mu.Lock()
 	lost := stories.items[item.ID]
-	lost.Proposals[0].Status, lost.Proposals[0].ObjectiveID = proposalProposed, ""
+	// A failed story write leaves the proposal exactly as it was approved: proposed, at the approved revision.
+	lost.Proposals[0].Status, lost.Proposals[0].ObjectiveID, lost.Proposals[0].DecidedBy = proposalProposed, "", ""
+	lost.Proposals[0].Revision = edited.Revision
 	stories.items[item.ID] = lost
 	stories.mu.Unlock()
+	// An edit arriving before any read cannot change what was approved: the pending approval is finished first.
+	if response := harness.call(http.MethodPatch, proposals+"/"+edited.ID, `{"title":"Something else","expected_revision":2}`); response.Code != http.StatusConflict {
+		t.Fatalf("editing a proposal whose approval is pending = %d, want 409", response.Code)
+	}
 	recovered := decodeStory(t, harness.call(http.MethodGet, "/api/v1/stories/"+item.ID, ""))
-	if recovered.Proposals[0].Status != proposalApproved || recovered.Proposals[0].ObjectiveID != approved.Proposals[0].ObjectiveID {
-		t.Fatalf("interrupted approval was not recovered: %#v", recovered.Proposals[0])
+	if recovered.Proposals[0].Status != proposalApproved || recovered.Proposals[0].ObjectiveID != approved.Proposals[0].ObjectiveID ||
+		recovered.Proposals[0].Title != "Payments" || recovered.Proposals[0].DecidedBy != work.CreatedBy {
+		t.Fatalf("interrupted approval was not recovered as approved: %#v", recovered.Proposals[0])
 	}
 }
