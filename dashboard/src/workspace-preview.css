@@ -367,3 +367,5 @@
 .requirement-coverage { margin: 0 0 10px; padding-top: 0; border-top: 0; font-size: 11px; }
 .requirement-coverage ul ul { margin: 0; padding-left: 16px; }
 .story-upload { display: grid; gap: 4px; color: #a7a1b8; font-size: 11px; }
+.objective-acceptance-check { display: grid; gap: 2px; margin-top: 4px; }
+.objective-acceptance-check small { color: #a7a1b8; }

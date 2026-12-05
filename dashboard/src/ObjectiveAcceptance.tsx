@@ -1,9 +1,38 @@
 import { useState } from 'react';
 import { Button, Text, TextInput } from '@mantine/core';
+import { ReadOnlyRunRequest } from './ReadOnlyRunRequest';
 import type { Objective } from './objectivesView';
+
+/** The latest advisory AI acceptance check, and in Live a way to run one. A check never accepts by itself. */
+function AcceptanceCheck({ item, live, onChanged }: { item: Objective; live: boolean; onChanged: () => void }) {
+  const [open, setOpen] = useState(false);
+  const latest = item.acceptance_checks.at(-1);
+  const met = latest?.verdicts.filter((verdict) => verdict.met).length ?? 0;
+  return <span className="objective-acceptance-check">
+    {latest && <small role="status">AI check ({latest.agent_name}, revision {latest.objective_revision}): {latest.status === 'admitted'
+      ? `${met} of ${latest.verdicts.length} criteria met` : latest.status === 'running' ? 'running…' : latest.problems.join(' ')}</small>}
+    {latest?.verdicts.filter((verdict) => !verdict.met).map((verdict) => <small key={verdict.criterion}>Not met: {verdict.criterion}
+      {verdict.evidence && ` (${verdict.evidence})`}</small>)}
+    {live && <Button size="compact-xs" variant="subtle" onClick={() => setOpen(!open)}>{open ? 'Hide AI check' : 'Run AI acceptance check'}</Button>}
+    {live && open && <ReadOnlyRunRequest productID={item.product_id} label="Check acceptance" agentLabel="Checking agent (read-only)"
+      scope="acceptance" running={latest?.status === 'running'} onStart={async (input) => {
+        const response = await fetch(`/api/v1/objectives/${encodeURIComponent(item.id)}/acceptance-check`, { method: 'POST',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
+        if (!response.ok) throw new Error((await response.text()).trim() || `Request failed (${response.status})`);
+        onChanged();
+      }} />}
+  </span>;
+}
 
 /** A person's acceptance of a completed work item, or the reason it cannot be accepted yet (#630). */
 export function ObjectiveAcceptance({ item, live, onChanged }: { item: Objective; live: boolean; onChanged: () => void }) {
+  return <>
+    <AcceptanceDecision item={item} live={live} onChanged={onChanged} />
+    {item.product_id && <AcceptanceCheck item={item} live={live} onChanged={onChanged} />}
+  </>;
+}
+
+function AcceptanceDecision({ item, live, onChanged }: { item: Objective; live: boolean; onChanged: () => void }) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [evidence, setEvidence] = useState('');

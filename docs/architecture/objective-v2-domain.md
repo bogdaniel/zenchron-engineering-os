@@ -49,7 +49,7 @@ engineering), `discovery`, `decomposition` or `acceptance`. Product defaults, it
 accept only engineering workflows; using another scope there is an error, not a fallback. Non-engineering scopes exist
 for the agent passes that do not produce code. Discovery and decomposition requests take an optional `workflow_id` of
 the matching scope; its guidance and version are pinned on the pass and given to the agent. An acceptance-scope
-workflow is defined but not yet used by any pass.
+workflow can steer the advisory AI acceptance check.
 
 ## Authority boundaries
 
