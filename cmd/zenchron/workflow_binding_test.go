@@ -33,6 +33,22 @@ func TestWorkflowBindingPrefersNearestItemThenProductAndRejectsBrokenBindings(t 
 	epic := create(`{"title":"Checkout",` + product + `,"workflow_id":"` + objectiveFlow.ID + `"}`)
 	inherited := create(`{"title":"Payments","kind":"task",` + product + `,"parent_id":"` + epic.ID + `"}`)
 	overridden := create(`{"title":"Couriers","kind":"task",` + product + `,"parent_id":"` + epic.ID + `","workflow_id":"` + taskFlow.ID + `"}`)
+	var discovery workflow
+	created := harness.call(http.MethodPost, "/api/v1/workflows", `{"name":"Client discovery","description":"Interview","scope":"discovery"}`)
+	if err := json.NewDecoder(created.Body).Decode(&discovery); err != nil || created.Code != http.StatusCreated || discovery.Scope != scopeDiscovery {
+		t.Fatalf("create discovery workflow = %d %#v", created.Code, discovery)
+	}
+	if response := harness.call(http.MethodPost, "/api/v1/objectives", `{"title":"Wrong purpose","kind":"task",`+product+`,"workflow_id":"`+discovery.ID+`"}`); response.Code != http.StatusBadRequest {
+		t.Fatalf("binding a discovery workflow to engineering work = %d, want 400", response.Code)
+	}
+	if response := harness.call(http.MethodPost, "/api/v1/workflows", `{"name":"Odd","description":"","scope":"marketing"}`); response.Code != http.StatusBadRequest {
+		t.Fatalf("unknown workflow scope = %d, want 400", response.Code)
+	}
+	harness.objectiveID = epic.ID
+	if response := harness.call(http.MethodPost, "/api/v1/objectives/"+epic.ID+"/plans",
+		`{"project_id":"`+testProjectID+`","workflow_id":"`+discovery.ID+`"}`); response.Code != http.StatusBadRequest {
+		t.Fatalf("compiling a discovery workflow into a plan = %d, want 400", response.Code)
+	}
 	if response := harness.call(http.MethodPost, "/api/v1/objectives", `{"title":"Bad","kind":"task",`+product+`,"workflow_id":"missing-flow"}`); response.Code != http.StatusBadRequest {
 		t.Fatalf("binding an unsaved workflow = %d, want 400", response.Code)
 	}

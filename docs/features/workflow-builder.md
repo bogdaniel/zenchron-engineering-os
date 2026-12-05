@@ -45,6 +45,10 @@ flowchart LR
 
 ## Behavior
 
+- **Purpose** (#625): the New Workflow dialog sets a fixed scope: Engineering (compiles into plans and WorkGraphs),
+  Discovery, Decomposition or Acceptance. Only engineering workflows can be product defaults, item bindings or compiled
+  plans. Older workflows without a scope are engineering.
+
 ### Both modes
 
 - One frame: page heading with the status badge, the workflow menu, Validate / Run / Save / Publish, the six section
