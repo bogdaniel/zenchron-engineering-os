@@ -1,0 +1,41 @@
+package main
+
+import (
+	"net/http"
+	"testing"
+)
+
+func TestStaleProposalApprovalIsRejectedAndInterruptedApprovalRecovers(t *testing.T) {
+	harness := newGraphHarness(t)
+	item, confirmed, _ := proposalStory(t, harness)
+	proposals := "/api/v1/stories/" + item.ID + "/proposals"
+	reviewed := decodeStory(t, harness.call(http.MethodPost, proposals, `{"title":"Payments","requirement_ids":["`+confirmed+`"]}`)).Proposals[0]
+	// The client changes the requirement after the owner reviewed the proposal.
+	decodeStory(t, harness.call(http.MethodPatch, "/api/v1/stories/"+item.ID+"/requirements/"+confirmed,
+		`{"statement":"Ten payment methods including Apple Pay","expected_revision":2}`))
+	if response := harness.call(http.MethodPost, proposals+"/"+reviewed.ID+"/approve", `{"expected_revision":1}`); response.Code != http.StatusConflict {
+		t.Fatalf("approving a proposal whose requirement changed = %d, want 409", response.Code)
+	}
+	if _, exists := harness.store.graphs.objectives.get(reviewed.ID); exists {
+		t.Fatal("a stale approval created a work item")
+	}
+
+	// Re-pin by editing, approve, then simulate a story write that failed after the work item was created.
+	edited := decodeStory(t, harness.call(http.MethodPatch, proposals+"/"+reviewed.ID,
+		`{"requirement_ids":["`+confirmed+`"],"expected_revision":1}`)).Proposals[0]
+	approved := decodeStory(t, harness.call(http.MethodPost, proposals+"/"+edited.ID+"/approve", `{"expected_revision":2}`))
+	work, _ := harness.store.graphs.objectives.get(edited.ID)
+	if len(work.RequirementRefs) != 1 || work.RequirementRefs[0].Revision != 3 {
+		t.Fatalf("the work item must pin the reviewed revision 3: %#v", work.RequirementRefs)
+	}
+	stories := harness.store.stories
+	stories.mu.Lock()
+	lost := stories.items[item.ID]
+	lost.Proposals[0].Status, lost.Proposals[0].ObjectiveID = proposalProposed, ""
+	stories.items[item.ID] = lost
+	stories.mu.Unlock()
+	recovered := decodeStory(t, harness.call(http.MethodGet, "/api/v1/stories/"+item.ID, ""))
+	if recovered.Proposals[0].Status != proposalApproved || recovered.Proposals[0].ObjectiveID != approved.Proposals[0].ObjectiveID {
+		t.Fatalf("interrupted approval was not recovered: %#v", recovered.Proposals[0])
+	}
+}

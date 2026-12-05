@@ -30,7 +30,10 @@ type objectiveProposal struct {
 	Rationale      string   `json:"rationale"`
 	Kind           string   `json:"kind"`
 	RequirementIDs []string `json:"requirement_ids"`
-	Status         string   `json:"status"`
+	// RequirementRevisions pins each delivered requirement at the revision this proposal revision was made against;
+	// approval is refused when any of them has changed since.
+	RequirementRevisions map[string]int `json:"requirement_revisions,omitempty"`
+	Status               string         `json:"status"`
 	// Revision increments on every change; approve and edit require the revision the person reviewed.
 	Revision    int       `json:"revision"`
 	ProposedBy  string    `json:"proposed_by"`
@@ -99,14 +102,41 @@ func (item *story) addProposal(proposal objectiveProposal) error {
 	}
 	proposal.ID, proposal.Status, proposal.Revision, proposal.UpdatedAt = id, proposalProposed, 1, time.Now().UTC()
 	proposal.Title = strings.TrimSpace(proposal.Title)
+	item.pinRevisions(&proposal)
 	item.Proposals = append(item.Proposals, proposal)
 	return nil
 }
 
+// pinRevisions records the current revision of each requirement the proposal delivers.
+func (item story) pinRevisions(proposal *objectiveProposal) {
+	proposal.RequirementRevisions = map[string]int{}
+	for _, id := range proposal.RequirementIDs {
+		if found, exists := item.requirementByID(id); exists {
+			proposal.RequirementRevisions[id] = len(found.Revisions)
+		}
+	}
+}
+
+// changedSince returns the first requirement among ids whose revision differs from pinned, or "".
+func (item story) changedSince(ids []string, pinned map[string]int) string {
+	for _, id := range ids {
+		found, exists := item.requirementByID(id)
+		if !exists || pinned[id] != len(found.Revisions) {
+			return id
+		}
+	}
+	return ""
+}
+
 // admitSuggestions turns an agent's suggestions into proposals and reports the ones it dropped.
-func (item *story) admitSuggestions(suggestions []objectiveSuggestion, run agentRun) []string {
+func (item *story) admitSuggestions(suggestions []objectiveSuggestion, run agentRun, pass storyDiscovery) []string {
 	var problems []string
 	for _, suggestion := range suggestions {
+		if stale := item.changedSince(suggestion.Requirements, pass.RequirementRevisions); stale != "" {
+			problems = append(problems, fmt.Sprintf("Dropped proposal %q: requirement %s changed after discovery read it",
+				truncateUTF8(suggestion.Title, 80), stale))
+			continue
+		}
 		proposal := objectiveProposal{Title: suggestion.Title, Description: suggestion.Description,
 			Rationale: suggestion.Rationale, Kind: cmp.Or(suggestion.Kind, kindObjective),
 			RequirementIDs: slices.Clone(suggestion.Requirements), ProposedBy: "agent:" + run.AgentName}
@@ -175,6 +205,7 @@ func (item *story) changeProposal(id, by string, change proposalChange) (int, er
 		if err := item.checkProposal(merged); err != nil {
 			return http.StatusBadRequest, err
 		}
+		item.pinRevisions(&merged)
 		merged.Revision++
 		merged.UpdatedAt = time.Now().UTC()
 		item.Proposals[target] = merged
@@ -183,6 +214,10 @@ func (item *story) changeProposal(id, by string, change proposalChange) (int, er
 		return http.StatusBadRequest, fmt.Errorf("status may be rejected or merged; approve through the approve action")
 	}
 	next.Status = cmp.Or(change.Status, next.Status)
+	if change.RequirementIDs != nil {
+		// A person edited what the proposal delivers, so it now refers to the revisions they see.
+		item.pinRevisions(&next)
+	}
 	next.Revision++
 	next.UpdatedAt = time.Now().UTC()
 	item.Proposals[index] = next

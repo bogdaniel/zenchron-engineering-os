@@ -35,19 +35,23 @@ func TestRequirementCoverageAcceptanceAndChangeImpact(t *testing.T) {
 	}
 	_, child := call(http.MethodPost, "/api/v1/objectives", `{"title":"Card form","kind":"task","product_id":"`+item.ProductID+`","parent_id":"`+objectiveID+`"}`)
 	accept := "/api/v1/objectives/" + objectiveID + "/accept"
-	if code, _ := call(http.MethodPost, accept, `{"expected_revision":1}`); code != http.StatusConflict {
+	if code, _ := call(http.MethodPost, accept, `{"expected_revision":1,"evidence":"Checked"}`); code != http.StatusConflict {
 		t.Fatalf("accepting an incomplete objective = %d, want 409", code)
 	}
 	_, done := call(http.MethodPatch, "/api/v1/objectives/"+objectiveID, `{"status":"completed"}`)
-	if code, _ := call(http.MethodPost, accept, `{"expected_revision":`+strconv.Itoa(done.Revision)+`}`); code != http.StatusConflict {
+	if code, _ := call(http.MethodPost, accept, `{"expected_revision":`+strconv.Itoa(done.Revision)+`,"evidence":"Checked"}`); code != http.StatusConflict {
 		t.Fatalf("accepting with an open child = %d, want 409", code)
 	}
 	call(http.MethodPatch, "/api/v1/objectives/"+child.ID, `{"status":"completed"}`)
-	if code, _ := call(http.MethodPost, accept, `{"expected_revision":1}`); code != http.StatusConflict {
+	if code, _ := call(http.MethodPost, accept, `{"expected_revision":1,"evidence":"Checked"}`); code != http.StatusConflict {
 		t.Fatalf("stale acceptance = %d, want 409", code)
 	}
-	code, accepted := call(http.MethodPost, accept, `{"expected_revision":`+strconv.Itoa(done.Revision)+`,"note":"Demoed to client"}`)
-	if code != http.StatusOK || accepted.Acceptance == nil || accepted.Acceptance.Note != "Demoed to client" {
+	if code, _ := call(http.MethodPost, accept, `{"expected_revision":`+strconv.Itoa(done.Revision)+`}`); code != http.StatusBadRequest {
+		t.Fatalf("acceptance without evidence = %d, want 400", code)
+	}
+	code, accepted := call(http.MethodPost, accept, `{"expected_revision":`+strconv.Itoa(done.Revision)+`,"evidence":"Demoed checkout to the client"}`)
+	if code != http.StatusOK || accepted.Acceptance == nil || accepted.Acceptance.Evidence != "Demoed checkout to the client" ||
+		accepted.Acceptance.Revision != accepted.Revision {
 		t.Fatalf("accept = %d %#v", code, accepted)
 	}
 	if row := coverage(); !row.Delivered || row.Impacted {
@@ -57,10 +61,33 @@ func TestRequirementCoverageAcceptanceAndChangeImpact(t *testing.T) {
 	// The client changes the requirement: the delivered work is flagged, not silently invalidated.
 	decodeStory(t, harness.call(http.MethodPatch, "/api/v1/stories/"+item.ID+"/requirements/"+confirmed,
 		`{"statement":"Ten payment methods including Apple Pay","expected_revision":2}`))
-	if row := coverage(); !row.Impacted || !row.Items[0].Stale || !row.Delivered {
-		t.Fatalf("changed requirement coverage = %#v", row)
+	if row := coverage(); !row.Impacted || !row.Items[0].Stale || row.Delivered {
+		t.Fatalf("work accepted for an older requirement revision must not count as delivered: %#v", row)
+	}
+
+	// A new child changes the accepted scope, so the parent's acceptance is cleared.
+	call(http.MethodPost, "/api/v1/objectives", `{"title":"Wallets","kind":"task","product_id":"`+item.ProductID+`","parent_id":"`+objectiveID+`"}`)
+	if current, _ := harness.store.graphs.objectives.get(objectiveID); current.Acceptance != nil {
+		t.Fatalf("a new child kept the parent's acceptance: %#v", current.Acceptance)
+	}
+	code, again := call(http.MethodPost, "/api/v1/objectives/"+child.ID+"/accept",
+		`{"expected_revision":`+strconv.Itoa(mustGet(t, harness, child.ID).Revision)+`,"evidence":"Card form tested"}`)
+	if code != http.StatusOK || again.Acceptance == nil {
+		t.Fatalf("accept child = %d", code)
+	}
+	if _, edited := call(http.MethodPatch, "/api/v1/objectives/"+child.ID, `{"description":"Scope grew"}`); edited.Acceptance != nil {
+		t.Fatalf("a scope edit kept the acceptance: %#v", edited.Acceptance)
 	}
 	if _, reopened := call(http.MethodPatch, "/api/v1/objectives/"+objectiveID, `{"status":"in_progress"}`); reopened.Acceptance != nil {
 		t.Fatalf("reopening kept the acceptance: %#v", reopened.Acceptance)
 	}
+}
+
+func mustGet(t *testing.T, harness *graphHarness, id string) objective {
+	t.Helper()
+	item, exists := harness.store.graphs.objectives.get(id)
+	if !exists {
+		t.Fatalf("work item %s is missing", id)
+	}
+	return item
 }

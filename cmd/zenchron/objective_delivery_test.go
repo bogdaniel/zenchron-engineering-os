@@ -36,6 +36,12 @@ func TestObjectiveDeliveryOrdersChildTasksByDependenciesAndPlans(t *testing.T) {
 		t.Fatalf("initial delivery = %#v", got)
 	}
 
+	// Readiness is enforced by the server, not only shown: a blocked child cannot be planned.
+	harness.objectiveID = payments.ID
+	if _, response := harness.propose(harness.planBody(unitJSON("work", unitProduce, harness.profile.ID),
+		unitJSON("integrate", unitIntegrate, "", "work"))); response.StatusCode != http.StatusConflict {
+		t.Fatalf("proposing a plan for a blocked child = %d, want 409", response.StatusCode)
+	}
 	harness.objectiveID = catalog.ID
 	plan, response := harness.propose(harness.planBody(unitJSON("work", unitProduce, harness.profile.ID),
 		unitJSON("integrate", unitIntegrate, "", "work")))
@@ -54,5 +60,16 @@ func TestObjectiveDeliveryOrdersChildTasksByDependenciesAndPlans(t *testing.T) {
 	harness.call(http.MethodPatch, "/api/v1/objectives/"+catalog.ID, `{"status":"completed"}`)
 	if got := states(); got[catalog.ID].State != deliveryCompleted || got[payments.ID].State != deliveryReady {
 		t.Fatalf("after catalog completed = %#v", got)
+	}
+	harness.objectiveID = payments.ID
+	paymentsPlan, response := harness.propose(harness.planBody(unitJSON("work", unitProduce, harness.profile.ID),
+		unitJSON("integrate", unitIntegrate, "", "work")))
+	if response.StatusCode != http.StatusCreated {
+		t.Fatalf("propose payments plan = %d", response.StatusCode)
+	}
+	// The dependency reopens after the proposal: approval must be refused, not just shown as blocked.
+	harness.call(http.MethodPatch, "/api/v1/objectives/"+catalog.ID, `{"status":"in_progress"}`)
+	if _, status := harness.approve(paymentsPlan.Revision); status != http.StatusConflict {
+		t.Fatalf("approving a plan whose dependency reopened = %d, want 409", status)
 	}
 }

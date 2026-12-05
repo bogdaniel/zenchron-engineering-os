@@ -256,7 +256,8 @@ func (store *storyStore) admittedLocked(item story) story {
 	updated.Requirements = slices.Clone(item.Requirements)
 	updated.Entries = slices.Clone(item.Entries)
 	updated.Proposals = slices.Clone(item.Proposals)
-	if !store.admitDiscoveriesLocked(&updated) {
+	admitted := store.admitDiscoveriesLocked(&updated)
+	if recovered := store.recoverApprovalsLocked(&updated); !admitted && !recovered {
 		return item
 	}
 	store.items[item.ID] = updated
