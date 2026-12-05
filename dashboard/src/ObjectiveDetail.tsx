@@ -6,6 +6,7 @@ import { IconActivity, IconAlertTriangle, IconCalendar, IconChecklist, IconCube,
   IconUser } from '@tabler/icons-react';
 import { ObjectiveDecomposition } from './ObjectiveDecomposition';
 import { GitHubIssueDialog } from './ObjectiveGitHubIssue';
+import { ObjectiveSpecification } from './ObjectiveSpecification';
 import { ObjectivePlanPanel } from './ObjectivePlanPanel';
 import { ObjectiveStructure, hasStructure, parentOptions } from './ObjectiveStructure';
 import { PanelCard } from './PanelCard';
@@ -202,6 +203,7 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
   const favorite = source.favorites?.ids.includes(item.id) ?? false;
   const [decomposing, setDecomposing] = useState(false);
   const [linkingIssue, setLinkingIssue] = useState(false);
+  const [writingSpec, setWritingSpec] = useState(false);
   const issueUnavailable = sampleData ? 'Unavailable in Mock: GitHub issues are linked in Live only.'
     : item.github_issue && !item.github_issue.pending ? 'Already linked to a GitHub issue.' : !item.product_id ? 'Link the item to a product with a GitHub repository first.' : '';
   // Decomposition is a Live control-plane action on a product Objective; Mock never starts agent runs.
@@ -248,6 +250,9 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
               onClick={() => setDecomposing(true)}>Decompose into Tasks…</Menu.Item>
             <Menu.Item disabled={Boolean(issueUnavailable)} title={issueUnavailable || undefined}
               onClick={() => setLinkingIssue(true)}>GitHub issue…</Menu.Item>
+            <Menu.Item disabled={sampleData || !item.product_id}
+              title={sampleData ? 'Unavailable in Mock: this starts a real agent run.' : !item.product_id ? 'Link the item to a product first.' : undefined}
+              onClick={() => setWritingSpec(true)}>Write specification…</Menu.Item>
             <Menu.Item onClick={() => onTab('pull-requests')}>View related PRs</Menu.Item>
             <Menu.Item onClick={() => onTab('activity')}>View activity</Menu.Item>
           </Menu.Dropdown>
@@ -282,6 +287,7 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
       : <ObjectiveTabPanel tab={tab} details={details} />}
     {!decompositionUnavailable && <ObjectiveDecomposition item={item} opened={decomposing} onClose={() => setDecomposing(false)}
       onStarted={() => source.retry?.()} />}
+    {!sampleData && item.product_id && <ObjectiveSpecification item={item} opened={writingSpec} onClose={() => setWritingSpec(false)} />}
     {!sampleData && <GitHubIssueDialog item={item} opened={linkingIssue} onClose={() => setLinkingIssue(false)}
       onChanged={() => source.retry?.()} />}
   </div>;
