@@ -56,6 +56,7 @@ func (store *storyStore) requestDiscovery(w http.ResponseWriter, r *http.Request
 	}
 	previous := item
 	item.Discoveries = append(slices.Clone(item.Discoveries), storyDiscovery{RunID: run.ID, AgentName: profile.Name,
+		EntryCount: len(item.Entries), RequirementRevisions: item.requirementRevisions(),
 		RequestedBy: cmp.Or(access.user, "local"), CreatedAt: time.Now().UTC(), Status: "running"})
 	store.items[item.ID] = item
 	if err := store.persistLocked(); err != nil {
@@ -91,8 +92,8 @@ func (store *storyStore) admitDiscoveriesLocked(item *story) bool {
 		case err != nil || result.Discovery == nil:
 			pass.Status, pass.Problems = "failed", []string{"The agent reported no discovery result: " + cmp.Or(errorText(err), "the result carried none")}
 		default:
-			pass.Status, pass.Problems = "admitted", append(item.admitDiscovery(*result.Discovery, run),
-				item.admitSuggestions(result.Discovery.Objectives, run)...)
+			pass.Status, pass.Problems = "admitted", append(item.admitDiscovery(*result.Discovery, run, *pass),
+				item.admitSuggestions(result.Discovery.Objectives, run, *pass)...)
 		}
 	}
 	return changed
@@ -100,9 +101,11 @@ func (store *storyStore) admitDiscoveriesLocked(item *story) bool {
 
 // admitDiscovery adds the valid proposals of one result and returns why any were dropped. Questions become
 // question entries authored by the agent; they never replace client statements.
-func (item *story) admitDiscovery(result discoveryResult, run agentRun) []string {
+func (item *story) admitDiscovery(result discoveryResult, run agentRun, pass storyDiscovery) []string {
 	var problems []string
-	entries := item.entryKinds()
+	// Sources must come from the entries the run was given, not entries appended while it ran.
+	snapshot, _, _ := pass.snapshot(*item)
+	entries := story{Entries: snapshot}.entryKinds()
 	now := time.Now().UTC()
 	for _, proposed := range result.Requirements {
 		criteria := slices.Clone(proposed.AcceptanceCriteria)

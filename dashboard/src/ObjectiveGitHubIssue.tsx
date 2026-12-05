@@ -18,6 +18,10 @@ export function GitHubIssueSummary({ item, onChanged }: { item: Objective; onCha
   const [refreshing, setRefreshing] = useState(false);
   const issue = item.github_issue;
   if (!issue) return null;
+  if (issue.pending) {
+    return <span>Creation in {issue.repository} is unconfirmed. Use GitHub issue… and Create again to reconcile it;
+      Zenchron checks for the existing issue first.</span>;
+  }
   async function refresh() {
     setRefreshing(true);
     setError('');

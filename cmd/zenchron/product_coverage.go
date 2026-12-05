@@ -64,7 +64,8 @@ func (store *storyStore) coverage(w http.ResponseWriter, r *http.Request) {
 					row.Items = append(row.Items, coverageItem{ID: candidate.ID, Title: candidate.Title, Kind: candidate.Kind,
 						Status: candidate.Status, Accepted: candidate.Acceptance != nil, Revision: ref.Revision, Stale: stale})
 					row.Impacted = row.Impacted || stale
-					row.Delivered = row.Delivered && candidate.Acceptance != nil
+					// Work accepted against an older revision does not deliver the current requirement.
+					row.Delivered = row.Delivered && candidate.Acceptance != nil && !stale
 				}
 			}
 			row.Covered = len(row.Items) > 0
@@ -83,29 +84,37 @@ func (store *storyStore) coverage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, report)
 }
 
-// objectiveAcceptance records a person accepting a work item after its delivery is complete.
+// objectiveAcceptance records a person accepting one exact revision of a work item, with the evidence they relied
+// on. Any later change to the item's scope or to a descendant clears it.
 type objectiveAcceptance struct {
 	AcceptedBy string    `json:"accepted_by"`
 	AcceptedAt time.Time `json:"accepted_at"`
-	Note       string    `json:"note,omitempty"`
+	// Revision is the item revision the acceptance applies to; Evidence is the person's statement of what they verified.
+	Revision int    `json:"revision"`
+	Evidence string `json:"evidence"`
+	// GraphIDs are completed WorkGraphs of the item and its descendants at acceptance, recorded automatically.
+	GraphIDs []string `json:"graph_ids,omitempty"`
 }
 
-// accept records a person's acceptance of a completed work item whose descendants are all completed. A completed
-// status, merged pull requests or closed GitHub issues alone are evidence, never acceptance.
+// accept records a person's acceptance of a completed work item whose descendants are all completed, with a written
+// evidence statement. A completed status, merged pull requests or closed GitHub issues alone are never acceptance.
 func (store *objectiveStore) accept(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		ExpectedRevision int    `json:"expected_revision"`
-		Note             string `json:"note"`
+		Evidence         string `json:"evidence"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
 	}
-	if len(input.Note) > 2000 {
-		http.Error(w, "note exceeds 2000 bytes", http.StatusBadRequest)
+	input.Evidence = strings.TrimSpace(input.Evidence)
+	if input.Evidence == "" || len(input.Evidence) > 2000 {
+		http.Error(w, "acceptance needs an evidence statement of 1 to 2000 bytes: what was verified and how", http.StatusBadRequest)
 		return
 	}
 	access := accessFor(r)
 	id := strings.ToLower(r.PathValue("id"))
+	// Completed graphs are read before the objective lock: graph code reads objectives under its own lock.
+	graphIDs := store.completedGraphsOf(id)
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	item, exists := store.items[id]
@@ -129,10 +138,10 @@ func (store *objectiveStore) accept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	previous := item
-	item.Acceptance = &objectiveAcceptance{AcceptedBy: cmp.Or(access.user, "local"), AcceptedAt: time.Now().UTC(),
-		Note: strings.TrimSpace(input.Note)}
 	item.Revision++
-	item.UpdatedAt = item.Acceptance.AcceptedAt
+	item.UpdatedAt = time.Now().UTC()
+	item.Acceptance = &objectiveAcceptance{AcceptedBy: cmp.Or(access.user, "local"), AcceptedAt: item.UpdatedAt,
+		Revision: item.Revision, Evidence: input.Evidence, GraphIDs: graphIDs}
 	store.items[id] = item
 	if err := store.persistLocked(); err != nil {
 		store.items[id] = previous
@@ -140,6 +149,49 @@ func (store *objectiveStore) accept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, item)
+}
+
+// completedGraphsOf lists completed WorkGraphs of id and its descendants. It takes no objective lock while the graph
+// store is locked.
+func (store *objectiveStore) completedGraphsOf(id string) []string {
+	if store.runs == nil || store.runs.graphs == nil {
+		return nil
+	}
+	ids := []string{id}
+	for index := 0; index < len(ids) && index < 1000; index++ {
+		for _, child := range store.ofParent(ids[index]) {
+			ids = append(ids, child.ID)
+		}
+	}
+	graphs := store.runs.graphs
+	graphs.mu.Lock()
+	defer graphs.mu.Unlock()
+	var completed []string
+	for _, itemID := range ids {
+		for _, plan := range graphs.plans[itemID] {
+			if graph := graphs.graphs[plan.GraphID]; graph != nil && graph.Status == graphCompleted {
+				completed = append(completed, graph.ID)
+			}
+		}
+	}
+	return completed
+}
+
+// clearAncestorAcceptanceLocked removes acceptance from every ancestor of parentID: a changed or new descendant
+// means the accepted scope is no longer the delivered one. The caller holds store.mu and persists.
+func (store *objectiveStore) clearAncestorAcceptanceLocked(parentID string) {
+	for depth := 0; parentID != "" && depth <= maxHierarchyDepth; depth++ {
+		ancestor, exists := store.items[parentID]
+		if !exists {
+			return
+		}
+		if ancestor.Acceptance != nil {
+			ancestor.Acceptance = nil
+			ancestor.Revision++
+			store.items[parentID] = ancestor
+		}
+		parentID = ancestor.ParentID
+	}
 }
 
 // openDescendantLocked names the first descendant that is not completed, or returns "". The caller holds store.mu.

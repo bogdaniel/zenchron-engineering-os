@@ -137,6 +137,10 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "manual plans cannot claim a workflow; omit plan to compile it or select planner guidance", http.StatusBadRequest)
 		return
 	}
+	if blocker := store.unresolvedDependency(item); blocker != "" {
+		http.Error(w, "this work item waits for "+blocker+"; plan it after that dependency is completed", http.StatusConflict)
+		return
+	}
 	store.mu.Lock()
 	full := len(store.plans[item.ID]) >= maxPlanRevisions
 	store.mu.Unlock()
@@ -328,6 +332,8 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 	}
 	access := accessFor(r)
 	profiles := store.agentProfiles()
+	// Read before the graph lock; a dependency reopened after proposal still blocks approval.
+	blocker := store.unresolvedDependency(item)
 	store.mu.Lock()
 	// Serializes with archiveProduct while its unfinished-graph guard and archive commit execute.
 	if item.ProductID != "" {
@@ -357,6 +363,8 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 		return
 	case revision != len(plans) || plan.Status != planProposed:
 		problem = "only the latest valid proposal can be approved"
+	case blocker != "":
+		problem = "this work item waits for " + blocker + "; approve its plan after that dependency is completed"
 	case executing:
 		problem = "this objective already has a plan executing; cancel its work graph before approving a changed plan"
 	case len(store.graphs) >= maxWorkGraphs:
@@ -606,4 +614,19 @@ func (store *workGraphStore) resolveDecision(w http.ResponseWriter, r *http.Requ
 			Resolves: request.ID, By: cmp.Or(accessFor(r).user, localOperator), Body: input.Resolution})
 		return 0, ""
 	})
+}
+
+// unresolvedDependency names the first dependency of item that is not completed, or returns "". Plans are proposed
+// and approved only for items whose dependencies are done, so readiness is enforced here, not only displayed.
+func (store *workGraphStore) unresolvedDependency(item objective) string {
+	for _, id := range item.DependsOn {
+		dependency, exists := store.objectives.get(id)
+		if !exists {
+			return "an unavailable work item"
+		}
+		if dependency.Status != "completed" {
+			return strconv.Quote(dependency.Title)
+		}
+	}
+	return ""
 }
