@@ -47,7 +47,9 @@ apply exactly as for any other plan.
 Workflows carry a fixed **scope** (#625): `engineering` (the default; older records without a scope read as
 engineering), `discovery`, `decomposition` or `acceptance`. Product defaults, item bindings and plan compilation
 accept only engineering workflows; using another scope there is an error, not a fallback. Non-engineering scopes exist
-for the agent passes that do not produce code. Wiring their guidance into those passes is still outstanding.
+for the agent passes that do not produce code. Discovery and decomposition requests take an optional `workflow_id` of
+the matching scope; its guidance and version are pinned on the pass and given to the agent. An acceptance-scope
+workflow is defined but not yet used by any pass.
 
 ## Authority boundaries
 
