@@ -1,6 +1,6 @@
 # Dashboard reconciliation and regression inventory
 
-## Current integration status (2026-12-04)
+## Current integration status (2026-12-05)
 
 PR #577 was merged to `main` at `d62422d71dc887cdebf5aed79975279a26c11189`. The canonical installation now runs
 `b47258d52ec355ee37b6df903a4de1112721d0f1`. Authenticated read-only Chrome verification on 2026-12-04 mounted all ten
@@ -21,9 +21,11 @@ active release; dashboard was not opened` and `context deadline exceeded`. No Li
 service verification remains unavailable.
 
 Current reconciliation evidence and its focused empty-state assertion are in open PR
-[#617](https://github.com/bogdaniel/zenchron-engineering-os/pull/617). Its checked head `8e64e406079507d125f1a63e757a4add853d1114`
-passed exact-head CI, while this uncommitted review follow-up still needs to be pushed and checked. The PR is a progress
-checkpoint; it does not claim completion of the full dashboard audit.
+[#617](https://github.com/bogdaniel/zenchron-engineering-os/pull/617). Head `329e160c5df48ea19c67bc06e62bb4c5c6225eeb`
+includes the latest implementation and review fixes; exact-head push CI [47452769027](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47452769027)
+was in progress when checked on 2026-12-05. The PR is a progress checkpoint; it does not claim completion of the full
+dashboard audit. A documentation follow-up now clarifies the worker's origin-comparison bypass conditions; its exact-head
+CI must be checked after push.
 
 Issue #538's publication error path is covered by isolated control-plane and browser tests. A follow-up worker check
 now distinguishes unrelated local/origin history before the planner creates a worktree or starts its provider, and
