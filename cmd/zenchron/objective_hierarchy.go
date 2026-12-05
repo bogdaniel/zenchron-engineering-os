@@ -69,6 +69,29 @@ func allowedParentKind(kind, parentKind string) bool {
 	return false
 }
 
+// hierarchyProblem checks a whole snapshot the way runtime writes are checked: kind nesting, same product, a
+// parent for every Subtask, no cycles, and at most maxHierarchyDepth levels. Loading uses it so malformed persisted
+// state is refused at startup instead of surviving until the next write.
+func hierarchyProblem(items map[string]objective) error {
+	for id, item := range items {
+		if item.Kind == kindSubtask && item.ParentID == "" {
+			return fmt.Errorf("subtask %q has no parent", id)
+		}
+		depth := 1
+		for current := item; current.ParentID != ""; depth++ {
+			parent, exists := items[current.ParentID]
+			if !exists || !allowedParentKind(current.Kind, parent.Kind) || parent.ProductID != current.ProductID {
+				return fmt.Errorf("invalid parent for %q", current.ID)
+			}
+			if parent.ID == id || depth >= maxHierarchyDepth {
+				return fmt.Errorf("hierarchy of %q has a cycle or exceeds %d levels", id, maxHierarchyDepth)
+			}
+			current = parent
+		}
+	}
+	return nil
+}
+
 // migrateLegacyObjective fills v2 fields on records written before hierarchy existed.
 func migrateLegacyObjective(item objective) objective {
 	if item.Kind == "" {
