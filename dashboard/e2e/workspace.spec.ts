@@ -42,6 +42,9 @@ async function useLiveFixtures(
     products.splice(0, 1, saved);
     return route.fulfill(json(saved));
   });
+  await page.route('**/api/v1/products/*/team', (route) => route.fulfill(json({ available: false, members: [],
+    reason: 'This workspace has no access policy, so no operator identity is verified.',
+    note: 'Repository access is not approval, publication, merge or acceptance authority; those are checked for each exact action.' })));
   await page.route('**/api/v1/products/*/environment', (route) => route.fulfill(json({
     product_id: route.request().url().includes(novaID) ? novaID : orionID,
     configuration_revision: route.request().url().includes(novaID) ? configurationRevision : 1,
@@ -262,7 +265,8 @@ test('Live Product Workspace shows real data, honest gaps, and saves product edi
   await expect(page.getByRole('heading', { name: 'Available Workflows (1)' })).toBeVisible();
   await expect(page.locator('.workspace-mock-card.linked-workflows')).toContainText('Release train');
   await expect(page.locator('.workspace-mock-card.files')).toContainText('Unavailable: files and evidence');
-  await expect(page.locator('.workspace-mock-card.people')).toContainText('Unavailable: workspace membership');
+  // #560: the local E2E workspace has no access policy, so no identity is verified or listed.
+  await expect(page.locator('.workspace-mock-card.people')).toContainText('no operator identity is verified');
   await expect(page.locator('.workspace-mock-card.release')).toContainText('Unavailable: release streams');
   await expect(page.locator('.workspace-mock-card.decisions')).toContainText('Publish the revised export?');
   await expect(page.locator('.workspace-mock-card.knowledge')).toContainText('Exports must retain their original account scope.');
@@ -346,7 +350,7 @@ test('Live Product Workspace shows real data, honest gaps, and saves product edi
   await page.screenshot({ path: testInfo.outputPath('workspace-profiles-desktop.png'), fullPage: true });
   await sections.getByRole('button', { name: 'Overview' }).click();
   await page.locator('.workspace-mock-card.people').getByRole('button', { name: /Manage/ }).click();
-  await expect(page.getByRole('dialog', { name: 'Stakeholders' })).toContainText('not configured in the control plane');
+  await expect(page.getByRole('dialog', { name: 'Stakeholders' })).toContainText('change only through access administration');
   await page.keyboard.press('Escape');
   expect(writes, 'reading the workspace sends no write').toEqual([]);
 
@@ -580,6 +584,9 @@ test('Live Product Workspace saves a default workflow and carries it into object
 
 test('Live Product Workspace rejects another product’s execution projection', async ({ page }) => {
   await useLiveFixtures(page);
+  await page.route('**/api/v1/products/*/team', (route) => route.fulfill(json({ available: false, members: [],
+    reason: 'This workspace has no access policy, so no operator identity is verified.',
+    note: 'Repository access is not approval, publication, merge or acceptance authority; those are checked for each exact action.' })));
   await page.route('**/api/v1/products/*/environment', (route) => route.fulfill(json({
     product_id: orionID, objectives: [{ graph_id: 'f'.repeat(32), pull_request_url: 'https://github.com/example/other/pull/1' }],
     decisions: [{ objective_id: '3'.repeat(32), question: 'Other product decision' }],
@@ -750,4 +757,16 @@ test('Live Product Workspace reports failed and empty product lists without fixt
   await expect(page.locator('.workspace-mock-card.linked-workflows')).toContainText('Code Reviewer');
   await expect(page.locator('.workspace-mock-product')).toHaveCount(0);
   await expect(page.locator('.workspace-mock')).not.toContainText('Nova Platform');
+});
+
+test('Live Stakeholders reference only verified identities from the access policy', async ({ page }) => {
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto('/?mode=live#workspace');
+  const productID = await page.evaluate(async () => (await (await fetch('/api/v1/products', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: `Team product ${Date.now()}`, description: '', repository_ids: [] }) })).json()).id as string);
+  await page.goto(`/?mode=live&product=${productID}#workspace`);
+  const card = page.locator('.workspace-mock-card.people');
+  // The E2E control plane runs as an unauthenticated local workspace: no identity is verified, so none is listed.
+  await expect(card).toContainText('This workspace has no access policy, so no operator identity is verified.');
 });
