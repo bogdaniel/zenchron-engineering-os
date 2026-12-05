@@ -32,6 +32,8 @@ type objective struct {
 	Revision int `json:"revision"`
 	// DependsOn lists work items in the same product that must finish first; independent of hierarchy.
 	DependsOn []string `json:"depends_on,omitempty"`
+	// WorkflowID binds a reusable workflow to this item and, unless overridden, its descendants (#626).
+	WorkflowID string `json:"workflow_id,omitempty"`
 	// RequirementRefs pin the story requirement revisions an approved proposal delivered (#623).
 	RequirementRefs []requirementRef `json:"requirement_refs,omitempty"`
 }
@@ -144,7 +146,7 @@ func validStoredObjective(item objective) bool {
 		(item.ProductID != "" && !validProductID(item.ProductID)) ||
 		len(item.RequirementRefs) > maxProposalRequirements ||
 		!validObjectiveStatus(item.Status) || !validWorkItemKind(item.Kind) || item.Revision < 1 ||
-		(item.ParentID != "" && !validProductID(item.ParentID)) || item.ParentID == item.ID || item.Progress < 0 || item.Progress > 100 ||
+		(item.ParentID != "" && !validProductID(item.ParentID)) || item.ParentID == item.ID || len(item.WorkflowID) > 100 || item.Progress < 0 || item.Progress > 100 ||
 		(item.Status == "completed" && item.Progress != 100) || item.CreatedAt.IsZero() || item.UpdatedAt.IsZero() {
 		return false
 	}
@@ -186,6 +188,7 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 		Kind        string   `json:"kind"`
 		ParentID    string   `json:"parent_id"`
 		DependsOn   []string `json:"depends_on"`
+		WorkflowID  string   `json:"workflow_id"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
@@ -241,6 +244,7 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 		Status: "in_progress", DueDate: input.DueDate,
 		CreatedAt: now, UpdatedAt: now, CreatedBy: accessFor(r).user,
 		Kind: input.Kind, ParentID: input.ParentID, Revision: 1, DependsOn: input.DependsOn,
+		WorkflowID: strings.TrimSpace(input.WorkflowID),
 	}
 	item, status, err := store.insert(accessFor(r), item)
 	if err != nil {
@@ -285,6 +289,7 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 		ProductID   *string   `json:"product_id"`
 		ParentID    *string   `json:"parent_id"`
 		DependsOn   *[]string `json:"depends_on"`
+		WorkflowID  *string   `json:"workflow_id"`
 		// ExpectedRevision, when sent, must equal the stored revision or the edit is rejected as stale.
 		ExpectedRevision *int `json:"expected_revision"`
 	}
@@ -292,7 +297,8 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Title == nil && input.Description == nil && input.Owner == nil && input.DueDate == nil &&
-		input.Status == nil && input.Progress == nil && input.ProductID == nil && input.ParentID == nil && input.DependsOn == nil {
+		input.Status == nil && input.Progress == nil && input.ProductID == nil && input.ParentID == nil && input.DependsOn == nil &&
+		input.WorkflowID == nil {
 		http.Error(w, "at least one objective field is required", http.StatusBadRequest)
 		return
 	}
@@ -399,6 +405,9 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 	}
 	if input.DependsOn != nil {
 		item.DependsOn = *input.DependsOn
+	}
+	if input.WorkflowID != nil {
+		item.WorkflowID = strings.TrimSpace(*input.WorkflowID)
 	}
 	if err := store.checkPlacementLocked(accessFor(r), item); err != nil {
 		store.mu.Unlock()

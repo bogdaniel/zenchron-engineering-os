@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strconv"
 )
 
 // Work item kinds share the objective record so existing IDs, plans, WorkGraphs and deep links stay valid.
@@ -13,6 +14,34 @@ const (
 	// maxHierarchyDepth bounds nesting so ancestor walks and UI trees stay small.
 	maxHierarchyDepth = 8
 )
+
+// workflowBinding is the workflow that governs an item and where that choice came from, so selection is explainable.
+type workflowBinding struct {
+	WorkflowID string
+	// Source names the deciding record, such as "request", "task", "objective \"Checkout\"" or "product default".
+	Source string
+}
+
+// resolveWorkflow walks from item up its ancestors and returns the nearest bound workflow, then the product
+// default. It returns the zero binding when nothing is bound; the caller then plans dynamically or by hand.
+func (store *objectiveStore) resolveWorkflow(item objective, productDefault string) workflowBinding {
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+	for current, depth := item, 0; depth <= maxHierarchyDepth; depth++ {
+		if current.WorkflowID != "" {
+			return workflowBinding{WorkflowID: current.WorkflowID, Source: current.Kind + " " + strconv.Quote(current.Title)}
+		}
+		parent, exists := store.items[current.ParentID]
+		if current.ParentID == "" || !exists {
+			break
+		}
+		current = parent
+	}
+	if productDefault != "" {
+		return workflowBinding{WorkflowID: productDefault, Source: "product default"}
+	}
+	return workflowBinding{}
+}
 
 // maxDependencies bounds one item's depends_on list.
 const maxDependencies = 50
@@ -131,6 +160,9 @@ func (store *objectiveStore) subtreeHeightLocked(id string, depth int) int {
 
 // checkPlacementLocked validates item's parent and dependencies. The caller holds store.mu.
 func (store *objectiveStore) checkPlacementLocked(access requestAccess, item objective) error {
+	if len(item.WorkflowID) > 100 {
+		return fmt.Errorf("workflow_id exceeds 100 bytes")
+	}
 	if err := store.checkParentLocked(access, item, item.ParentID); err != nil {
 		return err
 	}

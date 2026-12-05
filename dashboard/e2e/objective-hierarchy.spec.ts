@@ -39,7 +39,7 @@ test('Live objective hierarchy creates a Task under an Objective and links both 
   await page.getByRole('option', { name: 'Objective: Checkout' }).click();
   await page.getByRole('button', { name: 'Create objective' }).click();
   expect(posted).toEqual([{ title: 'Payment methods', description: '', owner: '', product_id: '', due_date: '',
-    kind: 'task', parent_id: 'a'.repeat(32), depends_on: [] }]);
+    kind: 'task', parent_id: 'a'.repeat(32), depends_on: [], workflow_id: '' }]);
 
   const structure = page.getByRole('region', { name: 'Structure' });
   await expect(structure).toContainText('Task');

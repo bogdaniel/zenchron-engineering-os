@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -114,14 +115,19 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	if input.Plan == nil && input.WorkflowID == "" && item.ProductID != "" {
-		input.WorkflowID = linkedProduct.DefaultWorkflowID
+	// An explicit request wins; otherwise the nearest binding on the item or its ancestors, then the product default.
+	binding := workflowBinding{WorkflowID: input.WorkflowID, Source: "request"}
+	if input.Plan == nil && input.WorkflowID == "" {
+		binding = store.objectives.resolveWorkflow(item, linkedProduct.DefaultWorkflowID)
+		input.WorkflowID = binding.WorkflowID
 	}
 	var definition *workflow
 	if input.WorkflowID != "" {
 		item, exists := store.savedWorkflow(input.WorkflowID)
 		if !exists {
-			http.Error(w, "workflow_id does not identify a saved workflow", http.StatusBadRequest)
+			// A broken binding is reported with its owner instead of falling back to another workflow.
+			http.Error(w, fmt.Sprintf("the workflow chosen by the %s (%q) is not a saved workflow; fix that binding or choose a workflow explicitly",
+				binding.Source, input.WorkflowID), http.StatusBadRequest)
 			return
 		}
 		definition = &item
@@ -138,8 +144,8 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	plan := objectivePlan{ObjectiveID: item.ID, ProjectID: project.ID, Repository: project.GitRemote, SourceCommit: project.Head,
-		WorkflowID: input.WorkflowID,
-		Status:     planProposed, CreatedBy: access.user, CreatedAt: time.Now().UTC()}
+		WorkflowID: input.WorkflowID, WorkflowSource: binding.Source,
+		Status: planProposed, CreatedBy: access.user, CreatedAt: time.Now().UTC()}
 	if item.ProductID != "" {
 		plan.ProductContext = productContext
 		plan.ProductConfigurationRevision = linkedProduct.configurationRevision()
