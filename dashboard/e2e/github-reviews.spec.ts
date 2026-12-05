@@ -78,6 +78,8 @@ test('Reviews syncs provider queues and submits GitHub PR reviews', async ({ pag
   let issueState = 'open';
   let canQueue = true;
   let requestChangesRecordedAsComment = false;
+  // Other specs share the isolated control plane and leave agent runs; this test asserts an empty run list.
+  await page.route('**/api/v1/agent-runs', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
   await page.route('**/api/v1/projects', (route) => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify([{
