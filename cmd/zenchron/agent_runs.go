@@ -462,12 +462,12 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not persist run recovery before claiming work", http.StatusInternalServerError)
 		return
 	}
-	var plannerRunIDs map[string]struct{}
+	var plannerRunIDs, heldGraphs map[string]struct{}
 	if store.graphs != nil {
 		store.graphs.mu.Lock()
-		plannerRunIDs = store.graphs.plannerRunIDsLocked()
+		plannerRunIDs, heldGraphs = store.graphs.plannerRunIDsLocked(), store.graphs.heldGraphsLocked()
 	}
-	selected, status, message := store.lease(worker, accessFor(r), plannerRunIDs)
+	selected, status, message := store.lease(worker, accessFor(r), plannerRunIDs, heldGraphs)
 	if store.graphs != nil {
 		store.graphs.mu.Unlock()
 	}
@@ -515,7 +515,9 @@ func (store *agentRunStore) publicationCommit(run agentRun) string {
 }
 
 // lease hands the worker its oldest queued run, or a run with an empty id when nothing is queued for it.
-func (store *agentRunStore) lease(worker workerRecord, access requestAccess, plannerRunIDs map[string]struct{}) (agentRun, int, string) {
+// lease hands the oldest eligible queued run to worker. Runs of a graph in heldGraphs wait: their item's dependency
+// reopened after they were queued.
+func (store *agentRunStore) lease(worker workerRecord, access requestAccess, plannerRunIDs, heldGraphs map[string]struct{}) (agentRun, int, string) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	now := time.Now().UTC()
@@ -534,7 +536,8 @@ func (store *agentRunStore) lease(worker workerRecord, access requestAccess, pla
 		// a worker whose grant for the repository has been removed since the run was created. An
 		// integration run starts no provider.
 		_, plannerLinked := plannerRunIDs[item.ID]
-		if item.WorkerID == worker.ID && item.Status == "queued" && (!item.ObjectivePlanner || plannerLinked) &&
+		_, held := heldGraphs[item.GraphID]
+		if item.WorkerID == worker.ID && !held && item.Status == "queued" && (!item.ObjectivePlanner || plannerLinked) &&
 			(len(item.Merge) > 0 || item.VerifySource || workerRunsProfile(worker, *item.Profile)) &&
 			access.allows(item.Repository) &&
 			(selected.ID == "" || item.CreatedAt.Before(selected.CreatedAt)) {
