@@ -106,6 +106,9 @@ flowchart LR
   cross-product parents and stale `expected_revision` edits (HTTP 409) are rejected.
 - Objectives and Tasks created by approving a story proposal carry `requirement_refs` (story, requirement,
   revision); the API never accepts them from a create or edit request. See [Story workspace](story-workspace.md).
+- Tree view (#624, Live only; the approved Mock toolbar keeps three views): an expandable Objective → Task → Subtask
+  backlog with ARIA tree roles, keyboard-operable expand/collapse, dependency counts, and selection that opens the
+  detail panel. Items whose parent is filtered out appear as roots. Switching to Mock returns to Table.
 - Child delivery (#629): the Plan tab of an item with children (Live) shows each child as ready, blocked (naming the
   dependency), planned, executing in its own WorkGraph, needing attention, or completed
   (`GET /api/v1/objectives/{id}/delivery`, polled every 5 s). **Propose plans for N ready** proposes a plan for each
