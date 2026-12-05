@@ -42,6 +42,9 @@ func (store *storyStore) requestDiscovery(w http.ResponseWriter, r *http.Request
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	item = store.items[item.ID]
+	if !store.writableLocked(w, r, item.ProductID) {
+		return
+	}
 	if slices.ContainsFunc(item.Discoveries, func(pass storyDiscovery) bool { return pass.Status == "running" }) {
 		http.Error(w, "a discovery pass is already running for this story", http.StatusConflict)
 		return
@@ -160,6 +163,9 @@ func (store *storyStore) saveRequirement(w http.ResponseWriter, r *http.Request)
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	item := store.items[strings.ToLower(r.PathValue("id"))]
+	if !store.writableLocked(w, r, item.ProductID) {
+		return
+	}
 	previous := item
 	item.Requirements = slices.Clone(item.Requirements)
 	by := cmp.Or(accessFor(r).user, "local")
