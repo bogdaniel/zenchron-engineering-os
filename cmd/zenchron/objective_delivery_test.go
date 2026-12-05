@@ -1,0 +1,58 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"testing"
+)
+
+func TestObjectiveDeliveryOrdersChildTasksByDependenciesAndPlans(t *testing.T) {
+	harness := newGraphHarness(t)
+	create := func(body string) objective {
+		t.Helper()
+		var item objective
+		response := harness.call(http.MethodPost, "/api/v1/objectives", body)
+		if err := json.NewDecoder(response.Body).Decode(&item); err != nil || response.Code != http.StatusCreated {
+			t.Fatalf("create %s: HTTP %d %v", body, response.Code, err)
+		}
+		return item
+	}
+	epic := create(`{"title":"Checkout"}`)
+	catalog := create(`{"title":"Catalog","kind":"task","parent_id":"` + epic.ID + `"}`)
+	payments := create(`{"title":"Payments","kind":"task","parent_id":"` + epic.ID + `","depends_on":["` + catalog.ID + `"]}`)
+	reports := create(`{"title":"Reports","kind":"task","parent_id":"` + epic.ID + `"}`)
+	states := func() map[string]childDelivery {
+		t.Helper()
+		rows := decodeList[childDelivery](t, harness.call(http.MethodGet, "/api/v1/objectives/"+epic.ID+"/delivery", ""))
+		byID := map[string]childDelivery{}
+		for _, row := range rows {
+			byID[row.ID] = row
+		}
+		return byID
+	}
+	got := states()
+	if got[catalog.ID].State != deliveryReady || got[reports.ID].State != deliveryReady ||
+		got[payments.ID].State != deliveryBlocked || got[payments.ID].Reason != "waits for Catalog" {
+		t.Fatalf("initial delivery = %#v", got)
+	}
+
+	harness.objectiveID = catalog.ID
+	plan, response := harness.propose(harness.planBody(unitJSON("work", unitProduce, harness.profile.ID),
+		unitJSON("integrate", unitIntegrate, "", "work")))
+	if response.StatusCode != http.StatusCreated {
+		t.Fatalf("propose catalog plan = %d", response.StatusCode)
+	}
+	if row := states()[catalog.ID]; row.State != deliveryPlanned || row.PlanRevision != plan.Revision {
+		t.Fatalf("planned catalog = %#v", row)
+	}
+	if _, status := harness.approve(plan.Revision); status != http.StatusCreated {
+		t.Fatalf("approve catalog plan = %d", status)
+	}
+	if row := states()[catalog.ID]; row.State != deliveryExecuting || row.GraphID == "" {
+		t.Fatalf("executing catalog = %#v", row)
+	}
+	harness.call(http.MethodPatch, "/api/v1/objectives/"+catalog.ID, `{"status":"completed"}`)
+	if got := states(); got[catalog.ID].State != deliveryCompleted || got[payments.ID].State != deliveryReady {
+		t.Fatalf("after catalog completed = %#v", got)
+	}
+}
