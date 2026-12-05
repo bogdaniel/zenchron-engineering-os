@@ -22,6 +22,9 @@ func (store *storyStore) saveProposal(w http.ResponseWriter, r *http.Request) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	item := store.items[strings.ToLower(r.PathValue("id"))]
+	if !store.writableLocked(w, r, item.ProductID) {
+		return
+	}
 	previous := item
 	item.Proposals = slices.Clone(item.Proposals)
 	proposalID := strings.ToLower(r.PathValue("proposal"))
@@ -81,6 +84,9 @@ func (store *storyStore) approveProposal(w http.ResponseWriter, r *http.Request)
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	item := store.items[strings.ToLower(r.PathValue("id"))]
+	if !store.writableLocked(w, r, item.ProductID) {
+		return
+	}
 	index := slices.IndexFunc(item.Proposals, func(existing objectiveProposal) bool {
 		return existing.ID == strings.ToLower(r.PathValue("proposal"))
 	})
