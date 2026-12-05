@@ -102,6 +102,12 @@ flowchart LR
 
 Both modes:
 
+- Stakeholders (#560), Live: `GET /api/v1/products/{id}/team` lists the identities the current access policy grants
+  any of the product's repositories (and policy administrators), disclosing only repositories the caller may see. The
+  policy is read on every request, so revoking a grant removes the reference at once. Without an access policy (an
+  unauthenticated local workspace) the card says no operator identity is verified. Repository access is shown as a
+  reference only: it never grants plan approval, publication, merge or acceptance, which keep their exact-action checks.
+  Team references change only through access administration; there is no separate membership store.
 - The directory lists products with a search box, a status filter, and "All Products (N)", which clears both. Below
   1050px the directory is hidden, as in the design; the Product actions (⋯) menu lists the products under "Switch
   product" so selection stays reachable.

@@ -360,6 +360,7 @@ func (store *storyStore) routes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/v1/stories/{id}/proposals/{proposal}", store.saveProposal)
 	mux.HandleFunc("POST /api/v1/stories/{id}/proposals/{proposal}/approve", store.approveProposal)
 	mux.HandleFunc("GET /api/v1/products/{id}/coverage", store.coverage)
+	mux.HandleFunc("GET /api/v1/products/{id}/team", store.products.team)
 	mux.HandleFunc("POST /api/v1/stories/{id}/attachments", store.uploadAttachment)
 	mux.HandleFunc("GET /api/v1/stories/{id}/attachments/{entry}", store.downloadAttachment)
 }

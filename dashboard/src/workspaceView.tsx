@@ -170,6 +170,10 @@ async function loadEnvironment(productID: string): Promise<WorkspaceEnvironment>
   return environment;
 }
 
+const productTeamSchema = z.object({ available: z.boolean(), reason: z.string().default(''), note: z.string(),
+  members: z.array(z.object({ login: z.string(), repositories: z.array(z.string()), administrator: z.boolean() })) });
+type ProductTeam = z.infer<typeof productTeamSchema>;
+
 function statusLabel(status: string) {
   const text = status.replace('_', ' ');
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -233,6 +237,7 @@ function liveRoadmap(objectives: Objective[], quarter: string | undefined, now: 
 
 function liveView(product: Product | undefined, quarter: string | undefined, facts: WorkspaceFacts, definitions: {
   workflows: WorkspaceStatusRow[]; workflowsNote?: WorkspaceNote; agents: WorkspaceStatusRow[];
+  team?: ProductTeam; teamNote?: WorkspaceNote;
 }, environment: WorkspaceEnvironment | undefined, environmentNote: WorkspaceNote | undefined): WorkspaceView {
   const { projects, objectives, projectsLoading, projectsError, objectivesLoading, objectivesError } = facts;
   const health = product ? productHealth(product, projects) : { label: unavailable, online: 0, total: 0, healthy: false };
@@ -311,8 +316,14 @@ function liveView(product: Product | undefined, quarter: string | undefined, fac
       templatesNote: definitions.workflowsNote ?? (templateRows.length ? undefined : { text: 'No definitions saved.' }),
     },
     files: { rows: [], note: missing('files and evidence appear once a storage integration and agent runs exist.') },
-    stakeholders: { title: 'Stakeholders', rows: [], note: missing('workspace membership and roles are not configured.'),
-      manageNote: 'Workspace membership and roles are not configured in the control plane, so there is nothing to manage yet.' },
+    // #560: references to identities the access policy grants product repositories; never action authority.
+    stakeholders: { title: definitions.team?.available ? `Stakeholders (${definitions.team.members.length})` : 'Stakeholders',
+      rows: definitions.team?.members.map((member) => ({ name: member.login,
+        role: member.administrator ? 'Policy administrator' : `Repository access · ${member.repositories.length}` })) ?? [],
+      note: !product ? { text: 'Add a product to see who has access to it.' } : definitions.teamNote ?? (definitions.team && !definitions.team.available
+        ? { text: definitions.team.reason || 'No verified identities.' }
+        : definitions.team && !definitions.team.members.length ? { text: 'No verified identity has access to this product.' } : undefined),
+      manageNote: `Team references come from the access policy and change only through access administration. ${definitions.team?.note ?? ''}` },
     releases: { rows: [], note: missing('release streams are not recorded by the control plane.') },
     decisions: { rows: environment?.decisions.map((item) => ({ name: item.question,
       state: item.resolved_by ? 'Resolved' : item.graph_status === 'cancelled' ? 'Cancelled' : 'Pending',
@@ -380,6 +391,12 @@ export function useLiveWorkspace(enabled: boolean, facts: WorkspaceFacts, select
   const workflows = useQuery({ queryKey: ['workflows'], queryFn: loadWorkflows, enabled });
   const agents = useQuery({ queryKey: ['agents'], queryFn: loadAgents, enabled });
   const personas = useQuery({ queryKey: ['personas'], queryFn: loadPersonas, enabled });
+  const team = useQuery({ queryKey: ['product-team', environmentID], enabled: enabled && Boolean(environmentID), retry: false,
+    queryFn: async () => {
+      const response = await fetch(`/api/v1/products/${encodeURIComponent(environmentID!)}/team`);
+      if (!response.ok) throw new Error(`Could not load the product team (${response.status})`);
+      return productTeamSchema.parse(await response.json());
+    } });
   const save = useMutation({
     mutationFn: async ({ input, productID }: { input: ProductInput; productID?: string }) => {
       const response = await fetch(productID ? `/api/v1/products/${productID}` : '/api/v1/products', {
@@ -411,6 +428,8 @@ export function useLiveWorkspace(enabled: boolean, facts: WorkspaceFacts, select
           detail: `${persona?.name ?? (agent.persona_id ? 'Persona unavailable' : 'No persona')} · ${agent.provider} · ${agent.model}`,
           href: livePageHref('agents', { profile: agent.id }) };
       }) ?? [],
+    team: team.data,
+    teamNote: team.isError ? failed('Team references unavailable.') : team.isLoading ? { text: 'Loading team references…' } : undefined,
   };
 
   return {
