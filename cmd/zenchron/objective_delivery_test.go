@@ -72,4 +72,25 @@ func TestObjectiveDeliveryOrdersChildTasksByDependenciesAndPlans(t *testing.T) {
 	if _, status := harness.approve(paymentsPlan.Revision); status != http.StatusConflict {
 		t.Fatalf("approving a plan whose dependency reopened = %d, want 409", status)
 	}
+
+	// A dependency that reopens while the graph runs holds every unit not yet dispatched; running work continues.
+	// Catalog's own graph is cancelled first so its queued unit is not the next claim.
+	harness.call(http.MethodPost, "/api/v1/work-graphs/"+states()[catalog.ID].GraphID+"/cancel", "")
+	harness.call(http.MethodPatch, "/api/v1/objectives/"+catalog.ID, `{"status":"completed"}`)
+	if _, status := harness.approve(paymentsPlan.Revision); status != http.StatusCreated {
+		t.Fatalf("approve payments plan = %d", status)
+	}
+	work := harness.claimUnit("work")
+	harness.call(http.MethodPatch, "/api/v1/objectives/"+catalog.ID, `{"status":"in_progress"}`)
+	harness.handOff(work, commit(4), "work")
+	if unit := harness.unit("integrate"); unit.State != unitWaiting {
+		t.Fatalf("integration was dispatched while a dependency is open again: %s", unit.State)
+	}
+	if row := states()[payments.ID]; row.State != deliveryBlocked || row.Reason != "waits for Catalog" || row.GraphID == "" {
+		t.Fatalf("delivery must show the reopened dependency before the running graph: %#v", row)
+	}
+	harness.call(http.MethodPatch, "/api/v1/objectives/"+catalog.ID, `{"status":"completed"}`)
+	if unit := harness.unit("integrate"); unit.State != unitQueued {
+		t.Fatalf("integration did not resume after the dependency completed: %s", unit.State)
+	}
 }
