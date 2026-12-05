@@ -1,8 +1,8 @@
 # ADR: Objective v2 domain contracts and hierarchy (#620)
 
-Status: accepted for slice A of epic #619. Implemented: work-item kinds, structural hierarchy, revisions and legacy
-migration. Outstanding (owned by later slices): Story and Requirement records (#621, #622), typed dependencies and the
-backlog UI (#624), workflow bindings (#626), GitHub mappings (#628), evidence rollups (#630).
+Status: accepted for slice A of epic #619. Implemented: work-item kinds, structural hierarchy, revisions, legacy
+migration, typed `depends_on` links and their dashboard editing (#624). Outstanding (owned by later slices): Story and
+Requirement records (#621, #622), a dedicated backlog view (#624), workflow bindings (#626), GitHub mappings (#628), evidence rollups (#630).
 
 ## Decision
 
@@ -30,7 +30,8 @@ flowchart LR
 - Visibility follows the existing product grant (`objectiveStore.visible`); an invisible parent is reported like a
   missing one.
 
-Typed dependencies (`depends_on`, `related`) are separate from hierarchy and land with #624. Many-to-many
+`depends_on` is separate from hierarchy: same product, distinct, visible, acyclic, at most 50. A product move that
+would split an item from a child or a dependent is rejected. A `related` link type is not implemented. Many-to-many
 Story/Requirement provenance lands with #621/#622 and references work items by ID.
 
 ## Migration and rollback
