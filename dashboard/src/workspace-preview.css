@@ -364,3 +364,4 @@
 .objective-github-issue small { color: #a7a1b8; }
 .objective-github-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 6px; margin: 8px 0; }
 .objective-github-issue .mantine-Button-root { height: auto; padding: 0 4px; font-size: 10.5px; }
+.story-upload { display: grid; gap: 4px; color: #a7a1b8; font-size: 11px; }
