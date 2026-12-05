@@ -74,6 +74,8 @@ func (err *gitHubPullRequestCleanupError) Error() string {
 func (err *gitHubPullRequestCleanupError) Unwrap() error { return err.Err }
 
 type gitHubIssue struct {
+	// ID is GitHub's numeric issue id, which the sub-issue API addresses.
+	ID          int64          `json:"id,omitempty"`
 	Number      int            `json:"number"`
 	Comments    int            `json:"comments"`
 	Title       string         `json:"title"`

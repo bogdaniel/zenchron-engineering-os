@@ -28,6 +28,10 @@ type gitHubIssueLink struct {
 	Pending bool `json:"pending,omitempty"`
 	// PublishedRevision is the work item revision whose title and description were published.
 	PublishedRevision int `json:"published_revision,omitempty"`
+	// ParentIssue is the parent work item's issue this issue was attached to as a native sub-issue; SubIssueProblem
+	// explains why attaching failed. Neither affects the link itself.
+	ParentIssue     int    `json:"parent_issue,omitempty"`
+	SubIssueProblem string `json:"sub_issue_problem,omitempty"`
 }
 
 // workItemMarker is the hidden line that identifies the issue Zenchron opened for a work item, so a retried
@@ -136,6 +140,7 @@ func (store *objectiveStore) linkGitHubIssue(w http.ResponseWriter, r *http.Requ
 		http.Error(w, err.Error(), status)
 		return
 	}
+	store.attachSubIssue(r.Context(), id, issue)
 	updated, _ := store.get(id)
 	writeJSON(w, http.StatusOK, updated)
 }
@@ -261,4 +266,40 @@ func (store *objectiveStore) refreshGitHubIssue(w http.ResponseWriter, r *http.R
 		return
 	}
 	writeJSON(w, http.StatusOK, current)
+}
+
+// attachSubIssue makes the item's issue a native GitHub sub-issue of its parent work item's issue when both live in
+// the same repository, and records the outcome on the item's link. It never undoes the link.
+func (store *objectiveStore) attachSubIssue(ctx context.Context, id string, issue gitHubIssue) {
+	item, _ := store.get(id)
+	parent, exists := store.get(item.ParentID)
+	if !exists || item.GitHubIssue == nil || parent.GitHubIssue == nil || parent.GitHubIssue.Pending ||
+		!strings.EqualFold(parent.GitHubIssue.Repository, item.GitHubIssue.Repository) || issue.ID == 0 {
+		return
+	}
+	owner, repository, _ := strings.Cut(item.GitHubIssue.Repository, "/")
+	payload, _ := json.Marshal(struct {
+		SubIssueID int64 `json:"sub_issue_id"`
+	}{issue.ID})
+	_, err := store.runs.registry.github.requestBytes(ctx, http.MethodPost,
+		"/repos/"+owner+"/"+repository+"/issues/"+strconv.Itoa(parent.GitHubIssue.Number)+"/sub_issues",
+		"application/vnd.github+json", nil, payload)
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	current := store.items[id]
+	if current.GitHubIssue == nil || current.GitHubIssue.Number != issue.Number {
+		return
+	}
+	previous := current
+	link := *current.GitHubIssue
+	link.ParentIssue, link.SubIssueProblem = parent.GitHubIssue.Number, ""
+	if err != nil {
+		link.ParentIssue, link.SubIssueProblem = 0, "GitHub did not attach it as a sub-issue of #"+strconv.Itoa(parent.GitHubIssue.Number)+
+			"; link it in GitHub or check that sub-issues are enabled"
+	}
+	current.GitHubIssue = &link
+	store.items[id] = current
+	if persistErr := store.persistLocked(); persistErr != nil {
+		store.items[id] = previous
+	}
 }

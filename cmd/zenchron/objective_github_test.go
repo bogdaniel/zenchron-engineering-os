@@ -21,7 +21,10 @@ type fakeIssues struct {
 	creates int
 	// loseAnswer makes the next creation succeed on GitHub but fail for the caller.
 	loseAnswer bool
-	bodies     []string
+	// subIssues records parent issue number and child issue id pairs; refuseSubIssues answers 422.
+	subIssues       [][2]int64
+	refuseSubIssues bool
+	bodies          []string
 }
 
 func (fake *fakeIssues) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -40,13 +43,27 @@ func (fake *fakeIssues) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		newestFirst := slices.Clone(fake.issues)
 		slices.Reverse(newestFirst)
 		_ = json.NewEncoder(w).Encode(newestFirst)
+	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/sub_issues"):
+		if fake.refuseSubIssues {
+			http.Error(w, "sub-issues unavailable", http.StatusUnprocessableEntity)
+			return
+		}
+		var input struct {
+			SubIssueID int64 `json:"sub_issue_id"`
+		}
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &input)
+		parent, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/repos/acme/shop/issues/"), "/sub_issues"))
+		fake.subIssues = append(fake.subIssues, [2]int64{int64(parent), input.SubIssueID})
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte("{}"))
 	case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/shop/issues":
 		var input struct{ Title, Body string }
 		body, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(body, &input)
 		fake.creates++
 		fake.bodies = append(fake.bodies, input.Body)
-		issue := gitHubIssue{Number: 100 + fake.creates, Title: input.Title, Body: input.Body, State: "open",
+		issue := gitHubIssue{ID: int64(1100 + fake.creates), Number: 100 + fake.creates, Title: input.Title, Body: input.Body, State: "open",
 			HTMLURL: "https://github.com/acme/shop/issues/" + strconv.Itoa(100+fake.creates)}
 		fake.issues = append(fake.issues, issue)
 		if fake.loseAnswer {
@@ -154,5 +171,50 @@ func TestWorkItemGitHubIssuesLinkCreateOnceAndRefresh(t *testing.T) {
 	if code != http.StatusOK || refreshed.GitHubIssue.State != "closed" || refreshed.GitHubIssue.Title != "Payments (renamed on GitHub)" ||
 		refreshed.Status == "completed" {
 		t.Fatalf("refresh = %d %#v; a closed issue must not complete the item", code, refreshed)
+	}
+}
+
+func TestTaskIssuesBecomeNativeSubIssuesOfTheirObjectiveIssue(t *testing.T) {
+	fake := &fakeIssues{issues: []gitHubIssue{{ID: 1007, Number: 7, Title: "Checkout epic", State: "open",
+		HTMLURL: "https://github.com/acme/shop/issues/7"}}}
+	github := httptest.NewServer(fake)
+	t.Cleanup(github.Close)
+	registry := newWorkerRegistry()
+	registry.github.apiURL, registry.github.token = github.URL, "control-plane-token"
+	registry.projects["worker:"+testProjectID] = projectRecord{ID: testProjectID, GitRemote: "github.com/acme/shop",
+		WorkerID: testWorkerID, LastSeen: time.Now().UTC()}
+	products := newProductStore()
+	productID := strings.Repeat("a", 32)
+	products.items[productID] = product{ID: productID, Name: "Shop", RepositoryIDs: []string{testProjectID},
+		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
+	agents := newAgentProfileStore()
+	runs, err := openAgentRunStore(filepath.Join(t.TempDir(), "runs.json"), registry, agents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := newMuxWithStores(newObjectiveStore(products), newWorkflowStore(), agents, products, registry, runs)
+	call := func(method, path, body string) objective {
+		response := httptest.NewRecorder()
+		request := jsonRequest(method, path, strings.NewReader(body))
+		request.RemoteAddr = "127.0.0.1:1234"
+		server.ServeHTTP(response, request)
+		var item objective
+		_ = json.Unmarshal(response.Body.Bytes(), &item)
+		return item
+	}
+	epic := call(http.MethodPost, "/api/v1/objectives", `{"title":"Checkout","product_id":"`+productID+`"}`)
+	call(http.MethodPost, "/api/v1/objectives/"+epic.ID+"/github-issue", `{"project_id":"`+testProjectID+`","number":7}`)
+	payments := call(http.MethodPost, "/api/v1/objectives", `{"title":"Payments","kind":"task","product_id":"`+productID+`","parent_id":"`+epic.ID+`"}`)
+	linked := call(http.MethodPost, "/api/v1/objectives/"+payments.ID+"/github-issue", `{"project_id":"`+testProjectID+`","create":true}`)
+	if len(fake.subIssues) != 1 || fake.subIssues[0] != [2]int64{7, 1101} || linked.GitHubIssue.ParentIssue != 7 {
+		t.Fatalf("sub-issue = %v, link %#v", fake.subIssues, linked.GitHubIssue)
+	}
+	fake.mu.Lock()
+	fake.refuseSubIssues = true
+	fake.mu.Unlock()
+	couriers := call(http.MethodPost, "/api/v1/objectives", `{"title":"Couriers","kind":"task","product_id":"`+productID+`","parent_id":"`+epic.ID+`"}`)
+	refused := call(http.MethodPost, "/api/v1/objectives/"+couriers.ID+"/github-issue", `{"project_id":"`+testProjectID+`","create":true}`)
+	if refused.GitHubIssue == nil || refused.GitHubIssue.Number == 0 || refused.GitHubIssue.SubIssueProblem == "" || refused.GitHubIssue.ParentIssue != 0 {
+		t.Fatalf("a refused sub-issue must keep the link and record why: %#v", refused.GitHubIssue)
 	}
 }
