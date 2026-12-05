@@ -39,7 +39,7 @@ test('Live empty state creates, edits, and reloads a workflow through an empty c
   const created = await createResponse;
   expect(created.status()).toBe(201);
   expect(created.request().postDataJSON()).toEqual({
-    name: workflowName, description: 'Created from the Live empty state.',
+    name: workflowName, description: 'Created from the Live empty state.', scope: 'engineering',
   });
   const createdWorkflow = await created.json() as { id: string; name: string; nodes: { id: string }[] };
   expect(createdWorkflow).toMatchObject({ name: workflowName });
