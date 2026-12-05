@@ -106,6 +106,14 @@ flowchart LR
   cross-product parents and stale `expected_revision` edits (HTTP 409) are rejected.
 - Objectives and Tasks created by approving a story proposal carry `requirement_refs` (story, requirement,
   revision); the API never accepts them from a create or edit request. See [Story workspace](story-workspace.md).
+- Child delivery (#629): the Plan tab of an item with children (Live) shows each child as ready, blocked (naming the
+  dependency), planned, executing in its own WorkGraph, needing attention, or completed
+  (`GET /api/v1/objectives/{id}/delivery`, polled every 5 s). **Propose plans for N ready** proposes a plan for each
+  ready child from its effective workflow on the chosen checkout, using the existing plan API. Each plan is still
+  approved on the child's Plan tab and runs in its own WorkGraph. There is no second scheduler, and failed children
+  do not block independent ones. Proposal and approval are refused while a dependency is not completed. A dependency
+  that reopens after approval holds every unit of the dependant's WorkGraph not yet dispatched, and its queued runs
+  are not leased to a worker (running work finishes), until it is completed again, and the child is shown as blocked before any plan or graph state.
 - AI acceptance check (#630): in Live, **Run AI acceptance check** queues a read-only agent run whose stored task is
   the item's specification (title, description and approved requirements with their acceptance criteria). An
   acceptance-scope workflow may optionally steer it, and is pinned by ID and version. The typed verdict per criterion
@@ -167,6 +175,10 @@ flowchart LR
   the API.
 
 ## Verification
+
+- `go test ./cmd/zenchron -run TestObjectiveDelivery -count=1` and `npm run test:e2e -- e2e/objective-delivery.spec.ts`
+  (isolated control plane and worker: propose for the ready child, approve its plan into a WorkGraph, then the
+  dependant becomes ready).
 
 - `go test ./cmd/zenchron -run TestWorkItemGitHubIssues -count=1` (fake GitHub API: link, duplicate refusal,
   marker-based idempotent creation, refresh) and `npm run test:e2e -- e2e/objective-github-issue.spec.ts`

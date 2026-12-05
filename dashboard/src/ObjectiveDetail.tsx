@@ -5,6 +5,7 @@ import { IconActivity, IconAlertTriangle, IconCalendar, IconChecklist, IconCube,
   IconGitPullRequest, IconHierarchy, IconLink, IconListCheck, IconShieldCheck, IconStar, IconTarget,
   IconUser } from '@tabler/icons-react';
 import { ObjectiveDecomposition } from './ObjectiveDecomposition';
+import { ObjectiveDelivery } from './ObjectiveDelivery';
 import { GitHubIssueDialog } from './ObjectiveGitHubIssue';
 import { ObjectiveSpecification } from './ObjectiveSpecification';
 import { ObjectivePlanPanel } from './ObjectivePlanPanel';
@@ -283,7 +284,11 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
       onNotice(`Objective updated${source.savedSuffix}`);
     }} /> : tab === 'overview' ? <ObjectiveOverview item={item} items={source.items} live={!sampleData} details={details}
       onTab={onTab} onSelect={onSelect} onChanged={() => source.retry?.()} />
-      : tab === 'plan' ? <ObjectivePlanPanel objectiveID={item.id} productID={item.product_id} sampleData={sampleData} />
+      : tab === 'plan' ? <>
+        {!sampleData && source.items.some((other) => other.parent_id === item.id)
+          && <ObjectiveDelivery objectiveID={item.id} productID={item.product_id} />}
+        <ObjectivePlanPanel objectiveID={item.id} productID={item.product_id} sampleData={sampleData} />
+      </>
       : <ObjectiveTabPanel tab={tab} details={details} />}
     {!decompositionUnavailable && <ObjectiveDecomposition item={item} opened={decomposing} onClose={() => setDecomposing(false)}
       onStarted={() => source.retry?.()} />}
