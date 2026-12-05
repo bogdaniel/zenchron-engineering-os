@@ -7,12 +7,13 @@ import { StoryRequirements, authorName } from './StoryRequirements';
 import { storyRequest as request, storySchema } from './storiesData';
 import type { Story } from './storiesData';
 
+const kindLabels: Record<string, string> = { attachment: 'Uploaded document' };
 const entryKinds = [
   { value: 'conversation', label: 'Client conversation' }, { value: 'note', label: 'Note' },
   { value: 'question', label: 'Question' }, { value: 'answer', label: 'Answer' }, { value: 'decision', label: 'Decision' },
   { value: 'assumption', label: 'Assumption' }, { value: 'attachment_ref', label: 'Attachment reference' },
 ] as const;
-const kindLabel = Object.fromEntries(entryKinds.map((kind) => [kind.value, kind.label])) as Record<string, string>;
+const kindLabel = { ...kindLabels, ...Object.fromEntries(entryKinds.map((kind) => [kind.value, kind.label])) } as Record<string, string>;
 
 function StoryEntries({ story }: { story: Story }) {
   const byID = new Map(story.entries.map((entry) => [entry.id, entry]));
@@ -21,7 +22,8 @@ function StoryEntries({ story }: { story: Story }) {
     {story.entries.map((entry) => <li key={entry.id} className={`workspace-story-entry ${entry.kind}`}>
       <Badge variant="light" size="xs">{kindLabel[entry.kind] ?? entry.kind}</Badge>
       {entry.replies_to && <small>Answers: {byID.get(entry.replies_to)?.text.slice(0, 80) ?? entry.replies_to}</small>}
-      <p>{entry.text}</p>
+      {entry.attachment ? <a href={`/api/v1/stories/${encodeURIComponent(story.id)}/attachments/${encodeURIComponent(entry.id)}`}>
+        Download {entry.attachment.name} ({Math.ceil(entry.attachment.size / 1024)} KB)</a> : <p>{entry.text}</p>}
       <small>{authorName(entry.author)} · {new Date(entry.created_at).toLocaleString()}</small>
     </li>)}
   </ol>;
@@ -35,6 +37,22 @@ function AppendEntry({ story, onSaved }: { story: Story; onSaved: (story: Story)
   const [saving, setSaving] = useState(false);
   const questions = story.entries.filter((entry) => entry.kind === 'question')
     .map((entry) => ({ value: entry.id, label: entry.text.slice(0, 80) }));
+
+  async function uploadFile(chosen: File) {
+    setSaving(true);
+    setError('');
+    try {
+      const type = chosen.type || (chosen.name.endsWith('.md') ? 'text/markdown' : 'text/plain');
+      const response = await fetch(`/api/v1/stories/${encodeURIComponent(story.id)}/attachments`, { method: 'POST',
+        headers: { 'Content-Type': type, 'X-Zenchron-File-Name': chosen.name }, body: chosen });
+      if (!response.ok) throw new Error((await response.text()).trim() || `Upload failed (${response.status})`);
+      onSaved(storySchema.parse(await response.json()));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not upload the document.');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -64,6 +82,9 @@ function AppendEntry({ story, onSaved }: { story: Story; onSaved: (story: Story)
     {error && <p role="alert" className="work-unit-failure">{error}</p>}
     <Button type="submit" size="xs" loading={saving} disabled={!text.trim() || (kind === 'answer' && !repliesTo)}>
       Add entry</Button>
+    <label className="story-upload">Upload a client document (PDF, image, text, Markdown or CSV; up to 5 MiB)
+      <input type="file" accept=".pdf,.png,.jpg,.jpeg,.txt,.md,.csv" disabled={saving}
+        onChange={(event) => { const chosen = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (chosen) void uploadFile(chosen); }} /></label>
   </form>;
 }
 

@@ -348,3 +348,4 @@
 .story-discovery-request [role="alert"] { grid-column: 1 / -1; }
 @media (max-width: 700px) { .story-discovery-request { grid-template-columns: minmax(0, 1fr); } }
 .story-discoveries-heading { margin: 4px 0 0; color: #d8d3e2; font-size: 11px; }
+.story-upload { display: grid; gap: 4px; color: #a7a1b8; font-size: 11px; }
