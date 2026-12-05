@@ -113,7 +113,12 @@ flowchart LR
   dependency), planned, executing in its own WorkGraph, needing attention, or completed
   (`GET /api/v1/objectives/{id}/delivery`, polled every 5 s). **Propose plans for N ready** proposes a plan for each
   ready child from its effective workflow on the chosen checkout, using the existing plan API. Each plan is still
-  approved on the child's Plan tab and runs in its own WorkGraph. There is no second scheduler, and failed children
+  approved on the child's Plan tab and runs in its own WorkGraph. Each row also shows the evidence observed for the
+  child (#630) across every delivery cycle, whatever its state: each published pull request once, its GitHub issue
+  and state, and whether a person accepted it. None of this counts as acceptance by itself. Each child also shows the
+  provider-reported cost of its WorkGraph runs (#629), each run counted once. The panel shows the total and this UTC
+  month's cost and, when the product has a monthly budget, the share of it this month's cost uses. Runs without a reported cost
+  are counted separately, never as zero. This is a display, not a spending limit. There is no second scheduler, and failed children
   do not block independent ones. Proposal and approval are refused while a dependency is not completed. A dependency
   that reopens after approval holds every unit of the dependant's WorkGraph not yet dispatched, and its queued runs
   are not leased to a worker (running work finishes), until it is completed again, and the child is shown as blocked before any plan or graph state.

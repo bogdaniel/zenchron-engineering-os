@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 func TestObjectiveDeliveryOrdersChildTasksByDependenciesAndPlans(t *testing.T) {
@@ -54,8 +56,15 @@ func TestObjectiveDeliveryOrdersChildTasksByDependenciesAndPlans(t *testing.T) {
 	if _, status := harness.approve(plan.Revision); status != http.StatusCreated {
 		t.Fatalf("approve catalog plan = %d", status)
 	}
-	if row := states()[catalog.ID]; row.State != deliveryExecuting || row.GraphID == "" {
+	if row := states()[catalog.ID]; row.State != deliveryExecuting || row.GraphID == "" || row.Accepted || row.PullRequestURL != "" {
 		t.Fatalf("executing catalog = %#v", row)
+	}
+	// The provider-reported cost of the child's runs is rolled up; a run without a reported cost is counted as unknown.
+	cost := 0.25
+	harness.report(harness.claim(), workerapi.AgentRunResult{Status: "succeeded", BaseCommit: commit(9), Output: "Done.",
+		Usage: &workerapi.Usage{InputTokens: 10, OutputTokens: 5, CostUSD: &cost}})
+	if row := states()[catalog.ID]; row.CostUSD != 0.25 || row.CostKnownRuns != 1 {
+		t.Fatalf("cost roll-up = %#v", row)
 	}
 	harness.call(http.MethodPatch, "/api/v1/objectives/"+catalog.ID, `{"status":"completed"}`)
 	if got := states(); got[catalog.ID].State != deliveryCompleted || got[payments.ID].State != deliveryReady {

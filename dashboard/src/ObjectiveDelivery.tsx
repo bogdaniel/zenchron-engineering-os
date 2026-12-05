@@ -11,7 +11,18 @@ const deliverySchema = z.array(z.object({
   id: z.string(), title: z.string(), kind: z.string(),
   state: z.enum(['ready', 'blocked', 'planned', 'executing', 'needs_attention', 'completed']),
   reason: z.string().default(''), plan_revision: z.number().default(0), graph_id: z.string().default(''),
+  pull_request_url: z.string().default(''), issue_url: z.string().default(''), issue_state: z.string().default(''),
+  accepted: z.boolean().default(false), cost_usd: z.number().default(0), cost_known_runs: z.number().default(0),
+  cost_unknown_runs: z.number().default(0), cost_this_month_usd: z.number().default(0),
+  pull_request_urls: z.array(z.string()).default([]),
 }));
+const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+/** Reported cost, never presenting a partial sum as the whole. */
+function costText(usd: number, known: number, unknown: number) {
+  if (!known && !unknown) return 'No runs yet';
+  if (!known) return 'Cost not reported';
+  return `${money.format(usd)}${unknown ? ` + ${unknown} run${unknown === 1 ? '' : 's'} without reported cost` : ''}`;
+}
 const stateTone: Record<string, string> = { ready: 'violet', blocked: 'gray', planned: 'blue', executing: 'teal',
   needs_attention: 'orange', completed: 'green' };
 
@@ -30,7 +41,12 @@ export function ObjectiveDelivery({ objectiveID, productID }: { objectiveID: str
   const [results, setResults] = useState<string[]>([]);
   const rows = delivery.data ?? [];
   const ready = rows.filter((row) => row.state === 'ready');
-  const repositoryIDs = products.data?.find((product) => product.id === productID)?.repository_ids ?? [];
+  const product = products.data?.find((item) => item.id === productID);
+  const repositoryIDs = product?.repository_ids ?? [];
+  const budgetCents = product?.monthly_budget_cents ?? 0;
+  const totalCost = (delivery.data ?? []).reduce((sum, row) => sum + row.cost_usd, 0);
+  // Only this month's cost is comparable to a monthly budget.
+  const monthCost = (delivery.data ?? []).reduce((sum, row) => sum + row.cost_this_month_usd, 0);
   const checkouts = (projects.data ?? []).filter((project) => repositoryIDs.includes(project.id) && project.worker_status === 'online')
     .map((project) => ({ value: project.id, label: project.name }));
 
@@ -54,11 +70,21 @@ export function ObjectiveDelivery({ objectiveID, productID }: { objectiveID: str
   if (!rows.length) return null;
   return <section className="story-requirements objective-delivery" aria-label="Child delivery">
     <h4>Child delivery ({rows.filter((row) => row.state === 'completed').length} of {rows.length} completed)</h4>
+    <p className="story-requirements-note">Reported cost: {costText(totalCost, rows.reduce((sum, row) => sum + row.cost_known_runs, 0),
+      rows.reduce((sum, row) => sum + row.cost_unknown_runs, 0))}
+      {` · ${money.format(monthCost)} this month (UTC)`}
+      {budgetCents ? `, ${Math.round(monthCost * 10_000 / budgetCents)}% of the product's ${money.format(budgetCents / 100)} monthly budget`
+        : ' · no monthly product budget set'}</p>
     <ul className="story-requirement-list">{rows.map((row) => <li key={row.id} className="story-requirement">
       <div className="story-requirement-head">
         <Badge size="xs" variant="light" color={stateTone[row.state]}>{row.state.replace('_', ' ')}</Badge>
         <a href={livePageHref('objectives', { objective: row.id, tab: 'plan' })}>{row.title}</a>
         {row.reason && <small>{row.reason}</small>}
+        {row.pull_request_urls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer">
+          {row.pull_request_urls.length > 1 ? `Pull request ${index + 1} of ${row.pull_request_urls.length}` : 'Pull request'}</a>)}
+        {row.issue_url && <a href={row.issue_url} target="_blank" rel="noreferrer">Issue ({row.issue_state})</a>}
+        <small>{row.accepted ? 'Accepted' : 'Not accepted'}</small>
+        <small>{costText(row.cost_usd, row.cost_known_runs, row.cost_unknown_runs)}</small>
       </div>
     </li>)}</ul>
     <div className="objective-github-actions">
