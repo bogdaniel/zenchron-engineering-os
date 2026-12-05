@@ -330,6 +330,19 @@ for (const viewport of viewports) {
       if (await sections.count()) await sections.getByRole('tab', { name: new RegExp(`^${name}`) }).click();
     };
 
+    // Phone section tabs follow the tabs pattern: arrows move and select, Home and End jump (#618).
+    const sections = panel.getByRole('tablist', { name: 'Work graph sections' });
+    if (viewport.name === 'mobile') {
+      await panel.getByRole('region', { name: /^Work graph for/ }).waitFor();
+      await sections.getByRole('tab', { name: 'Overview' }).focus();
+      await page.keyboard.press('ArrowRight');
+      await expect(sections.getByRole('tab', { name: 'Units' })).toBeFocused();
+      await expect(sections.getByRole('tab', { name: 'Units' })).toHaveAttribute('aria-selected', 'true');
+      await page.keyboard.press('End');
+      await expect(sections.getByRole('tab', { name: 'Activity' })).toBeFocused();
+      await page.keyboard.press('Home');
+      await expect(sections.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+    }
     await show('Units');
     const units = panel.getByRole('list', { name: 'Work units' });
     await expect(units.getByRole('listitem')).toHaveCount(3);
