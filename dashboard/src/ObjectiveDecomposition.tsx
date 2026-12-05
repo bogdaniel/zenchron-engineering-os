@@ -2,7 +2,7 @@ import { Badge, Modal } from '@mantine/core';
 import { ReadOnlyRunRequest } from './ReadOnlyRunRequest';
 import type { Objective } from './objectivesView';
 
-async function requestDecomposition(objectiveID: string, input: { agent_id: string; project_id: string }) {
+async function requestDecomposition(objectiveID: string, input: { agent_id: string; project_id: string; workflow_id?: string }) {
   const response = await fetch(`/api/v1/objectives/${encodeURIComponent(objectiveID)}/decomposition`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
   });
@@ -25,7 +25,7 @@ export function ObjectiveDecomposition({ item, opened, onClose, onStarted }: {
         {pass.status === 'admitted' && <small>Added {pass.created.length} Tasks and Subtasks</small>}
         {pass.problems.map((problem) => <small key={problem}>{problem}</small>)}
       </li>)}</ul>}
-    <ReadOnlyRunRequest productID={item.product_id} running={running} label="Decompose with AI"
+    <ReadOnlyRunRequest productID={item.product_id} running={running} label="Decompose with AI" scope="decomposition"
       agentLabel="Decomposition agent (read-only)" onStart={async (input) => {
         await requestDecomposition(item.id, input);
         onStarted();

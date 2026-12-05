@@ -69,6 +69,25 @@ func plannerWorkflowGuidance(definition workflow) (string, error) {
 		string(snapshot), nil
 }
 
+// scopedGuidance pins the guidance of a saved workflow of the required scope for a non-code agent pass. An empty id
+// means no workflow was chosen.
+func scopedGuidance(workflows *workflowStore, id, scope string) (string, int, error) {
+	if id == "" {
+		return "", 0, nil
+	}
+	if workflows == nil {
+		return "", 0, fmt.Errorf("workflows are unavailable")
+	}
+	workflows.mu.RLock()
+	definition, exists := workflows.items[id]
+	workflows.mu.RUnlock()
+	if !exists || definition.Scope != scope {
+		return "", 0, fmt.Errorf("workflow_id must name a saved %s workflow", scope)
+	}
+	guidance, err := plannerWorkflowGuidance(definition)
+	return guidance, definition.Version, err
+}
+
 // compileWorkflow turns only the WorkGraph-backed nodes into a normal validated objective plan.
 func compileWorkflow(definition workflow, agents map[string]agentProfile) (planProposal, []string) {
 	var problems []string
