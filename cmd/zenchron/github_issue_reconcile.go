@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"log"
 	"net/http"
@@ -37,7 +38,7 @@ func (store *objectiveStore) reconcilePendingIssues(ctx context.Context) {
 		if err == nil && found {
 			link := gitHubIssueLink{Repository: item.GitHubIssue.Repository, Number: issue.Number, URL: issue.HTMLURL,
 				Title: issue.Title, State: issue.State, SyncedAt: time.Now().UTC(), CreatedByZenchron: true,
-				PublishedRevision: item.Revision}
+				PublishedRevision: cmp.Or(item.GitHubIssue.RequestedRevision, item.Revision)}
 			if status, recordErr := store.recordIssueLink(item.ID, link); recordErr != nil && status != http.StatusConflict {
 				log.Printf("reconcile GitHub issue for work item %s: %v", item.ID, recordErr)
 			}
