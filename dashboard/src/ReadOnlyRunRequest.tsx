@@ -15,7 +15,7 @@ import { storyRequest } from './storiesData';
 export function ReadOnlyRunRequest({ productID, running, label, agentLabel, scope, onStart }: {
   productID: string; running: boolean; label: string; agentLabel: string;
   /** Workflows of this purpose may steer the pass; 'specification' runs a file-writing agent with no workflow. */
-  scope: 'discovery' | 'decomposition' | 'specification';
+  scope: 'discovery' | 'decomposition' | 'acceptance' | 'specification';
   onStart: (input: { agent_id: string; project_id: string; workflow_id?: string }) => Promise<void>;
 }) {
   const workflows = useQuery({ queryKey: ['workflows'], queryFn: loadWorkflows, retry: false });
@@ -57,7 +57,7 @@ export function ReadOnlyRunRequest({ productID, running, label, agentLabel, scop
     <Select size="xs" label="Product checkout" data={projectOptions} value={projectID || null}
       placeholder={projectOptions.length ? 'Choose a checkout' : 'No online checkout of this product'}
       onChange={(value) => setProjectID(value ?? '')} />
-    {scope !== 'specification' && <Select size="xs" label={`${scope === 'discovery' ? 'Discovery' : 'Decomposition'} workflow (optional)`}
+    {scope !== 'specification' && <Select size="xs" label={`${scope[0].toUpperCase()}${scope.slice(1)} workflow (optional)`}
       data={workflowOptions} value={workflowID || null} clearable onChange={(value) => setWorkflowID(value ?? '')}
       placeholder={workflowOptions.length ? 'None' : `No ${scope} workflows saved`} />}
     <Button type="submit" size="xs" loading={saving} disabled={!agentID || !projectID || running}>

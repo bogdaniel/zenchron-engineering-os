@@ -115,6 +115,11 @@ flowchart LR
   ready child from its effective workflow on the chosen checkout, using the existing plan API. Each plan is still
   approved on the child's Plan tab and runs in its own WorkGraph. There is no second scheduler, and failed children
   do not block independent ones.
+- AI acceptance check (#630): in Live, **Run AI acceptance check** queues a read-only agent run whose stored task is
+  the item's specification (title, description and approved requirements with their acceptance criteria). An
+  acceptance-scope workflow may optionally steer it, and is pinned by ID and version. The typed verdict per criterion
+  (met or not, with the evidence the agent inspected) is admitted on the next read and shown in the Acceptance row. It
+  is advisory only and never accepts or rejects the item.
 - Acceptance (#630): the Structure card's **Acceptance** row lets a person accept a completed item whose descendants
   are all completed, bound to the revision they saw (409 when stale), with a required evidence statement. The record
   pins the accepted item revision and the completed WorkGraphs of the item and its descendants. Changing the item's
