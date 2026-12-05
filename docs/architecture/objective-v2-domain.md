@@ -44,6 +44,11 @@ an approved or running plan. A binding that names a workflow that is not saved f
 the binding's owner. It never falls back to a lower-precedence workflow. Policy, review, budget and authority checks
 apply exactly as for any other plan.
 
+Workflows carry a fixed **scope** (#625): `engineering` (the default; older records without a scope read as
+engineering), `discovery`, `decomposition` or `acceptance`. Product defaults, item bindings and plan compilation
+accept only engineering workflows; using another scope there is an error, not a fallback. Non-engineering scopes exist
+for the agent passes that do not produce code. Wiring their guidance into those passes is still outstanding.
+
 ## Authority boundaries
 
 Each step reuses an existing authority check; none implies the next. Product visibility (`product.visible`) gates

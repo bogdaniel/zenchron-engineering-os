@@ -202,9 +202,10 @@ export function useMockWorkflows(): WorkflowsSource {
   return {
     workflows, loading: false, saving: false, creating: false,
     save: async () => 'Draft acknowledged locally · changes are not persisted',
-    create: async (name, description) => {
+    create: async (name, description, scope) => {
       const workflow: Workflow = {
         id: `preview-${crypto.randomUUID()}`, name, description, status: 'draft', version: 1, updated_at: new Date().toISOString(),
+        scope: scope as Workflow['scope'],
         nodes: [{ id: 'trigger', type: 'trigger', position: { x: 0, y: 0 }, data: { label: 'Trigger', description: 'Start this workflow' } }],
         edges: [],
       };
