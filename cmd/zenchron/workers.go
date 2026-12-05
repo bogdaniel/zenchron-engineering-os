@@ -126,7 +126,7 @@ func newPersistentMux(dataDir string, oauth *authConfig) (http.Handler, error) {
 	if strings.EqualFold(os.Getenv("ZENCHRON_STARTUP_QUIESCED"), "true") {
 		runs.quiesced = true
 	}
-	return newMuxWithStores(objectives, workflows, agents, products, registry, runs), nil
+	return controlPlane{Handler: newMuxWithStores(objectives, workflows, agents, products, registry, runs), objectives: objectives}, nil
 }
 
 func newWorkerRegistry() *workerRegistry {
