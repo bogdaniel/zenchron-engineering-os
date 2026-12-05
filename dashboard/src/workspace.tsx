@@ -20,6 +20,7 @@ import { WorkspaceExecution } from './WorkspaceExecution';
 import { WorkspaceProductKnowledge } from './WorkspaceProductKnowledge';
 import { WorkspaceStories } from './WorkspaceStories';
 import { storyPreview } from './story-preview';
+import { ProductDelegation } from './ProductDelegation';
 import { WorkspaceObjectiveStart } from './WorkspaceObjectiveStart';
 import type { WorkspaceFacts, WorkspaceNote, WorkspaceObjectiveRow, WorkspaceStatusRow } from './workspaceView';
 import './workspace-preview.css';
@@ -366,6 +367,10 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
             </Badge>
           </div>)}
         </div>}
+      </Card>}
+      {!designPreview && activeTab === 'Configuration' && selected && <Card className="delegation" title="Plan approval delegation"
+        description="Manual approval unless a person delegates it within explicit limits" icon={<IconStack2 size={15} />}>
+        <ProductDelegation productID={selected.id} />
       </Card>}
       {activeTab === 'Stories' && (designPreview || selected) && <Card className="stories" title="Stories"
         description="Client conversations, questions, answers and decisions, kept as recorded" icon={<IconMessages size={15} />}>

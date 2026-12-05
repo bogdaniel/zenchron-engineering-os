@@ -89,9 +89,11 @@ type objectivePlan struct {
 	WorkflowSource string `json:"workflow_source,omitempty"`
 	// ObjectiveRevision is the item revision this plan was proposed against; approval requires it to be current.
 	// Zero marks a plan proposed before this field existed, which is approved under the earlier rules.
-	ObjectiveRevision int                     `json:"objective_revision,omitempty"`
-	WorkflowGuidance  string                  `json:"workflow_guidance,omitempty"`
-	ProfileSnapshots  map[string]agentProfile `json:"profile_snapshots,omitempty"`
+	ObjectiveRevision int `json:"objective_revision,omitempty"`
+	// AutoApprovedBy names the person whose delegation approved this plan; empty for a plan approved by hand.
+	AutoApprovedBy   string                  `json:"auto_approved_by,omitempty"`
+	WorkflowGuidance string                  `json:"workflow_guidance,omitempty"`
+	ProfileSnapshots map[string]agentProfile `json:"profile_snapshots,omitempty"`
 	// Hash identifies the plan's content, so an unchanged plan is recognized and not approved twice.
 	Hash string `json:"hash,omitempty"`
 	// Problems says why a proposal is invalid.

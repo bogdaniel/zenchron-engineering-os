@@ -127,6 +127,18 @@ flowchart LR
   acceptance-scope workflow may optionally steer it, and is pinned by ID and version. The typed verdict per criterion
   (met or not, with the evidence the agent inspected) is admitted on the next read and shown in the Acceptance row. It
   is advisory only and never accepts or rejects the item.
+- Delegated plan approval (#629): manual approval is the default. In a product's Configuration tab (Live) a person
+  with access to every repository of the product can delegate plan approval: chosen engineering workflows, agent
+  profiles and checkouts, a concurrency cap, a limit of automatic plans per item (bounding re-planning) and a monthly
+  run limit. An item can carry its own delegation for itself and its descendants (`PUT /api/v1/objectives/{id}/delegation`).
+  When a worker asks for work, eligible proposed plans are approved through the ordinary approval handler acting as the
+  delegating person with their current access, including the source check. Plans outside the delegation, plans
+  proposed before revision binding, items with a changed requirement, and paused or revoked delegations stay manual.
+  The Plan tab says "approved automatically under <person>'s delegation". Review, publication, merges and acceptance
+  are never delegated.
+- Structure tab (#631): the item's hierarchy, requirements, acceptance and GitHub issue live in the **Structure** detail
+  tab (`?tab=structure` deep link). Overview keeps its approved six-card layout and shows a one-line summary with a
+  **View structure** link. Following a link inside Structure keeps the Structure tab selected.
 - Acceptance (#630): the Structure card's **Acceptance** row lets a person accept a completed item whose descendants
   are all completed, bound to the revision they saw (409 when stale), with a required evidence statement. The record
   pins the accepted item revision and the completed WorkGraphs of the item and its descendants. Changing the item's
