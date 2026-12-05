@@ -60,7 +60,7 @@ function RequirementCard({ story, item, onSaved }: { story: Story; item: Require
 }
 
 /** Sourced requirements of a story, AI discovery passes, and the person-only confirm/reject decisions (#622). */
-export function StoryRequirements({ story, onSaved }: { story: Story; onSaved: (story: Story) => void }) {
+export function StoryRequirements({ story, onSaved, sample = false }: { story: Story; onSaved: (story: Story) => void; sample?: boolean }) {
   return <section className="story-requirements" aria-label={`Requirements of ${story.title}`}>
     <h4>Requirements ({story.requirements.length})</h4>
     <p className="story-requirements-note">AI proposals stay proposed until a person confirms them. Each cites the
@@ -75,9 +75,9 @@ export function StoryRequirements({ story, onSaved }: { story: Story; onSaved: (
           {pass.status}</Badge> {pass.agent_name} · {new Date(pass.created_at).toLocaleString()}
         {pass.problems.map((problem) => <small key={problem}>{problem}</small>)}
       </li>)}</ul>}
-    <ReadOnlyRunRequest productID={story.product_id} label="Run AI discovery" agentLabel="Discovery agent (read-only)" scope="discovery"
+    {!sample && <ReadOnlyRunRequest productID={story.product_id} label="Run AI discovery" agentLabel="Discovery agent (read-only)" scope="discovery"
       running={story.discoveries.some((pass) => pass.status === 'running')}
       onStart={async (input) => onSaved(await storyRequest(`/api/v1/stories/${encodeURIComponent(story.id)}/discovery`,
-        storySchema, input))} />
+        storySchema, input))} />}
   </section>;
 }

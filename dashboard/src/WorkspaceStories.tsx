@@ -7,6 +7,7 @@ import { RequirementCoverage } from './RequirementCoverage';
 import { StoryProposals } from './StoryProposals';
 import { StoryRequirements, authorName } from './StoryRequirements';
 import { storyRequest as request, storySchema } from './storiesData';
+import type { storyPreview } from './story-preview';
 import type { Story } from './storiesData';
 
 const kindLabels: Record<string, string> = { attachment: 'Uploaded document' };
@@ -90,12 +91,15 @@ function AppendEntry({ story, onSaved }: { story: Story; onSaved: (story: Story)
   </form>;
 }
 
-/** Live discovery records for one product (#621). Entries are append-only; nothing here edits client material. */
-export function WorkspaceStories({ productID }: { productID: string }) {
+/**
+ * Discovery records for one product (#621). Entries are append-only; nothing here edits client material. Mock passes
+ * illustrative `sample` data: nothing is read from or sent to the control plane and every action is disabled.
+ */
+export function WorkspaceStories({ productID, sample }: { productID: string; sample?: typeof storyPreview }) {
   const queryClient = useQueryClient();
   const queryKey = ['stories', productID];
   // While a discovery pass runs, reread so its admitted result appears without a manual reload.
-  const stories = useQuery({ queryKey, retry: false,
+  const stories = useQuery({ queryKey, retry: false, enabled: !sample,
     refetchInterval: (query) => query.state.data?.some((story) => story.discoveries.some((pass) => pass.status === 'running')) ? 3_000 : false,
     queryFn: () =>
     request(`/api/v1/products/${encodeURIComponent(productID)}/stories`, z.array(storySchema)) });
@@ -103,7 +107,8 @@ export function WorkspaceStories({ productID }: { productID: string }) {
   const [title, setTitle] = useState('');
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
-  const selected = stories.data?.find((story) => story.id === selectedID) ?? stories.data?.[0];
+  const list = sample?.stories ?? stories.data;
+  const selected = list?.find((story) => story.id === selectedID) ?? list?.[0];
 
   const store = (story: Story) => {
     queryClient.setQueryData<Story[]>(queryKey, (current = []) =>
@@ -126,20 +131,24 @@ export function WorkspaceStories({ productID }: { productID: string }) {
     }
   }
 
-  if (stories.isLoading) return <p role="status">Loading stories…</p>;
-  if (stories.isError) return <div role="alert"><p>Could not load stories.</p>
+  if (!sample && stories.isLoading) return <p role="status">Loading stories…</p>;
+  if (!sample && stories.isError) return <div role="alert"><p>Could not load stories.</p>
     <Button size="compact-xs" variant="light" onClick={() => void stories.refetch()}>Retry</Button></div>;
   return <>
-    <RequirementCoverage productID={productID} />
+    {sample && <p className="story-requirements-note" role="note">Illustrative sample data. Recording entries, discovery,
+      confirmation and proposals are available in Live.</p>}
+    <RequirementCoverage productID={productID} sample={sample?.coverage} />
     <div className="workspace-stories">
     <div className="workspace-story-list">
+      <fieldset className="story-actions" disabled={Boolean(sample)}>
       <form onSubmit={create} className="workspace-story-create">
         <TextInput size="xs" label="New story title" value={title} maxLength={200}
           placeholder="e.g. Client kickoff: branded shop" onChange={(event) => setTitle(event.currentTarget.value)} />
         <Button type="submit" size="xs" loading={creating} disabled={!title.trim()}>Create story</Button>
         {error && <p role="alert" className="work-unit-failure">{error}</p>}
       </form>
-      {stories.data?.length ? <ul aria-label="Stories">{stories.data.map((story) => <li key={story.id}>
+      </fieldset>
+      {list?.length ? <ul aria-label="Stories">{list.map((story) => <li key={story.id}>
         <button type="button" aria-pressed={story.id === selected?.id} onClick={() => setSelectedID(story.id)}>
           <b>{story.title}</b><small>{story.entries.length} entries · {new Date(story.updated_at).toLocaleDateString()}</small>
         </button></li>)}</ul> : <p>No stories yet. Start one to record a client conversation.</p>}
@@ -147,9 +156,11 @@ export function WorkspaceStories({ productID }: { productID: string }) {
     {selected && <section className="workspace-story-detail" aria-label={`Story ${selected.title}`}>
       <h4>{selected.title}</h4>
       <StoryEntries story={selected} />
-      <AppendEntry story={selected} onSaved={store} />
-      <StoryRequirements story={selected} onSaved={store} />
-      <StoryProposals story={selected} onSaved={store} />
+      <fieldset className="story-actions" disabled={Boolean(sample)}>
+        <AppendEntry story={selected} onSaved={store} />
+        <StoryRequirements story={selected} onSaved={store} sample={Boolean(sample)} />
+        <StoryProposals story={selected} onSaved={store} />
+      </fieldset>
     </section>}
   </div>
   </>;

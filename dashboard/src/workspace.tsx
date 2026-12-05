@@ -19,6 +19,7 @@ import { useLiveWorkspace } from './workspaceView';
 import { WorkspaceExecution } from './WorkspaceExecution';
 import { WorkspaceProductKnowledge } from './WorkspaceProductKnowledge';
 import { WorkspaceStories } from './WorkspaceStories';
+import { storyPreview } from './story-preview';
 import { ProductDelegation } from './ProductDelegation';
 import { WorkspaceObjectiveStart } from './WorkspaceObjectiveStart';
 import type { WorkspaceFacts, WorkspaceNote, WorkspaceObjectiveRow, WorkspaceStatusRow } from './workspaceView';
@@ -117,7 +118,7 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
   const { metrics, roadmap, objectives, repositories, workflows, files, stakeholders, releases, decisions, history,
     configurationHistory, knowledge, delivery } = view;
   const visibleTabs = (workspaceFoci[focus].tabs as readonly WorkspaceTab[])
-    .filter((tab) => !designPreview || tab !== 'History' && tab !== 'Configuration' && tab !== 'Stories');
+    .filter((tab) => !designPreview || tab !== 'History' && tab !== 'Configuration');
   const visibleProducts = products.filter((product) => product.name.toLowerCase().includes(search.trim().toLowerCase())
     && (statusFilter === 'All' || product.state === statusFilter));
   const isFavorite = Boolean(selected && source.favorites.includes(selected.id));
@@ -371,9 +372,9 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
         description="Manual approval unless a person delegates it within explicit limits" icon={<IconStack2 size={15} />}>
         <ProductDelegation productID={selected.id} />
       </Card>}
-      {!designPreview && activeTab === 'Stories' && selected && <Card className="stories" title="Stories"
+      {activeTab === 'Stories' && (designPreview || selected) && <Card className="stories" title="Stories"
         description="Client conversations, questions, answers and decisions, kept as recorded" icon={<IconMessages size={15} />}>
-        <WorkspaceStories productID={selected.id} />
+        <WorkspaceStories productID={selected?.id ?? ''} sample={designPreview ? storyPreview : undefined} />
       </Card>}
       {(!designPreview || activeTab === 'Knowledge') && <Card className="knowledge" title={`Product Knowledge (${knowledge.rows.length})`}
         icon={<IconBook size={15} />} hidden={cardIsHidden('knowledge', ['Overview', 'Knowledge'])}>
