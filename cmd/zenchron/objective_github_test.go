@@ -25,6 +25,9 @@ type fakeIssues struct {
 	subIssues       [][2]int64
 	refuseSubIssues bool
 	bodies          []string
+	// hideCreated keeps issues created while it is set out of the issue list, as a lagging or filtered list would.
+	hideCreated bool
+	hidden      map[int]bool
 }
 
 func (fake *fakeIssues) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +43,7 @@ func (fake *fakeIssues) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		http.NotFound(w, r)
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/shop/issues":
-		newestFirst := slices.Clone(fake.issues)
+		newestFirst := slices.DeleteFunc(slices.Clone(fake.issues), func(issue gitHubIssue) bool { return fake.hidden[issue.Number] })
 		slices.Reverse(newestFirst)
 		_ = json.NewEncoder(w).Encode(newestFirst)
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/sub_issues"):
@@ -66,6 +69,12 @@ func (fake *fakeIssues) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		issue := gitHubIssue{ID: int64(1100 + fake.creates), Number: 100 + fake.creates, Title: input.Title, Body: input.Body, State: "open",
 			HTMLURL: "https://github.com/acme/shop/issues/" + strconv.Itoa(100+fake.creates)}
 		fake.issues = append(fake.issues, issue)
+		if fake.hideCreated {
+			if fake.hidden == nil {
+				fake.hidden = map[int]bool{}
+			}
+			fake.hidden[issue.Number] = true
+		}
 		if fake.loseAnswer {
 			// GitHub created the issue but the answer never arrived.
 			fake.loseAnswer = false
