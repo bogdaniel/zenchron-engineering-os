@@ -8,7 +8,7 @@ const visibleObjectives = [
   { id: 'OBJ-1506', title: 'Expand test coverage (L1)', description: 'Expand automated coverage across core services.', owner: 'Elena Marin', product: 'Core Product', product_id: '', status: 'on_track', progress: 71, due_date: '2025-02-28', created_at: '2024-12-01T00:00:00Z', updated_at: '2025-01-10T00:00:00Z', approval: 'Approved', workflow_count: 2 },
   { id: 'OBJ-1510', title: 'Ship agent orchestration', description: 'Deliver reliable agent orchestration for engineering teams.', owner: 'Ravi Kumar', product: 'Running Agents', product_id: '', status: 'in_progress', progress: 46, due_date: '2025-03-07', created_at: '2024-12-01T00:00:00Z', updated_at: '2025-01-10T00:00:00Z', approval: 'Approved', workflow_count: 5 },
   { id: 'OBJ-1517', title: 'Migrate to unified pipeline', description: 'Move projects onto the shared delivery pipeline.', owner: 'Dana Lee', product: 'CI Health', product_id: '', status: 'blocked', progress: 19, due_date: '2025-03-14', created_at: '2024-12-01T00:00:00Z', updated_at: '2025-01-10T00:00:00Z', approval: 'Changes Req.', workflow_count: 2 },
-] satisfies Omit<Objective, 'kind' | 'parent_id' | 'revision' | 'depends_on' | 'requirement_refs' | 'workflow_id' | 'decompositions' | 'decomposed_by_run' | 'github_issue'>[];
+] satisfies Omit<Objective, 'kind' | 'parent_id' | 'revision' | 'depends_on' | 'requirement_refs' | 'workflow_id' | 'decompositions' | 'decomposed_by_run' | 'github_issue' | 'acceptance'>[];
 
 const extraObjectives = Array.from({ length: 36 }, (_, index) => {
   const status: Objective['status'] = index < 25 ? 'on_track' : index < 31 ? 'at_risk'
