@@ -210,6 +210,10 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 		input.Kind = kindObjective
 	}
 	input.ParentID = strings.ToLower(strings.TrimSpace(input.ParentID))
+	if input.WorkflowID = strings.TrimSpace(input.WorkflowID); input.WorkflowID != "" && !store.products.validWorkflow(input.WorkflowID) {
+		http.Error(w, "workflow_id does not identify a saved workflow", http.StatusBadRequest)
+		return
+	}
 	if !validWorkItemKind(input.Kind) || (input.ParentID != "" && !validProductID(input.ParentID)) {
 		http.Error(w, "kind must be objective, task or subtask and parent_id a 32-character hexadecimal id", http.StatusBadRequest)
 		return
@@ -421,6 +425,12 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 	}
 	if input.WorkflowID != nil {
 		item.WorkflowID = strings.TrimSpace(*input.WorkflowID)
+		// A new binding must name a saved workflow; an existing binding is re-checked when a plan is proposed.
+		if item.WorkflowID != "" && item.WorkflowID != previous.WorkflowID && !store.products.validWorkflow(item.WorkflowID) {
+			store.mu.Unlock()
+			http.Error(w, "workflow_id does not identify a saved workflow", http.StatusBadRequest)
+			return
+		}
 	}
 	if err := store.checkPlacementLocked(accessFor(r), item); err != nil {
 		store.mu.Unlock()
