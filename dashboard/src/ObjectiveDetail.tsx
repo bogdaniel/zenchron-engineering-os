@@ -5,6 +5,7 @@ import { IconActivity, IconAlertTriangle, IconCalendar, IconChecklist, IconCube,
   IconGitPullRequest, IconHierarchy, IconLink, IconListCheck, IconShieldCheck, IconStar, IconTarget,
   IconUser } from '@tabler/icons-react';
 import { ObjectiveDecomposition } from './ObjectiveDecomposition';
+import { GitHubIssueDialog } from './ObjectiveGitHubIssue';
 import { ObjectivePlanPanel } from './ObjectivePlanPanel';
 import { ObjectiveStructure, hasStructure, parentOptions } from './ObjectiveStructure';
 import { PanelCard } from './PanelCard';
@@ -117,13 +118,14 @@ function ObjectiveEditForm({ item, source, ownerOptions, onSaved, onCancel }: {
   </form>;
 }
 
-function ObjectiveOverview({ item, items, details, onTab, onSelect }: {
+function ObjectiveOverview({ item, items, details, onTab, onSelect, onChanged }: {
   item: Objective; items: Objective[]; details: ObjectiveDetails; onTab: (tab: ObjectiveDetailTab) => void;
-  onSelect: (item: Objective) => void;
+  onSelect: (item: Objective) => void; onChanged: () => void;
 }) {
   const { blocker, acceptanceCriteria, relatedPullRequests, planSummary, activity } = details;
   return <div className="objective-overview-grid objective-preview-overview" role="tabpanel">
-    {hasStructure(item, items) && <ObjectiveStructure item={item} items={items} onSelect={onSelect} />}
+    {hasStructure(item, items) && <ObjectiveStructure item={item} items={items} onSelect={onSelect}
+      onChanged={onChanged} />}
     <section className="objective-overview-card">
       <ObjectivePreviewHeading icon={IconFileText}>Description</ObjectivePreviewHeading>
       <p>{item.description || 'No description provided.'}</p>
@@ -199,6 +201,9 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
   const details = source.view.details(item);
   const favorite = source.favorites?.ids.includes(item.id) ?? false;
   const [decomposing, setDecomposing] = useState(false);
+  const [linkingIssue, setLinkingIssue] = useState(false);
+  const issueUnavailable = sampleData ? 'Unavailable in Mock: GitHub issues are linked in Live only.'
+    : item.github_issue ? 'Already linked to a GitHub issue.' : !item.product_id ? 'Link the item to a product with a GitHub repository first.' : '';
   // Decomposition is a Live control-plane action on a product Objective; Mock never starts agent runs.
   const decompositionUnavailable = sampleData ? 'Unavailable in Mock: decomposition starts a real agent run.'
     : item.kind !== 'objective' ? 'Only Objectives are decomposed into Tasks.'
@@ -241,6 +246,8 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
             <Menu.Item disabled={editing} onClick={() => { onTab('overview'); onEditing(true); }}>Edit objective</Menu.Item>
             <Menu.Item disabled={Boolean(decompositionUnavailable)} title={decompositionUnavailable || undefined}
               onClick={() => setDecomposing(true)}>Decompose into Tasks…</Menu.Item>
+            <Menu.Item disabled={Boolean(issueUnavailable)} title={issueUnavailable || undefined}
+              onClick={() => setLinkingIssue(true)}>GitHub issue…</Menu.Item>
             <Menu.Item onClick={() => onTab('pull-requests')}>View related PRs</Menu.Item>
             <Menu.Item onClick={() => onTab('activity')}>View activity</Menu.Item>
           </Menu.Dropdown>
@@ -270,11 +277,13 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
       onEditing(false);
       onNotice(`Objective updated${source.savedSuffix}`);
     }} /> : tab === 'overview' ? <ObjectiveOverview item={item} items={source.items} details={details}
-      onTab={onTab} onSelect={onSelect} />
+      onTab={onTab} onSelect={onSelect} onChanged={() => source.retry?.()} />
       : tab === 'plan' ? <ObjectivePlanPanel objectiveID={item.id} productID={item.product_id} sampleData={sampleData} />
       : <ObjectiveTabPanel tab={tab} details={details} />}
     {!decompositionUnavailable && <ObjectiveDecomposition item={item} opened={decomposing} onClose={() => setDecomposing(false)}
       onStarted={() => source.retry?.()} />}
+    {!sampleData && <GitHubIssueDialog item={item} opened={linkingIssue} onClose={() => setLinkingIssue(false)}
+      onChanged={() => source.retry?.()} />}
   </div>;
 }
 

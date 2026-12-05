@@ -32,6 +32,10 @@ const objectiveSchema = z.object({
     problems: z.array(z.string()).default([]),
   })).default([]),
   decomposed_by_run: z.string().default(''),
+  github_issue: z.object({
+    repository: z.string(), number: z.number().int(), url: z.string(), title: z.string(), state: z.string(),
+    synced_at: z.string(), created_by_zenchron: z.boolean(),
+  }).optional(),
   requirement_refs: z.array(z.object({ story_id: z.string(), requirement_id: z.string(), revision: z.number().int() }))
     .default([]),
 });
