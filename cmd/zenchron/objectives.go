@@ -93,6 +93,9 @@ func openObjectiveStore(path string, products *productStore) (*objectiveStore, e
 	if err := hierarchyProblem(state.Items); err != nil {
 		return nil, fmt.Errorf("load objectives: %w", err)
 	}
+	if deliveryCycle(state.Items) {
+		return nil, fmt.Errorf("load objectives: dependencies and hierarchy form a delivery cycle")
+	}
 	store.items = state.Items
 	return store, nil
 }
