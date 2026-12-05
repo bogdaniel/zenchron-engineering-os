@@ -252,6 +252,27 @@ for (const viewport of viewports) {
   });
 }
 
+test('Reviews explains selected, unavailable, and unselected run summaries', async ({ page }) => {
+  await mockWorkspace(page, { providerReady: true });
+  let runs: unknown[] = [{ ...evidenceRun, output: undefined, error: undefined }];
+  await page.route('**/api/v1/agent-runs', (route) => route.fulfill(json(runs)));
+  await page.goto('/#reviews');
+  await page.getByRole('button', { name: 'Local branches' }).click();
+  const summaryCopy = page.locator('.reviews-summary-copy');
+  await expect(summaryCopy).toHaveText('No review summary was recorded for this run.');
+  await expect(summaryCopy).not.toContainText('Select a local branch');
+
+  runs = [{ ...evidenceRun, output: '    const value = 1;\n    console.log(value);' }];
+  await page.reload();
+  await page.getByRole('button', { name: 'Local branches' }).click();
+  await expect(page.locator('.reviews-summary-copy pre code')).toHaveText('const value = 1;\nconsole.log(value);');
+
+  runs = [];
+  await page.reload();
+  await page.getByRole('button', { name: 'Local branches' }).click();
+  await expect(summaryCopy).toHaveText('Select a local branch to review its agent run.');
+});
+
 test('Review run evidence only labels direct-run publication authorization', async ({ page }) => {
   await mockWorkspace(page, { providerReady: true });
   const authorization = { commit_sha: 'a'.repeat(40), by: 'maintainer', at: now, attempt: 2 };

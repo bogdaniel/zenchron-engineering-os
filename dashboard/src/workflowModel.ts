@@ -34,7 +34,7 @@ const compactNodeSizes: Partial<Record<ComponentType, { width: number; height: n
 /** The card sizes workflows.css draws: compact cards from 1051px up, full cards on narrower canvases. */
 export function workflowNodeSize(kind: ComponentType, compact: boolean) {
   if (!compact) return fullNodeSize;
-  return compactNodeSizes[kind] ?? { width: 89, height: 100 };
+  return compactNodeSizes[kind] ?? { width: 89, height: 94 };
 }
 export const designPreviewPositions: Record<string, { x: number; y: number }> = {
   trigger: { x: 10, y: 72 }, plan: { x: 252, y: 72 }, build: { x: 461, y: 72 },

@@ -31,6 +31,11 @@ flowchart LR
     Records -->|Cards, Kanban, Planning, Roadmap| Views[Objective cards]
     Grid -->|Select| Detail
     Views -->|Select| Detail
+    Page -->|Explicit objective ID| Lookup[Match exact ID in active mode]
+    Lookup -->|Found| Detail
+    Lookup -->|Missing| Unavailable[Unavailable state; do not substitute another objective]
+    Page -->|No explicit objective ID| Default[First available objective]
+    Default --> Detail
 ```
 
 ## Behavior
@@ -71,6 +76,9 @@ flowchart LR
   Copy objective link copies a deep link (`?objective=<id>#objectives`) that selects that objective. The more-actions
   menu holds **Edit objective**, View related PRs, and View activity; overview card shortcuts and each table row menu
   open the matching tab.
+- An explicit objective deep link selects only that exact ID. If the ID is absent from the active mode's source, the
+  detail panel reports it unavailable (or loading/error while the source resolves); it never falls back to another
+  objective. Switching modes preserves the query so a record available in the destination mode can resolve there.
 - Objective and tab parameters are removed after the page captures them, so hash navigation does not replay an old
   selection. Workspace create context remains until the dialog is submitted or canceled.
 - The Objective, Planning, and Roadmap tabs form one tablist; Kanban, Table, and Cards are separate view buttons.

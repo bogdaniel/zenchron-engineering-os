@@ -185,20 +185,28 @@
   background: #251d38;
 }
 .workflow-component-row {
+  position: relative;
   display: flex;
   min-width: 0;
-  gap: 3px;
 }
-.workflow-component-add { flex: 1; }
+.workflow-component-add { flex: 1; padding-right: 36px; }
 .workflow-drag-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
   width: 28px;
-  flex: 0 0 28px;
+  min-height: 0;
   justify-content: center;
   padding: 0;
+  border-color: transparent;
+  background: transparent;
   cursor: grab;
   touch-action: none;
 }
-.workflow-drag-handle:active { cursor: grabbing; }
+.workflow-drag-handle:hover { border-color: transparent; background: transparent; }
+.workflow-drag-handle:active { background: transparent; cursor: grabbing; }
 .workflow-drag-handle:focus-visible { outline: 2px solid #a36bff; outline-offset: 1px; }
 .workflow-component-icon {
   display: grid;
@@ -243,7 +251,11 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
 }
-.workflow-design-preview .workflow-component-add { min-height: 34px; grid-template-columns: 20px minmax(0, 1fr); padding-inline: 7px; }
+.workflow-design-preview .workflow-component-add {
+  min-height: 34px;
+  grid-template-columns: 20px minmax(0, 1fr);
+  padding: 0 36px 0 7px;
+}
 .workflow-design-preview .workflow-component-icon { width: 18px; height: 18px; }
 .workflow-design-preview .workflow-component-copy { gap: 0; }
 .workflow-design-preview .workflow-component-copy b { font-size: 9px; }
@@ -370,8 +382,9 @@
     place-items: center; border-radius: 50%; color: #07291f; background: #25d79e;
     content: '✓'; font-size: 13px; font-weight: 800; line-height: 1;
   }
-  .workflow-design-preview .workflow-canvas .workflow-node {
+  .workflow-canvas .workflow-node {
     width: 89px;
+    height: 94px;
     min-height: 94px;
     grid-template-columns: 1fr;
     justify-items: center;
@@ -379,12 +392,17 @@
     padding: 7px;
     text-align: center;
   }
-  .workflow-design-preview .workflow-node-icon { width: 30px; height: 30px; grid-row: auto; border-radius: 7px; }
-  .workflow-design-preview .workflow-node b { font-size: 13px; line-height: 1.1; }
-  .workflow-design-preview .workflow-node small { font-size: 9px; }
-  .workflow-design-preview .workflow-canvas .workflow-node.code-reviewer,
-  .workflow-design-preview .workflow-canvas .workflow-node.test-generator,
-  .workflow-design-preview .workflow-canvas .workflow-node.coverage-analyzer {
+  .workflow-canvas .workflow-node-icon { width: 30px; height: 30px; grid-row: auto; border-radius: 7px; }
+  .workflow-canvas .workflow-node b { font-size: 11px; line-height: 1.1; }
+  .workflow-canvas .workflow-node small { font-size: 8px; line-height: 1.2; }
+  .workflow-canvas .workflow-node.code-reviewer,
+  .workflow-canvas .workflow-node.test-generator,
+  .workflow-canvas .workflow-node.coverage-analyzer,
+  .workflow-canvas .workflow-node.condition,
+  .workflow-canvas .workflow-node.loop { height: auto; }
+  .workflow-canvas .workflow-node.code-reviewer,
+  .workflow-canvas .workflow-node.test-generator,
+  .workflow-canvas .workflow-node.coverage-analyzer {
     width: 128px;
     min-height: 53px;
     grid-template-columns: 26px minmax(0, 1fr);
@@ -393,23 +411,24 @@
     padding: 6px 8px;
     text-align: left;
   }
-  .workflow-design-preview .workflow-canvas .workflow-node.coverage-analyzer { min-height: 68px; }
-  .workflow-design-preview .workflow-canvas .workflow-node.code-reviewer b,
-  .workflow-design-preview .workflow-canvas .workflow-node.test-generator b,
-  .workflow-design-preview .workflow-canvas .workflow-node.coverage-analyzer b { font-size: 9px; line-height: 1.05; }
-  .workflow-design-preview .workflow-canvas .workflow-node.code-reviewer small,
-  .workflow-design-preview .workflow-canvas .workflow-node.test-generator small,
-  .workflow-design-preview .workflow-canvas .workflow-node.coverage-analyzer small { font-size: 7px; }
-  .workflow-design-preview .workflow-canvas .workflow-node.condition {
+  .workflow-canvas .workflow-node.coverage-analyzer { min-height: 68px; }
+  .workflow-canvas .workflow-node.code-reviewer b,
+  .workflow-canvas .workflow-node.test-generator b,
+  .workflow-canvas .workflow-node.coverage-analyzer b { font-size: 9px; line-height: 1.05; }
+  .workflow-canvas .workflow-node.code-reviewer small,
+  .workflow-canvas .workflow-node.test-generator small,
+  .workflow-canvas .workflow-node.coverage-analyzer small { font-size: 7px; }
+  .workflow-canvas .workflow-node.condition {
     width: 126px;
+    height: 48px;
     min-height: 48px;
     grid-template-columns: 22px minmax(0, 1fr);
     justify-items: stretch;
-    gap: 4px 5px;
+    gap: 3px 5px;
     padding: 6px 7px;
     text-align: left;
   }
-  .workflow-design-preview .workflow-canvas .workflow-node.loop {
+  .workflow-canvas .workflow-node.loop {
     width: 154px;
     min-height: 53px;
     grid-template-columns: 19px minmax(0, 1fr);
@@ -418,17 +437,17 @@
     padding: 4px 5px;
     text-align: left;
   }
-  .workflow-design-preview .workflow-canvas .workflow-node.code-reviewer .workflow-node-icon,
-  .workflow-design-preview .workflow-canvas .workflow-node.test-generator .workflow-node-icon,
-  .workflow-design-preview .workflow-canvas .workflow-node.coverage-analyzer .workflow-node-icon { width: 26px; height: 26px; grid-row: span 2; }
-  .workflow-design-preview .workflow-canvas .workflow-node.condition .workflow-node-icon { width: 22px; height: 22px; grid-row: span 2; }
-  .workflow-design-preview .workflow-canvas .workflow-node.loop .workflow-node-icon { width: 19px; height: 19px; grid-row: span 2; }
-  .workflow-design-preview .workflow-canvas .workflow-node.condition b,
-  .workflow-design-preview .workflow-canvas .workflow-node.loop b { font-size: 11px; }
-  .workflow-design-preview .workflow-canvas .workflow-node.condition small,
-  .workflow-design-preview .workflow-canvas .workflow-node.loop small { font-size: 8px; }
-  .workflow-design-preview .workflow-canvas .workflow-node.loop b { white-space: nowrap; }
-  .workflow-design-preview .workflow-canvas .workflow-node.loop .workflow-node-icon { width: 19px; height: 19px; }
+  .workflow-canvas .workflow-node.code-reviewer .workflow-node-icon,
+  .workflow-canvas .workflow-node.test-generator .workflow-node-icon,
+  .workflow-canvas .workflow-node.coverage-analyzer .workflow-node-icon { width: 26px; height: 26px; grid-row: span 2; }
+  .workflow-canvas .workflow-node.condition .workflow-node-icon { width: 22px; height: 22px; grid-row: span 2; }
+  .workflow-canvas .workflow-node.loop .workflow-node-icon { width: 19px; height: 19px; grid-row: span 2; }
+  .workflow-canvas .workflow-node.condition b,
+  .workflow-canvas .workflow-node.loop b { font-size: 11px; }
+  .workflow-canvas .workflow-node.condition small,
+  .workflow-canvas .workflow-node.loop small { font-size: 8px; }
+  .workflow-canvas .workflow-node.loop b { white-space: nowrap; }
+  .workflow-canvas .workflow-node.loop .workflow-node-icon { width: 19px; height: 19px; }
 }
 .workflow-node .react-flow__handle {
   width: 8px;

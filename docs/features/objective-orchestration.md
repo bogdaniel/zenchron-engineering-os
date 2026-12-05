@@ -34,8 +34,13 @@ flowchart LR
   Plans -->|persist cancellation intent first| Graphs
   Reconcile -->|retry cancelled graph run stops before lease| Runs
   subgraph Worker["zenchron-worker (ZENCHRON_WORKER_CONCURRENCY slots)"]
-    Dispatch[dispatch] --> Agent["agent run<br/>worktree + Codex or Claude Code"]
-    Dispatch --> Merge["integration run<br/>worktree + git merge"]
+    Dispatch[dispatch] --> BaseChoice{"Pinned startCommit, agent-run base,<br/>or no origin configured and none required?"}
+    BaseChoice -->|no| BaseGuard["product-base guard<br/>compare the base with origin for this attempt<br/>new branch uses verified commit; existing run branch keeps its commit"]
+    BaseChoice -->|yes| PinnedBase["Use selected local base<br/>verify pinned graph commit exists when creating a worktree"]
+    BaseGuard --> Agent["agent run<br/>worktree + Codex or Claude Code"]
+    BaseGuard --> Merge["integration run<br/>worktree + git merge"]
+    PinnedBase --> Agent
+    PinnedBase --> Merge
     Dispatch --> SourceCheck["source check<br/>fetch origin default; local base == origin?<br/>no provider, no worktree"]
     Agent --> Verify[verification]
     Merge --> Verify
@@ -66,6 +71,15 @@ flowchart LR
 - **One base per graph.** The graph pins `base_commit` from its first successful root run, which the worker verified
   equals origin's default branch. Later root runs and integration start from that commit (see
   [Isolated worktrees](isolated-worktrees.md)), and a root run from another base fails its unit.
+- **Planner source preflight.** On each unpinned product-base attempt with an origin, the worker verifies the required
+  repository identity, fetches origin's default branch and compares it with the local base. Unrelated histories are
+  refused with guidance to clone the configured repository; histories that share ancestry but point at different
+  commits remain a stale-base refusal. A new run branch starts at the exact verified commit. A retry first repeats the
+  comparison: if the local base no longer matches origin, it fails as stale before reusing any run branch or worktree.
+  When the comparison passes, an existing worktree resumes at its current `HEAD`; if that worktree is missing but its
+  run branch remains, the worker recreates the worktree on that branch without resetting its commit. The comparison is
+  skipped for a pinned `startCommit`, an agent-run base branch, or a checkout with no configured origin when no
+  repository requires one.
 - `POST /api/v1/objectives/{id}/plans` records a new revision. The body names an online `project_id`, an optional
   `workflow_id`, and either a `plan` or a `planner_agent_id`. A planner must be an active Codex or Claude Code profile
   without `code.write`; it runs as an ordinary read-only run and its typed result is the proposal.

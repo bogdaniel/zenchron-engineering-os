@@ -147,6 +147,47 @@ test('Action Required 401 revalidates the session and returns to sign-in', async
   expect(protectedReads).toBe(protectedReadsAfterSessionExpiry);
 });
 
+test('a late Action Required response cannot restore protected content after sign-out', async ({ page }) => {
+  await page.clock.install();
+  let actionReads = 0;
+  let markActionStarted!: () => void;
+  let releaseAction!: () => void;
+  const actionStarted = new Promise<void>((resolve) => { markActionStarted = resolve; });
+  const actionReleased = new Promise<void>((resolve) => { releaseAction = resolve; });
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v1/auth/session') return route.fulfill(json({ authenticated: true, local: false, login: 'Engineer' }));
+    if (path === '/api/v1/auth/logout') return route.fulfill({ status: 204, body: '' });
+    if (path === '/api/v1/action-required') {
+      actionReads += 1;
+      markActionStarted();
+      await actionReleased;
+      return route.fulfill(json([{
+        id: 'plan:objective-1:4', kind: 'plan_approval', objective_id: 'objective-1',
+        objective_title: 'Protected objective', plan_revision: 4, stage: 'Plan approval',
+        subject: 'Stale approval must stay private', reason: 'Approval is needed.', options: [], can_act: true,
+      }]));
+    }
+    return route.fulfill(json([]));
+  });
+
+  try {
+    await page.goto('/?mode=live#overview');
+    await actionStarted;
+    const actionResponse = page.waitForResponse((response) => response.url().endsWith('/api/v1/action-required'));
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByRole('link', { name: 'Continue with GitHub' })).toBeVisible();
+    releaseAction();
+    await actionResponse;
+    await page.clock.fastForward(10_000);
+    await expect(page.getByText('Stale approval must stay private', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Continue with GitHub' })).toBeVisible();
+    expect(actionReads).toBe(1);
+  } finally {
+    releaseAction();
+  }
+});
+
 test('Action Required deep links stay selected until their action is complete', async ({ page }) => {
   await useLiveSession(page, [graph(cancelledGraphID, 'api-cancelled', 'Old graph decision', '2026-11-02T00:00:00Z', 'cancelled')]);
   await page.route('**/api/v1/projects', (route) => route.fulfill(json([{ id: 'repository', name: 'platform', branch: 'main',

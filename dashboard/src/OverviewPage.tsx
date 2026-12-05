@@ -76,8 +76,10 @@ export function OverviewPage({ sampleData, ...liveData }: OverviewLiveData & { s
           title="Plan Approvals" actions={<a className="text-link" href="#objectives">View →</a>} />
         {source.approvalsEmpty ? <div className="compact-empty"><IconHistory size={18} /><span>{source.approvalsEmpty.title}</span>
           <small>{source.approvalsEmpty.note}</small></div>
-          : <div className="preview-approval-list">{source.approvals.map((approval) => <div key={approval.title}>
-            {approval.pending ? <IconFileTime /> : <IconFileText />}<span>{approval.title}</span>
+          : <div className="preview-approval-list">{source.approvals.map((approval) => <div key={approval.key}>
+            {approval.pending ? <IconFileTime /> : <IconFileText />}<span>{approval.href
+              ? <a className="text-link" href={approval.href}>{approval.title}</a> : approval.title}
+              {approval.detail && <small>{approval.detail}</small>}</span>
             {approval.pending ? <Badge data-pending="true"><IconClockHour4 size={10} />Pending</Badge>
               : <Badge><IconCircleCheck size={12} />Approved</Badge>}
           </div>)}</div>}

@@ -4,8 +4,9 @@ The overview dashboard is the live entry point for the local control plane. It f
 mockup: workspace navigation, status metrics, workflow visualization, recent activity, plan approvals, run status,
 evidence health, local branch reviews, timeline, and analytics. Control-plane health, workers, discovered projects,
 objectives, workflow definitions, agent-run history, GitHub pull-request counts, and GitHub Actions health are backed
-by current API/provider records. Budget, approvals, evidence, and timeline remain unavailable until their sources
-exist. The page has one layout fed by one `OverviewSource`: **Mock** (`mockOverview`, the supplied screen fixtures,
+by current API/provider records. Budget usage, approval history, evidence, and timeline remain unavailable until their
+sources exist. Current pending plan approvals are read from the same typed human-action projection as the Action
+Required panel. The page has one layout fed by one `OverviewSource`: **Mock** (`mockOverview`, the supplied screen fixtures,
 local addresses only) or **Live** (`useLiveOverview`, the control plane); see
 [One dashboard, two data modes](../architecture/dashboard-modes.md). Mock does not fetch protected dashboard records or
 perform writes. The **Sign in** link opens `/#login`. The shared header page search keeps the mock’s rounded,
@@ -48,6 +49,9 @@ flowchart LR
     Dashboard -->|GET /api/v1/workflows| Workflows[Workflow API]
     Workflows -->|Saved definition| Graph[React Flow stage summary<br/>approved stage positions]
     Dashboard -->|GET /api/v1/agent-runs<br/>every 3s| Runs[Agent run API]
+    Dashboard -->|GET /api/v1/action-required<br/>every 5s| Actions[Current human-action API]
+    Actions -->|plan_approval items| Approvals[Pending plan approvals<br/>exact objective and revision link]
+    Actions -->|all pending action kinds| ActionQueue[Action Required panel]
     Dashboard -->|GET /api/v1/projects/{id}/pull-request-history| PRHistory[GitHub PR history]
     Dashboard -->|GET /api/v1/projects/{id}/workflow-run-history<br/>last 30 days| ActionRuns[GitHub Actions history]
     PRHistory --> PRQueue[Open PR queue count<br/>all history · complete only]
@@ -60,7 +64,7 @@ flowchart LR
     Objectives --> ObjectiveState[(Versioned JSON snapshot)]
     Workflows --> WorkflowState[(Versioned JSON snapshot)]
     Runs --> RunState[(Versioned JSON snapshot)]
-    Dashboard --> Empty[Budgets, approvals, evidence,<br/>timeline: not wired yet]
+    Dashboard --> Empty[Budget, approval history, evidence,<br/>timeline: not wired yet]
 ```
 
 ## Live data and empty states
@@ -84,6 +88,9 @@ flowchart LR
 - Agent runs execute through the Codex or Claude Code CLI that the worker reports installed and signed in. The CLI
   edits only an isolated worktree; the worker captures a bounded diff and reports the result. A queued record alone
   does not mean a model ran; which coding CLIs are ready on online workers is visible in Settings.
+- The Plan Approvals card shows only current `plan_approval` items from `GET /api/v1/action-required`. Each item links to
+  its exact Objective and plan revision. An empty response means no plan approval is currently pending; errors and
+  loading remain explicit. Approved-history records are not available from this projection.
 - Reviews can inspect actual diffs from completed or partially completed agent runs, read open GitHub issues and pull
   requests, and load a bounded diff for a selected pull request. It can submit top-level PR comments and request changes
   using the configured control-plane token; provider approvals, checks, and merge remain unavailable.
@@ -92,7 +99,7 @@ flowchart LR
   links to Reports. A metric with no records, an incomplete history, or a failed request shows an empty state with the
   reason. In Mock the same menu switches between illustrative views. All Activity opens a dialog with every item; the
   panel shows the first five.
-- Budget usage, approval records, trusted-main and evidence health, and the sprint timeline do not have backend
+- Budget usage, approval history, trusted-main and evidence health, and the sprint timeline do not have backend
   sources yet. Live shows "Unavailable", "Not configured", or an empty state with the reason in the same cards. The
   control plane keeps no history for objective or agent counts, so Live KPI cards carry a current figure in the badge
   and draw no sparkline or bars.

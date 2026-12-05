@@ -75,6 +75,11 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   await page.getByRole('menuitem', { name: seededWorkflow }).click();
   const builderHeading = page.getByRole('heading', { name: /Workflow Builder — PR Review & Release Orchestration/ });
   await expect(builderHeading, `URL: ${page.url()} · workflow page: ${await page.locator('.workflow-page').innerText()}`).toBeVisible();
+  expect(await page.locator('.workflow-component-row').first().evaluate((row) => {
+    const card = row.querySelector('.workflow-component-add')!.getBoundingClientRect();
+    const grip = row.querySelector('.workflow-drag-handle')!.getBoundingClientRect();
+    return Math.round(card.width) === Math.round(row.getBoundingClientRect().width) && grip.right <= card.right;
+  })).toBe(true);
   await expect(page.locator('.workflow-page-heading .eyebrow')).toContainText('Workflow Builder');
   await expect(page.locator('.workflow-mobile-run-preview')).toBeHidden();
   const titleBox = await page.locator('.workflow-page-heading .page-heading h2').boundingBox();
@@ -82,6 +87,50 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   expect(titleBox?.height).toBeLessThan(30);
   expect(titleBox && toolbarBox && Math.abs(titleBox.y - toolbarBox.y)).toBeLessThan(16);
   await expect(page.locator('.workflow-version')).toHaveText(/^v\d+ \((Draft|Active)\)/);
+  const primaryNodes = page.locator([
+    '.workflow-canvas .workflow-node.trigger',
+    '.workflow-canvas .workflow-node.planner',
+    '.workflow-canvas .workflow-node.agent-router',
+    '.workflow-canvas .workflow-node.human-approval',
+    '.workflow-canvas .workflow-node.merge-gate',
+    '.workflow-canvas .workflow-node.publish-report',
+  ].join(', '));
+  await expect(primaryNodes).toHaveCount(6);
+  expect(await primaryNodes.evaluateAll((nodes) => nodes.map((node) => {
+    const styles = getComputedStyle(node);
+    const { width, height } = styles;
+    const bounds = node.getBoundingClientRect();
+    const title = node.querySelector('b');
+    return {
+      width, height, renderedWidth: Math.round(bounds.width), renderedHeight: Math.round(bounds.height),
+      titleSize: title && getComputedStyle(title).fontSize,
+      titleFits: title !== null && title.getBoundingClientRect().left >= bounds.left + parseFloat(styles.paddingLeft) &&
+        title.getBoundingClientRect().right <= bounds.right - parseFloat(styles.paddingRight),
+    };
+  }))).toEqual(Array.from({ length: 6 }, () => ({
+    width: '89px', height: '94px', renderedWidth: 89, renderedHeight: 94, titleSize: '11px', titleFits: true,
+  })));
+  const compactNodeSizes = await Promise.all(['code-reviewer', 'test-generator', 'coverage-analyzer'].map(async (kind) => {
+    const node = page.locator(`.workflow-canvas .workflow-node.${kind}`);
+    await expect(node).toBeVisible();
+    return node.evaluate((element) => {
+      const styles = getComputedStyle(element);
+      const bounds = element.getBoundingClientRect();
+      const title = element.querySelector('b');
+      return {
+        width: styles.width,
+        height: styles.height,
+        renderedWidth: Math.round(bounds.width),
+        renderedHeight: Math.round(bounds.height),
+        titleFits: title !== null && title.getBoundingClientRect().right <= bounds.right - parseFloat(styles.paddingRight),
+      };
+    });
+  }));
+  expect(compactNodeSizes).toEqual([
+    { width: '128px', height: '53px', renderedWidth: 128, renderedHeight: 53, titleFits: true },
+    { width: '128px', height: '53px', renderedWidth: 128, renderedHeight: 53, titleFits: true },
+    { width: '128px', height: '68px', renderedWidth: 128, renderedHeight: 68, titleFits: true },
+  ]);
   await page.locator('.workflow-canvas .workflow-node.agent-router').click();
   await expect(page.getByRole('textbox', { name: 'Node Name' })).toHaveValue('Agent Router');
   await expect(page).toHaveScreenshot('workflow-live-populated-desktop.png', { animations: 'disabled' });
@@ -187,6 +236,7 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   const trigger = page.locator('.workflow-canvas .workflow-node.trigger');
   await expect(trigger).toHaveCSS('width', '89px');
   await expect(page.locator('.workflow-canvas .workflow-node.code-reviewer')).toHaveCSS('width', '128px');
+  await expect(page.locator('.workflow-canvas .workflow-node.code-reviewer')).toHaveCSS('height', '53px');
   await expect(trigger).toHaveCSS('border-top-color', 'rgb(84, 216, 208)');
   expect(await trigger.evaluate((node) => getComputedStyle(node, '::after').content),
     'a saved graph has not run, so no component carries a passed-step marker').toBe('none');
@@ -301,6 +351,11 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   const addAgentTask = page.locator('.workflow-component-add').filter({ hasText: 'Agent Task' });
   await addAgentTask.click();
   await expect(page.locator('.workflow-canvas .workflow-node')).toHaveCount(10);
+  const agentTaskNode = page.locator('.workflow-canvas .workflow-node.agent-task');
+  await expect(agentTaskNode).toHaveCSS('width', '89px');
+  await expect(agentTaskNode).toHaveCSS('height', '94px');
+  expect(await agentTaskNode.locator('b').evaluate((title) => title.scrollWidth <= title.clientWidth))
+    .toBe(true);
   await page.getByRole('textbox', { name: 'Acceptance criteria (one per line)' }).fill('Acceptance survives save');
   await expect(page.locator('.workflow-status')).toContainText('Block added · save to keep it');
   const saveRequest = page.waitForRequest((request) => request.method() === 'PUT' && request.url().includes('/api/v1/workflows/'));
@@ -352,6 +407,10 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   await expect(page.getByLabel('Workflow name')).toHaveValue(workflowName);
   await expect(page.getByLabel('Description')).toHaveValue('Created from the workflow builder.');
   await expect(page.getByLabel('Status')).toHaveValue('draft');
+  const recoveryHeading = page.getByRole('heading', { name: 'Execution & Recovery' });
+  await recoveryHeading.scrollIntoViewIfNeeded();
+  await expect(recoveryHeading).toBeInViewport();
+  await expect(page).toHaveScreenshot('workflow-settings-live-execution-recovery-desktop.png', { animations: 'disabled' });
   for (const field of ['Repository', 'Target branch', 'Maximum run duration', 'Concurrent runs', 'Maximum retries', 'Retry backoff']) {
     await expect(page.getByLabel(field)).toHaveText('Unavailable');
   }

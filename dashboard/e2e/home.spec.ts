@@ -367,6 +367,7 @@ test('Projects loading and failure states explain why details are empty', async 
     releaseFirstRequest?.();
   }
   await expect(page.locator('.projects-empty-detail')).toContainText('No repositories found');
+  await expect(page.locator('.projects-empty-detail')).toContainText(/Start the local worker with ZENCHRON_PROJECTS_ROOT/);
 
   failProjects = true;
   await page.reload();
@@ -480,9 +481,10 @@ test('Reviews page shows unavailable provider data without invented pull request
   await expect(separator).toHaveAttribute('aria-orientation', 'horizontal');
 });
 
-test('Reviews page shows an isolated local branch diff without treating it as a pull request', async ({ page }) => {
+test('Reviews page shows an isolated local branch diff and publication failure accurately', async ({ page }) => {
   const runID = '0123456789abcdef0123456789abcdef';
   let status = 'succeeded';
+  let publicationError: string | undefined;
   const comments: { body: string; request_changes: boolean; created_at: string }[] = [];
   await page.route('**/api/v1/agent-runs', (route) => route.fulfill({
     status: 200,
@@ -493,7 +495,8 @@ test('Reviews page shows an isolated local branch diff without treating it as a 
       worker_id: 'abcdefabcdefabcdefabcdefabcdefab', worker_name: 'Mac',
       branch: 'zenchron/agent-run/0123456789abcdef0123456789abcdef', base_branch: 'main',
       pull_request_enabled: true, pull_request_number: 4827,
-      pull_request_url: 'https://github.com/zenchron/nova-platform/pull/4827',
+      pull_request_url: publicationError ? undefined : 'https://github.com/zenchron/nova-platform/pull/4827',
+      pull_request_error: publicationError,
       prompt: 'Update the README', status, attempts: 1,
       created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
       diff_attempt: 1, diff_available: true, diff_truncated: false,
@@ -539,6 +542,14 @@ test('Reviews page shows an isolated local branch diff without treating it as a 
   await expect(page.locator('.reviews-detail-heading .reviews-required')).toHaveText('queued');
   await expect(page.getByLabel('Review comments')).toContainText('Changes requested');
   await expect(page.getByRole('button', { name: 'Merge to protected branch' })).toBeDisabled();
+
+  publicationError = 'The candidate branch and GitHub base share no history. ' +
+    'Check that the product folder is a clone of the configured repository.';
+  status = 'succeeded';
+  await page.reload();
+  await page.getByRole('button', { name: 'Local branches' }).click();
+  await expect(page.locator('.reviews-action-error')).toHaveText(publicationError);
+  await expect(page.getByRole('link', { name: 'Open pull request #4827' })).toHaveCount(0);
 });
 
 test('Reports summarizes live objectives and run records without inventing delivery data', async ({ page }) => {

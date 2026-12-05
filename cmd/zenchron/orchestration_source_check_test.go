@@ -109,11 +109,12 @@ func TestRefusedPlannerRunReadsAsOneSentence(t *testing.T) {
 	harness := newGraphHarness(t)
 	harness.propose(`{"project_id":"` + testProjectID + `","planner_agent_id":"` + harness.reviewer.ID + `"}`)
 	command := harness.claim()
+	refusal := "Refused to start: could not verify the base against origin: local branch main and origin/main share no " +
+		"history; check that the product folder is a clone of the configured repository."
 	harness.report(command, workerapi.AgentRunResult{Status: "failed", TerminationReason: workerapi.TerminationWorkerError,
-		Error: "Refused to start: local main differs from origin/main; fast-forward or reconcile the checkout, then retry."})
+		Error: refusal})
 	plans := decodeList[objectivePlan](t, harness.call(http.MethodGet, "/api/v1/objectives/"+harness.objectiveID+"/plans", ""))
-	want := "The planning run did not finish: Refused to start: local main differs from origin/main; " +
-		"fast-forward or reconcile the checkout, then retry."
+	want := "The planning run did not finish: " + refusal
 	if len(plans) != 1 || plans[0].Status != planInvalid || len(plans[0].Problems) != 1 || plans[0].Problems[0] != want {
 		t.Fatalf("refused planner problem = %#v, want %q", plans, want)
 	}

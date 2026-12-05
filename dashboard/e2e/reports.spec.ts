@@ -450,7 +450,8 @@ test('Reports suppresses GitHub delivery metrics when PR history is truncated', 
 });
 
 test('report scope filters live snapshots by product and resets them', async ({ page }) => {
-  const now = Date.now();
+  const now = new Date('2026-12-05T12:00:00Z').getTime();
+  await page.clock.install({ time: new Date(now) });
   const stamp = (daysAgo: number) => new Date(now - daysAgo * 24 * 60 * 60 * 1000).toISOString();
   const productID = 'a'.repeat(32);
   const firstProjectID = 'b'.repeat(32);
@@ -541,6 +542,7 @@ test('report scope filters live snapshots by product and resets them', async ({ 
   expect(await page.locator('.report-summary-table-wrap').first().evaluate((table) =>
     table.scrollWidth <= table.clientWidth,
   ), 'product summary table fits its desktop card').toBe(true);
+  await expect(page).toHaveScreenshot('reports-filtered-live-product.png', { animations: 'disabled' });
   const downloadCsv = async (name: string) => {
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: `Download ${name} CSV` }).click();

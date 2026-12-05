@@ -10,7 +10,10 @@ request through GitHub's protected merge endpoint, comment on an agent run, requ
 branch, cancel an active run, and read a run's evidence. **Mock** shows the approved fixtures and changes only this
 tab's state. Approval and auto-merge remain GitHub-only. Live reports merge refusal reasons from the control plane and
 GitHub. The merge endpoint verifies the signed-in operator's GitHub repository permission before using the control
-plane credential, and GitHub enforces branch protection.
+plane credential, and GitHub enforces branch protection. When a selected run has no nonblank output or error text, the
+summary says no review summary was recorded; the branch-selection prompt is reserved for an empty selection.
+An unavailable requested run keeps an explicit loading, failure, or unavailable message in the summary instead of the
+branch-selection prompt.
 
 ## Feature diagram
 
@@ -25,6 +28,9 @@ flowchart LR
     Page --> Queue["ReviewQueue.tsx<br/>cards for GitHub items, AG Grid for runs"]
     Page --> Detail["ReviewDetail.tsx<br/>pipeline, detail tabs, composers"]
     Page --> Summary["ReviewSummary.tsx<br/>statistics, checks, actions, governance"]
+    Page -->|selected run Markdown output or error| Summary
+    Page -->|requested run loading, failed, or unavailable| Summary
+    Page -->|no selected run| Summary
     Mock -->|selected pull request status and details| FixtureView["Per-PR pipeline, context and merge readiness"]
     FixtureView --> Detail
     FixtureView --> Summary

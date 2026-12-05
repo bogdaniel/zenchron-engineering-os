@@ -24,6 +24,14 @@ test('local Workflow Builder mock preview uses its fixture without API reads or 
   await page.goto(mockWorkflowsURL());
 
   await expect(page.getByRole('heading', { name: /Workflow Builder — PR Review & Release Orchestration/ })).toBeVisible();
+  expect(await page.locator('.workflow-component-row').first().evaluate((row) => {
+    const card = row.querySelector('.workflow-component-add')!.getBoundingClientRect();
+    const grip = row.querySelector('.workflow-drag-handle')!.getBoundingClientRect();
+    return {
+      isFullWidth: Math.round(card.width) === Math.round(row.getBoundingClientRect().width),
+      gripInsideCard: grip.right <= card.right,
+    };
+  })).toEqual({ isFullWidth: true, gripInsideCard: true });
   await expect(page.locator('.workflow-page-heading .eyebrow')).toContainText('Workflows');
   await expect(page.getByRole('group', { name: 'Canvas tools' })).toBeVisible();
   await page.getByRole('button', { name: 'Workflow menu' }).click();
@@ -67,6 +75,36 @@ test('local Workflow Builder mock preview uses its fixture without API reads or 
   expect(await page.locator('.workflow-palette').evaluate((palette) => palette.scrollHeight <= palette.clientHeight),
     'the reference component list fits in the desktop palette without scrolling').toBe(true);
   await expect(page.locator('.workflow-canvas .workflow-node')).toHaveCount(11);
+  const primaryNodeSizes = await page.locator(
+    '.workflow-node.trigger, .workflow-node.planner, .workflow-node.agent-router, .workflow-node.human-approval, .workflow-node.merge-gate, .workflow-node.publish-report',
+  ).evaluateAll((nodes) => nodes.filter((node) => node.getBoundingClientRect().width > 0).map((node) => {
+    const { width, height } = node.getBoundingClientRect();
+    return { width: Math.round(width), height: Math.round(height) };
+  }));
+  expect(primaryNodeSizes).toEqual(Array.from({ length: 6 }, () => ({ width: 89, height: 94 })));
+  const compactNodeSizes = await page.evaluate(() => Object.fromEntries(
+    ['code-reviewer', 'test-generator', 'coverage-analyzer', 'condition', 'loop'].map((kind) => {
+      const bounds = document.querySelector(`.workflow-canvas .workflow-node.${kind}`)!.getBoundingClientRect();
+      return [kind, { width: Math.round(bounds.width), height: Math.round(bounds.height) }];
+    }),
+  ));
+  expect(compactNodeSizes).toEqual({
+    'code-reviewer': { width: 128, height: 53 },
+    'test-generator': { width: 128, height: 53 },
+    'coverage-analyzer': { width: 128, height: 68 },
+    condition: { width: 126, height: 48 },
+    loop: { width: 154, height: 53 },
+  });
+  expect(await page.locator('.workflow-canvas .workflow-node').evaluateAll((nodes) => nodes
+    .filter((node) => node.getBoundingClientRect().width > 0 && node.matches('.trigger, .planner, .agent-router, .human-approval, .merge-gate, .publish-report'))
+    .every((node) => {
+      const title = node.querySelector('b');
+      const bounds = node.getBoundingClientRect();
+      const style = getComputedStyle(node);
+      const titleBounds = title?.getBoundingClientRect();
+      return titleBounds !== undefined && titleBounds.left >= bounds.left + parseFloat(style.paddingLeft) &&
+        titleBounds.right <= bounds.right - parseFloat(style.paddingRight);
+    })), 'primary node titles fit inside uniform mock cards').toBe(true);
   await expect(page.locator('.workflow-canvas .workflow-node.publish-report')).toContainText('Publish Report');
   await expect(page.locator('.workflow-canvas .workflow-node.condition')).toContainText('Coverage ≥ 80% and tests pass');
   await expect(page.locator('.workflow-canvas .workflow-node.code-reviewer')).toContainText('Analyze changes & provide review');
@@ -344,6 +382,12 @@ test('local Workflow Builder mock preview uses its fixture without API reads or 
       await expect(rowIcons).toHaveClass([
         /tabler-icon-file-text/, /tabler-icon-file-text/, /tabler-icon-file-text/, /tabler-icon-diamond/,
       ]);
+      await page.getByRole('button', { name: 'New Schedule' }).click();
+      await expect(page.locator('.workflow-section-concept'))
+        .toHaveText('New Schedule previewed · no workflow changes were saved');
+      await page.getByRole('button', { name: /This week/ }).click();
+      await expect(page.locator('.workflow-section-concept'))
+        .toHaveText('This week previewed · no workflow changes were saved');
       const firstScheduleSwitch = page.getByRole('switch', { name: 'Enable Weekday PR Quality Check' });
       await expect(firstScheduleSwitch).toHaveAttribute('aria-checked', 'true');
       await firstScheduleSwitch.click();
@@ -380,8 +424,21 @@ test('local Workflow Builder mock preview uses its fixture without API reads or 
       await expect(page.locator('.workflow-change-row.updated .mantine-Badge-root')).toHaveCSS('background-color', 'rgb(51, 34, 63)');
       await expect(page.locator('.workflow-change-row.routed .mantine-Badge-root')).toHaveCSS('background-color', 'rgb(28, 52, 69)');
       await expect(page.getByRole('button', { name: 'Restore Draft' })).toHaveCSS('background-color', 'rgb(27, 25, 40)');
+      await page.getByRole('button', { name: 'Publish Draft' }).click();
+      await expect(page.locator('.workflow-section-concept'))
+        .toHaveText('Publish Draft previewed · no workflow changes were saved');
+      await page.getByRole('button', { name: 'Restore Draft' }).click();
+      await expect(page.locator('.workflow-section-concept'))
+        .toHaveText('Restore Draft previewed · no workflow changes were saved');
+      await page.getByRole('button', { name: 'Publish v2.4.0' }).click();
+      await expect(page.locator('.workflow-section-concept'))
+        .toHaveText('Publish v2.4.0 previewed · no workflow changes were saved');
     }
     if (section === 'Settings') {
+      const recoveryHeading = page.getByRole('heading', { name: 'Execution & Recovery' });
+      await recoveryHeading.scrollIntoViewIfNeeded();
+      await expect(recoveryHeading).toBeInViewport();
+      await expect(page).toHaveScreenshot('workflow-settings-mock-execution-recovery-desktop.png', { animations: 'disabled' });
       const lifecycleStates = page.getByRole('img', { name: 'On' });
       await expect(lifecycleStates).toHaveCount(2);
       await expect(lifecycleStates.first()).toHaveCSS('width', '82px');

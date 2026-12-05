@@ -52,6 +52,8 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     await page.screenshot({ path: testInfo.outputPath('run-evidence.png'), fullPage: true });
     await page.goto('/?run=missing#reviews');
     await expect(page.getByRole('alert')).toContainText('The requested run is unavailable');
+    await expect(page.locator('.reviews-summary-copy')).toHaveText(
+      'The requested run is unavailable or you do not have access to it.');
     await expect(page.getByLabel('Run evidence summary')).toHaveCount(0);
   });
 }

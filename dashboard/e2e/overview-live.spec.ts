@@ -10,6 +10,85 @@ async function useLiveSession(page: Page) {
   await page.route('**/healthz', (route) => route.fulfill(json({ status: 'ok' })));
 }
 
+test('Live Overview lists pending plan approvals from Action Required and links to the exact revision', async ({ page }) => {
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.clock.install({ time: new Date('2026-12-05T12:00:00Z') });
+  await useLiveSession(page);
+  const consoleErrors: string[] = [];
+  page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
+  let actionReads = 0;
+  await page.route('**/api/v1/action-required', async (route) => {
+    actionReads++;
+    await route.fulfill(json([
+      { id: 'plan:objective-1:4', kind: 'plan_approval', objective_id: 'objective-1',
+        objective_title: 'Review checkout flow', plan_revision: 4, stage: 'Plan approval',
+        subject: 'Add checkout validation', reason: 'Approval is needed.', options: [], can_act: true },
+      { id: 'decision-1', kind: 'work_graph_decision', objective_id: 'objective-1',
+        objective_title: 'Review checkout flow', plan_revision: 4, graph_id: 'graph-1', stage: 'review',
+        subject: 'Choose the next test', reason: 'A decision is needed.', options: ['Add unit tests'], can_act: true },
+    ]));
+  });
+  await page.goto('/?mode=live#overview');
+
+  const approvals = page.locator('.preview-approval-list > div');
+  await expect(approvals).toHaveCount(1);
+  await expect(approvals.first().getByRole('link')).toHaveText('Review checkout flow');
+  await expect(approvals.first().locator('small')).toHaveText('Plan revision 4');
+  await expect(approvals.nth(0).getByRole('link')).toHaveAttribute('href',
+    '/?objective=objective-1&tab=plan&plan_revision=4&mode=live#objectives');
+  await expect(approvals.first().getByText('Pending')).toBeVisible();
+  expect(actionReads).toBe(1);
+  await expect(page.locator('.plan-panel')).toHaveScreenshot('overview-live-pending-approval-panel.png', {
+    animations: 'disabled',
+  });
+});
+
+test('Live Overview keeps duplicate approval titles as separate rows', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-05T12:00:00Z') });
+  await useLiveSession(page);
+  const consoleErrors: string[] = [];
+  page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
+  await page.route('**/api/v1/action-required', (route) => route.fulfill(json([
+    { id: 'plan:objective-1:4', kind: 'plan_approval', objective_id: 'objective-1',
+      objective_title: 'Review checkout flow', plan_revision: 4, stage: 'Plan approval',
+      subject: 'Add checkout validation', reason: 'Approval is needed.', options: [], can_act: true },
+    { id: 'plan:objective-2:4', kind: 'plan_approval', objective_id: 'objective-2',
+      objective_title: 'Review checkout flow', plan_revision: 4, stage: 'Plan approval',
+      subject: 'Add checkout validation', reason: 'Approval is needed.', options: [], can_act: true },
+  ])));
+  await page.goto('/?mode=live#overview');
+  const approvals = page.locator('.preview-approval-list > div');
+  await expect(approvals).toHaveCount(2);
+  await expect(approvals.nth(0).getByRole('link')).toHaveAttribute('href',
+    '/?objective=objective-1&tab=plan&plan_revision=4&mode=live#objectives');
+  await expect(approvals.nth(1).getByRole('link')).toHaveAttribute('href',
+    '/?objective=objective-2&tab=plan&plan_revision=4&mode=live#objectives');
+  expect(consoleErrors.some((message) => message.includes('same key'))).toBe(false);
+});
+
+test('Live Overview shows the pending plan approval load before the response arrives', async ({ page }) => {
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await useLiveSession(page);
+  let releaseResponse: (() => void) | undefined;
+  await page.route('**/api/v1/action-required', async (route) => {
+    await new Promise<void>((resolve) => { releaseResponse = resolve; });
+    await route.fulfill(json([]));
+  });
+  try {
+    await page.goto('/?mode=live#overview');
+    await expect(page.locator('.plan-panel')).toContainText('Loading plan approvals…');
+    expect(releaseResponse).toBeDefined();
+    await expect(page.locator('.plan-panel')).toHaveScreenshot(
+      'overview-live-plan-approval-loading.png',
+      { animations: 'disabled' },
+    );
+    releaseResponse?.();
+    await expect(page.locator('.plan-panel')).toContainText('No pending plan approvals');
+  } finally {
+    releaseResponse?.();
+  }
+});
+
 test('Live notifications explain that notification data is unavailable', async ({ page }) => {
   await useLiveSession(page);
   await page.goto('/?mode=live#overview');
@@ -142,11 +221,11 @@ test('dashboard displays the connected control plane and local worker', async ({
   await expect(page.locator('.main-content')).not.toContainText('PR #41827');
   await expect(page.locator('.activity-list')).toContainText('Control plane is responding');
   await expect(page.getByText('Running Agents', { exact: true })).toBeVisible();
-  await expect(page.getByText('Approval data unavailable', { exact: true })).toBeVisible();
+  await expect(page.getByText('No pending plan approvals', { exact: true })).toBeVisible();
   await expect(page.locator('.evidence-health-list')).toContainText('Trusted-main');
   await expect(page.locator('.evidence-health-list')).toContainText('Evidence');
   await expect(page.locator('.evidence-health-list .muted-tag .health-status-dot').first()).toHaveCSS('background-color', 'rgb(170, 160, 192)');
-  await expect(page.getByText('No pending approvals', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Approval data unavailable', { exact: true })).toHaveCount(0);
   await expect(page.getByText('No runs', { exact: true })).toHaveCount(0);
   await expect(page.getByText(/Worker “.+” is online/)).toBeVisible();
   await expect(page.locator('.activity-list')).toContainText('zenchron-engineering-os');
@@ -281,10 +360,12 @@ test('Live Overview fills the approved panels with control-plane records and sen
   ]);
   await expect(page.locator('.activity-panel .activity-list > div').first().locator('svg')).toHaveCSS('border-radius', '50%');
   await page.getByRole('button', { name: 'All Activity' }).click();
-  await expect(page.getByRole('dialog', { name: 'All Activity' }).locator('.activity-list > div')).toHaveCount(3);
+  const activityDialog = page.getByRole('dialog', { name: 'All Activity' });
+  await expect(activityDialog.locator('.activity-list > div')).toHaveCount(3);
   await page.keyboard.press('Escape');
+  await expect(activityDialog).toBeHidden();
 
-  await expect(page.getByText('Approval data unavailable', { exact: true })).toBeVisible();
+  await expect(page.getByText('No pending plan approvals', { exact: true })).toBeVisible();
   await expect(page.getByText('No local branch diffs yet', { exact: true })).toBeVisible();
   await expect(page.locator('.chart-empty')).toContainText('No delivery data yet');
   await expect(page.locator('.preview-analytics-summary strong')).toHaveText('—');
@@ -293,6 +374,7 @@ test('Live Overview fills the approved panels with control-plane records and sen
   expect(middlePanels).toEqual([342, 312, 328, 371]);
   expect(writes).toEqual([]);
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await expect(page.getByRole('button', { name: 'All Activity' })).not.toBeFocused();
   await page.mouse.move(5, 5);
   await expect(page).toHaveScreenshot('overview-live-populated-desktop.png', { animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -301,13 +383,19 @@ test('Live Overview fills the approved panels with control-plane records and sen
 
 test('Live Overview reports failed requests instead of sample values', async ({ page }) => {
   await useLiveSession(page);
-  for (const path of ['projects', 'objectives', 'agent-runs', 'workflows']) {
+  for (const path of ['projects', 'objectives', 'agent-runs', 'workflows', 'action-required']) {
     await page.route(`**/api/v1/${path}`, (route) => route.fulfill({ status: 500, body: 'boom' }));
   }
   await page.goto('/');
   // The shell's queries retry with backoff before they report an error.
   await expect(page.getByText('Objectives unavailable', { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('Agent runs unavailable', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('Plan approvals unavailable', { exact: true })).toBeVisible();
+  await expect(page.locator('.plan-panel')).toContainText('Human actions unavailable (500)');
+  await expect(page.locator('.plan-panel')).toHaveScreenshot(
+    'overview-live-plan-approval-error.png',
+    { animations: 'disabled' },
+  );
   await expect(page.getByText('Review runs unavailable', { exact: true })).toBeVisible();
   await expect(page.getByText('Workflow definition unavailable', { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.metric-grid .metric-card strong')).toHaveText(

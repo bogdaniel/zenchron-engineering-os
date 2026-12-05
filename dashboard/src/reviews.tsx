@@ -82,6 +82,11 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
   const run = section === 'local-branches'
     ? selectedRunID ? (designPreview ? source.runs.items : runs).find((item) => item.id === selectedRunID)
       : source.runs.items[0] : undefined;
+  const runSummary = run?.output?.trim() ? run.output : run?.error?.trim() ? run.error : undefined;
+  const missingRunSummary = runsLoading ? 'Loading the requested run…' : runsFailed
+    ? 'The requested run could not be loaded.' : selectedRunID
+      ? 'The requested run is unavailable or you do not have access to it.'
+      : 'Select a local branch to review its agent run.';
   useEffect(() => {
     if (section !== 'local-branches' && selectedNumber === null && (pullRequest || issue)) {
       setSelectedNumbers((previous) => ({ ...previous, [section]: (pullRequest ?? issue)!.number }));
@@ -242,7 +247,8 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
             status={pullRequest && source.pullRequestStatus(pullRequest)}
             context={section === 'local-branches' ? 'Local branch context' : pullRequest ? 'GitHub pull request context'
               : issue ? 'GitHub issue context' : 'Select a GitHub item for context'}
-            copy={section === 'local-branches' ? run?.output ?? run?.error ?? 'Select a local branch to review its agent run.'
+            copy={section === 'local-branches' ? runSummary
+              ?? (run ? 'No review summary was recorded for this run.' : missingRunSummary)
               : (pullRequest ?? issue)?.body ?? 'Select a GitHub item to review its description.'}
             onOpenConversations={() => setDetailTab('conversations')} onMessage={setSelectionMessage} />
         </Panel>

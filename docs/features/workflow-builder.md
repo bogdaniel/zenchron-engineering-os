@@ -88,6 +88,10 @@ flowchart LR
   cannot execute. They are not silently removed or mapped to other behavior.
 - A saved graph is arranged by ELK when it opens, using the compact card sizes from 1051px up and the full cards
   below. Auto-layout preserves model order, so Code Reviewer stays above Test Generator and Coverage Analyzer.
+- The shared desktop editor uses uniform 89×94 cards for its six primary workflow nodes, with labels sized to fit;
+  reviewer/test nodes are 128×53, coverage is 128×68, condition is 126×48, and loop is 154×53.
+- Initial fit and “Fit graph to canvas” cap at 100% without extra padding; larger graphs zoom out as needed to keep every
+  node in view.
 - The Settings tab edits the saved name, description, and status in the General card; "Save Settings" is the same
   save. Repository, target branch, execution limits, connected services, and notifications are Unavailable.
 - The version badge reads `v<version> (<Status>)`. Versions lists the current persisted revision and its save time;
@@ -153,3 +157,5 @@ creates, edits, saves, and reloads through the real local control-plane API. `wo
 the visual builder, saves and validates it against the control plane, then confirms the selected objective plan retains
 the workflow version, profile, persona, and acceptance criterion. `workflows.spec.ts` and
 `workflow-mobile-preview.spec.ts` cover the same frame in Mock with local-only actions and no workflow requests.
+The Mock size assertion checks all five compact variants; the Live size assertion checks the shared reviewer card and
+the populated screenshot at desktop and mobile sizes.
