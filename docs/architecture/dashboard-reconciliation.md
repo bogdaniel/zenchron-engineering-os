@@ -21,11 +21,11 @@ active release; dashboard was not opened` and `context deadline exceeded`. No Li
 service verification remains unavailable.
 
 Current reconciliation evidence and its focused empty-state assertion are in open PR
-[#617](https://github.com/bogdaniel/zenchron-engineering-os/pull/617). Head `329e160c5df48ea19c67bc06e62bb4c5c6225eeb`
-includes the latest implementation and review fixes; exact-head push CI [47452769027](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47452769027)
-was in progress when checked on 2026-12-05. The PR is a progress checkpoint; it does not claim completion of the full
-dashboard audit. A documentation follow-up now clarifies the worker's origin-comparison bypass conditions; its exact-head
-CI must be checked after push.
+[#617](https://github.com/bogdaniel/zenchron-engineering-os/pull/617). The current application/test head
+`4f45bd9b0f6a4430af34bfa9057d08ed30eb9716` passed exact-head push CI [47455031291](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47455031291)
+and PR CI [47455035869](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47455035869) on 2026-12-05.
+The PR is a progress checkpoint; it does not claim completion of the full dashboard audit. Its documentation records
+the worker's origin-comparison bypass conditions.
 
 Issue #538's publication error path is covered by isolated control-plane and browser tests. A follow-up worker check
 now distinguishes unrelated local/origin history before the planner creates a worktree or starts its provider, and
@@ -1610,9 +1610,10 @@ This issue search is a tracking snapshot, not verification of the listed fixes. 
 
 ## Workflow Builder Live compact-card regression coverage (2026-12-05)
 
-- Extended the Live graph browser regression to assert rendered reviewer, test-generator, and coverage-analyzer cards are 128×53, 128×53, and 128×68 px, matching the Mock fixture and reference sizing contract. The Mock regression already checks all five compact types, including condition and loop cards, which are design-only in the Live fixture.
-- `ZENCHRON_E2E_DASHBOARD_PORT=4175 npm run test:e2e -- e2e/workflows-live.spec.ts --grep 'workflow graph can be edited and saved to the control plane'` passed (1 test) against the isolated control plane. This is not authenticated canonical Live verification.
-- The installed dashboard remains at `b47258d`; PR #617 is still draft, so the shared card-size fix and this added coverage are awaiting the existing review/deployment gate. The authenticated Chrome host was unavailable in this session.
+- Extended the Live graph browser regression to assert CSS and rendered dimensions for reviewer, test-generator, and coverage-analyzer cards (128×53, 128×53, and 128×68 px) plus title fit. This catches React Flow scaling that could otherwise hide an incorrect CSS card size. The Mock regression checks all five compact types, including condition and loop cards, which are design-only in the Live fixture.
+- `ZENCHRON_E2E_DASHBOARD_PORT=4175 npm run test:e2e -- e2e/workflows-live.spec.ts --grep 'workflow graph can be edited and saved to the control plane'` passed (1 test) against an isolated browser/control-plane fixture. `go vet ./...`, dashboard typecheck, file-size check, and `git diff --check` passed locally.
+- Exact-head push CI [47455031291](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47455031291) and PR CI [47455035869](https://github.com/bogdaniel/zenchron-engineering-os/actions/runs/47455035869) passed Go, macOS, dashboard typecheck/build/full Playwright, first-workflow checks, and file-size validation on `4f45bd9b0f6a4430af34bfa9057d08ed30eb9716`.
+- The installed dashboard remains at `b47258d`; the shared sizing fix remains pending deployment. The local service refused the current health check, so authenticated canonical verification could not be repeated in this pass.
 
 ## Reports applied-filter visual regression (2026-12-05)
 
