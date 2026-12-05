@@ -106,6 +106,12 @@ flowchart LR
   cross-product parents and stale `expected_revision` edits (HTTP 409) are rejected.
 - Objectives and Tasks created by approving a story proposal carry `requirement_refs` (story, requirement,
   revision); the API never accepts them from a create or edit request. See [Story workspace](story-workspace.md).
+- GitHub issues (#628): **GitHub issue…** (Live; disabled with a reason in Mock or once linked) links an existing
+  issue or creates one in a GitHub repository of the item's active product. A created issue contains only the item's
+  title and description and a hidden `zenchron:work-item <id>` marker. A retry searches for that marker first, so it
+  does not open a second issue. One work item per issue per product. The Structure card shows the link, its last
+  observed state and title, and **Refresh**. A closed issue never completes or accepts the item. GitHub calls run
+  outside the objective lock. Fixture-based dashboard verification only; no real GitHub issue is created by the tests.
 - Decomposition (#627): **Decompose into Tasks…** (Live, product Objectives only; disabled with a reason in Mock and
   for Tasks) queues a read-only agent run on an online product checkout. Its stored prompt pins the Objective, its
   existing children and the typed `decomposition` contract (at most 20 Tasks with 10 Subtasks each). After the run ends,
@@ -125,6 +131,10 @@ flowchart LR
   the API.
 
 ## Verification
+
+- `go test ./cmd/zenchron -run TestWorkItemGitHubIssues -count=1` (fake GitHub API: link, duplicate refusal,
+  marker-based idempotent creation, refresh) and `npm run test:e2e -- e2e/objective-github-issue.spec.ts`
+  (intercepted API).
 
 - `go test ./cmd/zenchron -run TestObjectiveDecomposition -count=1` and
   `npm run test:e2e -- e2e/objective-decomposition.spec.ts` (real isolated worker with the deterministic fake Codex
