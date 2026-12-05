@@ -94,7 +94,15 @@ type objectiveAcceptance struct {
 	Evidence string `json:"evidence"`
 	// GraphIDs are completed WorkGraphs of the item and its descendants at acceptance, recorded automatically.
 	GraphIDs []string `json:"graph_ids,omitempty"`
+	// Basis says what the acceptance rests on: completed WorkGraphs for the current scope, or a person's explicit
+	// attestation of manual evidence when no WorkGraph delivered it.
+	Basis string `json:"basis"`
 }
+
+const (
+	acceptanceVerified = "work_graphs"
+	acceptanceAttested = "attestation"
+)
 
 // accept records a person's acceptance of a completed work item whose descendants are all completed, with a written
 // evidence statement. A completed status, merged pull requests or closed GitHub issues alone are never acceptance.
@@ -102,6 +110,9 @@ func (store *objectiveStore) accept(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		ExpectedRevision int    `json:"expected_revision"`
 		Evidence         string `json:"evidence"`
+		// Attest is required when no completed WorkGraph delivered the current scope: the person vouches for the
+		// manual evidence instead.
+		Attest bool `json:"attest"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
@@ -113,8 +124,19 @@ func (store *objectiveStore) accept(w http.ResponseWriter, r *http.Request) {
 	}
 	access := accessFor(r)
 	id := strings.ToLower(r.PathValue("id"))
-	// Completed graphs are read before the objective lock: graph code reads objectives under its own lock.
+	// Completed graphs and requirement revisions are read before the objective lock: graph code reads objectives under
+	// its own lock, and stories are locked before objectives.
 	graphIDs := store.completedGraphsOf(id)
+	basis := acceptanceVerified
+	if len(graphIDs) == 0 {
+		basis = acceptanceAttested
+	}
+	if current, found := store.get(id); found {
+		if stale := store.staleRequirement(current); stale != "" {
+			http.Error(w, "requirement "+stale+" changed after this item was approved; review the change before accepting", http.StatusConflict)
+			return
+		}
+	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	item, exists := store.items[id]
@@ -132,6 +154,9 @@ func (store *objectiveStore) accept(w http.ResponseWriter, r *http.Request) {
 	case item.Status != "completed":
 		http.Error(w, "only a completed work item can be accepted", http.StatusConflict)
 		return
+	case basis == acceptanceAttested && !input.Attest:
+		http.Error(w, "no completed WorkGraph delivered this item's current scope; accept on manual evidence only by attesting to it", http.StatusConflict)
+		return
 	}
 	if open := store.openDescendantLocked(id, 0); open != "" {
 		http.Error(w, "acceptance waits for "+open, http.StatusConflict)
@@ -141,7 +166,7 @@ func (store *objectiveStore) accept(w http.ResponseWriter, r *http.Request) {
 	item.Revision++
 	item.UpdatedAt = time.Now().UTC()
 	item.Acceptance = &objectiveAcceptance{AcceptedBy: cmp.Or(access.user, "local"), AcceptedAt: item.UpdatedAt,
-		Revision: item.Revision, Evidence: input.Evidence, GraphIDs: graphIDs}
+		Revision: item.Revision, Evidence: input.Evidence, GraphIDs: graphIDs, Basis: basis}
 	store.items[id] = item
 	if err := store.persistLocked(); err != nil {
 		store.items[id] = previous
@@ -163,12 +188,21 @@ func (store *objectiveStore) completedGraphsOf(id string) []string {
 			ids = append(ids, child.ID)
 		}
 	}
+	scopeRevisions := make(map[string]int, len(ids))
+	for _, itemID := range ids {
+		current, _ := store.get(itemID)
+		scopeRevisions[itemID] = current.ScopeRevision
+	}
 	graphs := store.runs.graphs
 	graphs.mu.Lock()
 	defer graphs.mu.Unlock()
 	var completed []string
 	for _, itemID := range ids {
 		for _, plan := range graphs.plans[itemID] {
+			// A graph planned before the item's last scope change delivered a different scope.
+			if plan.ObjectiveRevision < scopeRevisions[itemID] {
+				continue
+			}
 			if graph := graphs.graphs[plan.GraphID]; graph != nil && graph.Status == graphCompleted {
 				completed = append(completed, graph.ID)
 			}
@@ -208,6 +242,24 @@ func (store *objectiveStore) openDescendantLocked(id string, depth int) string {
 		}
 		if open := store.openDescendantLocked(child.ID, depth+1); open != "" {
 			return open
+		}
+	}
+	return ""
+}
+
+// staleRequirement returns the short ID of a requirement the item delivers that has a newer revision than the one
+// the item was approved against, or "". It takes the story lock and must be called without the objective lock.
+func (store *objectiveStore) staleRequirement(item objective) string {
+	stories := store.products.stories
+	if stories == nil || len(item.RequirementRefs) == 0 {
+		return ""
+	}
+	stories.mu.Lock()
+	defer stories.mu.Unlock()
+	for _, ref := range item.RequirementRefs {
+		requirement, found := stories.items[ref.StoryID].requirementByID(ref.RequirementID)
+		if found && len(requirement.Revisions) > ref.Revision {
+			return requirement.ID[:8]
 		}
 	}
 	return ""

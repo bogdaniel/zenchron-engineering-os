@@ -49,9 +49,13 @@ func TestRequirementCoverageAcceptanceAndChangeImpact(t *testing.T) {
 	if code, _ := call(http.MethodPost, accept, `{"expected_revision":`+strconv.Itoa(done.Revision)+`}`); code != http.StatusBadRequest {
 		t.Fatalf("acceptance without evidence = %d, want 400", code)
 	}
-	code, accepted := call(http.MethodPost, accept, `{"expected_revision":`+strconv.Itoa(done.Revision)+`,"evidence":"Demoed checkout to the client"}`)
+	// No WorkGraph delivered this scope, so acceptance needs an explicit attestation of the manual evidence.
+	if code, _ := call(http.MethodPost, accept, `{"expected_revision":`+strconv.Itoa(done.Revision)+`,"evidence":"Demoed checkout"}`); code != http.StatusConflict {
+		t.Fatalf("acceptance without WorkGraph evidence or attestation = %d, want 409", code)
+	}
+	code, accepted := call(http.MethodPost, accept, `{"expected_revision":`+strconv.Itoa(done.Revision)+`,"evidence":"Demoed checkout to the client","attest":true}`)
 	if code != http.StatusOK || accepted.Acceptance == nil || accepted.Acceptance.Evidence != "Demoed checkout to the client" ||
-		accepted.Acceptance.Revision != accepted.Revision {
+		accepted.Acceptance.Revision != accepted.Revision || accepted.Acceptance.Basis != acceptanceAttested {
 		t.Fatalf("accept = %d %#v", code, accepted)
 	}
 	if row := coverage(); !row.Delivered || row.Impacted {
@@ -71,7 +75,7 @@ func TestRequirementCoverageAcceptanceAndChangeImpact(t *testing.T) {
 		t.Fatalf("a new child kept the parent's acceptance: %#v", current.Acceptance)
 	}
 	code, again := call(http.MethodPost, "/api/v1/objectives/"+child.ID+"/accept",
-		`{"expected_revision":`+strconv.Itoa(mustGet(t, harness, child.ID).Revision)+`,"evidence":"Card form tested"}`)
+		`{"expected_revision":`+strconv.Itoa(mustGet(t, harness, child.ID).Revision)+`,"evidence":"Card form tested","attest":true}`)
 	if code != http.StatusOK || again.Acceptance == nil {
 		t.Fatalf("accept child = %d", code)
 	}
@@ -90,4 +94,40 @@ func mustGet(t *testing.T, harness *graphHarness, id string) objective {
 		t.Fatalf("work item %s is missing", id)
 	}
 	return item
+}
+
+// Only a completed WorkGraph planned against the item's current scope is delivery evidence; a graph from before a
+// scope change is not, and acceptance waits while a delivered requirement has a newer revision.
+func TestAcceptanceEvidenceFollowsTheCurrentScope(t *testing.T) {
+	harness := newGraphHarness(t)
+	item, confirmed, _ := proposalStory(t, harness)
+	proposals := "/api/v1/stories/" + item.ID + "/proposals"
+	objectiveID := decodeStory(t, harness.call(http.MethodPost, proposals, `{"title":"Payments","requirement_ids":["`+confirmed+`"]}`)).Proposals[0].ID
+	decodeStory(t, harness.call(http.MethodPost, proposals+"/"+objectiveID+"/approve", `{"expected_revision":1}`))
+	objectives := harness.store.graphs.objectives
+	// As newPersistentMux wires it: product records reach their stories.
+	objectives.products.stories = harness.store.stories
+	graphs := harness.store.graphs
+	current := mustGet(t, harness, objectiveID)
+	graphs.mu.Lock()
+	graphs.plans[objectiveID] = []objectivePlan{{ObjectiveID: objectiveID, Revision: 1, Status: planApproved, GraphID: "g1",
+		ObjectiveRevision: current.Revision}}
+	graphs.graphs["g1"] = &workGraph{ID: "g1", ObjectiveID: objectiveID, Status: graphCompleted}
+	graphs.mu.Unlock()
+	if ids := objectives.completedGraphsOf(objectiveID); len(ids) != 1 {
+		t.Fatalf("a graph planned against the current scope = %v, want it counted", ids)
+	}
+	harness.call(http.MethodPatch, "/api/v1/objectives/"+objectiveID, `{"description":"Also refunds."}`)
+	if ids := objectives.completedGraphsOf(objectiveID); len(ids) != 0 {
+		t.Fatalf("a graph planned before a scope change still counts as delivery evidence: %v", ids)
+	}
+	done := mustGet(t, harness, objectiveID)
+	harness.call(http.MethodPatch, "/api/v1/objectives/"+objectiveID, `{"status":"completed","expected_revision":`+strconv.Itoa(done.Revision)+`}`)
+	decodeStory(t, harness.call(http.MethodPatch, "/api/v1/stories/"+item.ID+"/requirements/"+confirmed,
+		`{"statement":"Ten payment methods including Apple Pay","expected_revision":2}`))
+	done = mustGet(t, harness, objectiveID)
+	if code := harness.call(http.MethodPost, "/api/v1/objectives/"+objectiveID+"/accept",
+		`{"expected_revision":`+strconv.Itoa(done.Revision)+`,"evidence":"Demoed","attest":true}`).Code; code != http.StatusConflict {
+		t.Fatalf("accepting while a delivered requirement changed = %d, want 409", code)
+	}
 }
