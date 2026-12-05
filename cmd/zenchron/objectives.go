@@ -4,7 +4,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -40,6 +42,13 @@ type objective struct {
 	DecomposedByRun string              `json:"decomposed_by_run,omitempty"`
 	// GitHubIssue is the issue that tracks this item in a product repository (#628).
 	GitHubIssue *gitHubIssueLink `json:"github_issue,omitempty"`
+	// Acceptance is a person's acceptance after delivery (#630); leaving completed clears it.
+	Acceptance *objectiveAcceptance `json:"acceptance,omitempty"`
+	// ScopeRevision is the revision of the last scope change (title, description, parent, product or dependencies);
+	// only WorkGraphs planned at or after it are delivery evidence for the current scope. Zero means never changed.
+	ScopeRevision int `json:"scope_revision,omitempty"`
+	// AcceptanceChecks are advisory AI reviews against the acceptance criteria; they never accept by themselves.
+	AcceptanceChecks []acceptanceCheck `json:"acceptance_checks,omitempty"`
 	// RequirementRefs pin the story requirement revisions an approved proposal delivered (#623).
 	// Proposal is the receipt of the approved proposal revision that created this item, if any (#623).
 	Proposal        *proposalReceipt `json:"proposal,omitempty"`
@@ -174,6 +183,7 @@ func validStoredObjective(item objective) bool {
 
 func (store *objectiveStore) list(w http.ResponseWriter, r *http.Request) {
 	store.admitDecompositions()
+	store.admitAcceptanceChecks()
 	access := accessFor(r)
 	store.mu.RLock()
 	items := make([]objective, 0, len(store.items))
@@ -293,9 +303,11 @@ func (store *objectiveStore) insert(access requestAccess, item objective) (objec
 	if err := store.checkPlacementLocked(access, item); err != nil {
 		return objective{}, http.StatusBadRequest, err
 	}
+	snapshot := maps.Clone(store.items)
 	store.items[item.ID] = item
+	store.clearAncestorAcceptanceLocked(item.ParentID)
 	if err := store.persistLocked(); err != nil {
-		delete(store.items, item.ID)
+		store.items = snapshot
 		return objective{}, http.StatusInternalServerError, fmt.Errorf("could not persist objective")
 	}
 	return item, 0, nil
@@ -451,10 +463,26 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 	if item.Status == "completed" {
 		item.Progress = 100
 	}
+	// Acceptance applies to the exact scope that was accepted; leaving completed or changing scope clears it, and a
+	// changed descendant clears it on every ancestor.
+	scopeChanged := item.Title != previous.Title || item.Description != previous.Description || item.ParentID != previous.ParentID ||
+		item.ProductID != previous.ProductID || !slices.Equal(item.DependsOn, previous.DependsOn)
+	if item.Status != "completed" || scopeChanged {
+		item.Acceptance = nil
+	}
+	snapshot := maps.Clone(store.items)
+	if scopeChanged || item.Status != previous.Status {
+		store.clearAncestorAcceptanceLocked(previous.ParentID)
+		store.clearAncestorAcceptanceLocked(item.ParentID)
+	}
 	item.Revision++
+	if scopeChanged {
+		item.ScopeRevision = item.Revision
+	}
 	item.UpdatedAt = time.Now().UTC()
 	store.items[id] = item
 	if err := store.persistLocked(); err != nil {
+		store.items = snapshot
 		store.items[id] = previous
 		store.mu.Unlock()
 		http.Error(w, "could not persist objective", http.StatusInternalServerError)

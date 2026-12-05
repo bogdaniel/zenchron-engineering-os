@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { Badge, Button, Select, Textarea, TextInput } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
+import { RequirementCoverage } from './RequirementCoverage';
 import { StoryProposals } from './StoryProposals';
 import { StoryRequirements, authorName } from './StoryRequirements';
 import { storyRequest as request, storySchema } from './storiesData';
@@ -128,7 +129,9 @@ export function WorkspaceStories({ productID }: { productID: string }) {
   if (stories.isLoading) return <p role="status">Loading stories…</p>;
   if (stories.isError) return <div role="alert"><p>Could not load stories.</p>
     <Button size="compact-xs" variant="light" onClick={() => void stories.refetch()}>Retry</Button></div>;
-  return <div className="workspace-stories">
+  return <>
+    <RequirementCoverage productID={productID} />
+    <div className="workspace-stories">
     <div className="workspace-story-list">
       <form onSubmit={create} className="workspace-story-create">
         <TextInput size="xs" label="New story title" value={title} maxLength={200}
@@ -148,5 +151,6 @@ export function WorkspaceStories({ productID }: { productID: string }) {
       <StoryRequirements story={selected} onSaved={store} />
       <StoryProposals story={selected} onSaved={store} />
     </section>}
-  </div>;
+  </div>
+  </>;
 }

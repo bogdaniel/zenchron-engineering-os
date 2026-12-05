@@ -80,9 +80,20 @@ flowchart LR
   Approval dispatches nothing: execution still needs an approved plan.
 - The Objectives detail Structure card shows how many story requirements the item delivers.
 
-Not yet implemented: requirement change impact on approved Objectives (#630).
+### Coverage and change impact (#630)
+
+- **Requirements coverage** at the top of the Stories tab (`GET /api/v1/products/{id}/coverage`) lists every
+  confirmed requirement with the work items whose `requirement_refs` cite it. Each requirement shows **not covered**,
+  **in delivery**, or **delivered** (every delivering item accepted by a person).
+- When a confirmed requirement is revised after approval, items approved at an older revision are listed as
+  **changed since approval** with the revision they were approved at. Nothing is invalidated automatically. Unrelated
+  requirements and their work are unaffected.
 
 ## Verification
+
+- `go test ./cmd/zenchron -run TestRequirementCoverage -count=1` and
+  `npm run test:e2e -- e2e/requirement-coverage.spec.ts`: in delivery → accepted → delivered, then flagged after
+  the requirement changes.
 
 - `go test ./cmd/zenchron -run TestStory -count=1`: append-only entries, answer/question linkage, restart persistence,
   and 404 for a caller outside the product.

@@ -1,5 +1,6 @@
 import { Badge } from '@mantine/core';
 import { IconHierarchy } from '@tabler/icons-react';
+import { ObjectiveAcceptance } from './ObjectiveAcceptance';
 import { GitHubIssueSummary } from './ObjectiveGitHubIssue';
 import type { Objective } from './objectivesView';
 
@@ -12,13 +13,13 @@ export function workItemKindBadge(kind: Objective['kind']) {
 /** A plain top-level objective with no links keeps the approved six-card overview. */
 export function hasStructure(item: Objective, items: Objective[]) {
   return item.kind !== 'objective' || item.parent_id !== '' || item.depends_on.length > 0 || item.requirement_refs.length > 0 ||
-    Boolean(item.github_issue) ||
+    Boolean(item.github_issue) || Boolean(item.acceptance) ||
     items.some((other) => other.parent_id === item.id);
 }
 
 /** Parent, children and dependencies of one work item, each a button that selects the linked item. */
-export function ObjectiveStructure({ item, items, onSelect, onChanged }: {
-  item: Objective; items: Objective[]; onSelect: (item: Objective) => void; onChanged: () => void;
+export function ObjectiveStructure({ item, items, live, onSelect, onChanged }: {
+  item: Objective; items: Objective[]; live: boolean; onSelect: (item: Objective) => void; onChanged: () => void;
 }) {
   const byID = new Map(items.map((other) => [other.id, other]));
   const parent = byID.get(item.parent_id);
@@ -39,6 +40,8 @@ export function ObjectiveStructure({ item, items, onSelect, onChanged }: {
       <dd>{item.requirement_refs.length ? `Delivers ${item.requirement_refs.length} confirmed story requirement`
         + `${item.requirement_refs.length === 1 ? '' : 's'}, pinned at approval; see the product's Stories tab`
         : 'None linked'}</dd>
+      <dt>Acceptance</dt>
+      <dd><ObjectiveAcceptance item={item} live={live} onChanged={onChanged} /></dd>
       <dt>GitHub issue</dt>
       <dd>{item.github_issue ? <GitHubIssueSummary item={item} onChanged={onChanged} /> : 'Not linked'}</dd>
       <dt>Depends on ({dependencies.length})</dt>

@@ -36,6 +36,8 @@ type unitResult struct {
 	Discovery    *discoveryResult       `json:"discovery"`
 	// Decomposition is the typed result of an Objective decomposition pass (#627); admission validates it.
 	Decomposition *decompositionResult `json:"decomposition"`
+	// AcceptanceCheck is the advisory result of an acceptance check run (#630).
+	AcceptanceCheck *acceptanceCheckResult `json:"acceptance_check"`
 }
 
 type reviewFinding struct {

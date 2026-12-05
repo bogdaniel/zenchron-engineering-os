@@ -119,14 +119,14 @@ function ObjectiveEditForm({ item, source, ownerOptions, onSaved, onCancel }: {
   </form>;
 }
 
-function ObjectiveOverview({ item, items, details, onTab, onSelect, onChanged }: {
-  item: Objective; items: Objective[]; details: ObjectiveDetails; onTab: (tab: ObjectiveDetailTab) => void;
+function ObjectiveOverview({ item, items, live, details, onTab, onSelect, onChanged }: {
+  item: Objective; items: Objective[]; live: boolean; details: ObjectiveDetails; onTab: (tab: ObjectiveDetailTab) => void;
   onSelect: (item: Objective) => void; onChanged: () => void;
 }) {
   const { blocker, acceptanceCriteria, relatedPullRequests, planSummary, activity } = details;
   return <div className="objective-overview-grid objective-preview-overview" role="tabpanel">
-    {hasStructure(item, items) && <ObjectiveStructure item={item} items={items} onSelect={onSelect}
-      onChanged={onChanged} />}
+    {hasStructure(item, items) && <ObjectiveStructure item={item} items={items} live={live}
+      onSelect={onSelect} onChanged={onChanged} />}
     <section className="objective-overview-card">
       <ObjectivePreviewHeading icon={IconFileText}>Description</ObjectivePreviewHeading>
       <p>{item.description || 'No description provided.'}</p>
@@ -281,7 +281,7 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
     {editing ? <ObjectiveEditForm item={item} source={source} ownerOptions={ownerOptions} onCancel={() => onEditing(false)} onSaved={() => {
       onEditing(false);
       onNotice(`Objective updated${source.savedSuffix}`);
-    }} /> : tab === 'overview' ? <ObjectiveOverview item={item} items={source.items} details={details}
+    }} /> : tab === 'overview' ? <ObjectiveOverview item={item} items={source.items} live={!sampleData} details={details}
       onTab={onTab} onSelect={onSelect} onChanged={() => source.retry?.()} />
       : tab === 'plan' ? <ObjectivePlanPanel objectiveID={item.id} productID={item.product_id} sampleData={sampleData} />
       : <ObjectiveTabPanel tab={tab} details={details} />}

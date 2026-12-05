@@ -32,6 +32,14 @@ const objectiveSchema = z.object({
     problems: z.array(z.string()).default([]),
   })).default([]),
   decomposed_by_run: z.string().default(''),
+  acceptance_checks: z.array(z.object({
+    run_id: z.string(), agent_name: z.string(), created_at: z.string(), objective_revision: z.number(),
+    status: z.enum(['running', 'admitted', 'failed']), problems: z.array(z.string()).default([]),
+    verdicts: z.array(z.object({ criterion: z.string(), met: z.boolean(), evidence: z.string() })).default([]),
+  })).default([]),
+  acceptance: z.object({ accepted_by: z.string(), accepted_at: z.string(), revision: z.number(), evidence: z.string(),
+    basis: z.enum(['work_graphs', 'attestation']).default('attestation'),
+    graph_ids: z.array(z.string()).default([]) }).optional(),
   github_issue: z.object({
     repository: z.string(), number: z.number().int(), url: z.string(), title: z.string(), state: z.string(),
     synced_at: z.string(), created_by_zenchron: z.boolean(), pending: z.boolean().default(false), sent: z.boolean().default(false),
@@ -143,7 +151,8 @@ export function useLiveObjectives(enabled: boolean): ObjectivesSource {
   const queryClient = useQueryClient();
   // While a decomposition pass runs, reread so its backlog appears without a manual reload.
   const objectives = useQuery({ queryKey: ['objectives'], queryFn: loadObjectives, enabled, retry: false,
-    refetchInterval: (query) => query.state.data?.some((item) => item.decompositions.some((pass) => pass.status === 'running'))
+    refetchInterval: (query) => query.state.data?.some((item) => item.decompositions.some((pass) => pass.status === 'running')
+      || item.acceptance_checks.some((check) => check.status === 'running'))
       ? 3_000 : false });
   const products = useQuery({ queryKey: ['products'], queryFn: loadProducts, enabled, retry: false });
   const workflows = useQuery({ queryKey: ['workflows'], queryFn: loadWorkflows, enabled, retry: false });
