@@ -43,7 +43,8 @@ const graphSchema = z.object({
 const planSchema = z.object({
   objective_id: z.string(), revision: z.number(),
   status: z.enum(['planning', 'proposed', 'invalid', 'approved', 'superseded']),
-  project_id: z.string(), workflow_id: z.string().optional(), workflow_version: z.number().optional(), summary: z.string().optional().default(''),
+  project_id: z.string(), workflow_id: z.string().optional(), workflow_version: z.number().optional(),
+  workflow_source: z.string().optional(), summary: z.string().optional().default(''),
   product_configuration_revision: z.number().int().nonnegative().optional(),
   workflow_mode: z.enum(['compiled', 'guidance']).optional(),
   max_parallel: z.number().optional().default(0), units: list(planUnitSchema), problems: list(z.string()),

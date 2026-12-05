@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { loadProducts } from './productEditor';
+import { loadWorkflows } from './workflowModel';
 
 const statusSchema = z.enum(['on_track', 'at_risk', 'blocked', 'in_progress', 'completed']);
 export const workItemKinds = ['objective', 'task', 'subtask'] as const;
@@ -24,6 +25,7 @@ const objectiveSchema = z.object({
   parent_id: z.string().default(''),
   revision: z.number().int().positive().default(1),
   depends_on: z.array(z.string()).default([]),
+  workflow_id: z.string().default(''),
 });
 export const objectivesSchema = z.array(objectiveSchema);
 const objectiveFieldsSchema = z.object({
@@ -35,6 +37,7 @@ const objectiveFieldsSchema = z.object({
   kind: kindSchema,
   parent_id: z.string().max(32),
   depends_on: z.array(z.string()).max(50),
+  workflow_id: z.string().max(100),
 });
 export const objectiveInputSchema = objectiveFieldsSchema.refine((input) => input.kind !== 'subtask' || input.parent_id !== '', {
   message: 'A subtask needs a parent task', path: ['parent_id'],
@@ -99,6 +102,8 @@ export type ObjectivesSource = {
   };
   create: (input: ObjectiveInput) => Promise<Objective>;
   update: (id: string, input: ObjectiveEdit) => Promise<Objective>;
+  /** Saved workflows an item may bind. Absent where workflows are not loaded (Mock), which hides the binding. */
+  workflows?: { value: string; label: string }[];
   /** Starred objectives. Absent where nothing stores them. */
   favorites?: { ids: string[]; toggle: (id: string) => void };
   /** Appended to confirmations so a local-only change is never presented as saved. */
@@ -125,6 +130,7 @@ export function useLiveObjectives(enabled: boolean): ObjectivesSource {
   const queryClient = useQueryClient();
   const objectives = useQuery({ queryKey: ['objectives'], queryFn: loadObjectives, enabled, retry: false });
   const products = useQuery({ queryKey: ['products'], queryFn: loadProducts, enabled, retry: false });
+  const workflows = useQuery({ queryKey: ['workflows'], queryFn: loadWorkflows, enabled, retry: false });
   const items = objectives.data ?? [];
   const loading = objectives.isLoading && !objectives.data;
   const completed = items.filter((item) => item.status === 'completed').length;
@@ -148,6 +154,7 @@ export function useLiveObjectives(enabled: boolean): ObjectivesSource {
     products: products.data?.map((product) => ({ value: product.id, label: product.name })) ?? [],
     productsLoading: products.isLoading,
     productsFailed: products.isError,
+    workflows: workflows.data?.map((workflow) => ({ value: workflow.id, label: `${workflow.name} · v${workflow.version}` })),
     view: {
       today: new Date(),
       referenceFrame: false,
