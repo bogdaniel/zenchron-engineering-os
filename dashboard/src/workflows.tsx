@@ -28,8 +28,7 @@ import { loadAgents, loadPersonas } from './agentsData';
 import type { Agent, AgentPersona } from './agentsData';
 import {
   components, defaultDescriptions, designPreviewWorkflow, layoutNodes, loadWorkflows, mobileWorkflowGraph, workflowEdgeClass,
-  workflowGraph, workflowNodeIcons, workflowNodeSize,
-} from './workflowModel';
+  workflowGraph, workflowNodeIcons, workflowNodeSize, workflowScopes } from './workflowModel';
 import type { ComponentType, WorkflowData, WorkflowNode } from './workflowModel';
 import { runPreviewViews, useLiveWorkflows, workflowStatusLabels } from './workflowsView';
 import type { RunPreviewView, WorkflowDraft } from './workflowsView';
@@ -162,6 +161,7 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
   const [createOpen, setCreateOpen] = useState(false);
   const [createName, setCreateName] = useState('');
   const [createDescription, setCreateDescription] = useState('');
+  const [createScope, setCreateScope] = useState('engineering');
   const [createError, setCreateError] = useState('');
   const [canvasMode, setCanvasMode] = useState<'select' | 'pan'>('select');
   const [canvasZoom, setCanvasZoom] = useState(1);
@@ -200,7 +200,7 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
   const createWorkflow = async () => {
     setCreateError('');
     try {
-      const created = await source.create(createName, createDescription);
+      const created = await source.create(createName, createDescription, createScope);
       openWorkflow(created.workflow.id);
       setCreateOpen(false);
       setCreateName('');
@@ -219,6 +219,9 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
       label="Description" value={createDescription}
       onChange={(event) => setCreateDescription(event.currentTarget.value)} maxLength={1000} autosize minRows={2}
     />
+    <Select label="Purpose" data={workflowScopes} value={createScope} allowDeselect={false}
+      description="Fixed after creation. Only engineering workflows compile into plans."
+      onChange={(value) => setCreateScope(value ?? 'engineering')} />
     {createError && <p className="form-error" role="alert">{createError}</p>}
     <Button
       className="workflow-create-button"

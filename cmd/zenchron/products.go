@@ -534,8 +534,9 @@ func (store *productStore) validWorkflow(id string) bool {
 	}
 	store.workflows.mu.RLock()
 	defer store.workflows.mu.RUnlock()
-	_, exists := store.workflows.items[id]
-	return exists
+	// Product defaults and work-item bindings select plans, so only engineering workflows qualify.
+	definition, exists := store.workflows.items[id]
+	return exists && definition.engineering()
 }
 
 // nameExists compares only with products the caller can see, so the answer does not reveal the name of

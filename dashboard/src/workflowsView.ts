@@ -107,7 +107,7 @@ export type WorkflowsSource = {
   /** Resolves to the confirmation to show. */
   save: (id: string, draft: WorkflowDraft) => Promise<string>;
   validate?: (id: string, draft: Pick<WorkflowDraft, 'nodes' | 'edges'>) => Promise<{ workflow_version: number; problems: string[] }>;
-  create: (name: string, description: string) => Promise<{ workflow: Workflow; notice: string }>;
+  create: (name: string, description: string, scope: string) => Promise<{ workflow: Workflow; notice: string }>;
   /** Absent where nothing can publish a workflow; the control is then off. */
   publish?: () => string;
   /** Absent where run, schedule, permission, and approval controls have no service behind them. */
@@ -189,7 +189,7 @@ export function useLiveWorkflows(enabled: boolean): WorkflowsSource {
     onSuccess: refresh,
   });
   const create = useMutation({
-    mutationFn: async (input: { name: string; description: string }) => workflowResponse(await fetch('/api/v1/workflows', {
+    mutationFn: async (input: { name: string; description: string; scope: string }) => workflowResponse(await fetch('/api/v1/workflows', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
     }), 'Create'),
     onSuccess: refresh,
@@ -207,8 +207,8 @@ export function useLiveWorkflows(enabled: boolean): WorkflowsSource {
     workflows: query.data ?? [], loading: query.isLoading, error: query.error?.message,
     saving: save.isPending, creating: create.isPending,
     save: async (id, draft) => `Saved v${(await save.mutateAsync({ id, draft })).version}`,
-    create: async (name, description) => {
-      const workflow = await create.mutateAsync({ name, description });
+    create: async (name, description, scope) => {
+      const workflow = await create.mutateAsync({ name, description, scope });
       return { workflow, notice: `Created ${workflow.name}` };
     },
     validate: (id, draft) => validate.mutateAsync({ id, draft }),
