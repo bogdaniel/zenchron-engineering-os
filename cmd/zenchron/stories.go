@@ -46,6 +46,9 @@ type story struct {
 	CreatedAt time.Time    `json:"created_at"`
 	UpdatedAt time.Time    `json:"updated_at"`
 	Entries   []storyEntry `json:"entries"`
+	// Requirements are structured, sourced statements; Discoveries are the AI passes that proposed some (#622).
+	Requirements []requirement    `json:"requirements,omitempty"`
+	Discoveries  []storyDiscovery `json:"discoveries,omitempty"`
 }
 
 type storyStore struct {
@@ -53,6 +56,8 @@ type storyStore struct {
 	items    map[string]story
 	path     string
 	products *productStore
+	// runs queues and reports discovery runs; nil in stores that never dispatch.
+	runs *agentRunStore
 }
 
 func openStoryStore(path string, products *productStore) (*storyStore, error) {
@@ -96,6 +101,19 @@ func validStory(item story) error {
 			return err
 		}
 		kinds[entry.ID] = entry.Kind
+	}
+	if len(item.Requirements) > maxStoryRequirements {
+		return fmt.Errorf("a story holds at most %d requirements", maxStoryRequirements)
+	}
+	for _, requirement := range item.Requirements {
+		if err := validRequirement(requirement, kinds); err != nil {
+			return err
+		}
+	}
+	for _, pass := range item.Discoveries {
+		if !validProductID(pass.RunID) || !slices.Contains([]string{"running", "admitted", "failed"}, pass.Status) {
+			return fmt.Errorf("invalid discovery pass")
+		}
 	}
 	return nil
 }
@@ -166,7 +184,7 @@ func (store *storyStore) list(w http.ResponseWriter, r *http.Request) {
 	items := []story{}
 	for _, item := range store.items {
 		if item.ProductID == productID {
-			items = append(items, item)
+			items = append(items, store.admittedLocked(item))
 		}
 	}
 	store.mu.Unlock()
@@ -237,9 +255,31 @@ func (store *storyStore) visibleStory(w http.ResponseWriter, r *http.Request, wr
 }
 
 func (store *storyStore) get(w http.ResponseWriter, r *http.Request) {
-	if item, ok := store.visibleStory(w, r, false); ok {
-		writeJSON(w, http.StatusOK, item)
+	if _, ok := store.visibleStory(w, r, false); !ok {
+		return
 	}
+	store.mu.Lock()
+	item := store.admittedLocked(store.items[strings.ToLower(r.PathValue("id"))])
+	store.mu.Unlock()
+	writeJSON(w, http.StatusOK, item)
+}
+
+// admittedLocked admits ended discovery runs into the story and persists them. A failed write leaves the
+// stored story unchanged, so admission is retried on the next read. The caller holds store.mu.
+func (store *storyStore) admittedLocked(item story) story {
+	updated := item
+	updated.Discoveries = slices.Clone(item.Discoveries)
+	updated.Requirements = slices.Clone(item.Requirements)
+	updated.Entries = slices.Clone(item.Entries)
+	if !store.admitDiscoveriesLocked(&updated) {
+		return item
+	}
+	store.items[item.ID] = updated
+	if err := store.persistLocked(); err != nil {
+		store.items[item.ID] = item
+		return item
+	}
+	return updated
 }
 
 func (store *storyStore) appendEntry(w http.ResponseWriter, r *http.Request) {
@@ -301,6 +341,9 @@ func (store *storyStore) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/products/{id}/stories", store.create)
 	mux.HandleFunc("GET /api/v1/stories/{id}", store.get)
 	mux.HandleFunc("POST /api/v1/stories/{id}/entries", store.appendEntry)
+	mux.HandleFunc("POST /api/v1/stories/{id}/discovery", store.requestDiscovery)
+	mux.HandleFunc("POST /api/v1/stories/{id}/requirements", store.saveRequirement)
+	mux.HandleFunc("PATCH /api/v1/stories/{id}/requirements/{requirement}", store.saveRequirement)
 	mux.HandleFunc("POST /api/v1/stories/{id}/attachments", store.uploadAttachment)
 	mux.HandleFunc("GET /api/v1/stories/{id}/attachments/{entry}", store.downloadAttachment)
 }

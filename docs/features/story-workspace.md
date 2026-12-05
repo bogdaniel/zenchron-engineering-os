@@ -15,6 +15,12 @@ flowchart LR
   Tab -->|"POST /api/v1/stories/{id}/entries"| API
   API -->|"product.visible(access); archived → 409"| Products[(products.json)]
   API -->|"append, then atomic snapshot write"| Stories[(stories.json)]
+  Tab -->|"POST /api/v1/stories/{id}/discovery · agent_id, project_id"| API
+  API -->|"enqueue read-only agent run"| Runs[(agent-runs.json)]
+  Worker[Local worker + Codex/Claude CLI] -->|"POST /api/v1/workers/{id}/claim · prompt + story context + discovery contract"| API
+  Worker -->|"typed zenchron-result: discovery"| Runs
+  API -->|"on next read: validate sources, admit once"| Stories
+  Tab -->|"POST/PATCH /api/v1/stories/{id}/requirements[/{rid}] · expected_revision"| API
 ```
 
 ## Behavior
@@ -35,12 +41,38 @@ flowchart LR
 - The tab shows loading, load-failure with Retry, empty-workspace and empty-story states, and the server's message
   when a save is refused.
 
-Not yet implemented: requirement extraction and clarification (#622), linking stories to Objectives (#623).
+### Requirements and AI discovery (#622)
+
+- A requirement has a stable ID, kind (`functional`, `non_functional`), 1–10 sources (story entry IDs other than
+  questions), acceptance criteria, and an append-only revision history. Status is `proposed`, `conflicting`,
+  `confirmed` or `rejected`.
+- **Run AI discovery** queues an ordinary agent run on an online checkout of one of the product's repositories with an
+  active, read-only Codex or Claude Code profile (no `code.write`). One pass runs per story at a time. When the worker
+  claims the run, its prompt gets the story entries, marked as client-supplied data rather than instructions, and the
+  typed `discovery` result contract (at most 30 requirements and 10 questions). No commit is needed.
+- Uploaded plain-text, Markdown and CSV documents are ingested: their text (at most 20 KB each, only while the stored
+  bytes match the recorded digest) is added to the discovery context after the attachment entry, marked as
+  client-supplied data rather than instructions, and requirements may cite the attachment entry. PDFs and images are
+  stored and downloadable but not ingested.
+- The result is admitted once, the next time the story is read, after the run ends. Proposals citing unknown entries or
+  questions are dropped and listed under the pass. Kept proposals are `proposed` (`conflicting` when the agent flags a
+  contradiction) and are attributed to the agent. Agent questions become question entries authored `AI (<agent>)`.
+  Original entries are never changed.
+- Only a person confirms or rejects. Each decision or edit appends a revision. A stale `expected_revision` is rejected
+  with 409. A person may also record a sourced requirement directly.
+- The tab polls every 3 seconds while a pass is running.
+
+Not yet implemented: linking stories and requirements to Objectives (#623).
 
 ## Verification
 
 - `go test ./cmd/zenchron -run TestStory -count=1`: append-only entries, answer/question linkage, restart persistence,
   and 404 for a caller outside the product.
-- `npm run test:e2e -- e2e/workspace-stories.spec.ts`: against the isolated control plane, creates a story, records a
+- `go test ./cmd/zenchron -run TestStoryDiscovery -count=1`: read-only profile required, one pass at a time, story
+  context and contract in the claimed prompt, invented sources dropped, agent questions added as entries, person-only
+  confirmation with revision history and stale-write rejection.
+- `npm run test:e2e -- e2e/workspace-stories.spec.ts`: the discovery test runs on the isolated real worker with the
+  fake Codex CLI (deterministic fixture; it proves the pipeline, not model extraction quality) and confirms the
+  requirement in the UI. Also: against the isolated control plane, creates a story, records a
   conversation, question and linked answer, reloads, and checks no horizontal overflow at 390 px; Mock shows no Stories
   tab and makes no story requests.

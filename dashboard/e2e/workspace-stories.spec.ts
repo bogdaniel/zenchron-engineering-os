@@ -52,6 +52,54 @@ test('Live Product Workspace records a client story with an answered question', 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+test('Live story discovery runs on a real worker and only a person confirms its requirement', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto('/?mode=live#workspace');
+  // The isolated worker runs the fake Codex CLI, which answers discovery with one requirement citing the first
+  // conversation entry. This proves the pipeline, not a model's extraction quality.
+  const productID = await page.evaluate(async (suffix) => {
+    const post = async (path: string, body: unknown) => {
+      const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (response.status !== 201) throw new Error(`${path}: HTTP ${response.status}`);
+      return response.json();
+    };
+    await post('/api/v1/agents', { name: `Story reader ${suffix}`, provider: 'codex-cli', model: 'default', tools: ['git.read'],
+      system_prompt: 'Read only.', goal_prompt: 'Extract requirements.' });
+    const projects = await fetch('/api/v1/projects').then((response) => response.json());
+    const product = await post('/api/v1/products', { name: `Discovery shop ${suffix}`, description: '',
+      repository_ids: projects.map((project: { id: string }) => project.id) });
+    return product.id as string;
+  }, String(Date.now()));
+  await page.goto(`/?mode=live&product=${productID}#workspace`);
+  await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
+  await page.getByRole('textbox', { name: 'New story title' }).fill('E-commerce kickoff');
+  await page.getByRole('button', { name: 'Create story' }).click();
+  const story = page.getByRole('region', { name: 'Story E-commerce kickoff' });
+  await story.getByRole('textbox', { name: 'Entry text' }).fill('We need ten payment methods and courier cost calculation.');
+  await story.getByRole('button', { name: 'Add entry' }).click();
+
+  const requirements = page.getByRole('region', { name: 'Requirements of E-commerce kickoff' });
+  await requirements.getByRole('combobox', { name: 'Discovery agent (read-only)' }).click();
+  await page.getByRole('option', { name: /Story reader/ }).click();
+  await requirements.getByRole('combobox', { name: 'Product checkout' }).click();
+  await page.getByRole('listbox').getByRole('option').first().click();
+  await requirements.getByRole('button', { name: 'Run AI discovery' }).click();
+
+  await expect(requirements.getByText('Support ten payment methods')).toBeVisible({ timeout: 90_000 });
+  await expect(requirements.getByText('proposed', { exact: true })).toBeVisible();
+  await expect(story.getByRole('list', { name: 'Entries in E-commerce kickoff' })).toContainText('Which ten payment methods?');
+  await requirements.getByRole('button', { name: 'Confirm requirement: Support ten payment methods' }).click();
+  await expect(requirements.getByText('confirmed', { exact: true })).toBeVisible();
+  await expect(requirements).toContainText('Proposed by AI (Story reader');
+  await expect(requirements).toContainText('confirmed by local');
+  await expect(requirements.getByRole('button', { name: /Confirm requirement/ })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('story-discovery-desktop.png'), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('story-discovery-mobile.png'), fullPage: true });
+});
+
 test('Live story uploads a client document and serves it back to the product', async ({ page }) => {
   await page.setViewportSize({ width: 1672, height: 941 });
   await page.goto('/?mode=live#workspace');
