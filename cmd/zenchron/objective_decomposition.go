@@ -249,7 +249,8 @@ func (store *objectiveStore) createBacklogLocked(parent objective, result decomp
 		}
 		item.ID, item.ProductID, item.Product, item.Status = id, parent.ProductID, parent.Product, "in_progress"
 		item.CreatedAt, item.UpdatedAt, item.Revision, item.CreatedBy = now, now, 1, parent.CreatedBy
-		item.Owner, item.DecomposedByRun = "agent:"+run.AgentName, run.ID
+		// An agent is not an owner: the item stays unassigned and records the pass that created it.
+		item.DecomposedByRun = run.ID
 		store.items[id] = item
 		created = append(created, id)
 		return nil

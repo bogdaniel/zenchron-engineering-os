@@ -56,7 +56,7 @@ func TestObjectiveDecompositionCreatesOrderedBacklogOnceAndRejectsInvalidResults
 	catalog, payments, schema := byTitle["Product catalog"], byTitle["Payments"], byTitle["Schema"]
 	if catalog.Kind != kindTask || catalog.ParentID != epic.ID || catalog.ProductID != productID ||
 		schema.Kind != kindSubtask || schema.ParentID != catalog.ID || len(payments.DependsOn) != 1 ||
-		payments.DependsOn[0] != catalog.ID || catalog.DecomposedByRun != command.ID {
+		payments.DependsOn[0] != catalog.ID || catalog.DecomposedByRun != command.ID || catalog.Owner != "" {
 		t.Fatalf("backlog = %#v", byTitle)
 	}
 	if len(items) != before+4 || len(list()) != before+4 {
