@@ -26,6 +26,11 @@ type childDelivery struct {
 	Reason       string `json:"reason,omitempty"`
 	PlanRevision int    `json:"plan_revision,omitempty"`
 	GraphID      string `json:"graph_id,omitempty"`
+	// Evidence (#630): what was observed for this child. None of it is acceptance on its own.
+	PullRequestURL string `json:"pull_request_url,omitempty"`
+	IssueURL       string `json:"issue_url,omitempty"`
+	IssueState     string `json:"issue_state,omitempty"`
+	Accepted       bool   `json:"accepted"`
 }
 
 // objectiveDelivery reports, for each direct child of an Objective, whether it is ready to plan, waiting for a
@@ -66,7 +71,11 @@ func (store *workGraphStore) objectiveDelivery(w http.ResponseWriter, r *http.Re
 
 // childDeliveryLocked derives one child's state. The caller holds store.mu.
 func (store *workGraphStore) childDeliveryLocked(child objective, dependencies map[string]objective) childDelivery {
-	row := childDelivery{ID: child.ID, Title: child.Title, Kind: child.Kind}
+	row := childDelivery{ID: child.ID, Title: child.Title, Kind: child.Kind, Accepted: child.Acceptance != nil}
+	if child.GitHubIssue != nil {
+		row.IssueURL, row.IssueState = child.GitHubIssue.URL, child.GitHubIssue.State
+	}
+	defer store.addPullRequestLocked(&row)
 	if child.Status == "completed" {
 		row.State = deliveryCompleted
 		return row
@@ -115,4 +124,17 @@ func (store *workGraphStore) childDeliveryLocked(child objective, dependencies m
 	}
 	row.State = deliveryReady
 	return row
+}
+
+// addPullRequestLocked records the pull request the child's WorkGraph published, if any. The caller holds store.mu.
+func (store *workGraphStore) addPullRequestLocked(row *childDelivery) {
+	graph := store.graphs[row.GraphID]
+	if graph == nil {
+		return
+	}
+	for _, unit := range graph.Units {
+		if unit.PullRequestURL != "" {
+			row.PullRequestURL = unit.PullRequestURL
+		}
+	}
 }

@@ -48,7 +48,7 @@ func TestObjectiveDeliveryOrdersChildTasksByDependenciesAndPlans(t *testing.T) {
 	if _, status := harness.approve(plan.Revision); status != http.StatusCreated {
 		t.Fatalf("approve catalog plan = %d", status)
 	}
-	if row := states()[catalog.ID]; row.State != deliveryExecuting || row.GraphID == "" {
+	if row := states()[catalog.ID]; row.State != deliveryExecuting || row.GraphID == "" || row.Accepted || row.PullRequestURL != "" {
 		t.Fatalf("executing catalog = %#v", row)
 	}
 	harness.call(http.MethodPatch, "/api/v1/objectives/"+catalog.ID, `{"status":"completed"}`)

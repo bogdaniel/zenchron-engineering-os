@@ -113,7 +113,9 @@ flowchart LR
   dependency), planned, executing in its own WorkGraph, needing attention, or completed
   (`GET /api/v1/objectives/{id}/delivery`, polled every 5 s). **Propose plans for N ready** proposes a plan for each
   ready child from its effective workflow on the chosen checkout, using the existing plan API. Each plan is still
-  approved on the child's Plan tab and runs in its own WorkGraph. There is no second scheduler, and failed children
+  approved on the child's Plan tab and runs in its own WorkGraph. Each row also shows the evidence observed for the
+  child (#630): its published pull request, its GitHub issue and state, and whether a person accepted it. None of this
+  counts as acceptance by itself. There is no second scheduler, and failed children
   do not block independent ones.
 - Acceptance (#630): the Structure card's **Acceptance** row lets a person accept a completed item whose descendants
   are all completed, bound to the revision they saw (409 when stale). A completed status, merged pull requests or a

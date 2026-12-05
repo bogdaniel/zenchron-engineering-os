@@ -11,6 +11,8 @@ const deliverySchema = z.array(z.object({
   id: z.string(), title: z.string(), kind: z.string(),
   state: z.enum(['ready', 'blocked', 'planned', 'executing', 'needs_attention', 'completed']),
   reason: z.string().default(''), plan_revision: z.number().default(0), graph_id: z.string().default(''),
+  pull_request_url: z.string().default(''), issue_url: z.string().default(''), issue_state: z.string().default(''),
+  accepted: z.boolean().default(false),
 }));
 const stateTone: Record<string, string> = { ready: 'violet', blocked: 'gray', planned: 'blue', executing: 'teal',
   needs_attention: 'orange', completed: 'green' };
@@ -59,6 +61,9 @@ export function ObjectiveDelivery({ objectiveID, productID }: { objectiveID: str
         <Badge size="xs" variant="light" color={stateTone[row.state]}>{row.state.replace('_', ' ')}</Badge>
         <a href={livePageHref('objectives', { objective: row.id, tab: 'plan' })}>{row.title}</a>
         {row.reason && <small>{row.reason}</small>}
+        {row.pull_request_url && <a href={row.pull_request_url} target="_blank" rel="noreferrer">Pull request</a>}
+        {row.issue_url && <a href={row.issue_url} target="_blank" rel="noreferrer">Issue ({row.issue_state})</a>}
+        <small>{row.accepted ? 'Accepted' : 'Not accepted'}</small>
       </div>
     </li>)}</ul>
     <div className="objective-github-actions">
