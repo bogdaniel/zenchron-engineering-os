@@ -443,7 +443,7 @@ test('Product Workspace focuses durable cards for each operator role', async ({ 
       overflowing: buttons.filter((button) => button.scrollWidth > button.clientWidth).length,
     };
   });
-  expect(desktopTabLayout).toEqual({ count: 9, overflowing: 0 });
+  expect(desktopTabLayout).toEqual({ count: 10, overflowing: 0 });
 
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
@@ -456,7 +456,7 @@ test('Product Workspace focuses durable cards for each operator role', async ({ 
       overflowing: buttons.filter((button) => button.scrollWidth > button.clientWidth).length,
     };
   });
-  expect(mobileTabLayout).toEqual({ count: 9, overflowing: 0 });
+  expect(mobileTabLayout).toEqual({ count: 10, overflowing: 0 });
   await page.screenshot({ path: testInfo.outputPath('workspace-all-sections-mobile.png'), fullPage: true });
 
   await page.setViewportSize({ width: 310, height: 844 });
@@ -471,7 +471,7 @@ test('Product Workspace focuses durable cards for each operator role', async ({ 
         Math.abs(left.top - right.top) < 1 && left.right > right.left)),
     };
   });
-  expect(narrowTabLayout).toEqual({ count: 9, overflowing: 0, undersized: 0, overlapping: false });
+  expect(narrowTabLayout).toEqual({ count: 10, overflowing: 0, undersized: 0, overlapping: false });
 
 });
 

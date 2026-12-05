@@ -314,3 +314,24 @@
 .repository-request-text { display: grid; flex: 1 1 220px; gap: 2px; min-width: 0; }
 .repository-request-name, .repository-request-text a { overflow-wrap: anywhere; }
 .load-failure { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+
+/* Live adds the Stories tab; content-sized tabs keep the focus selector inside the bar at 1672 wide. */
+.workspace-live-tabs button { min-width: 0; }
+/* Stories tab (#621): story list beside the selected story's append-only entries. */
+.workspace-mock-bottom > .workspace-mock-card.stories { grid-column: 1 / -1; height: auto; min-height: 150px; overflow: visible; }
+.workspace-mock-bottom.stories { grid-auto-rows: auto; }
+.workspace-stories { font-size: 11px; }
+.workspace-story-detail h4 { margin: 0 0 4px; font-size: 13px; }
+.workspace-stories { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 12px; }
+.workspace-story-list ul, .workspace-story-entries { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.workspace-story-list li button { display: grid; width: 100%; padding: 6px 8px; border: 1px solid #2e2b41; border-radius: 8px; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.workspace-story-list li button[aria-pressed="true"] { border-color: #a36bff; background: #201b2c; }
+.workspace-story-list li button:focus-visible { outline: 2px solid #a36bff; outline-offset: 1px; }
+.workspace-story-create, .workspace-story-append { display: grid; gap: 6px; }
+.workspace-story-append { margin-top: 10px; }
+.workspace-story-entry { display: grid; gap: 3px; padding: 6px 8px; border-left: 2px solid #2e2b41; }
+.workspace-story-entry.conversation { border-left-color: #a36bff; }
+.workspace-story-entry.decision { border-left-color: #35d59d; }
+.workspace-story-entry p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.workspace-story-entry small, .workspace-story-list small { color: #a7a1b8; }
+@media (max-width: 700px) { .workspace-stories { grid-template-columns: minmax(0, 1fr); } }
