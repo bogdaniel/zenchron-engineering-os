@@ -33,6 +33,8 @@ type objective struct {
 	// DependsOn lists work items in the same product that must finish first; independent of hierarchy.
 	DependsOn []string `json:"depends_on,omitempty"`
 	// RequirementRefs pin the story requirement revisions an approved proposal delivered (#623).
+	// Proposal is the receipt of the approved proposal revision that created this item, if any (#623).
+	Proposal        *proposalReceipt `json:"proposal,omitempty"`
 	RequirementRefs []requirementRef `json:"requirement_refs,omitempty"`
 }
 
@@ -254,6 +256,10 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 func (store *objectiveStore) insert(access requestAccess, item objective) (objective, int, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	// IDs are never reused: an approval whose receipt does not match an existing item must not overwrite it.
+	if _, taken := store.items[item.ID]; taken {
+		return objective{}, http.StatusConflict, fmt.Errorf("a work item with this id already exists; reload the story")
+	}
 	// Recheck under the objective lock: archive also takes this lock to inspect linked objectives
 	// and the product state can have changed since validation by the caller.
 	if item.ProductID != "" {
