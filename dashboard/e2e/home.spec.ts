@@ -567,7 +567,8 @@ test('Reports summarizes live objectives and run records without inventing deliv
     const response = await fetch('/api/v1/objectives');
     if (!response.ok) throw new Error(`Objective list failed: ${response.status}`);
     const objectives = await response.json();
-    return { total: objectives.length, completed: objectives.filter((item: { status: string }) => item.status === 'completed').length };
+    return { list: objectives, total: objectives.length,
+      completed: objectives.filter((item: { status: string }) => item.status === 'completed').length };
   });
   const run = await page.evaluate(async () => {
     const agentResponse = await fetch('/api/v1/agents', {
@@ -596,8 +597,14 @@ test('Reports summarizes live objectives and run records without inventing deliv
     const runs = await response.json();
     const succeeded = runs.filter((item: { status: string }) => item.status === 'succeeded').length;
     const failed = runs.filter((item: { status: string }) => item.status === 'failed').length;
-    return { total: runs.length, succeeded, terminal: succeeded + failed };
+    return { list: runs, total: runs.length, succeeded, terminal: succeeded + failed };
   });
+  // Other spec files share this control plane and change objectives and runs concurrently; serve the page the same
+  // real snapshot the expected counts were computed from.
+  await page.route('**/api/v1/objectives', (route) => route.fulfill({ status: 200, contentType: 'application/json',
+    body: JSON.stringify(objectiveCounts.list) }));
+  await page.route('**/api/v1/agent-runs', (route) => route.fulfill({ status: 200, contentType: 'application/json',
+    body: JSON.stringify(runCounts.list) }));
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Reports', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Insights & narrative' })).toBeVisible();
