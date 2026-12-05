@@ -91,7 +91,8 @@ func (store *storyStore) admitDiscoveriesLocked(item *story) bool {
 		case err != nil || result.Discovery == nil:
 			pass.Status, pass.Problems = "failed", []string{"The agent reported no discovery result: " + cmp.Or(errorText(err), "the result carried none")}
 		default:
-			pass.Status, pass.Problems = "admitted", item.admitDiscovery(*result.Discovery, run)
+			pass.Status, pass.Problems = "admitted", append(item.admitDiscovery(*result.Discovery, run),
+				item.admitSuggestions(result.Discovery.Objectives, run)...)
 		}
 	}
 	return changed

@@ -1,0 +1,129 @@
+package main
+
+import (
+	"cmp"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+)
+
+// saveProposal records a person's proposal (POST) or a change to one (PATCH): edit, reject, or merge.
+// Splitting is a new proposal for some requirements plus an edit that removes them from the original.
+func (store *storyStore) saveProposal(w http.ResponseWriter, r *http.Request) {
+	var change proposalChange
+	if !decodeJSONBody(w, r, &change) {
+		return
+	}
+	if _, ok := store.visibleStory(w, r, true); !ok {
+		return
+	}
+	by := cmp.Or(accessFor(r).user, "local")
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	item := store.items[strings.ToLower(r.PathValue("id"))]
+	previous := item
+	item.Proposals = slices.Clone(item.Proposals)
+	proposalID := strings.ToLower(r.PathValue("proposal"))
+	if proposalID == "" {
+		proposal := objectiveProposal{Kind: kindObjective, ProposedBy: by}
+		if change.Title != nil {
+			proposal.Title = *change.Title
+		}
+		if change.Description != nil {
+			proposal.Description = *change.Description
+		}
+		if change.Kind != nil {
+			proposal.Kind = *change.Kind
+		}
+		if change.RequirementIDs != nil {
+			proposal.RequirementIDs = slices.Clone(*change.RequirementIDs)
+		}
+		if err := item.addProposal(proposal); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	} else if status, err := item.changeProposal(proposalID, by, change); err != nil {
+		http.Error(w, err.Error(), status)
+		return
+	}
+	store.commitLocked(w, previous, item, http.StatusOK)
+}
+
+// commitLocked persists the changed story or restores the previous one. The caller holds store.mu.
+func (store *storyStore) commitLocked(w http.ResponseWriter, previous, item story, status int) {
+	item.UpdatedAt = time.Now().UTC()
+	store.items[item.ID] = item
+	if err := store.persistLocked(); err != nil {
+		store.items[item.ID] = previous
+		http.Error(w, "could not persist the story", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, status, item)
+}
+
+// approveProposal creates the proposed Objective or Task in the story's product, pinned to the requirement
+// revisions it delivers. The work item reuses the proposal ID, so a retry after a failed story write finds the
+// item it already created instead of creating a duplicate.
+func (store *storyStore) approveProposal(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		ExpectedRevision int    `json:"expected_revision"`
+		ParentID         string `json:"parent_id"`
+	}
+	if !decodeJSONBody(w, r, &input) {
+		return
+	}
+	if _, ok := store.visibleStory(w, r, true); !ok {
+		return
+	}
+	access := accessFor(r)
+	by := cmp.Or(access.user, "local")
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	item := store.items[strings.ToLower(r.PathValue("id"))]
+	index := slices.IndexFunc(item.Proposals, func(existing objectiveProposal) bool {
+		return existing.ID == strings.ToLower(r.PathValue("proposal"))
+	})
+	if index < 0 {
+		http.NotFound(w, r)
+		return
+	}
+	proposal := item.Proposals[index]
+	if proposal.Status != proposalProposed || proposal.Revision != input.ExpectedRevision {
+		http.Error(w, "the proposal is no longer the proposed revision you reviewed; reload and retry", http.StatusConflict)
+		return
+	}
+	if err := item.checkProposal(proposal); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	created, exists := store.objectives.get(proposal.ID)
+	if !exists {
+		var status int
+		var err error
+		if created, status, err = store.objectives.insert(access, item.workItemFor(proposal, by, input.ParentID)); err != nil {
+			http.Error(w, err.Error(), status)
+			return
+		}
+	}
+	previous := item
+	item.Proposals = slices.Clone(item.Proposals)
+	proposal.Status, proposal.DecidedBy, proposal.ObjectiveID = proposalApproved, by, created.ID
+	proposal.Revision++
+	proposal.UpdatedAt = time.Now().UTC()
+	item.Proposals[index] = proposal
+	store.commitLocked(w, previous, item, http.StatusCreated)
+}
+
+// workItemFor is the Objective or Task an approved proposal creates.
+func (item story) workItemFor(proposal objectiveProposal, by, parentID string) objective {
+	now := time.Now().UTC()
+	refs := make([]requirementRef, 0, len(proposal.RequirementIDs))
+	for _, id := range proposal.RequirementIDs {
+		found, _ := item.requirementByID(id)
+		refs = append(refs, requirementRef{StoryID: item.ID, RequirementID: id, Revision: found.current().Revision})
+	}
+	return objective{ID: proposal.ID, Title: proposal.Title, Description: proposal.Description, ProductID: item.ProductID,
+		Owner: by, Status: "in_progress", CreatedAt: now, UpdatedAt: now, CreatedBy: by, Kind: proposal.Kind,
+		ParentID: strings.ToLower(parentID), Revision: 1, RequirementRefs: refs}
+}

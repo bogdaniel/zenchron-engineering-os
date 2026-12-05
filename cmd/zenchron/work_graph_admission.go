@@ -68,7 +68,7 @@ func parseUnitResult(raw string) (unitResult, error) {
 		len(result.DecisionRequest.Question) > 1000 || len(result.DecisionRequest.Options) > 6 || tooLong(200, result.DecisionRequest.Options...)):
 		return unitResult{}, fmt.Errorf("decision_request needs a question of at most 1000 bytes and at most 6 options of 200 bytes")
 	case result.Discovery != nil && (len(result.Discovery.Requirements) > maxDiscoveryRequirements ||
-		len(result.Discovery.Questions) > maxDiscoveryQuestions || tooLong(1000, result.Discovery.Questions...)):
+		len(result.Discovery.Questions) > maxDiscoveryQuestions || len(result.Discovery.Objectives) > 10 || tooLong(1000, result.Discovery.Questions...)):
 		return unitResult{}, fmt.Errorf("discovery accepts at most 30 requirements and 10 questions of 1000 bytes")
 	case len(result.CollaborationRequests) > 4 || len(result.StateUpdates) > 4 || tooLong(500, result.StateUpdates...):
 		return unitResult{}, fmt.Errorf("at most 4 collaboration requests and 4 state updates of 500 bytes are accepted")
