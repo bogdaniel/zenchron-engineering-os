@@ -111,7 +111,9 @@ flowchart LR
   (`GET /api/v1/objectives/{id}/delivery`, polled every 5 s). **Propose plans for N ready** proposes a plan for each
   ready child from its effective workflow on the chosen checkout, using the existing plan API. Each plan is still
   approved on the child's Plan tab and runs in its own WorkGraph. There is no second scheduler, and failed children
-  do not block independent ones.
+  do not block independent ones. Proposal and approval are refused while a dependency is not completed. A dependency
+  that reopens after approval holds every unit of the dependant's WorkGraph not yet dispatched (running work
+  finishes) until it is completed again, and the child is shown as blocked before any plan or graph state.
 - AI acceptance check (#630): in Live, **Run AI acceptance check** queues a read-only agent run whose stored task is
   the item's specification (title, description and approved requirements with their acceptance criteria). An
   acceptance-scope workflow may optionally steer it, and is pinned by ID and version. The typed verdict per criterion

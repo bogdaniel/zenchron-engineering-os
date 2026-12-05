@@ -71,6 +71,20 @@ func (store *workGraphStore) childDeliveryLocked(child objective, dependencies m
 		row.State = deliveryCompleted
 		return row
 	}
+	// An open dependency is shown before any plan or graph state: it blocks approval and holds undispatched units.
+	for _, dependency := range child.DependsOn {
+		if found, ok := dependencies[dependency]; !ok || found.Status != "completed" {
+			title := found.Title
+			if !ok {
+				title = "an unavailable work item"
+			}
+			row.State, row.Reason = deliveryBlocked, "waits for "+title
+			if plans := store.plans[child.ID]; len(plans) > 0 {
+				row.PlanRevision, row.GraphID = plans[len(plans)-1].Revision, plans[len(plans)-1].GraphID
+			}
+			return row
+		}
+	}
 	if plans := store.plans[child.ID]; len(plans) > 0 {
 		latest := plans[len(plans)-1]
 		row.PlanRevision = latest.Revision
@@ -101,16 +115,6 @@ func (store *workGraphStore) childDeliveryLocked(child objective, dependencies m
 				row.State, row.Reason = deliveryExecuting, "its WorkGraph completed; mark the item completed when verified"
 				return row
 			}
-		}
-	}
-	for _, dependency := range child.DependsOn {
-		if found, ok := dependencies[dependency]; !ok || found.Status != "completed" {
-			title := found.Title
-			if !ok {
-				title = "an unavailable work item"
-			}
-			row.State, row.Reason = deliveryBlocked, "waits for "+title
-			return row
 		}
 	}
 	row.State = deliveryReady
