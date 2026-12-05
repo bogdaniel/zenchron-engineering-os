@@ -43,6 +43,8 @@ test('Live coverage moves from in delivery to delivered on acceptance and flags 
 
   coverage = await openStories();
   await expect(coverage).toContainText('Requirements coverage (1 of 1 delivered)');
+  // Coverage keeps a manual attestation distinct from WorkGraph-verified delivery.
+  await expect(coverage).toContainText('accepted (attested manually)');
   await page.evaluate(async ({ storyID, requirementID }) => {
     const response = await fetch(`/api/v1/stories/${storyID}/requirements/${requirementID}`, { method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },

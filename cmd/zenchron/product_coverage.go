@@ -17,8 +17,10 @@ type coverageItem struct {
 	Kind     string `json:"kind"`
 	Status   string `json:"status"`
 	Accepted bool   `json:"accepted"`
-	Revision int    `json:"revision"`
-	Stale    bool   `json:"stale"`
+	// AcceptanceBasis tells verified WorkGraph delivery apart from an attested manual acceptance.
+	AcceptanceBasis string `json:"acceptance_basis,omitempty"`
+	Revision        int    `json:"revision"`
+	Stale           bool   `json:"stale"`
 }
 
 // requirementCoverage reports how a confirmed requirement is delivered. Delivered means every delivering item is
@@ -62,7 +64,8 @@ func (store *storyStore) coverage(w http.ResponseWriter, r *http.Request) {
 					}
 					stale := ref.Revision < current.Revision
 					row.Items = append(row.Items, coverageItem{ID: candidate.ID, Title: candidate.Title, Kind: candidate.Kind,
-						Status: candidate.Status, Accepted: candidate.Acceptance != nil, Revision: ref.Revision, Stale: stale})
+						Status: candidate.Status, Accepted: candidate.Acceptance != nil, AcceptanceBasis: candidate.Acceptance.basis(),
+						Revision: ref.Revision, Stale: stale})
 					row.Impacted = row.Impacted || stale
 					// Work accepted against an older revision does not deliver the current requirement.
 					row.Delivered = row.Delivered && candidate.Acceptance != nil && !stale
@@ -122,26 +125,38 @@ func (store *objectiveStore) accept(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "acceptance needs an evidence statement of 1 to 2000 bytes: what was verified and how", http.StatusBadRequest)
 		return
 	}
+	// Final acceptance is a person's decision: never a worker, an agent or delegated automation.
+	if !localOrAuthorizedClient(r) {
+		http.Error(w, "acceptance is recorded only by a local or signed-in person", http.StatusForbidden)
+		return
+	}
 	access := accessFor(r)
 	id := strings.ToLower(r.PathValue("id"))
-	// Completed graphs and requirement revisions are read before the objective lock: graph code reads objectives under
-	// its own lock, and stories are locked before objectives.
+	// Completed graphs are read before any lock here: graph code reads objectives under its own lock.
 	graphIDs := store.completedGraphsOf(id)
 	basis := acceptanceVerified
 	if len(graphIDs) == 0 {
 		basis = acceptanceAttested
 	}
-	if current, found := store.get(id); found {
-		if stale := store.staleRequirement(current); stale != "" {
-			http.Error(w, "requirement "+stale+" changed after this item was approved; review the change before accepting", http.StatusConflict)
-			return
-		}
+	// The story lock is held through the commit (stories before objectives), so a requirement cannot change between
+	// the revision check and the acceptance being recorded.
+	if stories := store.products.stories; stories != nil {
+		stories.mu.Lock()
+		defer stories.mu.Unlock()
 	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	item, exists := store.items[id]
 	if !exists || !store.visible(access, item) {
 		http.NotFound(w, r)
+		return
+	}
+	if !store.mayAcceptLocked(access, item) {
+		http.Error(w, "acceptance needs access to every repository of the item's product", http.StatusForbidden)
+		return
+	}
+	if stale := store.staleRequirementLocked(item); stale != "" {
+		http.Error(w, "requirement "+stale+" changed after this item was approved; review the change before accepting", http.StatusConflict)
 		return
 	}
 	switch {
@@ -247,15 +262,28 @@ func (store *objectiveStore) openDescendantLocked(id string, depth int) string {
 	return ""
 }
 
-// staleRequirement returns the short ID of a requirement the item delivers that has a newer revision than the one
-// the item was approved against, or "". It takes the story lock and must be called without the objective lock.
-func (store *objectiveStore) staleRequirement(item objective) string {
+// mayAcceptLocked reports whether access may accept item: a person who can access every repository linked to the
+// item's product. This reuses the existing repository grants; there is no separate acceptance role.
+func (store *objectiveStore) mayAcceptLocked(access requestAccess, item objective) bool {
+	linked, exists := store.products.get(item.ProductID)
+	if item.ProductID == "" || !exists || store.runs == nil {
+		return true
+	}
+	for _, projectID := range linked.RepositoryIDs {
+		if remote, known := store.runs.registry.repositoryOf(projectID); known && !access.allows(remote) {
+			return false
+		}
+	}
+	return true
+}
+
+// staleRequirementLocked returns the short ID of a requirement the item delivers that has a newer revision than the one
+// the item was approved against, or "". The caller holds the story lock.
+func (store *objectiveStore) staleRequirementLocked(item objective) string {
 	stories := store.products.stories
 	if stories == nil || len(item.RequirementRefs) == 0 {
 		return ""
 	}
-	stories.mu.Lock()
-	defer stories.mu.Unlock()
 	for _, ref := range item.RequirementRefs {
 		requirement, found := stories.items[ref.StoryID].requirementByID(ref.RequirementID)
 		if found && len(requirement.Revisions) > ref.Revision {
@@ -263,4 +291,12 @@ func (store *objectiveStore) staleRequirement(item objective) string {
 		}
 	}
 	return ""
+}
+
+// basis returns how an acceptance was established, or "" when there is none.
+func (acceptance *objectiveAcceptance) basis() string {
+	if acceptance == nil {
+		return ""
+	}
+	return acceptance.Basis
 }
