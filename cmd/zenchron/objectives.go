@@ -34,6 +34,10 @@ type objective struct {
 	DependsOn []string `json:"depends_on,omitempty"`
 	// WorkflowID binds a reusable workflow to this item and, unless overridden, its descendants (#626).
 	WorkflowID string `json:"workflow_id,omitempty"`
+	// Decompositions are the AI passes that broke this Objective into Tasks (#627); DecomposedByRun names the pass
+	// run that created this item.
+	Decompositions  []decompositionPass `json:"decompositions,omitempty"`
+	DecomposedByRun string              `json:"decomposed_by_run,omitempty"`
 	// RequirementRefs pin the story requirement revisions an approved proposal delivered (#623).
 	RequirementRefs []requirementRef `json:"requirement_refs,omitempty"`
 }
@@ -58,6 +62,8 @@ type objectiveStore struct {
 	items    map[string]objective
 	path     string
 	products *productStore
+	// runs queues decomposition passes; nil in stores that never dispatch.
+	runs *agentRunStore
 }
 
 func newObjectiveStore(products *productStore) *objectiveStore {
@@ -159,6 +165,7 @@ func validStoredObjective(item objective) bool {
 }
 
 func (store *objectiveStore) list(w http.ResponseWriter, r *http.Request) {
+	store.admitDecompositions()
 	access := accessFor(r)
 	store.mu.RLock()
 	items := make([]objective, 0, len(store.items))
