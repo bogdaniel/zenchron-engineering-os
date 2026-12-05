@@ -44,6 +44,9 @@ type objective struct {
 	GitHubIssue *gitHubIssueLink `json:"github_issue,omitempty"`
 	// Acceptance is a person's acceptance after delivery (#630); leaving completed clears it.
 	Acceptance *objectiveAcceptance `json:"acceptance,omitempty"`
+	// ScopeRevision is the revision of the last scope change (title, description, parent, product or dependencies);
+	// only WorkGraphs planned at or after it are delivery evidence for the current scope. Zero means never changed.
+	ScopeRevision int `json:"scope_revision,omitempty"`
 	// AcceptanceChecks are advisory AI reviews against the acceptance criteria; they never accept by themselves.
 	AcceptanceChecks []acceptanceCheck `json:"acceptance_checks,omitempty"`
 	// RequirementRefs pin the story requirement revisions an approved proposal delivered (#623).
@@ -473,6 +476,9 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 		store.clearAncestorAcceptanceLocked(item.ParentID)
 	}
 	item.Revision++
+	if scopeChanged {
+		item.ScopeRevision = item.Revision
+	}
 	item.UpdatedAt = time.Now().UTC()
 	store.items[id] = item
 	if err := store.persistLocked(); err != nil {
