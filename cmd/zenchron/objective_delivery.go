@@ -2,9 +2,11 @@ package main
 
 import (
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Delivery states of a child work item under a composite Objective (#629). They are derived from the item, its
@@ -28,14 +30,20 @@ type childDelivery struct {
 	GraphID      string `json:"graph_id,omitempty"`
 	// Evidence (#630): what was observed for this child. None of it is acceptance on its own.
 	PullRequestURL string `json:"pull_request_url,omitempty"`
-	IssueURL       string `json:"issue_url,omitempty"`
-	IssueState     string `json:"issue_state,omitempty"`
-	Accepted       bool   `json:"accepted"`
+	// GraphIDs and PullRequestURLs cover every delivery cycle of the child, oldest first; GraphID and PullRequestURL
+	// are the current (latest) ones.
+	GraphIDs        []string `json:"graph_ids,omitempty"`
+	PullRequestURLs []string `json:"pull_request_urls,omitempty"`
+	IssueURL        string   `json:"issue_url,omitempty"`
+	IssueState      string   `json:"issue_state,omitempty"`
+	Accepted        bool     `json:"accepted"`
 	// CostUSD sums the provider-reported cost of the child's WorkGraph runs; CostUnknownRuns counts runs whose provider
 	// reported none, so a partial sum is never presented as the whole cost.
 	CostUSD         float64 `json:"cost_usd"`
 	CostKnownRuns   int     `json:"cost_known_runs"`
 	CostUnknownRuns int     `json:"cost_unknown_runs"`
+	// CostThisMonthUSD is the reported cost of runs created in the current UTC month, comparable to a monthly budget.
+	CostThisMonthUSD float64 `json:"cost_this_month_usd"`
 }
 
 // objectiveDelivery reports, for each direct child of an Objective, whether it is ready to plan, waiting for a
@@ -61,7 +69,7 @@ func (store *workGraphStore) objectiveDelivery(w http.ResponseWriter, r *http.Re
 	report := make([]childDelivery, 0, len(children))
 	for _, child := range children {
 		row := store.childDeliveryLocked(child, dependencies)
-		store.addPullRequestLocked(&row)
+		store.addEvidenceLocked(&row)
 		report = append(report, row)
 	}
 	store.mu.Unlock()
@@ -136,24 +144,42 @@ func (store *workGraphStore) childDeliveryLocked(child objective, dependencies m
 	return row
 }
 
-// addPullRequestLocked records the pull request the child's WorkGraph published, if any. The caller holds store.mu.
-func (store *workGraphStore) addPullRequestLocked(row *childDelivery) {
-	graph := store.graphs[row.GraphID]
-	if graph == nil {
-		return
-	}
-	// Graph lock, then run lock: the existing order used when claiming work.
-	for _, run := range store.runs.unitRuns(graph.ID) {
-		if run.Usage != nil && run.Usage.CostUSD != nil {
+// addEvidenceLocked records what every delivery cycle of the child produced, whatever its state: each approved
+// graph, each published pull request once, and the reported cost of each run once. The caller holds store.mu.
+func (store *workGraphStore) addEvidenceLocked(row *childDelivery) {
+	monthStart := time.Now().UTC()
+	monthStart = time.Date(monthStart.Year(), monthStart.Month(), 1, 0, 0, 0, 0, time.UTC)
+	seenRuns := map[string]bool{}
+	for _, plan := range store.plans[row.ID] {
+		graph := store.graphs[plan.GraphID]
+		if plan.GraphID == "" || graph == nil {
+			continue
+		}
+		row.GraphIDs = append(row.GraphIDs, graph.ID)
+		row.GraphID = graph.ID
+		for _, unit := range graph.Units {
+			if unit.PullRequestURL != "" && !slices.Contains(row.PullRequestURLs, unit.PullRequestURL) {
+				row.PullRequestURLs = append(row.PullRequestURLs, unit.PullRequestURL)
+			}
+		}
+		// Graph lock, then run lock: the existing order used when claiming work.
+		for id, run := range store.runs.unitRuns(graph.ID) {
+			if seenRuns[id] {
+				continue
+			}
+			seenRuns[id] = true
+			if run.Usage == nil || run.Usage.CostUSD == nil {
+				row.CostUnknownRuns++
+				continue
+			}
 			row.CostUSD += *run.Usage.CostUSD
 			row.CostKnownRuns++
-		} else {
-			row.CostUnknownRuns++
+			if !run.CreatedAt.Before(monthStart) {
+				row.CostThisMonthUSD += *run.Usage.CostUSD
+			}
 		}
 	}
-	for _, unit := range graph.Units {
-		if unit.PullRequestURL != "" {
-			row.PullRequestURL = unit.PullRequestURL
-		}
+	if len(row.PullRequestURLs) > 0 {
+		row.PullRequestURL = row.PullRequestURLs[len(row.PullRequestURLs)-1]
 	}
 }
