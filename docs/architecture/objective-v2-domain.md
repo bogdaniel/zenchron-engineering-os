@@ -34,6 +34,16 @@ flowchart LR
 would split an item from a child or a dependent is rejected. A `related` link type is not implemented. Many-to-many
 Story/Requirement provenance lands with #621/#622 and references work items by ID.
 
+## Workflow binding (#626)
+
+An item may carry `workflow_id`. When a plan is proposed without an explicit workflow or manual plan, the control plane
+uses the nearest binding walking from the item up its parents (Task or Subtask, then parent Objectives), then the
+product's default workflow, and otherwise proposes no compiled plan. The plan records `workflow_source` (for example
+`objective "Checkout"` or `product default`) beside the pinned `workflow_version`, so later workflow edits never change
+an approved or running plan. A binding that names a workflow that is not saved fails the proposal with an error naming
+the binding's owner. It never falls back to a lower-precedence workflow. Policy, review, budget and authority checks
+apply exactly as for any other plan.
+
 ## Migration and rollback
 
 Records written before v2 load with `kind=objective`, `revision=1` and no parent; they are rewritten with those fields
