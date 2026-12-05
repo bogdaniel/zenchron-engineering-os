@@ -127,7 +127,11 @@ flowchart LR
   Before calling GitHub, a durable creation reservation is saved and the creation is marked in flight, so a concurrent
   request gets 409. If GitHub's answer is lost, the reservation stays (shown as unconfirmed). The next create first
   scans the repository's recent issues (not search, which can lag) for the marker and links what it finds. Linking a
-  different issue over an unresolved creation is refused. One work item per issue per product. The Structure card shows the link, its last
+  different issue over an unresolved creation is refused.
+  When a work item's parent already tracks an issue in the same repository, the item's issue is attached as a native
+  GitHub sub-issue of it, and the Structure card says "sub-issue of #N". If GitHub refuses (for example, sub-issues
+  disabled), the link is kept and the reason is shown. Children linked before their parent are not attached
+  retroactively. One work item per issue per product. The Structure card shows the link, its last
   observed state and title, and **Refresh**. A closed issue never completes or accepts the item. GitHub calls run
   outside the objective lock. Fixture-based dashboard verification only; no real GitHub issue is created by the tests.
 - Decomposition (#627): **Decompose into Tasks…** (Live, product Objectives only; disabled with a reason in Mock and

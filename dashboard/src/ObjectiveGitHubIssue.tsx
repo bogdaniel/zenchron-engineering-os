@@ -37,7 +37,9 @@ export function GitHubIssueSummary({ item, onChanged }: { item: Objective; onCha
   return <span className="objective-github-issue">
     <a href={issue.url} target="_blank" rel="noreferrer">{issue.repository}#{issue.number}</a>
     <Badge size="xs" variant="light" color={issue.state === 'closed' ? 'gray' : 'teal'}>{issue.state}</Badge>
-    <small>“{issue.title}” · synced {new Date(issue.synced_at).toLocaleString()}</small>
+    <small>“{issue.title}” · synced {new Date(issue.synced_at).toLocaleString()}
+      {issue.parent_issue > 0 && ` · sub-issue of #${issue.parent_issue}`}</small>
+    {issue.sub_issue_problem && <small role="status">{issue.sub_issue_problem}</small>}
     <Button size="compact-xs" variant="subtle" loading={refreshing} onClick={() => void refresh()}
       aria-label={`Refresh GitHub issue ${issue.repository}#${issue.number}`}>Refresh</Button>
     {error && <Text role="alert" className="form-error">{error}</Text>}
