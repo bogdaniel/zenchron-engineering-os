@@ -75,6 +75,33 @@ func TestObjectiveHierarchyRejectsCyclesCrossProductAndStaleWrites(t *testing.T)
 	}
 }
 
+func TestObjectiveDependenciesRejectCyclesAndCrossProduct(t *testing.T) {
+	server := newMux()
+	_, first, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Catalog","kind":"task"}`)
+	code, second, text := send(t, server, http.MethodPost, "/api/v1/objectives",
+		`{"title":"Checkout","kind":"task","depends_on":["`+first.ID+`"]}`)
+	if code != http.StatusCreated || len(second.DependsOn) != 1 {
+		t.Fatalf("dependent create = %d %s", code, text)
+	}
+	if code, _, _ = send(t, server, http.MethodPatch, "/api/v1/objectives/"+first.ID,
+		`{"depends_on":["`+second.ID+`"]}`); code != http.StatusBadRequest {
+		t.Fatalf("dependency cycle = %d, want 400", code)
+	}
+	if code, _, _ = send(t, server, http.MethodPatch, "/api/v1/objectives/"+first.ID,
+		`{"depends_on":["`+first.ID+`"]}`); code != http.StatusBadRequest {
+		t.Fatalf("self dependency = %d, want 400", code)
+	}
+	_, product, _ := send(t, server, http.MethodPost, "/api/v1/products", `{"name":"Shop","repository_ids":[]}`)
+	if code, _, _ = send(t, server, http.MethodPatch, "/api/v1/objectives/"+first.ID,
+		`{"product_id":"`+product.ID+`"}`); code != http.StatusBadRequest {
+		t.Fatalf("product move splitting a dependent = %d, want 400", code)
+	}
+	if code, cleared, _ := send(t, server, http.MethodPatch, "/api/v1/objectives/"+second.ID,
+		`{"depends_on":[]}`); code != http.StatusOK || len(cleared.DependsOn) != 0 {
+		t.Fatalf("clear dependencies = %d %#v", code, cleared)
+	}
+}
+
 func TestLegacyObjectiveStateMigratesToV2(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "objectives.json")
 	legacy := `{"version":` + strconv.Itoa(stateFileVersion) + `,"items":{"0123456789abcdef0123456789abcdef":{

@@ -30,6 +30,8 @@ type objective struct {
 	ParentID string `json:"parent_id,omitempty"`
 	// Revision increments on every write; PATCH with expected_revision rejects stale edits.
 	Revision int `json:"revision"`
+	// DependsOn lists work items in the same product that must finish first; independent of hierarchy.
+	DependsOn []string `json:"depends_on,omitempty"`
 }
 
 // visible reports whether the caller may see and edit an objective. An objective follows its product;
@@ -83,6 +85,11 @@ func openObjectiveStore(path string, products *productStore) (*objectiveStore, e
 	}
 	for id, item := range state.Items {
 		parent, exists := state.Items[item.ParentID]
+		for _, dependency := range item.DependsOn {
+			if other, ok := state.Items[dependency]; !ok || dependency == id || other.ProductID != item.ProductID {
+				return nil, fmt.Errorf("load objectives: invalid dependency for %q", id)
+			}
+		}
 		if item.ParentID != "" && (!exists || !allowedParentKind(item.Kind, parent.Kind) || parent.ProductID != item.ProductID) {
 			return nil, fmt.Errorf("load objectives: invalid parent for %q", id)
 		}
@@ -161,14 +168,15 @@ func (store *objectiveStore) list(w http.ResponseWriter, r *http.Request) {
 
 func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Title       string `json:"title"`
-		Description string `json:"description"`
-		Owner       string `json:"owner"`
-		Product     string `json:"product"`
-		ProductID   string `json:"product_id"`
-		DueDate     string `json:"due_date"`
-		Kind        string `json:"kind"`
-		ParentID    string `json:"parent_id"`
+		Title       string   `json:"title"`
+		Description string   `json:"description"`
+		Owner       string   `json:"owner"`
+		Product     string   `json:"product"`
+		ProductID   string   `json:"product_id"`
+		DueDate     string   `json:"due_date"`
+		Kind        string   `json:"kind"`
+		ParentID    string   `json:"parent_id"`
+		DependsOn   []string `json:"depends_on"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
@@ -223,7 +231,7 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 		Owner: input.Owner, Product: input.Product, ProductID: input.ProductID,
 		Status: "in_progress", DueDate: input.DueDate,
 		CreatedAt: now, UpdatedAt: now, CreatedBy: accessFor(r).user,
-		Kind: input.Kind, ParentID: input.ParentID, Revision: 1,
+		Kind: input.Kind, ParentID: input.ParentID, Revision: 1, DependsOn: input.DependsOn,
 	}
 	store.mu.Lock()
 	// Recheck under the objective lock: archive also takes this lock to inspect linked objectives
@@ -237,7 +245,7 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 		}
 		item.Product = linked.Name
 	}
-	if err := store.checkParentLocked(accessFor(r), item, item.ParentID); err != nil {
+	if err := store.checkPlacementLocked(accessFor(r), item); err != nil {
 		store.mu.Unlock()
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -255,14 +263,15 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 
 func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Title       *string `json:"title"`
-		Description *string `json:"description"`
-		Owner       *string `json:"owner"`
-		DueDate     *string `json:"due_date"`
-		Status      *string `json:"status"`
-		Progress    *int    `json:"progress"`
-		ProductID   *string `json:"product_id"`
-		ParentID    *string `json:"parent_id"`
+		Title       *string   `json:"title"`
+		Description *string   `json:"description"`
+		Owner       *string   `json:"owner"`
+		DueDate     *string   `json:"due_date"`
+		Status      *string   `json:"status"`
+		Progress    *int      `json:"progress"`
+		ProductID   *string   `json:"product_id"`
+		ParentID    *string   `json:"parent_id"`
+		DependsOn   *[]string `json:"depends_on"`
 		// ExpectedRevision, when sent, must equal the stored revision or the edit is rejected as stale.
 		ExpectedRevision *int `json:"expected_revision"`
 	}
@@ -270,7 +279,7 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Title == nil && input.Description == nil && input.Owner == nil && input.DueDate == nil &&
-		input.Status == nil && input.Progress == nil && input.ProductID == nil && input.ParentID == nil {
+		input.Status == nil && input.Progress == nil && input.ProductID == nil && input.ParentID == nil && input.DependsOn == nil {
 		http.Error(w, "at least one objective field is required", http.StatusBadRequest)
 		return
 	}
@@ -375,12 +384,15 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 	if input.ParentID != nil {
 		item.ParentID = strings.ToLower(strings.TrimSpace(*input.ParentID))
 	}
-	if err := store.checkParentLocked(accessFor(r), item, item.ParentID); err != nil {
+	if input.DependsOn != nil {
+		item.DependsOn = *input.DependsOn
+	}
+	if err := store.checkPlacementLocked(accessFor(r), item); err != nil {
 		store.mu.Unlock()
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if item.ProductID != previous.ProductID && store.hasChildOutsideProductLocked(id, item.ProductID) {
+	if item.ProductID != previous.ProductID && store.hasRelationOutsideProductLocked(id, item.ProductID) {
 		store.mu.Unlock()
 		http.Error(w, "move child work items before changing the product", http.StatusBadRequest)
 		return
