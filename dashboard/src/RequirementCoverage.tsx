@@ -11,15 +11,17 @@ const coverageSchema = z.array(z.object({
     acceptance_basis: z.enum(['work_graphs', 'attestation', '']).default(''),
     revision: z.number(), stale: z.boolean() })),
 }));
+export type CoverageRow = z.infer<typeof coverageSchema>[number];
 
 /** Every confirmed requirement of the product and the work that delivers it (#630). */
-export function RequirementCoverage({ productID }: { productID: string }) {
-  const coverage = useQuery({ queryKey: ['coverage', productID], retry: false,
+export function RequirementCoverage({ productID, sample }: { productID: string; sample?: CoverageRow[] }) {
+  // Mock passes illustrative rows and never reads the control plane.
+  const coverage = useQuery({ queryKey: ['coverage', productID], retry: false, enabled: !sample,
     queryFn: () => storyRequest(`/api/v1/products/${encodeURIComponent(productID)}/coverage`, coverageSchema) });
-  if (coverage.isLoading) return <p role="status">Loading requirement coverage…</p>;
-  if (coverage.isError) return <div role="alert"><p>Could not load requirement coverage.</p>
+  if (!sample && coverage.isLoading) return <p role="status">Loading requirement coverage…</p>;
+  if (!sample && coverage.isError) return <div role="alert"><p>Could not load requirement coverage.</p>
     <Button size="compact-xs" variant="light" onClick={() => void coverage.refetch()}>Retry</Button></div>;
-  const rows = coverage.data ?? [];
+  const rows = sample ?? coverage.data ?? [];
   const delivered = rows.filter((row) => row.delivered).length;
   return <section className="story-requirements requirement-coverage" aria-label="Requirements coverage">
     <h4>Requirements coverage ({delivered} of {rows.length} delivered)</h4>
