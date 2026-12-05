@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Text, TextInput } from '@mantine/core';
+import { Button, Checkbox, Text, TextInput } from '@mantine/core';
 import { ReadOnlyRunRequest } from './ReadOnlyRunRequest';
 import type { Objective } from './objectivesView';
 
@@ -36,9 +36,11 @@ function AcceptanceDecision({ item, live, onChanged }: { item: Objective; live: 
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [evidence, setEvidence] = useState('');
+  const [attest, setAttest] = useState(false);
   if (item.acceptance) {
     return <span>Accepted by {item.acceptance.accepted_by} on {new Date(item.acceptance.accepted_at).toLocaleDateString()}
-      {` · revision ${item.acceptance.revision} · ${item.acceptance.evidence}`}</span>;
+      {` · revision ${item.acceptance.revision} · ${item.acceptance.basis === 'work_graphs'
+        ? `${item.acceptance.graph_ids.length} completed WorkGraph(s)` : 'manual evidence (attested)'} · ${item.acceptance.evidence}`}</span>;
   }
   if (item.status !== 'completed') return <span>Not accepted · complete the work first</span>;
   if (!live) return <span>Not accepted · acceptance is recorded in Live only</span>;
@@ -47,7 +49,7 @@ function AcceptanceDecision({ item, live, onChanged }: { item: Objective; live: 
     setError('');
     try {
       const response = await fetch(`/api/v1/objectives/${encodeURIComponent(item.id)}/accept`, { method: 'POST',
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expected_revision: item.revision, evidence }) });
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expected_revision: item.revision, evidence, ...(attest ? { attest: true } : {}) }) });
       if (!response.ok) throw new Error((await response.text()).trim() || `Request failed (${response.status})`);
       onChanged();
     } catch (cause) {
@@ -59,6 +61,8 @@ function AcceptanceDecision({ item, live, onChanged }: { item: Objective; live: 
   return <span className="objective-github-issue">Completed, not yet accepted
     <TextInput size="xs" aria-label={`Acceptance evidence for ${item.title}`} placeholder="What did you verify, and how?"
       value={evidence} maxLength={2000} onChange={(event) => setEvidence(event.currentTarget.value)} />
+    <Checkbox size="xs" checked={attest} onChange={(event) => setAttest(event.currentTarget.checked)}
+      label="No WorkGraph delivered this; I attest to the manual evidence" />
     <Button size="compact-xs" variant="light" color="teal" loading={saving} disabled={!evidence.trim()} onClick={() => void accept()}
       aria-label={`Accept ${item.title}`}>Accept</Button>
     {error && <Text role="alert" className="form-error">{error}</Text>}
