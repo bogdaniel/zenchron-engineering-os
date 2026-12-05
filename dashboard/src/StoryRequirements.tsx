@@ -1,10 +1,6 @@
 import { useState } from 'react';
-import type { FormEvent } from 'react';
-import { Badge, Button, Select } from '@mantine/core';
-import { useQuery } from '@tanstack/react-query';
-import { loadAgents } from './agentsData';
-import { loadProducts } from './productEditor';
-import { projectsSchema } from './projects';
+import { Badge, Button } from '@mantine/core';
+import { ReadOnlyRunRequest } from './ReadOnlyRunRequest';
 import { storyRequest, storySchema } from './storiesData';
 import type { Requirement, Story } from './storiesData';
 
@@ -63,49 +59,6 @@ function RequirementCard({ story, item, onSaved }: { story: Story; item: Require
   </li>;
 }
 
-function DiscoveryRequest({ story, onSaved }: { story: Story; onSaved: (story: Story) => void }) {
-  const agents = useQuery({ queryKey: ['agents'], queryFn: loadAgents, retry: false });
-  const products = useQuery({ queryKey: ['products'], queryFn: loadProducts, retry: false });
-  const projects = useQuery({ queryKey: ['projects'], retry: false,
-    queryFn: () => storyRequest('/api/v1/projects', projectsSchema) });
-  const [agentID, setAgentID] = useState('');
-  const [projectID, setProjectID] = useState('');
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const repositoryIDs = products.data?.find((product) => product.id === story.product_id)?.repository_ids ?? [];
-  const agentOptions = (agents.data ?? []).filter((agent) => agent.status === 'active' && !agent.tools.includes('code.write'))
-    .map((agent) => ({ value: agent.id, label: agent.name }));
-  const projectOptions = (projects.data ?? []).filter((project) => repositoryIDs.includes(project.id)
-    && project.worker_status === 'online').map((project) => ({ value: project.id, label: project.name }));
-  const running = story.discoveries.some((pass) => pass.status === 'running');
-
-  async function start(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSaving(true);
-    setError('');
-    try {
-      onSaved(await storyRequest(`/api/v1/stories/${encodeURIComponent(story.id)}/discovery`, storySchema,
-        { agent_id: agentID, project_id: projectID }));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not start discovery.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return <form className="story-discovery-request" onSubmit={start}>
-    <Select size="xs" label="Discovery agent (read-only)" data={agentOptions} value={agentID || null}
-      placeholder={agents.isError ? 'Agents unavailable' : agentOptions.length ? 'Choose an agent' : 'No read-only agent'}
-      onChange={(value) => setAgentID(value ?? '')} />
-    <Select size="xs" label="Product checkout" data={projectOptions} value={projectID || null}
-      placeholder={projectOptions.length ? 'Choose a checkout' : 'No online checkout of this product'}
-      onChange={(value) => setProjectID(value ?? '')} />
-    <Button type="submit" size="xs" loading={saving} disabled={!agentID || !projectID || running}>
-      {running ? 'Discovery running…' : 'Run AI discovery'}</Button>
-    {error && <p role="alert" className="work-unit-failure">{error}</p>}
-  </form>;
-}
-
 /** Sourced requirements of a story, AI discovery passes, and the person-only confirm/reject decisions (#622). */
 export function StoryRequirements({ story, onSaved }: { story: Story; onSaved: (story: Story) => void }) {
   return <section className="story-requirements" aria-label={`Requirements of ${story.title}`}>
@@ -122,6 +75,9 @@ export function StoryRequirements({ story, onSaved }: { story: Story; onSaved: (
           {pass.status}</Badge> {pass.agent_name} · {new Date(pass.created_at).toLocaleString()}
         {pass.problems.map((problem) => <small key={problem}>{problem}</small>)}
       </li>)}</ul>}
-    <DiscoveryRequest story={story} onSaved={onSaved} />
+    <ReadOnlyRunRequest productID={story.product_id} label="Run AI discovery" agentLabel="Discovery agent (read-only)" scope="discovery"
+      running={story.discoveries.some((pass) => pass.status === 'running')}
+      onStart={async (input) => onSaved(await storyRequest(`/api/v1/stories/${encodeURIComponent(story.id)}/discovery`,
+        storySchema, input))} />
   </section>;
 }

@@ -25,9 +25,15 @@ const objectiveSchema = z.object({
   parent_id: z.string().default(''),
   revision: z.number().int().positive().default(1),
   depends_on: z.array(z.string()).default([]),
+  workflow_id: z.string().default(''),
+  decompositions: z.array(z.object({
+    run_id: z.string(), agent_name: z.string(), created_at: z.string(),
+    status: z.enum(['running', 'admitted', 'failed']), created: z.array(z.string()).default([]),
+    problems: z.array(z.string()).default([]),
+  })).default([]),
+  decomposed_by_run: z.string().default(''),
   requirement_refs: z.array(z.object({ story_id: z.string(), requirement_id: z.string(), revision: z.number().int() }))
     .default([]),
-  workflow_id: z.string().default(''),
 });
 export const objectivesSchema = z.array(objectiveSchema);
 const objectiveFieldsSchema = z.object({
@@ -130,7 +136,10 @@ async function sendObjective(method: 'POST' | 'PATCH', path: string,
 /** Objectives from the control plane. Fields the API does not hold are left out so the page says Unavailable. */
 export function useLiveObjectives(enabled: boolean): ObjectivesSource {
   const queryClient = useQueryClient();
-  const objectives = useQuery({ queryKey: ['objectives'], queryFn: loadObjectives, enabled, retry: false });
+  // While a decomposition pass runs, reread so its backlog appears without a manual reload.
+  const objectives = useQuery({ queryKey: ['objectives'], queryFn: loadObjectives, enabled, retry: false,
+    refetchInterval: (query) => query.state.data?.some((item) => item.decompositions.some((pass) => pass.status === 'running'))
+      ? 3_000 : false });
   const products = useQuery({ queryKey: ['products'], queryFn: loadProducts, enabled, retry: false });
   const workflows = useQuery({ queryKey: ['workflows'], queryFn: loadWorkflows, enabled, retry: false });
   const items = objectives.data ?? [];

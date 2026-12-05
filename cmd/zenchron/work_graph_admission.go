@@ -34,6 +34,8 @@ type unitResult struct {
 	Plan         *planProposal          `json:"plan"`
 	Integration  *workerapi.MergeResult `json:"integration"`
 	Discovery    *discoveryResult       `json:"discovery"`
+	// Decomposition is the typed result of an Objective decomposition pass (#627); admission validates it.
+	Decomposition *decompositionResult `json:"decomposition"`
 }
 
 type reviewFinding struct {

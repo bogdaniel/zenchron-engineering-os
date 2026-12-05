@@ -71,6 +71,8 @@ case "$prompt" in
     result='{\"review\":{\"verdict\":\"block\",\"findings\":[{\"title\":\"E2E finding\",\"detail\":\"Address the finding.\",\"file\":\"unit-api.md\",\"line\":1,\"severity\":\"high\"}]}}' ;;
   *) result='{\"review\":{\"verdict\":\"accept\"}}' ;;
   esac ;;
+*'"decomposition":{"tasks"'*)
+  result='{\"decomposition\":{\"tasks\":[{\"key\":\"catalog\",\"title\":\"E2E catalog task\",\"subtasks\":[\"E2E catalog schema\"]},{\"key\":\"payments\",\"title\":\"E2E payments task\",\"depends_on\":[\"catalog\"]}]}}' ;;
 *'"discovery":{"requirements"'*)
   # A story discovery pass cites the first client conversation entry listed in its context.
   source=$(printf '%s' "$prompt" | sed -n 's/^- id \([0-9a-f]\{32\}\) \[conversation\].*/\1/p' | head -n 1)

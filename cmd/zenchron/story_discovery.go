@@ -61,7 +61,11 @@ type storyDiscovery struct {
 	Problems []string `json:"problems,omitempty"`
 	// EntryCount and RequirementRevisions pin what the run analyzed: entries are append-only, so the first
 	// EntryCount entries are exactly the ones it was given, and each requirement is shown at its pinned revision.
-	EntryCount           int            `json:"entry_count"`
+	EntryCount int `json:"entry_count"`
+	// WorkflowID, WorkflowVersion and Guidance pin the discovery workflow that steers this pass, if one was chosen.
+	WorkflowID           string         `json:"workflow_id,omitempty"`
+	WorkflowVersion      int            `json:"workflow_version,omitempty"`
+	Guidance             string         `json:"guidance,omitempty"`
 	RequirementRevisions map[string]int `json:"requirement_revisions,omitempty"`
 }
 
@@ -165,7 +169,11 @@ func (store *storyStore) discoveryContext(runID string) string {
 		if index < 0 {
 			continue
 		}
-		text, _ := store.discoveryInput(item, item.Discoveries[index])
+		pass := item.Discoveries[index]
+		text, _ := store.discoveryInput(item, pass)
+		if pass.Guidance != "" {
+			text += "\nDiscovery workflow to follow:\n" + pass.Guidance + "\n"
+		}
 		return text + discoveryContract
 	}
 	return ""

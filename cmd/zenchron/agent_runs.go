@@ -113,6 +113,9 @@ type agentRun struct {
 	ResultAttempt int    `json:"result_attempt,omitempty"`
 }
 
+// maxStoredPrompt bounds the task text stored with a run.
+const maxStoredPrompt = 5000
+
 type agentRunStore struct {
 	mu       sync.Mutex
 	items    map[string]agentRun
@@ -239,7 +242,7 @@ func validStoredAgentRun(item agentRun) bool {
 		item.AgentName != "" && item.ProjectName != "" && item.WorkerName != "" &&
 		validCommitSHA(item.CommitSHA) && validCommitSHA(item.CommitTreeSHA) &&
 		(item.CommitTreeSHA == "" || item.CommitSHA != "") &&
-		len(item.Prompt) > 0 && len(item.Prompt) <= 5000 && len(item.Output) <= 20000 && len(item.Error) <= workerapi.MaxRunErrorSize &&
+		len(item.Prompt) > 0 && len(item.Prompt) <= maxStoredPrompt && len(item.Output) <= 20000 && len(item.Error) <= workerapi.MaxRunErrorSize &&
 		len(item.PullRequestURL) <= 2048 && len(item.PullRequestError) <= 255 && item.PullRequestNumber >= 0 &&
 		(item.PullRequestURL == "" || (strings.HasPrefix(item.PullRequestURL, "https://github.com/") && item.PullRequestNumber > 0)) &&
 		(item.Status == "queued" || item.Status == "running" || item.Status == "succeeded" || item.Status == "failed" ||
@@ -344,7 +347,7 @@ func (store *agentRunStore) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input.AgentID, input.ProjectID, input.Prompt = strings.ToLower(input.AgentID), strings.ToLower(input.ProjectID), strings.TrimSpace(input.Prompt)
-	if !validHexID(input.AgentID) || !validHexID(input.ProjectID) || len(input.Prompt) > 5000 ||
+	if !validHexID(input.AgentID) || !validHexID(input.ProjectID) || len(input.Prompt) > maxStoredPrompt ||
 		input.IssueNumber < 0 || (input.Prompt == "" && input.IssueNumber == 0) {
 		http.Error(w, "agent, project, prompt, or issue is invalid", http.StatusBadRequest)
 		return

@@ -4,6 +4,7 @@ import { Badge, Button, Menu, MultiSelect, NumberInput, Progress, Select, Text, 
 import { IconActivity, IconAlertTriangle, IconCalendar, IconChecklist, IconCube, IconDots, IconFileText,
   IconGitPullRequest, IconHierarchy, IconLink, IconListCheck, IconShieldCheck, IconStar, IconTarget,
   IconUser } from '@tabler/icons-react';
+import { ObjectiveDecomposition } from './ObjectiveDecomposition';
 import { ObjectivePlanPanel } from './ObjectivePlanPanel';
 import { ObjectiveStructure, hasStructure, parentOptions } from './ObjectiveStructure';
 import { PanelCard } from './PanelCard';
@@ -197,6 +198,11 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
 }) {
   const details = source.view.details(item);
   const favorite = source.favorites?.ids.includes(item.id) ?? false;
+  const [decomposing, setDecomposing] = useState(false);
+  // Decomposition is a Live control-plane action on a product Objective; Mock never starts agent runs.
+  const decompositionUnavailable = sampleData ? 'Unavailable in Mock: decomposition starts a real agent run.'
+    : item.kind !== 'objective' ? 'Only Objectives are decomposed into Tasks.'
+      : !item.product_id ? 'Link the Objective to a product with repositories first.' : '';
 
   function navigateTabs(event: React.KeyboardEvent<HTMLButtonElement>) {
     navigateTabList(event, detailTabIDs, (nextTab) => {
@@ -233,6 +239,8 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
           <Menu.Target><button type="button" aria-label="More objective actions"><IconDots size={16} /></button></Menu.Target>
           <Menu.Dropdown>
             <Menu.Item disabled={editing} onClick={() => { onTab('overview'); onEditing(true); }}>Edit objective</Menu.Item>
+            <Menu.Item disabled={Boolean(decompositionUnavailable)} title={decompositionUnavailable || undefined}
+              onClick={() => setDecomposing(true)}>Decompose into Tasks…</Menu.Item>
             <Menu.Item onClick={() => onTab('pull-requests')}>View related PRs</Menu.Item>
             <Menu.Item onClick={() => onTab('activity')}>View activity</Menu.Item>
           </Menu.Dropdown>
@@ -265,6 +273,8 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
       onTab={onTab} onSelect={onSelect} />
       : tab === 'plan' ? <ObjectivePlanPanel objectiveID={item.id} productID={item.product_id} sampleData={sampleData} />
       : <ObjectiveTabPanel tab={tab} details={details} />}
+    {!decompositionUnavailable && <ObjectiveDecomposition item={item} opened={decomposing} onClose={() => setDecomposing(false)}
+      onStarted={() => source.retry?.()} />}
   </div>;
 }
 

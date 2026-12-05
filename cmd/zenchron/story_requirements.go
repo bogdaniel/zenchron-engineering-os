@@ -12,14 +12,20 @@ import (
 // requestDiscovery queues one read-only agent run over the story on a checkout of the story's product (#622).
 func (store *storyStore) requestDiscovery(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		AgentID   string `json:"agent_id"`
-		ProjectID string `json:"project_id"`
+		AgentID    string `json:"agent_id"`
+		ProjectID  string `json:"project_id"`
+		WorkflowID string `json:"workflow_id"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
 	}
 	item, ok := store.visibleStory(w, r, true)
 	if !ok {
+		return
+	}
+	guidance, version, err := scopedGuidance(store.products.workflows, strings.TrimSpace(input.WorkflowID), scopeDiscovery)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	access := accessFor(r)
@@ -60,6 +66,7 @@ func (store *storyStore) requestDiscovery(w http.ResponseWriter, r *http.Request
 	previous := item
 	item.Discoveries = append(slices.Clone(item.Discoveries), storyDiscovery{RunID: run.ID, AgentName: profile.Name,
 		EntryCount: len(item.Entries), RequirementRevisions: item.requirementRevisions(),
+		WorkflowID: strings.TrimSpace(input.WorkflowID), WorkflowVersion: version, Guidance: guidance,
 		RequestedBy: cmp.Or(access.user, "local"), CreatedAt: time.Now().UTC(), Status: "running"})
 	store.items[item.ID] = item
 	if err := store.persistLocked(); err != nil {

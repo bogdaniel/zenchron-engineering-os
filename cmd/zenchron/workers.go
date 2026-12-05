@@ -164,6 +164,7 @@ func newMuxWithStores(
 	if products.stories == nil {
 		products.stories = &storyStore{items: map[string]story{}, products: products}
 	}
+	objectives.runs = runs
 	mux := http.NewServeMux()
 	runs.graphs.routes(mux)
 	products.stories.runs, runs.stories, products.stories.objectives = runs, products.stories, objectives
@@ -206,6 +207,7 @@ func newMuxWithStores(
 	mux.HandleFunc("GET /api/v1/objectives", objectives.list)
 	mux.HandleFunc("POST /api/v1/objectives", objectives.create)
 	mux.HandleFunc("PATCH /api/v1/objectives/{id}", objectives.update)
+	mux.HandleFunc("POST /api/v1/objectives/{id}/decomposition", objectives.requestDecomposition)
 	mux.HandleFunc("GET /api/v1/workflows", workflows.list)
 	mux.HandleFunc("POST /api/v1/workflows", workflows.create)
 	mux.HandleFunc("PUT /api/v1/workflows/{id}", workflows.save)

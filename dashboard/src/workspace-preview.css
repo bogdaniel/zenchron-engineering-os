@@ -344,7 +344,7 @@
 .story-requirement-head, .story-requirement-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .story-requirement-head small { color: #a7a1b8; }
 .story-discoveries li { display: grid; gap: 2px; }
-.story-discovery-request { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; align-items: end; gap: 6px; }
+.story-discovery-request { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 6px; }
 .story-discovery-request [role="alert"] { grid-column: 1 / -1; }
 @media (max-width: 700px) { .story-discovery-request { grid-template-columns: minmax(0, 1fr); } }
 .story-discoveries-heading { margin: 4px 0 0; color: #d8d3e2; font-size: 11px; }
@@ -357,4 +357,7 @@
 .story-proposal-new { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr) auto; align-items: end; gap: 6px; }
 .story-proposal-new [role="alert"] { grid-column: 1 / -1; }
 @media (max-width: 700px) { .story-proposal-new { grid-template-columns: minmax(0, 1fr); } }
+.objective-decomposition-note { margin: 0 0 10px; color: #a7a1b8; font-size: 12px; }
+.objective-decomposition { font-size: 12px; }
+.objective-decomposition .story-discoveries small { display: block; color: #a7a1b8; }
 .story-upload { display: grid; gap: 4px; color: #a7a1b8; font-size: 11px; }
