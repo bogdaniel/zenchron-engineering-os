@@ -165,6 +165,19 @@ func (item *story) changeProposal(id, by string, change proposalChange) (int, er
 		if target < 0 || change.MergedInto == id || item.Proposals[target].Status != proposalProposed {
 			return http.StatusBadRequest, fmt.Errorf("merged_into must name another proposed proposal of this story")
 		}
+		// The target takes over every requirement of the merged proposal, so no requirement loses its proposal.
+		merged := item.Proposals[target]
+		for _, id := range next.RequirementIDs {
+			if !slices.Contains(merged.RequirementIDs, id) {
+				merged.RequirementIDs = append(slices.Clone(merged.RequirementIDs), id)
+			}
+		}
+		if err := item.checkProposal(merged); err != nil {
+			return http.StatusBadRequest, err
+		}
+		merged.Revision++
+		merged.UpdatedAt = time.Now().UTC()
+		item.Proposals[target] = merged
 		next.MergedInto, next.DecidedBy = change.MergedInto, by
 	default:
 		return http.StatusBadRequest, fmt.Errorf("status may be rejected or merged; approve through the approve action")

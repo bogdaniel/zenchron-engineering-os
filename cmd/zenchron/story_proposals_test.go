@@ -50,26 +50,29 @@ func TestStoryProposalApprovalCreatesTraceableObjectiveOnce(t *testing.T) {
 	}
 	withProposals := decodeStory(t, harness.call(http.MethodPost, proposals,
 		`{"title":"Payments","description":"Checkout payments.","requirement_ids":["`+confirmed+`"]}`))
-	withProposals = decodeStory(t, harness.call(http.MethodPost, proposals, `{"title":"Payments duplicate","requirement_ids":["`+confirmed+`"]}`))
+	secondConfirmed := decodeStory(t, harness.call(http.MethodPatch, "/api/v1/stories/"+item.ID+"/requirements/"+unconfirmed,
+		`{"status":"confirmed","expected_revision":1}`)).Requirements[1].ID
+	withProposals = decodeStory(t, harness.call(http.MethodPost, proposals, `{"title":"Couriers","requirement_ids":["`+secondConfirmed+`"]}`))
 	first, second := withProposals.Proposals[0], withProposals.Proposals[1]
 	merged := decodeStory(t, harness.call(http.MethodPatch, proposals+"/"+second.ID,
 		`{"status":"merged","merged_into":"`+first.ID+`","expected_revision":1}`))
-	if merged.Proposals[1].Status != proposalMerged || merged.Proposals[1].MergedInto != first.ID {
-		t.Fatalf("merged proposal = %#v", merged.Proposals[1])
+	if merged.Proposals[1].Status != proposalMerged || merged.Proposals[1].MergedInto != first.ID ||
+		len(merged.Proposals[0].RequirementIDs) != 2 || merged.Proposals[0].Revision != 2 {
+		t.Fatalf("merge must move requirements into its target: %#v", merged.Proposals)
 	}
-	if response := harness.call(http.MethodPost, proposals+"/"+first.ID+"/approve", `{"expected_revision":2}`); response.Code != http.StatusConflict {
-		t.Fatalf("approval of an unseen revision = %d, want 409", response.Code)
+	if response := harness.call(http.MethodPost, proposals+"/"+first.ID+"/approve", `{"expected_revision":1}`); response.Code != http.StatusConflict {
+		t.Fatalf("approval of a superseded revision = %d, want 409", response.Code)
 	}
-	approved := decodeStory(t, harness.call(http.MethodPost, proposals+"/"+first.ID+"/approve", `{"expected_revision":1}`))
+	approved := decodeStory(t, harness.call(http.MethodPost, proposals+"/"+first.ID+"/approve", `{"expected_revision":2}`))
 	if approved.Proposals[0].Status != proposalApproved || approved.Proposals[0].ObjectiveID != first.ID {
 		t.Fatalf("approved proposal = %#v", approved.Proposals[0])
 	}
 	work, exists := harness.store.graphs.objectives.get(first.ID)
-	if !exists || work.Kind != kindObjective || work.ProductID != item.ProductID || len(work.RequirementRefs) != 1 ||
+	if !exists || work.Kind != kindObjective || work.ProductID != item.ProductID || len(work.RequirementRefs) != 2 ||
 		work.RequirementRefs[0] != (requirementRef{StoryID: item.ID, RequirementID: confirmed, Revision: 2}) {
 		t.Fatalf("created objective = %#v (exists %v)", work, exists)
 	}
-	if response := harness.call(http.MethodPost, proposals+"/"+first.ID+"/approve", `{"expected_revision":2}`); response.Code != http.StatusConflict {
+	if response := harness.call(http.MethodPost, proposals+"/"+first.ID+"/approve", `{"expected_revision":3}`); response.Code != http.StatusConflict {
 		t.Fatalf("second approval = %d, want 409", response.Code)
 	}
 }
@@ -86,8 +89,8 @@ func TestStoryDiscoverySuggestsObjectivesOnlyForConfirmedRequirements(t *testing
 		t.Fatalf("discovery context lacks requirement ids:\n%s", command.Prompt)
 	}
 	result := `{"discovery":{"objectives":[
-		{"title":"Payments","rationale":"One outcome","kind":"objective","requirements":["`+confirmed+`"]},
-		{"title":"Couriers","kind":"objective","requirements":["`+unconfirmed+`"]}]}}`
+		{"title":"Payments","rationale":"One outcome","kind":"objective","requirements":["` + confirmed + `"]},
+		{"title":"Couriers","kind":"objective","requirements":["` + unconfirmed + `"]}]}}`
 	harness.report(command, workerapi.AgentRunResult{Status: "succeeded", BaseCommit: commit(9), Output: "Done.", Result: result})
 	admitted := decodeStory(t, harness.call(http.MethodGet, "/api/v1/stories/"+item.ID, ""))
 	if len(admitted.Proposals) != 1 || admitted.Proposals[0].Title != "Payments" ||
