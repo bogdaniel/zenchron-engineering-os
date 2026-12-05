@@ -35,6 +35,12 @@ func (store *workGraphStore) archiveProduct(w http.ResponseWriter, r *http.Reque
 			http.StatusConflict)
 		return
 	}
+	// Story writes recheck the product under the story lock, so archiving under it leaves no window for a story
+	// write to land on an archived product. Lock order: graphs, then stories, then products.
+	if stories := store.objectives.products.stories; stories != nil {
+		stories.mu.Lock()
+		defer stories.mu.Unlock()
+	}
 	archived, err := store.objectives.products.archive(access, id, time.Now().UTC())
 	store.mu.Unlock()
 	if err != nil {
