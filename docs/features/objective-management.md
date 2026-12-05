@@ -136,6 +136,9 @@ flowchart LR
   proposed before revision binding, items with a changed requirement, and paused or revoked delegations stay manual.
   The Plan tab says "approved automatically under <person>'s delegation". Review, publication, merges and acceptance
   are never delegated.
+- Structure tab (#631): the item's hierarchy, requirements, acceptance and GitHub issue live in the **Structure** detail
+  tab (`?tab=structure` deep link). Overview keeps its approved six-card layout and shows a one-line summary with a
+  **View structure** link. Following a link inside Structure keeps the Structure tab selected.
 - Acceptance (#630): the Structure card's **Acceptance** row lets a person accept a completed item whose descendants
   are all completed, bound to the revision they saw (409 when stale), with a required evidence statement. The record
   pins the accepted item revision and the completed WorkGraphs of the item and its descendants. Changing the item's

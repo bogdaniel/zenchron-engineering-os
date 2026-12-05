@@ -100,7 +100,7 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState(false);
   const [detailTab, setDetailTab] = useState<ObjectiveDetailTab>(() =>
-    new URLSearchParams(window.location.search).get('tab') === 'plan' ? 'plan' : 'overview');
+    (['plan', 'structure'] as const).find((tab) => tab === new URLSearchParams(window.location.search).get('tab')) ?? 'overview');
   const [selectedID, setSelectedID] = useState<string | null>(() => new URLSearchParams(window.location.search).get('objective'));
   const selectedIDRef = useRef(selectedID);
   selectedIDRef.current = selectedID;
@@ -152,7 +152,8 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
     selectedIDRef.current = item.id;
     setSelectedID(item.id);
     setEditing(false);
-    setDetailTab('overview');
+    // Following a link in the Structure tab stays on Structure; any other selection opens the overview.
+    setDetailTab((current) => current === 'structure' ? 'structure' : 'overview');
   }
 
   async function createObjective(values: ObjectiveInput) {
