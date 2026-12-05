@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,7 +19,9 @@ type fakeIssues struct {
 	mu      sync.Mutex
 	issues  []gitHubIssue
 	creates int
-	bodies  []string
+	// loseAnswer makes the next creation succeed on GitHub but fail for the caller.
+	loseAnswer bool
+	bodies     []string
 }
 
 func (fake *fakeIssues) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -33,16 +36,10 @@ func (fake *fakeIssues) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		http.NotFound(w, r)
-	case r.Method == http.MethodGet && r.URL.Path == "/search/issues":
-		_, quoted, _ := strings.Cut(r.URL.Query().Get("q"), "in:body ")
-		marker := strings.Trim(quoted, `"`)
-		var found []gitHubIssue
-		for _, issue := range fake.issues {
-			if marker != "" && strings.Contains(issue.Body, marker) {
-				found = append(found, issue)
-			}
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"items": found})
+	case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/shop/issues":
+		newestFirst := slices.Clone(fake.issues)
+		slices.Reverse(newestFirst)
+		_ = json.NewEncoder(w).Encode(newestFirst)
 	case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/shop/issues":
 		var input struct{ Title, Body string }
 		body, _ := io.ReadAll(r.Body)
@@ -52,6 +49,12 @@ func (fake *fakeIssues) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		issue := gitHubIssue{Number: 100 + fake.creates, Title: input.Title, Body: input.Body, State: "open",
 			HTMLURL: "https://github.com/acme/shop/issues/" + strconv.Itoa(100+fake.creates)}
 		fake.issues = append(fake.issues, issue)
+		if fake.loseAnswer {
+			// GitHub created the issue but the answer never arrived.
+			fake.loseAnswer = false
+			http.Error(w, "gateway timeout", http.StatusGatewayTimeout)
+			return
+		}
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(issue)
 	default:
@@ -104,15 +107,43 @@ func TestWorkItemGitHubIssuesLinkCreateOnceAndRefresh(t *testing.T) {
 		t.Fatalf("create issue = %d %s, creates %d", code, text, fake.creates)
 	}
 
-	// A retry after the link was lost (for example a failed write) finds the marked issue instead of opening another.
 	objectives := runs.graphs.objectives
+	// A concurrent creation for the same item is refused while one is in flight.
+	_, reports, _ := call(http.MethodPost, "/api/v1/objectives", `{"title":"Reports","kind":"task","product_id":"`+productID+`"}`)
+	objectives.mu.Lock()
+	objectives.issueInFlight = map[string]bool{reports.ID: true}
+	objectives.mu.Unlock()
+	if code, _, _ := call(http.MethodPost, "/api/v1/objectives/"+reports.ID+"/github-issue", `{"project_id":"`+testProjectID+`","create":true}`); code != http.StatusConflict {
+		t.Fatalf("concurrent creation = %d, want 409", code)
+	}
+	objectives.releaseIssue(reports.ID)
+
+	// GitHub creates the issue but the answer is lost: the reservation stays, and the retry links that issue.
+	fake.mu.Lock()
+	fake.loseAnswer = true
+	fake.mu.Unlock()
+	if code, pending, _ := call(http.MethodPost, "/api/v1/objectives/"+reports.ID+"/github-issue", `{"project_id":"`+testProjectID+`","create":true}`); code != http.StatusBadGateway {
+		t.Fatalf("lost answer = %d %#v, want 502", code, pending)
+	}
+	if reserved, _ := objectives.get(reports.ID); reserved.GitHubIssue == nil || !reserved.GitHubIssue.Pending {
+		t.Fatalf("the creation reservation was not kept: %#v", reserved.GitHubIssue)
+	}
+	if code, _, _ := call(http.MethodPost, "/api/v1/objectives/"+reports.ID+"/github-issue", `{"project_id":"`+testProjectID+`","number":7}`); code != http.StatusConflict {
+		t.Fatalf("linking another issue over an unresolved creation = %d, want 409", code)
+	}
+	code, reconciled, _ := call(http.MethodPost, "/api/v1/objectives/"+reports.ID+"/github-issue", `{"project_id":"`+testProjectID+`","create":true}`)
+	if code != http.StatusOK || reconciled.GitHubIssue.Pending || fake.creates != 2 || reconciled.GitHubIssue.Number != 102 {
+		t.Fatalf("reconciled creation = %d %#v, creates %d", code, reconciled.GitHubIssue, fake.creates)
+	}
+
+	// After a restart the reservation is durable and no longer in flight, so a create reconciles again.
 	objectives.mu.Lock()
 	lost := objectives.items[couriers.ID]
-	lost.GitHubIssue = nil
+	lost.GitHubIssue = &gitHubIssueLink{Repository: "acme/shop", Pending: true}
 	objectives.items[couriers.ID] = lost
 	objectives.mu.Unlock()
 	if code, again, _ := call(http.MethodPost, "/api/v1/objectives/"+couriers.ID+"/github-issue", `{"project_id":"`+testProjectID+`","create":true}`); code != http.StatusOK ||
-		fake.creates != 1 || again.GitHubIssue.Number != created.GitHubIssue.Number {
+		fake.creates != 2 || again.GitHubIssue.Number != created.GitHubIssue.Number {
 		t.Fatalf("retried creation = %d, creates %d", code, fake.creates)
 	}
 

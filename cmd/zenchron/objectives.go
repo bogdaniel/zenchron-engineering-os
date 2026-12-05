@@ -66,6 +66,8 @@ type objectiveStore struct {
 	products *productStore
 	// runs queues decomposition passes; nil in stores that never dispatch.
 	runs *agentRunStore
+	// issueInFlight marks GitHub issue creations running in this process; it is not persisted.
+	issueInFlight map[string]bool
 }
 
 func newObjectiveStore(products *productStore) *objectiveStore {

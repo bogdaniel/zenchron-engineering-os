@@ -108,8 +108,11 @@ flowchart LR
   revision); the API never accepts them from a create or edit request. See [Story workspace](story-workspace.md).
 - GitHub issues (#628): **GitHub issue…** (Live; disabled with a reason in Mock or once linked) links an existing
   issue or creates one in a GitHub repository of the item's active product. A created issue contains only the item's
-  title and description and a hidden `zenchron:work-item <id>` marker. A retry searches for that marker first, so it
-  does not open a second issue. One work item per issue per product. The Structure card shows the link, its last
+  title and description and a hidden `zenchron:work-item <id>` marker, and records the published item revision.
+  Before calling GitHub, a durable creation reservation is saved and the creation is marked in flight, so a concurrent
+  request gets 409. If GitHub's answer is lost, the reservation stays (shown as unconfirmed). The next create first
+  scans the repository's recent issues (not search, which can lag) for the marker and links what it finds. Linking a
+  different issue over an unresolved creation is refused. One work item per issue per product. The Structure card shows the link, its last
   observed state and title, and **Refresh**. A closed issue never completes or accepts the item. GitHub calls run
   outside the objective lock. Fixture-based dashboard verification only; no real GitHub issue is created by the tests.
 - Decomposition (#627): **Decompose into Tasks…** (Live, product Objectives only; disabled with a reason in Mock and
