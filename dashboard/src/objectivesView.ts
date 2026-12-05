@@ -38,6 +38,7 @@ const objectiveSchema = z.object({
     verdicts: z.array(z.object({ criterion: z.string(), met: z.boolean(), evidence: z.string() })).default([]),
   })).default([]),
   acceptance: z.object({ accepted_by: z.string(), accepted_at: z.string(), revision: z.number(), evidence: z.string(),
+    basis: z.enum(['work_graphs', 'attestation']).default('attestation'),
     graph_ids: z.array(z.string()).default([]) }).optional(),
   github_issue: z.object({
     repository: z.string(), number: z.number().int(), url: z.string(), title: z.string(), state: z.string(),

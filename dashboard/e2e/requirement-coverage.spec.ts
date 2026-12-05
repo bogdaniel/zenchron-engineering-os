@@ -35,8 +35,11 @@ test('Live coverage moves from in delivery to delivered on acceptance and flags 
   const structure = page.getByRole('region', { name: 'Structure' });
   await expect(structure).toContainText('Completed, not yet accepted');
   await structure.getByRole('textbox', { name: 'Acceptance evidence for Payments' }).fill('Demoed card and PayPal checkout');
+  // No WorkGraph delivered this item, so acceptance rests on an explicit attestation of the manual evidence.
+  await structure.getByRole('checkbox', { name: 'No WorkGraph delivered this; I attest to the manual evidence' }).check();
   await structure.getByRole('button', { name: 'Accept Payments' }).click();
   await expect(structure).toContainText('Accepted by');
+  await expect(structure).toContainText('manual evidence (attested)');
 
   coverage = await openStories();
   await expect(coverage).toContainText('Requirements coverage (1 of 1 delivered)');
