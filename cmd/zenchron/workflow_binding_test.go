@@ -14,6 +14,7 @@ func TestWorkflowBindingPrefersNearestItemThenProductAndRejectsBrokenBindings(t 
 	objectiveFlow := saveCompilableWorkflow(t, harness, "Objective flow")
 	taskFlow := saveCompilableWorkflow(t, harness, "Task flow")
 	products := harness.store.graphs.objectives.products
+	products.workflows = harness.store.graphs.workflows
 	configured := product{ID: strings.Repeat("d", 32), Name: "Shop", DefaultWorkflowID: productDefault.ID,
 		RepositoryIDs: []string{}, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
 	products.mu.Lock()
@@ -32,7 +33,17 @@ func TestWorkflowBindingPrefersNearestItemThenProductAndRejectsBrokenBindings(t 
 	epic := create(`{"title":"Checkout",` + product + `,"workflow_id":"` + objectiveFlow.ID + `"}`)
 	inherited := create(`{"title":"Payments","kind":"task",` + product + `,"parent_id":"` + epic.ID + `"}`)
 	overridden := create(`{"title":"Couriers","kind":"task",` + product + `,"parent_id":"` + epic.ID + `","workflow_id":"` + taskFlow.ID + `"}`)
-	broken := create(`{"title":"Reports","kind":"task",` + product + `,"parent_id":"` + epic.ID + `","workflow_id":"missing-flow"}`)
+	if response := harness.call(http.MethodPost, "/api/v1/objectives", `{"title":"Bad","kind":"task",`+product+`,"workflow_id":"missing-flow"}`); response.Code != http.StatusBadRequest {
+		t.Fatalf("binding an unsaved workflow = %d, want 400", response.Code)
+	}
+	broken := create(`{"title":"Reports","kind":"task",` + product + `,"parent_id":"` + epic.ID + `"}`)
+	// A binding can still break later (for example restored state naming a removed workflow); proposals report it.
+	objectives := harness.store.graphs.objectives
+	objectives.mu.Lock()
+	stale := objectives.items[broken.ID]
+	stale.WorkflowID = "missing-flow"
+	objectives.items[broken.ID] = stale
+	objectives.mu.Unlock()
 	standalone := create(`{"title":"Inventory","kind":"task",` + product + `}`)
 
 	for _, want := range []struct {
