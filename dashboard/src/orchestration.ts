@@ -48,7 +48,7 @@ const planSchema = z.object({
   product_configuration_revision: z.number().int().nonnegative().optional(),
   workflow_mode: z.enum(['compiled', 'guidance']).optional(),
   max_parallel: z.number().optional().default(0), units: list(planUnitSchema), problems: list(z.string()),
-  graph_id: z.string().optional(), created_at: z.string(), approved_by: z.string().optional(),
+  graph_id: z.string().optional(), created_at: z.string(), approved_by: z.string().optional(), auto_approved_by: z.string().optional(),
 });
 const workersSchema = z.array(z.object({
   id: z.string(), name: z.string(), status: z.enum(['online', 'offline']), providers: workerProvidersSchema,

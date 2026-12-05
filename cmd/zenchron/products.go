@@ -36,8 +36,10 @@ type product struct {
 	AccessRepositories map[string]string `json:"access_repositories,omitempty"`
 	// ArchivedAt marks a product removed from the catalog. Its record, history and knowledge are kept and its objectives
 	// keep their links; local checkouts and GitHub repositories are never touched by archiving.
-	ArchivedAt        *time.Time         `json:"archived_at,omitempty"`
-	ArchivedBy        string             `json:"archived_by,omitempty"`
+	ArchivedAt *time.Time `json:"archived_at,omitempty"`
+	ArchivedBy string     `json:"archived_by,omitempty"`
+	// Delegation is the product's plan-approval delegation (#629); nil means every plan is approved by hand.
+	Delegation        *planDelegation    `json:"delegation,omitempty"`
 	KnowledgeRevision int                `json:"knowledge_revision,omitempty"`
 	Knowledge         []productKnowledge `json:"knowledge,omitempty"`
 }

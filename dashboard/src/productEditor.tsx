@@ -14,6 +14,10 @@ export const productSchema = z.object({
   default_workflow_id: z.string().optional(),
   monthly_budget_cents: z.number().int().nonnegative().optional(),
   repository_ids: z.array(z.string()),
+  // Plan-approval delegation (#629); absent means every plan is approved by hand.
+  delegation: z.object({ delegated_by: z.string(), delegated_at: z.string(), paused: z.boolean().default(false),
+    workflow_ids: z.array(z.string()), agent_ids: z.array(z.string()), repository_ids: z.array(z.string()),
+    max_parallel: z.number().int(), max_plans_per_item: z.number().int(), max_runs_per_month: z.number().int() }).optional(),
   created_at: z.string(),
   updated_at: z.string(),
 });
