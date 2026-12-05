@@ -12,7 +12,9 @@ test('a Task plan uses its parent Objective workflow and says which record chose
     };
     const writer = await send('/api/v1/agents', { name: `Binding writer ${suffix}`, provider: 'codex-cli', model: 'default',
       tools: ['code.write'], system_prompt: 'Write code.', goal_prompt: 'Build it.' });
-    const workflow = await send('/api/v1/workflows', { name: `Checkout flow ${suffix}`, description: 'Build and integrate.' });
+    // Workflows list by name and Overview shows the first; a name that sorts last keeps this spec from replacing the
+    // workflow other specs expect in the shared E2E control plane.
+    const workflow = await send('/api/v1/workflows', { name: `zz E2E checkout flow ${suffix}`, description: 'Build and integrate.' });
     const node = (id: string, type: string, label: string, agentID = '') => ({ id, type, position: { x: 0, y: 0 },
       data: { label, description: label, agent_id: agentID, acceptance: type === 'agent-task' ? [`${label} works`] : [] } });
     const saved = await send(`/api/v1/workflows/${workflow.id}`, { name: workflow.name, description: workflow.description,
@@ -38,4 +40,7 @@ test('a Task plan uses its parent Objective workflow and says which record chose
   await expect(page.getByText(`chosen by the objective "${seeded.epicTitle}"`)).toBeVisible();
   await expect(page.getByText(`version ${seeded.version}`, { exact: false }).first()).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('workflow-binding-plan.png'), fullPage: true });
+  // Approve the plan so no proposal is left waiting in the shared E2E control plane, which other specs read.
+  await page.getByRole('button', { name: 'Approve plan and start' }).click();
+  await expect(page.getByRole('region', { name: /Work graph for Payments/ })).toBeVisible({ timeout: 60_000 });
 });
