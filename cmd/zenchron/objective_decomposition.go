@@ -28,6 +28,8 @@ type decompositionPass struct {
 	Status      string    `json:"status"`
 	Created     []string  `json:"created,omitempty"`
 	Problems    []string  `json:"problems,omitempty"`
+	// ObjectiveRevision is the Objective revision the run was given; a result for a changed Objective is refused.
+	ObjectiveRevision int `json:"objective_revision"`
 }
 
 // decompositionResult is the typed result a decomposition agent returns.
@@ -54,8 +56,8 @@ func (result decompositionResult) problems() error {
 		keys[task.Key] = true
 	}
 	for _, task := range result.Tasks {
-		for _, dependency := range task.DependsOn {
-			if !keys[dependency] || dependency == task.Key {
+		for index, dependency := range task.DependsOn {
+			if !keys[dependency] || dependency == task.Key || slices.Contains(task.DependsOn[:index], dependency) {
 				return fmt.Errorf("task %q depends on unknown key %q", task.Key, dependency)
 			}
 		}
@@ -103,7 +105,7 @@ func (store *objectiveStore) requestDecomposition(w http.ResponseWriter, r *http
 		http.Error(w, message, status)
 		return
 	}
-	status, message = store.recordDecomposition(id, decompositionPass{RunID: run.ID, AgentName: profile.Name,
+	status, message = store.recordDecomposition(id, decompositionPass{RunID: run.ID, AgentName: profile.Name, ObjectiveRevision: item.Revision,
 		RequestedBy: cmp.Or(access.user, "local"), CreatedAt: time.Now().UTC(), Status: "running"})
 	if status != 0 {
 		if _, cancelStatus, cancelMessage := store.runs.cancelRun(run.ID); cancelStatus != 0 {
@@ -224,6 +226,8 @@ func (store *objectiveStore) admitPassLocked(item objective, pass decompositionP
 		pass.Status, pass.Problems = "failed", []string{"The decomposition run did not finish: " + cmp.Or(run.Error, run.Status)}
 	case err != nil || result.Decomposition == nil:
 		pass.Status, pass.Problems = "failed", []string{"The agent reported no decomposition: " + cmp.Or(errorText(err), "the result carried none")}
+	case item.Revision != pass.ObjectiveRevision:
+		pass.Status, pass.Problems = "failed", []string{"The Objective changed after this decomposition was requested; request a new pass"}
 	default:
 		created, err := store.createBacklogLocked(item, *result.Decomposition, run)
 		pass.Status, pass.Created = "admitted", created
@@ -234,12 +238,15 @@ func (store *objectiveStore) admitPassLocked(item objective, pass decompositionP
 	return pass
 }
 
-// createBacklogLocked adds the Tasks and Subtasks of a validated result under parent and returns their IDs.
+// createBacklogLocked adds the Tasks and Subtasks of a result under parent, all or nothing, and returns their IDs.
+// The batch is built on a copy and checked with the same rules as loading (record validity, hierarchy, delivery
+// cycles) before it replaces the store's items, so admitted AI output can never make the state unloadable.
 func (store *objectiveStore) createBacklogLocked(parent objective, result decompositionResult, run agentRun) ([]string, error) {
 	if err := result.problems(); err != nil {
 		return nil, err
 	}
 	now := time.Now().UTC()
+	batch := maps.Clone(store.items)
 	ids := map[string]string{}
 	var created []string
 	add := func(item objective) error {
@@ -251,35 +258,40 @@ func (store *objectiveStore) createBacklogLocked(parent objective, result decomp
 		item.CreatedAt, item.UpdatedAt, item.Revision, item.CreatedBy = now, now, 1, parent.CreatedBy
 		// An agent is not an owner: the item stays unassigned and records the pass that created it.
 		item.DecomposedByRun = run.ID
-		store.items[id] = item
+		batch[id] = item
 		created = append(created, id)
 		return nil
-	}
-	// A failure part-way removes what this result already added, so a pass never leaves half a backlog.
-	undo := func(err error) ([]string, error) {
-		for _, id := range created {
-			delete(store.items, id)
-		}
-		return nil, err
 	}
 	for _, task := range result.Tasks {
 		if err := add(objective{Title: strings.TrimSpace(task.Title), Description: task.Description, Kind: kindTask,
 			ParentID: parent.ID}); err != nil {
-			return undo(err)
+			return nil, err
 		}
 		ids[task.Key] = created[len(created)-1]
 		for _, title := range task.Subtasks {
 			if err := add(objective{Title: strings.TrimSpace(title), Kind: kindSubtask, ParentID: ids[task.Key]}); err != nil {
-				return undo(err)
+				return nil, err
 			}
 		}
 	}
 	for _, task := range result.Tasks {
-		created := store.items[ids[task.Key]]
+		item := batch[ids[task.Key]]
 		for _, dependency := range task.DependsOn {
-			created.DependsOn = append(created.DependsOn, ids[dependency])
+			item.DependsOn = append(item.DependsOn, ids[dependency])
 		}
-		store.items[created.ID] = created
+		batch[item.ID] = item
 	}
+	for _, id := range created {
+		if !validStoredObjective(batch[id]) {
+			return nil, fmt.Errorf("the result contains an invalid work item %q", truncateUTF8(batch[id].Title, 80))
+		}
+	}
+	if err := hierarchyProblem(batch); err != nil {
+		return nil, fmt.Errorf("the result breaks the hierarchy: %w", err)
+	}
+	if deliveryCycle(batch) {
+		return nil, fmt.Errorf("the result's dependencies form a cycle")
+	}
+	store.items = batch
 	return created, nil
 }

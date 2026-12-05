@@ -102,15 +102,17 @@ func openObjectiveStore(path string, products *productStore) (*objectiveStore, e
 		}
 	}
 	for id, item := range state.Items {
-		parent, exists := state.Items[item.ParentID]
 		for _, dependency := range item.DependsOn {
 			if other, ok := state.Items[dependency]; !ok || dependency == id || other.ProductID != item.ProductID {
 				return nil, fmt.Errorf("load objectives: invalid dependency for %q", id)
 			}
 		}
-		if item.ParentID != "" && (!exists || !allowedParentKind(item.Kind, parent.Kind) || parent.ProductID != item.ProductID) {
-			return nil, fmt.Errorf("load objectives: invalid parent for %q", id)
-		}
+	}
+	if err := hierarchyProblem(state.Items); err != nil {
+		return nil, fmt.Errorf("load objectives: %w", err)
+	}
+	if deliveryCycle(state.Items) {
+		return nil, fmt.Errorf("load objectives: dependencies and hierarchy form a delivery cycle")
 	}
 	store.items = state.Items
 	return store, nil

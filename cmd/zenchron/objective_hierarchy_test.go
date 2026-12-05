@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -99,6 +100,58 @@ func TestObjectiveDependenciesRejectCyclesAndCrossProduct(t *testing.T) {
 	if code, cleared, _ := send(t, server, http.MethodPatch, "/api/v1/objectives/"+second.ID,
 		`{"depends_on":[]}`); code != http.StatusOK || len(cleared.DependsOn) != 0 {
 		t.Fatalf("clear dependencies = %d %#v", code, cleared)
+	}
+}
+
+func TestMixedHierarchyAndDependencyCyclesAreRejected(t *testing.T) {
+	server := newMux()
+	_, epic, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Checkout"}`)
+	_, task, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Payments","kind":"task","parent_id":"`+epic.ID+`"}`)
+	if code, _, text := send(t, server, http.MethodPatch, "/api/v1/objectives/"+task.ID,
+		`{"depends_on":["`+epic.ID+`"]}`); code != http.StatusBadRequest {
+		t.Fatalf("child depending on its parent = %d %s, want 400", code, text)
+	}
+	_, other, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Reports"}`)
+	send(t, server, http.MethodPatch, "/api/v1/objectives/"+other.ID, `{"depends_on":["`+epic.ID+`"]}`)
+	if code, _, text := send(t, server, http.MethodPatch, "/api/v1/objectives/"+task.ID,
+		`{"depends_on":["`+other.ID+`"]}`); code != http.StatusBadRequest {
+		t.Fatalf("child waiting on an item that waits on its parent = %d %s, want 400", code, text)
+	}
+	if code, _, _ := send(t, server, http.MethodPost, "/api/v1/objectives",
+		`{"title":"Late","kind":"task","parent_id":"`+epic.ID+`","depends_on":["`+epic.ID+`"]}`); code != http.StatusBadRequest {
+		t.Fatalf("created child depending on its parent = %d, want 400", code)
+	}
+}
+
+func TestMalformedPersistedHierarchyIsRefusedAtStartup(t *testing.T) {
+	record := func(id, kind, parent string) string {
+		return `"` + id + `":{"id":"` + id + `","title":"t","status":"in_progress","created_at":"2026-01-01T00:00:00Z",` +
+			`"updated_at":"2026-01-01T00:00:00Z","kind":"` + kind + `","parent_id":"` + parent + `","revision":1}`
+	}
+	a, b, c := strings.Repeat("a", 32), strings.Repeat("b", 32), strings.Repeat("c", 32)
+	deep := []string{}
+	for index := 0; index <= maxHierarchyDepth; index++ {
+		id := fmt.Sprintf("%032x", index+1)
+		parent := ""
+		if index > 0 {
+			parent = fmt.Sprintf("%032x", index)
+		}
+		deep = append(deep, record(id, kindObjective, parent))
+	}
+	for name, items := range map[string]string{
+		"two-item cycle":     record(a, kindObjective, b) + "," + record(b, kindObjective, a),
+		"three-item cycle":   record(a, kindObjective, b) + "," + record(b, kindObjective, c) + "," + record(c, kindObjective, a),
+		"parentless subtask": record(a, kindSubtask, ""),
+		"too deep":           strings.Join(deep, ","),
+	} {
+		path := filepath.Join(t.TempDir(), "objectives.json")
+		state := `{"version":` + strconv.Itoa(stateFileVersion) + `,"items":{` + items + `}}`
+		if err := os.WriteFile(path, []byte(state), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := openObjectiveStore(path, newProductStore()); err == nil {
+			t.Fatalf("%s: malformed hierarchy loaded", name)
+		}
 	}
 }
 
