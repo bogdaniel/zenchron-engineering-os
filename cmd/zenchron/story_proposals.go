@@ -223,3 +223,10 @@ func (item *story) changeProposal(id, by string, change proposalChange) (int, er
 	item.Proposals[index] = next
 	return 0, nil
 }
+
+// proposalReceipt records which story and which exact proposal revision an approval created a work item from, so
+// recovering an interrupted approval never attributes it to a later edit of the proposal.
+type proposalReceipt struct {
+	StoryID  string `json:"story_id"`
+	Revision int    `json:"revision"`
+}
