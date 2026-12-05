@@ -33,6 +33,23 @@ flowchart LR
 Typed dependencies (`depends_on`, `related`) are separate from hierarchy and land with #624. Many-to-many
 Story/Requirement provenance lands with #621/#622 and references work items by ID.
 
+## Authority boundaries
+
+Each step reuses an existing authority check; none implies the next. Product visibility (`product.visible`) gates
+every read and write of product records. GitHub repository grants (`access.allows`) gate every repository action.
+
+| Step | Who decides | What it may do | What it never does |
+|---|---|---|---|
+| Story entry (#621) | Any caller who can see the product | Append client material | Edit or delete earlier entries |
+| Requirement discovery (#622) | Read-only agent run, requested by a person | Propose requirements and questions | Confirm a requirement, change files |
+| Requirement confirmation | A person, on the revision read | Mark confirmed or rejected | — |
+| Objective proposal approval (#623) | A person, on the revision read | Create the Objective or Task with pinned requirement revisions | Dispatch work |
+| Decomposition (#627) | Read-only agent run within an existing Objective | Add Tasks and Subtasks to that Objective | Create external records, dispatch work |
+| GitHub issue link or create (#628) | A local or signed-in person with repository access | Publish the item's title and description | Publish stories, requirements or attachments; accept work |
+| Plan approval | Existing plan approval | Start one WorkGraph per item | Publish or merge outside existing gates |
+| Publication and merge | Existing governed publication and merge authority | Unchanged | — |
+| Acceptance (#630) | A person, on the revision read, after all descendants complete | Record acceptance | Follow automatically from merged PRs or closed issues |
+
 ## Migration and rollback
 
 Records written before v2 load with `kind=objective`, `revision=1` and no parent; they are rewritten with those fields
