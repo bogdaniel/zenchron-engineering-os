@@ -3,6 +3,7 @@ import { z } from 'zod';
 const entrySchema = z.object({
   id: z.string(), kind: z.string(), text: z.string(), replies_to: z.string().default(''),
   author: z.string(), created_at: z.string(),
+  attachment: z.object({ name: z.string(), content_type: z.string(), size: z.number(), sha256: z.string() }).optional(),
 });
 const revisionSchema = z.object({
   revision: z.number().int(), statement: z.string(), acceptance_criteria: z.array(z.string()).default([]),
