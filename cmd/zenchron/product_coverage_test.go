@@ -64,4 +64,3 @@ func TestRequirementCoverageAcceptanceAndChangeImpact(t *testing.T) {
 		t.Fatalf("reopening kept the acceptance: %#v", reopened.Acceptance)
 	}
 }
-
