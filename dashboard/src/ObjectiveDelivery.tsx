@@ -12,8 +12,16 @@ const deliverySchema = z.array(z.object({
   state: z.enum(['ready', 'blocked', 'planned', 'executing', 'needs_attention', 'completed']),
   reason: z.string().default(''), plan_revision: z.number().default(0), graph_id: z.string().default(''),
   pull_request_url: z.string().default(''), issue_url: z.string().default(''), issue_state: z.string().default(''),
-  accepted: z.boolean().default(false),
+  accepted: z.boolean().default(false), cost_usd: z.number().default(0), cost_known_runs: z.number().default(0),
+  cost_unknown_runs: z.number().default(0),
 }));
+const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+/** Reported cost, never presenting a partial sum as the whole. */
+function costText(usd: number, known: number, unknown: number) {
+  if (!known && !unknown) return 'No runs yet';
+  if (!known) return 'Cost not reported';
+  return `${money.format(usd)}${unknown ? ` + ${unknown} run${unknown === 1 ? '' : 's'} without reported cost` : ''}`;
+}
 const stateTone: Record<string, string> = { ready: 'violet', blocked: 'gray', planned: 'blue', executing: 'teal',
   needs_attention: 'orange', completed: 'green' };
 
@@ -56,6 +64,8 @@ export function ObjectiveDelivery({ objectiveID, productID }: { objectiveID: str
   if (!rows.length) return null;
   return <section className="story-requirements objective-delivery" aria-label="Child delivery">
     <h4>Child delivery ({rows.filter((row) => row.state === 'completed').length} of {rows.length} completed)</h4>
+    <p className="story-requirements-note">Reported cost: {costText(rows.reduce((sum, row) => sum + row.cost_usd, 0),
+      rows.reduce((sum, row) => sum + row.cost_known_runs, 0), rows.reduce((sum, row) => sum + row.cost_unknown_runs, 0))}</p>
     <ul className="story-requirement-list">{rows.map((row) => <li key={row.id} className="story-requirement">
       <div className="story-requirement-head">
         <Badge size="xs" variant="light" color={stateTone[row.state]}>{row.state.replace('_', ' ')}</Badge>
@@ -64,6 +74,7 @@ export function ObjectiveDelivery({ objectiveID, productID }: { objectiveID: str
         {row.pull_request_url && <a href={row.pull_request_url} target="_blank" rel="noreferrer">Pull request</a>}
         {row.issue_url && <a href={row.issue_url} target="_blank" rel="noreferrer">Issue ({row.issue_state})</a>}
         <small>{row.accepted ? 'Accepted' : 'Not accepted'}</small>
+        <small>{costText(row.cost_usd, row.cost_known_runs, row.cost_unknown_runs)}</small>
       </div>
     </li>)}</ul>
     <div className="objective-github-actions">

@@ -115,7 +115,8 @@ flowchart LR
   ready child from its effective workflow on the chosen checkout, using the existing plan API. Each plan is still
   approved on the child's Plan tab and runs in its own WorkGraph. Each row also shows the evidence observed for the
   child (#630): its published pull request, its GitHub issue and state, and whether a person accepted it. None of this
-  counts as acceptance by itself. There is no second scheduler, and failed children
+  counts as acceptance by itself. Each child also shows the provider-reported cost of its WorkGraph runs (#629), and the
+  panel shows the total. Runs without a reported cost are counted separately, never as zero. There is no second scheduler, and failed children
   do not block independent ones.
 - Acceptance (#630): the Structure card's **Acceptance** row lets a person accept a completed item whose descendants
   are all completed, bound to the revision they saw (409 when stale), with a required evidence statement. The record

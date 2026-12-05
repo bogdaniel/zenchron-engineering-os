@@ -31,6 +31,11 @@ type childDelivery struct {
 	IssueURL       string `json:"issue_url,omitempty"`
 	IssueState     string `json:"issue_state,omitempty"`
 	Accepted       bool   `json:"accepted"`
+	// CostUSD sums the provider-reported cost of the child's WorkGraph runs; CostUnknownRuns counts runs whose provider
+	// reported none, so a partial sum is never presented as the whole cost.
+	CostUSD         float64 `json:"cost_usd"`
+	CostKnownRuns   int     `json:"cost_known_runs"`
+	CostUnknownRuns int     `json:"cost_unknown_runs"`
 }
 
 // objectiveDelivery reports, for each direct child of an Objective, whether it is ready to plan, waiting for a
@@ -55,7 +60,9 @@ func (store *workGraphStore) objectiveDelivery(w http.ResponseWriter, r *http.Re
 	store.mu.Lock()
 	report := make([]childDelivery, 0, len(children))
 	for _, child := range children {
-		report = append(report, store.childDeliveryLocked(child, dependencies))
+		row := store.childDeliveryLocked(child, dependencies)
+		store.addPullRequestLocked(&row)
+		report = append(report, row)
 	}
 	store.mu.Unlock()
 	order := map[string]int{deliveryAttention: 0, deliveryReady: 1, deliveryExecuting: 2, deliveryPlanned: 3,
@@ -75,7 +82,6 @@ func (store *workGraphStore) childDeliveryLocked(child objective, dependencies m
 	if child.GitHubIssue != nil {
 		row.IssueURL, row.IssueState = child.GitHubIssue.URL, child.GitHubIssue.State
 	}
-	defer store.addPullRequestLocked(&row)
 	if child.Status == "completed" {
 		row.State = deliveryCompleted
 		return row
@@ -131,6 +137,15 @@ func (store *workGraphStore) addPullRequestLocked(row *childDelivery) {
 	graph := store.graphs[row.GraphID]
 	if graph == nil {
 		return
+	}
+	// Graph lock, then run lock: the existing order used when claiming work.
+	for _, run := range store.runs.unitRuns(graph.ID) {
+		if run.Usage != nil && run.Usage.CostUSD != nil {
+			row.CostUSD += *run.Usage.CostUSD
+			row.CostKnownRuns++
+		} else {
+			row.CostUnknownRuns++
+		}
 	}
 	for _, unit := range graph.Units {
 		if unit.PullRequestURL != "" {
