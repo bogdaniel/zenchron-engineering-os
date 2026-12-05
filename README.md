@@ -77,6 +77,7 @@ Feature docs:
 - [Settings and integrations](docs/features/system-settings-and-integrations.md)
 - [Engineering reports](docs/features/engineering-reports.md)
 - [Product workspace](docs/features/product-workspace.md)
+- [Story workspace](docs/features/story-workspace.md)
 - [Canonical managed installation and self-update](docs/features/local-preview.md)
 - [GitHub issue sync and pull-request reviews](docs/features/github-review-sync.md)
 - [GitHub webhooks: reviews and CI results](docs/features/github-webhooks.md)

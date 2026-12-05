@@ -6,7 +6,7 @@ import { Badge, Button, Menu, Modal, Progress, Text, TextInput } from '@mantine/
 import {
   IconActivity, IconAffiliate, IconApps, IconBook, IconBrandFigma, IconBrandGithub, IconCalendarTime, IconChartBar,
   IconChevronDown, IconChevronRight, IconCode, IconCube, IconDots, IconFileText, IconFilter, IconFolder,
-  IconGitBranch, IconHierarchy, IconHistory, IconHome, IconLink, IconMap2,
+  IconGitBranch, IconHierarchy, IconHistory, IconHome, IconLink, IconMap2, IconMessages,
   IconPlayerPlay, IconRocket, IconSearch, IconShare, IconStack2, IconStar, IconTarget, IconUsers,
 } from '@tabler/icons-react';
 import { MetricCard } from './MetricCard';
@@ -18,6 +18,7 @@ import { useMockWorkspace } from './workspace-preview-data';
 import { useLiveWorkspace } from './workspaceView';
 import { WorkspaceExecution } from './WorkspaceExecution';
 import { WorkspaceProductKnowledge } from './WorkspaceProductKnowledge';
+import { WorkspaceStories } from './WorkspaceStories';
 import { WorkspaceObjectiveStart } from './WorkspaceObjectiveStart';
 import type { WorkspaceFacts, WorkspaceNote, WorkspaceObjectiveRow, WorkspaceStatusRow } from './workspaceView';
 import './workspace-preview.css';
@@ -26,14 +27,14 @@ interface WorkspacePageProps extends WorkspaceFacts {
   designPreview?: boolean;
 }
 
-const tabs = ['Overview', 'Objectives', 'Repos', 'Files', 'Decisions', 'History', 'Knowledge', 'Configuration', 'Templates'] as const;
+const tabs = ['Overview', 'Stories', 'Objectives', 'Repos', 'Files', 'Decisions', 'History', 'Knowledge', 'Configuration', 'Templates'] as const;
 type WorkspaceTab = typeof tabs[number];
 const workspaceFoci = {
   'All sections': {
     tabs,
     overview: ['roadmap', 'objectives', 'repositories', 'linked-workflows', 'files', 'people', 'release', 'decisions', 'analytics', 'configuration-history'],
   },
-  'Product owner': { tabs: ['Overview', 'Objectives', 'Decisions', 'Knowledge', 'Configuration'], overview: ['roadmap', 'objectives', 'decisions', 'analytics', 'configuration-history'] },
+  'Product owner': { tabs: ['Overview', 'Stories', 'Objectives', 'Decisions', 'Knowledge', 'Configuration'], overview: ['roadmap', 'objectives', 'decisions', 'analytics', 'configuration-history'] },
   Engineer: { tabs: ['Overview', 'Objectives', 'Repos', 'Knowledge', 'Configuration', 'Templates'], overview: ['roadmap', 'objectives', 'repositories', 'linked-workflows', 'configuration-history'] },
   Designer: { tabs: ['Overview', 'Objectives', 'Files', 'Knowledge', 'Configuration'], overview: ['roadmap', 'objectives', 'files', 'configuration-history'] },
   'Security reviewer': { tabs: ['Objectives', 'Decisions', 'Knowledge', 'Configuration'], overview: ['objectives', 'decisions', 'configuration-history'] },
@@ -115,7 +116,7 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
   const { metrics, roadmap, objectives, repositories, workflows, files, stakeholders, releases, decisions, history,
     configurationHistory, knowledge, delivery } = view;
   const visibleTabs = (workspaceFoci[focus].tabs as readonly WorkspaceTab[])
-    .filter((tab) => !designPreview || tab !== 'History' && tab !== 'Configuration');
+    .filter((tab) => !designPreview || tab !== 'History' && tab !== 'Configuration' && tab !== 'Stories');
   const visibleProducts = products.filter((product) => product.name.toLowerCase().includes(search.trim().toLowerCase())
     && (statusFilter === 'All' || product.state === statusFilter));
   const isFavorite = Boolean(selected && source.favorites.includes(selected.id));
@@ -235,13 +236,13 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
           detail={metrics.decisions.detail} />
       </div>
 
-      <nav className="workspace-mock-tabs" aria-label="Product sections">
+      <nav className={`workspace-mock-tabs${designPreview ? '' : ' workspace-live-tabs'}`} aria-label="Product sections">
         {visibleTabs.map((tab) => <button key={tab} type="button" aria-current={activeTab === tab ? 'page' : undefined}
           onClick={() => setActiveTab(tab)} className={activeTab === tab ? 'active' : ''}>
           {tab === 'Overview' ? <IconHome size={13} /> : tab === 'Objectives' ? <IconTarget size={13} />
               : tab === 'Repos' ? <IconCode size={13} /> : tab === 'Files' ? <IconFolder size={13} />
               : tab === 'Decisions' ? <IconGitBranch size={13} /> : tab === 'History' ? <IconHistory size={13} />
-                : tab === 'Configuration' ? <IconStack2 size={13} />
+                : tab === 'Configuration' ? <IconStack2 size={13} /> : tab === 'Stories' ? <IconMessages size={13} />
                 : <IconStack2 size={13} />}{tab}
         </button>)}
         <label className="workspace-mock-focus"><span>Workspace focus</span>
@@ -252,7 +253,7 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
       </nav>
 
       <div className={`workspace-mock-grid ${activeTab.toLowerCase()}`
-        + `${activeTab === 'Decisions' ? ' no-primary-cards' : ''}${designPreview ? '' : ' workspace-live-grid'}`}>
+        + `${activeTab === 'Decisions' || activeTab === 'Stories' ? ' no-primary-cards' : ''}${designPreview ? '' : ' workspace-live-grid'}`}>
         <Card className="roadmap" title="Product Roadmap" description="Strategic delivery plan and key milestones" icon={<IconMap2 size={15} />}
           hidden={cardIsHidden('roadmap', ['Overview', 'Objectives'])}
           action={<span className="workspace-mock-roadmap-tabs">
@@ -364,6 +365,10 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
             </Badge>
           </div>)}
         </div>}
+      </Card>}
+      {!designPreview && activeTab === 'Stories' && selected && <Card className="stories" title="Stories"
+        description="Client conversations, questions, answers and decisions, kept as recorded" icon={<IconMessages size={15} />}>
+        <WorkspaceStories productID={selected.id} />
       </Card>}
       {(!designPreview || activeTab === 'Knowledge') && <Card className="knowledge" title={`Product Knowledge (${knowledge.rows.length})`}
         icon={<IconBook size={15} />} hidden={cardIsHidden('knowledge', ['Overview', 'Knowledge'])}>

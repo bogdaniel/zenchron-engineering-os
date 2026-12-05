@@ -320,6 +320,10 @@ Live:
 - While the worker inventory or the product list loads, the directory says so; a failed product list shows "Product
   list unavailable." Fixtures are never used as a fallback.
 
+- Live adds a **Stories** tab (also in the Product owner focus) for the product's discovery records; see
+  [Story workspace](story-workspace.md). Mock hides it, as it hides History and Configuration. Live tabs are
+  content-sized so all ten tabs and the focus selector fit at 1672 px.
+
 ## Data boundaries
 
 - Products, descriptions, default workflow IDs, configuration revisions, and repository ID links persist in `products.json`; product names are

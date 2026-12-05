@@ -1,0 +1,306 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Story entry kinds. Entries are append-only: original client material is never edited or replaced, and a
+// correction is a new entry (#621).
+var storyEntryKinds = map[string]bool{
+	"conversation": true, "note": true, "question": true, "answer": true, "decision": true,
+	"assumption": true, "attachment_ref": true, "attachment": true,
+}
+
+const (
+	maxStoryTitle   = 200
+	maxStoryEntry   = 20000
+	maxStoryEntries = 1000
+)
+
+type storyEntry struct {
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+	Text string `json:"text"`
+	// RepliesTo links an answer to the question it answers.
+	RepliesTo string    `json:"replies_to,omitempty"`
+	Author    string    `json:"author"`
+	CreatedAt time.Time `json:"created_at"`
+	// Attachment describes an uploaded document; it is set exactly for entries of kind attachment.
+	Attachment *storyAttachment `json:"attachment,omitempty"`
+}
+
+// story is a product-scoped discovery record: client conversations, questions, answers, decisions and references.
+type story struct {
+	ID        string       `json:"id"`
+	ProductID string       `json:"product_id"`
+	Title     string       `json:"title"`
+	CreatedBy string       `json:"created_by"`
+	CreatedAt time.Time    `json:"created_at"`
+	UpdatedAt time.Time    `json:"updated_at"`
+	Entries   []storyEntry `json:"entries"`
+}
+
+type storyStore struct {
+	mu       sync.Mutex
+	items    map[string]story
+	path     string
+	products *productStore
+}
+
+func openStoryStore(path string, products *productStore) (*storyStore, error) {
+	store := &storyStore{items: map[string]story{}, path: path, products: products}
+	var state struct {
+		Version int              `json:"version"`
+		Items   map[string]story `json:"items"`
+	}
+	exists, err := loadStateFile(path, &state)
+	if err != nil {
+		return nil, fmt.Errorf("load stories: %w", err)
+	}
+	if !exists {
+		return store, nil
+	}
+	if state.Version != stateFileVersion || state.Items == nil {
+		return nil, fmt.Errorf("load stories: unsupported or invalid state")
+	}
+	for id, item := range state.Items {
+		if _, known := products.get(item.ProductID); id != item.ID || !known || validStory(item) != nil {
+			return nil, fmt.Errorf("load stories: invalid record %q", id)
+		}
+	}
+	store.items = state.Items
+	return store, nil
+}
+
+func validStory(item story) error {
+	if !validProductID(item.ID) || !validProductID(item.ProductID) || item.CreatedAt.IsZero() {
+		return fmt.Errorf("invalid story identity")
+	}
+	if title := strings.TrimSpace(item.Title); title == "" || len(title) > maxStoryTitle {
+		return fmt.Errorf("title must be between 1 and %d bytes", maxStoryTitle)
+	}
+	if len(item.Entries) > maxStoryEntries {
+		return fmt.Errorf("a story holds at most %d entries", maxStoryEntries)
+	}
+	kinds := map[string]string{}
+	for _, entry := range item.Entries {
+		if err := validStoryEntry(entry, kinds); err != nil {
+			return err
+		}
+		kinds[entry.ID] = entry.Kind
+	}
+	return nil
+}
+
+// validStoryEntry checks one entry against the kinds of the entries before it.
+func validStoryEntry(entry storyEntry, earlier map[string]string) error {
+	if !storyEntryKinds[entry.Kind] {
+		return fmt.Errorf("kind must be one of conversation, note, question, answer, decision, assumption, attachment_ref")
+	}
+	if (entry.Kind == "attachment") != (entry.Attachment != nil) || entry.Attachment != nil &&
+		(entry.Attachment.Size < 1 || entry.Attachment.Size > maxStoryAttachment || len(entry.Attachment.SHA256) != 64 ||
+			!slices.Contains(storyAttachmentTypes, entry.Attachment.ContentType)) {
+		return fmt.Errorf("attachments are recorded only by uploading them")
+	}
+	if text := strings.TrimSpace(entry.Text); text == "" || len(entry.Text) > maxStoryEntry {
+		return fmt.Errorf("text must be between 1 and %d bytes", maxStoryEntry)
+	}
+	if _, duplicate := earlier[entry.ID]; duplicate || !validProductID(entry.ID) {
+		return fmt.Errorf("invalid entry id")
+	}
+	if entry.Kind == "answer" && earlier[entry.RepliesTo] != "question" {
+		return fmt.Errorf("an answer must reply to a question in this story")
+	}
+	if entry.Kind != "answer" && entry.RepliesTo != "" {
+		return fmt.Errorf("only an answer may set replies_to")
+	}
+	return nil
+}
+
+func (store *storyStore) persistLocked() error {
+	if store.path == "" {
+		return nil
+	}
+	return writeStateFile(store.path, struct {
+		Version int              `json:"version"`
+		Items   map[string]story `json:"items"`
+	}{stateFileVersion, store.items})
+}
+
+func newStoryID() (string, error) {
+	id := make([]byte, 16)
+	if _, err := rand.Read(id); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(id), nil
+}
+
+// productFor returns the product a request may reach, or writes 404 for a missing or invisible one.
+func (store *storyStore) productFor(w http.ResponseWriter, r *http.Request, productID string, writing bool) bool {
+	item, exists := store.products.get(productID)
+	if !exists || !item.visible(accessFor(r)) {
+		http.NotFound(w, r)
+		return false
+	}
+	if writing && !item.active() {
+		http.Error(w, "archived products do not accept new discovery records", http.StatusConflict)
+		return false
+	}
+	return true
+}
+
+func (store *storyStore) list(w http.ResponseWriter, r *http.Request) {
+	productID := strings.ToLower(r.PathValue("id"))
+	if !store.productFor(w, r, productID, false) {
+		return
+	}
+	store.mu.Lock()
+	items := []story{}
+	for _, item := range store.items {
+		if item.ProductID == productID {
+			items = append(items, item)
+		}
+	}
+	store.mu.Unlock()
+	sort.Slice(items, func(i, j int) bool { return items[i].UpdatedAt.After(items[j].UpdatedAt) })
+	writeJSON(w, http.StatusOK, items)
+}
+
+func (store *storyStore) create(w http.ResponseWriter, r *http.Request) {
+	productID := strings.ToLower(r.PathValue("id"))
+	var input struct {
+		Title string `json:"title"`
+	}
+	if !decodeJSONBody(w, r, &input) || !store.productFor(w, r, productID, true) {
+		return
+	}
+	id, err := newStoryID()
+	if err != nil {
+		http.Error(w, "could not create story id", http.StatusInternalServerError)
+		return
+	}
+	now := time.Now().UTC()
+	item := story{ID: id, ProductID: productID, Title: strings.TrimSpace(input.Title), CreatedBy: accessFor(r).user,
+		CreatedAt: now, UpdatedAt: now, Entries: []storyEntry{}}
+	if err := validStory(item); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if !store.writableLocked(w, r, productID) {
+		return
+	}
+	store.items[id] = item
+	if err := store.persistLocked(); err != nil {
+		delete(store.items, id)
+		http.Error(w, "could not persist story", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusCreated, item)
+}
+
+// writableLocked rechecks, under store.mu, that the caller may still write to the product. Product archiving takes
+// store.mu around its commit, so a write either finishes before an archive or sees the archived product; a grant
+// removed since the first check is seen here too. The caller holds store.mu.
+func (store *storyStore) writableLocked(w http.ResponseWriter, r *http.Request, productID string) bool {
+	item, exists := store.products.get(productID)
+	if !exists || !item.visible(accessFor(r)) {
+		http.NotFound(w, r)
+		return false
+	}
+	if !item.active() {
+		http.Error(w, "archived products do not accept new discovery records", http.StatusConflict)
+		return false
+	}
+	return true
+}
+
+// visibleStory returns the story by path id, or writes 404 when it is missing or its product is not visible.
+func (store *storyStore) visibleStory(w http.ResponseWriter, r *http.Request, writing bool) (story, bool) {
+	store.mu.Lock()
+	item, exists := store.items[strings.ToLower(r.PathValue("id"))]
+	store.mu.Unlock()
+	if !exists {
+		http.NotFound(w, r)
+		return story{}, false
+	}
+	return item, store.productFor(w, r, item.ProductID, writing)
+}
+
+func (store *storyStore) get(w http.ResponseWriter, r *http.Request) {
+	if item, ok := store.visibleStory(w, r, false); ok {
+		writeJSON(w, http.StatusOK, item)
+	}
+}
+
+func (store *storyStore) appendEntry(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Kind      string `json:"kind"`
+		Text      string `json:"text"`
+		RepliesTo string `json:"replies_to"`
+	}
+	if !decodeJSONBody(w, r, &input) {
+		return
+	}
+	if _, ok := store.visibleStory(w, r, true); !ok {
+		return
+	}
+	id, err := newStoryID()
+	if err != nil {
+		http.Error(w, "could not create entry id", http.StatusInternalServerError)
+		return
+	}
+	author := accessFor(r).user
+	if author == "" {
+		author = "local"
+	}
+	entry := storyEntry{ID: id, Kind: input.Kind, Text: input.Text, RepliesTo: strings.ToLower(input.RepliesTo),
+		Author: author, CreatedAt: time.Now().UTC()}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	// Reread under the lock so concurrent appends both land in order.
+	item := store.items[strings.ToLower(r.PathValue("id"))]
+	if !store.writableLocked(w, r, item.ProductID) {
+		return
+	}
+	if len(item.Entries) >= maxStoryEntries {
+		http.Error(w, fmt.Sprintf("a story holds at most %d entries", maxStoryEntries), http.StatusConflict)
+		return
+	}
+	earlier := map[string]string{}
+	for _, existing := range item.Entries {
+		earlier[existing.ID] = existing.Kind
+	}
+	if err := validStoryEntry(entry, earlier); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	previous := item
+	item.Entries = append(append([]storyEntry{}, item.Entries...), entry)
+	item.UpdatedAt = entry.CreatedAt
+	store.items[item.ID] = item
+	if err := store.persistLocked(); err != nil {
+		store.items[item.ID] = previous
+		http.Error(w, "could not persist story entry", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusCreated, item)
+}
+
+func (store *storyStore) routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/products/{id}/stories", store.list)
+	mux.HandleFunc("POST /api/v1/products/{id}/stories", store.create)
+	mux.HandleFunc("GET /api/v1/stories/{id}", store.get)
+	mux.HandleFunc("POST /api/v1/stories/{id}/entries", store.appendEntry)
+	mux.HandleFunc("POST /api/v1/stories/{id}/attachments", store.uploadAttachment)
+	mux.HandleFunc("GET /api/v1/stories/{id}/attachments/{entry}", store.downloadAttachment)
+}

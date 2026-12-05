@@ -1,0 +1,82 @@
+import { expect, test } from '@playwright/test';
+
+const dashboardPort = Number((globalThis as typeof globalThis & {
+  process?: { env?: Record<string, string | undefined> };
+}).process?.env?.ZENCHRON_E2E_DASHBOARD_PORT) || 4173;
+
+// Runs against the isolated E2E control plane, so stories are really persisted and reread.
+test('Live Product Workspace records a client story with an answered question', async ({ page }) => {
+  await page.goto('/?mode=live#workspace');
+  const product = await page.evaluate(async (name) => {
+    const response = await fetch('/api/v1/products', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, repository_ids: [] }) });
+    if (response.status !== 201) throw new Error(`create product: HTTP ${response.status}`);
+    return await response.json() as { id: string };
+  }, `Story shop ${Date.now()}`);
+
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto(`/?mode=live&product=${product.id}#workspace`);
+  await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
+  await expect(page.getByText('No stories yet. Start one to record a client conversation.')).toBeVisible();
+
+  await page.getByRole('textbox', { name: 'New story title' }).fill('Client kickoff');
+  await page.getByRole('button', { name: 'Create story' }).click();
+  const story = page.getByRole('region', { name: 'Story Client kickoff' });
+  await expect(story).toContainText('No entries yet');
+
+  const original = 'Branded shop, ten payment methods, courier cost calculation.';
+  await story.getByRole('textbox', { name: 'Entry text' }).fill(original);
+  await story.getByRole('button', { name: 'Add entry' }).click();
+  await expect(story.getByRole('list', { name: 'Entries in Client kickoff' })).toContainText(original);
+
+  await story.getByRole('combobox', { name: 'Entry type' }).click();
+  await page.getByRole('option', { name: 'Question' }).click();
+  await story.getByRole('textbox', { name: 'Entry text' }).fill('Which payment methods are required?');
+  await story.getByRole('button', { name: 'Add entry' }).click();
+
+  await story.getByRole('combobox', { name: 'Entry type' }).click();
+  await page.getByRole('option', { name: 'Answer' }).click();
+  await story.getByRole('combobox', { name: 'Answers question' }).click();
+  await page.getByRole('option', { name: 'Which payment methods are required?' }).click();
+  await story.getByRole('textbox', { name: 'Entry text' }).fill('Cards, PayPal and bank transfer first.');
+  await story.getByRole('button', { name: 'Add entry' }).click();
+  await expect(story).toContainText('Answers: Which payment methods are required?');
+
+  await page.reload();
+  await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
+  const entries = page.getByRole('list', { name: 'Entries in Client kickoff' }).getByRole('listitem');
+  await expect(entries).toHaveCount(3);
+  await expect(entries.first()).toContainText(original);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('Live story uploads a client document and serves it back to the product', async ({ page }) => {
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto('/?mode=live#workspace');
+  const productID = await page.evaluate(async (name) => {
+    const response = await fetch('/api/v1/products', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, repository_ids: [] }) });
+    return (await response.json()).id as string;
+  }, `Upload shop ${Date.now()}`);
+  await page.goto(`/?mode=live&product=${productID}#workspace`);
+  await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
+  await page.getByRole('textbox', { name: 'New story title' }).fill('Brief');
+  await page.getByRole('button', { name: 'Create story' }).click();
+  await page.getByLabel(/Upload a client document/).setInputFiles(
+    decodeURIComponent(new URL('./fixture-files/brief.txt', import.meta.url).pathname));
+  const link = page.getByRole('link', { name: /Download brief\.txt/ });
+  await expect(link).toBeVisible();
+  const body = await page.evaluate(async (href) => (await fetch(href)).text(), await link.getAttribute('href') ?? '');
+  expect(body).toBe('Ten payment methods and courier rates.');
+});
+
+test('Mock Product Workspace has no Stories tab and requests no stories', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', (request) => { if (request.url().includes('/stories')) requests.push(request.url()); });
+  await page.goto(`http://127.0.0.1:${dashboardPort}/#workspace`);
+  await expect(page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Overview' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' })).toHaveCount(0);
+  expect(requests).toEqual([]);
+});

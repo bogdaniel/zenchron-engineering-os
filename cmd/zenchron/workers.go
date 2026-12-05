@@ -100,6 +100,9 @@ func newPersistentMux(dataDir string, oauth *authConfig) (http.Handler, error) {
 		return nil, err
 	}
 	products.repositoryRequests.oauth = oauth
+	if products.stories, err = openStoryStore(filepath.Join(absoluteDir, "stories.json"), products); err != nil {
+		return nil, err
+	}
 	objectives, err := openObjectiveStore(filepath.Join(absoluteDir, "objectives.json"), products)
 	if err != nil {
 		return nil, err
@@ -158,8 +161,12 @@ func newMuxWithStores(
 	if runs.graphs == nil {
 		runs.graphs = newWorkGraphStore(runs, objectives, agents, workflows)
 	}
+	if products.stories == nil {
+		products.stories = &storyStore{items: map[string]story{}, products: products}
+	}
 	mux := http.NewServeMux()
 	runs.graphs.routes(mux)
+	products.stories.routes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "revision": os.Getenv("ZENCHRON_RELEASE_REVISION")})
 	})
