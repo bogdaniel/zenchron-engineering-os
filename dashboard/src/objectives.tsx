@@ -15,6 +15,7 @@ import { ObjectiveDetail, ObjectiveMilestones, objectiveDisplayID, objectiveProd
   objectiveStatusOptions } from './ObjectiveDetail';
 import type { ObjectiveDetailTab } from './ObjectiveDetail';
 import { navigateTabList } from './tabKeyboardNavigation';
+import { ObjectiveTree } from './ObjectiveTree';
 import { useMockObjectives } from './objective-preview';
 import { formatObjectiveDate, objectiveFormErrors, objectiveInputSchema, useLiveObjectives, workItemKinds } from './objectivesView';
 import { parentOptions } from './ObjectiveStructure';
@@ -111,8 +112,9 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
   const [statusFilter, setStatusFilter] = useState('all');
   const [dueQuarter, setDueQuarter] = useState<'this' | 'last' | 'all'>(sampleData ? 'this' : 'all');
   useEffect(() => setDueQuarter(sampleData ? 'this' : 'all'), [sampleData]);
+  useEffect(() => { if (sampleData) setView((current) => current === 'tree' ? 'table' : current); }, [sampleData]);
   const [section, setSection] = useState<'objectives' | 'planning' | 'roadmap'>('objectives');
-  const [view, setView] = useState<'kanban' | 'table' | 'cards'>('table');
+  const [view, setView] = useState<'kanban' | 'table' | 'cards' | 'tree'>('table');
   const [objectiveGridApi, setObjectiveGridApi] = useState<GridApi<Objective> | null>(null);
   const [pagination, setPagination] = useState({ page: 0, pages: 1, count: 0 });
   const selected = selectedID ? items.find((item) => item.id === selectedID) : items[0];
@@ -311,7 +313,8 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
             </div>
             <span />
             {section === 'objectives' && <div className="objective-view-buttons" role="group" aria-label="Objective views">
-              {(['kanban', 'table', 'cards'] as const).map((mode) => (
+              {/* The approved Mock toolbar has three views; the hierarchy tree is a Live addition (#624). */}
+              {(sampleData ? ['kanban', 'table', 'cards'] as const : ['kanban', 'table', 'cards', 'tree'] as const).map((mode) => (
                 <button key={mode} type="button" aria-pressed={view === mode}
                   className={view === mode ? 'view-active' : ''} onClick={() => setView(mode)}>
                   {mode === 'kanban' ? 'Kanban' : mode[0].toUpperCase() + mode.slice(1)}
@@ -373,6 +376,8 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
                   }}
                   overlayNoRowsTemplate={`<span class="ag-overlay-no-rows-center">${gridEmptyMessage}</span>`}
                 />
+              ) : view === 'tree' ? (
+                <ObjectiveTree items={filteredItems} selectedID={selected?.id} onSelect={selectObjective} />
               ) : view === 'cards' ? (
                 <div className="objective-card-grid">
                   {filteredItems.length ? filteredItems.map((item) => <ObjectiveItemCard key={item.id} {...cardProps(item)} />)
