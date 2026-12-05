@@ -91,7 +91,8 @@ test('plan tab shows the work graph of the latest plan revision when older graph
 async function openPlan(page: Page) {
   await page.goto(`/?objective=${objectiveID}#objectives`);
   await page.getByRole('tab', { name: 'Plan', exact: true }).click();
-  return page.getByRole('tabpanel');
+  // The objective's tab panel; on phones the WorkGraph detail nests its own section panel inside it.
+  return page.getByRole('tabpanel').first();
 }
 
 for (const viewport of viewports) {
@@ -322,7 +323,14 @@ for (const viewport of viewports) {
       return route.fulfill(json(graph));
     });
     const panel = await openPlan(page);
+    // Phones show the WorkGraph as a detail with sections (#618); desktop shows every section at once.
+    const show = async (name: string) => {
+      await panel.getByRole('region', { name: /^Work graph for/ }).waitFor();
+      const sections = panel.getByRole('tablist', { name: 'Work graph sections' });
+      if (await sections.count()) await sections.getByRole('tab', { name: new RegExp(`^${name}`) }).click();
+    };
 
+    await show('Units');
     const units = panel.getByRole('list', { name: 'Work units' });
     await expect(units.getByRole('listitem')).toHaveCount(3);
     await expect(units.getByRole('listitem').nth(0)).toContainText('api');
@@ -334,6 +342,7 @@ for (const viewport of viewports) {
     await expect(units.getByRole('listitem').nth(1)).toContainText('verdict: block');
     await expect(units.getByRole('listitem').nth(2)).toContainText('Zenchron (deterministic merge)');
     await expect(units.getByRole('link', { name: /Open pull request/ })).toHaveAttribute('href', 'https://github.com/acme/platform/pull/23');
+    await show('Activity');
     const messages = panel.getByRole('list', { name: 'Handoffs, findings, and decisions' });
     await expect(messages).toContainText('Header row is missing');
     await expect(messages).toContainText('review-api → api');
@@ -341,13 +350,16 @@ for (const viewport of viewports) {
     expect(await noHorizontalScroll(page)).toBe(true);
 
     // The decision is answered in the page; nobody copies it into an agent session.
+    await show('Decisions');
     const form = panel.getByRole('form', { name: 'Decision for api' });
     await expect(form).toContainText('Comma or semicolon as the separator?');
     await expect(form.getByRole('button', { name: 'Resolve decision' })).toBeDisabled();
     await form.getByRole('button', { name: 'comma' }).click();
     await expect(form.getByRole('textbox', { name: 'Decision for api' })).toHaveValue('comma');
     await form.getByRole('button', { name: 'Resolve decision' }).click();
+    await show('Units');
     await units.getByRole('button', { name: 'Retry review-api' }).click();
+    await show('Overview');
     await panel.getByRole('button', { name: 'Cancel work' }).click();
     await expect.poll(() => posted).toEqual([
       { url: `/api/v1/work-graphs/${graphID}/decisions/m-3`, body: { resolution: 'comma' } },
@@ -458,14 +470,17 @@ test('plan tab reports an empty objective, a failed load, and Mock keeps operati
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`http://127.0.0.1:${dashboardPort}/?mode=mock&objective=OBJ-1510#objectives`);
   await page.getByRole('tab', { name: 'Plan', exact: true }).click();
-  const mock = page.getByRole('tabpanel');
+  const mock = page.getByRole('tabpanel').first();
   await expect(mock).toContainText('Illustrative data: plans are proposed, approved, and executed in Live mode only.');
   const previewRevision = mock.locator('.plan-revision').first();
   await expect(previewRevision).toContainText('Compiled from workflow preview-workflow · version 1');
   await expect(previewRevision.getByRole('link', { name: 'preview-workflow' })).toHaveCount(0);
   await expect(previewRevision).toContainText('Planned profile v1');
   await expect(previewRevision.getByRole('link', { name: 'Test Generator' })).toHaveCount(0);
+  // At 390 wide the WorkGraph is a sectioned detail (#618): decisions and cancellation live in their sections.
+  await mock.getByRole('tablist', { name: 'Work graph sections' }).getByRole('tab', { name: /^Decisions/ }).click();
   await expect(mock.getByRole('button', { name: 'Resolve decision' })).toBeDisabled();
+  await mock.getByRole('tablist', { name: 'Work graph sections' }).getByRole('tab', { name: 'Overview' }).click();
   await expect(mock.getByRole('button', { name: 'Cancel work' })).toBeDisabled();
   await page.locator('.work-graph').scrollIntoViewIfNeeded();
   await expect(page).toHaveScreenshot('objective-workgraph-mock-mobile.png', { animations: 'disabled' });
@@ -623,7 +638,7 @@ test('an objective plan approved in the dashboard runs through decision, review,
   });
   await page.reload();
   await expect(page.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute('aria-selected', 'true');
-  const panel = page.getByRole('tabpanel');
+  const panel = page.getByRole('tabpanel').first();
   const proposeForm = panel.getByRole('form', { name: 'Propose a plan' });
   await expect(proposeForm.getByRole('combobox', { name: 'Repository checkout' })).toBeVisible({ timeout: 30_000 });
   await expect(proposeForm.getByRole('combobox', { name: 'Executable workflow' }))

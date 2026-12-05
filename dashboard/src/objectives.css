@@ -345,5 +345,11 @@
 .objective-structure-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .objective-structure-link:focus-visible { outline: 2px solid #a36bff; outline-offset: 1px; }
 .objective-structure-missing { color: #908a9d; }
+.work-graph-sections { display: flex; gap: 4px; margin: 8px 0; border-bottom: 1px solid #2a2839; overflow-x: auto; }
+.work-graph-sections button { flex: 0 0 auto; padding: 7px 9px; border: 0; border-bottom: 2px solid transparent; color: #aaa5b9; background: transparent; font-size: 11px; }
+.work-graph-sections button.active { border-bottom-color: #a968ff; color: #e6d4ff; }
+.work-graph-sections button:focus-visible { outline: 2px solid #a36bff; outline-offset: 1px; }
+.work-graph-states { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; padding: 0; list-style: none; }
+.work-graph-summary { margin: 4px 0; color: #aaa5b9; font-size: 11px; }
 .objective-structure-summary { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; color: #aaa5b9; font-size: 11px; }
 .objective-structure-tab { margin-top: 4px; }
