@@ -106,6 +106,12 @@ flowchart LR
   cross-product parents and stale `expected_revision` edits (HTTP 409) are rejected.
 - Objectives and Tasks created by approving a story proposal carry `requirement_refs` (story, requirement,
   revision); the API never accepts them from a create or edit request. See [Story workspace](story-workspace.md).
+- Child delivery (#629): the Plan tab of an item with children (Live) shows each child as ready, blocked (naming the
+  dependency), planned, executing in its own WorkGraph, needing attention, or completed
+  (`GET /api/v1/objectives/{id}/delivery`, polled every 5 s). **Propose plans for N ready** proposes a plan for each
+  ready child from its effective workflow on the chosen checkout, using the existing plan API. Each plan is still
+  approved on the child's Plan tab and runs in its own WorkGraph. There is no second scheduler, and failed children
+  do not block independent ones.
 - Acceptance (#630): the Structure card's **Acceptance** row lets a person accept a completed item whose descendants
   are all completed, bound to the revision they saw (409 when stale). A completed status, merged pull requests or a
   closed GitHub issue alone never count as acceptance, and reopening an item clears its acceptance.
@@ -134,6 +140,10 @@ flowchart LR
   the API.
 
 ## Verification
+
+- `go test ./cmd/zenchron -run TestObjectiveDelivery -count=1` and `npm run test:e2e -- e2e/objective-delivery.spec.ts`
+  (isolated control plane and worker: propose for the ready child, approve its plan into a WorkGraph, then the
+  dependant becomes ready).
 
 - `go test ./cmd/zenchron -run TestWorkItemGitHubIssues -count=1` (fake GitHub API: link, duplicate refusal,
   marker-based idempotent creation, refresh) and `npm run test:e2e -- e2e/objective-github-issue.spec.ts`
