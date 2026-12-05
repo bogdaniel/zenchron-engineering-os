@@ -548,8 +548,15 @@ func (store *workGraphStore) changeAfterCommit(
 	}
 	updated := *graph
 	updated.Units, updated.Messages = slices.Clone(graph.Units), slices.Clone(graph.Messages)
-	// A refused change must leave the graph untouched, so apply validates before it mutates.
-	if status, message := apply(&updated); status != 0 {
+	// A refused change must leave the graph untouched, so apply validates before it mutates. HTTP 200 means the graph
+	// is already in the requested state (an idempotent replay): nothing is written and the graph is returned as is.
+	status, message := apply(&updated)
+	if status == http.StatusOK {
+		store.mu.Unlock()
+		store.writeGraph(w, http.StatusOK, graph.ID)
+		return
+	}
+	if status != 0 {
 		store.mu.Unlock()
 		http.Error(w, message, status)
 		return
@@ -626,11 +633,19 @@ func (store *workGraphStore) resolveDecision(w http.ResponseWriter, r *http.Requ
 			return http.StatusNotFound, "decision request not found"
 		}
 		request := graph.Messages[index]
+		by := cmp.Or(accessFor(r).user, localOperator)
+		// A retry after a lost reply replays the identical answer: report success without a second resolution.
+		if slices.ContainsFunc(graph.Messages, func(message graphMessage) bool {
+			return message.Type == messageDecisionResolution && message.Resolves == request.ID && message.By == by &&
+				message.Body == input.Resolution
+		}) {
+			return http.StatusOK, ""
+		}
 		if open, undecided := graph.openDecision(request.From); !undecided || open.ID != request.ID || graph.Status == graphCancelled {
 			return http.StatusConflict, "this decision is already resolved or its work graph was cancelled"
 		}
 		graph.add(graphMessage{Type: messageDecisionResolution, From: "operator", To: []string{request.From},
-			Resolves: request.ID, By: cmp.Or(accessFor(r).user, localOperator), Body: input.Resolution})
+			Resolves: request.ID, By: by, Body: input.Resolution})
 		return 0, ""
 	})
 }
