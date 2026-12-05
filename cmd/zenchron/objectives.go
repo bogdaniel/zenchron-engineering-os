@@ -81,11 +81,8 @@ func openObjectiveStore(path string, products *productStore) (*objectiveStore, e
 			}
 		}
 	}
-	for id, item := range state.Items {
-		parent, exists := state.Items[item.ParentID]
-		if item.ParentID != "" && (!exists || !allowedParentKind(item.Kind, parent.Kind) || parent.ProductID != item.ProductID) {
-			return nil, fmt.Errorf("load objectives: invalid parent for %q", id)
-		}
+	if err := hierarchyProblem(state.Items); err != nil {
+		return nil, fmt.Errorf("load objectives: %w", err)
 	}
 	store.items = state.Items
 	return store, nil
