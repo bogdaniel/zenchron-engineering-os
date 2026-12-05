@@ -84,6 +84,32 @@ func TestRemediationAfterRestartIsRebuiltFromTheDurableFinding(t *testing.T) {
 	}
 }
 
+// A diamond A→{B,C}→D runs B and C in parallel only after A, and D only after both.
+func TestDiamondGraphFansOutAfterItsRootAndJoinsAfterBothBranches(t *testing.T) {
+	harness := newGraphHarness(t)
+	harness.start(harness.planBody(
+		unitJSON("design", unitProduce, harness.profile.ID),
+		unitJSON("api", unitProduce, harness.profile.ID, "design"),
+		unitJSON("ui", unitProduce, harness.second.ID, "design"),
+		unitJSON("integrate", unitIntegrate, "", "api", "ui")))
+	if graph := harness.graph(); graph.unit("api").State != unitWaiting || graph.unit("ui").State != unitWaiting {
+		t.Fatalf("branches started before their root: %#v", graph.Units)
+	}
+	harness.handOff(harness.claimUnit("design"), commit(1), "design")
+	if graph := harness.graph(); graph.unit("api").State != unitQueued || graph.unit("ui").State != unitQueued ||
+		graph.unit("integrate").State != unitWaiting {
+		t.Fatalf("after the root, both branches should queue in parallel: %#v", graph.Units)
+	}
+	harness.handOff(harness.claimUnit("api"), commit(2), "api")
+	if graph := harness.graph(); graph.unit("integrate").State != unitWaiting {
+		t.Fatalf("integration started with one branch outstanding: %s", graph.unit("integrate").State)
+	}
+	harness.handOff(harness.claimUnit("ui"), commit(3), "ui")
+	if graph := harness.graph(); graph.unit("integrate").State != unitQueued {
+		t.Fatalf("integration did not queue after both branches: %s", graph.unit("integrate").State)
+	}
+}
+
 func TestIntegrationWaitsForRetriedTransitiveProducer(t *testing.T) {
 	harness := newGraphHarness(t)
 	graph := harness.start(harness.planBody(
@@ -228,6 +254,12 @@ func TestDecisionRequestBlocksItsUnitUntilAPersonResolvesIt(t *testing.T) {
 	}
 	if response := harness.call(http.MethodPost, path, `{"resolution":"Use a semicolon."}`); response.Code != http.StatusConflict {
 		t.Fatalf("second resolution returned HTTP %d", response.Code)
+	}
+	// A retry after a lost reply replays the identical answer: it succeeds without recording a second resolution.
+	before := harness.graph().Revision
+	if response := harness.call(http.MethodPost, path, `{"resolution":" Use a comma. "}`); response.Code != http.StatusOK ||
+		len(messagesOf(harness.graph(), messageDecisionResolution)) != 1 || harness.graph().Revision != before {
+		t.Fatalf("identical replay returned HTTP %d", response.Code)
 	}
 	// The unit resumes by itself with the decision in its context.
 	resumed := harness.claimUnit("api")
