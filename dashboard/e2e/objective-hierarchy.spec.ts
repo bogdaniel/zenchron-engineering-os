@@ -1,0 +1,63 @@
+import { expect, test } from '@playwright/test';
+
+const dashboardPort = Number((globalThis as typeof globalThis & {
+  process?: { env?: Record<string, string | undefined> };
+}).process?.env?.ZENCHRON_E2E_DASHBOARD_PORT) || 4173;
+
+const record = (id: string, title: string, extra: Record<string, unknown> = {}) => ({
+  id: id.repeat(32), title, description: '', owner: '', product: '', product_id: '', status: 'in_progress',
+  progress: 0, due_date: '', created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z', ...extra,
+});
+
+test('Live objective hierarchy creates a Task under an Objective and links both ways', async ({ page }) => {
+  await page.route('**/api/v1/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill({ status: 200, contentType: 'application/json',
+    body: JSON.stringify({ authenticated: true, local: true, login: 'Local workspace' }) }));
+  // A legacy record (no kind or revision) must still read as a top-level objective.
+  const persisted: Record<string, unknown>[] = [record('a', 'Checkout')];
+  const posted: unknown[] = [];
+  await page.route('**/api/v1/objectives', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(persisted) });
+      return;
+    }
+    const payload = route.request().postDataJSON();
+    posted.push(payload);
+    const created = record('b', payload.title, { kind: payload.kind, parent_id: payload.parent_id, revision: 1,
+      created_at: '2026-11-02T00:00:00Z' });
+    persisted.push(created);
+    await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(created) });
+  });
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto(`http://zenchron.test:${dashboardPort}/#objectives`);
+
+  await page.getByRole('button', { name: 'New Objective' }).click();
+  await page.getByRole('textbox', { name: 'Objective title' }).fill('Payment methods');
+  await page.getByRole('combobox', { name: 'Type' }).click();
+  await page.getByRole('option', { name: 'Task', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Parent' }).click();
+  await page.getByRole('option', { name: 'Objective: Checkout' }).click();
+  await page.getByRole('button', { name: 'Create objective' }).click();
+  expect(posted).toEqual([{ title: 'Payment methods', description: '', owner: '', product_id: '', due_date: '',
+    kind: 'task', parent_id: 'a'.repeat(32), depends_on: [] }]);
+
+  const structure = page.getByRole('region', { name: 'Structure' });
+  await expect(structure).toContainText('Task');
+  await structure.getByRole('button', { name: /Checkout/ }).click();
+  await expect(page.locator('.objective-detail-head h3')).toContainText('Checkout');
+  await expect(page.getByRole('region', { name: 'Structure' })).toContainText('Children (1)');
+  await expect(page.getByRole('region', { name: 'Structure' }).getByRole('button', { name: /Payment methods/ })).toBeVisible();
+});
+
+test('Mock objective hierarchy stays in the preview and fits mobile', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', (request) => { if (request.url().includes('/api/v1/objectives')) requests.push(request.url()); });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`http://127.0.0.1:${dashboardPort}/?objective=OBJ-1506#objectives`);
+  const structure = page.getByRole('region', { name: 'Structure' });
+  await expect(structure).toContainText('Children (2)');
+  await structure.getByRole('button', { name: /Engineering objective 11/ }).click();
+  await expect(page.getByRole('region', { name: 'Structure' })).toContainText('Depends on (1)');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(requests).toEqual([]);
+});

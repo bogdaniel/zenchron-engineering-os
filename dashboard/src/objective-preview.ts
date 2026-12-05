@@ -8,7 +8,7 @@ const visibleObjectives = [
   { id: 'OBJ-1506', title: 'Expand test coverage (L1)', description: 'Expand automated coverage across core services.', owner: 'Elena Marin', product: 'Core Product', product_id: '', status: 'on_track', progress: 71, due_date: '2025-02-28', created_at: '2024-12-01T00:00:00Z', updated_at: '2025-01-10T00:00:00Z', approval: 'Approved', workflow_count: 2 },
   { id: 'OBJ-1510', title: 'Ship agent orchestration', description: 'Deliver reliable agent orchestration for engineering teams.', owner: 'Ravi Kumar', product: 'Running Agents', product_id: '', status: 'in_progress', progress: 46, due_date: '2025-03-07', created_at: '2024-12-01T00:00:00Z', updated_at: '2025-01-10T00:00:00Z', approval: 'Approved', workflow_count: 5 },
   { id: 'OBJ-1517', title: 'Migrate to unified pipeline', description: 'Move projects onto the shared delivery pipeline.', owner: 'Dana Lee', product: 'CI Health', product_id: '', status: 'blocked', progress: 19, due_date: '2025-03-14', created_at: '2024-12-01T00:00:00Z', updated_at: '2025-01-10T00:00:00Z', approval: 'Changes Req.', workflow_count: 2 },
-] satisfies Objective[];
+] satisfies Omit<Objective, 'kind' | 'parent_id' | 'revision' | 'depends_on'>[];
 
 const extraObjectives = Array.from({ length: 36 }, (_, index) => {
   const status: Objective['status'] = index < 25 ? 'on_track' : index < 31 ? 'at_risk'
@@ -29,8 +29,18 @@ const extraObjectives = Array.from({ length: 36 }, (_, index) => {
   };
 });
 
+// A small sample hierarchy under a Core Product objective that is not selected by default, so the approved
+// reference frame is unchanged: two Tasks (the second depends on the first) and a Subtask.
+const previewStructure: Record<string, Pick<Objective, 'kind' | 'parent_id' | 'depends_on'>> = {
+  'OBJ-1520': { kind: 'task', parent_id: 'OBJ-1506', depends_on: [] },
+  'OBJ-1524': { kind: 'task', parent_id: 'OBJ-1506', depends_on: ['OBJ-1520'] },
+  'OBJ-1528': { kind: 'subtask', parent_id: 'OBJ-1524', depends_on: [] },
+};
+
 const objectivePreviewRecords: Objective[] = [...visibleObjectives, ...extraObjectives].map((item) => ({
   ...item,
+  revision: 1,
+  ...(previewStructure[item.id] ?? { kind: 'objective' as const, parent_id: '', depends_on: [] }),
   product_id: '',
   created_at: '2024-12-01T00:00:00Z',
   updated_at: '2025-01-10T00:00:00Z',
@@ -103,7 +113,7 @@ export function useMockObjectives(): ObjectivesSource {
       const now = new Date().toISOString();
       const item: Objective = {
         ...input, id: `OBJ-${firstLocalObjectiveNumber + items.length - objectivePreviewRecords.length}`, product: '',
-        status: 'in_progress', progress: 0, created_at: now, updated_at: now,
+        status: 'in_progress', progress: 0, created_at: now, updated_at: now, revision: 1,
       };
       setItems((current) => [...current, item]);
       return Promise.resolve(item);
@@ -111,7 +121,7 @@ export function useMockObjectives(): ObjectivesSource {
     update: (id, input) => {
       const current = items.find((item) => item.id === id);
       if (!current) return Promise.reject(new Error('This objective is no longer in the preview.'));
-      const updated = { ...current, ...input, updated_at: new Date().toISOString() };
+      const updated = { ...current, ...input, revision: current.revision + 1, updated_at: new Date().toISOString() };
       setItems((list) => list.map((item) => item.id === id ? updated : item));
       return Promise.resolve(updated);
     },
