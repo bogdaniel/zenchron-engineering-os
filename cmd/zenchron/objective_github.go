@@ -36,6 +36,9 @@ type gitHubIssueLink struct {
 	RequestedRevision int    `json:"requested_revision,omitempty"`
 	RequestedBy       string `json:"requested_by,omitempty"`
 	Sent              bool   `json:"sent,omitempty"`
+	// ConfirmedNotCreatedBy records the person who, after an unknown outcome, confirmed that no issue was created and
+	// so allowed this new creation.
+	ConfirmedNotCreatedBy string `json:"confirmed_not_created_by,omitempty"`
 	// ParentIssue is the parent work item's issue this issue was attached to as a native sub-issue; SubIssueProblem
 	// explains why attaching failed. Neither affects the link itself.
 	ParentIssue     int    `json:"parent_issue,omitempty"`
@@ -148,6 +151,7 @@ func (store *objectiveStore) linkGitHubIssue(w http.ResponseWriter, r *http.Requ
 		State: issue.State, SyncedAt: time.Now().UTC(), CreatedByZenchron: created}
 	if created {
 		link.PublishedRevision = item.GitHubIssue.RequestedRevision
+		link.ConfirmedNotCreatedBy = item.GitHubIssue.ConfirmedNotCreatedBy
 	}
 	status, err := store.recordIssueLink(id, link)
 	if err != nil {
@@ -210,8 +214,12 @@ func (store *objectiveStore) reserveIssue(id, repository, by string, confirmNotC
 	// the current revision. A sent creation keeps its frozen content and is only reconciled.
 	if pending == nil || !pending.Sent || confirmNotCreated {
 		previous := item
-		item.GitHubIssue = &gitHubIssueLink{Repository: repository, Pending: true, SyncedAt: time.Now().UTC(),
+		link := &gitHubIssueLink{Repository: repository, Pending: true, SyncedAt: time.Now().UTC(),
 			RequestedRevision: item.Revision, RequestedBy: by}
+		if pending != nil && pending.Sent && confirmNotCreated {
+			link.ConfirmedNotCreatedBy = by
+		}
+		item.GitHubIssue = link
 		store.items[id] = item
 		if err := store.persistLocked(); err != nil {
 			store.items[id] = previous
