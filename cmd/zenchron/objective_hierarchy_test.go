@@ -125,3 +125,35 @@ func TestLegacyObjectiveStateMigratesToV2(t *testing.T) {
 		t.Fatalf("migrated = %#v", item)
 	}
 }
+
+// Creation and reparenting use the same depth rule as startup validation, so a hierarchy the API accepts always reloads.
+func TestHierarchyDepthBoundaryMatchesStartupValidation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "objectives.json")
+	store, err := openObjectiveStore(path, newProductStore())
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := http.NewServeMux()
+	server.HandleFunc("POST /api/v1/objectives", store.create)
+	server.HandleFunc("PATCH /api/v1/objectives/{id}", store.update)
+	parent := ""
+	for level := 1; level <= maxHierarchyDepth; level++ {
+		code, item, text := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Level","parent_id":"`+parent+`"}`)
+		if code != http.StatusCreated {
+			t.Fatalf("level %d = %d %s", level, code, text)
+		}
+		parent = item.ID
+	}
+	if code, _, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Too deep","parent_id":"`+parent+`"}`); code != http.StatusBadRequest {
+		t.Fatalf("level %d = %d, want 400", maxHierarchyDepth+1, code)
+	}
+	// Reparenting a two-level subtree under the deepest item is refused for the same reason.
+	_, root, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Subtree"}`)
+	send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Leaf","parent_id":"`+root.ID+`"}`)
+	if code, _, _ := send(t, server, http.MethodPatch, "/api/v1/objectives/"+root.ID, `{"parent_id":"`+parent+`"}`); code != http.StatusBadRequest {
+		t.Fatalf("deep reparent = %d, want 400", code)
+	}
+	if _, err := openObjectiveStore(path, newProductStore()); err != nil {
+		t.Fatalf("a hierarchy the API accepted does not reload: %v", err)
+	}
+}
