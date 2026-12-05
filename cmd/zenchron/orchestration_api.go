@@ -131,6 +131,11 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 				binding.Source, input.WorkflowID), http.StatusBadRequest)
 			return
 		}
+		if !item.engineering() {
+			http.Error(w, fmt.Sprintf("the workflow chosen by the %s is a %s workflow; plans need an engineering workflow",
+				binding.Source, item.Scope), http.StatusBadRequest)
+			return
+		}
 		definition = &item
 	}
 	if input.Plan != nil && definition != nil {

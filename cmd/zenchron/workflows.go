@@ -61,7 +61,25 @@ type workflow struct {
 	// CreatedBy is the GitHub login that created the workflow under an access policy. Every signed-in
 	// user may read a workflow; only its creator or an administrator may change it.
 	CreatedBy string `json:"created_by,omitempty"`
+	// Scope is what the workflow is for (#625): engineering (the default, also when empty), discovery, decomposition
+	// or acceptance. It is fixed at creation; plans compile only engineering workflows.
+	Scope string `json:"scope,omitempty"`
 }
+
+// Workflow scopes. Only engineering workflows compile into WorkGraph plans; the others guide non-code agent passes.
+const (
+	scopeEngineering   = "engineering"
+	scopeDiscovery     = "discovery"
+	scopeDecomposition = "decomposition"
+	scopeAcceptance    = "acceptance"
+)
+
+func validWorkflowScope(scope string) bool {
+	return scope == "" || scope == scopeEngineering || scope == scopeDiscovery || scope == scopeDecomposition || scope == scopeAcceptance
+}
+
+// engineering reports whether the workflow compiles into engineering plans.
+func (item workflow) engineering() bool { return item.Scope == "" || item.Scope == scopeEngineering }
 
 type workflowStore struct {
 	mu    sync.RWMutex
@@ -163,6 +181,7 @@ func (store *workflowStore) persistLocked() error {
 func validStoredWorkflow(item workflow) bool {
 	return item.ID != "" && len(item.ID) <= 64 && strings.TrimSpace(item.Name) != "" &&
 		len(item.Name) <= 200 && len(item.Description) <= 1000 && (item.Status == "draft" || item.Status == "active") &&
+		validWorkflowScope(item.Scope) &&
 		item.Version > 0 && !item.UpdatedAt.IsZero() && validateWorkflowGraph(item.Nodes, item.Edges)
 }
 
@@ -181,8 +200,13 @@ func (store *workflowStore) create(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
+		Scope       string `json:"scope"`
 	}
 	if !decodeJSONBody(w, r, &input) {
+		return
+	}
+	if !validWorkflowScope(input.Scope) {
+		http.Error(w, "scope must be engineering, discovery, decomposition or acceptance", http.StatusBadRequest)
 		return
 	}
 	input.Name = strings.TrimSpace(input.Name)
@@ -199,7 +223,7 @@ func (store *workflowStore) create(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
 	item := workflow{
 		ID: hex.EncodeToString(idBytes), Name: input.Name, Description: input.Description,
-		Status: "draft", Version: 1, UpdatedAt: now, CreatedBy: accessFor(r).user,
+		Status: "draft", Version: 1, UpdatedAt: now, CreatedBy: accessFor(r).user, Scope: input.Scope,
 		Nodes: []workflowNode{
 			{ID: "trigger", Type: "trigger", Data: workflowNodeData{Label: "Trigger", Description: "Start this workflow"}},
 			{ID: "task", Type: "agent-task", Data: workflowNodeData{Label: "Implement objective", Description: "Complete the assigned objective"}},
