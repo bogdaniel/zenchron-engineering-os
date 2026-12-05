@@ -67,7 +67,8 @@ every read and write of product records. GitHub repository grants (`access.allow
 | Objective proposal approval (#623) | A person, on the revision read | Create the Objective or Task with pinned requirement revisions | Dispatch work |
 | Decomposition (#627) | Read-only agent run within an existing Objective | Add Tasks and Subtasks to that Objective | Create external records, dispatch work |
 | GitHub issue link or create (#628) | A local or signed-in person with repository access | Publish the item's title and description | Publish stories, requirements or attachments; accept work |
-| Plan approval | Existing plan approval | Start one WorkGraph per item | Publish or merge outside existing gates |
+| Plan approval | Existing plan approval by a person, or delegated approval (#629) | Start one WorkGraph per item | Publish or merge outside existing gates |
+| Delegated plan approval (#629) | A person with access to every repository of the product sets a Product or Objective delegation; manual is the default | Approve, through the ordinary approval path and under the delegator's current access, only plans compiled from delegated engineering workflows, using delegated agents and checkouts, within concurrency, per-item and monthly run limits; legacy plans without a revision binding, stale requirements and paused or revoked delegations fail closed | Approve Objectives or proposals, review, publish, merge or accept |
 | Publication and merge | Existing governed publication and merge authority | Unchanged | — |
 | Acceptance (#630) | A person, on the revision read, after all descendants complete | Record acceptance | Follow automatically from merged PRs or closed issues |
 

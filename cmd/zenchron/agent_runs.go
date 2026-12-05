@@ -456,8 +456,9 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "worker is offline", http.StatusConflict)
 		return
 	}
-	// A worker asking for work is what moves WorkGraphs forward: finished units are admitted and the
-	// runnable frontier is queued before the oldest queued run is leased.
+	// A worker asking for work is what moves WorkGraphs forward: delegated plans are approved, finished units are
+	// admitted and the runnable frontier is queued before the oldest queued run is leased.
+	store.graphs.approveDelegated(accessFor(r))
 	if !store.graphs.reconcileAll() {
 		http.Error(w, "could not persist run recovery before claiming work", http.StatusInternalServerError)
 		return
