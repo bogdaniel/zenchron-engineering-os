@@ -100,6 +100,60 @@ test('Live story discovery runs on a real worker and only a person confirms its 
   await page.screenshot({ path: testInfo.outputPath('story-discovery-mobile.png'), fullPage: true });
 });
 
+test('Live proposals split, merge and approve into a traceable Objective', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto('/?mode=live#workspace');
+  const productID = await page.evaluate(async (suffix) => {
+    const send = async (path: string, body: unknown, method = 'POST') => {
+      const response = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!response.ok) throw new Error(`${path}: HTTP ${response.status} ${await response.text()}`);
+      return response.json();
+    };
+    const product = await send('/api/v1/products', { name: `Proposal shop ${suffix}`, description: '', repository_ids: [] });
+    const story = await send(`/api/v1/products/${product.id}/stories`, { title: 'Checkout scope' });
+    const entry = (await send(`/api/v1/stories/${story.id}/entries`, { kind: 'conversation',
+      text: 'Cards and PayPal at checkout; courier rates per order.' })).entries[0].id;
+    for (const statement of ['Accept cards and PayPal', 'Quote courier rates per order']) {
+      const saved = await send(`/api/v1/stories/${story.id}/requirements`, { kind: 'functional', statement, sources: [entry] });
+      const added = saved.requirements[saved.requirements.length - 1];
+      await send(`/api/v1/stories/${story.id}/requirements/${added.id}`, { status: 'confirmed', expected_revision: 1 }, 'PATCH');
+    }
+    return product.id as string;
+  }, String(Date.now()));
+  await page.goto(`/?mode=live&product=${productID}#workspace`);
+  await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
+  const proposals = page.getByRole('region', { name: 'Objective proposals of Checkout scope' });
+
+  await proposals.getByRole('textbox', { name: 'Proposal title' }).fill('Checkout');
+  await proposals.getByRole('combobox', { name: 'Delivers confirmed requirements' }).click();
+  await page.getByRole('option', { name: 'Accept cards and PayPal' }).click();
+  await page.getByRole('option', { name: 'Quote courier rates per order' }).click();
+  await page.keyboard.press('Escape');
+  await proposals.getByRole('button', { name: 'Propose' }).click();
+  await expect(proposals.getByRole('list', { name: 'Requirements delivered by Checkout' }).getByRole('listitem')).toHaveCount(2);
+
+  await proposals.getByRole('combobox', { name: 'Requirements to split from Checkout' }).click();
+  await page.getByRole('option', { name: 'Quote courier rates per order' }).click();
+  await page.keyboard.press('Escape');
+  await proposals.getByRole('button', { name: 'Split proposal: Checkout' }).click();
+  await expect(proposals.getByRole('list', { name: 'Requirements delivered by Checkout (split)' })).toContainText('Quote courier rates');
+  await expect(proposals.getByRole('list', { name: 'Requirements delivered by Checkout', exact: true }).getByRole('listitem')).toHaveCount(1);
+
+  await proposals.getByRole('combobox', { name: 'Merge Checkout (split) into' }).click();
+  await page.getByRole('option', { name: 'Checkout', exact: true }).click();
+  await proposals.getByRole('button', { name: 'Merge proposal: Checkout (split)' }).click();
+  await expect(proposals.getByText('merged', { exact: true })).toBeVisible();
+  await expect(proposals.getByRole('list', { name: 'Requirements delivered by Checkout', exact: true }).getByRole('listitem')).toHaveCount(2);
+
+  await proposals.getByRole('button', { name: 'Approve proposal: Checkout' }).click();
+  await expect(proposals.getByText('approved', { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('story-proposals-desktop.png'), fullPage: true });
+  await proposals.getByRole('link', { name: 'Open the approved objective' }).click();
+  const structure = page.getByRole('region', { name: 'Structure' });
+  await expect(structure).toContainText('Requirements (2)');
+  await expect(structure).toContainText('Delivers 2 confirmed story requirements');
+});
+
 test('Mock Product Workspace has no Stories tab and requests no stories', async ({ page }) => {
   const requests: string[] = [];
   page.on('request', (request) => { if (request.url().includes('/stories')) requests.push(request.url()); });
