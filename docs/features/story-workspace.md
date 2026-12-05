@@ -21,6 +21,9 @@ flowchart LR
   Worker -->|"typed zenchron-result: discovery"| Runs
   API -->|"on next read: validate sources, admit once"| Stories
   Tab -->|"POST/PATCH /api/v1/stories/{id}/requirements[/{rid}] · expected_revision"| API
+  Tab -->|"POST/PATCH /api/v1/stories/{id}/proposals[/{pid}] · split, merge, reject"| API
+  Tab -->|"POST /api/v1/stories/{id}/proposals/{pid}/approve"| API
+  API -->|"objectiveStore.insert · requirement_refs pinned"| Objectives[(objectives.json)]
 ```
 
 ## Behavior
@@ -53,7 +56,22 @@ flowchart LR
   with 409. A person may also record a sourced requirement directly.
 - The tab polls every 3 seconds while a pass is running.
 
-Not yet implemented: linking stories and requirements to Objectives (#623).
+### Objective proposals (#623)
+
+- A proposal suggests one Objective or Task that delivers 1–50 **confirmed** requirements of the story. Discovery
+  agents may add `"objectives"` suggestions to the same pass; their context lists requirement IDs with status and
+  the product's existing Objectives and Tasks so they reuse instead of duplicating. Suggestions citing anything other
+  than confirmed requirements are dropped and reported.
+- People propose, edit, reject, **split** (a new proposal with some requirements, then an edit removing them from the
+  original) and **merge** (the target takes over every requirement of the merged proposal) on the revision they
+  read; stale revisions return 409. Only `proposed` proposals change.
+- **Approve** creates the Objective or Task in the story's product through the same validated insert as
+  `POST /api/v1/objectives`, with `requirement_refs` pinning each story, requirement and revision delivered. The new
+  work item reuses the proposal ID, so a retried approval after a failed story write cannot create a duplicate.
+  Approval dispatches nothing: execution still needs an approved plan.
+- The Objectives detail Structure card shows how many story requirements the item delivers.
+
+Not yet implemented: requirement change impact on approved Objectives (#630).
 
 ## Verification
 
@@ -62,7 +80,10 @@ Not yet implemented: linking stories and requirements to Objectives (#623).
 - `go test ./cmd/zenchron -run TestStoryDiscovery -count=1`: read-only profile required, one pass at a time, story
   context and contract in the claimed prompt, invented sources dropped, agent questions added as entries, person-only
   confirmation with revision history and stale-write rejection.
-- `npm run test:e2e -- e2e/workspace-stories.spec.ts`: the discovery test runs on the isolated real worker with the
+- `go test ./cmd/zenchron -run 'TestStoryProposal|TestStoryDiscoverySuggests' -count=1`: confirmed-only proposals,
+  merge moves requirements, revision-bound and single approval, pinned `requirement_refs`, agent suggestions filtered.
+- `npm run test:e2e -- e2e/workspace-stories.spec.ts`: proposal split, merge and approve in Live, then the Objective's
+  Structure card shows both requirements. The discovery test runs on the isolated real worker with the
   fake Codex CLI (deterministic fixture; it proves the pipeline, not model extraction quality) and confirms the
   requirement in the UI. Also: against the isolated control plane, creates a story, records a
   conversation, question and linked answer, reloads, and checks no horizontal overflow at 390 px; Mock shows no Stories

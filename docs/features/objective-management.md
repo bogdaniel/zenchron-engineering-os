@@ -102,6 +102,8 @@ flowchart LR
 - Objective v2 (#620, [ADR](../architecture/objective-v2-domain.md)): records carry `kind` (objective, task,
   subtask), an optional single `parent_id` within the same product, and a `revision`. Cycles, invalid kind nesting,
   cross-product parents and stale `expected_revision` edits (HTTP 409) are rejected.
+- Objectives and Tasks created by approving a story proposal carry `requirement_refs` (story, requirement,
+  revision); the API never accepts them from a create or edit request. See [Story workspace](story-workspace.md).
 - Objective v2 dashboard (#624): New objective takes a Type (Objective, Task, Subtask) and a Parent limited to
   allowed kinds in the same product. The editor changes Parent and **Depends on** (`depends_on`, same product, acyclic,
   at most 50). Live edits send the revision the editor loaded as `expected_revision`, so a concurrent change shows the
