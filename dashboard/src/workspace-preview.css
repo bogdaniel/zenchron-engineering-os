@@ -360,3 +360,4 @@
 .objective-decomposition-note { margin: 0 0 10px; color: #a7a1b8; font-size: 12px; }
 .objective-decomposition { font-size: 12px; }
 .objective-decomposition .story-discoveries small { display: block; color: #a7a1b8; }
+.story-upload { display: grid; gap: 4px; color: #a7a1b8; font-size: 11px; }
