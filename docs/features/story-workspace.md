@@ -50,6 +50,10 @@ flowchart LR
   active, read-only Codex or Claude Code profile (no `code.write`). One pass runs per story at a time. When the worker
   claims the run, its prompt gets the story entries, marked as client-supplied data rather than instructions, and the
   typed `discovery` result contract (at most 30 requirements and 10 questions). No commit is needed.
+- Uploaded plain-text, Markdown and CSV documents are ingested: their text (at most 20 KB each, only while the stored
+  bytes match the recorded digest) is added to the discovery context after the attachment entry, marked as
+  client-supplied data rather than instructions, and requirements may cite the attachment entry. PDFs and images are
+  stored and downloadable but not ingested.
 - The result is admitted once, the next time the story is read, after the run ends. Proposals citing unknown entries or
   questions are dropped and listed under the pass. Kept proposals are `proposed` (`conflicting` when the agent flags a
   contradiction) and are attributed to the agent. Agent questions become question entries authored `AI (<agent>)`.
