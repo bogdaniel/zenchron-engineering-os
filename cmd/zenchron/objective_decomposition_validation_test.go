@@ -55,4 +55,17 @@ func TestInvalidOrStaleDecompositionsCreateNothing(t *testing.T) {
 	if stale.Status != "failed" || count() != before {
 		t.Fatalf("a result for a changed Objective was admitted: %#v", stale)
 	}
+	// A Task added by someone else while the pass ran does not change the Objective revision; the pass still pinned
+	// the backlog it saw and is refused.
+	addedMeanwhile := run(`{"decomposition":{"tasks":[{"key":"a","title":"Card payments"}]}}`, func() {
+		harness.call(http.MethodPost, "/api/v1/objectives", `{"title":"Card payments","kind":"task","product_id":"`+productID+`","parent_id":"`+epic.ID+`"}`)
+	})
+	if addedMeanwhile.Status != "failed" || count() != before+1 {
+		t.Fatalf("a result for a backlog that changed while it ran was admitted: %#v", addedMeanwhile)
+	}
+	// A fresh pass that repeats an existing Task is refused as a whole rather than creating a duplicate.
+	duplicate := run(`{"decomposition":{"tasks":[{"key":"a","title":" card PAYMENTS "},{"key":"b","title":"Refunds"}]}}`, nil)
+	if duplicate.Status != "failed" || count() != before+1 {
+		t.Fatalf("a result repeating an existing Task was admitted: %#v", duplicate)
+	}
 }
