@@ -35,6 +35,11 @@ type gitHubAppAuth struct {
 	privateKey *rsa.PrivateKey
 	token      string
 	expiresAt  time.Time
+	// installationInfo is the installation's reported permissions, read at installationRead (#720).
+	installationInfo    gitHubInstallation
+	installationRead    time.Time
+	installationFailure error
+	installationFailed  time.Time
 }
 
 func newGitHubAppAuthFromEnv() *gitHubAppAuth {

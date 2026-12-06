@@ -172,10 +172,17 @@
 .system-update-heading h2 { margin: 0; font-size: var(--panel-heading-size); font-weight: var(--panel-heading-weight); }
 .system-update-heading p, .system-update-last { margin: 4px 0 0; color: #aaa4bb; font-size: var(--panel-description-size); }
 .system-update-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
-.system-update-facts div { min-width: 0; padding: 10px; border: 1px solid #2e2b40; border-radius: 8px; background: #12121d; }
+.system-update-facts div, .github-capabilities li { min-width: 0; padding: 10px; border: 1px solid #2e2b40; border-radius: 8px; background: #12121d; }
 .system-update-facts dt { color: #aaa4bb; font-size: var(--panel-description-size); }
 .system-update-facts dd { overflow-wrap: anywhere; margin: 5px 0 0; font-size: var(--page-description-size); font-weight: 600; }
 .system-update-panel > p { margin: 7px 0; color: #aaa4bb; font-size: var(--panel-description-size); overflow-wrap: anywhere; }
+.github-capabilities { display: grid; gap: 8px; margin: 16px 0; padding: 0; list-style: none; }
+.github-capabilities li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; }
+.github-capabilities li div { display: grid; min-width: 0; gap: 2px; }
+.github-capabilities b { font-size: var(--page-description-size); }
+.github-capabilities small, .github-capabilities p { color: #aaa4bb; font-size: var(--panel-description-size); overflow-wrap: anywhere; }
+.github-capabilities p { grid-column: 1 / -1; margin: 0; }
+.github-capabilities-panel a { color: var(--mantine-color-violet-3); text-decoration: underline; }
 .system-update-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
 .system-companion-panel > .system-update-heading { margin-bottom: 12px; }
 .system-companion-grants { margin-top: 12px; }
