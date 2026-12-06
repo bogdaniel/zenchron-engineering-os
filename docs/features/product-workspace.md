@@ -107,7 +107,8 @@ Both modes:
   build and test commands. The admitted model is bound to the exact commit the run read and marked as inferred, with its
   agent and commit as provenance; it is advisory planning context, never authority. Invalid models (for example a
   dependency on an unlisted module) are refused. `GET` lists models for repositories the caller may access; product
-  records never carry them. Decomposition receives the latest admitted model as context.
+  records never carry them. Decomposition receives the latest admitted model as context. When the checkout's reported
+  head is no longer the commit a model read, the model is reported stale and decomposition is told to verify each fact.
 - Design references (#558), Live: `POST /api/v1/products/{id}/design-references` records a document committed to one of
   the product's repositories at an exact 40-character commit, after GitHub confirms the file exists there; it needs
   access to that repository. `GET` lists only references whose repository the caller may access, and product records
