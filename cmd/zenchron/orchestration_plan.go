@@ -58,6 +58,9 @@ type planUnit struct {
 	ProfileVersion int    `json:"profile_version,omitempty"`
 	PersonaID      string `json:"persona_id,omitempty"`
 	PersonaVersion int    `json:"persona_version,omitempty"`
+	// ProfileDigest freezes the assigned profile's executable content (#54), so an approved assignment cannot be
+	// silently changed by an edit that keeps the version number.
+	ProfileDigest string `json:"profile_digest,omitempty"`
 	// AssignmentReason explains a profile chosen among several eligible ones for the unit's role (#54).
 	AssignmentReason string `json:"assignment_reason,omitempty"`
 }
@@ -303,7 +306,11 @@ func pinPlanProfiles(proposal *planProposal, profiles map[string]agentProfile) (
 		if unit.PersonaVersion != 0 && (profile.PersonaSnapshot == nil || unit.PersonaVersion != profile.PersonaSnapshot.Version) {
 			problems = append(problems, fmt.Sprintf("unit %q refers to a stale persona version", unit.Key))
 		}
-		unit.ProfileVersion, unit.PersonaID = profile.Version, profile.PersonaID
+		digest := profile.contentDigest()
+		if unit.ProfileDigest != "" && unit.ProfileDigest != digest {
+			problems = append(problems, fmt.Sprintf("unit %q was planned with different content of profile %q", unit.Key, profile.Name))
+		}
+		unit.ProfileVersion, unit.PersonaID, unit.ProfileDigest = profile.Version, profile.PersonaID, digest
 		if profile.PersonaSnapshot != nil {
 			unit.PersonaVersion = profile.PersonaSnapshot.Version
 		} else {
@@ -361,6 +368,23 @@ func planHash(projectID, workflowID string, workflowVersion int, workflowMode, p
 		ProductConfigurationRevision int          `json:"product_configuration_revision,omitempty"`
 		Proposal                     planProposal `json:"proposal"`
 	}{projectID, workflowID, workflowVersion, workflowMode, productContext, productConfigurationRevision, proposal})
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:])
+}
+
+// contentDigest is the SHA-256 of everything about a profile that changes what a run does: identity, version,
+// provider, model, prompts, tools and the persona snapshot. Timestamps and authorship are left out.
+func (profile agentProfile) contentDigest() string {
+	data, _ := json.Marshal(struct {
+		ID           string        `json:"id"`
+		Version      int           `json:"version"`
+		Provider     string        `json:"provider"`
+		Model        string        `json:"model"`
+		SystemPrompt string        `json:"system_prompt"`
+		GoalPrompt   string        `json:"goal_prompt"`
+		Tools        []string      `json:"tools"`
+		Persona      *agentPersona `json:"persona,omitempty"`
+	}{profile.ID, profile.Version, profile.Provider, profile.Model, profile.SystemPrompt, profile.GoalPrompt, profile.Tools, profile.PersonaSnapshot})
 	digest := sha256.Sum256(data)
 	return hex.EncodeToString(digest[:])
 }

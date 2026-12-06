@@ -91,6 +91,7 @@ type environmentAssignment struct {
 	Unit           string `json:"unit"`
 	AgentID        string `json:"agent_id"`
 	ProfileVersion int    `json:"profile_version"`
+	ProfileDigest  string `json:"profile_digest,omitempty"`
 	PersonaID      string `json:"persona_id,omitempty"`
 	PersonaVersion int    `json:"persona_version,omitempty"`
 }
@@ -215,7 +216,7 @@ func (store *workGraphStore) environment(w http.ResponseWriter, r *http.Request)
 				reference.PullRequestURL = max(reference.PullRequestURL, unit.PullRequestURL)
 				if unit.AgentID != "" {
 					reference.Assignments = append(reference.Assignments, environmentAssignment{Unit: unit.Key,
-						AgentID: unit.AgentID, ProfileVersion: unit.ProfileVersion, PersonaID: unit.PersonaID,
+						AgentID: unit.AgentID, ProfileVersion: unit.ProfileVersion, ProfileDigest: unit.ProfileDigest, PersonaID: unit.PersonaID,
 						PersonaVersion: unit.PersonaVersion})
 				}
 			}
