@@ -48,6 +48,7 @@ type workerRecord struct {
 	Providers       []workerapi.ProviderStatus `json:"providers,omitempty"`
 	ProtocolVersion int                        `json:"protocol_version,omitempty"`
 	ReleaseRevision string                     `json:"release_revision,omitempty"`
+	Features        []string                   `json:"features,omitempty"`
 	SkippedProjects []workerapi.SkippedProject `json:"skipped_projects,omitempty"`
 }
 
@@ -493,7 +494,7 @@ func (registry *workerRegistry) heartbeat(w http.ResponseWriter, r *http.Request
 	now := time.Now().UTC()
 	worker := workerRecord{
 		ID: id, Name: request.Name, LastSeen: now, Providers: request.Providers,
-		ProtocolVersion: request.ProtocolVersion, ReleaseRevision: request.ReleaseRevision,
+		ProtocolVersion: request.ProtocolVersion, ReleaseRevision: request.ReleaseRevision, Features: request.Features,
 	}
 	registry.mu.Lock()
 	registry.workers[id] = worker

@@ -49,6 +49,11 @@ flowchart LR
   Before the agent starts, the worker squash-merges that commit into the worktree: three-way, uncommitted, no merge
   in progress. A file that conflicts with newer work keeps its conflict markers, and the conflicts are reported as
   a run event. The agent resolves them and changes only what findings and acceptance criteria require.
+- A worker advertises `admit_commit` in its heartbeat `features`; a run with `admit_commit` is never handed to a worker
+  that does not, since it would silently start without the candidate. A first attempt refuses a worktree that already
+  holds changes; a later attempt finds the work in place, applies nothing and says so in a run event. A candidate
+  commit missing from the worker's checkout (made on another worker, or its branch removed) fails the run with that
+  reason.
 - The worker commits the admitted changes with the agent's, so a candidate that needs no change still yields a commit.
   Its diff, which reviewers read, shows all of the admitted work against the base.
 - Retries, reviews, findings, integration, verification, publication and merge are unchanged. No review,
@@ -65,8 +70,10 @@ flowchart LR
   - a shared file ordering two Tasks, and the dependent Task's plan refused while the first is open;
   - `from_run` validation;
   - admitting twice;
+  - a worker without the `admit_commit` feature not being handed the run;
   - the admitted produce run starting on the pinned base with `admit_commit`.
 - `go test ./cmd/zenchron-worker -run 'TestAdmitCandidate|TestRunCommitsTheAdmitted' -count=1` covers, in real Git:
   - a candidate built on an older base applied with a conflict marker;
-  - nothing committed or applied twice;
+  - nothing committed, staged or left as merge state, and nothing applied twice;
+  - a missing candidate, and a dirty first attempt refused;
   - a whole run committing the admitted file with the agent's change.

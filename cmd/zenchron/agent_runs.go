@@ -491,9 +491,9 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 	profile := selected.Profile
 	writeJSON(w, http.StatusOK, workerapi.AgentRunCommand{
 		ID: selected.ID, ProjectID: selected.ProjectID, Branch: selected.Branch, BaseBranch: selected.BaseBranch,
-		Repository: selected.Repository, StartCommit: selected.StartCommit, AdmitCommit: selected.AdmitCommit,
-		VerifySource: selected.VerifySource,
-		Prompt:       agentRunPrompt(selected) + store.graphs.runContext(selected) + store.stories.discoveryContext(selected.ID), Attempts: selected.Attempts,
+		Repository: selected.Repository, StartCommit: selected.StartCommit, VerifySource: selected.VerifySource,
+		AdmitCommit: selected.AdmitCommit,
+		Prompt:      agentRunPrompt(selected) + store.graphs.runContext(selected) + store.stories.discoveryContext(selected.ID), Attempts: selected.Attempts,
 		PublishPullRequest: selected.PublishOnly, Merge: selected.Merge,
 		PublishCommit: store.publicationCommit(selected),
 		PublishOnly:   selected.PublishOnly,
@@ -549,6 +549,7 @@ func (store *agentRunStore) lease(worker workerRecord, access requestAccess, pla
 		_, held := heldGraphs[item.GraphID]
 		if item.WorkerID == worker.ID && !held && item.Status == "queued" && (!item.ObjectivePlanner || plannerLinked) &&
 			(len(item.Merge) > 0 || item.VerifySource || workerRunsProfile(worker, *item.Profile)) &&
+			(item.AdmitCommit == "" || slices.Contains(worker.Features, workerapi.FeatureAdmitCommit)) &&
 			access.allows(item.Repository) &&
 			(selected.ID == "" || item.CreatedAt.Before(selected.CreatedAt)) {
 			selected = item

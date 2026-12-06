@@ -5,6 +5,9 @@ const (
 	// ProtocolVersion identifies the control-plane/worker contract recorded in managed releases.
 	ProtocolVersion = 1
 
+	// FeatureAdmitCommit is advertised by workers that apply AgentRunCommand.AdmitCommit (#723).
+	FeatureAdmitCommit = "admit_commit"
+
 	ProviderCodex  = "codex-cli"
 	ProviderClaude = "claude-code"
 
@@ -110,6 +113,9 @@ type Heartbeat struct {
 	Providers       []ProviderStatus `json:"providers,omitempty"`
 	ProtocolVersion int              `json:"protocol_version,omitempty"`
 	ReleaseRevision string           `json:"release_revision,omitempty"`
+	// Features lists additive command fields this worker honors, so a command needing one is never handed to an
+	// older worker that would silently ignore it.
+	Features []string `json:"features,omitempty"`
 	// CloneResults reports clone commands that finished since the last heartbeat.
 	CloneResults []CloneResult `json:"clone_results,omitempty"`
 	// DeletionResults reports checkout deletions that finished since the last heartbeat.

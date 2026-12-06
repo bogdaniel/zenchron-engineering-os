@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,9 +37,19 @@ func TestAdmitCandidateAppliesFinishedWorkToTheCurrentBase(t *testing.T) {
 	base := strings.TrimSpace(runGit(t, repository, "rev-parse", "HEAD"))
 
 	ctx := context.Background()
-	conflicts, err := admitCandidate(ctx, repository, base, candidate)
-	if err != nil || len(conflicts) != 1 || conflicts[0] != "shop.go" {
-		t.Fatalf("admit = %v, %v; want a conflict in shop.go", conflicts, err)
+	if _, _, err := admitCandidate(ctx, repository, base, strings.Repeat("e", 40), true); !errors.Is(err, errCandidateMissing) {
+		t.Fatalf("missing candidate: error = %v", err)
+	}
+	conflicts, applied, err := admitCandidate(ctx, repository, base, candidate, true)
+	if err != nil || !applied || len(conflicts) != 1 || conflicts[0] != "shop.go" {
+		t.Fatalf("admit = %v, %t, %v; want a conflict in shop.go", conflicts, applied, err)
+	}
+	squash, _ := os.ReadFile(filepath.Join(repository, ".git", "SQUASH_MSG"))
+	if _, mergeHead := os.Stat(filepath.Join(repository, ".git", "MERGE_HEAD")); squash != nil || mergeHead == nil {
+		t.Fatalf("admission left merge state: SQUASH_MSG %q, MERGE_HEAD %v", squash, mergeHead)
+	}
+	if staged := runGit(t, repository, "diff", "--cached", "--name-only"); strings.TrimSpace(staged) != "" {
+		t.Fatalf("admission staged %q", staged)
 	}
 	shop, _ := os.ReadFile(filepath.Join(repository, "shop.go"))
 	search, _ := os.ReadFile(filepath.Join(repository, "search.go"))
@@ -52,11 +63,14 @@ func TestAdmitCandidateAppliesFinishedWorkToTheCurrentBase(t *testing.T) {
 	if unmerged := runGit(t, repository, "diff", "--name-only", "--diff-filter=U"); strings.TrimSpace(unmerged) != "" {
 		t.Fatalf("the index still holds a merge in progress: %q", unmerged)
 	}
-	// A later attempt finds the work already in place and applies nothing again.
-	if again, err := admitCandidate(ctx, repository, base, candidate); err != nil || again != nil {
-		t.Fatalf("second admission = %v, %v", again, err)
+	// A later attempt finds the work already in place and applies nothing again; a first attempt refuses it.
+	if again, applied, err := admitCandidate(ctx, repository, base, candidate, false); err != nil || applied || again != nil {
+		t.Fatalf("second admission = %v, %t, %v", again, applied, err)
 	}
-	if _, err := admitCandidate(ctx, t.TempDir(), base, candidate); err == nil {
+	if _, _, err := admitCandidate(ctx, repository, base, candidate, true); err == nil {
+		t.Fatal("a first attempt trusted a worktree that already held changes")
+	}
+	if _, _, err := admitCandidate(ctx, t.TempDir(), base, candidate, true); err == nil {
 		t.Fatal("admission outside a repository succeeded")
 	}
 }

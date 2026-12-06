@@ -92,6 +92,14 @@ func TestProduceUnitAdmitsAFinishedCandidate(t *testing.T) {
 	admitted := strings.Replace(review, `"capabilities"`, `"from_run":"`+source.ID+`","capabilities"`, 1)
 	harness.start(harness.planBody(admitted, unitJSON("integrate", unitIntegrate, "", "api"),
 		unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+	// A worker that does not apply admit_commit would silently drop the candidate, so it is not handed the run.
+	harness.nothingToClaim()
+	body := `{"name":"worker","features":["admit_commit"],"providers":[{"id":"codex-cli","version":"1.2.3","ready":true}],` +
+		`"projects":[{"id":"` + testProjectID + `","name":"platform","branch":"main","git_remote":"github.com/acme/platform",` +
+		`"head":"` + commit(9) + `"}]}`
+	if response := harness.call(http.MethodPut, "/api/v1/workers/"+testWorkerID+"/heartbeat", body); response.Code != http.StatusOK {
+		t.Fatalf("heartbeat = %d", response.Code)
+	}
 	// The run starts on the graph's pinned base, like any root producer, and the worker applies the candidate.
 	command := harness.claimUnit("api")
 	if command.BaseBranch != "main" || command.AdmitCommit != source.CommitSHA || !strings.Contains(command.Prompt, source.CommitSHA) {
