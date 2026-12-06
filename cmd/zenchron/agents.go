@@ -59,25 +59,29 @@ type agentProfileStore struct {
 	packs    map[string]instructionPack
 	// contextPolicies are operator-owned context selection rules.
 	contextPolicies map[string]contextPolicy
-	path            string
+	// policies holds each product's engineering policy, keyed by product ID (#54).
+	policies map[string]engineeringPolicy
+	path     string
 }
 
 const maxAgentTools = 6
 
 func newAgentProfileStore() *agentProfileStore {
 	return &agentProfileStore{items: make(map[string]agentProfile), personas: make(map[string]agentPersona),
-		packs: make(map[string]instructionPack), contextPolicies: make(map[string]contextPolicy)}
+		packs: make(map[string]instructionPack), contextPolicies: make(map[string]contextPolicy),
+		policies: make(map[string]engineeringPolicy)}
 }
 
 func openAgentProfileStore(path string) (*agentProfileStore, error) {
 	store := newAgentProfileStore()
 	store.path = path
 	var state struct {
-		Version  int                        `json:"version"`
-		Items    map[string]agentProfile    `json:"items"`
-		Personas map[string]agentPersona    `json:"personas,omitempty"`
-		Packs    map[string]instructionPack `json:"instruction_packs,omitempty"`
-		Policies map[string]contextPolicy   `json:"context_policies,omitempty"`
+		Version  int                          `json:"version"`
+		Items    map[string]agentProfile      `json:"items"`
+		Personas map[string]agentPersona      `json:"personas,omitempty"`
+		Packs    map[string]instructionPack   `json:"instruction_packs,omitempty"`
+		Policies map[string]contextPolicy     `json:"context_policies,omitempty"`
+		Rules    map[string]engineeringPolicy `json:"engineering_policies,omitempty"`
 	}
 	exists, err := loadStateFile(path, &state)
 	if err != nil {
@@ -107,6 +111,11 @@ func openAgentProfileStore(path string) (*agentProfileStore, error) {
 			return nil, fmt.Errorf("load agent profiles: invalid context policy %q", id)
 		}
 	}
+	for id, item := range state.Rules {
+		if id != item.ProductID || !validStoredEngineeringPolicy(item) {
+			return nil, fmt.Errorf("load agent profiles: invalid engineering policy %q", id)
+		}
+	}
 	for id, item := range state.Items {
 		if id != item.ID || !validStoredAgentProfile(item) || item.PersonaID != "" && state.Personas[item.PersonaID].ID == "" {
 			return nil, fmt.Errorf("load agent profiles: invalid record %q", id)
@@ -120,6 +129,9 @@ func openAgentProfileStore(path string) (*agentProfileStore, error) {
 	if state.Policies != nil {
 		store.contextPolicies = state.Policies
 	}
+	if state.Rules != nil {
+		store.policies = state.Rules
+	}
 	return store, nil
 }
 
@@ -128,12 +140,13 @@ func (store *agentProfileStore) persistLocked() error {
 		return nil
 	}
 	return writeStateFile(store.path, struct {
-		Version  int                        `json:"version"`
-		Items    map[string]agentProfile    `json:"items"`
-		Personas map[string]agentPersona    `json:"personas,omitempty"`
-		Packs    map[string]instructionPack `json:"instruction_packs,omitempty"`
-		Policies map[string]contextPolicy   `json:"context_policies,omitempty"`
-	}{stateFileVersion, store.items, store.personas, store.packs, store.contextPolicies})
+		Version  int                          `json:"version"`
+		Items    map[string]agentProfile      `json:"items"`
+		Personas map[string]agentPersona      `json:"personas,omitempty"`
+		Packs    map[string]instructionPack   `json:"instruction_packs,omitempty"`
+		Policies map[string]contextPolicy     `json:"context_policies,omitempty"`
+		Rules    map[string]engineeringPolicy `json:"engineering_policies,omitempty"`
+	}{stateFileVersion, store.items, store.personas, store.packs, store.contextPolicies, store.policies})
 }
 
 func validStoredAgentProfile(item agentProfile) bool {
