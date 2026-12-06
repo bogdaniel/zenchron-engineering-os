@@ -34,6 +34,24 @@ flowchart LR
 
 ## Behavior
 
+- `criteria` lists every acceptance criterion of every unit with the commit it applies to, an owner, its evidence by
+  kind and a status (#705, #707). The kinds:
+  - `provider_reported`: the producer's own handoff;
+  - `zenchron_verified`: the worker's verification of that commit;
+  - `independent_review`: a review unit's verdict on that exact commit, or a review unit's own verdict for its
+    criteria;
+  - `browser`: a check recorded through `POST /api/v1/agent-runs/{id}/evidence`.
+
+  The statuses:
+  - `claimed`: provider evidence only;
+  - `evidenced`: at least one passing independent kind;
+  - `failed`: any failed verification, blocking verdict or failed check;
+  - `outstanding`: no evidence yet.
+
+  A criterion that names a browser check counts only browser evidence of the candidate. Until that exists it stays
+  outstanding, owned by the operator or delivery delegate who records it. A later pass does not erase a failed check
+  of the same commit. The report shows these under "Acceptance criteria evidence".
+
 - `GET /api/v1/work-graphs/{id}/report` returns a report from durable records plus a bounded, read-only GitHub lookup
   when a recorded canonical PR URL matches the graph repository. It never reconciles or persists. An unknown graph id
   or a graph the caller may not read returns 404.
@@ -109,6 +127,13 @@ flowchart LR
 - Export JSON defers blob URL revocation by one second so browsers can start the download.
 
 ## Verification
+
+- `go test ./cmd/zenchron -run TestDeliveryReportStatesEvidencePerCriterion -count=1` covers:
+  - evidence kinds and statuses for producer, review and integrate criteria;
+  - a browser criterion outstanding, then failed after a failed check.
+
+  `cd dashboard && npm run test:e2e -- e2e/orchestration.spec.ts --grep "delivery report"` shows evidenced and
+  outstanding criteria at both viewports.
 
 | Test | Proves |
 |---|---|

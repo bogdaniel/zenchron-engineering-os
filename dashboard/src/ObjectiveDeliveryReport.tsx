@@ -40,12 +40,20 @@ const reportSchema = z.object({
   publication_authority: z.object({ source_run_id: z.string(), graph_id: z.string(), graph_revision: z.number(),
     plan_revision: z.number(), plan_hash: z.string(), commit_sha: z.string(), by: z.string(), at: z.string(), attempt: z.number() }).optional(),
   pull_request_url: z.string().optional(),
+  criteria: z.array(z.object({ unit: z.string(), criterion: z.string(), commit: z.string().optional(),
+    status: z.enum(['evidenced', 'claimed', 'outstanding', 'failed']), owner: z.string(),
+    evidence: z.array(z.object({ kind: z.string(), result: z.string(), source: z.string(), by: z.string().optional() })).nullable()
+      .transform((items) => items ?? []) })).nullable().optional().transform((items) => items ?? []),
   pull_request_external_state: z.object({ number: z.number(), state: z.enum(['open', 'closed']), draft: z.boolean(),
     merged: z.boolean(), head_sha: z.string(), candidate_matches_head: z.boolean().optional(), observed_at: z.string(),
     candidate_checks: z.object({ head_sha: z.string(), observed_at: z.string(), runs: z.array(z.object({ id: z.number().optional(), name: z.string(),
       status: z.string(), conclusion: z.string().optional() })) }).optional() }).optional(),
 });
 type Report = z.infer<typeof reportSchema>;
+const criterionLabels = { evidenced: 'evidenced', claimed: 'claimed by the provider only', outstanding: 'outstanding',
+  failed: 'failed' } as const;
+const evidenceLabels: Record<string, string> = { provider_reported: 'provider reported', zenchron_verified: 'Zenchron verified',
+  independent_review: 'independent review', browser: 'browser check' };
 const unknownEvidenceLabels: Record<string, string> = {
   candidate_tree_sha: 'candidate tree SHA',
   candidate_checks: 'GitHub checks for the integrated candidate',
@@ -196,6 +204,12 @@ function ReportDetails({ loaded }: { loaded: LoadedReport }) {
     {report.unknown_evidence.length > 0 && <p className="objective-delivery-unknown">
       Unknown evidence: {report.unknown_evidence.map((item) => unknownEvidenceLabels[item] ?? item).join(', ')}.
     </p>}
+    {report.criteria.length > 0 && <><h5>Acceptance criteria evidence</h5>
+      <ul aria-label="Acceptance criteria evidence">{report.criteria.map((criterion, index) =>
+        <li key={`${criterion.unit}-${index}`}>{criterion.unit} · {criterion.criterion} · <b>{criterionLabels[criterion.status]}</b>
+          {criterion.evidence.length
+            ? ` · ${criterion.evidence.map((item) => `${evidenceLabels[item.kind] ?? item.kind}: ${item.result}`).join('; ')}`
+            : ` · owner: ${criterion.owner}`}</li>)}</ul></>}
     {report.outstanding_steps.length > 0 && <><h5>Outstanding steps</h5><ul>{report.outstanding_steps.map((step) =>
       <li key={step.key}>{step.key} · {step.state}{step.reason && ` · ${step.reason}`}</li>)}</ul></>}
     <h5>Recorded measurements</h5>
