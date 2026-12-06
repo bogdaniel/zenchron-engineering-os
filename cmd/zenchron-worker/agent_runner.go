@@ -314,6 +314,18 @@ func (runner *agentRunner) attempt(
 	if len(command.Merge) > 0 {
 		return runner.integrate(ctx, command, project, workspace, result, reporter)
 	}
+	if command.AdmitCommit != "" {
+		conflicts, err := admitCandidate(ctx, worktree, result.BaseCommit, command.AdmitCommit)
+		if err != nil {
+			log.Printf("agent run %s attempt %d: admit %s: %v", command.ID, command.Attempts, command.AdmitCommit, err)
+			return failed(result, workerapi.TerminationWorkerError, "Could not apply the admitted candidate "+command.AdmitCommit+".")
+		}
+		if len(conflicts) > 0 {
+			reporter.emit("status", "Applied the admitted candidate; conflicts to resolve in "+strings.Join(conflicts, ", "))
+		} else {
+			reporter.emit("status", "Applied the admitted candidate "+command.AdmitCommit)
+		}
+	}
 
 	runCtx, cancelRun := context.WithTimeout(ctx, runner.limits.wallClock)
 	// Git keeps a worktree's metadata in the source checkout; a sandboxed agent needs to read it.

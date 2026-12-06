@@ -71,7 +71,9 @@ type agentRun struct {
 	// VerifySource marks a plan-approval source check: the worker verifies BaseBranch against origin only.
 	VerifySource bool `json:"verify_source,omitempty"`
 	// StartCommit is the WorkGraph's pinned base this run must start from; empty starts from BaseBranch.
-	StartCommit       string `json:"start_commit,omitempty"`
+	StartCommit string `json:"start_commit,omitempty"`
+	// AdmitCommit is the finished candidate whose changes this run starts with (#723).
+	AdmitCommit       string `json:"admit_commit,omitempty"`
 	Provider          string `json:"provider,omitempty"`
 	ProviderVersion   string `json:"provider_version,omitempty"`
 	TerminationReason string `json:"termination_reason,omitempty"`
@@ -257,7 +259,7 @@ func validStoredAgentRun(item agentRun) bool {
 		(item.Attempts <= maxAgentRunAttempts || item.PullRequestURL != "" && item.publicationAuthorized(item.CommitSHA)) &&
 		!item.CreatedAt.IsZero() && !item.UpdatedAt.IsZero() &&
 		item.Profile != nil && validStoredAgentProfile(*item.Profile) && validAgentRunComments(item.ReviewComments) &&
-		validCommitSHA(item.BaseCommit) && validCommitSHA(item.StartCommit) && (item.Repository == "" || validGitRemote(item.Repository)) &&
+		validCommitSHA(item.BaseCommit) && validCommitSHA(item.StartCommit) && validCommitSHA(item.AdmitCommit) && (item.Repository == "" || validGitRemote(item.Repository)) &&
 		item.IssueNumber >= 0 && (item.BatchID == "" || validHexID(item.BatchID)) && len(item.IssueContext) <= maxIssueContextSize && len(item.IssueTitle) <= 300 &&
 		workerapi.ValidTerminationReason(item.TerminationReason) && workerapi.ValidVerification(item.Verification) &&
 		len(item.AttemptLog) <= maxAgentRunAttempts+1 && validPublication(item.Publication) &&
@@ -489,8 +491,9 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 	profile := selected.Profile
 	writeJSON(w, http.StatusOK, workerapi.AgentRunCommand{
 		ID: selected.ID, ProjectID: selected.ProjectID, Branch: selected.Branch, BaseBranch: selected.BaseBranch,
-		Repository: selected.Repository, StartCommit: selected.StartCommit, VerifySource: selected.VerifySource,
-		Prompt: agentRunPrompt(selected) + store.graphs.runContext(selected) + store.stories.discoveryContext(selected.ID), Attempts: selected.Attempts,
+		Repository: selected.Repository, StartCommit: selected.StartCommit, AdmitCommit: selected.AdmitCommit,
+		VerifySource: selected.VerifySource,
+		Prompt:       agentRunPrompt(selected) + store.graphs.runContext(selected) + store.stories.discoveryContext(selected.ID), Attempts: selected.Attempts,
 		PublishPullRequest: selected.PublishOnly, Merge: selected.Merge,
 		PublishCommit: store.publicationCommit(selected),
 		PublishOnly:   selected.PublishOnly,

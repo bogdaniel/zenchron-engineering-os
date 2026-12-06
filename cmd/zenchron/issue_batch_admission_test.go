@@ -59,6 +59,15 @@ func TestAdmittingABatchCreatesOrderedGovernedTasks(t *testing.T) {
 			t.Fatalf("task %#v", item)
 		}
 	}
+	if code := harness.call(http.MethodPost, "/api/v1/issue-batches/"+batchID+"/admit", `{}`).Code; code != http.StatusConflict {
+		t.Fatalf("admitting the batch twice = %d, want 409", code)
+	}
+	// A task created to admit one run may not admit another.
+	harness.objectiveID = first.TaskID
+	other := strings.Replace(unitJSON("api", unitProduce, harness.profile.ID), `"capabilities"`, `"from_run":"`+second.RunID+`","capabilities"`, 1)
+	if _, response := harness.propose(harness.planBody(other)); response.StatusCode != http.StatusBadRequest {
+		t.Fatalf("a task admitting another task's run = %d, want 400", response.StatusCode)
+	}
 	// The dependent task cannot be planned until the first is delivered.
 	harness.objectiveID = second.TaskID
 	if _, planned := harness.propose(harness.reviewedPlan()); planned.StatusCode != http.StatusConflict {
@@ -83,9 +92,9 @@ func TestProduceUnitAdmitsAFinishedCandidate(t *testing.T) {
 	admitted := strings.Replace(review, `"capabilities"`, `"from_run":"`+source.ID+`","capabilities"`, 1)
 	harness.start(harness.planBody(admitted, unitJSON("integrate", unitIntegrate, "", "api"),
 		unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+	// The run starts on the graph's pinned base, like any root producer, and the worker applies the candidate.
 	command := harness.claimUnit("api")
-	if command.BaseBranch != source.Branch || command.StartCommit != "" || !strings.Contains(command.Prompt, source.CommitSHA) {
-		t.Fatalf("admitted produce run = base %q start %q, want the candidate's branch %q", command.BaseBranch,
-			command.StartCommit, source.Branch)
+	if command.BaseBranch != "main" || command.AdmitCommit != source.CommitSHA || !strings.Contains(command.Prompt, source.CommitSHA) {
+		t.Fatalf("admitted produce run = base %q admit %q, want main and %s", command.BaseBranch, command.AdmitCommit, source.CommitSHA)
 	}
 }

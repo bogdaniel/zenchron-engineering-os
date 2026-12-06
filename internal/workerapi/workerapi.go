@@ -210,6 +210,9 @@ type AgentRunCommand struct {
 	VerifySource bool `json:"verify_source,omitempty"`
 	// StartCommit, when set, is the WorkGraph's pinned base: the run branch starts from exactly this commit.
 	StartCommit string `json:"start_commit,omitempty"`
+	// AdmitCommit, when set, is a finished candidate whose changes the worker applies to a fresh run branch before the
+	// agent starts (#723); conflicting files keep their conflict markers for the agent to resolve.
+	AdmitCommit string `json:"admit_commit,omitempty"`
 	// Repository, when set, is the GitHub repository this run belongs to; its base must be verified against it.
 	Repository string `json:"repository,omitempty"`
 	// PublishCommit, when set, is the only commit this attempt may push: the reviewed candidate.

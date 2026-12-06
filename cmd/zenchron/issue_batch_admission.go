@@ -46,6 +46,12 @@ func (store *agentRunStore) admitIssueBatch(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	objectives := store.graphs.objectives
+	// ponytail: check-then-insert; two simultaneous admissions of one batch can both pass. Hold one lock across both
+	// if admission ever becomes automatic.
+	if existing := objectives.admittingTask(sources); existing != "" {
+		http.Error(w, "this batch is already admitted: task "+existing+" admits one of its runs", http.StatusConflict)
+		return
+	}
 	parentID, err := newHexID()
 	if err != nil {
 		http.Error(w, "could not create an objective id", http.StatusInternalServerError)
@@ -72,7 +78,8 @@ func (store *agentRunStore) admitIssueBatch(w http.ResponseWriter, r *http.Reque
 		dependencies = dependencies[max(0, len(dependencies)-maxDependencies):]
 		taskID, err := newHexID()
 		if err != nil {
-			http.Error(w, "could not create a task id", http.StatusInternalServerError)
+			http.Error(w, fmt.Sprintf("could not create a task id; %d tasks were created under %s", index, parent.ID),
+				http.StatusInternalServerError)
 			return
 		}
 		owner, repository, _ := githubRepositoryParts(source.Repository)
@@ -109,9 +116,17 @@ func (store *agentRunStore) batchCandidates(batch issueBatchStatus) ([]agentRun,
 			return nil, nil, fmt.Sprintf("issue #%d has no stored diff, so its conflict risk is unknown", entry.IssueNumber)
 		}
 		changed := []string{}
+		// The "diff --git a/X b/Y" header names both sides, so added, deleted and renamed files all count.
 		for line := range strings.SplitSeq(diff, "\n") {
-			if file, ok := strings.CutPrefix(line, "+++ b/"); ok && !slices.Contains(changed, file) {
-				changed = append(changed, file)
+			paths, ok := strings.CutPrefix(line, "diff --git a/")
+			if !ok {
+				continue
+			}
+			before, after, _ := strings.Cut(paths, " b/")
+			for _, file := range []string{before, after} {
+				if file != "" && !slices.Contains(changed, file) {
+					changed = append(changed, file)
+				}
 			}
 		}
 		sources, files = append(sources, run), append(files, changed)
@@ -121,4 +136,16 @@ func (store *agentRunStore) batchCandidates(batch issueBatchStatus) ([]agentRun,
 
 func overlaps(left, right []string) bool {
 	return slices.ContainsFunc(left, func(file string) bool { return slices.Contains(right, file) })
+}
+
+// admittingTask returns a work item that already admits one of these runs, if any.
+func (store *objectiveStore) admittingTask(runs []agentRun) string {
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+	for _, item := range store.items {
+		if item.AdmittedRun != "" && slices.ContainsFunc(runs, func(run agentRun) bool { return run.ID == item.AdmittedRun }) {
+			return item.ID
+		}
+	}
+	return ""
 }
