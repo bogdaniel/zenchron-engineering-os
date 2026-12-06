@@ -21,6 +21,7 @@ import { WorkspaceProductKnowledge } from './WorkspaceProductKnowledge';
 import { WorkspaceStories } from './WorkspaceStories';
 import { storyPreview } from './story-preview';
 import { ProductDelegation } from './ProductDelegation';
+import { DesignReferenceForm } from './DesignReferenceForm';
 import { WorkspaceObjectiveStart } from './WorkspaceObjectiveStart';
 import type { WorkspaceFacts, WorkspaceNote, WorkspaceObjectiveRow, WorkspaceStatusRow } from './workspaceView';
 import './workspace-preview.css';
@@ -370,6 +371,10 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
             </Badge>
           </div>)}
         </div>}
+      </Card>}
+      {!designPreview && activeTab === 'Files' && selected && <Card className="design-reference" title="Add a design reference"
+        description="Documents committed to product repositories, pinned to a commit" icon={<IconFileText size={15} />}>
+        <DesignReferenceForm productID={selected.id} />
       </Card>}
       {!designPreview && activeTab === 'Configuration' && selected && <Card className="delegation" title="Plan approval delegation"
         description="Manual approval unless a person delegates it within explicit limits" icon={<IconStack2 size={15} />}>
