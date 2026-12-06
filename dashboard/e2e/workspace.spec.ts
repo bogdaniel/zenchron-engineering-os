@@ -784,6 +784,13 @@ test('Live design reference form sends a pinned reference and reports the verifi
   });
   const posted: unknown[] = [];
   await page.route(`**/api/v1/products/${productID}/design-references`, async (route) => {
+    if (route.request().method() === 'GET') {
+      // #558: a reference linked to a recorded story decision says so.
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ id: 'b'.repeat(32),
+        title: 'Payment flow', project_id: 'c'.repeat(32), repository: 'github.com/acme/shop', path: 'docs/design/payment.md',
+        commit: 'd'.repeat(40), added_by: 'octo-owner', added_at: '2026-01-01T00:00:00Z', available: true,
+        checked_at: '2026-01-01T00:00:00Z', decision_story_id: 'e'.repeat(32), decision_entry_id: 'f'.repeat(32) }]) });
+    }
     if (route.request().method() !== 'POST') return route.fallback();
     posted.push(route.request().postDataJSON());
     // The isolated control plane cannot reach GitHub; the form must show the server's refusal, not pretend success.
@@ -791,6 +798,7 @@ test('Live design reference form sends a pinned reference and reports the verifi
   });
   await page.goto(`/?mode=live&product=${productID}#workspace`);
   await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Files' }).click();
+  await expect(page.getByText('docs/design/payment.md @ ddddddd · linked to a recorded decision').first()).toBeVisible();
   const form = page.getByRole('form', { name: 'Add a design reference' });
   await expect(form.getByRole('button', { name: 'Add reference' })).toBeDisabled();
   await form.getByRole('combobox', { name: 'Repository' }).click();
