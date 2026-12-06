@@ -108,8 +108,8 @@ func prepareWorktree(ctx context.Context, root string, project discoveredProject
 	return nil
 }
 
-// staleBaseError refuses a run whose local base is not exactly GitHub's default branch: behind, ahead, or diverged
-// all mean the run would build on code other than what the remote holds.
+// staleBaseError refuses a run whose local base is ahead of or diverged from GitHub's default branch: the run would
+// build on code other than what the remote holds.
 type staleBaseError struct {
 	branch, local, remoteBranch, remote string
 }
@@ -129,7 +129,7 @@ func branchLabelForError(name string) string {
 }
 
 func (err staleBaseError) Error() string {
-	return fmt.Sprintf("local %s %s differs from origin/%s %s; fast-forward or reconcile the checkout, then retry",
+	return fmt.Sprintf("local %s %s has commits origin/%s %s does not have; reconcile the checkout, then retry",
 		branchLabelForError(err.branch), err.local, branchLabelForError(err.remoteBranch), err.remote)
 }
 
@@ -169,10 +169,10 @@ func verifyDescendsFromPinnedBase(ctx context.Context, worktree, startCommit str
 // baseVerificationTimeout bounds origin's default-branch lookup and fetch, which run while the checkout is locked.
 const baseVerificationTimeout = time.Minute
 
-// verifyBaseMatchesOrigin fetches origin's default branch and requires the local base commit to equal it, returning
-// that commit. Only remote-tracking metadata changes; local branches are never moved. A run tied to a GitHub
-// repository fails closed when origin is missing or is another repository. A checkout without origin that no
-// repository requires has nothing to compare against and returns no commit.
+// verifyBaseMatchesOrigin fetches origin's default branch and requires the local base commit to equal it or be
+// strictly behind it (the state a merged pull request leaves, #722), returning origin's commit. No local branch is
+// ever moved. A run tied to a GitHub repository fails closed when origin is missing or is another repository. A
+// checkout without origin that no repository requires has nothing to compare against and returns no commit.
 func verifyBaseMatchesOrigin(ctx context.Context, repository, baseBranch, wantRepository string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, baseVerificationTimeout)
 	defer cancel()
@@ -212,10 +212,20 @@ func verifyBaseMatchesOrigin(ctx context.Context, repository, baseBranch, wantRe
 		return "", baseVerificationError{fmt.Errorf("compare local %s with origin/%s: %w",
 			branchLabelForError(baseBranch), branchLabelForError(remoteBranch), err)}
 	}
-	if local != remote {
-		return "", staleBaseError{branch: baseBranch, local: local, remoteBranch: remoteBranch, remote: remote}
+	if local == remote {
+		return local, nil
 	}
-	return local, nil
+	// #722: a local base strictly behind origin is the state a merged pull request leaves. The run starts from the
+	// verified origin commit, never the branch name, so nothing local needs to move and nothing local is touched.
+	if _, err := gitOutput(ctx, "-C", repository, "merge-base", "--is-ancestor", local, remote); err != nil {
+		var exitError *exec.ExitError
+		if errors.As(err, &exitError) && exitError.ExitCode() == 1 {
+			return "", staleBaseError{branch: baseBranch, local: local, remoteBranch: remoteBranch, remote: remote}
+		}
+		return "", baseVerificationError{fmt.Errorf("compare local %s with origin/%s: %w",
+			branchLabelForError(baseBranch), branchLabelForError(remoteBranch), err)}
+	}
+	return remote, nil
 }
 
 func validateGitBranch(ctx context.Context, repository, branch string) error {
