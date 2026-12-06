@@ -19,7 +19,7 @@ export function RequirementCoverage({ productID, sample }: { productID: string; 
   const coverage = useQuery({ queryKey: ['coverage', productID], retry: false, enabled: !sample,
     queryFn: () => storyRequest(`/api/v1/products/${encodeURIComponent(productID)}/coverage`, coverageSchema) });
   if (!sample && coverage.isLoading) return <p role="status">Loading requirement coverage…</p>;
-  if (!sample && coverage.isError) return <div role="alert"><p>Could not load requirement coverage.</p>
+  if (!sample && coverage.isError) return <div role="alert"><p className="story-requirements-note">Could not load requirement coverage.</p>
     <Button size="compact-xs" variant="light" onClick={() => void coverage.refetch()}>Retry</Button></div>;
   const rows = sample ?? coverage.data ?? [];
   const delivered = rows.filter((row) => row.delivered).length;
