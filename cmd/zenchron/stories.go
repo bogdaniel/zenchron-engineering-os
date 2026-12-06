@@ -361,6 +361,9 @@ func (store *storyStore) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/stories/{id}/proposals/{proposal}/approve", store.approveProposal)
 	mux.HandleFunc("GET /api/v1/products/{id}/coverage", store.coverage)
 	mux.HandleFunc("GET /api/v1/products/{id}/team", store.products.team)
+	mux.HandleFunc("GET /api/v1/products/{id}/design-references", store.products.designReferences)
+	mux.HandleFunc("POST /api/v1/products/{id}/design-references", store.products.addDesignReference)
+	mux.HandleFunc("POST /api/v1/products/{id}/design-references/{reference}/check", store.products.checkDesignReference)
 	mux.HandleFunc("POST /api/v1/stories/{id}/attachments", store.uploadAttachment)
 	mux.HandleFunc("GET /api/v1/stories/{id}/attachments/{entry}", store.downloadAttachment)
 }

@@ -42,6 +42,7 @@ async function useLiveFixtures(
     products.splice(0, 1, saved);
     return route.fulfill(json(saved));
   });
+  await page.route('**/api/v1/products/*/design-references', (route) => route.fulfill(json([])));
   await page.route('**/api/v1/products/*/team', (route) => route.fulfill(json({ available: false, members: [],
     reason: 'This workspace has no access policy, so no operator identity is verified.',
     note: 'Repository access is not approval, publication, merge or acceptance authority; those are checked for each exact action.' })));
@@ -264,7 +265,7 @@ test('Live Product Workspace shows real data, honest gaps, and saves product edi
   await expect(page.locator('.workspace-mock-objectives > div').first()).toContainText('Ship Platform v3.0 · On track · Alex');
   await expect(page.getByRole('heading', { name: 'Available Workflows (1)' })).toBeVisible();
   await expect(page.locator('.workspace-mock-card.linked-workflows')).toContainText('Release train');
-  await expect(page.locator('.workspace-mock-card.files')).toContainText('Unavailable: files and evidence');
+  await expect(page.locator('.workspace-mock-card.files')).toContainText('No design references yet');
   // #560: the local E2E workspace has no access policy, so no identity is verified or listed.
   await expect(page.locator('.workspace-mock-card.people')).toContainText('no operator identity is verified');
   await expect(page.locator('.workspace-mock-card.release')).toContainText('Unavailable: release streams');
@@ -414,7 +415,7 @@ test('Product Workspace focuses durable cards for each operator role', async ({ 
   await expect(tabs.getByRole('button').allTextContents()).resolves.toEqual([
     'Overview', 'Objectives', 'Files', 'Knowledge', 'Configuration',
   ]);
-  await expect(card('files')).toContainText('Unavailable: files and evidence');
+  await expect(card('files')).toContainText('No design references yet');
   await expect(card('decisions')).toBeHidden();
 
   await focus.selectOption('Security reviewer');
@@ -584,6 +585,7 @@ test('Live Product Workspace saves a default workflow and carries it into object
 
 test('Live Product Workspace rejects another product’s execution projection', async ({ page }) => {
   await useLiveFixtures(page);
+  await page.route('**/api/v1/products/*/design-references', (route) => route.fulfill(json([])));
   await page.route('**/api/v1/products/*/team', (route) => route.fulfill(json({ available: false, members: [],
     reason: 'This workspace has no access policy, so no operator identity is verified.',
     note: 'Repository access is not approval, publication, merge or acceptance authority; those are checked for each exact action.' })));

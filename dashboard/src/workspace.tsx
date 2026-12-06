@@ -314,7 +314,10 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
         <Card className="files" title="Design / Docs / Files" icon={<IconFileText size={15} />} action="View All"
           onAction={() => setActiveTab('Files')}
           hidden={cardIsHidden('files', ['Overview', 'Files'])}>
-          {files.note ? <Note note={files.note} /> : <div className="workspace-mock-list files">{files.rows.map(([name, count], i) => <div key={name}>
+          {files.note ? <Note note={files.note} /> : files.references ? <ul className="workspace-mock-list files" aria-label="Design references">
+            {files.references.map((reference) => <li key={reference.id}><span><IconFileText size={14} aria-hidden="true" /></span>
+              <b><a href={reference.href} target="_blank" rel="noreferrer">{reference.title}</a></b><em>{reference.detail}</em></li>)}</ul>
+            : <div className="workspace-mock-list files">{files.rows.map(([name, count], i) => <div key={name}>
             <span>{i === 0 ? <IconBrandFigma size={14} /> : i === 1 ? <IconBook size={14} /> : i === 2 ? <IconFileText size={14} /> : <IconFolder size={14} />}</span><b>{name}</b><em>{count}</em></div>)}</div>}
         </Card>
         <Card className="people" title={stakeholders.title} icon={<IconUsers size={15} />} action="Manage"

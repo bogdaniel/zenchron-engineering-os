@@ -102,6 +102,12 @@ flowchart LR
 
 Both modes:
 
+- Design references (#558), Live: `POST /api/v1/products/{id}/design-references` records a document committed to one of
+  the product's repositories at an exact 40-character commit, after GitHub confirms the file exists there; it needs
+  access to that repository. `GET` lists only references whose repository the caller may access, and product records
+  never carry them. `POST .../{reference}/check` re-verifies a reference: a file that no longer exists at that commit
+  marks it unavailable, and it is never re-pointed to another file or commit. Zenchron stores no design files and
+  renders no previews; the Design / Docs / Files card links each reference to its exact commit on GitHub.
 - Stakeholders (#560), Live: `GET /api/v1/products/{id}/team` lists the identities the current access policy grants
   any of the product's repositories (and policy administrators), disclosing only repositories the caller may see. The
   policy is read on every request, so revoking a grant removes the reference at once. Without an access policy (an
