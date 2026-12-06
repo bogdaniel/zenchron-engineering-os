@@ -384,7 +384,18 @@ func (profile agentProfile) contentDigest() string {
 		GoalPrompt   string        `json:"goal_prompt"`
 		Tools        []string      `json:"tools"`
 		Persona      *agentPersona `json:"persona,omitempty"`
-	}{profile.ID, profile.Version, profile.Provider, profile.Model, profile.SystemPrompt, profile.GoalPrompt, profile.Tools, profile.PersonaSnapshot})
+		Instructions []string      `json:"instructions,omitempty"`
+	}{profile.ID, profile.Version, profile.Provider, profile.Model, profile.SystemPrompt, profile.GoalPrompt, profile.Tools, profile.PersonaSnapshot,
+		packDigests(profile.InstructionSnapshots)})
 	digest := sha256.Sum256(data)
 	return hex.EncodeToString(digest[:])
+}
+
+// packDigests lists the frozen instruction pack digests in order; the profile digest covers them (#54).
+func packDigests(packs []instructionPack) []string {
+	var digests []string
+	for _, pack := range packs {
+		digests = append(digests, pack.ID+"@"+pack.Digest)
+	}
+	return digests
 }

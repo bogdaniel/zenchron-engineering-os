@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -23,8 +24,11 @@ type agentProfile struct {
 	Tools           []string      `json:"tools"`
 	PersonaID       string        `json:"persona_id,omitempty"`
 	PersonaSnapshot *agentPersona `json:"persona_snapshot,omitempty"`
-	Version         int           `json:"version"`
-	UpdatedAt       time.Time     `json:"updated_at"`
+	// InstructionPackIDs reference operator-owned instruction packs; InstructionSnapshots freezes them into a plan (#54).
+	InstructionPackIDs   []string          `json:"instruction_pack_ids,omitempty"`
+	InstructionSnapshots []instructionPack `json:"instruction_snapshots,omitempty"`
+	Version              int               `json:"version"`
+	UpdatedAt            time.Time         `json:"updated_at"`
 	// CreatedBy is the GitHub login that created the profile under an access policy. Every signed-in
 	// user may read and run a profile; only its creator or an administrator may change it.
 	CreatedBy string `json:"created_by,omitempty"`
@@ -40,28 +44,33 @@ type agentProfileInput struct {
 	GoalPrompt   string   `json:"goal_prompt"`
 	Tools        []string `json:"tools"`
 	PersonaID    string   `json:"persona_id,omitempty"`
+	// InstructionPackIDs may name only packs the operator already created and enabled.
+	InstructionPackIDs []string `json:"instruction_pack_ids,omitempty"`
 }
 
 type agentProfileStore struct {
 	mu       sync.RWMutex
 	items    map[string]agentProfile
 	personas map[string]agentPersona
+	packs    map[string]instructionPack
 	path     string
 }
 
 const maxAgentTools = 6
 
 func newAgentProfileStore() *agentProfileStore {
-	return &agentProfileStore{items: make(map[string]agentProfile), personas: make(map[string]agentPersona)}
+	return &agentProfileStore{items: make(map[string]agentProfile), personas: make(map[string]agentPersona),
+		packs: make(map[string]instructionPack)}
 }
 
 func openAgentProfileStore(path string) (*agentProfileStore, error) {
 	store := newAgentProfileStore()
 	store.path = path
 	var state struct {
-		Version  int                     `json:"version"`
-		Items    map[string]agentProfile `json:"items"`
-		Personas map[string]agentPersona `json:"personas,omitempty"`
+		Version  int                        `json:"version"`
+		Items    map[string]agentProfile    `json:"items"`
+		Personas map[string]agentPersona    `json:"personas,omitempty"`
+		Packs    map[string]instructionPack `json:"instruction_packs,omitempty"`
 	}
 	exists, err := loadStateFile(path, &state)
 	if err != nil {
@@ -81,6 +90,11 @@ func openAgentProfileStore(path string) (*agentProfileStore, error) {
 			return nil, fmt.Errorf("load agent profiles: invalid persona record %q", id)
 		}
 	}
+	for id, item := range state.Packs {
+		if id != item.ID || !validStoredInstructionPack(item) {
+			return nil, fmt.Errorf("load agent profiles: invalid instruction pack %q", id)
+		}
+	}
 	for id, item := range state.Items {
 		if id != item.ID || !validStoredAgentProfile(item) || item.PersonaID != "" && state.Personas[item.PersonaID].ID == "" {
 			return nil, fmt.Errorf("load agent profiles: invalid record %q", id)
@@ -88,6 +102,9 @@ func openAgentProfileStore(path string) (*agentProfileStore, error) {
 	}
 	store.items = state.Items
 	store.personas = state.Personas
+	if state.Packs != nil {
+		store.packs = state.Packs
+	}
 	return store, nil
 }
 
@@ -96,10 +113,11 @@ func (store *agentProfileStore) persistLocked() error {
 		return nil
 	}
 	return writeStateFile(store.path, struct {
-		Version  int                     `json:"version"`
-		Items    map[string]agentProfile `json:"items"`
-		Personas map[string]agentPersona `json:"personas,omitempty"`
-	}{stateFileVersion, store.items, store.personas})
+		Version  int                        `json:"version"`
+		Items    map[string]agentProfile    `json:"items"`
+		Personas map[string]agentPersona    `json:"personas,omitempty"`
+		Packs    map[string]instructionPack `json:"instruction_packs,omitempty"`
+	}{stateFileVersion, store.items, store.personas, store.packs})
 }
 
 func validStoredAgentProfile(item agentProfile) bool {
@@ -179,6 +197,11 @@ func (store *agentProfileStore) create(w http.ResponseWriter, r *http.Request) {
 	profile.CreatedBy = accessFor(r).user
 	profile.UpdatedAt = time.Now().UTC()
 	store.mu.Lock()
+	if !store.packBindingsValidLocked(profile.InstructionPackIDs) {
+		store.mu.Unlock()
+		http.Error(w, "instruction_pack_ids must name at most 4 active instruction packs", http.StatusBadRequest)
+		return
+	}
 	if !store.personaBindingValidLocked(profile.PersonaID) {
 		store.mu.Unlock()
 		http.Error(w, "persona_id must name an active saved persona", http.StatusBadRequest)
@@ -226,6 +249,11 @@ func (store *agentProfileStore) update(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "only the profile's creator or an administrator can change it", http.StatusForbidden)
 		return
 	}
+	if !store.packBindingsValidLocked(profile.InstructionPackIDs) {
+		store.mu.Unlock()
+		http.Error(w, "instruction_pack_ids must name at most 4 active instruction packs", http.StatusBadRequest)
+		return
+	}
 	if !store.personaBindingValidLocked(profile.PersonaID) {
 		store.mu.Unlock()
 		http.Error(w, "persona_id must name an active saved persona", http.StatusBadRequest)
@@ -264,6 +292,9 @@ func (store *agentProfileStore) personaBindingValidLocked(id string) bool {
 
 func (store *agentProfileStore) snapshot(profile agentProfile) agentProfile {
 	profile.Tools = append([]string{}, profile.Tools...)
+	store.mu.RLock()
+	profile.InstructionSnapshots = store.packSnapshotsLocked(profile.InstructionPackIDs)
+	store.mu.RUnlock()
 	if profile.PersonaID == "" {
 		return profile
 	}
@@ -291,6 +322,10 @@ func (store *agentProfileStore) activeSnapshot(profile agentProfile) (agentProfi
 		persona.Responsibilities = append([]string{}, persona.Responsibilities...)
 		profile.PersonaSnapshot = &persona
 	}
+	if !store.packBindingsValidLocked(profile.InstructionPackIDs) {
+		return agentProfile{}, false
+	}
+	profile.InstructionSnapshots = store.packSnapshotsLocked(profile.InstructionPackIDs)
 	profile.Tools = append([]string{}, profile.Tools...)
 	return profile, true
 }
@@ -302,6 +337,11 @@ func (input agentProfileInput) profile(w http.ResponseWriter) (agentProfile, boo
 		Status: input.Status, SystemPrompt: strings.TrimSpace(input.SystemPrompt),
 		GoalPrompt: strings.TrimSpace(input.GoalPrompt), Tools: append([]string{}, input.Tools...),
 		PersonaID: strings.ToLower(strings.TrimSpace(input.PersonaID)),
+	}
+	for _, id := range input.InstructionPackIDs {
+		if id = strings.ToLower(strings.TrimSpace(id)); !slices.Contains(profile.InstructionPackIDs, id) {
+			profile.InstructionPackIDs = append(profile.InstructionPackIDs, id)
+		}
 	}
 	if profile.Status == "" {
 		profile.Status = "active"
