@@ -128,7 +128,7 @@ func (graph *workGraph) inbox(unit *workUnit) string {
 		case message.Type == messageDecisionRequest && message.From == unit.Key:
 			fmt.Fprintf(&inbox, "\nYou asked for a decision: %s\n", message.Body)
 		case message.Type == messageDecisionResolution && unit.Kind == unitReview &&
-			slices.ContainsFunc(message.To, func(key string) bool { return slices.Contains(unit.DependsOn, key) }):
+			slices.ContainsFunc(message.To, func(key string) bool { return slices.Contains(graph.dependencyClosure(unit), key) }):
 			// #678: the reviewer judges work done under this decision, so it must see it too.
 			fmt.Fprintf(&inbox, "\nDecision by %s for %q, in force for the work you review: %s\n", message.By, message.To[0], message.Body)
 		case !slices.Contains(message.To, unit.Key):
@@ -143,6 +143,26 @@ func (graph *workGraph) inbox(unit *workUnit) string {
 		}
 	}
 	return inbox.String()
+}
+
+// dependencyClosure returns every known unit key the unit transitively depends on; cycles and unknown
+// keys are skipped.
+func (graph *workGraph) dependencyClosure(unit *workUnit) []string {
+	var closure []string
+	visited := map[string]bool{unit.Key: true}
+	pending := slices.Clone(unit.DependsOn)
+	for len(pending) > 0 {
+		key := pending[0]
+		pending = pending[1:]
+		dependency := graph.unit(key)
+		if visited[key] || dependency == nil {
+			continue
+		}
+		visited[key] = true
+		closure = append(closure, key)
+		pending = append(pending, dependency.DependsOn...)
+	}
+	return closure
 }
 
 // candidateDiff returns the stored diffs of the runs that built a candidate, oldest first.

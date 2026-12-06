@@ -67,3 +67,19 @@ func TestReviewerSeesTheDecisionGivenToTheWorkItReviews(t *testing.T) {
 		t.Fatal("planner contract does not keep sandbox-unrunnable checks out of produce acceptance")
 	}
 }
+
+func TestIntegratedReviewerSeesDecisionsForCombinedWork(t *testing.T) {
+	graph := &workGraph{Units: []workUnit{{Key: "fix", Kind: unitProduce}, {Key: "docs", Kind: unitProduce},
+		{Key: "check", Kind: unitReview, DependsOn: []string{"fix"}},
+		{Key: "merge", Kind: unitIntegrate, DependsOn: []string{"check", "docs"}},
+		{Key: "final", Kind: unitReview, DependsOn: []string{"merge"}},
+		{Key: "extra", Kind: unitProduce}, {Key: "other", Kind: unitReview, DependsOn: []string{"extra"}}}}
+	graph.Messages = []graphMessage{{Type: messageDecisionResolution, From: "operator", To: []string{"fix"}, By: "owner",
+		Body: "keep the legacy flag"}}
+	if inbox := graph.inbox(graph.unit("final")); !strings.Contains(inbox, "keep the legacy flag") {
+		t.Fatalf("integrated reviewer inbox lacks the decision: %q", inbox)
+	}
+	if inbox := graph.inbox(graph.unit("other")); strings.Contains(inbox, "keep the legacy flag") {
+		t.Fatalf("an unrelated reviewer saw the decision: %q", inbox)
+	}
+}
