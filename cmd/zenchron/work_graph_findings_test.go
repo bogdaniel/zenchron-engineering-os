@@ -16,7 +16,7 @@ func TestOperatorFindingSendsAReviewedCandidateBackForRemediation(t *testing.T) 
 		unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
 	harness.handOff(harness.claimUnit("api"), commit(1), "api")
 	integration := harness.claimUnit("integrate")
-	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Output: "Merged.", Result: `{"integration":{}}`})
+	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Output: "Merged.", Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	harness.verdict(harness.claimUnit("check"), commit(4), `{"review":{"verdict":"accept"}}`)
 	path := "/api/v1/work-graphs/" + graph.ID + "/findings"
 	if code := harness.call(http.MethodPost, path, `{"candidate_sha":"`+commit(5)+`","title":"x","body":"y"}`).Code; code != http.StatusConflict {
@@ -43,5 +43,21 @@ func TestOperatorFindingSendsAReviewedCandidateBackForRemediation(t *testing.T) 
 	}
 	if !found {
 		t.Fatalf("the rejected candidate is not on record: %#v", after.Messages)
+	}
+}
+
+// #704: a reviewed WorkGraph candidate whose combined verification was not configured is not publishable.
+func TestUnverifiedCandidateIsNotPublishable(t *testing.T) {
+	harness := newGraphHarness(t)
+	harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID), unitJSON("integrate", unitIntegrate, "", "api"),
+		unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+	harness.handOff(harness.claimUnit("api"), commit(1), "api")
+	integration := harness.claimUnit("integrate")
+	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Output: "Merged.",
+		Verification: workerapi.VerificationNotConfigured, Result: `{"integration":{}}`})
+	harness.verdict(harness.claimUnit("check"), commit(4), `{"review":{"verdict":"accept"}}`)
+	response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+integration.ID+"/publish", `{"candidate_sha":"`+commit(4)+`"}`)
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "configure verify commands") {
+		t.Fatalf("publishing an unverified candidate = %d %s", response.Code, response.Body.String())
 	}
 }

@@ -18,7 +18,7 @@ func TestPublicationAuthorizationStopsAfterAProducerHandsOffAgain(t *testing.T) 
 	harness.verdict(harness.claimUnit("review-api"), commit(1), `{"review":{"verdict":"accept"}}`)
 	integration := harness.claimUnit("integrate")
 	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9),
-		Result: `{"integration":{}}`})
+		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	harness.verdict(harness.claimUnit("review-all"), commit(4), `{"review":{"verdict":"accept"}}`)
 	authorized := harness.authorizePublication(integration.ID, commit(4))
 
@@ -48,7 +48,7 @@ func TestProducerCannotChangeWhileAuthorizedPublicationIsInProgress(t *testing.T
 	harness.verdict(harness.claimUnit("review-api"), commit(1), `{"review":{"verdict":"accept"}}`)
 	integration := harness.claimUnit("integrate")
 	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9),
-		Result: `{"integration":{}}`})
+		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	harness.verdict(harness.claimUnit("review-all"), commit(4), `{"review":{"verdict":"accept"}}`)
 	harness.authorizePublication(integration.ID, commit(4))
 	publication := harness.claimUnit("integrate")
@@ -60,7 +60,7 @@ func TestProducerCannotChangeWhileAuthorizedPublicationIsInProgress(t *testing.T
 		changeStatus = response.Code
 	}
 	harness.report(publication, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9),
-		Output: "Published reviewed candidate.", BranchPushed: true, Result: `{"integration":{}}`})
+		Output: "Published reviewed candidate.", BranchPushed: true, Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	if changeStatus != http.StatusConflict {
 		t.Fatalf("producer change request during publication returned HTTP %d, want %d", changeStatus, http.StatusConflict)
 	}

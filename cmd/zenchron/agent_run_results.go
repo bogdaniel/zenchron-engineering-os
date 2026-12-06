@@ -298,6 +298,10 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 			return http.StatusNotFound, "agent run not found"
 		case item.Status != "succeeded" || item.CommitSHA != input.CandidateSHA:
 			return http.StatusConflict, "the candidate changed or the run has not completed"
+		case item.GraphID != "" && item.Verification != workerapi.VerificationPassed:
+			// #704: a WorkGraph candidate is publishable only after Zenchron itself verified the exact combined result.
+			return http.StatusConflict, "Zenchron verification of this candidate has not passed (" + cmp.Or(item.Verification, "not run") +
+				"); configure verify commands for the repository on its worker and integrate again"
 		case item.PullRequestURL != "" && item.Publication == publicationPublished && item.CommitSHA == input.CandidateSHA:
 			return http.StatusConflict, "this candidate already has a pull request"
 		case !store.publishable(item.Repository):

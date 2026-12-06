@@ -181,7 +181,7 @@ func TestActionRequiredPublicationActionUsesWorkerAuthorization(t *testing.T) {
 	harness.verdict(harness.claimUnit("review-api"), commit(1), `{"review":{"verdict":"accept"}}`)
 	integration := harness.claimUnit("integrate")
 	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9),
-		Result: `{"integration":{}}`})
+		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	harness.verdict(harness.claimUnit("review-all"), commit(4), `{"review":{"verdict":"accept"}}`)
 	if unit := harness.unit("integrate"); !unit.PublicationAuthorizationRequired {
 		t.Fatalf("reviewed candidate is not awaiting publication authorization: %#v", unit)
