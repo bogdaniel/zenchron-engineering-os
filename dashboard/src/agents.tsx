@@ -15,6 +15,7 @@ import { MetricCard } from './MetricCard';
 import { PanelHeading } from './PanelHeading';
 import { PanelCard } from './PanelCard';
 import { AgentWorkUnits } from './AgentWorkUnits';
+import { IssueBatchPanel } from './IssueBatchPanel';
 import { PageHeading } from './PageHeading';
 import { AgentPromptEditor } from './AgentPromptEditor';
 import { RunIssueSelect, runReadiness, type RunWorker } from './agentRunQueue';
@@ -600,6 +601,7 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
               </div></Tabs.Panel>
               <Tabs.Panel value="history" pt="sm">
                 <AgentWorkUnits agentID={selected.id} sampleData={designPreview} />
+                {!designPreview && <IssueBatchPanel agentID={selected.id} />}
                 {view.notes.history && <div className="agents-preview-variable-panel">{view.notes.history}</div>}
                 {source.runsLoading ? <div className="agents-run-empty">Loading agent runs…</div>
                   : source.runsError ? <div className="agents-run-empty">Agent run history is unavailable.</div>
