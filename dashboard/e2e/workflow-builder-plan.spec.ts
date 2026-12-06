@@ -199,8 +199,13 @@ test('Live connected journey: workspace selections keep objective plan provenanc
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
-  await page.getByRole('button', { name: 'Product actions' }).click();
-  await page.getByRole('menuitem', { name: names.product, exact: true }).click();
+  // #657: opened while the workspace is still loading, the menu can lose its anchor when the header re-renders and
+  // never show its items; reopen it until the product item is clickable.
+  await expect(async () => {
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Product actions' }).click();
+    await page.getByRole('menuitem', { name: names.product, exact: true }).click({ timeout: 3000 });
+  }).toPass({ timeout: 30000 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await page.setViewportSize({ width: 1672, height: 941 });
   const product = page.getByRole('complementary', { name: 'Product workspaces' })
