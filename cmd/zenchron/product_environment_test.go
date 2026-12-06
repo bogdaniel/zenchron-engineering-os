@@ -51,9 +51,9 @@ func TestProductEnvironmentReferencesOnlyItsOwnObjectivesGraphsAndDecisions(t *t
 		own.History[0].ProductConfigurationRevision != 1 || own.History[0].ApprovedBy != localOperator ||
 		own.Decisions[0].GraphStatus != own.Objectives[0].GraphStatus || len(own.History[0].Assignments) != 2 ||
 		own.History[0].Assignments[0] != (environmentAssignment{Unit: "api", AgentID: harness.profile.ID,
-			ProfileVersion: harness.profile.Version}) ||
+			ProfileVersion: harness.profile.Version, ProfileDigest: harness.profile.contentDigest()}) ||
 		own.History[0].Assignments[1] != (environmentAssignment{Unit: "ui", AgentID: harness.second.ID,
-			ProfileVersion: harness.second.Version}) {
+			ProfileVersion: harness.second.Version, ProfileDigest: harness.second.contentDigest()}) {
 		t.Fatalf("environment of the product = HTTP %d %#v", status, own)
 	}
 	harness.store.agents.mu.Lock()

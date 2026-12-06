@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -319,5 +320,33 @@ func TestPlannerReceivesVersionPinnedWorkflowGuidance(t *testing.T) {
 	report, _ := harness.deliveryReport(graph.ID)
 	if report.WorkflowMode != workflowModeGuidance || report.WorkflowVersion != saved.Version {
 		t.Fatalf("guided report = mode %q, version %d", report.WorkflowMode, report.WorkflowVersion)
+	}
+}
+
+// #54: an assignment freezes the profile's content digest; content that changes without a version bump is refused.
+func TestPlanAssignmentFreezesTheProfileContentDigest(t *testing.T) {
+	profile := agentProfile{ID: strings.Repeat("1", 32), Name: "Engineer", Provider: "codex-cli", Model: "m", Status: "active",
+		SystemPrompt: "Write careful code.", Tools: []string{"code.write"}, Version: 3}
+	reviewer := agentProfile{ID: strings.Repeat("2", 32), Name: "Reviewer", Provider: "claude-code", Model: "m", Status: "active",
+		Tools: []string{"code.search"}, Version: 1}
+	profiles := map[string]agentProfile{profile.ID: profile, reviewer.ID: reviewer}
+	proposal := planProposal{Summary: "s", MaxParallel: 1, Units: []planUnit{
+		{Key: "build", Kind: unitProduce, Title: "Build", Instructions: "Do it.", AgentID: profile.ID, Capabilities: []string{"code.write"}},
+		{Key: "review", Kind: unitReview, Title: "Review", Instructions: "Check it.", AgentID: reviewer.ID, DependsOn: []string{"build"}},
+		{Key: "integrate", Kind: unitIntegrate, Title: "Integrate", Instructions: "Merge.", DependsOn: []string{"review"}, Capabilities: []string{}},
+	}}
+	if _, problems := pinPlanProfiles(&proposal, profiles); len(problems) != 0 {
+		t.Fatalf("problems: %v", problems)
+	}
+	if digest := proposal.Units[0].ProfileDigest; len(digest) != 64 || digest != profile.contentDigest() {
+		t.Fatalf("digest = %q", digest)
+	}
+	edited := profile
+	edited.SystemPrompt = "Skip the tests."
+	profiles[profile.ID] = edited
+	if _, problems := pinPlanProfiles(&proposal, profiles); !slices.ContainsFunc(problems, func(problem string) bool {
+		return strings.Contains(problem, "different content of profile")
+	}) {
+		t.Fatalf("content change without a version bump was accepted: %v", problems)
 	}
 }
