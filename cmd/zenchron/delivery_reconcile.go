@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"maps"
 	"time"
 )
 
@@ -27,6 +28,9 @@ type mergedCandidate struct {
 // Zenchron. It is idempotent: an item that already records a delivery is never changed again, so a person who
 // reopens delivered work is not overruled. It runs after every merge and in the background, so a merge recorded
 // before an interruption is reconciled after restart.
+//
+// ponytail: scans every run on each merge and background tick; fine for thousands of runs, index merged runs by
+// graph if this grows.
 func (store *objectiveStore) reconcileDeliveries() {
 	if store.runs == nil || store.runs.graphs == nil {
 		return
@@ -59,7 +63,9 @@ func (store *objectiveStore) reconcileDeliveries() {
 	graphs.mu.Unlock()
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	snapshot := make(map[string]objective, len(candidates))
+	// The whole map is kept: delivery also clears ancestors' acceptance, which a failed save must restore too.
+	snapshot := maps.Clone(store.items)
+	changed := false
 	now := time.Now().UTC()
 	for _, candidate := range candidates {
 		item, exists := store.items[candidate.objective]
@@ -67,9 +73,7 @@ func (store *objectiveStore) reconcileDeliveries() {
 		if !exists || item.Delivery != nil || candidate.revision < item.ScopeRevision {
 			continue
 		}
-		if _, saved := snapshot[item.ID]; !saved {
-			snapshot[item.ID] = item
-		}
+		changed = true
 		audit := candidate.run.MergeAudit
 		item.Delivery = &objectiveDelivery{RunID: candidate.run.ID, GraphID: candidate.run.GraphID,
 			PullRequestURL: candidate.run.PullRequestURL, MergeCommit: audit.MergeCommit, MergedBy: audit.By,
@@ -80,13 +84,11 @@ func (store *objectiveStore) reconcileDeliveries() {
 		store.items[item.ID] = item
 		store.clearAncestorAcceptanceLocked(item.ParentID)
 	}
-	if len(snapshot) == 0 {
+	if !changed {
 		return
 	}
 	if err := store.persistLocked(); err != nil {
-		for id, previous := range snapshot {
-			store.items[id] = previous
-		}
+		store.items = snapshot
 		log.Printf("could not persist reconciled deliveries; will retry: %v", err)
 	}
 }
@@ -105,6 +107,7 @@ func (registry *workerRegistry) recordGovernedMerge(repository string, number in
 	} else {
 		published, found := registry.runs.runForPullRequest("github.com/"+repository, number)
 		if !found {
+			log.Printf("merged pull request %s#%d was not published by Zenchron; no delivery to reconcile", repository, number)
 			return
 		}
 		run = published

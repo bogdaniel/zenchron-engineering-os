@@ -97,9 +97,6 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusCreated, item.Evidence[len(item.Evidence)-1])
 }
 
-// delegatedMergeCheck decides whether a delegate may merge pull request number of repository at head. Every
-// requirement that a human approval does not replace is checked here; the caller still checks GitHub's mergeability,
-// CI and change requests. It returns the run to record the merge on, the grant, or an actionable refusal.
 // runForPullRequest returns the run whose candidate Zenchron published as this pull request.
 func (store *agentRunStore) runForPullRequest(repository string, number int) (agentRun, bool) {
 	store.mu.Lock()
@@ -112,6 +109,9 @@ func (store *agentRunStore) runForPullRequest(repository string, number int) (ag
 	return agentRun{}, false
 }
 
+// delegatedMergeCheck decides whether a delegate may merge pull request number of repository at head. Every
+// requirement that a human approval does not replace is checked here; the caller still checks GitHub's mergeability,
+// CI and change requests. It returns the run to record the merge on, the grant, or an actionable refusal.
 func (store *agentRunStore) delegatedMergeCheck(access requestAccess, delegate, repository string, number int, head string) (agentRun, *deliveryDelegation, string) {
 	run, found := store.runForPullRequest(repository, number)
 	switch {
