@@ -131,7 +131,7 @@ export function WorkspaceStories({ productID, sample }: { productID: string; sam
     }
   }
 
-  if (!sample && stories.isLoading) return <p role="status">Loading stories…</p>;
+  if (!sample && stories.isLoading) return <p role="status" className="story-requirements-note">Loading stories…</p>;
   if (!sample && stories.isError) return <div role="alert"><p className="story-requirements-note">Could not load stories.</p>
     <Button size="compact-xs" variant="light" onClick={() => void stories.refetch()}>Retry</Button></div>;
   return <>
