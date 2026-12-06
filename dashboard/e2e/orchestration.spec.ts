@@ -164,6 +164,12 @@ for (const viewport of viewports) {
       publication_authority: { source_run_id: 'publish-run', graph_id: graphID, graph_revision: 12,
         plan_revision: 1, plan_hash: 'h', commit_sha: 'c'.repeat(40), by: 'operator', at: now, attempt: 2 },
       pull_request_url: 'https://github.com/acme/platform/pull/23',
+      criteria: [
+        { unit: 'final-review', criterion: 'Every requirement is met', commit: 'c'.repeat(40), status: 'evidenced',
+          owner: 'Independent reviewer', evidence: [{ kind: 'independent_review', result: 'accept', source: 'run review-run' }] },
+        { unit: 'integrate', criterion: 'PR check: pages load in a browser', commit: 'c'.repeat(40), status: 'outstanding',
+          owner: 'operator or delivery delegate (POST /api/v1/agent-runs/{id}/evidence)', evidence: [] },
+      ],
       pull_request_external_state: { number: 23, state: 'open', draft: true, merged: false,
         head_sha: 'd'.repeat(40), candidate_matches_head: false, observed_at: now,
         candidate_checks: { head_sha: 'c'.repeat(40), observed_at: now,
@@ -182,6 +188,12 @@ for (const viewport of viewports) {
     await expect(report).toContainText(`Reviewed candidate: ${'c'.repeat(40)}`);
     await expect(report.getByLabel('Recorded publication authorization')).toContainText('authorization attempt 2');
     await expect(report).toContainText('Unknown evidence: candidate tree SHA, independent policy-backed assurance.');
+    // #705, #707: each criterion shows its evidence by kind, and a required browser check without one is outstanding.
+    const criteria = report.getByRole('list', { name: 'Acceptance criteria evidence' });
+    await expect(criteria.getByRole('listitem').filter({ hasText: 'Every requirement is met' }))
+      .toContainText('evidenced · independent review: accept');
+    await expect(criteria.getByRole('listitem').filter({ hasText: 'pages load in a browser' }))
+      .toContainText('outstanding · owner: operator or delivery delegate');
     expect(await noHorizontalScroll(page)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`delivery-report-${viewport.name}.png`), fullPage: true });
   });
