@@ -145,3 +145,28 @@ func TestPlanCarriesTheObjectiveConfirmedRequirements(t *testing.T) {
 		t.Fatal("a candidate review was given the final-review requirement check")
 	}
 }
+
+// #710: a later discovery pass can order a new objective after one approved earlier from the same story.
+func TestSuggestionCanFollowAnApprovedObjective(t *testing.T) {
+	harness := newGraphHarness(t)
+	item, confirmed, _ := proposalStory(t, harness)
+	proposals := "/api/v1/stories/" + item.ID + "/proposals"
+	first := decodeStory(t, harness.call(http.MethodPost, proposals, `{"title":"Server foundation","requirement_ids":["`+confirmed+`"]}`)).Proposals[0]
+	harness.call(http.MethodPost, proposals+"/"+first.ID+"/approve", `{"expected_revision":1}`)
+	stories := harness.store.stories
+	stories.mu.Lock()
+	stored := stories.items[item.ID]
+	problems := stored.admitSuggestions([]objectiveSuggestion{{Title: "Ceramics catalog", Kind: kindObjective,
+		Requirements: []string{confirmed}, After: []string{"server foundation"}}}, agentRun{AgentName: "Planner"},
+		storyDiscovery{RequirementRevisions: stored.requirementRevisions()})
+	stories.items[item.ID] = stored
+	stories.mu.Unlock()
+	remediation := stored.Proposals[len(stored.Proposals)-1]
+	if len(problems) != 0 || len(remediation.After) != 1 || remediation.After[0] != first.ID {
+		t.Fatalf("order = %#v, problems %v", remediation.After, problems)
+	}
+	harness.call(http.MethodPost, proposals+"/"+remediation.ID+"/approve", `{"expected_revision":1}`)
+	if work, exists := harness.store.graphs.objectives.get(remediation.ID); !exists || len(work.DependsOn) != 1 || work.DependsOn[0] != first.ID {
+		t.Fatalf("remediation objective = %#v", work)
+	}
+}
