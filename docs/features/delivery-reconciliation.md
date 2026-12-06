@@ -43,5 +43,8 @@ flowchart LR
 
 - `go test ./cmd/zenchron -run 'TestDelegatedMergeThroughTheEndpointIsAudited' -count=1`: a delegated merge records
   the audit, delivers the objective without acceptance, and a second reconciliation leaves reopened work alone.
+- `go test ./cmd/zenchron -run 'TestOperatorMergeDelivers|TestReconciliationDelivers' -count=1`: an operator's merge
+  is audited and delivers; a merge recorded before an interruption is delivered by the next reconciliation; a merge of
+  a graph planned before the last scope change does not deliver.
 - `cd dashboard && npm run test:e2e -- e2e/requirement-coverage.spec.ts`: an item completed by hand shows "Not
   delivered through a governed merge" beside its acceptance control.
