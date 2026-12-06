@@ -177,7 +177,7 @@ const productTeamSchema = z.object({ available: z.boolean(), reason: z.string().
   members: z.array(z.object({ login: z.string(), repositories: z.array(z.string()), administrator: z.boolean() })) });
 type ProductTeam = z.infer<typeof productTeamSchema>;
 const designReferencesSchema = z.array(z.object({ id: z.string(), title: z.string(), repository: z.string(), path: z.string(),
-  commit: z.string(), available: z.boolean() }));
+  commit: z.string(), available: z.boolean(), decision_entry_id: z.string().optional() }));
 type DesignReference = z.infer<typeof designReferencesSchema>[number];
 
 /** WorkGraphs started per week over the last 8 weeks, as the delivery chart; undefined when none started in that window. */
@@ -344,7 +344,8 @@ function liveView(product: Product | undefined, quarter: string | undefined, fac
     },
     // #558: design documents committed to the product's repositories at exact commits; no previews are invented.
     files: { rows: [], references: definitions.designReferences?.map((reference) => ({ id: reference.id, title: reference.title,
-        detail: `${reference.path} @ ${reference.commit.slice(0, 7)}${reference.available ? '' : ' · unavailable'}`,
+        detail: `${reference.path} @ ${reference.commit.slice(0, 7)}${reference.available ? '' : ' · unavailable'}` +
+          (reference.decision_entry_id ? ' · linked to a recorded decision' : ''),
         href: `https://${reference.repository}/blob/${reference.commit}/${reference.path}`, available: reference.available })),
       note: !product ? { text: 'Add a product to see its design references.' } : definitions.designNote
         ?? (definitions.designReferences?.length ? undefined
