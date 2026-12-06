@@ -49,7 +49,7 @@ func TestDeliveryReportStatesEvidencePerCriterion(t *testing.T) {
 		t.Fatalf("a review was counted for a commit it did not examine: %#v", evidence)
 	}
 	for _, result := range []string{"failed", "passed"} {
-		response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/evidence?as_delegate=x",
+		response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/evidence",
 			`{"kind":"browser","commit_sha":"`+commit(4)+`","result":"`+result+`","summary":"Opened / at 390 wide.","as_delegate":"`+delegate+`"}`)
 		if response.Code != http.StatusCreated {
 			t.Fatalf("record %s browser evidence = %d %s", result, response.Code, response.Body.String())
