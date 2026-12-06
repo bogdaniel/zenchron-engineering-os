@@ -20,7 +20,7 @@ const planUnitSchema = z.object({
 });
 const unitSchema = planUnitSchema.extend({
   agent_name: z.string().optional(),
-  state: z.enum(['waiting', 'queued', 'running', 'blocked', 'completed', 'failed', 'cancelled']),
+  state: z.enum(['waiting', 'awaiting_publication', 'queued', 'running', 'blocked', 'completed', 'failed', 'cancelled']),
   reason: z.string().optional(), failure: z.string().optional(), run_ids: list(z.string()),
   candidate: z.string().optional(), verdict: z.string().optional(), pull_request_url: z.string().optional(),
   publication_authorization_required: z.boolean().optional(),

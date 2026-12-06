@@ -11,13 +11,15 @@ import (
 
 // WorkUnit states, projected from the unit's durable record and its current run on every reconcile.
 const (
-	unitWaiting   = "waiting"
-	unitQueued    = "queued"
-	unitRunning   = "running"
-	unitBlocked   = "blocked"
-	unitCompleted = "completed"
-	unitFailed    = "failed"
-	unitCancelled = "cancelled"
+	unitWaiting = "waiting"
+	// unitAwaitingPublication is an integrated, reviewed candidate whose pull request waits for authorization (#706).
+	unitAwaitingPublication = "awaiting_publication"
+	unitQueued              = "queued"
+	unitRunning             = "running"
+	unitBlocked             = "blocked"
+	unitCompleted           = "completed"
+	unitFailed              = "failed"
+	unitCancelled           = "cancelled"
 
 	graphActive    = "active"
 	graphBlocked   = "blocked"

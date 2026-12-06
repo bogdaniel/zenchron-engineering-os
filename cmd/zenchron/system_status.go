@@ -171,7 +171,7 @@ func writeLocalSystemStatus(w http.ResponseWriter, r *http.Request, registry *wo
 				status.Work.QueuedUnits++
 			case unitRunning:
 				status.Work.RunningUnits++
-			case unitWaiting, unitBlocked:
+			case unitWaiting, unitBlocked, unitAwaitingPublication:
 				status.Work.WaitingUnits++
 			case unitFailed:
 				status.Work.FailedUnits++

@@ -502,7 +502,7 @@ func (graph *workGraph) integrationState(unit *workUnit, run agentRun, runs map[
 	case publishable && len(graph.reviewersOf(unit.Key)) == 0:
 		return unitCompleted, "No independent reviewer is assigned; publication is unavailable."
 	case publishable:
-		return unitWaiting, "A person must authorize pull request creation for this reviewed candidate."
+		return unitAwaitingPublication, "Integrated, reviewed and verified; a person (or a delegate) must authorize pull request creation."
 	}
 	return unitCompleted, "GitHub publication is not configured; the integrated candidate is on a local branch."
 }

@@ -61,3 +61,19 @@ func TestUnverifiedCandidateIsNotPublishable(t *testing.T) {
 		t.Fatalf("publishing an unverified candidate = %d %s", response.Code, response.Body.String())
 	}
 }
+
+// #706: an integrated, reviewed, verified candidate waiting for publication authorization is reported as such,
+// not as unfinished integration.
+func TestReviewedCandidateAwaitsPublicationAsItsOwnState(t *testing.T) {
+	harness := newGraphHarness(t)
+	harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID), unitJSON("integrate", unitIntegrate, "", "api"),
+		unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+	harness.handOff(harness.claimUnit("api"), commit(1), "api")
+	integration := harness.claimUnit("integrate")
+	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Output: "Merged.",
+		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
+	harness.verdict(harness.claimUnit("check"), commit(4), `{"review":{"verdict":"accept"}}`)
+	if unit := harness.unit("integrate"); unit.State != unitAwaitingPublication || !strings.Contains(unit.Reason, "authorize pull request creation") {
+		t.Fatalf("integrate unit = %s: %s", unit.State, unit.Reason)
+	}
+}
