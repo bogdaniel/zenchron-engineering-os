@@ -36,6 +36,8 @@ type deliveryReport struct {
 	PullRequestURL       string                      `json:"pull_request_url,omitempty"`
 	PullRequest          *reportPullRequest          `json:"pull_request_external_state,omitempty"`
 	PublicationAuthority *reportPublicationAuthority `json:"publication_authority,omitempty"`
+	// Criteria is every acceptance criterion with its evidence and status (#705, #707).
+	Criteria []reportCriterion `json:"criteria"`
 }
 
 type reportPublicationAuthority struct {
@@ -411,6 +413,7 @@ func buildDeliveryReport(graph workGraph, runs map[string]agentRun, plan *object
 	}
 	measured.sumUsage(graph, runs)
 	slices.Sort(measured.Unknown)
+	report.Criteria = criteriaEvidence(graph, runs)
 	return report
 }
 
