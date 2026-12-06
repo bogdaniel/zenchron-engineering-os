@@ -496,7 +496,7 @@ func (graph *workGraph) integrationState(unit *workUnit, run agentRun, runs map[
 	case run.PullRequestURL != "":
 		return unitCompleted, ""
 	case run.Publishing:
-		return unitAwaitingPublication, "Creating the pull request."
+		return unitWaiting, "Creating the pull request."
 	case run.PullRequestEnabled:
 		return unitBlocked, cmp.Or(run.PullRequestError, "The pull request was not created.")
 	case publishable && len(graph.reviewersOf(unit.Key)) == 0:
