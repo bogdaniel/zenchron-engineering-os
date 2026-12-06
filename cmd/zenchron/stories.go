@@ -362,8 +362,41 @@ func (store *storyStore) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/products/{id}/coverage", store.coverage)
 	mux.HandleFunc("GET /api/v1/products/{id}/team", store.products.team)
 	mux.HandleFunc("GET /api/v1/products/{id}/design-references", store.products.designReferences)
-	mux.HandleFunc("POST /api/v1/products/{id}/design-references", store.products.addDesignReference)
+	mux.HandleFunc("POST /api/v1/products/{id}/design-references", store.addDesignReference)
 	mux.HandleFunc("POST /api/v1/products/{id}/design-references/{reference}/check", store.products.checkDesignReference)
 	mux.HandleFunc("POST /api/v1/stories/{id}/attachments", store.uploadAttachment)
 	mux.HandleFunc("GET /api/v1/stories/{id}/attachments/{entry}", store.downloadAttachment)
+}
+
+// addDesignReference checks an optional decision association against the product's own stories, then records the
+// reference (#558). A product the caller cannot see is refused before the association is examined, and an association
+// that is not a decision of this product gets one answer whatever the reason, so nothing about other stories leaks.
+func (store *storyStore) addDesignReference(w http.ResponseWriter, r *http.Request) {
+	var input designReferenceInput
+	if !decodeJSONBody(w, r, &input) {
+		return
+	}
+	productID := strings.ToLower(r.PathValue("id"))
+	input.DecisionStoryID, input.DecisionEntryID = strings.ToLower(input.DecisionStoryID), strings.ToLower(input.DecisionEntryID)
+	if (input.DecisionStoryID == "") != (input.DecisionEntryID == "") {
+		http.Error(w, "a decision association needs both decision_story_id and decision_entry_id", http.StatusBadRequest)
+		return
+	}
+	if input.DecisionEntryID != "" {
+		if item, exists := store.products.get(productID); !exists || !item.visible(accessFor(r)) {
+			http.NotFound(w, r)
+			return
+		}
+		store.mu.Lock()
+		item, exists := store.items[input.DecisionStoryID]
+		recorded := exists && item.ProductID == productID && slices.ContainsFunc(item.Entries, func(entry storyEntry) bool {
+			return entry.ID == input.DecisionEntryID && entry.Kind == "decision"
+		})
+		store.mu.Unlock()
+		if !recorded {
+			http.Error(w, "the association must name a decision recorded in one of this product's stories", http.StatusConflict)
+			return
+		}
+	}
+	store.products.addDesignReference(w, r, input)
 }
