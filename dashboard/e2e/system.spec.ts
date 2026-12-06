@@ -207,12 +207,10 @@ test('settings and integrations routes show live runtime and honest provider sta
   await expect(serviceCards).toHaveCount(3);
   await page.getByRole('link', { name: 'Connected Integrations' }).click();
   await expect(serviceCards).toHaveCount(11);
-  await page.getByRole('button', { name: 'More integration categories' }).click();
-  await page.getByRole('menuitem', { name: 'Other' }).click();
+  await chooseIntegrationCategory(page, 'Other');
   await expect(serviceCards).toHaveCount(0);
   await expect(page.getByRole('status')).toContainText('No integrations are available in this category.');
-  await page.getByRole('button', { name: 'More integration categories' }).click();
-  await page.getByRole('menuitem', { name: 'Show all integrations' }).click();
+  await chooseIntegrationCategory(page, 'Show all integrations');
   await expect(serviceCards).toHaveCount(11);
   await page.getByRole('button', { name: 'Local workers options' }).click();
   await expect(page.getByRole('menuitem', { name: 'Disconnect', exact: true })).toBeDisabled();
@@ -489,3 +487,13 @@ test('Live organization profile saves confirmed revisions and preserves edits af
   await expect(page.getByRole('textbox', { name: 'Organization Name' })).toBeEnabled();
   await expect(page.getByRole('button', { name: /Save Changes/ })).toBeEnabled();
 });
+
+// #708 (as #657): a Mantine menu opened while the page re-renders can lose its anchor and show no items; reopen it until
+// the item is clickable instead of waiting out the test timeout.
+async function chooseIntegrationCategory(page: import('@playwright/test').Page, name: string) {
+  await expect(async () => {
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'More integration categories' }).click();
+    await page.getByRole('menuitem', { name }).click({ timeout: 3000 });
+  }).toPass({ timeout: 30000 });
+}
