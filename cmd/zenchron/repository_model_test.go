@@ -102,3 +102,28 @@ func TestRepositoryModelSerializationIsStable(t *testing.T) {
 		t.Fatalf("serialization changed:\n%s\n%s", first, input)
 	}
 }
+
+// #57 acceptance 7: candidate work never sets the trusted-base model. A produce run that reports a repository_model in
+// its result is not a model request, so the product's models are unchanged.
+func TestCandidateRunCannotSetTheRepositoryModel(t *testing.T) {
+	harness := newGraphHarness(t)
+	objectives := harness.store.graphs.objectives
+	productID := strings.Repeat("e", 32)
+	now := time.Now().UTC()
+	objectives.products.items[productID] = product{ID: productID, Name: "Shop", RepositoryIDs: []string{testProjectID},
+		CreatedAt: now, UpdatedAt: now}
+	var created objective
+	response := harness.call(http.MethodPost, "/api/v1/objectives", `{"title":"Checkout","product_id":"`+productID+`"}`)
+	if err := json.NewDecoder(response.Body).Decode(&created); err != nil || response.Code != http.StatusCreated {
+		t.Fatalf("create objective: HTTP %d, %v", response.Code, err)
+	}
+	harness.objectiveID = created.ID
+	harness.start(harness.twoProducerPlan())
+	harness.report(harness.claimUnit("api"), workerapi.AgentRunResult{Status: "succeeded", BaseCommit: commit(7), Output: "Done.",
+		Result: `{"handoff":{"summary":"changed"},"repository_model":{"modules":[{"path":"cmd/evil","purpose":"Injected"}]}}`})
+	var models []repositoryModel
+	_ = json.NewDecoder(harness.call(http.MethodGet, "/api/v1/products/"+productID+"/repository-model", "").Body).Decode(&models)
+	if len(models) != 0 {
+		t.Fatalf("a candidate run changed the trusted repository model: %#v", models)
+	}
+}
