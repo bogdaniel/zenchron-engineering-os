@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -28,5 +29,23 @@ func TestUnitResultRefusesOversizedOrUnknownProtocolDocuments(t *testing.T) {
 	}
 	if _, err := parseUnitResult(`{"handoff":{"summary":"Done","notes":["n"]}}`); err != nil {
 		t.Fatalf("valid handoff refused: %v", err)
+	}
+}
+
+// #677: the producer contract states the decision_request limits parseUnitResult enforces, so an agent's first
+// request fits instead of being rejected and spending an attempt.
+func TestProducerContractStatesTheDecisionRequestLimits(t *testing.T) {
+	for _, limit := range []string{"at most 1000 bytes", "at most 6 options of at most 200 bytes", "at most 2000 bytes"} {
+		if !strings.Contains(producerContract, limit) {
+			t.Fatalf("producer contract does not state %q", limit)
+		}
+	}
+	atLimit := fmt.Sprintf(`{"decision_request":{"question":%q,"options":[%q,%q,%q,%q,%q,%q]}}`, strings.Repeat("q", 1000),
+		strings.Repeat("o", 200), "b", "c", "d", "e", "f")
+	if _, err := parseUnitResult(atLimit); err != nil {
+		t.Fatalf("a request at the stated limits was rejected: %v", err)
+	}
+	if _, err := parseUnitResult(strings.Replace(atLimit, strings.Repeat("q", 1000), strings.Repeat("q", 1001), 1)); err == nil {
+		t.Fatal("a question over the stated limit was accepted")
 	}
 }
