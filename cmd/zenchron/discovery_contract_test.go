@@ -26,8 +26,8 @@ func TestDiscoveryContractExampleIsAnAcceptedResult(t *testing.T) {
 
 // #700: discovery records what the product sells or contains, not only features, so later stages keep the domain.
 func TestDiscoveryContractCapturesBusinessContext(t *testing.T) {
-	if !strings.Contains(discoveryContract, "Business\ncontext is a requirement too") ||
-		!strings.Contains(discoveryContract, "what the product is, sells or contains") {
+	if !strings.Contains(discoveryContract, "what the product is, sells or contains") ||
+		!strings.Contains(discoveryContract, "non_functional requirement stating the product's") {
 		t.Fatal("the discovery contract does not ask for the product's domain and content as a requirement")
 	}
 }

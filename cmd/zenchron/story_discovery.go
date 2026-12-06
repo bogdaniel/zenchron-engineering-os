@@ -230,8 +230,8 @@ The requirements listed above already exist: never repeat one, whatever its stat
 requirements, or a changed wording of an existing one when later entries (such as answers) refine it.
 Extract only requirements the cited entries state or clearly imply; never invent client confirmations. Business
 context is a requirement too, not only features: when an entry states what the product is, sells or contains, or whom
-it serves (for example "we sell handmade ceramics"), record that as a requirement on the product's domain and content,
-so every objective built from it keeps it; ask a question when it is unclear. Cite
+it serves (for example "we sell handmade ceramics"), record that as a non_functional requirement stating the product's
+domain and content, citing that entry. Cite
 conversation, note, answer, decision, assumption or attachment entries; a question is never a source (cite its answer). kind is
 functional or non_functional. Set conflict when cited entries contradict each other. Ask questions only for
 missing or contradictory information that blocks a requirement. Do not change files. At most 30 requirements and
