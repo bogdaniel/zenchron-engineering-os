@@ -491,7 +491,7 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 		PublishCommit: store.publicationCommit(selected),
 		PublishOnly:   selected.PublishOnly,
 		Profile: workerapi.AgentProfile{Provider: profile.Provider, Model: profile.Model,
-			SystemPrompt: profile.SystemPrompt, GoalPrompt: profile.GoalPrompt, Tools: profile.Tools,
+			SystemPrompt: profile.SystemPrompt + instructionText(profile.InstructionSnapshots), GoalPrompt: profile.GoalPrompt, Tools: profile.Tools,
 			Persona: func() *workerapi.AgentPersona {
 				if profile.PersonaSnapshot == nil {
 					return nil
