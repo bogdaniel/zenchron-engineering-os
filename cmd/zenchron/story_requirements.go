@@ -120,6 +120,11 @@ func (item *story) admitDiscovery(result discoveryResult, run agentRun, received
 	now := time.Now().UTC()
 	for _, proposed := range result.Requirements {
 		criteria := slices.Clone(proposed.AcceptanceCriteria)
+		// #632: a repeated pass must not restate requirements the story already holds; a refinement is a new wording.
+		if existing, repeated := item.liveRequirementStating(proposed.Statement); repeated {
+			problems = append(problems, fmt.Sprintf("Dropped %q: it repeats requirement %s", truncateUTF8(proposed.Statement, 80), existing))
+			continue
+		}
 		if err := cmp.Or(checkRequirementText(proposed.Statement, criteria), checkRequirementSources(proposed.Sources, entries)); err != nil ||
 			!validRequirementKind(proposed.Kind) || len(item.Requirements) >= maxStoryRequirements {
 			problems = append(problems, fmt.Sprintf("Dropped %q: %s", truncateUTF8(proposed.Statement, 80),
@@ -244,4 +249,19 @@ func nonNilStrings(values *[]string) []string {
 		return []string{}
 	}
 	return *values
+}
+
+// liveRequirementStating returns the id of a requirement that is not rejected and whose current statement matches
+// statement, ignoring case, spacing and a trailing full stop.
+func (item story) liveRequirementStating(statement string) (string, bool) {
+	normalize := func(text string) string {
+		return strings.TrimSuffix(strings.Join(strings.Fields(strings.ToLower(text)), " "), ".")
+	}
+	wanted := normalize(statement)
+	for _, existing := range item.Requirements {
+		if current := existing.current(); current.Status != requirementRejected && normalize(current.Statement) == wanted {
+			return existing.ID, true
+		}
+	}
+	return "", false
 }

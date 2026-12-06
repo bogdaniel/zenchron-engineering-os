@@ -226,6 +226,8 @@ const discoveryContract = resultContract + "```" + workerapi.ResultFence + `
 "objectives":[{"title":"...","description":"...","rationale":"why this scope","kind":"objective",
 "requirements":["<confirmed requirement id>"]}]}}
 ` + "```" + `
+The requirements listed above already exist: never repeat one, whatever its status. Report only new
+requirements, or a changed wording of an existing one when later entries (such as answers) refine it.
 Extract only requirements the cited entries state or clearly imply; never invent client confirmations. Cite
 conversation, note, answer, decision, assumption or attachment entries; a question is never a source (cite its answer). kind is
 functional or non_functional. Set conflict when cited entries contradict each other. Ask questions only for
