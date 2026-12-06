@@ -29,7 +29,7 @@ func TestRepositoryModelIsRevisionBoundAndFeedsDecomposition(t *testing.T) {
 			t.Fatalf("request model = %d", code)
 		}
 		command := harness.claim()
-		if !strings.Contains(command.Prompt, `"repository_model"`) {
+		if !strings.Contains(command.Prompt, `"repository_model"`) || !strings.Contains(command.Prompt, "any other member rejects the whole model") {
 			t.Fatalf("model prompt lacks its contract:\n%s", command.Prompt)
 		}
 		harness.report(command, workerapi.AgentRunResult{Status: "succeeded", BaseCommit: commit(7), Output: "Done.", Result: result})
