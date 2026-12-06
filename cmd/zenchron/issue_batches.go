@@ -26,6 +26,10 @@ type issueBatchItem struct {
 	RunID          string `json:"run_id"`
 	Status         string `json:"status"`
 	PullRequestURL string `json:"pull_request_url,omitempty"`
+	// Handoff is the run's typed handoff summary; NeedsHandoff marks a succeeded run that reported none, which the
+	// batch does not count as delivered.
+	Handoff      string `json:"handoff,omitempty"`
+	NeedsHandoff bool   `json:"needs_handoff,omitempty"`
 }
 
 // createIssueBatch queues one run per issue with one agent on one checkout. Every issue is checked before any run is
@@ -113,9 +117,18 @@ func (store *agentRunStore) batchStatus(id string, access requestAccess) issueBa
 		if run.BatchID != id || !access.allows(run.Repository) {
 			continue
 		}
+		entry := issueBatchItem{IssueNumber: run.IssueNumber, IssueTitle: run.IssueTitle, RunID: run.ID,
+			Status: run.Status, PullRequestURL: run.PullRequestURL}
+		if run.Status == "succeeded" {
+			if result, err := parseUnitResult(run.Result); err == nil && result.Handoff != nil {
+				entry.Handoff = result.Handoff.Summary
+			} else {
+				entry.NeedsHandoff = true
+				status.Counts["needs_handoff"]++
+			}
+		}
 		status.Counts[run.Status]++
-		status.Runs = append(status.Runs, issueBatchItem{IssueNumber: run.IssueNumber, IssueTitle: run.IssueTitle, RunID: run.ID,
-			Status: run.Status, PullRequestURL: run.PullRequestURL})
+		status.Runs = append(status.Runs, entry)
 	}
 	sort.Slice(status.Runs, func(i, j int) bool { return status.Runs[i].IssueNumber < status.Runs[j].IssueNumber })
 	return status

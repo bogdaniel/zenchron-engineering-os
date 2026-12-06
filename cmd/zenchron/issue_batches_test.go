@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
@@ -33,6 +34,20 @@ func TestIssueBatchIsAllOrNothingAndReportsAggregateStatus(t *testing.T) {
 	var read issueBatchStatus
 	if err := json.NewDecoder(status.Body).Decode(&read); err != nil || status.Code != http.StatusOK || read.Runs[0].RunID != created.Runs[0].RunID {
 		t.Fatalf("batch status = %d %#v %v", status.Code, read, err)
+	}
+	// The run is asked for a typed handoff; a success without one is not counted as delivered.
+	command := harness.claim()
+	if !strings.Contains(command.Prompt, `"handoff"`) {
+		t.Fatalf("batch run prompt lacks the handoff contract:\n%s", command.Prompt)
+	}
+	if _, code := harness.finish(command.ID, strings.Replace(pushedResult, `"branch_pushed":true`, `"branch_pushed":false`, 1)); code != http.StatusOK {
+		t.Fatalf("finish = %d", code)
+	}
+	status = harness.call(http.MethodGet, "/api/v1/issue-batches/"+created.ID, "")
+	read = issueBatchStatus{}
+	_ = json.NewDecoder(status.Body).Decode(&read)
+	if !read.Runs[0].NeedsHandoff || read.Counts["needs_handoff"] != 1 {
+		t.Fatalf("a success without a handoff counted as delivered: %#v", read)
 	}
 	if code := harness.call(http.MethodGet, "/api/v1/issue-batches/"+testProjectID, "").Code; code != http.StatusNotFound {
 		t.Fatalf("unknown batch = %d, want 404", code)

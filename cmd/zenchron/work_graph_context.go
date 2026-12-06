@@ -24,6 +24,11 @@ further and report {"decision_request":{"question":"...","options":["..."]}} ins
 for decisions you can make within your task. Optional members: "collaboration_requests":[{"to":"<unit key>",
 "request":"..."}] and "state_updates":["..."].`
 
+// batchHandoffContract asks a run from an issue batch (#268) for the same typed handoff WorkGraph producers give.
+const batchHandoffContract = resultContract + "```" + workerapi.ResultFence + `
+{"handoff":{"summary":"what changed and how it was checked","notes":["anything the reviewer needs"]}}
+` + "```"
+
 const reviewerContract = resultContract + "```" + workerapi.ResultFence + `
 {"review":{"verdict":"accept"}}
 ` + "```" + `
