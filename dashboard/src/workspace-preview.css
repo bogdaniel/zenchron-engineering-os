@@ -386,3 +386,6 @@
 .product-delegation { display: grid; gap: 8px; }
 .product-delegation-limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .design-reference-form { display: grid; gap: 8px; max-width: 520px; }
+.issue-batch { display: grid; gap: 6px; margin-top: 10px; }
+.issue-batch-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; align-items: end; }
+.issue-batch-status ul { display: grid; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; }
