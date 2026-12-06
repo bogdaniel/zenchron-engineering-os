@@ -55,6 +55,23 @@ func TestInvalidOrStaleDecompositionsCreateNothing(t *testing.T) {
 	if stale.Status != "failed" || count() != before {
 		t.Fatalf("a result for a changed Objective was admitted: %#v", stale)
 	}
+	// An agent that finds nothing to build explains why, and that explanation is what the person sees.
+	empty := func() decompositionPass {
+		if code := harness.call(http.MethodPost, "/api/v1/objectives/"+epic.ID+"/decomposition",
+			`{"agent_id":"`+harness.reviewer.ID+`","project_id":"`+testProjectID+`"}`).Code; code != http.StatusCreated {
+			t.Fatalf("request decomposition = %d", code)
+		}
+		command := harness.claim()
+		harness.report(command, workerapi.AgentRunResult{Status: "succeeded", BaseCommit: commit(9),
+			Output: "This repository has no shop code to build on.\n\n```zenchron-result\n{}\n```",
+			Result: `{"decomposition":{"tasks":[]}}`})
+		count()
+		current, _ := harness.store.graphs.objectives.get(epic.ID)
+		return current.Decompositions[len(current.Decompositions)-1]
+	}()
+	if empty.Status != "failed" || len(empty.Problems) != 1 || !strings.Contains(empty.Problems[0], "no shop code to build on") {
+		t.Fatalf("empty decomposition problems = %#v", empty.Problems)
+	}
 	// A Task added by someone else while the pass ran does not change the Objective revision; the pass still pinned
 	// the backlog it saw and is refused.
 	addedMeanwhile := run(`{"decomposition":{"tasks":[{"key":"a","title":"Card payments"}]}}`, func() {

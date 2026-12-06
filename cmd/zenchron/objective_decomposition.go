@@ -259,6 +259,10 @@ func (store *objectiveStore) admitPassLocked(item objective, pass decompositionP
 		pass.Status, pass.Problems = "failed", []string{"The agent reported no decomposition: " + cmp.Or(errorText(err), "the result carried none")}
 	case item.Revision != pass.ObjectiveRevision:
 		pass.Status, pass.Problems = "failed", []string{"The Objective changed after this decomposition was requested; request a new pass"}
+	case len(result.Decomposition.Tasks) == 0:
+		// An agent that finds nothing to build (for example, the repository does not fit the Objective) explains why;
+		// that explanation is what a person needs, not the size rule.
+		pass.Status, pass.Problems = "failed", []string{"The agent proposed no Tasks: " + agentExplanation(run.Output)}
 	case pass.ChildIDs != nil && !slices.Equal(pass.ChildIDs, childIDs(store.items, item.ID)):
 		pass.Status, pass.Problems = "failed", []string{"The Objective's Tasks changed after this decomposition was requested; request a new pass"}
 	default:
@@ -339,4 +343,16 @@ func (store *objectiveStore) createBacklogLocked(parent objective, result decomp
 	}
 	store.items = batch
 	return created, nil
+}
+
+// agentExplanation returns the agent's final prose before its result block, bounded for display.
+func agentExplanation(output string) string {
+	if fence := strings.LastIndex(output, "```"+workerapi.ResultFence); fence >= 0 {
+		output = output[:fence]
+	}
+	output = strings.TrimSpace(output)
+	if output == "" {
+		return "it gave no explanation."
+	}
+	return truncateUTF8(output, 600)
 }
