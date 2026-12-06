@@ -408,7 +408,9 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
             <path className="workspace-mock-area" d={`${chartLine}V72H1Z`} />
             <path className="workspace-mock-line" d={chartLine} />
             <g className="workspace-mock-points">{delivery.chart.points.map(([x, y]) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.5" />)}</g>
-            <g className="workspace-mock-axis">{delivery.chart.dates.map((date, index) => <text key={date} x={index * 21} y="86">{date}</text>)}</g>
+            <g className="workspace-mock-axis">{delivery.chart.dates.map((date, index, dates) => (dates.length - 1 - index) % 2 === 0 &&
+              <text key={date} x={index * 150 / Math.max(dates.length - 1, 1)} y="86"
+                textAnchor={index === dates.length - 1 ? 'end' : 'middle'}>{date}</text>)}</g>
           </svg>}</div>}
       </Card>
     </div>

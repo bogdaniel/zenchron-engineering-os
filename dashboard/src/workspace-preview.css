@@ -254,8 +254,7 @@
 .workspace-mock-analytics .workspace-mock-area { fill: url(#workspace-mock-chart-fill); stroke: none; }
 .workspace-mock-analytics .workspace-mock-line { fill: none; stroke: #ca7aff; stroke-width: 2; vector-effect: non-scaling-stroke; }
 .workspace-mock-analytics .workspace-mock-points circle { fill: #dca6ff; stroke: #1b1729; stroke-width: .8; vector-effect: non-scaling-stroke; }
-.workspace-mock-analytics .workspace-mock-axis { fill: #8e899f; font-size: 5px; }
-@media (max-width: 1450px) {
+.workspace-mock-analytics .workspace-mock-axis { fill: #8e899f; font-size: 5px; }@media (max-width: 1450px) {
   .workspace-mock { grid-template-columns: 220px minmax(0, 1fr); gap: 12px; }
   .workspace-mock-grid { grid-template-rows: 174px 166px; }
 }
