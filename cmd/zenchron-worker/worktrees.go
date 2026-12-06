@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -111,7 +112,7 @@ func prepareWorktree(ctx context.Context, root string, project discoveredProject
 // staleBaseError refuses a run whose local base is not exactly GitHub's default branch: behind, ahead, or diverged
 // all mean the run would build on code other than what the remote holds.
 type staleBaseError struct {
-	branch, local, remoteBranch, remote string
+	branch, local, remoteBranch, remote, reason string
 }
 
 // branchLabelForError caps variable-length branch names before formatting the refusal so neither
@@ -129,8 +130,8 @@ func branchLabelForError(name string) string {
 }
 
 func (err staleBaseError) Error() string {
-	return fmt.Sprintf("local %s %s differs from origin/%s %s; fast-forward or reconcile the checkout, then retry",
-		branchLabelForError(err.branch), err.local, branchLabelForError(err.remoteBranch), err.remote)
+	return fmt.Sprintf("local %s %s differs from origin/%s %s and was not fast-forwarded (%s); reconcile the checkout, then retry",
+		branchLabelForError(err.branch), err.local, branchLabelForError(err.remoteBranch), err.remote, cmp.Or(err.reason, "not attempted"))
 }
 
 // baseVerificationError reports that the base could not be compared with GitHub, so it is not trusted.
@@ -170,7 +171,7 @@ func verifyDescendsFromPinnedBase(ctx context.Context, worktree, startCommit str
 const baseVerificationTimeout = time.Minute
 
 // verifyBaseMatchesOrigin fetches origin's default branch and requires the local base commit to equal it, returning
-// that commit. Only remote-tracking metadata changes; local branches are never moved. A run tied to a GitHub
+// that commit. A clean local base strictly behind origin is fast-forwarded (fastForwardBase); nothing else moves. A run tied to a GitHub
 // repository fails closed when origin is missing or is another repository. A checkout without origin that no
 // repository requires has nothing to compare against and returns no commit.
 func verifyBaseMatchesOrigin(ctx context.Context, repository, baseBranch, wantRepository string) (string, error) {
@@ -212,10 +213,56 @@ func verifyBaseMatchesOrigin(ctx context.Context, repository, baseBranch, wantRe
 		return "", baseVerificationError{fmt.Errorf("compare local %s with origin/%s: %w",
 			branchLabelForError(baseBranch), branchLabelForError(remoteBranch), err)}
 	}
-	if local != remote {
-		return "", staleBaseError{branch: baseBranch, local: local, remoteBranch: remoteBranch, remote: remote}
+	if local == remote {
+		return local, nil
 	}
-	return local, nil
+	if err := fastForwardBase(ctx, repository, baseBranch, local, remote); err != nil {
+		return "", staleBaseError{branch: baseBranch, local: local, remoteBranch: remoteBranch, remote: remote, reason: err.Error()}
+	}
+	return remote, nil
+}
+
+// fastForwardBase moves a local base that is strictly behind the verified origin commit up to it, which is the state
+// a merged pull request leaves behind. It refuses anything else: an ahead or diverged base, uncommitted changes where
+// the base is checked out, or the base checked out in another worktree. Nothing local is ever discarded.
+func fastForwardBase(ctx context.Context, repository, baseBranch, local, remote string) error {
+	if _, err := gitOutput(ctx, "-C", repository, "merge-base", "--is-ancestor", local, remote); err != nil {
+		return errors.New("the local branch has commits origin does not have")
+	}
+	list, err := gitOutput(ctx, "-C", repository, "worktree", "list", "--porcelain")
+	if err != nil {
+		return errors.New("could not list worktrees")
+	}
+	checkedOutAt := ""
+	for block := range strings.SplitSeq(list, "\n\n") {
+		path, _ := strings.CutPrefix(strings.SplitN(block, "\n", 2)[0], "worktree ")
+		if strings.Contains(block, "\nbranch refs/heads/"+baseBranch+"\n") || strings.HasSuffix(block, "\nbranch refs/heads/"+baseBranch) {
+			checkedOutAt = path
+		}
+	}
+	if checkedOutAt == "" {
+		// Compare-and-swap: the ref moves only if it still points at the commit that was checked.
+		if _, err := gitOutput(ctx, "-C", repository, "update-ref", "refs/heads/"+baseBranch, remote, local); err != nil {
+			return errors.New("git refused the fast-forward")
+		}
+		return nil
+	}
+	if !sameDirectory(checkedOutAt, repository) {
+		return errors.New("the branch is checked out in another worktree")
+	}
+	if status, err := gitOutput(ctx, "-C", repository, "status", "--porcelain", "--untracked-files=no"); err != nil || strings.TrimSpace(status) != "" {
+		return errors.New("the checkout has uncommitted changes")
+	}
+	if _, err := gitOutput(ctx, "-C", repository, "merge", "--ff-only", "--quiet", remote); err != nil {
+		return errors.New("git refused the fast-forward")
+	}
+	return nil
+}
+
+func sameDirectory(a, b string) bool {
+	left, leftErr := filepath.EvalSymlinks(a)
+	right, rightErr := filepath.EvalSymlinks(b)
+	return leftErr == nil && rightErr == nil && filepath.Clean(left) == filepath.Clean(right)
 }
 
 func validateGitBranch(ctx context.Context, repository, branch string) error {

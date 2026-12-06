@@ -51,22 +51,37 @@ func TestPrepareWorktreeRequiresTheBaseToEqualOrigin(t *testing.T) {
 	root := filepath.Join(dir, "worktrees")
 	localBefore := strings.TrimSpace(runGit(t, checkout, "rev-parse", "main"))
 
-	// Behind: origin has a commit the checkout lacks.
+	// Behind with uncommitted changes: refused, naming both commits and the reason, and nothing moves.
+	if err := os.WriteFile(filepath.Join(checkout, "first"), []byte("edited\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	err := prepareFixtureRun(t, root, checkout)
 	var stale staleBaseError
 	if !errors.As(err, &stale) || stale.local != localBefore || stale.remote == stale.local ||
-		!strings.Contains(err.Error(), stale.local) || !strings.Contains(err.Error(), stale.remote) {
-		t.Fatalf("behind checkout: error = %v, want a refusal naming both commits", err)
+		!strings.Contains(err.Error(), stale.local) || !strings.Contains(err.Error(), stale.remote) ||
+		!strings.Contains(err.Error(), "uncommitted changes") {
+		t.Fatalf("dirty behind checkout: error = %v, want a refusal naming both commits", err)
 	}
 	if _, statErr := os.Stat(filepath.Join(root, projectAt(checkout, workerTestID).ID, workerTestID)); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("a refused run left a worktree: %v", statErr)
 	}
 	if after := strings.TrimSpace(runGit(t, checkout, "rev-parse", "main")); after != localBefore {
-		t.Fatal("verification moved the local main branch")
+		t.Fatal("a dirty checkout was moved")
+	}
+	if content, _ := os.ReadFile(filepath.Join(checkout, "first")); string(content) != "edited\n" {
+		t.Fatal("the uncommitted change was discarded")
 	}
 
-	// Diverged/ahead: a local commit origin does not have is refused too.
-	runGit(t, checkout, "merge", "--quiet", "--ff-only", "origin/main")
+	// #722: behind and clean, the state a merged pull request leaves, fast-forwards and the run starts.
+	runGit(t, checkout, "checkout", "--quiet", "--", "first")
+	if err := prepareFixtureRun(t, root, checkout); err != nil {
+		t.Fatalf("clean behind checkout: error = %v, want a fast-forward", err)
+	}
+	if local, remote := runGit(t, checkout, "rev-parse", "main"), runGit(t, checkout, "rev-parse", "origin/main"); local != remote {
+		t.Fatalf("local main %s was not fast-forwarded to origin %s", local, remote)
+	}
+
+	// Diverged/ahead: a local commit origin does not have is refused.
 	commit(checkout, "local-only", false)
 	if err := prepareFixtureRun(t, root, checkout); !errors.As(err, &stale) {
 		t.Fatalf("ahead checkout: error = %v, want a stale base refusal", err)
@@ -194,12 +209,15 @@ func TestVerifySourceReportsTheVerifiedCommitOrRefuses(t *testing.T) {
 	runner := &agentRunner{}
 	project := projectAt(checkout, workerTestID)
 	command := workerapi.AgentRunCommand{ID: workerTestID, VerifySource: true, BaseBranch: "main"}
+	if err := os.WriteFile(filepath.Join(checkout, "first"), []byte("edited\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if result := runner.verifySource(context.Background(), command, project); result.Status != "failed" ||
 		!strings.Contains(result.Error, "Source check failed: local main ") || !strings.Contains(result.Error, "differs from origin/main") {
-		t.Fatalf("behind checkout: %#v", result)
+		t.Fatalf("dirty behind checkout: %#v", result)
 	}
-	runGit(t, checkout, "pull", "--quiet", "--ff-only")
-	want := strings.TrimSpace(runGit(t, checkout, "rev-parse", "main"))
+	runGit(t, checkout, "checkout", "--quiet", "--", "first")
+	want := strings.TrimSpace(runGit(t, checkout, "rev-parse", "origin/main"))
 	if result := runner.verifySource(context.Background(), command, project); result.Status != "succeeded" || result.BaseCommit != want {
 		t.Fatalf("matching checkout: %#v, want base %s", result, want)
 	}
