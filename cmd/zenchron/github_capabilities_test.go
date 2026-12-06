@@ -16,6 +16,10 @@ import (
 
 // appInstallation configures client to authenticate as a GitHub App whose installation reports permissions.
 func appInstallation(t *testing.T, client *gitHubClient, permissions string) *int {
+	return appInstallationAnswering(t, client, http.StatusOK, permissions)
+}
+
+func appInstallationAnswering(t *testing.T, client *gitHubClient, status int, permissions string) *int {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -34,6 +38,10 @@ func appInstallation(t *testing.T, client *gitHubClient, permissions string) *in
 			return
 		}
 		reads++
+		if status != http.StatusOK {
+			http.Error(w, "unavailable", status)
+			return
+		}
 		_, _ = w.Write([]byte(`{"permissions":` + permissions + `,"repository_selection":"selected",` +
 			`"html_url":"https://github.com/settings/installations/456"}`))
 	}))
@@ -91,5 +99,26 @@ func TestPlanApprovalRefusesWhenTheAppLacksADeliveryPermission(t *testing.T) {
 	}
 	if runs := harness.runCount(); runs != 0 {
 		t.Fatalf("%d runs were queued for an undeliverable plan", runs)
+	}
+}
+
+// #720: when GitHub cannot report the permissions, they are unknown: approval goes ahead, and the outage is remembered
+// briefly instead of slowing every approval.
+func TestPlanApprovalProceedsWhenGitHubCannotReportPermissions(t *testing.T) {
+	harness := newGraphHarness(t)
+	reads := appInstallationAnswering(t, &harness.store.registry.github, http.StatusBadGateway, "")
+	report := harness.store.registry.github.capabilities(t.Context())
+	for _, capability := range report.Capabilities {
+		if capability.State != capabilityUnknown || !strings.Contains(capability.Detail, "could not report") {
+			t.Fatalf("capability while GitHub fails = %#v", capability)
+		}
+	}
+	plan, _ := harness.propose(harness.reviewedPlan())
+	response := harness.call(http.MethodPost, harness.approvePath(plan.Revision), "")
+	if response.Code == http.StatusConflict && strings.Contains(response.Body.String(), "cannot be delivered") {
+		t.Fatalf("approval was refused on unknown capabilities: %s", response.Body.String())
+	}
+	if *reads != 1 {
+		t.Fatalf("GitHub was asked %d times during the failure window, want 1", *reads)
 	}
 }

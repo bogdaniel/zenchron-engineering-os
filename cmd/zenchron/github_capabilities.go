@@ -18,8 +18,12 @@ const (
 	capabilityUnknown     = "unknown"
 )
 
-// installationCacheTTL bounds how long an installation's reported permissions are reused before GitHub is asked again.
-const installationCacheTTL = 5 * time.Minute
+// installationCacheTTL bounds how long an installation's reported permissions are reused before GitHub is asked again;
+// a failed read is remembered for installationFailureTTL so an outage does not slow every approval.
+const (
+	installationCacheTTL   = 5 * time.Minute
+	installationFailureTTL = 30 * time.Second
+)
 
 // gitHubCapabilityNeed is one thing Zenchron does on GitHub and the least App permission it needs.
 type gitHubCapabilityNeed struct {
@@ -39,7 +43,10 @@ var gitHubCapabilityNeeds = []gitHubCapabilityNeed{
 }
 
 type gitHubCapability struct {
-	Key        string `json:"key"`
+	Key string `json:"key"`
+	// dispatch marks a capability governed delivery needs; it is not part of the report.
+	dispatch bool
+
 	Label      string `json:"label"`
 	Permission string `json:"permission"`
 	Required   string `json:"required"`
@@ -64,12 +71,28 @@ type gitHubInstallation struct {
 }
 
 // installation reads the installation's accepted permissions with the App's JWT, cached for installationCacheTTL.
+// ponytail: holds auth.mu across the request, as token minting does, so a slow GitHub delays a token mint by up to the
+// client timeout; mint the JWT under the lock and read without it if that ever matters.
 func (auth *gitHubAppAuth) installation(ctx context.Context, client gitHubClient) (gitHubInstallation, error) {
 	auth.mu.Lock()
 	defer auth.mu.Unlock()
 	if auth.installationRead.After(time.Now().Add(-installationCacheTTL)) {
 		return auth.installationInfo, nil
 	}
+	if auth.installationFailure != nil && auth.installationFailed.After(time.Now().Add(-installationFailureTTL)) {
+		return gitHubInstallation{}, auth.installationFailure
+	}
+	installation, err := auth.readInstallation(ctx, client)
+	if err != nil {
+		auth.installationFailure, auth.installationFailed = err, time.Now()
+		return gitHubInstallation{}, err
+	}
+	auth.installationInfo, auth.installationRead, auth.installationFailure = installation, time.Now(), nil
+	return installation, nil
+}
+
+// readInstallation performs the read; the caller holds auth.mu.
+func (auth *gitHubAppAuth) readInstallation(ctx context.Context, client gitHubClient) (gitHubInstallation, error) {
 	if !auth.configured() || !validGitHubID(auth.appID) || !validGitHubID(auth.installationID) {
 		return gitHubInstallation{}, fmt.Errorf("the GitHub App is not fully configured")
 	}
@@ -96,7 +119,6 @@ func (auth *gitHubAppAuth) installation(ctx context.Context, client gitHubClient
 	if !strings.HasPrefix(installation.HTMLURL, "https://github.com/") {
 		installation.HTMLURL = ""
 	}
-	auth.installationInfo, auth.installationRead = installation, time.Now()
 	return installation, nil
 }
 
@@ -118,8 +140,8 @@ func (client gitHubClient) capabilities(ctx context.Context) gitHubCapabilityRep
 		report.RepositorySelection, report.SettingsURL = installation.RepositorySelection, installation.HTMLURL
 	}
 	for _, need := range gitHubCapabilityNeeds {
-		capability := gitHubCapability{Key: need.Key, Label: need.Label, Permission: need.Permission, Required: need.Level,
-			State: capabilityUnknown, Detail: reason}
+		capability := gitHubCapability{Key: need.Key, dispatch: need.Dispatch, Label: need.Label, Permission: need.Permission,
+			Required: need.Level, State: capabilityUnknown, Detail: reason}
 		if reason == "" {
 			capability.Granted = installation.Permissions[need.Permission]
 			capability.State, capability.Detail = capabilityVerified, "Granted: "+permissionName(need.Permission)+" "+capability.Granted+"."
@@ -143,8 +165,8 @@ func (client gitHubClient) dispatchPreflight(ctx context.Context) string {
 	}
 	report := client.capabilities(ctx)
 	var missing []string
-	for index, capability := range report.Capabilities {
-		if gitHubCapabilityNeeds[index].Dispatch && capability.State == capabilityUnavailable {
+	for _, capability := range report.Capabilities {
+		if capability.dispatch && capability.State == capabilityUnavailable {
 			missing = append(missing, capability.Label+" needs "+permissionName(capability.Permission)+": "+levelName(capability.Required))
 		}
 	}

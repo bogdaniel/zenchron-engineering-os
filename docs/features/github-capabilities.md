@@ -52,12 +52,15 @@ flowchart LR
 
 ## Verification
 
-- `go test ./cmd/zenchron -run 'TestGitHubCapabilities|TestPlanApprovalRefusesWhenTheApp' -count=1` covers:
+- `go test ./cmd/zenchron -run 'TestGitHubCapabilities|TestPlanApprovalRefusesWhenTheApp|TestPlanApprovalProceeds' -count=1`
+  covers:
   - no credential and a personal token reported unknown;
   - App permissions reported as verified and unavailable, with the settings URL;
   - no credential in the report;
   - the five-minute cache;
-  - plan approval refused, with no run queued, when Checks is missing.
+  - plan approval refused, with no run queued, when Checks is missing;
+  - approval going ahead, with every capability unknown, when GitHub cannot report the permissions, and that failure
+    remembered for 30 seconds.
 - `cd dashboard && npm run test:e2e -- e2e/github-capabilities.spec.ts` covers:
   - the panel with no credential at 1672×941 and 390×844, without horizontal scroll;
   - a missing Checks permission with its explanation and the settings link.

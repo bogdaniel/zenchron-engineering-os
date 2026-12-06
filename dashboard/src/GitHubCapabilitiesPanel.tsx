@@ -1,4 +1,4 @@
-import { Badge } from '@mantine/core';
+import { Badge, VisuallyHidden } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { PanelCard } from './PanelCard';
@@ -28,7 +28,7 @@ export function GitHubCapabilitiesPanel() {
   return <PanelCard className="system-update-panel github-capabilities-panel" withBorder>
     <div className="system-update-heading"><div><h2>GitHub capabilities</h2>
       <p>What Zenchron may do on GitHub. Plans that need a missing permission are refused before any work starts.</p></div>
-      <Badge className="system-update-state" variant="light">{data ? authLabel[data.auth_method] ?? data.auth_method : 'Unavailable'}</Badge></div>
+      <Badge className="system-update-state" variant="light">{data ? authLabel[data.auth_method] ?? data.auth_method : 'Not loaded'}</Badge></div>
     {report.isLoading && <p role="status">Loading GitHub capabilities…</p>}
     {report.error instanceof Error && <p className="system-update-error" role="alert">{report.error.message}</p>}
     {data && <>
@@ -42,7 +42,8 @@ export function GitHubCapabilitiesPanel() {
       </ul>
       <p>Checked {new Date(data.checked_at).toLocaleString()}
         {data.repository_selection ? ` · repository access: ${data.repository_selection === 'all' ? 'all repositories' : 'selected repositories'}` : ''}
-        {data.settings_url && <> · <a href={data.settings_url} target="_blank" rel="noreferrer">Open the installation's GitHub settings</a></>}</p>
+        {data.settings_url && <> · <a href={data.settings_url} target="_blank" rel="noreferrer">Open the installation's GitHub settings
+          <VisuallyHidden> (opens in a new tab)</VisuallyHidden></a></>}</p>
     </>}
   </PanelCard>;
 }
