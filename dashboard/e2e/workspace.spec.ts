@@ -772,3 +772,33 @@ test('Live Stakeholders reference only verified identities from the access polic
   // The E2E control plane runs as an unauthenticated local workspace: no identity is verified, so none is listed.
   await expect(card).toContainText('This workspace has no access policy, so no operator identity is verified.');
 });
+
+test('Live design reference form sends a pinned reference and reports the verification result', async ({ page }) => {
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto('/?mode=live#workspace');
+  const productID = await page.evaluate(async () => {
+    const projects = await fetch('/api/v1/projects').then((response) => response.json());
+    return (await (await fetch('/api/v1/products', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: `Design product ${Date.now()}`, description: '',
+        repository_ids: projects.map((project: { id: string }) => project.id) }) })).json()).id as string;
+  });
+  const posted: unknown[] = [];
+  await page.route(`**/api/v1/products/${productID}/design-references`, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    posted.push(route.request().postDataJSON());
+    // The isolated control plane cannot reach GitHub; the form must show the server's refusal, not pretend success.
+    return route.fulfill({ status: 409, body: 'no file exists at that path and commit' });
+  });
+  await page.goto(`/?mode=live&product=${productID}#workspace`);
+  await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Files' }).click();
+  const form = page.getByRole('form', { name: 'Add a design reference' });
+  await expect(form.getByRole('button', { name: 'Add reference' })).toBeDisabled();
+  await form.getByRole('combobox', { name: 'Repository' }).click();
+  await page.getByRole('listbox').getByRole('option').first().click();
+  await form.getByRole('textbox', { name: 'Path' }).fill('docs/design/checkout.md');
+  await form.getByRole('textbox', { name: 'Commit' }).fill('A'.repeat(40));
+  await form.getByRole('textbox', { name: 'Title' }).fill('Checkout flow');
+  await form.getByRole('button', { name: 'Add reference' }).click();
+  await expect(form.getByRole('alert')).toHaveText('no file exists at that path and commit');
+  expect(posted).toEqual([{ project_id: expect.any(String), path: 'docs/design/checkout.md', commit: 'a'.repeat(40), title: 'Checkout flow' }]);
+});
