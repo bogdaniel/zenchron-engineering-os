@@ -37,6 +37,8 @@ const objectiveSchema = z.object({
     status: z.enum(['running', 'admitted', 'failed']), problems: z.array(z.string()).default([]),
     verdicts: z.array(z.object({ criterion: z.string(), met: z.boolean(), evidence: z.string() })).default([]),
   })).default([]),
+  delivery: z.object({ run_id: z.string(), graph_id: z.string(), pull_request_url: z.string(), merge_commit: z.string(),
+    merged_by: z.string(), merged_at: z.string(), recorded_at: z.string() }).optional(),
   acceptance: z.object({ accepted_by: z.string(), accepted_at: z.string(), revision: z.number(), evidence: z.string(),
     basis: z.enum(['work_graphs', 'attestation']).default('attestation'),
     graph_ids: z.array(z.string()).default([]) }).optional(),

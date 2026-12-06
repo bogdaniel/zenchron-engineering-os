@@ -5,14 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"mime"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 )
 
 type gitHubMergeResult struct {
@@ -191,13 +189,7 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 		http.Error(w, githubMergeFailure(err), mergeFailureStatus(err))
 		return
 	}
-	if grant != nil {
-		record := mergeRecord{By: "delegate:" + grant.Delegate, DelegatedBy: grant.DelegatedBy, GrantProduct: delegated.ProjectID,
-			CandidateSHA: delegated.CommitSHA, HeadSHA: input.HeadSHA, MergeCommit: result.SHA, Checks: passedChecks, At: time.Now().UTC()}
-		if err := registry.runs.recordMerge(delegated.ID, record); err != nil {
-			log.Printf("merged pull request %d but could not record the delegated merge audit: %v", number, err)
-		}
-	}
+	registry.recordGovernedMerge(owner+"/"+repository, number, operator, grant, delegated, input.HeadSHA, result.SHA, passedChecks)
 	writeJSON(w, http.StatusOK, struct {
 		Status    string `json:"status"`
 		CommitSHA string `json:"commit_sha"`

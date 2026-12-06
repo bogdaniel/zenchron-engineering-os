@@ -20,7 +20,8 @@ type runEvidence struct {
 	At        time.Time `json:"at"`
 }
 
-// mergeRecord is the audit of a merge performed through Zenchron under a delivery delegation (#632).
+// mergeRecord is the audit of a merge performed through Zenchron: by a delegate under a delivery delegation (#632),
+// or by the signed-in operator, with DelegatedBy empty.
 type mergeRecord struct {
 	By           string    `json:"by"`
 	DelegatedBy  string    `json:"delegated_by"`
@@ -99,17 +100,20 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 // delegatedMergeCheck decides whether a delegate may merge pull request number of repository at head. Every
 // requirement that a human approval does not replace is checked here; the caller still checks GitHub's mergeability,
 // CI and change requests. It returns the run to record the merge on, the grant, or an actionable refusal.
-func (store *agentRunStore) delegatedMergeCheck(access requestAccess, delegate, repository string, number int, head string) (agentRun, *deliveryDelegation, string) {
+// runForPullRequest returns the run whose candidate Zenchron published as this pull request.
+func (store *agentRunStore) runForPullRequest(repository string, number int) (agentRun, bool) {
 	store.mu.Lock()
-	var run agentRun
-	found := false
+	defer store.mu.Unlock()
 	for _, item := range store.items {
 		if sameRepository(item.Repository, repository) && item.PullRequestNumber == number && item.Publication == publicationPublished {
-			run, found = item, true
-			break
+			return item, true
 		}
 	}
-	store.mu.Unlock()
+	return agentRun{}, false
+}
+
+func (store *agentRunStore) delegatedMergeCheck(access requestAccess, delegate, repository string, number int, head string) (agentRun, *deliveryDelegation, string) {
+	run, found := store.runForPullRequest(repository, number)
 	switch {
 	case !found:
 		return run, nil, "this pull request was not published by Zenchron, so no verified candidate backs it"
@@ -175,7 +179,7 @@ func strictCIPassed(checks []gitHubCheckRun, status gitHubCommitStatus) (bool, [
 	return len(passed) > 0, passed
 }
 
-// recordMerge stores the audit of a delegated merge on the run.
+// recordMerge stores the audit of a merge on the run.
 func (store *agentRunStore) recordMerge(runID string, record mergeRecord) error {
 	store.mu.Lock()
 	defer store.mu.Unlock()

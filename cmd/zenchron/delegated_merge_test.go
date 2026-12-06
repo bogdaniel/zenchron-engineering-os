@@ -173,5 +173,22 @@ func TestDelegatedMergeThroughTheEndpointIsAudited(t *testing.T) {
 			audited.MergeAudit.DelegatedBy != localOperator || audited.MergeAudit.HeadSHA != commit(4) || audited.MergeAudit.MergeCommit != commit(6) {
 			t.Fatalf("delegated merge = %d %s, audit %#v", response.Code, response.Body.String(), audited.MergeAudit)
 		}
+		// #721: the merge delivers the objective without anyone marking it, and never accepts it.
+		objectives := harness.store.graphs.objectives
+		delivered, _ := objectives.get(harness.graph().ObjectiveID)
+		if delivered.Status != "completed" || delivered.Delivery == nil || delivered.Delivery.MergeCommit != commit(6) ||
+			delivered.Delivery.RunID != run.ID || delivered.Delivery.MergedBy != "delegate:"+delegate || delivered.Acceptance != nil {
+			t.Fatalf("objective after the merge = %s, delivery %#v, acceptance %#v", delivered.Status, delivered.Delivery, delivered.Acceptance)
+		}
+		// Reconciliation is idempotent and does not overrule a person who reopens the work.
+		objectives.mu.Lock()
+		reopened := objectives.items[delivered.ID]
+		reopened.Status, reopened.Progress = "in_progress", 50
+		objectives.items[delivered.ID] = reopened
+		objectives.mu.Unlock()
+		objectives.reconcileDeliveries()
+		if again, _ := objectives.get(delivered.ID); again.Status != "in_progress" || again.Revision != reopened.Revision {
+			t.Fatalf("reconciliation changed reopened work: %s revision %d", again.Status, again.Revision)
+		}
 	}
 }
