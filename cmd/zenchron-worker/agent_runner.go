@@ -348,6 +348,16 @@ func (runner *agentRunner) attempt(
 	}
 	result.Output = truncateText(reporter.redactor.clean(execution.output), maxAgentRunOutputSize)
 	result.Result = typedResult(reporter.redactor.clean(execution.output))
+	// #54: a provider run whose profile may not write code (planners, reviewers, modelers) must leave the workspace
+	// unchanged. The provider sandbox is the first line; this is the runtime's own check, so a provider that ignores its
+	// non-mutating mode yields a failed run instead of a candidate that could be verified or pushed.
+	if !canWrite(command) {
+		dirty, err := gitOutput(gitCtx, "-C", workspace.path, "status", "--porcelain", "--untracked-files=all")
+		if err != nil || dirty != "" {
+			return failed(result, workerapi.TerminationWorkerError,
+				"This run may not change files, but the workspace changed; its changes were not accepted.")
+		}
+	}
 	return runner.deliver(ctx, gitCtx, command, project, workspace, result, reporter)
 }
 
