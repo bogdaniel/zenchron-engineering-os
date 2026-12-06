@@ -35,6 +35,7 @@ func (store *workGraphStore) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/work-graphs/{id}/cancel", store.cancelGraph)
 	mux.HandleFunc("POST /api/v1/work-graphs/{id}/units/{key}/retry", store.retryUnit)
 	mux.HandleFunc("POST /api/v1/work-graphs/{id}/decisions/{message}", store.resolveDecision)
+	mux.HandleFunc("POST /api/v1/work-graphs/{id}/findings", store.addOperatorFinding)
 }
 
 // visibleObjective returns the objective named in the path, or answers 404 exactly as for one that
