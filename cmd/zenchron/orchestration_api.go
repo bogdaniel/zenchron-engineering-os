@@ -27,6 +27,8 @@ func (store *workGraphStore) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/action-required", store.actionRequired)
 	mux.HandleFunc("GET /api/v1/work-graphs/{id}/report", store.reportGraph)
 	mux.HandleFunc("GET /api/v1/products/{id}/environment", store.environment)
+	mux.HandleFunc("GET /api/v1/products/{id}/engineering-policy", store.engineeringPolicy)
+	mux.HandleFunc("PUT /api/v1/products/{id}/engineering-policy", store.saveEngineeringPolicy)
 	mux.HandleFunc("POST /api/v1/products/{id}/archive", store.archiveProduct)
 	mux.HandleFunc("POST /api/v1/products/{id}/knowledge", store.addProductKnowledge)
 	mux.HandleFunc("POST /api/v1/products/{id}/knowledge/{knowledge}/promote", store.promoteProductKnowledge)
@@ -171,6 +173,7 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 		profiles := store.agentProfiles()
 		snapshots, pinProblems := pinPlanProfiles(input.Plan, profiles)
 		problems := append(pinProblems, input.Plan.problems(profiles)...)
+		problems = append(problems, store.agents.policyProblems(item.ProductID, *input.Plan, profiles)...)
 		if len(problems) > 0 {
 			writeJSON(w, http.StatusBadRequest, map[string][]string{"problems": problems})
 			return
@@ -186,6 +189,7 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		plan.ProfileSnapshots, problems = pinPlanProfiles(&proposal, profiles)
+		problems = append(problems, store.agents.policyProblems(item.ProductID, proposal, profiles)...)
 		if problems = append(problems, proposal.problems(profiles)...); len(problems) > 0 {
 			writeJSON(w, http.StatusBadRequest, map[string][]string{"problems": problems})
 			return
@@ -265,7 +269,7 @@ func (store *workGraphStore) queuePlanner(
 	if !exists || !readOnlyCLIProfile(profile) {
 		return agentRun{}, http.StatusConflict, "planner_agent_id must name an active, read-only Codex or Claude Code profile"
 	}
-	prompt := "Plan the engineering work for this objective: " + item.Title
+	prompt := "Plan the engineering work for this objective: " + item.Title + store.agents.policyGuidance(item.ProductID)
 	return store.runs.enqueue(agentRun{AgentID: profile.ID, AgentName: profile.Name, ProjectID: project.ID,
 		ProjectName: project.Name, Repository: project.GitRemote, BaseBranch: project.Branch, WorkerID: project.WorkerID,
 		WorkerName: project.WorkerName, Provider: profile.Provider, Profile: &profile, CreatedBy: user,
@@ -310,6 +314,9 @@ func (store *workGraphStore) admitPlansLocked() bool {
 				profiles := store.agentProfiles()
 				plan.ProfileSnapshots, plan.Problems = pinPlanProfiles(&plan.planProposal, profiles)
 				plan.Problems = append(plan.Problems, plan.planProposal.problems(profiles)...)
+				if planned, found := store.objectives.get(plan.ObjectiveID); found {
+					plan.Problems = append(plan.Problems, store.agents.policyProblems(planned.ProductID, plan.planProposal, profiles)...)
+				}
 				if len(plan.Problems) > 0 {
 					plan.Status = planInvalid
 				}
@@ -403,6 +410,10 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 		problem = "the plan's project is offline or you may not dispatch work to its worker"
 	case len(plan.planProposal.problems(profiles)) > 0:
 		problem = "the plan is no longer valid: " + strings.Join(plan.planProposal.problems(profiles), "; ")
+	case len(store.agents.policyProblems(item.ProductID, plan.planProposal, profiles)) > 0:
+		// The current policy version decides: a policy tightened after the proposal fails the plan closed.
+		problem = "the plan does not meet the engineering policy: " +
+			strings.Join(store.agents.policyProblems(item.ProductID, plan.planProposal, profiles), "; ")
 	default:
 		problem = store.staleSubjectLocked(item.ID, *plan)
 	}
