@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -206,11 +207,11 @@ func compileWorkflow(definition workflow, agents map[string]agentProfile) (planP
 			unit.Kind = unitIntegrate
 		}
 		if unit.Kind != unitIntegrate {
-			profile, reason := workflowAssignedProfile(node.Data, unit.Kind, agents)
+			profile, reason, explanation := workflowAssignedProfile(node.Data, unit.Kind, agents)
 			if reason != "" {
 				add(fmt.Sprintf("node %q %s", node.Data.Label, reason))
 			} else {
-				unit.AgentID, unit.PersonaID = profile.ID, profile.PersonaID
+				unit.AgentID, unit.PersonaID, unit.AssignmentReason = profile.ID, profile.PersonaID, explanation
 			}
 		}
 		for _, dependency := range incoming[id] {
@@ -238,40 +239,52 @@ func compileWorkflow(definition workflow, agents map[string]agentProfile) (planP
 	return proposal, problems
 }
 
-func workflowAssignedProfile(data workflowNodeData, kind string, agents map[string]agentProfile) (agentProfile, string) {
+// workflowAssignedProfile resolves a node's profile. A node may name a profile, or a persona (its role); when the persona
+// has several eligible profiles, the one with the fewest tools is chosen (least privilege, then name) and the choice is
+// explained on the unit so the person approving the plan sees why (#54). The explanation is empty for a direct choice.
+func workflowAssignedProfile(data workflowNodeData, kind string, agents map[string]agentProfile) (agentProfile, string, string) {
 	profile, exists := agents[strings.ToLower(strings.TrimSpace(data.AgentID))]
+	explanation := ""
 	if data.AgentID == "" && data.PersonaID != "" {
+		var eligible []agentProfile
 		for _, candidate := range agents {
 			if candidate.PersonaID == data.PersonaID && candidate.Status == "active" && workerapi.IsCLIProvider(candidate.Provider) &&
 				(kind != unitProduce || slices.Contains(candidate.Tools, "code.write")) &&
 				(kind != unitReview || !slices.Contains(candidate.Tools, "code.write")) {
-				if exists {
-					return agentProfile{}, fmt.Sprintf("selects persona %q, which has more than one eligible profile", data.PersonaID)
-				}
-				profile, exists = candidate, true
+				eligible = append(eligible, candidate)
 			}
+		}
+		slices.SortFunc(eligible, func(a, b agentProfile) int {
+			return cmp.Or(cmp.Compare(len(a.Tools), len(b.Tools)), strings.Compare(a.Name, b.Name), strings.Compare(a.ID, b.ID))
+		})
+		if len(eligible) > 0 {
+			profile, exists = eligible[0], true
+		}
+		if len(eligible) > 1 {
+			explanation = fmt.Sprintf("persona %q has %d eligible profiles; chose %q, which has the fewest tools (%d)",
+				data.PersonaID, len(eligible), profile.Name, len(profile.Tools))
 		}
 	}
 	if !exists {
-		return agentProfile{}, "needs an assigned CLI profile or a persona with one eligible profile"
+		return agentProfile{}, "needs an assigned CLI profile or a persona with one eligible profile", ""
 	}
 	if data.PersonaID != "" && profile.PersonaID != data.PersonaID {
-		return agentProfile{}, fmt.Sprintf("assigns persona %q, but profile %q is bound to %q", data.PersonaID, profile.Name, profile.PersonaID)
+		return agentProfile{}, fmt.Sprintf("assigns persona %q, but profile %q is bound to %q", data.PersonaID, profile.Name, profile.PersonaID), ""
 	}
 	if profile.Status != "active" {
-		return agentProfile{}, fmt.Sprintf("is assigned to disabled profile %q", profile.Name)
+		return agentProfile{}, fmt.Sprintf("is assigned to disabled profile %q", profile.Name), ""
 	}
 	if !workerapi.IsCLIProvider(profile.Provider) {
-		return agentProfile{}, fmt.Sprintf("is assigned to %q without a Codex or Claude CLI adapter", profile.Name)
+		return agentProfile{}, fmt.Sprintf("is assigned to %q without a Codex or Claude CLI adapter", profile.Name), ""
 	}
 	if profile.PersonaID != "" && (profile.PersonaSnapshot == nil || profile.PersonaSnapshot.Status != "active") {
-		return agentProfile{}, fmt.Sprintf("is assigned to %q with an unavailable persona", profile.Name)
+		return agentProfile{}, fmt.Sprintf("is assigned to %q with an unavailable persona", profile.Name), ""
 	}
 	if kind == unitProduce && !slices.Contains(profile.Tools, "code.write") {
-		return agentProfile{}, fmt.Sprintf("produces code but profile %q lacks code.write", profile.Name)
+		return agentProfile{}, fmt.Sprintf("produces code but profile %q lacks code.write", profile.Name), ""
 	}
 	if kind == unitReview && slices.Contains(profile.Tools, "code.write") {
-		return agentProfile{}, fmt.Sprintf("reviews code but profile %q may write code", profile.Name)
+		return agentProfile{}, fmt.Sprintf("reviews code but profile %q may write code", profile.Name), ""
 	}
-	return profile, ""
+	return profile, "", explanation
 }

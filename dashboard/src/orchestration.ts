@@ -16,6 +16,7 @@ const planUnitSchema = z.object({
   instructions: z.string().optional().default(''), acceptance: list(z.string()), depends_on: list(z.string()),
   capabilities: list(z.string()), agent_id: z.string().optional().default(''),
   profile_version: z.number().optional(), persona_id: z.string().optional(), persona_version: z.number().optional(),
+  assignment_reason: z.string().optional(),
 });
 const unitSchema = planUnitSchema.extend({
   agent_name: z.string().optional(),
