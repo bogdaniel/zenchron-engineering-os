@@ -116,3 +116,32 @@ func TestSuggestedObjectiveOrderBecomesDependencies(t *testing.T) {
 		t.Fatalf("checkout objective = %#v", work)
 	}
 }
+
+// #701: a plan for an objective approved from a story freezes the objective's confirmed requirements, every unit run
+// sees them, and the integrated-candidate review must account for each one.
+func TestPlanCarriesTheObjectiveConfirmedRequirements(t *testing.T) {
+	harness := newGraphHarness(t)
+	item, confirmed, _ := proposalStory(t, harness)
+	proposals := "/api/v1/stories/" + item.ID + "/proposals"
+	withProposal := decodeStory(t, harness.call(http.MethodPost, proposals, `{"title":"Payments","requirement_ids":["`+confirmed+`"]}`))
+	proposal := withProposal.Proposals[0]
+	harness.call(http.MethodPost, proposals+"/"+proposal.ID+"/approve", `{"expected_revision":1}`)
+	harness.objectiveID = proposal.ID
+	harness.store.graphs.objectives.products.stories = harness.store.stories
+	graph := harness.start(harness.reviewedPlan())
+	plans := harness.store.graphs.plans[proposal.ID]
+	if len(plans) != 1 || !strings.Contains(plans[0].RequirementContext, "Ten payment methods") {
+		t.Fatalf("plan requirement context = %q", plans[0].RequirementContext)
+	}
+	if prompt := harness.claimUnit("api").Prompt; !strings.Contains(prompt, "Confirmed requirements this objective delivers") ||
+		!strings.Contains(prompt, "Ten payment methods") {
+		t.Fatalf("producer prompt lacks the confirmed requirements:\n%s", prompt)
+	}
+	final := harness.store.graphs.runContext(agentRun{GraphID: graph.ID, UnitKey: "review-all"})
+	if !strings.Contains(final, "whether the integrated candidate delivers it") {
+		t.Fatalf("final review is not asked to verify the requirements:\n%s", final)
+	}
+	if review := harness.store.graphs.runContext(agentRun{GraphID: graph.ID, UnitKey: "review-api"}); strings.Contains(review, "As the final review") {
+		t.Fatal("a candidate review was given the final-review requirement check")
+	}
+}

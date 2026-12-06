@@ -81,7 +81,10 @@ type objectivePlan struct {
 	Status      string `json:"status"`
 	ProjectID   string `json:"project_id"`
 	// ProductContext is the linked product identity and description frozen when this plan revision is proposed.
-	ProductContext                string `json:"product_context,omitempty"`
+	ProductContext string `json:"product_context,omitempty"`
+	// RequirementContext is the objective's confirmed requirements, frozen at proposal so the planner, every unit and
+	// the final review work from the approved business requirements, not only the objective title (#701).
+	RequirementContext            string `json:"requirement_context,omitempty"`
 	ProductConfigurationRevision  int    `json:"product_configuration_revision,omitempty"`
 	ProductKnowledgeRevision      int    `json:"product_knowledge_revision,omitempty"`
 	OrganizationKnowledgeRevision int    `json:"organization_knowledge_revision,omitempty"`
@@ -407,4 +410,12 @@ func contextPolicyRef(policy *contextPolicy) string {
 		return ""
 	}
 	return policy.ID + "@" + policy.Digest
+}
+
+// frozenContext is the context a plan's hash covers: the product and the confirmed requirements it was proposed with.
+func (plan objectivePlan) frozenContext() string {
+	if plan.RequirementContext == "" {
+		return plan.ProductContext
+	}
+	return plan.ProductContext + "\n" + plan.RequirementContext
 }

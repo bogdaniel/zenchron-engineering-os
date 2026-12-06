@@ -160,6 +160,14 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 		Status: planProposed, CreatedBy: access.user, CreatedAt: time.Now().UTC()}
 	if item.ProductID != "" {
 		plan.ProductContext = productContext
+		if len(item.RequirementRefs) > 0 {
+			specification, err := store.objectives.specification(item)
+			if err != nil {
+				http.Error(w, "the objective's requirements are unavailable: "+err.Error(), http.StatusConflict)
+				return
+			}
+			plan.RequirementContext = specification
+		}
 		plan.ProductConfigurationRevision = linkedProduct.configurationRevision()
 		plan.ProductKnowledgeRevision = productKnowledgeRevision
 		plan.OrganizationKnowledgeRevision = organizationKnowledgeRevision
@@ -179,7 +187,7 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		plan.planProposal, plan.ProfileSnapshots = *input.Plan, snapshots
-		plan.Hash = planHash(project.ID, input.WorkflowID, plan.WorkflowVersion, plan.WorkflowMode, plan.ProductContext,
+		plan.Hash = planHash(project.ID, input.WorkflowID, plan.WorkflowVersion, plan.WorkflowMode, plan.frozenContext(),
 			plan.ProductConfigurationRevision, *input.Plan)
 	case input.Plan == nil && input.PlannerAgentID == "" && definition != nil:
 		profiles := store.agentProfiles()
@@ -196,7 +204,7 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 		}
 		plan.planProposal = proposal
 		plan.WorkflowMode = workflowModeCompiled
-		plan.Hash = planHash(project.ID, input.WorkflowID, plan.WorkflowVersion, plan.WorkflowMode, plan.ProductContext,
+		plan.Hash = planHash(project.ID, input.WorkflowID, plan.WorkflowVersion, plan.WorkflowMode, plan.frozenContext(),
 			plan.ProductConfigurationRevision, proposal)
 	case input.Plan == nil && input.PlannerAgentID != "":
 		if definition != nil {
@@ -321,7 +329,7 @@ func (store *workGraphStore) admitPlansLocked() bool {
 					plan.Status = planInvalid
 				}
 				plan.Hash = planHash(plan.ProjectID, plan.WorkflowID, plan.WorkflowVersion, plan.WorkflowMode,
-					plan.ProductContext, plan.ProductConfigurationRevision, plan.planProposal)
+					plan.frozenContext(), plan.ProductConfigurationRevision, plan.planProposal)
 			}
 		}
 	}
