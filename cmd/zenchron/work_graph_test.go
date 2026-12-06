@@ -318,7 +318,7 @@ func TestReviewedCandidateWaitsForExactHumanPublicationAuthorization(t *testing.
 	harness.handOff(harness.claimUnit("api"), commit(1), "api")
 	harness.verdict(harness.claimUnit("review-api"), commit(1), `{"review":{"verdict":"accept"}}`)
 	integration := harness.claimUnit("integrate")
-	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Result: `{"integration":{}}`})
+	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	harness.verdict(harness.claimUnit("review-all"), commit(4), `{"review":{"verdict":"accept"}}`)
 	graph = harness.graph()
 	if !graph.unit("integrate").PublicationAuthorizationRequired || harness.pullCreates != 0 {
@@ -381,7 +381,7 @@ func TestReviewedCandidateWaitsForExactHumanPublicationAuthorization(t *testing.
 		t.Fatalf("authorized publication command = %#v", command)
 	}
 	harness.pullHead = commit(4)
-	harness.report(command, workerapi.AgentRunResult{CommitSHA: commit(4), BranchPushed: true, Result: `{"integration":{}}`})
+	harness.report(command, workerapi.AgentRunResult{CommitSHA: commit(4), BranchPushed: true, Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	if graph = harness.graph(); graph.Status != graphCompleted || graph.unit("integrate").PullRequestURL == "" || harness.pullCreates != 1 {
 		t.Fatalf("authorized delivery = graph %s, unit %#v, PR creates %d", graph.Status, graph.unit("integrate"), harness.pullCreates)
 	}

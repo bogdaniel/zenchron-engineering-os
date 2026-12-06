@@ -36,7 +36,7 @@ func TestPublicationRequiresVisibilityOfItsObjective(t *testing.T) {
 	harness.handOff(harness.claimUnit("api"), commit(1), "api")
 	harness.verdict(harness.claimUnit("review-api"), commit(1), `{"review":{"verdict":"accept"}}`)
 	integration := harness.claimUnit("integrate")
-	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Result: `{"integration":{}}`})
+	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	harness.verdict(harness.claimUnit("review-all"), commit(4), `{"review":{"verdict":"accept"}}`)
 	config := requirePublicationAccess(t, harness.deliveryHarness, "")
 	response := publishAs(t, harness.server, config, "alice", integration.ID, commit(4))

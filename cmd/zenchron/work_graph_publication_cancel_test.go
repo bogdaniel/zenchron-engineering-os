@@ -16,7 +16,7 @@ func TestGraphCancellationIsRejectedDuringAuthorizedPublishPass(t *testing.T) {
 	harness.handOff(harness.claimUnit("api"), commit(1), "api")
 	integration := harness.claimUnit("integrate")
 	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9),
-		Result: `{"integration":{}}`})
+		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	harness.verdict(harness.claimUnit("review"), commit(4), `{"review":{"verdict":"accept"}}`)
 	harness.authorizePublication(integration.ID, commit(4))
 	publication := harness.claimUnit("integrate")

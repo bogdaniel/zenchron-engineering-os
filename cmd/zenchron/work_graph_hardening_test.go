@@ -21,7 +21,7 @@ func TestPublicationPassIsBoundToTheReviewedCommitAndAFailedPushIsRetried(t *tes
 	if integration.PublishCommit != "" {
 		t.Fatalf("the first integration pass was bound to a commit before any existed: %q", integration.PublishCommit)
 	}
-	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Output: "Merged.", Result: `{"integration":{}}`})
+	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Output: "Merged.", Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	harness.verdict(harness.claimUnit("check"), commit(4), `{"review":{"verdict":"accept"}}`)
 	harness.authorizePublication(integration.ID, commit(4))
 
@@ -31,7 +31,7 @@ func TestPublicationPassIsBoundToTheReviewedCommitAndAFailedPushIsRetried(t *tes
 		t.Fatalf("publication command = commit %q publish %v", publication.PublishCommit, publication.PublishPullRequest)
 	}
 	harness.report(publication, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Output: "Merged.",
-		BranchPushFailed: true, Result: `{"integration":{}}`})
+		BranchPushFailed: true, Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	if harness.pullCreates != 0 {
 		t.Fatalf("a pull request was created without a pushed branch")
 	}
@@ -41,7 +41,7 @@ func TestPublicationPassIsBoundToTheReviewedCommitAndAFailedPushIsRetried(t *tes
 		t.Fatalf("publication retry = run %s attempt %d commit %q", retry.ID, retry.Attempts, retry.PublishCommit)
 	}
 	harness.report(retry, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Output: "Merged.",
-		BranchPushed: true, Result: `{"integration":{}}`})
+		BranchPushed: true, Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	if graph := harness.graph(); graph.Status != graphCompleted || harness.pullCreates != 1 {
 		t.Fatalf("after the retried push: %s, pull requests %d", graph.Status, harness.pullCreates)
 	}
@@ -78,7 +78,7 @@ func TestCancelledQueuedPublicationFailsItsWorkGraphUnit(t *testing.T) {
 	harness.handOff(harness.claimUnit("api"), commit(1), "api")
 	integration := harness.claimUnit("integrate")
 	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Output: "Merged.",
-		Result: "{\"integration\":{}}"})
+		Verification: workerapi.VerificationPassed, Result: "{\"integration\":{}}"})
 	harness.verdict(harness.claimUnit("check"), commit(4), "{\"review\":{\"verdict\":\"accept\"}}")
 	if queued, exists := harness.store.get(integration.ID); !exists || queued.Status != "succeeded" {
 		t.Fatalf("candidate was queued for publication before authorization: %#v", queued)
@@ -187,7 +187,7 @@ func TestUnitIsNotReportedBlockedWhileItsPullRequestIsBeingCreated(t *testing.T)
 		unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
 	harness.handOff(harness.claimUnit("api"), commit(1), "api")
 	integration := harness.claimUnit("integrate")
-	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Result: `{"integration":{}}`})
+	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	harness.verdict(harness.claimUnit("check"), commit(4), `{"review":{"verdict":"accept"}}`)
 	harness.authorizePublication(integration.ID, commit(4))
 	publication := harness.claimUnit("integrate")
@@ -203,7 +203,7 @@ func TestUnitIsNotReportedBlockedWhileItsPullRequestIsBeingCreated(t *testing.T)
 		during = harness.graph()
 	}
 	harness.report(publication, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Output: "Merged.",
-		BranchPushed: true, Result: `{"integration":{}}`})
+		BranchPushed: true, Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	if cancelStatus != http.StatusConflict {
 		t.Fatalf("cancellation during authorized PR creation returned HTTP %d, want %d", cancelStatus, http.StatusConflict)
 	}
@@ -221,7 +221,7 @@ func TestGraphCancellationIsRejectedDuringAuthorizedPullRequestRetry(t *testing.
 		unitJSON("integrate", unitIntegrate, "", "api"), unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
 	harness.handOff(harness.claimUnit("api"), commit(1), "api")
 	integration := harness.claimUnit("integrate")
-	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Result: `{"integration":{}}`})
+	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	harness.verdict(harness.claimUnit("check"), commit(4), `{"review":{"verdict":"accept"}}`)
 	graphID := harness.graph().ID
 	harness.authorizePublication(integration.ID, commit(4))
@@ -230,7 +230,7 @@ func TestGraphCancellationIsRejectedDuringAuthorizedPullRequestRetry(t *testing.
 	harness.failPullCreate = true
 	harness.mu.Unlock()
 	harness.report(publication, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Output: "Merged.",
-		BranchPushed: true, Result: `{"integration":{}}`})
+		BranchPushed: true, Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	if run, _ := harness.store.get(integration.ID); run.Publication != publicationPullRequestFailed || run.Publishing {
 		t.Fatalf("failed initial publication = %#v", run)
 	}
@@ -262,7 +262,7 @@ func TestPublicationPersistenceFailureReleasesUpdateBarrier(t *testing.T) {
 		unitJSON("integrate", unitIntegrate, "", "api"), unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
 	harness.handOff(harness.claimUnit("api"), commit(1), "api")
 	integration := harness.claimUnit("integrate")
-	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Result: `{"integration":{}}`})
+	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	harness.verdict(harness.claimUnit("check"), commit(4), `{"review":{"verdict":"accept"}}`)
 	harness.authorizePublication(integration.ID, commit(4))
 	publication := harness.claimUnit("integrate")
@@ -273,7 +273,7 @@ func TestPublicationPersistenceFailureReleasesUpdateBarrier(t *testing.T) {
 	}
 	result, _ := json.Marshal(workerapi.AgentRunResult{Status: "succeeded", Attempts: publication.Attempts,
 		CommitSHA: commit(4), BaseCommit: commit(9), Output: "Merged.", BranchPushed: true,
-		TerminationReason: workerapi.TerminationCompleted})
+		Verification: workerapi.VerificationPassed, TerminationReason: workerapi.TerminationCompleted})
 	if _, status := harness.finish(integration.ID, string(result)); status != http.StatusInternalServerError {
 		t.Fatalf("finish after the post-publication write failure returned HTTP %d", status)
 	}
