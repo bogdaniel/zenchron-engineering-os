@@ -57,22 +57,27 @@ func (store *workGraphStore) runContext(run agentRun) string {
 		return ""
 	}
 	unit := graph.unit(run.UnitKey)
+	var policy *contextPolicy
+	if run.Profile != nil {
+		policy = run.Profile.ContextPolicySnapshot
+	}
 	var context strings.Builder
 	fmt.Fprintf(&context, "\n\nYou execute one responsibility (%q) of a larger objective that Zenchron coordinates "+
 		"across several agents. Stay inside this responsibility.\n\nObjective: %s\n", unit.Key, graph.ObjectiveTitle)
-	if objective, exists := store.objectives.get(graph.ObjectiveID); exists && objective.Description != "" {
+	if objective, exists := store.objectives.get(graph.ObjectiveID); exists && objective.Description != "" &&
+		!policy.withholds(contextObjectiveDescription) {
 		context.WriteString(objective.Description + "\n")
 	}
 	if graph.PlanRevision > 0 && graph.PlanRevision <= len(store.plans[graph.ObjectiveID]) {
 		plan := store.plans[graph.ObjectiveID][graph.PlanRevision-1]
-		if plan.GraphID == graph.ID && plan.Hash == graph.PlanHash {
+		if plan.GraphID == graph.ID && plan.Hash == graph.PlanHash && !policy.withholds(contextProductContext) {
 			writeProductContext(&context, plan.ProductContext)
 		}
 	}
 	if len(unit.Acceptance) > 0 {
 		context.WriteString("\nAcceptance criteria:\n- " + strings.Join(unit.Acceptance, "\n- ") + "\n")
 	}
-	context.WriteString(graph.inbox(unit))
+	context.WriteString(graph.inbox(unit, !policy.withholds(contextUpstreamHandoffs)))
 	if unit.Kind == unitProduce {
 		return context.String() + producerContract
 	}
@@ -102,9 +107,13 @@ func (store *workGraphStore) publishCommit(run agentRun) string {
 
 // inbox renders the admitted messages a unit must act on: the latest handoff of each unit it depends
 // on, and whatever was addressed to it since its own latest handoff.
-func (graph *workGraph) inbox(unit *workUnit) string {
+// A context policy may withhold the upstream handoffs (#54); findings, requests and decisions are always included.
+func (graph *workGraph) inbox(unit *workUnit, withHandoffs bool) string {
 	var inbox strings.Builder
 	for _, key := range unit.DependsOn {
+		if !withHandoffs {
+			break
+		}
 		dependency := graph.unit(key)
 		if dependency.HandoffAt == 0 {
 			continue
