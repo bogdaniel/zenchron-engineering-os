@@ -127,6 +127,10 @@ func (graph *workGraph) inbox(unit *workUnit) string {
 		switch {
 		case message.Type == messageDecisionRequest && message.From == unit.Key:
 			fmt.Fprintf(&inbox, "\nYou asked for a decision: %s\n", message.Body)
+		case message.Type == messageDecisionResolution && unit.Kind == unitReview &&
+			slices.ContainsFunc(message.To, func(key string) bool { return slices.Contains(unit.DependsOn, key) }):
+			// #678: the reviewer judges work done under this decision, so it must see it too.
+			fmt.Fprintf(&inbox, "\nDecision by %s for %q, in force for the work you review: %s\n", message.By, message.To[0], message.Body)
 		case !slices.Contains(message.To, unit.Key):
 		case message.Type == messageDecisionResolution:
 			fmt.Fprintf(&inbox, "\nDecision by %s: %s\nThis decision stands; work with it and do not ask again.\n", message.By, message.Body)
@@ -219,7 +223,11 @@ Rules, checked by Zenchron before anything runs:
   from: code.search, code.write, docs.search, git.diff, git.read, tests.run. Every listed capability must be
   among the tools of the unit's agent_id; choose an agent that offers them all.
 - instructions must be specific enough for an agent that sees nothing but its own unit: name the files and
-  the behavior. acceptance lists checkable outcomes. Every unit also receives the objective text, so do not
+  the behavior. acceptance lists checkable outcomes.
+- produce and review units run in a sandbox that may refuse package managers (npm, npx), network access and
+  starting local servers. Their acceptance must be checkable by reading, editing and running what that sandbox
+  allows; an outcome that needs a browser or end-to-end suite is checked by integration verification or named
+  in the integrate unit's acceptance as a check for the pull request, never as a produce or review criterion. Every unit also receives the objective text, so do not
   repeat it.
 - size limits, in bytes: summary 2000; title 200; instructions 4000; at most 8 acceptance criteria of at most
   300 each. A plan over any limit is rejected as a whole.
