@@ -122,17 +122,17 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 	}
 	checks, err := registry.github.commitCheckRuns(r.Context(), owner, repository, input.HeadSHA)
 	if err != nil {
-		http.Error(w, "current pull request checks are unavailable; nothing was merged", http.StatusBadGateway)
+		http.Error(w, "current pull request checks are unavailable ("+gitHubFailureDetail(err)+"); nothing was merged", http.StatusBadGateway)
 		return
 	}
 	status, err := registry.github.commitStatus(r.Context(), owner, repository, input.HeadSHA)
 	if err != nil {
-		http.Error(w, "current pull request status checks are unavailable; nothing was merged", http.StatusBadGateway)
+		http.Error(w, "current pull request status checks are unavailable ("+gitHubFailureDetail(err)+"); nothing was merged", http.StatusBadGateway)
 		return
 	}
 	reviews, err := registry.github.pullRequestReviews(r.Context(), owner, repository, number)
 	if err != nil {
-		http.Error(w, "current pull request reviews are unavailable; nothing was merged", http.StatusBadGateway)
+		http.Error(w, "current pull request reviews are unavailable ("+gitHubFailureDetail(err)+"); nothing was merged", http.StatusBadGateway)
 		return
 	}
 	if reviewer := outstandingChangeRequest(reviews); reviewer != "" {
@@ -362,4 +362,17 @@ func fullGitSHA(value string) bool {
 		}
 	}
 	return true
+}
+
+// gitHubFailureDetail names why a GitHub read failed without exposing credentials: the HTTP status GitHub answered, or
+// that GitHub could not be reached or answered unreadably. A 403 usually means the GitHub App lacks a permission.
+func gitHubFailureDetail(err error) string {
+	var status gitHubHTTPError
+	switch {
+	case errors.As(err, &status) && status.statusCode == http.StatusForbidden:
+		return "GitHub answered 403: the GitHub App may lack the needed repository permission"
+	case errors.As(err, &status):
+		return fmt.Sprintf("GitHub answered %d", status.statusCode)
+	}
+	return "GitHub could not be reached or answered unreadably"
 }
