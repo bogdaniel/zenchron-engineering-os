@@ -10,12 +10,14 @@ type publicationAuthorization struct {
 	CommitSHA string `json:"commit_sha"`
 	GraphID   string `json:"graph_id,omitempty"`
 	// GraphRevision records the state seen by the person; ordinary projection changes do not revoke authority.
-	GraphRevision int       `json:"graph_revision,omitempty"`
-	PlanRevision  int       `json:"plan_revision,omitempty"`
-	PlanHash      string    `json:"plan_hash,omitempty"`
-	By            string    `json:"by"`
-	At            time.Time `json:"at"`
-	Attempt       int       `json:"attempt"`
+	GraphRevision int    `json:"graph_revision,omitempty"`
+	PlanRevision  int    `json:"plan_revision,omitempty"`
+	PlanHash      string `json:"plan_hash,omitempty"`
+	By            string `json:"by"`
+	// DelegatedBy names the person whose delivery delegation the delegate in By acted under (#632).
+	DelegatedBy string    `json:"delegated_by,omitempty"`
+	At          time.Time `json:"at"`
+	Attempt     int       `json:"attempt"`
 }
 
 func validPublicationAuthorizations(authorizations []publicationAuthorization, attempts int) bool {
