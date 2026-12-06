@@ -44,6 +44,10 @@ type objective struct {
 	GitHubIssue *gitHubIssueLink `json:"github_issue,omitempty"`
 	// Acceptance is a person's acceptance after delivery (#630); leaving completed clears it.
 	Acceptance *objectiveAcceptance `json:"acceptance,omitempty"`
+	// AdmittedRun is the finished run whose candidate this item's plan should admit instead of regenerating (#723).
+	AdmittedRun string `json:"admitted_run,omitempty"`
+	// Delivery is the governed merge that delivered this scope (#721); a scope change clears it.
+	Delivery *objectiveDelivery `json:"delivery,omitempty"`
 	// ScopeRevision is the revision of the last scope change (title, description, parent, product or dependencies);
 	// only WorkGraphs planned at or after it are delivery evidence for the current scope. Zero means never changed.
 	ScopeRevision int `json:"scope_revision,omitempty"`
@@ -471,6 +475,9 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 		item.ProductID != previous.ProductID || !slices.Equal(item.DependsOn, previous.DependsOn)
 	if item.Status != "completed" || scopeChanged {
 		item.Acceptance = nil
+	}
+	if scopeChanged {
+		item.Delivery = nil
 	}
 	snapshot := maps.Clone(store.items)
 	if scopeChanged || item.Status != previous.Status {

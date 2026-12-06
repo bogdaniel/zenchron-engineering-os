@@ -48,6 +48,7 @@ type workerRecord struct {
 	Providers       []workerapi.ProviderStatus `json:"providers,omitempty"`
 	ProtocolVersion int                        `json:"protocol_version,omitempty"`
 	ReleaseRevision string                     `json:"release_revision,omitempty"`
+	Features        []string                   `json:"features,omitempty"`
 	SkippedProjects []workerapi.SkippedProject `json:"skipped_projects,omitempty"`
 }
 
@@ -262,6 +263,7 @@ func newMuxWithStores(
 	mux.HandleFunc("POST /api/v1/agent-runs", runs.create)
 	mux.HandleFunc("POST /api/v1/issue-batches", runs.createIssueBatch)
 	mux.HandleFunc("GET /api/v1/issue-batches/{id}", runs.issueBatch)
+	mux.HandleFunc("POST /api/v1/issue-batches/{id}/admit", runs.admitIssueBatch)
 	mux.HandleFunc("POST /api/v1/workers/{id}/agent-runs/claim", runs.claim)
 	mux.HandleFunc("POST /api/v1/workers/{id}/agent-runs/{requestID}/progress", runs.progress)
 	mux.HandleFunc("GET /api/v1/agent-runs/{id}/events", runs.authorized(runs.listEvents))
@@ -493,7 +495,7 @@ func (registry *workerRegistry) heartbeat(w http.ResponseWriter, r *http.Request
 	now := time.Now().UTC()
 	worker := workerRecord{
 		ID: id, Name: request.Name, LastSeen: now, Providers: request.Providers,
-		ProtocolVersion: request.ProtocolVersion, ReleaseRevision: request.ReleaseRevision,
+		ProtocolVersion: request.ProtocolVersion, ReleaseRevision: request.ReleaseRevision, Features: request.Features,
 	}
 	registry.mu.Lock()
 	registry.workers[id] = worker

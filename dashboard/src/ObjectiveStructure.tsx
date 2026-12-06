@@ -40,6 +40,11 @@ export function ObjectiveStructure({ item, items, live, onSelect, onChanged }: {
       <dd>{item.requirement_refs.length ? `Delivers ${item.requirement_refs.length} confirmed story requirement`
         + `${item.requirement_refs.length === 1 ? '' : 's'}, pinned at approval; see the product's Stories tab`
         : 'None linked'}</dd>
+      <dt>Delivery</dt>
+      <dd>{item.delivery ? <span>Merged {item.delivery.merge_commit.slice(0, 7)} by {item.delivery.merged_by} on{' '}
+        {new Date(item.delivery.merged_at).toLocaleDateString()}
+        {item.delivery.pull_request_url && <> · <a href={item.delivery.pull_request_url} target="_blank" rel="noreferrer">
+          pull request</a></>}</span> : 'Not delivered through a governed merge'}</dd>
       <dt>Acceptance</dt>
       <dd><ObjectiveAcceptance item={item} live={live} onChanged={onChanged} /></dd>
       <dt>GitHub issue</dt>

@@ -63,6 +63,9 @@ type planUnit struct {
 	ProfileDigest string `json:"profile_digest,omitempty"`
 	// AssignmentReason explains a profile chosen among several eligible ones for the unit's role (#54).
 	AssignmentReason string `json:"assignment_reason,omitempty"`
+	// FromRun admits an existing candidate (#723): a produce unit continues that run's branch and commit instead of
+	// starting over, and the plan's reviews and integration judge the result like any other candidate.
+	FromRun string `json:"from_run,omitempty"`
 }
 
 // planProposal is the part of a plan a planner model or an operator writes. Nothing in it executes
@@ -167,6 +170,10 @@ func (proposal *planProposal) problems(agents map[string]agentProfile) []string 
 		}
 		if !validAgentTools(unit.Capabilities) {
 			add("unit %q lists an unknown or repeated capability", unit.Key)
+		}
+		unit.FromRun = strings.ToLower(strings.TrimSpace(unit.FromRun))
+		if unit.FromRun != "" && (unit.Kind != unitProduce || !validHexID(unit.FromRun)) {
+			add("unit %q: from_run admits an existing candidate into a produce unit and must be a run id", unit.Key)
 		}
 	}
 	if len(problems) > 0 {
