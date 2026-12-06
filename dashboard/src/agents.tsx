@@ -358,7 +358,7 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
               </Menu.Dropdown>
             </Menu></>} />
         {source.profilesError ? <div className="agents-empty">Agent profiles could not be loaded.</div> : source.profilesLoading ? (
-          <div className="agents-empty">Loading agent profiles…</div>
+          <div className="agents-empty" role="status">Loading agent profiles…</div>
         ) : items.length && visibleItems.length ? (
           <div className="agents-list">
             {visibleItems.map((agent) => {
