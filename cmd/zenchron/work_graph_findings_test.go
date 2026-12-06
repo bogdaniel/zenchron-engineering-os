@@ -1,0 +1,47 @@
+package main
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
+)
+
+// #712: an operator returns a reviewed integrated candidate with a finding; the producer remediates through the
+// ordinary finding path, the rejected candidate stays on record and cannot be published, and nothing is cancelled.
+func TestOperatorFindingSendsAReviewedCandidateBackForRemediation(t *testing.T) {
+	harness := newGraphHarness(t)
+	graph := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID), unitJSON("integrate", unitIntegrate, "", "api"),
+		unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+	harness.handOff(harness.claimUnit("api"), commit(1), "api")
+	integration := harness.claimUnit("integrate")
+	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Output: "Merged.", Result: `{"integration":{}}`})
+	harness.verdict(harness.claimUnit("check"), commit(4), `{"review":{"verdict":"accept"}}`)
+	path := "/api/v1/work-graphs/" + graph.ID + "/findings"
+	if code := harness.call(http.MethodPost, path, `{"candidate_sha":"`+commit(5)+`","title":"x","body":"y"}`).Code; code != http.StatusConflict {
+		t.Fatalf("finding on a non-current candidate = %d, want 409", code)
+	}
+	if code := harness.call(http.MethodPost, path, `{"candidate_sha":"`+commit(4)+`","title":"Product images are broken",
+		"body":"Browser check: every catalog image fails to load."}`).Code; code != http.StatusOK {
+		t.Fatalf("operator finding = %d", code)
+	}
+	after := harness.graph()
+	if after.Status != graphActive {
+		t.Fatalf("graph status after a finding = %s, want active", after.Status)
+	}
+	if run, _ := harness.store.get(integration.ID); harness.store.graphs.publicationReady(run, commit(4)) {
+		t.Fatal("the rejected candidate is still publishable")
+	}
+	remediation := harness.claimUnit("api")
+	if !strings.Contains(remediation.Prompt, "Product images are broken") || !strings.Contains(remediation.Prompt, "every catalog image fails") {
+		t.Fatalf("the producer's remediation pass lacks the finding:\n%s", remediation.Prompt)
+	}
+	found := false
+	for _, message := range after.Messages {
+		found = found || (message.Type == messageFinding && message.From == "operator" && message.Commit == commit(4) && message.By != "")
+	}
+	if !found {
+		t.Fatalf("the rejected candidate is not on record: %#v", after.Messages)
+	}
+}
