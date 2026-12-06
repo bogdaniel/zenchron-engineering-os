@@ -38,6 +38,8 @@ type product struct {
 	// keep their links; local checkouts and GitHub repositories are never touched by archiving.
 	ArchivedAt *time.Time `json:"archived_at,omitempty"`
 	ArchivedBy string     `json:"archived_by,omitempty"`
+	// RepositoryModels are the latest revision-bound repository models (#57), at most maxRepositoryModels.
+	RepositoryModels []repositoryModel `json:"repository_models,omitempty"`
 	// DesignReferences point at design documents committed to the product's repositories at exact commits (#558).
 	DesignReferences []designReference `json:"design_references,omitempty"`
 	// Delegation is the product's plan-approval delegation (#629); nil means every plan is approved by hand.
@@ -113,6 +115,8 @@ func (item product) public() product {
 	item.Knowledge = nil
 	// Served only by the design-references endpoint, which filters them by repository access (#558).
 	item.DesignReferences = nil
+	// Served by the repository-model endpoint, which filters by repository access (#57).
+	item.RepositoryModels = nil
 	item.ConfigurationRevision = item.configurationRevision()
 	return item
 }

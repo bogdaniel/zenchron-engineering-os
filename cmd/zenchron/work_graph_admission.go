@@ -38,6 +38,8 @@ type unitResult struct {
 	Decomposition *decompositionResult `json:"decomposition"`
 	// AcceptanceCheck is the advisory result of an acceptance check run (#630).
 	AcceptanceCheck *acceptanceCheckResult `json:"acceptance_check"`
+	// RepositoryModel is the result of a repository model pass (#57).
+	RepositoryModel *repositoryModelResult `json:"repository_model"`
 }
 
 type reviewFinding struct {

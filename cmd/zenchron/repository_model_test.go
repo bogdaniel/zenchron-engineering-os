@@ -1,0 +1,80 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
+)
+
+// A repository model is inferred by a read-only run, bound to the commit it read, carries provenance, is validated,
+// and becomes planning context for decomposition.
+func TestRepositoryModelIsRevisionBoundAndFeedsDecomposition(t *testing.T) {
+	harness := newGraphHarness(t)
+	objectives := harness.store.graphs.objectives
+	productID := strings.Repeat("f", 32)
+	now := time.Now().UTC()
+	objectives.products.items[productID] = product{ID: productID, Name: "Shop", RepositoryIDs: []string{testProjectID},
+		CreatedAt: now, UpdatedAt: now}
+	path := "/api/v1/products/" + productID + "/repository-model"
+	if code := harness.call(http.MethodPost, path, `{"agent_id":"`+harness.profile.ID+`","project_id":"`+testProjectID+`"}`).Code; code != http.StatusConflict {
+		t.Fatalf("model with a code-writing profile = %d, want 409", code)
+	}
+	request := func(result string) repositoryModel {
+		t.Helper()
+		if code := harness.call(http.MethodPost, path, `{"agent_id":"`+harness.reviewer.ID+`","project_id":"`+testProjectID+`"}`).Code; code != http.StatusCreated {
+			t.Fatalf("request model = %d", code)
+		}
+		command := harness.claim()
+		if !strings.Contains(command.Prompt, `"repository_model"`) {
+			t.Fatalf("model prompt lacks its contract:\n%s", command.Prompt)
+		}
+		harness.report(command, workerapi.AgentRunResult{Status: "succeeded", BaseCommit: commit(7), Output: "Done.", Result: result})
+		var models []repositoryModel
+		_ = json.NewDecoder(harness.call(http.MethodGet, path, "").Body).Decode(&models)
+		return models[len(models)-1]
+	}
+	// A dependency on an unlisted module is refused rather than stored.
+	if bad := request(`{"repository_model":{"modules":[{"path":"cmd/shop","purpose":"Server"}],"dependencies":[{"from":"cmd/shop","to":"ghost"}]}}`); bad.Status != "failed" {
+		t.Fatalf("invalid model = %#v", bad)
+	}
+	good := request(`{"repository_model":{"modules":[{"path":"cmd/shop","purpose":"HTTP server","language":"Go"},
+		{"path":"internal/payments","purpose":"Payment providers","language":"Go"}],
+		"dependencies":[{"from":"cmd/shop","to":"internal/payments"}],
+		"tests":[{"module":"internal/payments","paths":["internal/payments/card_test.go"]}],"commands":{"build":"go build ./...","test":"go test ./..."}}}`)
+	if good.Status != "admitted" || good.Commit != commit(7) || !strings.Contains(good.Provenance, "inferred") || len(good.Model.Modules) != 2 {
+		t.Fatalf("admitted model = %#v", good)
+	}
+	// Product records never carry models; decomposition receives the latest admitted model as context.
+	if listed := harness.call(http.MethodGet, "/api/v1/products", "").Body.String(); strings.Contains(listed, "repository_models") {
+		t.Fatalf("product list carries repository models: %s", listed)
+	}
+	var epic objective
+	created := harness.call(http.MethodPost, "/api/v1/objectives", `{"title":"Card payments","product_id":"`+productID+`"}`)
+	_ = json.NewDecoder(created.Body).Decode(&epic)
+	if code := harness.call(http.MethodPost, "/api/v1/objectives/"+epic.ID+"/decomposition",
+		`{"agent_id":"`+harness.reviewer.ID+`","project_id":"`+testProjectID+`"}`).Code; code != http.StatusCreated {
+		t.Fatalf("request decomposition = %d", code)
+	}
+	if command := harness.claim(); !strings.Contains(command.Prompt, "internal/payments: Payment providers") ||
+		!strings.Contains(command.Prompt, commit(7)) {
+		t.Fatalf("decomposition prompt lacks the repository model:\n%s", command.Prompt)
+	}
+}
+
+// The persisted model shape serializes deterministically.
+func TestRepositoryModelSerializationIsStable(t *testing.T) {
+	var result repositoryModelResult
+	input := `{"modules":[{"path":"cmd/shop","purpose":"Server","language":"Go"}],"dependencies":[],"tests":[],"commands":{"build":"b","test":"t"}}`
+	if err := json.Unmarshal([]byte(input), &result); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := json.Marshal(result)
+	second, _ := json.Marshal(result)
+	if string(first) != string(second) || string(first) != input {
+		t.Fatalf("serialization changed:\n%s\n%s", first, input)
+	}
+}
