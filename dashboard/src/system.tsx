@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { PageHeading } from './PageHeading';
 import { SystemStatusCompanionPanel } from './systemStatusCompanion';
+import { GitHubCapabilitiesPanel } from './GitHubCapabilitiesPanel';
 import { PanelCard } from './PanelCard';
 import { PanelHeading } from './PanelHeading';
 import { useMockSystem } from './system-preview-data';
@@ -316,6 +317,7 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, a
           profileSave.reset();
           setProfileNotice('Your edits are retained. Review them against the saved profile before saving again.');
         }} />
+      {section === 'integrations' && !designPreview && <GitHubCapabilitiesPanel />}
       {section === 'settings' && <>
         {!designPreview && canManageUpdates && (facts.githubLogin
           ? <SystemStatusCompanionPanel />

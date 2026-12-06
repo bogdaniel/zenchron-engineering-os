@@ -383,6 +383,11 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
+	// #720: a delivery that GitHub verifiably cannot publish, merge or verify is refused before any work is dispatched.
+	if missing := store.runs.registry.github.dispatchPreflight(r.Context()); missing != "" {
+		http.Error(w, "this plan cannot be delivered: "+missing, http.StatusConflict)
+		return
+	}
 	profiles := store.agentProfiles()
 	store.mu.Lock()
 	// Checked under the graph lock with the item read fresh: a dependency reopened after proposal blocks approval, and

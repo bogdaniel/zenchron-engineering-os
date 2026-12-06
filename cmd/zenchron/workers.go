@@ -182,6 +182,7 @@ func newMuxWithStores(
 	mux.HandleFunc("GET /api/v1/system/organization", products.organization)
 	mux.HandleFunc("PUT /api/v1/system/organization", products.updateOrganization)
 	mux.HandleFunc("GET /api/v1/system/update", systemUpdateStatus)
+	mux.HandleFunc("GET /api/v1/system/github-capabilities", registry.gitHubCapabilities)
 	mux.HandleFunc("GET /api/v1/system/update/active-runs", func(w http.ResponseWriter, r *http.Request) {
 		activeSystemRunCount(w, r, runs)
 	})
