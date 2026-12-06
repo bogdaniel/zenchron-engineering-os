@@ -30,7 +30,8 @@ sequenceDiagram
     alt Pinned graph base
         W->>R: Verify the pinned commit exists; start the run branch there
     else New run from the product base
-        W->>R: ls-remote origin HEAD; fetch origin default (1 min limit); refuse unless local base == origin
+        W->>R: ls-remote origin HEAD; fetch origin default (1 min limit)
+        W->>R: Equal or behind: start at origin's commit; ahead or diverged: refuse
         W->>R: Start the run branch at the verified commit
     end
     W->>R: Create or reattach the run branch at <root>/<project id>/<run id>
@@ -63,10 +64,12 @@ sequenceDiagram
   checkout, the worker reattaches the retained run branch; a destination on another branch is refused.
 - **Verified base.** Before creating a new run branch from the product's base branch, the worker reads origin's
   default branch (`git ls-remote --symref origin HEAD`), fetches it into `refs/remotes/origin/<default>`, and
-  refuses the run unless the local base commit equals it. The new run branch starts from that exact commit, not the
-  branch name. Behind, ahead, and diverged all refuse, as does a lookup or fetch that fails or exceeds one minute: an
-  unverified base never proceeds. The refusal names both commits and the manual recovery. Local branches are never
-  moved. A run whose command names a GitHub repository fails closed when `origin` is missing or is another
+  requires the local base commit to equal it or to be strictly behind it. Behind is the state a merged pull request
+  leaves (#722): the run starts from origin's verified commit, and the local branch and working tree are not touched.
+  Ahead and diverged refuse, naming both commits, as does a lookup or fetch that fails or exceeds one minute: an
+  unverified base never proceeds. The new run branch starts from the verified commit, not the branch name; plan
+  approval's source check and the run's reported `base_commit` name the same commit. Local branches are never moved.
+  A run whose command names a GitHub repository fails closed when `origin` is missing or is another
   repository; a checkout without `origin` that no repository requires is not checked. A run that starts from
   another run's branch inherits that parent's base without rechecking it.
 - **Pinned graph base.** A WorkGraph records the verified base its first successful root run started from
@@ -103,6 +106,9 @@ sequenceDiagram
 
 - `go test ./cmd/zenchron-worker -run 'TestPrepareWorktree' -count=1` covers real Git worktree creation, reuse on a
   repeated call and after cleanup, invalid-branch rejection, and the source checkout staying on its branch.
+- `go test ./cmd/zenchron-worker -run 'TestPrepareWorktreeRequiresTheBaseToEqualOrigin|TestRunOnABehindBase' -count=1`
+  covers a behind checkout starting from, and reporting, origin's commit without moving or touching it, and the
+  ahead refusal.
 - `go test ./cmd/zenchron-worker -run 'TestCleanup|TestPrepareWorktree|TestStaleLease' -count=1` covers lifecycle
   coordination, stale owner descriptors, cleanup refusing live/Git-locked/modified worktrees, sidecar removal and
   error aggregation, and worktree reuse after cleanup.
