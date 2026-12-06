@@ -43,4 +43,23 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await expect(page).toHaveScreenshot(`stories-live-error-${viewport.width}.png`, { animations: 'disabled' });
   });
+
+  test(`Live stories loading state at ${viewport.width}`, async ({ page }) => {
+    await page.clock.install({ time: new Date(now) });
+    await page.route('**/api/v1/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+    await page.route('**/api/v1/auth/session', (route) => route.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ authenticated: true, local: true, login: 'E2E' }) }));
+    await page.route('**/api/v1/products', (route) => route.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify([{ id: productID, name: 'Shop', description: '', repository_ids: [], created_at: now, updated_at: now }]) }));
+    // The stories request is never answered, so the loading state stays on screen.
+    await page.route(`**/api/v1/products/${productID}/stories`, () => undefined);
+    await page.setViewportSize(viewport);
+    await page.goto(`/?mode=live&product=${productID}#workspace`);
+    await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
+    const loading = page.getByText(/Loading stories/);
+    await expect(loading).toBeVisible();
+    await loading.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expect(page).toHaveScreenshot(`stories-live-loading-${viewport.width}.png`, { animations: 'disabled' });
+  });
 }
