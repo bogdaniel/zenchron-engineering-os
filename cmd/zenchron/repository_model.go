@@ -28,6 +28,10 @@ type repositoryModel struct {
 	Commit     string                 `json:"commit,omitempty"`
 	Provenance string                 `json:"provenance,omitempty"`
 	Model      *repositoryModelResult `json:"model,omitempty"`
+	// Stale is computed on read: the checkout has moved past Commit, so the facts may no longer hold.
+	Stale bool `json:"stale,omitempty"`
+	// CurrentCommit is the checkout's head when Stale is reported.
+	CurrentCommit string `json:"current_commit,omitempty"`
 }
 
 type repositoryModelResult struct {
@@ -158,7 +162,7 @@ func (store *objectiveStore) repositoryModels(w http.ResponseWriter, r *http.Req
 	visible := []repositoryModel{}
 	for _, model := range linked.RepositoryModels {
 		if access.allows(model.Repository) {
-			visible = append(visible, model)
+			visible = append(visible, store.withStaleness(model))
 		}
 	}
 	writeJSON(w, http.StatusOK, visible)
@@ -210,6 +214,17 @@ func (store *objectiveStore) admitRepositoryModels(productID string) {
 	}
 }
 
+// withStaleness marks an admitted model stale when its checkout's reported head is no longer the commit it read.
+func (store *objectiveStore) withStaleness(model repositoryModel) repositoryModel {
+	if model.Status != "admitted" || store.runs == nil {
+		return model
+	}
+	if project, online := store.runs.registry.onlineProject(model.ProjectID); online && project.Head != "" && project.Head != model.Commit {
+		model.Stale, model.CurrentCommit = true, project.Head
+	}
+	return model
+}
+
 // repositoryModelSummary is the bounded planning context from the product's latest admitted model, or "".
 func (product product) repositoryModelSummary() string {
 	for index := len(product.RepositoryModels) - 1; index >= 0; index-- {
@@ -225,4 +240,14 @@ func (product product) repositoryModelSummary() string {
 		return truncateUTF8(summary.String(), 1500)
 	}
 	return ""
+}
+
+// latestModelStale reports whether the product's latest admitted model no longer matches its checkout's head.
+func (store *objectiveStore) latestModelStale(linked product) bool {
+	for index := len(linked.RepositoryModels) - 1; index >= 0; index-- {
+		if model := linked.RepositoryModels[index]; model.Status == "admitted" {
+			return store.withStaleness(model).Stale
+		}
+	}
+	return false
 }

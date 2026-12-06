@@ -171,6 +171,9 @@ func (store *objectiveStore) decompositionPrompt(item objective, children []obje
 	if linked, exists := store.products.get(item.ProductID); exists {
 		if summary := linked.repositoryModelSummary(); summary != "" {
 			task.WriteString("\n" + summary)
+			if store.latestModelStale(linked) {
+				task.WriteString("The repository has changed since this model was read; verify each fact in the files before relying on it.\n")
+			}
 		}
 	}
 	return truncateUTF8(task.String(), maxStoredPrompt-len(decompositionContract)) + decompositionContract

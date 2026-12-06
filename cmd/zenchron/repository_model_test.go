@@ -59,9 +59,19 @@ func TestRepositoryModelIsRevisionBoundAndFeedsDecomposition(t *testing.T) {
 		`{"agent_id":"`+harness.reviewer.ID+`","project_id":"`+testProjectID+`"}`).Code; code != http.StatusCreated {
 		t.Fatalf("request decomposition = %d", code)
 	}
-	if command := harness.claim(); !strings.Contains(command.Prompt, "internal/payments: Payment providers") ||
-		!strings.Contains(command.Prompt, commit(7)) {
+	command := harness.claim()
+	if !strings.Contains(command.Prompt, "internal/payments: Payment providers") || !strings.Contains(command.Prompt, commit(7)) {
 		t.Fatalf("decomposition prompt lacks the repository model:\n%s", command.Prompt)
+	}
+	// The checkout's head (commit(9) in the harness) is not the commit the model read: the model is reported stale and
+	// planning is told to verify it, instead of silently trusting old relationships.
+	var models []repositoryModel
+	_ = json.NewDecoder(harness.call(http.MethodGet, path, "").Body).Decode(&models)
+	if latest := models[len(models)-1]; !latest.Stale || latest.CurrentCommit == "" || latest.CurrentCommit == commit(7) {
+		t.Fatalf("model against a moved checkout = %#v", latest)
+	}
+	if !strings.Contains(command.Prompt, "has changed since this model was read") {
+		t.Fatalf("decomposition was not warned that the model is stale:\n%s", command.Prompt)
 	}
 }
 
