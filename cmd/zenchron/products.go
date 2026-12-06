@@ -38,6 +38,8 @@ type product struct {
 	// keep their links; local checkouts and GitHub repositories are never touched by archiving.
 	ArchivedAt *time.Time `json:"archived_at,omitempty"`
 	ArchivedBy string     `json:"archived_by,omitempty"`
+	// DesignReferences point at design documents committed to the product's repositories at exact commits (#558).
+	DesignReferences []designReference `json:"design_references,omitempty"`
 	// Delegation is the product's plan-approval delegation (#629); nil means every plan is approved by hand.
 	Delegation        *planDelegation    `json:"delegation,omitempty"`
 	KnowledgeRevision int                `json:"knowledge_revision,omitempty"`
@@ -65,7 +67,9 @@ type productStore struct {
 	path                          string
 	// repositoryOf resolves a project id to its repository; set when the store is wired to the registry.
 	repositoryOf func(projectID string) (string, bool)
-	workflows    *workflowStore
+	// registry reaches GitHub to verify design references (#558); set with repositoryOf.
+	registry  *workerRegistry
+	workflows *workflowStore
 	// repositoryRequests holds requests to create a product's GitHub repository (#540).
 	repositoryRequests *repositoryRequestStore
 	// checkoutDeletions holds confirmed deletions of removed products' local checkouts (#540).
@@ -107,6 +111,8 @@ func (item product) public() product {
 	item.AccessRepositories = nil
 	item.ConfigurationHistory = nil
 	item.Knowledge = nil
+	// Served only by the design-references endpoint, which filters them by repository access (#558).
+	item.DesignReferences = nil
 	item.ConfigurationRevision = item.configurationRevision()
 	return item
 }

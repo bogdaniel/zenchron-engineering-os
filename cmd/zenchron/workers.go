@@ -143,7 +143,7 @@ func newMuxWithStores(
 	registry *workerRegistry, runs *agentRunStore,
 ) http.Handler {
 	registry.runs = runs
-	products.repositoryOf = registry.repositoryOf
+	products.repositoryOf, products.registry = registry.repositoryOf, registry
 	products.workflows = workflows
 	if products.repositoryRequests == nil {
 		products.repositoryRequests = &repositoryRequestStore{items: map[string]repositoryRequest{}, pending: map[string]pendingRepositoryAuthorization{}, registering: map[string]bool{}}

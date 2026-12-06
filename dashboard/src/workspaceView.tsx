@@ -64,7 +64,9 @@ export type WorkspaceView = {
     title: string; rows: WorkspaceStatusRow[]; note?: WorkspaceNote;
     templatesTitle: string; templateRows: WorkspaceStatusRow[]; templatesNote?: WorkspaceNote;
   };
-  files: { rows: [name: string, count: string][]; note?: WorkspaceNote };
+  files: { rows: [name: string, count: string][]; note?: WorkspaceNote;
+    /** Live design references at exact commits (#558). */
+    references?: { id: string; title: string; detail: string; href: string; available: boolean }[] };
   stakeholders: {
     title: string; rows: { name: string; role: string; avatar?: string }[]; more?: string; manageNote: string;
     note?: WorkspaceNote;
@@ -173,6 +175,9 @@ async function loadEnvironment(productID: string): Promise<WorkspaceEnvironment>
 const productTeamSchema = z.object({ available: z.boolean(), reason: z.string().default(''), note: z.string(),
   members: z.array(z.object({ login: z.string(), repositories: z.array(z.string()), administrator: z.boolean() })) });
 type ProductTeam = z.infer<typeof productTeamSchema>;
+const designReferencesSchema = z.array(z.object({ id: z.string(), title: z.string(), repository: z.string(), path: z.string(),
+  commit: z.string(), available: z.boolean() }));
+type DesignReference = z.infer<typeof designReferencesSchema>[number];
 
 function statusLabel(status: string) {
   const text = status.replace('_', ' ');
@@ -238,6 +243,7 @@ function liveRoadmap(objectives: Objective[], quarter: string | undefined, now: 
 function liveView(product: Product | undefined, quarter: string | undefined, facts: WorkspaceFacts, definitions: {
   workflows: WorkspaceStatusRow[]; workflowsNote?: WorkspaceNote; agents: WorkspaceStatusRow[];
   team?: ProductTeam; teamNote?: WorkspaceNote;
+  designReferences?: DesignReference[]; designNote?: WorkspaceNote;
 }, environment: WorkspaceEnvironment | undefined, environmentNote: WorkspaceNote | undefined): WorkspaceView {
   const { projects, objectives, projectsLoading, projectsError, objectivesLoading, objectivesError } = facts;
   const health = product ? productHealth(product, projects) : { label: unavailable, online: 0, total: 0, healthy: false };
@@ -315,7 +321,13 @@ function liveView(product: Product | undefined, quarter: string | undefined, fac
       templateRows,
       templatesNote: definitions.workflowsNote ?? (templateRows.length ? undefined : { text: 'No definitions saved.' }),
     },
-    files: { rows: [], note: missing('files and evidence appear once a storage integration and agent runs exist.') },
+    // #558: design documents committed to the product's repositories at exact commits; no previews are invented.
+    files: { rows: [], references: definitions.designReferences?.map((reference) => ({ id: reference.id, title: reference.title,
+        detail: `${reference.path} @ ${reference.commit.slice(0, 7)}${reference.available ? '' : ' · unavailable'}`,
+        href: `https://${reference.repository}/blob/${reference.commit}/${reference.path}`, available: reference.available })),
+      note: !product ? { text: 'Add a product to see its design references.' } : definitions.designNote
+        ?? (definitions.designReferences?.length ? undefined
+          : { text: 'No design references yet. Reference a document committed to a product repository at an exact commit.' }) },
     // #560: references to identities the access policy grants product repositories; never action authority.
     stakeholders: { title: definitions.team?.available ? `Stakeholders (${definitions.team.members.length})` : 'Stakeholders',
       rows: definitions.team?.members.map((member) => ({ name: member.login,
@@ -391,6 +403,12 @@ export function useLiveWorkspace(enabled: boolean, facts: WorkspaceFacts, select
   const workflows = useQuery({ queryKey: ['workflows'], queryFn: loadWorkflows, enabled });
   const agents = useQuery({ queryKey: ['agents'], queryFn: loadAgents, enabled });
   const personas = useQuery({ queryKey: ['personas'], queryFn: loadPersonas, enabled });
+  const design = useQuery({ queryKey: ['design-references', environmentID], enabled: enabled && Boolean(environmentID), retry: false,
+    queryFn: async () => {
+      const response = await fetch(`/api/v1/products/${encodeURIComponent(environmentID!)}/design-references`);
+      if (!response.ok) throw new Error(`Could not load design references (${response.status})`);
+      return designReferencesSchema.parse(await response.json());
+    } });
   const team = useQuery({ queryKey: ['product-team', environmentID], enabled: enabled && Boolean(environmentID), retry: false,
     queryFn: async () => {
       const response = await fetch(`/api/v1/products/${encodeURIComponent(environmentID!)}/team`);
@@ -429,6 +447,8 @@ export function useLiveWorkspace(enabled: boolean, facts: WorkspaceFacts, select
           href: livePageHref('agents', { profile: agent.id }) };
       }) ?? [],
     team: team.data,
+    designReferences: design.data,
+    designNote: design.isError ? failed('Design references unavailable.') : design.isLoading ? { text: 'Loading design references…' } : undefined,
     teamNote: team.isError ? failed('Team references unavailable.') : team.isLoading ? { text: 'Loading team references…' } : undefined,
   };
 

@@ -715,5 +715,5 @@ test('Product Workspace groups live repositories into persisted products', async
 
   await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Files' }).click();
   await expect(page.getByRole('heading', { name: 'Design / Docs / Files' })).toBeVisible();
-  await expect(page.getByText(/storage integration and agent runs exist/)).toBeVisible();
+  await expect(page.getByText(/No design references yet/)).toBeVisible();
 });
