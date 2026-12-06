@@ -49,3 +49,21 @@ func TestProducerContractStatesTheDecisionRequestLimits(t *testing.T) {
 		t.Fatal("a question over the stated limit was accepted")
 	}
 }
+
+// #678: a decision resolved for a producer reaches the review unit that judges it, and the planner is told that
+// produce and review acceptance must be checkable inside the sandbox.
+func TestReviewerSeesTheDecisionGivenToTheWorkItReviews(t *testing.T) {
+	graph := &workGraph{Units: []workUnit{{Key: "fix", Kind: unitProduce}, {Key: "check", Kind: unitReview, DependsOn: []string{"fix"}},
+		{Key: "docs", Kind: unitProduce}, {Key: "other", Kind: unitReview, DependsOn: []string{"docs"}}}}
+	graph.Messages = []graphMessage{{Type: messageDecisionResolution, From: "operator", To: []string{"fix"}, By: "owner",
+		Body: "verify the end-to-end check in CI"}}
+	if inbox := graph.inbox(graph.unit("check")); !strings.Contains(inbox, "verify the end-to-end check in CI") {
+		t.Fatalf("reviewer inbox lacks the decision: %q", inbox)
+	}
+	if inbox := graph.inbox(graph.unit("other")); strings.Contains(inbox, "verify the end-to-end check in CI") {
+		t.Fatalf("an unrelated reviewer saw the decision: %q", inbox)
+	}
+	if !strings.Contains(plannerContract, "never as a produce or review criterion") {
+		t.Fatal("planner contract does not keep sandbox-unrunnable checks out of produce acceptance")
+	}
+}
