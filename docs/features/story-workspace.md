@@ -52,7 +52,10 @@ flowchart LR
 - **Run AI discovery** queues an ordinary agent run on an online checkout of one of the product's repositories with an
   active, read-only Codex or Claude Code profile (no `code.write`). One pass runs per story at a time. When the worker
   claims the run, its prompt gets the story entries, marked as client-supplied data rather than instructions, and the
-  typed `discovery` result contract (at most 30 requirements and 10 questions). No commit is needed.
+  typed `discovery` result contract (at most 30 requirements and 10 questions). No commit is needed. The contract asks
+  for business context as well as features: what the product is, sells or contains, and whom it serves, becomes a
+  sourced requirement (or a question when unclear), so the domain survives into objectives and plans (#700;
+  `TestDiscoveryContractCapturesBusinessContext`).
 - Uploaded plain-text, Markdown and CSV documents are ingested: their text (at most 20 KB each, only while the stored
   bytes match the recorded digest) is added to the discovery context after the attachment entry, marked as
   client-supplied data rather than instructions, and requirements may cite the attachment entry. PDFs and images are
