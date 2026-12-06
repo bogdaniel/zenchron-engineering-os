@@ -183,6 +183,7 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 		snapshots, pinProblems := pinPlanProfiles(input.Plan, profiles)
 		problems := append(pinProblems, input.Plan.problems(profiles)...)
 		problems = append(problems, store.agents.policyProblems(item.ProductID, *input.Plan, profiles)...)
+		problems = append(problems, store.runs.admissionProblems(access, *input.Plan, project.GitRemote, item.AdmittedRun)...)
 		if len(problems) > 0 {
 			writeJSON(w, http.StatusBadRequest, map[string][]string{"problems": problems})
 			return
@@ -325,6 +326,9 @@ func (store *workGraphStore) admitPlansLocked() bool {
 				plan.Problems = append(plan.Problems, plan.planProposal.problems(profiles)...)
 				if planned, found := store.objectives.get(plan.ObjectiveID); found {
 					plan.Problems = append(plan.Problems, store.agents.policyProblems(planned.ProductID, plan.planProposal, profiles)...)
+					// The repository was access-checked when the plan was proposed; only the admitted run's facts remain.
+					plan.Problems = append(plan.Problems,
+						store.runs.admissionProblems(requestAccess{}, plan.planProposal, plan.Repository, planned.AdmittedRun)...)
 				}
 				if len(plan.Problems) > 0 {
 					plan.Status = planInvalid

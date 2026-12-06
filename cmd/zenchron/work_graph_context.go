@@ -216,6 +216,12 @@ func (store *workGraphStore) plannerContext(runID string) string {
 				context.WriteString("Product: " + objective.Product + "\n")
 			}
 			writeRequirementContext(&context, plan.RequirementContext)
+			if objective.AdmittedRun != "" {
+				// #723: finished work is admitted for review and remediation, not regenerated.
+				fmt.Fprintf(&context, "\nAdmitted candidate: run %s already implements this item. Give exactly one produce unit "+
+					"\"from_run\": %q; it continues that commit and changes only what review findings and the acceptance "+
+					"criteria require. Plan independent review of it as for any candidate.\n", objective.AdmittedRun, objective.AdmittedRun)
+			}
 			if plan.WorkflowGuidance != "" {
 				context.WriteString("\n\n" + plan.WorkflowGuidance + "\n")
 			}

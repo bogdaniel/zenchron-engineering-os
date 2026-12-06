@@ -44,6 +44,8 @@ type objective struct {
 	GitHubIssue *gitHubIssueLink `json:"github_issue,omitempty"`
 	// Acceptance is a person's acceptance after delivery (#630); leaving completed clears it.
 	Acceptance *objectiveAcceptance `json:"acceptance,omitempty"`
+	// AdmittedRun is the finished run whose candidate this item's plan should admit instead of regenerating (#723).
+	AdmittedRun string `json:"admitted_run,omitempty"`
 	// Delivery is the governed merge that delivered this scope (#721); a scope change clears it.
 	Delivery *objectiveDelivery `json:"delivery,omitempty"`
 	// ScopeRevision is the revision of the last scope change (title, description, parent, product or dependencies);

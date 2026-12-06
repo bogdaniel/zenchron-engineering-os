@@ -65,6 +65,7 @@ Feature docs:
 
 - [Local worker presence](docs/features/local-worker-presence.md)
 - [Control plane overview](docs/features/control-plane-overview.md)
+- [Governed issue fleet](docs/features/governed-issue-fleet.md)
 - [Delivery reconciliation](docs/features/delivery-reconciliation.md)
 - [Project inventory](docs/features/project-inventory.md)
 - [Objective management](docs/features/objective-management.md)
