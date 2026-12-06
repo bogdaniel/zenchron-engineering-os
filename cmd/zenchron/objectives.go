@@ -44,6 +44,8 @@ type objective struct {
 	GitHubIssue *gitHubIssueLink `json:"github_issue,omitempty"`
 	// Acceptance is a person's acceptance after delivery (#630); leaving completed clears it.
 	Acceptance *objectiveAcceptance `json:"acceptance,omitempty"`
+	// AdmittedRun is the finished run whose candidate this item's plan should admit instead of regenerating (#723).
+	AdmittedRun string `json:"admitted_run,omitempty"`
 	// ScopeRevision is the revision of the last scope change (title, description, parent, product or dependencies);
 	// only WorkGraphs planned at or after it are delivery evidence for the current scope. Zero means never changed.
 	ScopeRevision int `json:"scope_revision,omitempty"`
