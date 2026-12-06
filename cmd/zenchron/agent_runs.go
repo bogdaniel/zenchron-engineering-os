@@ -71,15 +71,19 @@ type agentRun struct {
 	// VerifySource marks a plan-approval source check: the worker verifies BaseBranch against origin only.
 	VerifySource bool `json:"verify_source,omitempty"`
 	// StartCommit is the WorkGraph's pinned base this run must start from; empty starts from BaseBranch.
-	StartCommit       string            `json:"start_commit,omitempty"`
-	Provider          string            `json:"provider,omitempty"`
-	ProviderVersion   string            `json:"provider_version,omitempty"`
-	TerminationReason string            `json:"termination_reason,omitempty"`
-	Verification      string            `json:"verification,omitempty"`
-	Publication       string            `json:"publication,omitempty"`
-	Usage             *workerapi.Usage  `json:"usage,omitempty"`
-	AttemptLog        []agentRunAttempt `json:"attempt_log,omitempty"`
-	ImportedReviewID  int64             `json:"imported_review_id,omitempty"`
+	StartCommit       string `json:"start_commit,omitempty"`
+	Provider          string `json:"provider,omitempty"`
+	ProviderVersion   string `json:"provider_version,omitempty"`
+	TerminationReason string `json:"termination_reason,omitempty"`
+	Verification      string `json:"verification,omitempty"`
+	Publication       string `json:"publication,omitempty"`
+	// Evidence records checks of the exact candidate beyond verification, such as browser checks (#705).
+	Evidence []runEvidence `json:"evidence,omitempty"`
+	// MergeAudit records a merge performed under a delivery delegation (#632).
+	MergeAudit       *mergeRecord      `json:"merge_audit,omitempty"`
+	Usage            *workerapi.Usage  `json:"usage,omitempty"`
+	AttemptLog       []agentRunAttempt `json:"attempt_log,omitempty"`
+	ImportedReviewID int64             `json:"imported_review_id,omitempty"`
 	// CreatedBy is the GitHub login that started the run under an access policy.
 	CreatedBy string `json:"created_by,omitempty"`
 	// Checks and GitHubReviews are what GitHub webhooks reported for the published commit and pull request.

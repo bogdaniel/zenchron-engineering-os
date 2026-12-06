@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"mime"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type gitHubMergeResult struct {
@@ -78,6 +80,8 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 	}
 	var input struct {
 		HeadSHA string `json:"head_sha"`
+		// AsDelegate merges under a product delivery delegation instead of a human GitHub approval (#632).
+		AsDelegate string `json:"as_delegate"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
@@ -135,11 +139,36 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 		http.Error(w, "review from @"+reviewer+" still requests changes; obtain a fresh approval on GitHub", http.StatusConflict)
 		return
 	}
-	if !hasCurrentApproval(reviews, input.HeadSHA) {
+	// #632: a valid merge grant replaces the human approval, never review, verification, assurance or CI.
+	var delegated agentRun
+	var grant *deliveryDelegation
+	var passedChecks []string
+	if delegate := strings.TrimSpace(input.AsDelegate); delegate != "" {
+		if registry.runs == nil {
+			http.Error(w, "no delivery delegation is available", http.StatusForbidden)
+			return
+		}
+		var problem string
+		delegated, grant, problem = registry.runs.delegatedMergeCheck(accessFor(r), delegate, "github.com/"+owner+"/"+repository, number, input.HeadSHA)
+		if problem != "" {
+			http.Error(w, "delegated merge refused: "+problem, http.StatusConflict)
+			return
+		}
+		if pull.Base.Ref != "" && delegated.BaseBranch != "" && pull.Base.Ref != delegated.BaseBranch {
+			http.Error(w, "delegated merge refused: the pull request targets "+pull.Base.Ref+", not the candidate's branch "+delegated.BaseBranch, http.StatusConflict)
+			return
+		}
+		var ok bool
+		if ok, passedChecks = strictCIPassed(checks, status); !ok {
+			http.Error(w, "delegated merge refused: every CI check on the exact head must finish and at least one must succeed; skipped or neutral checks do not count", http.StatusConflict)
+			return
+		}
+		operator = grant.DelegatedBy
+	} else if !hasCurrentApproval(reviews, input.HeadSHA) {
 		http.Error(w, "a trusted human approval on the current pull request head is required", http.StatusConflict)
 		return
 	}
-	if !hasSuccessfulCheck(checks, status) {
+	if grant == nil && !hasSuccessfulCheck(checks, status) {
 		http.Error(w, "at least one successful CI check on the current pull request head is required", http.StatusConflict)
 		return
 	}
@@ -161,6 +190,13 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 	if err != nil {
 		http.Error(w, githubMergeFailure(err), mergeFailureStatus(err))
 		return
+	}
+	if grant != nil {
+		record := mergeRecord{By: "delegate:" + grant.Delegate, DelegatedBy: grant.DelegatedBy, GrantProduct: delegated.ProjectID,
+			CandidateSHA: delegated.CommitSHA, HeadSHA: input.HeadSHA, MergeCommit: result.SHA, Checks: passedChecks, At: time.Now().UTC()}
+		if err := registry.runs.recordMerge(delegated.ID, record); err != nil {
+			log.Printf("merged pull request %d but could not record the delegated merge audit: %v", number, err)
+		}
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Status    string `json:"status"`
