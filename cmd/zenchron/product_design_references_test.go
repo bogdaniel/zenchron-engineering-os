@@ -91,6 +91,48 @@ func TestDesignReferencesArePinnedVerifiedAndNeverRepointed(t *testing.T) {
 	if listed := call(http.MethodGet, "/api/v1/products", "").Body.String(); strings.Contains(listed, "design_references") {
 		t.Fatalf("product list discloses design references: %s", listed)
 	}
+	// #558: a reference may be associated with a decision recorded in this product's stories, and only with one.
+	products.mu.Lock()
+	otherID := strings.Repeat("c", 32)
+	products.items[otherID] = product{ID: otherID, Name: "Other", RepositoryIDs: []string{testProjectID},
+		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
+	products.mu.Unlock()
+	entry := func(productID, kind string) (string, string) {
+		var created story
+		_ = json.NewDecoder(call(http.MethodPost, "/api/v1/products/"+productID+"/stories", `{"title":"Checkout"}`).Body).Decode(&created)
+		var appended story
+		_ = json.NewDecoder(call(http.MethodPost, "/api/v1/stories/"+created.ID+"/entries",
+			`{"kind":"`+kind+`","text":"Use a one-page checkout."}`).Body).Decode(&appended)
+		if len(appended.Entries) == 0 {
+			t.Fatalf("could not record a %s entry", kind)
+		}
+		return created.ID, appended.Entries[len(appended.Entries)-1].ID
+	}
+	associate := func(storyID, entryID string) *httptest.ResponseRecorder {
+		return call(http.MethodPost, base, `{"project_id":"`+testProjectID+`","path":"docs/design/flow.md","commit":"`+commit+
+			`","title":"Flow","decision_story_id":"`+storyID+`","decision_entry_id":"`+entryID+`"}`)
+	}
+	fake.mu.Lock()
+	fake.files["docs/design/flow.md@"+commit] = true
+	fake.mu.Unlock()
+	decisionStory, decisionEntry := entry(productID, "decision")
+	var associated designReference
+	response := associate(decisionStory, decisionEntry)
+	if err := json.NewDecoder(response.Body).Decode(&associated); err != nil || response.Code != http.StatusCreated ||
+		associated.DecisionStoryID != decisionStory || associated.DecisionEntryID != decisionEntry {
+		t.Fatalf("associate with a recorded decision = %d %#v", response.Code, associated)
+	}
+	questionStory, questionEntry := entry(productID, "question")
+	otherStory, otherEntry := entry(otherID, "decision")
+	for name, code := range map[string]int{
+		"a question, not a decision": associate(questionStory, questionEntry).Code,
+		"another product's decision": associate(otherStory, otherEntry).Code,
+		"only half an association":   associate(decisionStory, "").Code,
+	} {
+		if code != http.StatusConflict && code != http.StatusBadRequest {
+			t.Errorf("%s = %d, want refusal", name, code)
+		}
+	}
 	// Another product cannot read this product's references by guessing its id.
 	if code := call(http.MethodGet, "/api/v1/products/"+strings.Repeat("b", 32)+"/design-references", "").Code; code != http.StatusNotFound {
 		t.Fatalf("unknown product references = %d, want 404", code)

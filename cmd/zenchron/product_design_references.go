@@ -33,6 +33,20 @@ type designReference struct {
 	Available  bool      `json:"available"`
 	CheckedAt  time.Time `json:"checked_at"`
 	Problem    string    `json:"problem,omitempty"`
+	// DecisionStoryID and DecisionEntryID associate the reference with a decision recorded in one of the product's
+	// stories (#558); they are checked when the reference is added and never change afterwards.
+	DecisionStoryID string `json:"decision_story_id,omitempty"`
+	DecisionEntryID string `json:"decision_entry_id,omitempty"`
+}
+
+// designReferenceInput is the body of POST /api/v1/products/{id}/design-references.
+type designReferenceInput struct {
+	ProjectID       string `json:"project_id"`
+	Path            string `json:"path"`
+	Commit          string `json:"commit"`
+	Title           string `json:"title"`
+	DecisionStoryID string `json:"decision_story_id"`
+	DecisionEntryID string `json:"decision_entry_id"`
 }
 
 // validDesignPath accepts a clean relative repository path.
@@ -61,17 +75,9 @@ func (store *productStore) designFileAt(ctx context.Context, repository, filePat
 	return content.Type == "file", nil
 }
 
-// addDesignReference records a reference after confirming the file exists at the exact commit.
-func (store *productStore) addDesignReference(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		ProjectID string `json:"project_id"`
-		Path      string `json:"path"`
-		Commit    string `json:"commit"`
-		Title     string `json:"title"`
-	}
-	if !decodeJSONBody(w, r, &input) {
-		return
-	}
+// addDesignReference records a reference after confirming the file exists at the exact commit. The caller has
+// decoded the input and verified any decision association against the product's stories.
+func (store *productStore) addDesignReference(w http.ResponseWriter, r *http.Request, input designReferenceInput) {
 	access := accessFor(r)
 	id := strings.ToLower(r.PathValue("id"))
 	input.ProjectID, input.Commit, input.Title = strings.ToLower(input.ProjectID), strings.ToLower(input.Commit), strings.TrimSpace(input.Title)
@@ -105,7 +111,8 @@ func (store *productStore) addDesignReference(w http.ResponseWriter, r *http.Req
 	}
 	now := time.Now().UTC()
 	reference := designReference{ID: referenceID, Title: input.Title, ProjectID: input.ProjectID, Repository: repository,
-		Path: input.Path, Commit: input.Commit, AddedBy: cmp.Or(access.user, localOperator), AddedAt: now, Available: true, CheckedAt: now}
+		Path: input.Path, Commit: input.Commit, AddedBy: cmp.Or(access.user, localOperator), AddedAt: now, Available: true, CheckedAt: now,
+		DecisionStoryID: input.DecisionStoryID, DecisionEntryID: input.DecisionEntryID}
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	current := store.items[id]
