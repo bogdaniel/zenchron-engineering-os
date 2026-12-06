@@ -52,6 +52,22 @@ type repositoryModelResult struct {
 		Build string `json:"build"`
 		Test  string `json:"test"`
 	} `json:"commands"`
+	// Owners, Data and Runtime are the ownership, data and deployment graphs (#57). Each is optional: an empty list
+	// means unknown, never "none", so a missing edge cannot relax governance.
+	Owners []struct {
+		Module string   `json:"module"`
+		Owners []string `json:"owners"`
+	} `json:"owners,omitempty"`
+	Data []struct {
+		Module    string `json:"module"`
+		Store     string `json:"store"`
+		Sensitive bool   `json:"sensitive,omitempty"`
+	} `json:"data,omitempty"`
+	Runtime []struct {
+		Name   string `json:"name"`
+		Kind   string `json:"kind"`
+		Module string `json:"module"`
+	} `json:"runtime,omitempty"`
 }
 
 func (result repositoryModelResult) problem() error {
@@ -78,16 +94,38 @@ func (result repositoryModelResult) problem() error {
 	if len(result.Commands.Build) > 300 || len(result.Commands.Test) > 300 {
 		return fmt.Errorf("commands are at most 300 bytes")
 	}
+	if len(result.Owners) > 60 || len(result.Data) > 60 || len(result.Runtime) > 30 {
+		return fmt.Errorf("a repository model lists at most 60 owner entries, 60 data stores and 30 runtime units")
+	}
+	for _, entry := range result.Owners {
+		if !paths[entry.Module] || len(entry.Owners) == 0 || len(entry.Owners) > 10 || tooLong(100, entry.Owners...) {
+			return fmt.Errorf("owner entries must name a listed module and 1 to 10 owners")
+		}
+	}
+	for _, store := range result.Data {
+		if !paths[store.Module] || store.Store == "" || len(store.Store) > 200 {
+			return fmt.Errorf("data entries must name a listed module and a store of at most 200 bytes")
+		}
+	}
+	for _, unit := range result.Runtime {
+		if !paths[unit.Module] || unit.Name == "" || len(unit.Name) > 100 || len(unit.Kind) > 40 {
+			return fmt.Errorf("runtime units must name a listed module and a name of at most 100 bytes")
+		}
+	}
 	return nil
 }
 
 const repositoryModelContract = resultContract + "```" + workerapi.ResultFence + `
 {"repository_model":{"modules":[{"path":"cmd/server","purpose":"...","language":"Go"}],
 "dependencies":[{"from":"cmd/server","to":"internal/store"}],"tests":[{"module":"internal/store","paths":["internal/store/store_test.go"]}],
-"commands":{"build":"...","test":"..."}}}
+"commands":{"build":"...","test":"..."},"owners":[{"module":"internal/store","owners":["@team"]}],
+"data":[{"module":"internal/store","store":"orders table (migrations/001.sql)","sensitive":true}],
+"runtime":[{"name":"api","kind":"container","module":"cmd/server"}]}}
 ` + "```" + `
 Read the repository and describe its main modules (directories, at most 60), which modules depend on which, which
-test files cover each module and the commands that build and test it. Report only what you verified in the files;
+test files cover each module and the commands that build and test it. Where the repository declares them, also list
+owners (CODEOWNERS or similar), data stores (migrations, tables, files; sensitive when it holds personal or secret
+data) and runtime units (services, containers, workflows). Report only what you verified in the files;
 leave out what you could not confirm. Do not change files.`
 
 // requestRepositoryModel queues a read-only run that describes one of the product's repositories.
@@ -236,6 +274,15 @@ func (product product) repositoryModelSummary() string {
 		fmt.Fprintf(&summary, "Repository model of %s at %s (%s):\n", model.Repository, model.Commit, model.Provenance)
 		for _, module := range model.Model.Modules {
 			fmt.Fprintf(&summary, "- %s: %s\n", module.Path, module.Purpose)
+		}
+		for _, store := range model.Model.Data {
+			fmt.Fprintf(&summary, "- data in %s: %s%s\n", store.Module, store.Store, map[bool]string{true: " (sensitive)"}[store.Sensitive])
+		}
+		for _, entry := range model.Model.Owners {
+			fmt.Fprintf(&summary, "- owners of %s: %s\n", entry.Module, strings.Join(entry.Owners, ", "))
+		}
+		for _, unit := range model.Model.Runtime {
+			fmt.Fprintf(&summary, "- runtime %s (%s) from %s\n", unit.Name, unit.Kind, unit.Module)
 		}
 		return truncateUTF8(summary.String(), 1500)
 	}
