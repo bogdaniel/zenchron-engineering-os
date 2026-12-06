@@ -37,6 +37,17 @@ func TestDeliveryReportStatesEvidencePerCriterion(t *testing.T) {
 		!strings.Contains(browser.Owner, "evidence") {
 		t.Fatalf("browser criterion before any check = %#v", browser)
 	}
+	// A check of another commit is not evidence for this candidate.
+	harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/evidence",
+		`{"kind":"browser","commit_sha":"`+commit(7)+`","result":"passed","summary":"Old build.","as_delegate":"`+delegate+`"}`)
+	report, _ = harness.deliveryReport(harness.graph().ID)
+	if browser := criterionOf(report, "integrate", "browser"); browser.Status != criterionOutstanding {
+		t.Fatalf("browser criterion after a check of another commit = %#v", browser)
+	}
+	// A review of an older commit is not evidence for the current one.
+	if evidence := reviewsOf(harness.graph(), harness.unit("integrate"), commit(7), nil); len(evidence) != 0 {
+		t.Fatalf("a review was counted for a commit it did not examine: %#v", evidence)
+	}
 	for _, result := range []string{"failed", "passed"} {
 		response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/evidence?as_delegate=x",
 			`{"kind":"browser","commit_sha":"`+commit(4)+`","result":"`+result+`","summary":"Opened / at 390 wide.","as_delegate":"`+delegate+`"}`)

@@ -48,9 +48,11 @@ flowchart LR
   - `failed`: any failed verification, blocking verdict or failed check;
   - `outstanding`: no evidence yet.
 
-  A criterion that names a browser check counts only browser evidence of the candidate. Until that exists it stays
-  outstanding, owned by the operator or delivery delegate who records it. A later pass does not erase a failed check
-  of the same commit. The report shows these under "Acceptance criteria evidence".
+  An integrate criterion that names a browser check counts only browser evidence of the integrated candidate, recorded
+  on any of that unit's runs: the same evidence the delegated merge gate requires. Until that exists it stays
+  outstanding, owned by the operator or delivery delegate who records it. A failed check of the same commit keeps it
+  failed even after a later pass, as the merge gate refuses any candidate with failed evidence. Verification only
+  counts when it passed or failed; `not_configured` is no evidence. The report shows these under "Acceptance criteria evidence".
 
 - `GET /api/v1/work-graphs/{id}/report` returns a report from durable records plus a bounded, read-only GitHub lookup
   when a recorded canonical PR URL matches the graph repository. It never reconciles or persists. An unknown graph id
@@ -130,7 +132,9 @@ flowchart LR
 
 - `go test ./cmd/zenchron -run TestDeliveryReportStatesEvidencePerCriterion -count=1` covers:
   - evidence kinds and statuses for producer, review and integrate criteria;
-  - a browser criterion outstanding, then failed after a failed check.
+  - a browser criterion outstanding, still outstanding after a check of another commit, then failed after a failed
+    check;
+  - a review of another commit not counted.
 
   `cd dashboard && npm run test:e2e -- e2e/orchestration.spec.ts --grep "delivery report"` shows evidenced and
   outstanding criteria at both viewports.

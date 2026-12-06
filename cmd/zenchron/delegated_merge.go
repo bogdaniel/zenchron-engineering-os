@@ -138,7 +138,7 @@ func (store *agentRunStore) delegatedMergeCheck(access requestAccess, delegate, 
 		return run, nil, "the approved plan of this candidate is unavailable"
 	case plan.RequirementContext == "" && store.graphs.objectives.hasRequirements(plan.ObjectiveID):
 		return run, nil, "requirements assurance is missing: the approved plan did not carry the objective's confirmed requirements; re-plan it"
-	case requiresBrowserEvidence(integrate) && !hasPassedEvidence(run, "browser", head):
+	case requiresBrowserEvidence(integrate) && !hasPassedEvidence(run, evidenceBrowser, head):
 		return run, nil, "the approved plan requires browser verification; record passed browser evidence for " + shortCommit(head)
 	case slices.ContainsFunc(run.Evidence, func(item runEvidence) bool { return item.CommitSHA == head && item.Result == "failed" }):
 		return run, nil, "failed evidence is recorded for this candidate"
@@ -148,9 +148,13 @@ func (store *agentRunStore) delegatedMergeCheck(access requestAccess, delegate, 
 
 // requiresBrowserEvidence reports whether the plan's integrate unit names a browser check as acceptance.
 func requiresBrowserEvidence(integrate *workUnit) bool {
-	return integrate != nil && slices.ContainsFunc(integrate.Acceptance, func(criterion string) bool {
-		return strings.Contains(strings.ToLower(criterion), "browser")
-	})
+	return integrate != nil && slices.ContainsFunc(integrate.Acceptance, namesBrowserCheck)
+}
+
+// namesBrowserCheck reports whether an acceptance criterion asks for a browser check.
+// ponytail: keyword match on "browser"; give acceptance criteria a typed check kind if plans need others.
+func namesBrowserCheck(criterion string) bool {
+	return strings.Contains(strings.ToLower(criterion), "browser")
 }
 
 func hasPassedEvidence(run agentRun, kind, commit string) bool {

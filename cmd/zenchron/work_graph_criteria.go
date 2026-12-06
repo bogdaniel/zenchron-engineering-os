@@ -1,8 +1,8 @@
 package main
 
 import (
+	"cmp"
 	"slices"
-	"strings"
 )
 
 // Evidence kinds (#707), weakest first: what a provider says about its own work, Zenchron's own verification of the
@@ -40,8 +40,10 @@ type reportEvidence struct {
 }
 
 // criteriaEvidence states, for every acceptance criterion of every unit, which evidence of which kind exists for the
-// unit's current commit (#705, #707). A criterion that names a browser check is evidenced only by a recorded browser
-// check of that commit; until one exists it stays outstanding, whatever else was reported.
+// unit's current commit (#705, #707). An integrate criterion that names a browser check is evidenced only by a
+// recorded browser check of the integrated candidate, the one the merge gate requires; until one exists it stays
+// outstanding. A failed check of that commit keeps it failed, as the merge gate refuses any candidate with failed
+// evidence.
 func criteriaEvidence(graph workGraph, runs map[string]agentRun) []reportCriterion {
 	var criteria []reportCriterion
 	for _, unit := range graph.Units {
@@ -54,7 +56,7 @@ func criteriaEvidence(graph workGraph, runs map[string]agentRun) []reportCriteri
 		if started && unit.HandoffAt > 0 && unit.Kind == unitProduce {
 			common = append(common, reportEvidence{Kind: evidenceProviderReported, Result: "reported", Source: "handoff of run " + run.ID})
 		}
-		if started && commit != "" && run.CommitSHA == commit && run.Verification != "" {
+		if started && commit != "" && run.CommitSHA == commit && (run.Verification == "passed" || run.Verification == "failed") {
 			common = append(common, reportEvidence{Kind: evidenceZenchronVerified, Result: run.Verification, Source: "run " + run.ID})
 		}
 		common = append(common, reviewsOf(graph, unit, commit, runs)...)
@@ -64,18 +66,12 @@ func criteriaEvidence(graph workGraph, runs map[string]agentRun) []reportCriteri
 				By: unit.AgentName})
 		}
 		for _, criterion := range unit.Acceptance {
-			entry := reportCriterion{Unit: unit.Key, Criterion: criterion, Commit: commit, Owner: cmpOr(unit.AgentName, "Zenchron integrator"),
-				Evidence: slices.Clone(common)}
-			browser := strings.Contains(strings.ToLower(criterion), "browser")
+			entry := reportCriterion{Unit: unit.Key, Criterion: criterion, Commit: commit,
+				Owner: cmp.Or(unit.AgentName, "Zenchron integrator"), Evidence: slices.Clone(common)}
+			browser := unit.Kind == unitIntegrate && namesBrowserCheck(criterion)
 			if browser {
 				entry.Owner = "operator or delivery delegate (POST /api/v1/agent-runs/{id}/evidence)"
-				entry.Evidence = nil
-				for _, item := range run.Evidence {
-					if item.Kind == evidenceBrowser && item.CommitSHA == commit && commit != "" {
-						entry.Evidence = append(entry.Evidence, reportEvidence{Kind: evidenceBrowser, Result: item.Result,
-							Source: item.Summary, By: item.By})
-					}
-				}
+				entry.Evidence = browserEvidence(unit, commit, runs)
 			}
 			entry.Status = criterionStatus(entry.Evidence, browser)
 			criteria = append(criteria, entry)
@@ -120,9 +116,15 @@ func criterionStatus(evidence []reportEvidence, browser bool) string {
 	return criterionOutstanding
 }
 
-func cmpOr(value, fallback string) string {
-	if value == "" {
-		return fallback
+// browserEvidence returns the browser checks recorded for commit on any run of the unit.
+func browserEvidence(unit workUnit, commit string, runs map[string]agentRun) []reportEvidence {
+	var evidence []reportEvidence
+	for _, runID := range unit.RunIDs {
+		for _, item := range runs[runID].Evidence {
+			if item.Kind == evidenceBrowser && item.CommitSHA == commit && commit != "" {
+				evidence = append(evidence, reportEvidence{Kind: evidenceBrowser, Result: item.Result, Source: item.Summary, By: item.By})
+			}
+		}
 	}
-	return value
+	return evidence
 }
