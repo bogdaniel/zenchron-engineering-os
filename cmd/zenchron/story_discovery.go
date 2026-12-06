@@ -222,15 +222,17 @@ func (store *storyStore) discoveryInput(item story, pass storyDiscovery) (string
 
 const discoveryContract = resultContract + "```" + workerapi.ResultFence + `
 {"discovery":{"requirements":[{"statement":"...","kind":"functional","sources":["<entry id>"],
-"acceptance_criteria":["..."],"conflict":false}],"questions":["..."]}}
+"acceptance_criteria":["..."],"conflict":false}],"questions":["..."],
+"objectives":[{"title":"...","description":"...","rationale":"why this scope","kind":"objective",
+"requirements":["<confirmed requirement id>"]}]}}
 ` + "```" + `
-Extract only requirements the cited entries state or clearly imply; never invent client confirmations. kind is
+Extract only requirements the cited entries state or clearly imply; never invent client confirmations. Cite
+conversation, note, answer, decision, assumption or attachment entries; a question is never a source (cite its answer). kind is
 functional or non_functional. Set conflict when cited entries contradict each other. Ask questions only for
 missing or contradictory information that blocks a requirement. Do not change files. At most 30 requirements and
-10 questions. You may also add "objectives":[{"title":"...","description":"...","rationale":"why this scope",
-"kind":"objective","requirements":["<confirmed requirement id>"]}] grouping confirmed requirements into
-outcomes; reuse existing objectives instead of duplicating them, and split or merge scope where it delivers
-independently. At most 10 objectives.`
+10 questions. "objectives" is optional and belongs inside "discovery", never at the top level: it groups requirements
+a person has already confirmed into outcomes; reuse existing objectives instead of duplicating them, and split or
+merge scope where it delivers independently. At most 10 objectives.`
 
 // maxIngestedDocument bounds the text of one uploaded document handed to a discovery run.
 const maxIngestedDocument = 20 << 10
