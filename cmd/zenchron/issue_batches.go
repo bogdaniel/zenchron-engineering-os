@@ -1,0 +1,122 @@
+package main
+
+import (
+	"net/http"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
+)
+
+const maxBatchIssues = 20
+
+// issueBatchStatus is the aggregate of one issue batch (#268): one ordinary governed run per issue, executed under the
+// existing worker concurrency limit. The batch adds no scheduler and no store; its runs carry its id.
+type issueBatchStatus struct {
+	ID     string           `json:"id"`
+	Counts map[string]int   `json:"counts"`
+	Runs   []issueBatchItem `json:"runs"`
+}
+
+type issueBatchItem struct {
+	IssueNumber    int    `json:"issue_number"`
+	IssueTitle     string `json:"issue_title"`
+	RunID          string `json:"run_id"`
+	Status         string `json:"status"`
+	PullRequestURL string `json:"pull_request_url,omitempty"`
+}
+
+// createIssueBatch queues one run per issue with one agent on one checkout. Every issue is checked before any run is
+// queued, so an unknown, untrusted or non-issue number creates nothing.
+func (store *agentRunStore) createIssueBatch(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		AgentID      string `json:"agent_id"`
+		ProjectID    string `json:"project_id"`
+		IssueNumbers []int  `json:"issue_numbers"`
+	}
+	if !decodeJSONBody(w, r, &input) {
+		return
+	}
+	input.AgentID, input.ProjectID = strings.ToLower(input.AgentID), strings.ToLower(input.ProjectID)
+	sorted := slices.Clone(input.IssueNumbers)
+	slices.Sort(sorted)
+	if len(sorted) == 0 || len(sorted) > maxBatchIssues || sorted[0] < 1 || len(slices.Compact(slices.Clone(sorted))) != len(sorted) {
+		http.Error(w, "issue_numbers must list 1 to 20 distinct positive issue numbers", http.StatusBadRequest)
+		return
+	}
+	store.agents.mu.RLock()
+	profile, exists := store.agents.items[input.AgentID]
+	store.agents.mu.RUnlock()
+	if exists {
+		profile, exists = store.agents.activeSnapshot(profile)
+	}
+	if !exists || !workerapi.IsCLIProvider(profile.Provider) {
+		http.Error(w, "agent_id must name an active Codex or Claude Code profile", http.StatusConflict)
+		return
+	}
+	access := accessFor(r)
+	project, online := store.registry.onlineProject(input.ProjectID)
+	if !online || !access.allows(project.GitRemote) || !access.mayDispatchTo(project.WorkerID) {
+		http.Error(w, "project has no online worker you may dispatch to", http.StatusConflict)
+		return
+	}
+	batchID, err := newHexID()
+	if err != nil {
+		http.Error(w, "could not create a batch id", http.StatusInternalServerError)
+		return
+	}
+	var prepared []agentRun
+	for _, number := range input.IssueNumbers {
+		item := agentRun{AgentID: profile.ID, AgentName: profile.Name, ProjectID: project.ID, ProjectName: project.Name,
+			Repository: project.GitRemote, BaseBranch: project.Branch, WorkerID: project.WorkerID, WorkerName: project.WorkerName,
+			Provider: profile.Provider, Profile: &profile, CreatedBy: access.user, BatchID: batchID}
+		if status, message := store.attachIssue(r.Context(), &item, number); status != 0 {
+			http.Error(w, "issue #"+strconv.Itoa(number)+": "+message+"; no run was queued", status)
+			return
+		}
+		prepared = append(prepared, item)
+	}
+	var queued []string
+	for _, item := range prepared {
+		run, status, message := store.enqueue(item)
+		if status != 0 {
+			// A partly queued batch is cancelled as a whole so nothing runs that the person did not see accepted.
+			for _, id := range queued {
+				store.cancelRun(id)
+			}
+			http.Error(w, "could not queue the batch: "+message, status)
+			return
+		}
+		queued = append(queued, run.ID)
+	}
+	writeJSON(w, http.StatusCreated, store.batchStatus(batchID, access))
+}
+
+// issueBatch reports the aggregate status of a batch the caller may see.
+func (store *agentRunStore) issueBatch(w http.ResponseWriter, r *http.Request) {
+	id := strings.ToLower(r.PathValue("id"))
+	status := store.batchStatus(id, accessFor(r))
+	if !validHexID(id) || len(status.Runs) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	writeJSON(w, http.StatusOK, status)
+}
+
+func (store *agentRunStore) batchStatus(id string, access requestAccess) issueBatchStatus {
+	status := issueBatchStatus{ID: id, Counts: map[string]int{}, Runs: []issueBatchItem{}}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	for _, run := range store.items {
+		if run.BatchID != id || !access.allows(run.Repository) {
+			continue
+		}
+		status.Counts[run.Status]++
+		status.Runs = append(status.Runs, issueBatchItem{IssueNumber: run.IssueNumber, IssueTitle: run.IssueTitle, RunID: run.ID,
+			Status: run.Status, PullRequestURL: run.PullRequestURL})
+	}
+	sort.Slice(status.Runs, func(i, j int) bool { return status.Runs[i].IssueNumber < status.Runs[j].IssueNumber })
+	return status
+}

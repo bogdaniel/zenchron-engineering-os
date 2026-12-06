@@ -249,6 +249,8 @@ func newMuxWithStores(
 	mux.HandleFunc("POST /api/v1/agent-runs/{id}/comments", runs.authorized(runs.addComment))
 	mux.HandleFunc("POST /api/v1/agent-runs/{id}/request-changes", runs.authorized(runs.requestChanges))
 	mux.HandleFunc("POST /api/v1/agent-runs", runs.create)
+	mux.HandleFunc("POST /api/v1/issue-batches", runs.createIssueBatch)
+	mux.HandleFunc("GET /api/v1/issue-batches/{id}", runs.issueBatch)
 	mux.HandleFunc("POST /api/v1/workers/{id}/agent-runs/claim", runs.claim)
 	mux.HandleFunc("POST /api/v1/workers/{id}/agent-runs/{requestID}/progress", runs.progress)
 	mux.HandleFunc("GET /api/v1/agent-runs/{id}/events", runs.authorized(runs.listEvents))
