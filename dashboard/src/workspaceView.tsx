@@ -160,7 +160,8 @@ const environmentSchema = z.object({
       profile_version: z.number().int().nonnegative(), persona_id: z.string().optional(),
       persona_version: z.number().int().nonnegative().optional() })), revision: z.number().int().nonnegative(), status: z.string(),
     created_at: z.string().datetime(), updated_at: z.string().datetime(), run_ids: z.array(z.string()),
-    handoffs: z.number().int().nonnegative(), findings: z.number().int().nonnegative() })),
+    handoffs: z.number().int().nonnegative(), findings: z.number().int().nonnegative(),
+    approved_by: z.string().optional(), auto_approved_by: z.string().optional() })),
 });
 type WorkspaceEnvironment = z.infer<typeof environmentSchema>;
 
@@ -369,7 +370,8 @@ function liveView(product: Product | undefined, quarter: string | undefined, fac
       const workflow = item.workflow_id ? `${item.workflow_id}${item.workflow_version ? ` v${item.workflow_version}` : ''}${item.workflow_mode ? ` · ${item.workflow_mode}` : ''}` : 'No workflow';
       const title = facts.objectives?.find((objective) => objective.id === item.objective_id)?.title ?? item.objective_id;
       return { id: item.id, title, state: statusLabel(item.status),
-        detail: `Plan r${item.plan_revision} · ${item.plan_hash.slice(0, 8)} · Product config r${item.product_configuration_revision ?? 'unknown'}` +
+        detail: `Plan r${item.plan_revision} · ${item.plan_hash.slice(0, 8)} · Approved by ${item.auto_approved_by
+          ? `${item.auto_approved_by}'s delegation` : item.approved_by ?? 'unrecorded'} · Product config r${item.product_configuration_revision ?? 'unknown'}` +
           ` · Graph r${item.revision} · ${workflow}` +
           ` · Runs: ${item.run_ids.join(', ') || 'none'} · Handoffs ${item.handoffs} · Findings ${item.findings}` +
           (assignments ? ` · ${assignments}` : ''),

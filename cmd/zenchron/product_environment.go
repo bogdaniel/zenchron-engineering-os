@@ -80,6 +80,10 @@ type environmentGraph struct {
 	Handoffs                      int                     `json:"handoffs"`
 	Findings                      int                     `json:"findings"`
 	PullRequestURL                string                  `json:"pull_request_url,omitempty"`
+	// ApprovedBy and AutoApprovedBy come only from the approved plan record bound to this graph (#560); a graph
+	// without one shows no actor rather than one inferred from another approval.
+	ApprovedBy     string `json:"approved_by,omitempty"`
+	AutoApprovedBy string `json:"auto_approved_by,omitempty"`
 }
 
 // environmentAssignment references the immutable profile and persona revisions captured by a plan unit.
@@ -181,7 +185,11 @@ func (store *workGraphStore) environment(w http.ResponseWriter, r *http.Request)
 		}
 		planConfigurationRevisions := make(map[int]int, len(store.plans[objective.ID]))
 		planKnowledgeRevisions := make(map[int][2]int, len(store.plans[objective.ID]))
+		approvals := make(map[string]objectivePlan, len(store.plans[objective.ID]))
 		for _, plan := range store.plans[objective.ID] {
+			if plan.GraphID != "" && plan.ApprovedBy != "" {
+				approvals[plan.GraphID] = plan
+			}
 			planConfigurationRevisions[plan.Revision] = plan.ProductConfigurationRevision
 			planKnowledgeRevisions[plan.Revision] = [2]int{plan.ProductKnowledgeRevision, plan.OrganizationKnowledgeRevision}
 		}
@@ -199,6 +207,9 @@ func (store *workGraphStore) environment(w http.ResponseWriter, r *http.Request)
 				WorkflowMode: graph.WorkflowMode, Revision: graph.Revision, Status: graph.Status,
 				CreatedAt: graph.CreatedAt, UpdatedAt: graph.UpdatedAt, RunIDs: []string{},
 				Assignments: []environmentAssignment{}}
+			if approval, bound := approvals[graph.ID]; bound && approval.Hash == graph.PlanHash && approval.Revision == graph.PlanRevision {
+				reference.ApprovedBy, reference.AutoApprovedBy = approval.ApprovedBy, approval.AutoApprovedBy
+			}
 			for _, unit := range graph.Units {
 				reference.RunIDs = append(reference.RunIDs, unit.RunIDs...)
 				reference.PullRequestURL = max(reference.PullRequestURL, unit.PullRequestURL)
