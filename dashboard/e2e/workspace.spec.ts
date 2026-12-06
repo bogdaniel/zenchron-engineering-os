@@ -12,7 +12,7 @@ const nova: ProductFixture = { id: novaID, name: 'Nova Platform', description: '
 const orion: ProductFixture = { id: orionID, name: 'Orion Analytics', description: 'Data tools', repository_ids: [],
   created_at: createdAt, updated_at: createdAt };
 const historyEntry = {
-  id: '9'.repeat(32), objective_id: '1'.repeat(32), plan_revision: 3, plan_hash: 'a'.repeat(40),
+  id: '9'.repeat(32), objective_id: '1'.repeat(32), plan_revision: 3, plan_hash: 'a'.repeat(40), approved_by: 'octo-owner',
   product_configuration_revision: 2,
   workflow_id: 'release', workflow_version: 2, workflow_mode: 'automatic',
   assignments: [{ unit: 'build', agent_id: 'd'.repeat(32), profile_version: 1,
@@ -286,7 +286,7 @@ test('Live Product Workspace shows real data, honest gaps, and saves product edi
   await expect(workGraph.locator('.history-list > div')).toHaveCount(5);
   await workGraph.getByRole('button', { name: 'View All' }).click();
   await expect(workGraph.locator('.history-list > div')).toHaveCount(10);
-  await expect(workGraph).toContainText('Plan r3 · aaaaaaaa · Product config r2 · Graph r8 · release v2 · automatic');
+  await expect(workGraph).toContainText('Plan r3 · aaaaaaaa · Approved by octo-owner · Product config r2 · Graph r8 · release v2 · automatic');
   await expect(workGraph).toContainText('Runs: run-1, run-2 · Handoffs 2 · Findings 1');
   await expect(workGraph.getByRole('link', { name: 'Ship Platform v3.0' }).first())
     .toHaveAttribute('href', `/?objective=${'1'.repeat(32)}&tab=plan&graph_id=${'9'.repeat(32)}&mode=live#objectives`);
