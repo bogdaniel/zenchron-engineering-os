@@ -60,10 +60,12 @@ type agentRun struct {
 	PublicationAuthorizations []publicationAuthorization `json:"publication_authorizations,omitempty"`
 	Repository                string                     `json:"repository,omitempty"`
 	IssueNumber               int                        `json:"issue_number,omitempty"`
-	IssueTitle                string                     `json:"issue_title,omitempty"`
-	IssueURL                  string                     `json:"issue_url,omitempty"`
-	IssueContext              string                     `json:"issue_context,omitempty"`
-	BaseCommit                string                     `json:"base_commit,omitempty"`
+	// BatchID groups the runs one issue-batch request created (#268); the run store is the batch's durable record.
+	BatchID      string `json:"batch_id,omitempty"`
+	IssueTitle   string `json:"issue_title,omitempty"`
+	IssueURL     string `json:"issue_url,omitempty"`
+	IssueContext string `json:"issue_context,omitempty"`
+	BaseCommit   string `json:"base_commit,omitempty"`
 	// SourceCheckFor binds a source check to the plan it verifies: objective, revision and plan hash.
 	SourceCheckFor string `json:"source_check_for,omitempty"`
 	// VerifySource marks a plan-approval source check: the worker verifies BaseBranch against origin only.
@@ -252,7 +254,7 @@ func validStoredAgentRun(item agentRun) bool {
 		!item.CreatedAt.IsZero() && !item.UpdatedAt.IsZero() &&
 		item.Profile != nil && validStoredAgentProfile(*item.Profile) && validAgentRunComments(item.ReviewComments) &&
 		validCommitSHA(item.BaseCommit) && validCommitSHA(item.StartCommit) && (item.Repository == "" || validGitRemote(item.Repository)) &&
-		item.IssueNumber >= 0 && len(item.IssueContext) <= maxIssueContextSize && len(item.IssueTitle) <= 300 &&
+		item.IssueNumber >= 0 && (item.BatchID == "" || validHexID(item.BatchID)) && len(item.IssueContext) <= maxIssueContextSize && len(item.IssueTitle) <= 300 &&
 		workerapi.ValidTerminationReason(item.TerminationReason) && workerapi.ValidVerification(item.Verification) &&
 		len(item.AttemptLog) <= maxAgentRunAttempts+1 && validPublication(item.Publication) &&
 		validRunObservations(item.Checks, item.GitHubReviews) && len(item.CreatedBy) <= 100 &&

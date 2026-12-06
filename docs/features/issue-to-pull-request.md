@@ -110,6 +110,12 @@ that exits successfully is therefore not reported as delivered work unless verif
 
 ## Behavior
 
+- Issue batches (#268): `POST /api/v1/issue-batches` with one agent profile, one online checkout and 1 to 20 distinct
+  issue numbers queues one ordinary governed run per issue, each carrying the batch id. Every issue is checked first
+  (exists, is not a pull request, written by an owner, member or collaborator), so one bad issue queues nothing. The
+  existing worker concurrency limit decides how many run at once. `GET /api/v1/issue-batches/{id}` reports per-issue
+  run status, pull request links and counts by status. Runs are not required to emit a typed handoff (WorkGraph units
+  are); that remains open in #268.
 - A run is bound to one project, which is one worker's checkout. It waits in the queue until that worker reports the
   profile's provider as installed and signed in.
 - A run can be started only from an issue written by a repository owner, member, or collaborator; an issue from
