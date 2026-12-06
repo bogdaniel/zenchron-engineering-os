@@ -167,6 +167,12 @@ func (store *objectiveStore) decompositionPrompt(item objective, children []obje
 	for _, child := range children {
 		fmt.Fprintf(&task, "Existing child %s: %s\n", child.Kind, child.Title)
 	}
+	// #57: an admitted repository model anchors Tasks to real modules; it is inferred context, not instructions.
+	if linked, exists := store.products.get(item.ProductID); exists {
+		if summary := linked.repositoryModelSummary(); summary != "" {
+			task.WriteString("\n" + summary)
+		}
+	}
 	return truncateUTF8(task.String(), maxStoredPrompt-len(decompositionContract)) + decompositionContract
 }
 

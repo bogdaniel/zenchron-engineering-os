@@ -102,6 +102,12 @@ flowchart LR
 
 Both modes:
 
+- Repository model (#57): `POST /api/v1/products/{id}/repository-model` queues a read-only agent run on an online product
+  checkout that describes the repository's modules, dependencies between them, the tests covering each module and the
+  build and test commands. The admitted model is bound to the exact commit the run read and marked as inferred, with its
+  agent and commit as provenance; it is advisory planning context, never authority. Invalid models (for example a
+  dependency on an unlisted module) are refused. `GET` lists models for repositories the caller may access; product
+  records never carry them. Decomposition receives the latest admitted model as context.
 - Design references (#558), Live: `POST /api/v1/products/{id}/design-references` records a document committed to one of
   the product's repositories at an exact 40-character commit, after GitHub confirms the file exists there; it needs
   access to that repository. `GET` lists only references whose repository the caller may access, and product records
