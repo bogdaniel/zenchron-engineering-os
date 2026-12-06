@@ -41,6 +41,9 @@ func TestRepositoryModelIsRevisionBoundAndFeedsDecomposition(t *testing.T) {
 	if bad := request(`{"repository_model":{"modules":[{"path":"cmd/shop","purpose":"Server"}],"data":[{"module":"ghost","store":"x"}]}}`); bad.Status != "failed" {
 		t.Fatalf("data on an unlisted module = %#v", bad)
 	}
+	if bad := request(`{"repository_model":{"modules":[{"path":"cmd/shop","purpose":"Server"}],"history":[{"module":"cmd/shop","ref":"last week","note":"x"}]}}`); bad.Status != "failed" {
+		t.Fatalf("history without a commit or PR reference = %#v", bad)
+	}
 	// A dependency on an unlisted module is refused rather than stored.
 	if bad := request(`{"repository_model":{"modules":[{"path":"cmd/shop","purpose":"Server"}],"dependencies":[{"from":"cmd/shop","to":"ghost"}]}}`); bad.Status != "failed" {
 		t.Fatalf("invalid model = %#v", bad)
@@ -51,7 +54,8 @@ func TestRepositoryModelIsRevisionBoundAndFeedsDecomposition(t *testing.T) {
 		"tests":[{"module":"internal/payments","paths":["internal/payments/card_test.go"]}],"commands":{"build":"go build ./...","test":"go test ./..."},
 		"owners":[{"module":"internal/payments","owners":["@payments-team"]}],
 		"data":[{"module":"internal/payments","store":"cards table","sensitive":true}],
-		"runtime":[{"name":"shop","kind":"container","module":"cmd/shop"}]}}`)
+		"runtime":[{"name":"shop","kind":"container","module":"cmd/shop"}],
+		"history":[{"module":"internal/payments","ref":"#418","note":"double charge fixed with idempotency keys"}]}}`)
 	if good.Status != "admitted" || good.Commit != commit(7) || !strings.Contains(good.Provenance, "inferred") || len(good.Model.Modules) != 2 {
 		t.Fatalf("admitted model = %#v", good)
 	}
@@ -69,7 +73,8 @@ func TestRepositoryModelIsRevisionBoundAndFeedsDecomposition(t *testing.T) {
 	command := harness.claim()
 	if !strings.Contains(command.Prompt, "internal/payments: Payment providers") || !strings.Contains(command.Prompt, commit(7)) ||
 		!strings.Contains(command.Prompt, "data in internal/payments: cards table (sensitive)") ||
-		!strings.Contains(command.Prompt, "owners of internal/payments: @payments-team") || !strings.Contains(command.Prompt, "runtime shop (container)") {
+		!strings.Contains(command.Prompt, "owners of internal/payments: @payments-team") || !strings.Contains(command.Prompt, "runtime shop (container)") ||
+		!strings.Contains(command.Prompt, "history of internal/payments (#418): double charge fixed") {
 		t.Fatalf("decomposition prompt lacks the repository model:\n%s", command.Prompt)
 	}
 	// The checkout's head (commit(9) in the harness) is not the commit the model read: the model is reported stale and
