@@ -234,7 +234,7 @@ functional or non_functional. Set conflict when cited entries contradict each ot
 missing or contradictory information that blocks a requirement. Do not change files. At most 30 requirements and
 10 questions. "objectives" is optional and belongs inside "discovery", never at the top level: it groups requirements
 a person has already confirmed into outcomes; reuse existing objectives instead of duplicating them, and split or
-merge scope where it delivers independently. Use "after" when an objective builds on another one of this list. At most 10 objectives.`
+merge scope where it delivers independently. Use "after" when an objective builds on another one of this list or on an existing objective (by its exact title). At most 10 objectives.`
 
 // maxIngestedDocument bounds the text of one uploaded document handed to a discovery run.
 const maxIngestedDocument = 20 << 10

@@ -159,6 +159,13 @@ func (item *story) admitSuggestions(suggestions []objectiveSuggestion, run agent
 		}
 		for _, title := range suggestion.After {
 			dependency, known := added[strings.ToLower(strings.TrimSpace(title))]
+			if !known {
+				// #710: an objective may also follow one approved earlier from this story, as the context lists it.
+				dependency = slices.IndexFunc(item.Proposals, func(existing objectiveProposal) bool {
+					return existing.Status == proposalApproved && strings.EqualFold(strings.TrimSpace(existing.Title), strings.TrimSpace(title))
+				})
+				known = dependency >= 0
+			}
 			if !known || dependency == index {
 				problems = append(problems, fmt.Sprintf("Ignored order of %q: %q is not another proposal of this pass",
 					truncateUTF8(suggestion.Title, 80), truncateUTF8(title, 80)))
