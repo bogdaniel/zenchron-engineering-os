@@ -266,6 +266,7 @@ func newMuxWithStores(
 	mux.HandleFunc("GET /api/v1/agent-runs/{id}/events", runs.authorized(runs.listEvents))
 	mux.HandleFunc("GET /api/v1/agent-runs/{id}/pull-request", runs.authorized(runs.pullRequestStatus))
 	mux.HandleFunc("POST /api/v1/agent-runs/{id}/publish", runs.authorized(runs.publish))
+	mux.HandleFunc("POST /api/v1/agent-runs/{id}/evidence", runs.authorized(runs.recordEvidence))
 	mux.HandleFunc("POST /api/v1/agent-runs/{id}/sync-reviews", runs.authorized(runs.syncReviews))
 	mux.HandleFunc("POST "+gitHubWebhookPath, runs.gitHubWebhook)
 	mux.HandleFunc("POST /api/v1/projects/{id}/issues", registry.createGitHubIssue)
