@@ -60,7 +60,8 @@ func TestPrepareWorktreeRequiresTheBaseToEqualOrigin(t *testing.T) {
 		t.Fatalf("behind checkout: error = %v, want the run to start from origin", err)
 	}
 	runPath := filepath.Join(root, projectAt(checkout, workerTestID).ID, workerTestID)
-	if head, remote := runGit(t, runPath, "rev-parse", "HEAD"), runGit(t, checkout, "rev-parse", "origin/main"); head != remote {
+	head, remote := runGit(t, runPath, "rev-parse", "HEAD"), runGit(t, checkout, "rev-parse", "origin/main")
+	if head != remote {
 		t.Fatalf("run started at %s, want origin %s", head, remote)
 	}
 	if after := strings.TrimSpace(runGit(t, checkout, "rev-parse", "main")); after != localBefore {
@@ -217,7 +218,8 @@ func TestVerifySourceReportsTheVerifiedCommitOrRefuses(t *testing.T) {
 			t.Error("the source check moved the local branch")
 		}
 	}()
-	if result := runner.verifySource(context.Background(), command, project); result.Status != "succeeded" || result.BaseCommit != want {
+	result := runner.verifySource(context.Background(), command, project)
+	if result.Status != "succeeded" || result.BaseCommit != want {
 		t.Fatalf("matching checkout: %#v, want base %s", result, want)
 	}
 }
@@ -252,5 +254,35 @@ func TestPrepareWorktreeRefusesWhenOriginCannotBeReached(t *testing.T) {
 	var unverified baseVerificationError
 	if err := prepareFixtureRun(t, filepath.Join(dir, "worktrees"), checkout); !errors.As(err, &unverified) {
 		t.Fatalf("unreachable origin: error = %v, want a verification error", err)
+	}
+}
+
+// #722: a run on a local base that is only behind origin starts from, and reports, origin's commit.
+func TestRunOnABehindBaseReportsOriginsCommit(t *testing.T) {
+	harness := newRunHarness(t, fakeChangeScript, [][]string{{"grep", "-q", "changed by agent", "README.md"}})
+	dir := t.TempDir()
+	origin := filepath.Join(dir, "origin.git")
+	runGit(t, dir, "clone", "--quiet", "--bare", harness.repository, origin)
+	runGit(t, harness.repository, "remote", "add", "origin", "https://github.com/test/repository.git")
+	runGit(t, harness.repository, "config", "url.file://"+filepath.ToSlash(origin)+".insteadOf",
+		"https://github.com/test/repository.git")
+	harness.command.Repository = "github.com/test/repository"
+	upstream := filepath.Join(dir, "upstream")
+	runGit(t, dir, "clone", "--quiet", origin, upstream)
+	runGit(t, upstream, "config", "user.name", "Zenchron Test")
+	runGit(t, upstream, "config", "user.email", "zenchron-test@example.invalid")
+	runGit(t, upstream, "commit", "--quiet", "--allow-empty", "-m", "merged pull request")
+	runGit(t, upstream, "push", "--quiet", "origin", "main")
+	local := strings.TrimSpace(runGit(t, harness.repository, "rev-parse", "main"))
+	want := strings.TrimSpace(runGit(t, upstream, "rev-parse", "HEAD"))
+
+	if err := harness.process(); err != nil {
+		t.Fatalf("process run: %v", err)
+	}
+	if result := harness.result(); result.Status != "succeeded" || result.BaseCommit != want {
+		t.Fatalf("result = %s base %s (%s), want origin's %s", result.Status, result.BaseCommit, result.Error, want)
+	}
+	if after := strings.TrimSpace(runGit(t, harness.repository, "rev-parse", "main")); after != local {
+		t.Fatal("the run moved the local base branch")
 	}
 }

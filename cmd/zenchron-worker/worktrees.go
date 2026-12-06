@@ -170,7 +170,8 @@ func verifyDescendsFromPinnedBase(ctx context.Context, worktree, startCommit str
 const baseVerificationTimeout = time.Minute
 
 // verifyBaseMatchesOrigin fetches origin's default branch and requires the local base commit to equal it, returning
-// that commit. A local base strictly behind origin verifies as origin's commit (#722); no local branch is ever moved. A run tied to a GitHub
+// that commit. A local base strictly behind origin verifies as origin's commit (#722); no local branch is ever
+// moved. A run tied to a GitHub
 // repository fails closed when origin is missing or is another repository. A checkout without origin that no
 // repository requires has nothing to compare against and returns no commit.
 func verifyBaseMatchesOrigin(ctx context.Context, repository, baseBranch, wantRepository string) (string, error) {

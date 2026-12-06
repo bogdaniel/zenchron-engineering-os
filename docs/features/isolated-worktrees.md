@@ -30,7 +30,7 @@ sequenceDiagram
     alt Pinned graph base
         W->>R: Verify the pinned commit exists; start the run branch there
     else New run from the product base
-        W->>R: ls-remote origin HEAD; fetch origin default (1 min limit); use origin's commit when local base is equal or strictly behind; refuse ahead or diverged
+        W->>R: ls-remote origin HEAD; fetch origin default (1 min limit); use origin's commit if local base is equal or behind; refuse ahead/diverged
         W->>R: Start the run branch at the verified commit
     end
     W->>R: Create or reattach the run branch at <root>/<project id>/<run id>
@@ -67,8 +67,8 @@ sequenceDiagram
   leaves (#722): the run starts from origin's verified commit, and the local branch and working tree are not touched.
   Ahead and diverged refuse, naming both commits, as does a lookup or fetch that fails or exceeds one minute: an
   unverified base never proceeds. The new run branch starts from the verified commit, not the branch name; plan
-  approval's source check reports the same commit. Local branches are never moved.
-A run whose command names a GitHub repository fails closed when `origin` is missing or is another
+  approval's source check and the run's reported `base_commit` name the same commit. Local branches are never moved.
+  A run whose command names a GitHub repository fails closed when `origin` is missing or is another
   repository; a checkout without `origin` that no repository requires is not checked. A run that starts from
   another run's branch inherits that parent's base without rechecking it.
 - **Pinned graph base.** A WorkGraph records the verified base its first successful root run started from
