@@ -83,3 +83,24 @@ func TestStoryDiscoveryProposesSourcedRequirementsThatOnlyPeopleConfirm(t *testi
 		t.Fatalf("unsourced manual requirement = %d, want 400", response.Code)
 	}
 }
+
+// #632: a repeated discovery pass restated every confirmed requirement; repeats are now dropped and recorded.
+func TestDiscoveryDropsRequirementsTheStoryAlreadyHolds(t *testing.T) {
+	entry := storyEntry{ID: strings.Repeat("1", 32), Kind: "conversation", Text: "We sell ceramics."}
+	item := story{Entries: []storyEntry{entry}, Requirements: []requirement{{ID: strings.Repeat("2", 32), Kind: "functional",
+		Sources: []string{entry.ID}, Revisions: []requirementRevision{{Revision: 1, Statement: "Customers can add products to a cart.",
+			Status: requirementConfirmed}}}}}
+	var result discoveryResult
+	if err := json.Unmarshal([]byte(`{"requirements":[
+		{"statement":"customers can add  products to a cart","kind":"functional","sources":["`+entry.ID+`"]},
+		{"statement":"Customers can remove items from the cart.","kind":"functional","sources":["`+entry.ID+`"]}]}`), &result); err != nil {
+		t.Fatal(err)
+	}
+	problems := item.admitDiscovery(result, agentRun{ID: strings.Repeat("3", 32), AgentName: "Planner"}, item.Entries)
+	if len(item.Requirements) != 2 || item.Requirements[1].current().Statement != "Customers can remove items from the cart." {
+		t.Fatalf("requirements after a repeated pass = %#v", item.Requirements)
+	}
+	if len(problems) != 1 || !strings.Contains(problems[0], "repeats requirement "+strings.Repeat("2", 32)) {
+		t.Fatalf("problems = %v", problems)
+	}
+}
