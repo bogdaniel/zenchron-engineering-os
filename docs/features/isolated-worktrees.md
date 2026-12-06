@@ -30,7 +30,8 @@ sequenceDiagram
     alt Pinned graph base
         W->>R: Verify the pinned commit exists; start the run branch there
     else New run from the product base
-        W->>R: ls-remote origin HEAD; fetch origin default (1 min limit); use origin's commit if local base is equal or behind; refuse ahead/diverged
+        W->>R: ls-remote origin HEAD; fetch origin default (1 min limit)
+        W->>R: Equal or behind: start at origin's commit; ahead or diverged: refuse
         W->>R: Start the run branch at the verified commit
     end
     W->>R: Create or reattach the run branch at <root>/<project id>/<run id>
@@ -104,8 +105,10 @@ sequenceDiagram
 ## Verification
 
 - `go test ./cmd/zenchron-worker -run 'TestPrepareWorktree' -count=1` covers real Git worktree creation, reuse on a
-  repeated call and after cleanup, invalid-branch rejection, and the source checkout staying on its branch. Its
-  `TestPrepareWorktreeRequiresTheBaseToEqualOrigin` covers a behind checkout starting from origin without moving or touching it, and the ahead refusal.
+  repeated call and after cleanup, invalid-branch rejection, and the source checkout staying on its branch.
+- `go test ./cmd/zenchron-worker -run 'TestPrepareWorktreeRequiresTheBaseToEqualOrigin|TestRunOnABehindBase' -count=1`
+  covers a behind checkout starting from, and reporting, origin's commit without moving or touching it, and the
+  ahead refusal.
 - `go test ./cmd/zenchron-worker -run 'TestCleanup|TestPrepareWorktree|TestStaleLease' -count=1` covers lifecycle
   coordination, stale owner descriptors, cleanup refusing live/Git-locked/modified worktrees, sidecar removal and
   error aggregation, and worktree reuse after cleanup.

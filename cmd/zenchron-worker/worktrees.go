@@ -169,10 +169,9 @@ func verifyDescendsFromPinnedBase(ctx context.Context, worktree, startCommit str
 // baseVerificationTimeout bounds origin's default-branch lookup and fetch, which run while the checkout is locked.
 const baseVerificationTimeout = time.Minute
 
-// verifyBaseMatchesOrigin fetches origin's default branch and requires the local base commit to equal it, returning
-// that commit. A local base strictly behind origin verifies as origin's commit (#722); no local branch is ever
-// moved. A run tied to a GitHub
-// repository fails closed when origin is missing or is another repository. A checkout without origin that no
+// verifyBaseMatchesOrigin fetches origin's default branch and requires the local base commit to equal it or be
+// strictly behind it (the state a merged pull request leaves, #722), returning origin's commit. No local branch is
+// ever moved. A run tied to a GitHub repository fails closed when origin is missing or is another repository. A checkout without origin that no
 // repository requires has nothing to compare against and returns no commit.
 func verifyBaseMatchesOrigin(ctx context.Context, repository, baseBranch, wantRepository string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, baseVerificationTimeout)

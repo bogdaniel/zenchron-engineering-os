@@ -627,13 +627,18 @@ func putJSON(ctx context.Context, client *http.Client, endpoint string, body []b
 	return response.StatusCode, string(responseBody), nil
 }
 
-// runBaseCommit reports the commit a run branched from. Origin's tracking branch is preferred: a run on a local base
-// that is only behind origin starts from origin's verified commit (#722), and the stale local branch would name an
-// older one.
+// runBaseCommit reports the commit a run branched from. For the product base, which verifyBaseMatchesOrigin just
+// fetched, origin's tracking branch is preferred: a run on a local base that is only behind origin starts from
+// origin's verified commit (#722), and the stale local branch would name an older one. A stacked run on another
+// run's branch uses that branch, which origin's copy may lag.
+// ponytail: assumes the product base has origin's default branch name, as verification compares; have
+// prepareWorktree return its verified commit if a product ever bases on a non-default branch.
 func runBaseCommit(ctx context.Context, worktree, baseBranch string) (string, error) {
-	base, err := gitOutput(ctx, "-C", worktree, "merge-base", "refs/remotes/origin/"+baseBranch, "HEAD")
-	if err != nil {
-		base, err = gitOutput(ctx, "-C", worktree, "merge-base", baseBranch, "HEAD")
+	if !strings.HasPrefix(baseBranch, workerapi.AgentRunBranch("")) {
+		if base, err := gitOutput(ctx, "-C", worktree, "merge-base", "refs/remotes/origin/"+baseBranch, "HEAD"); err == nil {
+			return strings.TrimSpace(base), nil
+		}
 	}
+	base, err := gitOutput(ctx, "-C", worktree, "merge-base", baseBranch, "HEAD")
 	return strings.TrimSpace(base), err
 }
