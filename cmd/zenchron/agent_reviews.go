@@ -34,6 +34,10 @@ func agentRunPrompt(item agentRun) string {
 	var prompt strings.Builder
 	prompt.WriteString(item.Prompt)
 	prompt.WriteString(issuePromptSection(item))
+	if item.BatchID != "" {
+		// Batch runs report a typed handoff like WorkGraph units, so the batch shows what each run actually delivered.
+		prompt.WriteString(batchHandoffContract)
+	}
 	if len(item.ReviewComments) == 0 {
 		return prompt.String()
 	}
