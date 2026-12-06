@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"slices"
@@ -84,10 +85,9 @@ func (store *objectiveStore) setDeliveryDelegation(w http.ResponseWriter, r *htt
 			}
 		}
 		delegation.Delegate, delegation.DelegatedAt = strings.TrimSpace(delegation.Delegate), now
-		delegation.DelegatedBy = access.user
-		if !access.enforced {
-			delegation.DelegatedBy = localOperator
-		}
+		// A signed-in person is recorded by login even without an access policy; only an anonymous local caller is the
+		// local operator.
+		delegation.DelegatedBy = cmp.Or(access.user, localOperator)
 	}
 	products := store.products
 	products.mu.Lock()
