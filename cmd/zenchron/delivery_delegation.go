@@ -20,12 +20,14 @@ type deliveryDelegation struct {
 	// Delegate names who acts under the grant, for example "Claude Code (agent)".
 	Delegate string `json:"delegate"`
 	// Source records where the person granted it, for example an instruction in a working session.
-	Source        string    `json:"source"`
-	RepositoryIDs []string  `json:"repository_ids"`
-	Publish       bool      `json:"publish"`
-	Merge         bool      `json:"merge"`
-	ExpiresAt     time.Time `json:"expires_at"`
-	Paused        bool      `json:"paused,omitempty"`
+	Source        string   `json:"source"`
+	RepositoryIDs []string `json:"repository_ids"`
+	Publish       bool     `json:"publish"`
+	Merge         bool     `json:"merge"`
+	// ApprovePlans lets the delegate approve engineering plans of this product through the ordinary approval path.
+	ApprovePlans bool      `json:"approve_plans,omitempty"`
+	ExpiresAt    time.Time `json:"expires_at"`
+	Paused       bool      `json:"paused,omitempty"`
 }
 
 // maxDeliveryDelegation bounds how long one grant may last.
@@ -106,6 +108,21 @@ func (store *objectiveStore) setDeliveryDelegation(w http.ResponseWriter, r *htt
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"delivery_delegation": current.DeliveryDelegation})
+}
+
+// planApprovalGrant returns the product's active grant when it lets delegate approve plans. The caller must not hold
+// the plan store lock: this takes the product store's.
+func (products *productStore) planApprovalGrant(access requestAccess, delegate, productID string) (*deliveryDelegation, bool) {
+	products.mu.Lock()
+	defer products.mu.Unlock()
+	item, exists := products.items[productID]
+	grant := item.DeliveryDelegation
+	if !exists || !item.visible(access) || !item.active() || grant == nil || !grant.ApprovePlans || grant.Paused ||
+		!time.Now().UTC().Before(grant.ExpiresAt) || grant.Delegate != delegate {
+		return nil, false
+	}
+	copied := *grant
+	return &copied, true
 }
 
 // deliveryGrant finds an active grant that lets delegate act on the repository, from a product the caller may see.

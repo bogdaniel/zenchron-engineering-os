@@ -372,6 +372,16 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	access := accessFor(r)
+	// #632: a delegate approving under the product's grant is recorded as the delegate, with the granting person kept
+	// separately, never as that person.
+	var grant *deliveryDelegation
+	if delegate := strings.TrimSpace(r.URL.Query().Get("as_delegate")); delegate != "" {
+		var granted bool
+		if grant, granted = store.objectives.products.planApprovalGrant(access, delegate, item.ProductID); !granted {
+			http.Error(w, "no active delegation lets "+delegate+" approve this product's plans", http.StatusForbidden)
+			return
+		}
+	}
 	profiles := store.agentProfiles()
 	store.mu.Lock()
 	// Checked under the graph lock with the item read fresh: a dependency reopened after proposal blocks approval, and
@@ -458,6 +468,9 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	plan.Status, plan.GraphID, plan.ApprovedBy, plan.ApprovedAt = planApproved, graph.ID, cmp.Or(access.user, localOperator), &now
+	if grant != nil {
+		plan.ApprovedBy, plan.AutoApprovedBy = "delegate:"+grant.Delegate, grant.DelegatedBy
+	}
 	plan.SourceCheckRunID, plan.SourceCheckError = "", ""
 	store.graphs[graph.ID] = graph
 	if err := store.persistLocked(); err != nil {
