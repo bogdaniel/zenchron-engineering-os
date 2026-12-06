@@ -126,6 +126,11 @@ flowchart LR
 - Only the latest `proposed` revision can be approved. Approval is refused with 409 while another plan of the objective
   is executing; that graph must be cancelled first. Proposing a plan identical to the executing one returns the
   approved revision and creates nothing. Approving an approved revision returns its graph.
+- Approval also refuses with 409 when the worker reports no verify commands for the plan's repository and the plan
+  integrates (#703). That candidate could never be verified or published, so the refusal names the worker and the
+  `worker.json` entry to add. Workers report this per checkout in the heartbeat (`verification`: `configured` or
+  `missing`); an older worker that does not report it is not refused. A missing GitHub permission refuses the same way
+  ([GitHub capabilities](github-capabilities.md)).
 
 ### WorkGraph
 
@@ -226,6 +231,10 @@ flowchart LR
 ## Verification
 
 Focused Go tests, through the HTTP API with a fake GitHub (`go test ./cmd/zenchron -run '<name>' -count=1`):
+
+- `TestPlanApprovalRefusesWithoutVerificationOnTheWorker`: a worker without verify commands refuses approval, with no
+  run queued; a configured or unreported setup does not.
+  `go test ./cmd/zenchron-worker -run TestHeartbeatReportsVerificationSetup` covers the worker's report.
 
 | Test | Proves |
 |---|---|

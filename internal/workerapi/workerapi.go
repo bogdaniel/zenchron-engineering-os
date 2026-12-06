@@ -105,7 +105,15 @@ type Project struct {
 	Remote string `json:"git_remote,omitempty"`
 	// Head is the checkout's current commit.
 	Head string `json:"head,omitempty"`
+	// Verification is "configured" or "missing": whether this worker has verify commands for the repository (#703).
+	// Empty means an older worker that does not say.
+	Verification string `json:"verification,omitempty"`
 }
+
+const (
+	VerificationSetupConfigured = "configured"
+	VerificationSetupMissing    = "missing"
+)
 
 type Heartbeat struct {
 	Name            string           `json:"name"`

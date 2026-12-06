@@ -61,6 +61,8 @@ type projectRecord struct {
 	WorkerID   string    `json:"worker_id"`
 	WorkerName string    `json:"worker_name"`
 	LastSeen   time.Time `json:"last_seen"`
+	// Verification is the worker's verify-command setup for this checkout; empty when the worker does not report it.
+	Verification string `json:"verification,omitempty"`
 }
 
 type workerStatus struct {
@@ -530,6 +532,7 @@ func (registry *workerRegistry) heartbeat(w http.ResponseWriter, r *http.Request
 		registry.projects[key] = projectRecord{
 			ID: project.ID, Name: project.Name, Branch: project.Branch, GitRemote: project.Remote,
 			Head: reportedHead(project.Head), WorkerID: id, WorkerName: request.Name, LastSeen: now,
+			Verification: reportedVerification(project.Verification),
 		}
 	}
 	registered := make([]projectRecord, 0, len(request.Projects))
@@ -644,4 +647,12 @@ func reportedHead(head string) string {
 		return ""
 	}
 	return head
+}
+
+// reportedVerification keeps only the two values a worker may report; anything else is treated as not reported.
+func reportedVerification(value string) string {
+	if value == workerapi.VerificationSetupConfigured || value == workerapi.VerificationSetupMissing {
+		return value
+	}
+	return ""
 }
