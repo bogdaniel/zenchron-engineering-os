@@ -179,6 +179,25 @@ const designReferencesSchema = z.array(z.object({ id: z.string(), title: z.strin
   commit: z.string(), available: z.boolean() }));
 type DesignReference = z.infer<typeof designReferencesSchema>[number];
 
+/** WorkGraphs started per week over the last 8 weeks, as the delivery chart; undefined when none started in that window. */
+export function weeklyStartsChart(createdAt: string[], now: Date): { chart?: { label: string; points: [number, number][]; dates: string[] }; total: number } {
+  const week = 7 * 24 * 60 * 60 * 1000;
+  const end = now.getTime();
+  const counts = Array.from({ length: 8 }, () => 0);
+  for (const value of createdAt) {
+    const age = end - new Date(value).getTime();
+    const bucket = 7 - Math.floor(age / week);
+    if (age >= 0 && bucket >= 0 && bucket < 8) counts[bucket] += 1;
+  }
+  const total = counts.reduce((sum, count) => sum + count, 0);
+  if (!total) return { total };
+  const max = Math.max(...counts);
+  const format = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+  return { total, chart: { label: `WorkGraphs started per week, last 8 weeks: ${counts.join(', ')}`,
+    points: counts.map((count, index) => [Math.round(1 + index * 148 / 7), Math.round(72 - count / max * 62)] as [number, number]),
+    dates: counts.map((_, index) => format.format(new Date(end - (7 - index) * week))) } };
+}
+
 function statusLabel(status: string) {
   const text = status.replace('_', ' ');
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -274,6 +293,7 @@ function liveView(product: Product | undefined, quarter: string | undefined, fac
   const findingCount = environment?.objectives.reduce((count, item) => count + (item.findings ?? 0), 0) ?? 0;
   const handoffCount = environment?.objectives.reduce((count, item) => count + (item.handoffs ?? 0), 0) ?? 0;
 
+  const { chart: startsChart } = weeklyStartsChart(environment?.history.map((item) => item.created_at) ?? [], new Date());
   return {
     name: product?.name ?? 'No product selected',
     description: product?.description || 'Group repositories and view current engineering work.',
@@ -380,8 +400,9 @@ function liveView(product: Product | undefined, quarter: string | undefined, fac
         ? { text: 'Product knowledge is not available from this runtime.' }
         : environment.knowledge.length ? undefined : { text: 'No product or promoted organization knowledge is recorded.' }),
     },
-    delivery: { ranges: [], metrics: () => [
-      ['WorkGraphs', String(graphCount), 'current'], ['PR links', String(pullRequestCount), 'observed'],
+    // #277: a trend only from recorded WorkGraph start times; completions are not charted because no completion time
+    // is recorded, and a guessed one would be fabricated.
+    delivery: { ranges: startsChart ? ['Last 8 weeks'] : [], chart: startsChart, metrics: () => [      ['WorkGraphs', String(graphCount), 'current'], ['PR links', String(pullRequestCount), 'observed'],
       ['Findings', String(findingCount), 'recorded'], ['Handoffs', String(handoffCount), 'recorded'],
       monthlyBudgetMetric(product?.monthly_budget_cents,
         environment ? new Set(environment.history.flatMap((item) => item.run_ids)) : undefined,

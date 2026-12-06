@@ -102,6 +102,9 @@ flowchart LR
 
 Both modes:
 
+- Delivery trend (#277): in Live, Delivery Metrics charts WorkGraphs started per week over the last 8 weeks, from
+  the recorded WorkGraph creation times in the product environment. With none started in that window the card stays
+  chartless with "No time trend". Completions are not charted because no completion time is recorded.
 - Repository model (#57): `POST /api/v1/products/{id}/repository-model` queues a read-only agent run on an online product
   checkout that describes the repository's modules, dependencies between them, the tests covering each module and the
   build and test commands. The admitted model is bound to the exact commit the run read and marked as inferred, with its

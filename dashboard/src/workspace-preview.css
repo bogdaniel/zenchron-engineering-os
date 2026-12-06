@@ -248,7 +248,8 @@
 .workspace-mock-analytics:not(.with-chart) > div span { min-width: 0; }
 .workspace-mock-analytics:not(.with-chart) > div b { display: grid; min-width: 0; grid-template-columns: auto minmax(0, 1fr); gap: 0 3px; white-space: normal; }
 .workspace-mock-analytics:not(.with-chart) > div small { margin: 0; text-align: right; white-space: normal; }
-.workspace-mock-analytics svg { grid-column: 2; grid-row: 1 / span 3; width: 100%; height: 84px; overflow: visible; }
+.workspace-mock-analytics.with-chart > div span { min-width: 0; white-space: normal; }
+.workspace-mock-analytics svg { grid-column: 2; grid-row: 1 / -1; width: 100%; height: 84px; overflow: visible; }
 .workspace-mock-analytics .workspace-mock-grid path { fill: none; stroke: #302b43; stroke-width: .7; vector-effect: non-scaling-stroke; }
 .workspace-mock-analytics .workspace-mock-area { fill: url(#workspace-mock-chart-fill); stroke: none; }
 .workspace-mock-analytics .workspace-mock-line { fill: none; stroke: #ca7aff; stroke-width: 2; vector-effect: non-scaling-stroke; }
