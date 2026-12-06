@@ -258,6 +258,8 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 	}
 	var input struct {
 		CandidateSHA string `json:"candidate_sha"`
+		// AsDelegate declares the request acts under a product's delivery delegation to this delegate (#632).
+		AsDelegate string `json:"as_delegate"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
@@ -273,6 +275,17 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 	if !exists {
 		http.NotFound(w, r)
 		return
+	}
+	var grant *deliveryDelegation
+	if input.AsDelegate = strings.TrimSpace(input.AsDelegate); input.AsDelegate != "" {
+		var granted bool
+		if store.graphs != nil {
+			grant, granted = store.graphs.objectives.products.deliveryGrant(access, input.AsDelegate, before.ProjectID, false)
+		}
+		if !granted {
+			http.Error(w, "no active delivery delegation lets "+input.AsDelegate+" publish from this repository", http.StatusForbidden)
+			return
+		}
 	}
 	update := func(item *agentRun) (int, string) {
 		switch {
@@ -306,16 +319,21 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 			preauthorized = item.publicationAuthorizedFor(input.CandidateSHA, item.GraphID, planRevision, planHash)
 		}
 		if !preauthorized {
-			actor := access.user
+			actor, delegatedBy := access.user, ""
 			if !access.enforced {
 				actor = localOperator
+			}
+			if grant != nil {
+				// The delegate acts; the person who granted the delegation is recorded separately, never as the actor.
+				actor, delegatedBy = "delegate:"+grant.Delegate, grant.DelegatedBy
 			}
 			if actor == "" {
 				return http.StatusForbidden, "a signed-in person is required to authorize publication"
 			}
 			item.PublicationAuthorizations = append(item.PublicationAuthorizations, publicationAuthorization{
 				CommitSHA: input.CandidateSHA, GraphID: item.GraphID, GraphRevision: graphRevision,
-				PlanRevision: planRevision, PlanHash: planHash, By: actor, At: time.Now().UTC(), Attempt: item.Attempts})
+				PlanRevision: planRevision, PlanHash: planHash, By: actor, DelegatedBy: delegatedBy, At: time.Now().UTC(),
+				Attempt: item.Attempts})
 		}
 		if item.BranchPushed {
 			item.Publishing = true

@@ -43,9 +43,11 @@ type product struct {
 	// DesignReferences point at design documents committed to the product's repositories at exact commits (#558).
 	DesignReferences []designReference `json:"design_references,omitempty"`
 	// Delegation is the product's plan-approval delegation (#629); nil means every plan is approved by hand.
-	Delegation        *planDelegation    `json:"delegation,omitempty"`
-	KnowledgeRevision int                `json:"knowledge_revision,omitempty"`
-	Knowledge         []productKnowledge `json:"knowledge,omitempty"`
+	Delegation *planDelegation `json:"delegation,omitempty"`
+	// DeliveryDelegation is the person's bounded grant of publication (and merge) to a named delegate (#632).
+	DeliveryDelegation *deliveryDelegation `json:"delivery_delegation,omitempty"`
+	KnowledgeRevision  int                 `json:"knowledge_revision,omitempty"`
+	Knowledge          []productKnowledge  `json:"knowledge,omitempty"`
 }
 
 type productConfigurationRevision struct {
