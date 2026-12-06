@@ -30,6 +30,8 @@ type objectiveProposal struct {
 	Rationale      string   `json:"rationale"`
 	Kind           string   `json:"kind"`
 	RequirementIDs []string `json:"requirement_ids"`
+	// After lists proposals that must be approved first; the approved objective depends on theirs (#632).
+	After []string `json:"after,omitempty"`
 	// RequirementRevisions pins each delivered requirement at the revision this proposal revision was made against;
 	// approval is refused when any of them has changed since.
 	RequirementRevisions map[string]int `json:"requirement_revisions,omitempty"`
@@ -50,6 +52,8 @@ type objectiveSuggestion struct {
 	Rationale    string   `json:"rationale"`
 	Kind         string   `json:"kind"`
 	Requirements []string `json:"requirements"`
+	// After names other objectives in the same list that must be delivered first (#632).
+	After []string `json:"after,omitempty"`
 }
 
 func (item story) requirementByID(id string) (requirement, bool) {
@@ -131,6 +135,7 @@ func (item story) changedSince(ids []string, pinned map[string]int) string {
 // admitSuggestions turns an agent's suggestions into proposals and reports the ones it dropped.
 func (item *story) admitSuggestions(suggestions []objectiveSuggestion, run agentRun, pass storyDiscovery) []string {
 	var problems []string
+	added := map[string]int{}
 	for _, suggestion := range suggestions {
 		if stale := item.changedSince(suggestion.Requirements, pass.RequirementRevisions); stale != "" {
 			problems = append(problems, fmt.Sprintf("Dropped proposal %q: requirement %s changed after discovery read it",
@@ -142,6 +147,24 @@ func (item *story) admitSuggestions(suggestions []objectiveSuggestion, run agent
 			RequirementIDs: slices.Clone(suggestion.Requirements), ProposedBy: "agent:" + run.AgentName}
 		if err := item.addProposal(proposal); err != nil {
 			problems = append(problems, fmt.Sprintf("Dropped proposal %q: %s", truncateUTF8(suggestion.Title, 80), err))
+			continue
+		}
+		added[strings.ToLower(strings.TrimSpace(suggestion.Title))] = len(item.Proposals) - 1
+	}
+	// Order is resolved once every suggestion of the pass exists, so a suggestion may follow one listed after it.
+	for _, suggestion := range suggestions {
+		index, exists := added[strings.ToLower(strings.TrimSpace(suggestion.Title))]
+		if !exists {
+			continue
+		}
+		for _, title := range suggestion.After {
+			dependency, known := added[strings.ToLower(strings.TrimSpace(title))]
+			if !known || dependency == index {
+				problems = append(problems, fmt.Sprintf("Ignored order of %q: %q is not another proposal of this pass",
+					truncateUTF8(suggestion.Title, 80), truncateUTF8(title, 80)))
+				continue
+			}
+			item.Proposals[index].After = append(item.Proposals[index].After, item.Proposals[dependency].ID)
 		}
 	}
 	return problems

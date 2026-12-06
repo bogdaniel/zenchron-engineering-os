@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -112,7 +113,18 @@ func (store *storyStore) approveProposal(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "requirement "+stale+" changed after this proposal was made; edit or re-propose it so the change is reviewed", http.StatusConflict)
 		return
 	}
-	created, status, err := store.objectives.insert(access, item.workItemFor(proposal, by, input.ParentID))
+	var dependsOn []string
+	for _, id := range proposal.After {
+		before := item.Proposals[slices.IndexFunc(item.Proposals, func(other objectiveProposal) bool { return other.ID == id })]
+		if before.Status != proposalApproved || before.ObjectiveID == "" {
+			http.Error(w, "approve "+strconv.Quote(before.Title)+" first: this proposal is ordered after it", http.StatusConflict)
+			return
+		}
+		dependsOn = append(dependsOn, before.ObjectiveID)
+	}
+	work := item.workItemFor(proposal, by, input.ParentID)
+	work.DependsOn = dependsOn
+	created, status, err := store.objectives.insert(access, work)
 	if err != nil {
 		http.Error(w, err.Error(), status)
 		return

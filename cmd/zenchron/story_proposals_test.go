@@ -87,3 +87,32 @@ func TestStoryDiscoverySuggestsObjectivesOnlyForConfirmedRequirements(t *testing
 		t.Fatalf("admitted proposals = %#v, problems %v", admitted.Proposals, admitted.Discoveries[0].Problems)
 	}
 }
+
+// #632: discovery's ordering of objectives survives into the approved objectives, and approval out of order is refused.
+func TestSuggestedObjectiveOrderBecomesDependencies(t *testing.T) {
+	harness := newGraphHarness(t)
+	item, confirmed, _ := proposalStory(t, harness)
+	stories := harness.store.stories
+	stories.mu.Lock()
+	stored := stories.items[item.ID]
+	problems := stored.admitSuggestions([]objectiveSuggestion{
+		{Title: "Checkout", Kind: kindObjective, Requirements: []string{confirmed}, After: []string{"Catalog", "Nowhere"}},
+		{Title: "Catalog", Kind: kindObjective, Requirements: []string{confirmed}},
+	}, agentRun{AgentName: "Planner"}, storyDiscovery{RequirementRevisions: stored.requirementRevisions()})
+	stories.items[item.ID] = stored
+	stories.mu.Unlock()
+	checkout, catalog := stored.Proposals[0], stored.Proposals[1]
+	if len(checkout.After) != 1 || checkout.After[0] != catalog.ID || len(problems) != 1 || !strings.Contains(problems[0], "Nowhere") {
+		t.Fatalf("order = %#v, problems = %v", checkout.After, problems)
+	}
+	proposals := "/api/v1/stories/" + item.ID + "/proposals/"
+	if response := harness.call(http.MethodPost, proposals+checkout.ID+"/approve", `{"expected_revision":1}`); response.Code != http.StatusConflict ||
+		!strings.Contains(response.Body.String(), "approve \"Catalog\" first") {
+		t.Fatalf("approving out of order = %d %s", response.Code, response.Body.String())
+	}
+	harness.call(http.MethodPost, proposals+catalog.ID+"/approve", `{"expected_revision":1}`)
+	harness.call(http.MethodPost, proposals+checkout.ID+"/approve", `{"expected_revision":1}`)
+	if work, exists := harness.store.graphs.objectives.get(checkout.ID); !exists || len(work.DependsOn) != 1 || work.DependsOn[0] != catalog.ID {
+		t.Fatalf("checkout objective = %#v", work)
+	}
+}
