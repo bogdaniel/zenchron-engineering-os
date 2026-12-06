@@ -385,8 +385,9 @@ func (profile agentProfile) contentDigest() string {
 		Tools        []string      `json:"tools"`
 		Persona      *agentPersona `json:"persona,omitempty"`
 		Instructions []string      `json:"instructions,omitempty"`
+		Context      string        `json:"context_policy,omitempty"`
 	}{profile.ID, profile.Version, profile.Provider, profile.Model, profile.SystemPrompt, profile.GoalPrompt, profile.Tools, profile.PersonaSnapshot,
-		packDigests(profile.InstructionSnapshots)})
+		packDigests(profile.InstructionSnapshots), contextPolicyRef(profile.ContextPolicySnapshot)})
 	digest := sha256.Sum256(data)
 	return hex.EncodeToString(digest[:])
 }
@@ -398,4 +399,12 @@ func packDigests(packs []instructionPack) []string {
 		digests = append(digests, pack.ID+"@"+pack.Digest)
 	}
 	return digests
+}
+
+// contextPolicyRef names a frozen context policy by ID and digest for the profile digest.
+func contextPolicyRef(policy *contextPolicy) string {
+	if policy == nil {
+		return ""
+	}
+	return policy.ID + "@" + policy.Digest
 }

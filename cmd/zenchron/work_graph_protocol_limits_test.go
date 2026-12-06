@@ -57,10 +57,10 @@ func TestReviewerSeesTheDecisionGivenToTheWorkItReviews(t *testing.T) {
 		{Key: "docs", Kind: unitProduce}, {Key: "other", Kind: unitReview, DependsOn: []string{"docs"}}}}
 	graph.Messages = []graphMessage{{Type: messageDecisionResolution, From: "operator", To: []string{"fix"}, By: "owner",
 		Body: "verify the end-to-end check in CI"}}
-	if inbox := graph.inbox(graph.unit("check")); !strings.Contains(inbox, "verify the end-to-end check in CI") {
+	if inbox := graph.inbox(graph.unit("check"), true); !strings.Contains(inbox, "verify the end-to-end check in CI") {
 		t.Fatalf("reviewer inbox lacks the decision: %q", inbox)
 	}
-	if inbox := graph.inbox(graph.unit("other")); strings.Contains(inbox, "verify the end-to-end check in CI") {
+	if inbox := graph.inbox(graph.unit("other"), true); strings.Contains(inbox, "verify the end-to-end check in CI") {
 		t.Fatalf("an unrelated reviewer saw the decision: %q", inbox)
 	}
 	if !strings.Contains(plannerContract, "never as a produce or review criterion") {
@@ -76,10 +76,10 @@ func TestIntegratedReviewerSeesDecisionsForCombinedWork(t *testing.T) {
 		{Key: "extra", Kind: unitProduce}, {Key: "other", Kind: unitReview, DependsOn: []string{"extra"}}}}
 	graph.Messages = []graphMessage{{Type: messageDecisionResolution, From: "operator", To: []string{"fix"}, By: "owner",
 		Body: "keep the legacy flag"}}
-	if inbox := graph.inbox(graph.unit("final")); !strings.Contains(inbox, "keep the legacy flag") {
+	if inbox := graph.inbox(graph.unit("final"), true); !strings.Contains(inbox, "keep the legacy flag") {
 		t.Fatalf("integrated reviewer inbox lacks the decision: %q", inbox)
 	}
-	if inbox := graph.inbox(graph.unit("other")); strings.Contains(inbox, "keep the legacy flag") {
+	if inbox := graph.inbox(graph.unit("other"), true); strings.Contains(inbox, "keep the legacy flag") {
 		t.Fatalf("an unrelated reviewer saw the decision: %q", inbox)
 	}
 }

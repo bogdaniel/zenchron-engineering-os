@@ -27,8 +27,11 @@ type agentProfile struct {
 	// InstructionPackIDs reference operator-owned instruction packs; InstructionSnapshots freezes them into a plan (#54).
 	InstructionPackIDs   []string          `json:"instruction_pack_ids,omitempty"`
 	InstructionSnapshots []instructionPack `json:"instruction_snapshots,omitempty"`
-	Version              int               `json:"version"`
-	UpdatedAt            time.Time         `json:"updated_at"`
+	// ContextPolicyID references an operator-owned context policy; ContextPolicySnapshot freezes it into a plan (#54).
+	ContextPolicyID       string         `json:"context_policy_id,omitempty"`
+	ContextPolicySnapshot *contextPolicy `json:"context_policy_snapshot,omitempty"`
+	Version               int            `json:"version"`
+	UpdatedAt             time.Time      `json:"updated_at"`
 	// CreatedBy is the GitHub login that created the profile under an access policy. Every signed-in
 	// user may read and run a profile; only its creator or an administrator may change it.
 	CreatedBy string `json:"created_by,omitempty"`
@@ -46,6 +49,7 @@ type agentProfileInput struct {
 	PersonaID    string   `json:"persona_id,omitempty"`
 	// InstructionPackIDs may name only packs the operator already created and enabled.
 	InstructionPackIDs []string `json:"instruction_pack_ids,omitempty"`
+	ContextPolicyID    string   `json:"context_policy_id,omitempty"`
 }
 
 type agentProfileStore struct {
@@ -53,14 +57,16 @@ type agentProfileStore struct {
 	items    map[string]agentProfile
 	personas map[string]agentPersona
 	packs    map[string]instructionPack
-	path     string
+	// contextPolicies are operator-owned context selection rules.
+	contextPolicies map[string]contextPolicy
+	path            string
 }
 
 const maxAgentTools = 6
 
 func newAgentProfileStore() *agentProfileStore {
 	return &agentProfileStore{items: make(map[string]agentProfile), personas: make(map[string]agentPersona),
-		packs: make(map[string]instructionPack)}
+		packs: make(map[string]instructionPack), contextPolicies: make(map[string]contextPolicy)}
 }
 
 func openAgentProfileStore(path string) (*agentProfileStore, error) {
@@ -71,6 +77,7 @@ func openAgentProfileStore(path string) (*agentProfileStore, error) {
 		Items    map[string]agentProfile    `json:"items"`
 		Personas map[string]agentPersona    `json:"personas,omitempty"`
 		Packs    map[string]instructionPack `json:"instruction_packs,omitempty"`
+		Policies map[string]contextPolicy   `json:"context_policies,omitempty"`
 	}
 	exists, err := loadStateFile(path, &state)
 	if err != nil {
@@ -95,6 +102,11 @@ func openAgentProfileStore(path string) (*agentProfileStore, error) {
 			return nil, fmt.Errorf("load agent profiles: invalid instruction pack %q", id)
 		}
 	}
+	for id, item := range state.Policies {
+		if id != item.ID || !validStoredContextPolicy(item) {
+			return nil, fmt.Errorf("load agent profiles: invalid context policy %q", id)
+		}
+	}
 	for id, item := range state.Items {
 		if id != item.ID || !validStoredAgentProfile(item) || item.PersonaID != "" && state.Personas[item.PersonaID].ID == "" {
 			return nil, fmt.Errorf("load agent profiles: invalid record %q", id)
@@ -104,6 +116,9 @@ func openAgentProfileStore(path string) (*agentProfileStore, error) {
 	store.personas = state.Personas
 	if state.Packs != nil {
 		store.packs = state.Packs
+	}
+	if state.Policies != nil {
+		store.contextPolicies = state.Policies
 	}
 	return store, nil
 }
@@ -117,7 +132,8 @@ func (store *agentProfileStore) persistLocked() error {
 		Items    map[string]agentProfile    `json:"items"`
 		Personas map[string]agentPersona    `json:"personas,omitempty"`
 		Packs    map[string]instructionPack `json:"instruction_packs,omitempty"`
-	}{stateFileVersion, store.items, store.personas, store.packs})
+		Policies map[string]contextPolicy   `json:"context_policies,omitempty"`
+	}{stateFileVersion, store.items, store.personas, store.packs, store.contextPolicies})
 }
 
 func validStoredAgentProfile(item agentProfile) bool {
@@ -197,6 +213,11 @@ func (store *agentProfileStore) create(w http.ResponseWriter, r *http.Request) {
 	profile.CreatedBy = accessFor(r).user
 	profile.UpdatedAt = time.Now().UTC()
 	store.mu.Lock()
+	if !store.contextPolicyBindingValidLocked(profile.ContextPolicyID) {
+		store.mu.Unlock()
+		http.Error(w, "context_policy_id must name an active context policy", http.StatusBadRequest)
+		return
+	}
 	if !store.packBindingsValidLocked(profile.InstructionPackIDs) {
 		store.mu.Unlock()
 		http.Error(w, "instruction_pack_ids must name at most 4 active instruction packs", http.StatusBadRequest)
@@ -249,6 +270,11 @@ func (store *agentProfileStore) update(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "only the profile's creator or an administrator can change it", http.StatusForbidden)
 		return
 	}
+	if !store.contextPolicyBindingValidLocked(profile.ContextPolicyID) {
+		store.mu.Unlock()
+		http.Error(w, "context_policy_id must name an active context policy", http.StatusBadRequest)
+		return
+	}
 	if !store.packBindingsValidLocked(profile.InstructionPackIDs) {
 		store.mu.Unlock()
 		http.Error(w, "instruction_pack_ids must name at most 4 active instruction packs", http.StatusBadRequest)
@@ -294,6 +320,7 @@ func (store *agentProfileStore) snapshot(profile agentProfile) agentProfile {
 	profile.Tools = append([]string{}, profile.Tools...)
 	store.mu.RLock()
 	profile.InstructionSnapshots = store.packSnapshotsLocked(profile.InstructionPackIDs)
+	profile.ContextPolicySnapshot = store.contextPolicySnapshotLocked(profile.ContextPolicyID)
 	store.mu.RUnlock()
 	if profile.PersonaID == "" {
 		return profile
@@ -322,10 +349,11 @@ func (store *agentProfileStore) activeSnapshot(profile agentProfile) (agentProfi
 		persona.Responsibilities = append([]string{}, persona.Responsibilities...)
 		profile.PersonaSnapshot = &persona
 	}
-	if !store.packBindingsValidLocked(profile.InstructionPackIDs) {
+	if !store.packBindingsValidLocked(profile.InstructionPackIDs) || !store.contextPolicyBindingValidLocked(profile.ContextPolicyID) {
 		return agentProfile{}, false
 	}
 	profile.InstructionSnapshots = store.packSnapshotsLocked(profile.InstructionPackIDs)
+	profile.ContextPolicySnapshot = store.contextPolicySnapshotLocked(profile.ContextPolicyID)
 	profile.Tools = append([]string{}, profile.Tools...)
 	return profile, true
 }
@@ -336,7 +364,8 @@ func (input agentProfileInput) profile(w http.ResponseWriter) (agentProfile, boo
 		Provider: strings.TrimSpace(input.Provider), Model: strings.TrimSpace(input.Model),
 		Status: input.Status, SystemPrompt: strings.TrimSpace(input.SystemPrompt),
 		GoalPrompt: strings.TrimSpace(input.GoalPrompt), Tools: append([]string{}, input.Tools...),
-		PersonaID: strings.ToLower(strings.TrimSpace(input.PersonaID)),
+		PersonaID:       strings.ToLower(strings.TrimSpace(input.PersonaID)),
+		ContextPolicyID: strings.ToLower(strings.TrimSpace(input.ContextPolicyID)),
 	}
 	for _, id := range input.InstructionPackIDs {
 		if id = strings.ToLower(strings.TrimSpace(id)); !slices.Contains(profile.InstructionPackIDs, id) {
