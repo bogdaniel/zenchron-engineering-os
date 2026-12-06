@@ -58,6 +58,8 @@ type planUnit struct {
 	ProfileVersion int    `json:"profile_version,omitempty"`
 	PersonaID      string `json:"persona_id,omitempty"`
 	PersonaVersion int    `json:"persona_version,omitempty"`
+	// AssignmentReason explains a profile chosen among several eligible ones for the unit's role (#54).
+	AssignmentReason string `json:"assignment_reason,omitempty"`
 }
 
 // planProposal is the part of a plan a planner model or an operator writes. Nothing in it executes

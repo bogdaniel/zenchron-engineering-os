@@ -45,6 +45,11 @@ flowchart LR
 
 ## Behavior
 
+- Role resolution (#54): a step may name a persona (its role) instead of a profile. When the persona has several
+  eligible profiles (active, CLI-backed, and allowed to write code for producing steps or not allowed to for review
+  steps), compilation chooses the one with the fewest tools, then by name, and records the reason on the plan unit
+  ("persona … has 2 eligible profiles; chose … which has the fewest tools"). The Plan tab shows it as "Why this
+  profile". The plan is still approved by a person (or a delegation) before anything runs.
 - **Purpose** (#625): the New Workflow dialog sets a fixed scope: Engineering (compiles into plans and WorkGraphs),
   Discovery, Decomposition or Acceptance. Only engineering workflows can be product defaults, item bindings or compiled
   plans. Older workflows without a scope are engineering.

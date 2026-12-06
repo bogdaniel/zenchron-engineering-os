@@ -29,6 +29,7 @@ export function UnitFacts({ unit, agent, planned = false, live = false }: {
         ? <a href={livePageHref('agents', { profile: unit.agent_id })}>{agent || unit.agent_id}</a> : agent || 'Unassigned'}</span>
       {unit.profile_version && <span>{planned ? 'Planned profile' : 'Recorded profile'} v{unit.profile_version}</span>}
       {unit.persona_id && <span>{planned ? 'Planned persona' : 'Recorded persona'} {unit.persona_id} · v{unit.persona_version ?? 'unknown'}</span>}
+      {unit.assignment_reason && <span>Why this profile: {unit.assignment_reason}</span>}
       {unit.depends_on.length > 0 && <span>after {unit.depends_on.join(', ')}</span>}
       {unit.capabilities.length > 0 && <span>needs {unit.capabilities.join(', ')}</span>}
     </span>
