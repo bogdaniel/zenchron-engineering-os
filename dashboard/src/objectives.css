@@ -103,6 +103,7 @@
 .grid-progress .mantine-Progress-root { width: 100%; height: 4px; }
 .grid-progress span { color: #c4bed1; font-size: 10px; line-height: 1; }
 .objective-load-error { display: flex; height: 100%; align-items: center; justify-content: center; gap: 12px; color: #ed8096; font-size: 12px; }
+.objective-load-error.pending { color: #aaa5b9; }
 .objective-load-error .mantine-Button-root { min-height: 32px; color: #e5d3ff; }
 .objective-detail-panel { padding: 13px; }
 .objective-preview-layout .objective-detail-panel { display: flex; min-height: 0; flex-direction: column; overflow: hidden; }

@@ -328,7 +328,7 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
             </div>
             <div className={`objective-grid-wrap objective-view-${view}`}>
               {source.loading
-                ? <div className="objective-load-error" role="status">Loading objectives…</div>
+                ? <div className="objective-load-error pending" role="status">Loading objectives…</div>
                 : listUnavailable ? <div className="objective-load-error" role="alert">
                   <span>Could not load objectives.</span>
                   <Button variant="subtle" onClick={source.retry}>Retry loading objectives</Button>
