@@ -147,7 +147,8 @@ test files cover each module and the commands that build and test it. Where the 
 owners (CODEOWNERS or similar), data stores (migrations, tables, files; sensitive when it holds personal or secret
 data), runtime units (services, containers, workflows) and up to 60 notable past changes per the git history,
 each with its commit SHA or #pull-request number. Report only what you verified in the files;
-leave out what you could not confirm. Do not change files.`
+leave out what you could not confirm. Use exactly the members shown above (for example, "commands" has only "build"
+and "test"); any other member rejects the whole model. Do not change files.`
 
 // requestRepositoryModel queues a read-only run that describes one of the product's repositories.
 func (store *objectiveStore) requestRepositoryModel(w http.ResponseWriter, r *http.Request) {
