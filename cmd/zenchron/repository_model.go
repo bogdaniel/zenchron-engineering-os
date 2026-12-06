@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -68,7 +69,17 @@ type repositoryModelResult struct {
 		Kind   string `json:"kind"`
 		Module string `json:"module"`
 	} `json:"runtime,omitempty"`
+	// History is the historical change graph (#57): notable past changes to a module, each naming the commit or
+	// pull request it was read from, so planning can check the claim instead of trusting it.
+	History []struct {
+		Module string `json:"module"`
+		Ref    string `json:"ref"`
+		Note   string `json:"note"`
+	} `json:"history,omitempty"`
 }
+
+// historyRefPattern accepts a full or abbreviated commit SHA or a #number pull request or issue reference.
+var historyRefPattern = regexp.MustCompile(`^([0-9a-f]{7,40}|#[0-9]{1,7})$`)
 
 func (result repositoryModelResult) problem() error {
 	if len(result.Modules) == 0 || len(result.Modules) > 60 || len(result.Dependencies) > 200 || len(result.Tests) > 60 {
@@ -107,6 +118,14 @@ func (result repositoryModelResult) problem() error {
 			return fmt.Errorf("data entries must name a listed module and a store of at most 200 bytes")
 		}
 	}
+	if len(result.History) > 60 {
+		return fmt.Errorf("a repository model lists at most 60 history entries")
+	}
+	for _, change := range result.History {
+		if !paths[change.Module] || !historyRefPattern.MatchString(change.Ref) || change.Note == "" || len(change.Note) > 300 {
+			return fmt.Errorf("history entries must name a listed module, a commit SHA or #number, and a note of at most 300 bytes")
+		}
+	}
 	for _, unit := range result.Runtime {
 		if !paths[unit.Module] || unit.Name == "" || len(unit.Name) > 100 || len(unit.Kind) > 40 {
 			return fmt.Errorf("runtime units must name a listed module and a name of at most 100 bytes")
@@ -120,12 +139,14 @@ const repositoryModelContract = resultContract + "```" + workerapi.ResultFence +
 "dependencies":[{"from":"cmd/server","to":"internal/store"}],"tests":[{"module":"internal/store","paths":["internal/store/store_test.go"]}],
 "commands":{"build":"...","test":"..."},"owners":[{"module":"internal/store","owners":["@team"]}],
 "data":[{"module":"internal/store","store":"orders table (migrations/001.sql)","sensitive":true}],
-"runtime":[{"name":"api","kind":"container","module":"cmd/server"}]}}
+"runtime":[{"name":"api","kind":"container","module":"cmd/server"}],
+"history":[{"module":"internal/store","ref":"#42","note":"retry bug fixed after duplicate writes"}]}}
 ` + "```" + `
 Read the repository and describe its main modules (directories, at most 60), which modules depend on which, which
 test files cover each module and the commands that build and test it. Where the repository declares them, also list
 owners (CODEOWNERS or similar), data stores (migrations, tables, files; sensitive when it holds personal or secret
-data) and runtime units (services, containers, workflows). Report only what you verified in the files;
+data), runtime units (services, containers, workflows) and up to 60 notable past changes per the git history,
+each with its commit SHA or #pull-request number. Report only what you verified in the files;
 leave out what you could not confirm. Do not change files.`
 
 // requestRepositoryModel queues a read-only run that describes one of the product's repositories.
@@ -280,6 +301,9 @@ func (product product) repositoryModelSummary() string {
 		}
 		for _, entry := range model.Model.Owners {
 			fmt.Fprintf(&summary, "- owners of %s: %s\n", entry.Module, strings.Join(entry.Owners, ", "))
+		}
+		for _, change := range model.Model.History {
+			fmt.Fprintf(&summary, "- history of %s (%s): %s\n", change.Module, change.Ref, change.Note)
 		}
 		for _, unit := range model.Model.Runtime {
 			fmt.Fprintf(&summary, "- runtime %s (%s) from %s\n", unit.Name, unit.Kind, unit.Module)
