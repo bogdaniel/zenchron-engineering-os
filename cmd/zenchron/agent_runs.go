@@ -79,7 +79,7 @@ type agentRun struct {
 	Publication       string `json:"publication,omitempty"`
 	// Evidence records checks of the exact candidate beyond verification, such as browser checks (#705).
 	Evidence []runEvidence `json:"evidence,omitempty"`
-	// MergeAudit records a merge performed under a delivery delegation (#632).
+	// MergeAudit records a merge Zenchron performed: by a delegate (#632) or by the signed-in operator (#721).
 	MergeAudit       *mergeRecord      `json:"merge_audit,omitempty"`
 	Usage            *workerapi.Usage  `json:"usage,omitempty"`
 	AttemptLog       []agentRunAttempt `json:"attempt_log,omitempty"`
