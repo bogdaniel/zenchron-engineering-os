@@ -19,7 +19,7 @@ type discoveredProject struct {
 	Name   string `json:"name"`
 	Branch string `json:"branch"`
 	Remote string `json:"git_remote,omitempty"`
-	// Head is the checked-out commit, the source baseline a plan proposed against this checkout records.
+	// Head is the source baseline a plan proposed against this checkout records (see planningHead).
 	Head string `json:"head,omitempty"`
 	Path string `json:"-"`
 }
@@ -64,10 +64,33 @@ func isGitCheckout(path string) bool {
 }
 
 func projectAt(path, workerID string) discoveredProject {
+	branch := currentBranch(path)
 	return discoveredProject{
 		ID: stableID(workerID + "\x00" + path), Name: filepath.Base(path),
-		Branch: currentBranch(path), Remote: gitRemote(path), Head: gitHead(path), Path: path,
+		Branch: branch, Remote: gitRemote(path), Head: planningHead(path, branch), Path: path,
 	}
+}
+
+// planningHead is the commit work on this checkout builds from, which plans record as their source: the checked-out
+// commit, or origin's last fetched commit of the branch when the checkout is strictly behind it, since runs then start
+// from origin's verified commit and never move the local branch (#722).
+func planningHead(path, branch string) string {
+	head := gitHead(path)
+	if head == "" || branch == "" || branch == "Unknown" || branch == "Detached HEAD" {
+		return head
+	}
+	origin, err := gitOutput(context.Background(), "-C", path, "rev-parse", "--verify", "--quiet",
+		"refs/remotes/origin/"+branch+"^{commit}")
+	origin = strings.TrimSpace(origin)
+	if err != nil || origin == "" || origin == head {
+		return head
+	}
+	// Not an ancestor (ahead or diverged) and a Git failure both keep the checkout's own head: never a guess.
+	// ponytail: two git processes per behind-check on every heartbeat; batch with for-each-ref if roots grow large.
+	if _, err := gitOutput(context.Background(), "-C", path, "merge-base", "--is-ancestor", head, origin); err != nil {
+		return head
+	}
+	return origin
 }
 
 func gitHead(path string) string {

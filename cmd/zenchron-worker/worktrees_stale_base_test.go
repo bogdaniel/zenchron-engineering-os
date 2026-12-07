@@ -286,3 +286,34 @@ func TestRunOnABehindBaseReportsOriginsCommit(t *testing.T) {
 		t.Fatal("the run moved the local base branch")
 	}
 }
+
+// #722: a checkout strictly behind origin reports origin's fetched commit as its head, the commit work builds from,
+// so a plan proposed after a merge is not stale; an ahead checkout keeps its own head.
+func TestProjectHeadFollowsOriginWhenTheCheckoutIsOnlyBehind(t *testing.T) {
+	_, checkout, commit := staleBaseFixture(t)
+	local := strings.TrimSpace(runGit(t, checkout, "rev-parse", "HEAD"))
+	if head := projectAt(checkout, workerTestID).Head; head != local {
+		t.Fatalf("before a fetch, head = %s, want the checkout's %s", head, local)
+	}
+	runGit(t, checkout, "fetch", "--quiet", "origin")
+	origin := strings.TrimSpace(runGit(t, checkout, "rev-parse", "origin/main"))
+	if head := projectAt(checkout, workerTestID).Head; head != origin {
+		t.Fatalf("behind origin, head = %s, want origin's %s", head, origin)
+	}
+	// Diverged: a local commit on the stale base keeps the checkout's own head.
+	commit(checkout, "diverged", false)
+	diverged := strings.TrimSpace(runGit(t, checkout, "rev-parse", "HEAD"))
+	if head := projectAt(checkout, workerTestID).Head; head != diverged {
+		t.Fatalf("diverged from origin, head = %s, want the checkout's %s", head, diverged)
+	}
+	runGit(t, checkout, "reset", "--quiet", "--hard", "origin/main")
+	commit(checkout, "local-only", false)
+	ahead := strings.TrimSpace(runGit(t, checkout, "rev-parse", "HEAD"))
+	if head := projectAt(checkout, workerTestID).Head; head != ahead {
+		t.Fatalf("ahead of origin, head = %s, want the checkout's %s", head, ahead)
+	}
+	runGit(t, checkout, "checkout", "--quiet", "--detach", local)
+	if head := projectAt(checkout, workerTestID).Head; head != local {
+		t.Fatalf("detached, head = %s, want the checked-out %s", head, local)
+	}
+}
