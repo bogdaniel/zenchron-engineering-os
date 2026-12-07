@@ -45,3 +45,34 @@ test('Live GitHub issue dialog creates an issue and the Structure card shows the
   await expect(structure.getByRole('button', { name: 'Refresh GitHub issue acme/shop#101' })).toBeVisible();
   await structure.screenshot({ path: testInfo.outputPath('github-issue-structure.png') });
 });
+
+test('Live Structure card shows a GitHub edit conflict with both versions and resolves it', async ({ page }, testInfo) => {
+  const resolved: unknown[] = [];
+  const conflicted = { ...task, kind: 'task', github_issue: { repository: 'acme/shop', number: 101,
+    url: 'https://github.com/acme/shop/issues/101', title: 'Couriers (edited)', state: 'open', synced_at: '2026-12-05T10:00:00Z',
+    created_by_zenchron: true, sync_state: 'conflict', conflict_at: '2026-12-05T10:00:00Z', github_title: 'Couriers (edited)',
+    github_body: 'Rates by zone.\n\n<!-- zenchron:work-item ' + task.id + ' -->' } };
+  await page.route('**/api/v1/**', (route) => route.fulfill(json([])));
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill(json({ authenticated: true, local: true, login: 'Local workspace' })));
+  await page.route('**/api/v1/objectives', (route) => route.fulfill(json([conflicted])));
+  await page.route(`**/api/v1/objectives/${task.id}/github-issue/resolve`, async (route) => {
+    resolved.push(route.request().postDataJSON());
+    await route.fulfill(json(task));
+  });
+  for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto(`http://zenchron.test:${Number((globalThis as { process?: { env?: Record<string, string> } }).process?.env
+      ?.ZENCHRON_E2E_DASHBOARD_PORT) || 4173}/?objective=${task.id}#objectives`);
+    await page.getByRole('tab', { name: 'Structure', exact: true }).click();
+    const conflict = page.getByRole('region', { name: 'Structure' }).getByRole('group', { name: 'GitHub issue text conflict' });
+    await expect(conflict).toContainText('Zenchron will not overwrite it');
+    await expect(conflict).toContainText('“Couriers” · Quote rates.');
+    await expect(conflict).toContainText('“Couriers (edited)” · Rates by zone.');
+    await expect(conflict).not.toContainText('zenchron:work-item');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+    await conflict.screenshot({ path: testInfo.outputPath(`github-issue-conflict-${viewport.width}.png`) });
+  }
+  await page.getByRole('button', { name: 'Keep GitHub version' }).click();
+  await expect.poll(() => resolved).toEqual([{ keep: 'github' }]);
+  await expect(page.getByRole('button', { name: 'Re-apply Zenchron version' })).toBeVisible();
+});

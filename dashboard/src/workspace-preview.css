@@ -344,6 +344,8 @@
 .story-requirement-head, .story-requirement-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .story-requirement-head small { color: #a7a1b8; }
 .story-discoveries li { display: grid; gap: 2px; }
+.story-discovery-decision { display: grid; gap: 4px; }
+.story-discovery-decision p { margin: 0; overflow-wrap: anywhere; }
 .story-discovery-request { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 6px; }
 .story-discovery-request [role="alert"] { grid-column: 1 / -1; }
 @media (max-width: 700px) { .story-discovery-request { grid-template-columns: minmax(0, 1fr); } }
@@ -364,6 +366,10 @@
 .objective-github-issue small { color: #a7a1b8; }
 .objective-github-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 6px; margin: 8px 0; }
 .objective-github-issue .mantine-Button-root { height: auto; padding: 0 4px; font-size: 10.5px; }
+.objective-github-conflict { flex-basis: 100%; display: grid; gap: 4px; min-width: 0; }
+.objective-github-conflict dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; margin: 0; }
+.objective-github-conflict dd { margin: 0; overflow-wrap: anywhere; }
+.objective-github-conflict-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .requirement-coverage { margin: 0 0 10px; padding-top: 0; border-top: 0; font-size: 11px; }
 .requirement-coverage ul ul { margin: 0; padding-left: 16px; }
 .objective-delivery { margin-bottom: 10px; font-size: 11px; }

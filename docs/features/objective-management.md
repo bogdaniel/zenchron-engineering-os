@@ -24,6 +24,8 @@ flowchart LR
     Live -->|"POST /api/v1/objectives"| API
     Live -->|"PATCH /api/v1/objectives/{id}"| API
     Detail -->|"Decompose into Tasks… · POST /api/v1/objectives/{id}/decomposition"| API
+    Detail -->|"Structure card · POST /api/v1/objectives/{id}/github-issue/refresh and /resolve"| API
+    API -->|"GET issue; PATCH title and body only on resolve keep=zenchron"| GitHub[GitHub issues API]
     API -->|"read-only agent run; admitted on the next GET"| Runs[(agent-runs.json)]
     API -->|"admission reads each existing_issue · GET /repos/{owner}/{repo}/issues/{n}"| GitHub[GitHub issues API]
     API --> Store[(Versioned JSON snapshot)]
@@ -172,6 +174,17 @@ flowchart LR
   GitHub sub-issue of it, and the Structure card says "sub-issue of #N". If GitHub refuses (for example, sub-issues
   disabled), the link is kept and the reason is shown. Children linked before their parent are not attached
   retroactively.
+- Issue edit conflicts (#628): a link to an issue Zenchron created stores a SHA-256 of the title and body Zenchron last
+  wrote (`last_written_hash`). Refresh never writes to GitHub; when GitHub's title or body differs from that hash it
+  records `sync_state: "conflict"`, the time it was first seen (`conflict_at`) and GitHub's text (`github_title`,
+  `github_body`), and keeps the user-authored text. `POST /api/v1/objectives/{id}/github-issue/resolve` with
+  `{"keep": "github"}` adopts GitHub's current text as the new baseline without writing; `{"keep": "zenchron"}`
+  writes the item's current title and description (with the marker) back and records the published revision. Only a
+  local or signed-in person may resolve: `as_delegate` and non-local unauthenticated callers get 403. Links created
+  before hashes existed load as `sync_state: "unknown"` (no conflict can be detected) until a person adopts GitHub's
+  text. Linked (not created) issues have no baseline and are never compared. The Structure card shows both versions
+  summarized with **Keep GitHub version** and **Re-apply Zenchron version** (Live); Mock shows an illustrative,
+  disabled conflict. Zenchron does not yet push later item edits to an in-sync issue on its own.
 - Specifications (#628): **Write specification…** (Live, product items) queues an ordinary agent run with a
   file-writing profile on an online product checkout. The run writes `docs/specs/<id>.md` containing the title, the
   description, the item revision, and each confirmed requirement statement with its acceptance criteria at the
@@ -230,8 +243,9 @@ flowchart LR
   leaves the independent sibling's graph running while the dependant stays blocked with "waits for <title>"; a child
   waiting on a decision request does not stop the sibling's runs from being claimed).
 
-- `go test ./cmd/zenchron -run TestWorkItemGitHubIssues -count=1` (fake GitHub API: link, duplicate refusal,
-  marker-based idempotent creation, refresh) and `npm run test:e2e -- e2e/objective-github-issue.spec.ts`
+- `go test ./cmd/zenchron -run TestWorkItemGitHubIssue -count=1` (fake GitHub API: link, duplicate refusal,
+  marker-based idempotent creation, refresh, edit conflicts without overwrite, both resolutions, person-only
+  refusal, legacy links without a hash) and `npm run test:e2e -- e2e/objective-github-issue.spec.ts`
   (intercepted API).
 
 - `go test ./cmd/zenchron -run TestObjectiveDecomposition -count=1` (includes issue reuse and its refusals) and
