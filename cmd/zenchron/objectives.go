@@ -367,7 +367,6 @@ func (store *objectiveStore) contribute(access requestAccess, id, kind, productI
 	case item.Status == "cancelled":
 		return objective{}, http.StatusConflict, fmt.Errorf("the work item is cancelled; choose another or create a new one")
 	}
-	previous := item
 	item.RequirementRefs = slices.Clone(item.RequirementRefs)
 	scopeChanged := false
 	for _, ref := range refs {
@@ -389,6 +388,8 @@ func (store *objectiveStore) contribute(access requestAccess, id, kind, productI
 	if !scopeChanged && recorded {
 		return item, 0, nil
 	}
+	// One bound serves both: an item takes at most maxProposalRequirements requirements, and each contribution adds or
+	// re-pins at least one, so a full item has no room for a further contribution either.
 	if len(item.RequirementRefs) > maxProposalRequirements || len(item.Contributions) >= maxProposalRequirements {
 		return objective{}, http.StatusConflict, fmt.Errorf("the work item would carry more than %d requirements or contributions", maxProposalRequirements)
 	}
@@ -411,7 +412,7 @@ func (store *objectiveStore) contribute(access requestAccess, id, kind, productI
 	store.items[id] = item
 	if err := store.persistLocked(); err != nil {
 		store.items = snapshot
-		return previous, http.StatusInternalServerError, fmt.Errorf("could not persist objective")
+		return objective{}, http.StatusInternalServerError, fmt.Errorf("could not persist objective")
 	}
 	return item, 0, nil
 }
