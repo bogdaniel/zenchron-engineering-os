@@ -73,7 +73,7 @@ export type WorkspaceView = {
   };
   releases: { rows: { name: string; state: string; version: string; progress: number; tone: string }[]; note?: WorkspaceNote };
   decisions: { rows: { name: string; state: string; time?: string; href?: string }[]; note?: WorkspaceNote };
-  history: { rows: WorkspaceHistoryRow[]; note?: WorkspaceNote };
+  history: { rows: WorkspaceHistoryRow[]; note?: WorkspaceNote; warning?: WorkspaceNote };
   configurationHistory: { rows: WorkspaceConfigurationRow[]; complete: boolean; note?: WorkspaceNote };
   knowledge: { rows: WorkspaceKnowledgeRow[]; productRevision: number; organizationRevision: number; note?: WorkspaceNote };
   delivery: {
@@ -162,6 +162,7 @@ const environmentSchema = z.object({
     created_at: z.string().datetime(), updated_at: z.string().datetime(), run_ids: z.array(z.string()),
     handoffs: z.number().int().nonnegative(), findings: z.number().int().nonnegative(),
     approved_by: z.string().optional(), auto_approved_by: z.string().optional() })),
+  history_warning: z.string().optional(),
 });
 type WorkspaceEnvironment = z.infer<typeof environmentSchema>;
 
@@ -377,7 +378,9 @@ function liveView(product: Product | undefined, quarter: string | undefined, fac
           ` · Runs: ${item.run_ids.join(', ') || 'none'} · Handoffs ${item.handoffs} · Findings ${item.findings}` +
           (assignments ? ` · ${assignments}` : ''),
         href: livePageHref('objectives', { objective: item.objective_id, tab: 'plan', graph_id: item.id }) };
-    }) ?? [], note: environmentNote ?? (environment?.history.length ? undefined : { text: 'No WorkGraph history is recorded for this product.' }) },
+    }) ?? [], warning: !environmentNote && environment?.history_warning ? failed(environment.history_warning) : undefined,
+    note: environmentNote ?? (environment?.history.length || environment?.history_warning ? undefined
+      : { text: 'No WorkGraph history is recorded for this product.' }) },
     configurationHistory: {
       rows: environment?.configuration_history?.map((item) => ({ revision: item.revision, name: item.name,
         description: item.description, repositories: item.repositories_redacted ? `${item.repository_ids.length} visible; others hidden`

@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
@@ -354,10 +355,16 @@ func (store *workGraphStore) planOf(run agentRun) (objectivePlan, *workUnit, boo
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	graph := store.findGraphLocked(run.GraphID)
-	if graph == nil || graph.PlanRevision < 1 || graph.PlanRevision > len(store.plans[graph.ObjectiveID]) {
+	if graph == nil {
 		return objectivePlan{}, nil, false
 	}
-	plan := store.plans[graph.ObjectiveID][graph.PlanRevision-1]
+	plan, found, err := store.planLocked(graph.ObjectiveID, graph.PlanRevision)
+	if err != nil {
+		log.Printf("%v", err)
+	}
+	if !found || err != nil {
+		return objectivePlan{}, nil, false
+	}
 	if plan.GraphID != graph.ID || plan.Hash != graph.PlanHash {
 		return objectivePlan{}, nil, false
 	}

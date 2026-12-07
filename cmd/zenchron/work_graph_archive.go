@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -11,13 +12,15 @@ import (
 	"time"
 )
 
-// graphArchiveIndex names every archived WorkGraph with what listings and rollups need from it, so they read no
-// archived record (#744). Costs and usage are not repeated here: they come from the agent run archive index.
-// ponytail: the index is rewritten whole on each pass, about 300 bytes a graph, so it fits the 16 MiB state file for
-// roughly 50,000 archived graphs; shard it by month before installs approach that.
+// graphArchiveIndex is the index.json of archives written before the index became an append-only log (#744): read
+// once at startup and never rewritten. archivedGraph entries name every archived WorkGraph with what listings, rollups
+// and engineering context need from it, so they read no archived record. Costs and usage are not repeated here: they
+// come from the agent run archive index.
 type graphArchiveIndex struct {
 	Version int                      `json:"version"`
 	Graphs  map[string]archivedGraph `json:"graphs"`
+	// Log names index.jsonl once the log exists; see markLegacyIndex.
+	Log string `json:"log,omitempty"`
 }
 
 type archivedGraph struct {
@@ -27,6 +30,47 @@ type archivedGraph struct {
 	PlanRevision    int       `json:"plan_revision"`
 	CreatedAt       time.Time `json:"created_at"`
 	PullRequestURLs []string  `json:"pull_request_urls,omitempty"`
+	// FindingsIndexed marks an entry recorded with its findings; an entry from before this field is read from its
+	// record when a producer's context needs its findings.
+	FindingsIndexed bool             `json:"findings_indexed,omitempty"`
+	Findings        []indexedFinding `json:"findings,omitempty"`
+}
+
+// indexedFinding is what a producer's engineering context shows of a finding, recorded at archive time so a claim
+// reads no archived graph record.
+type indexedFinding struct {
+	File      string    `json:"file"`
+	Title     string    `json:"title"`
+	CreatedAt time.Time `json:"created_at"`
+	Addressed bool      `json:"addressed,omitempty"`
+}
+
+// maxIndexedFindings is how many of its newest findings an archived graph's index entry keeps.
+// ponytail: an archived graph's older findings beyond 50 leave engineering context; raise it or index by file if
+// reviews routinely report more.
+const maxIndexedFindings = 50
+
+// findings lists the graph's findings, newest first; on files only, when files is given.
+func (graph *workGraph) findings(files []string) []indexedFinding {
+	var found []indexedFinding
+	for index, message := range graph.Messages {
+		if message.Type != messageFinding || (files != nil && !slices.Contains(files, message.File)) {
+			continue
+		}
+		found = append(found, indexedFinding{File: message.File, Title: promptLine(message.Title, maxContextTitleSize),
+			CreatedAt: message.CreatedAt, Addressed: graph.answered(index, message)})
+	}
+	slices.SortStableFunc(found, func(a, b indexedFinding) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	return found
+}
+
+// archiveEntry is the index entry a graph is archived with.
+func (graph *workGraph) archiveEntry() archivedGraph {
+	entry := graph.summary()
+	entry.FindingsIndexed = true
+	entry.Findings = graph.findings(nil)
+	entry.Findings = entry.Findings[:min(len(entry.Findings), maxIndexedFindings)]
+	return entry
 }
 
 func (graph *workGraph) summary() archivedGraph {
@@ -41,25 +85,55 @@ func (graph *workGraph) summary() archivedGraph {
 }
 
 func (store *workGraphStore) graphArchiveIndexPath() string {
-	return filepath.Join(store.archiveDir, "index.json")
+	return filepath.Join(store.archiveDir, "index.jsonl")
+}
+
+// indexArchivedLocked records an archived graph's entry in memory, including the per-repository lookup.
+func (store *workGraphStore) indexArchivedLocked(id string, entry archivedGraph) {
+	if _, known := store.archived[id]; !known {
+		store.archivedByRepository[entry.Repository] = append(store.archivedByRepository[entry.Repository], id)
+	}
+	store.archived[id] = entry
 }
 
 // openGraphArchiveLocked loads the archive index. A graph present both live and in the index was being archived when
 // the process stopped; the live copy wins and is archived again later, which rewrites the same file.
 func (store *workGraphStore) openGraphArchiveLocked() error {
-	store.archived = map[string]archivedGraph{}
+	store.archived, store.archivedByRepository = map[string]archivedGraph{}, map[string][]string{}
 	if store.archiveDir == "" {
 		return nil
 	}
-	var index graphArchiveIndex
-	exists, err := loadStateFile(store.graphArchiveIndexPath(), &index)
-	if err != nil {
+	var legacy graphArchiveIndex
+	if _, err := loadStateFile(filepath.Join(store.archiveDir, "index.json"), &legacy); err != nil {
 		return fmt.Errorf("load work graph archive index: %w", err)
 	}
-	if exists && index.Graphs != nil {
-		store.archived = index.Graphs
+	entries := map[string]archivedGraph{}
+	maps.Copy(entries, legacy.Graphs)
+	if err := loadIndexLog(store.graphArchiveIndexPath(), entries); err != nil {
+		return fmt.Errorf("load work graph archive index: %w", err)
+	}
+	for _, id := range slices.Sorted(maps.Keys(entries)) {
+		store.indexArchivedLocked(id, entries[id])
 	}
 	return nil
+}
+
+// reindexArchivedLocked records entries again with their findings, so a graph archived before findings were indexed
+// is read from its record once (#744). A failed append is logged and changes nothing in memory: a later claim reads
+// the record and tries again. The caller holds store.mu.
+func (store *workGraphStore) reindexArchivedLocked(entries map[string]archivedGraph) {
+	if len(entries) == 0 {
+		return
+	}
+	if store.archiveDir != "" {
+		if err := appendIndexLog(store.graphArchiveIndexPath(), entries); err != nil {
+			log.Printf("re-index archived work graphs with their findings: %v", err)
+			return
+		}
+	}
+	for id, entry := range entries {
+		store.indexArchivedLocked(id, entry)
+	}
 }
 
 // summaryLocked describes a live or archived graph from the index alone. The caller holds store.mu.
@@ -82,7 +156,7 @@ func (store *workGraphStore) graphLocked(id string) (graph *workGraph, archived 
 		return nil, false, nil
 	}
 	if store.archiveDir == "" {
-		item, exists := store.archive[id]
+		item, exists := store.archive[id+".json"].(*workGraph)
 		if !exists {
 			return nil, true, fmt.Errorf("archived work graph %s is missing", id)
 		}
@@ -142,10 +216,10 @@ func (store *workGraphStore) archivableLocked(graph *workGraph, now time.Time) b
 		now.Sub(graph.UpdatedAt) >= archiveIdle && !store.runs.hasLiveRuns(graph.ID)
 }
 
-// archiveFinishedLocked moves finished graphs out of live state into the archive (#744). Each graph is written to its
-// own file and the index before it leaves live state, so an interruption at any point loses nothing: a graph is always
-// live, archived, or both, and both resolves to the live copy. Nothing is deleted; plans stay live, so every plan's
-// graph ID keeps resolving through graphLocked. The caller holds store.mu.
+// archiveFinishedLocked moves finished graphs, then finished plans, out of live state into the archive (#744). Each
+// record is written to its own file, and each graph to the index, before it leaves live state, so an interruption at
+// any point loses nothing: a record is always live, archived, or both, and both resolves to the live copy. Nothing is
+// deleted. The caller holds store.mu.
 func (store *workGraphStore) archiveFinishedLocked() (int, error) {
 	now := time.Now().UTC()
 	var ids []string
@@ -154,49 +228,58 @@ func (store *workGraphStore) archiveFinishedLocked() (int, error) {
 			ids = append(ids, id)
 		}
 	}
-	if len(ids) == 0 {
-		return 0, nil
-	}
 	slices.Sort(ids)
-	index := graphArchiveIndex{Version: stateFileVersion, Graphs: make(map[string]archivedGraph, len(store.archived)+len(ids))}
-	for id, entry := range store.archived {
-		index.Graphs[id] = entry
-	}
+	entries := make(map[string]archivedGraph, len(ids))
 	for _, id := range ids {
 		graph := store.graphs[id]
-		if store.archiveDir == "" {
-			if store.archive == nil {
-				store.archive = map[string]*workGraph{}
-			}
-			store.archive[id] = graph
-		} else {
-			if err := ensurePrivateDirectory(store.archiveDir); err != nil {
-				return 0, fmt.Errorf("create the work graph archive: %w", err)
-			}
-			if err := writeStateFileWithLimit(filepath.Join(store.archiveDir, id+".json"), graph, maxGraphStateFileSize); err != nil {
-				return 0, fmt.Errorf("archive work graph %s: %w", id, err)
-			}
+		if err := store.writeArchivedLocked(id+".json", graph); err != nil {
+			return 0, fmt.Errorf("archive work graph %s: %w", id, err)
 		}
-		index.Graphs[id] = graph.summary()
+		entries[id] = graph.archiveEntry()
 	}
-	if store.archiveDir != "" {
-		if err := writeStateFile(store.graphArchiveIndexPath(), index); err != nil {
+	if store.archiveDir != "" && len(entries) > 0 {
+		if err := appendIndexLog(store.graphArchiveIndexPath(), entries); err != nil {
 			return 0, fmt.Errorf("save the work graph archive index: %w", err)
 		}
 	}
-	store.archived = index.Graphs
-	previous := make(map[string]*workGraph, len(ids))
+	previousGraphs := make(map[string]*workGraph, len(ids))
 	for _, id := range ids {
-		previous[id] = store.graphs[id]
+		store.indexArchivedLocked(id, entries[id])
+		previousGraphs[id] = store.graphs[id]
 		delete(store.graphs, id)
 	}
+	previousPlans, err := store.archiveFinishedPlansLocked()
+	if err != nil {
+		maps.Copy(store.graphs, previousGraphs)
+		return 0, err
+	}
+	if len(previousGraphs) == 0 && len(previousPlans) == 0 {
+		return 0, nil
+	}
 	if err := store.persistLocked(); err != nil {
-		for id, graph := range previous {
-			store.graphs[id] = graph
+		maps.Copy(store.graphs, previousGraphs)
+		for objectiveID, plans := range previousPlans {
+			store.plans[objectiveID] = plans
 		}
 		return 0, fmt.Errorf("save live work graphs after archiving: %w", err)
 	}
 	return len(ids), nil
+}
+
+// writeArchivedLocked stores one archived record under name, in memory when the store has no path.
+func (store *workGraphStore) writeArchivedLocked(name string, record any) error {
+	if store.archiveDir == "" {
+		if store.archive == nil {
+			store.archive = map[string]any{}
+		}
+		store.archive[name] = record
+		return nil
+	}
+	path := filepath.Join(store.archiveDir, name)
+	if err := ensureDurableDirectory(filepath.Dir(path)); err != nil {
+		return fmt.Errorf("create the work graph archive: %w", err)
+	}
+	return writeStateFileWithLimit(path, record, maxGraphStateFileSize)
 }
 
 // writeGraphReadError reports an archived graph that cannot be read as a server error, never as a missing graph.

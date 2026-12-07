@@ -25,6 +25,8 @@ type productEnvironment struct {
 	Objectives                    []environmentObjective             `json:"objectives"`
 	Decisions                     []environmentDecision              `json:"decisions"`
 	History                       []environmentGraph                 `json:"history"`
+	// HistoryWarning says archived work could not be read, so History and Decisions may be incomplete (#744).
+	HistoryWarning string `json:"history_warning,omitempty"`
 }
 
 type productKnowledgeView struct {
@@ -199,11 +201,11 @@ func (store *workGraphStore) environment(w http.ResponseWriter, r *http.Request)
 		hasNewest := false
 		// Archived graphs of this objective are read from their records; other archived graphs are not (#744).
 		// ponytail: scans every live graph and index entry per objective; index by objective if retention grows.
+		// An unreadable one is named in history_warning; the readable history is still shown.
 		graphs, err := store.graphsLocked(func(entry archivedGraph) bool { return entry.ObjectiveID == objective.ID })
 		if err != nil {
-			log.Printf("%v", err)
-			http.Error(w, "an archived work graph could not be read", http.StatusInternalServerError)
-			return
+			log.Printf("product environment history incomplete: %v", err)
+			environment.HistoryWarning = historyUnreadableWarning
 		}
 		for _, graph := range graphs {
 			if !store.mayRead(access, graph) {
@@ -263,6 +265,9 @@ func (store *workGraphStore) environment(w http.ResponseWriter, r *http.Request)
 	})
 	writeJSON(w, http.StatusOK, environment)
 }
+
+// historyUnreadableWarning is shown when an archived work graph of the product cannot be read.
+const historyUnreadableWarning = "Some archived work of this product could not be read, so its history and decisions may be incomplete."
 
 // resolvedBy returns who answered a decision request, or nothing while it is open.
 func (graph *workGraph) resolvedBy(requestID string) string {

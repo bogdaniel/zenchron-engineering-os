@@ -34,6 +34,7 @@ type systemStatus struct {
 		WaitingUnits     int                    `json:"waiting_units"`
 		FailedUnits      int                    `json:"failed_units"`
 		OpenDecisions    int                    `json:"open_decisions"`
+		StorageWarning   string                 `json:"storage_warning,omitempty"`
 	} `json:"work"`
 	Usage          *systemStatusUsage `json:"usage,omitempty"`
 	UpdateState    string             `json:"update_state"`
@@ -178,6 +179,7 @@ func writeLocalSystemStatus(w http.ResponseWriter, r *http.Request, registry *wo
 			}
 		}
 	}
+	status.Work.StorageWarning = graphs.planStubWarningLocked()
 	graphs.mu.Unlock()
 	sort.Slice(status.Work.ActiveGraphLinks, func(i, j int) bool {
 		left, right := status.Work.ActiveGraphLinks[i], status.Work.ActiveGraphLinks[j]

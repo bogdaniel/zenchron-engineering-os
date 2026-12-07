@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -26,11 +27,13 @@ const (
 
 // runArchiveIndex names every archived run with what rollups need from it: its WorkGraph, creation time and provider
 // usage. Costs and usage are summed from the index alone; a run's full record is read only when it is asked for.
-// ponytail: the index is rewritten whole on each pass, about 150 bytes a run, so it fits the 16 MiB state file for
-// roughly 100,000 archived runs; shard it by month before installs approach that.
+// Archives written before the index became an append-only log (#744) keep their index.json, read once at startup and
+// never rewritten; new entries go to index.jsonl.
 type runArchiveIndex struct {
 	Version int                    `json:"version"`
 	Runs    map[string]archivedRun `json:"runs"`
+	// Log names index.jsonl once the log exists; see markLegacyIndex.
+	Log string `json:"log,omitempty"`
 }
 
 type archivedRun struct {
@@ -40,7 +43,7 @@ type archivedRun struct {
 }
 
 func (store *agentRunStore) archiveIndexPath() string {
-	return filepath.Join(store.archiveDir, "index.json")
+	return filepath.Join(store.archiveDir, "index.jsonl")
 }
 
 // openArchiveLocked loads the archive index. A run present both live and in the index was being archived when the
@@ -50,13 +53,16 @@ func (store *agentRunStore) openArchiveLocked() error {
 	if store.archiveDir == "" {
 		return nil
 	}
-	var index runArchiveIndex
-	exists, err := loadStateFile(store.archiveIndexPath(), &index)
+	var legacy runArchiveIndex
+	exists, err := loadStateFile(filepath.Join(store.archiveDir, "index.json"), &legacy)
 	if err != nil {
 		return fmt.Errorf("load agent run archive index: %w", err)
 	}
-	if exists && index.Runs != nil {
-		store.archived = index.Runs
+	if exists && legacy.Runs != nil {
+		store.archived = legacy.Runs
+	}
+	if err := loadIndexLog(store.archiveIndexPath(), store.archived); err != nil {
+		return fmt.Errorf("load agent run archive index: %w", err)
 	}
 	return nil
 }
@@ -121,10 +127,10 @@ func (store *agentRunStore) archiveSettled(finishedGraphs, deliveredRuns map[str
 		return 0, nil
 	}
 	slices.SortFunc(ids, func(a, b string) int { return store.items[a].UpdatedAt.Compare(store.items[b].UpdatedAt) })
-	index := runArchiveIndex{Version: stateFileVersion, Runs: make(map[string]archivedRun, len(store.archived)+len(ids))}
-	for id, entry := range store.archived {
-		index.Runs[id] = entry
+	if store.archived == nil {
+		store.archived = map[string]archivedRun{}
 	}
+	entries := make(map[string]archivedRun, len(ids))
 	for _, id := range ids {
 		item := store.items[id]
 		if store.archiveDir == "" {
@@ -133,21 +139,21 @@ func (store *agentRunStore) archiveSettled(finishedGraphs, deliveredRuns map[str
 			}
 			store.archive[id] = item
 		} else {
-			if err := ensurePrivateDirectory(store.archiveDir); err != nil {
+			if err := ensureDurableDirectory(store.archiveDir); err != nil {
 				return 0, fmt.Errorf("create the agent run archive: %w", err)
 			}
 			if err := writeStateFileWithLimit(filepath.Join(store.archiveDir, id+".json"), item, maxStoredRunBytes); err != nil {
 				return 0, fmt.Errorf("archive agent run %s: %w", id, err)
 			}
 		}
-		index.Runs[id] = archivedRun{GraphID: item.GraphID, CreatedAt: item.CreatedAt, Usage: item.Usage}
+		entries[id] = archivedRun{GraphID: item.GraphID, CreatedAt: item.CreatedAt, Usage: item.Usage}
 	}
 	if store.archiveDir != "" {
-		if err := writeStateFile(store.archiveIndexPath(), index); err != nil {
+		if err := appendIndexLog(store.archiveIndexPath(), entries); err != nil {
 			return 0, fmt.Errorf("save the agent run archive index: %w", err)
 		}
 	}
-	store.archived = index.Runs
+	maps.Copy(store.archived, entries)
 	previous := make(map[string]agentRun, len(ids))
 	for _, id := range ids {
 		previous[id] = store.items[id]
