@@ -423,11 +423,11 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 	project, online := store.runs.registry.onlineProject(plan.ProjectID)
 	_, executing := store.executingPlanLocked(item.ID)
 	problem := ""
+	approved := store.findGraphLocked(plan.GraphID)
 	switch {
-	case plan.Status == planApproved && store.findGraphLocked(plan.GraphID) != nil &&
-		store.mayRead(access, store.findGraphLocked(plan.GraphID)):
+	case plan.Status == planApproved && approved != nil && store.mayRead(access, approved):
 		// Approving an approved plan again changes nothing.
-		body := encodeResponse(store.findGraphLocked(plan.GraphID))
+		body := encodeResponse(approved)
 		store.mu.Unlock()
 		writeEncoded(w, http.StatusOK, body)
 		return
