@@ -85,7 +85,7 @@ func supersessionProblem(records []runEvidence, index int, kind, commit, reason,
 	case index < 0 || index >= len(records):
 		return "supersedes must name an existing evidence record of this run"
 	case !slices.Equal(records[index].obligationSet(), runEvidence{Obligations: obligations}.obligationSet()):
-		return "a correction must concern the same regression obligation as the record it supersedes"
+		return "a correction must cover the same regression obligations as the record it supersedes"
 	case records[index].By != by && strings.HasPrefix(by, "delegate:"):
 		return "a delegate may correct only evidence it recorded; ask a person to correct " + records[index].By + "'s record"
 	case records[index].Kind != kind || records[index].CommitSHA != commit:
@@ -306,7 +306,8 @@ func namesBrowserCheck(criterion string) bool {
 
 func hasPassedEvidence(run agentRun, kind, commit string) bool {
 	return slices.ContainsFunc(effectiveEvidence(run.Evidence), func(item runEvidence) bool {
-		return item.Kind == kind && item.CommitSHA == commit && item.Result == "passed"
+		// A re-check of earlier work is not evidence for the candidate's own criteria.
+		return item.Kind == kind && item.CommitSHA == commit && item.Result == "passed" && !item.regression()
 	})
 }
 

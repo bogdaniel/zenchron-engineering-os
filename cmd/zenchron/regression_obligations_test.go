@@ -279,6 +279,13 @@ func TestOneRecordReverifiesManyObligations(t *testing.T) {
 	if problem := harness.gate(later, commit(7)); !strings.Contains(problem, "regression obligation") {
 		t.Fatalf("merge allowed before the obligations were re-verified: %q", problem)
 	}
+	tooMany := strings.TrimSuffix(strings.Repeat(`"`+strings.Repeat("a", 32)+`",`, maxEvidenceObligations+1), ",")
+	if code := record(tooMany, "").Code; code != http.StatusBadRequest {
+		t.Fatalf("more than %d obligations = %d, want 400", maxEvidenceObligations, code)
+	}
+	if code := record(`"not-hex"`, "").Code; code != http.StatusBadRequest {
+		t.Fatalf("a malformed obligation id = %d, want 400", code)
+	}
 	if response := record(strings.Join(ids, ","), ""); response.Code != http.StatusCreated {
 		t.Fatalf("one record for %d obligations = %d %s", len(ids), response.Code, response.Body)
 	}
