@@ -48,6 +48,12 @@ func TestObjectiveDecompositionCreatesOrderedBacklogOnceAndRejectsInvalidResults
 		{"key":"catalog","title":"Product catalog","description":"Read models","subtasks":["Schema","API"]},
 		{"key":"payments","title":"Payments","depends_on":["catalog"]}]}}`
 	harness.report(command, workerapi.AgentRunResult{Status: "succeeded", BaseCommit: commit(9), Output: "Done.", Result: result})
+	if got := len(list()); got != before {
+		t.Fatalf("a proposed pass created %d items before approval", got-before)
+	}
+	if code := approveDecompositionTasks(harness, epic.ID, command.ID, 1, "catalog", "payments"); code != http.StatusOK {
+		t.Fatalf("approve all = %d", code)
+	}
 	items := list()
 	byTitle := map[string]objective{}
 	for _, item := range items {
