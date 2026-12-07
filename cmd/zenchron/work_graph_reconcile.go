@@ -59,6 +59,10 @@ func (store *workGraphStore) reconcileAll() bool {
 		// Encoding a graph cannot fail: it holds only strings, numbers, times, and slices of them.
 		before, _ := json.Marshal(graph)
 		if graph.Status == graphCancelled {
+			// Once all of a cancelled graph's runs are archived its projection can no longer change.
+			if !store.runs.hasLiveRuns(graph.ID) {
+				continue
+			}
 			if status, message := store.runs.cancelGraphRuns(graph.ID); status != 0 {
 				log.Printf("could not reconcile cancelled work graph %s: %s", graph.ID, message)
 				cancellationsPersisted = false
@@ -70,6 +74,18 @@ func (store *workGraphStore) reconcileAll() bool {
 		if after, _ := json.Marshal(graph); !bytes.Equal(before, after) {
 			graph.Revision, graph.UpdatedAt, changed = graph.Revision+1, time.Now().UTC(), true
 		}
+	}
+	// Runs of finished graphs leave live state, so admitted work always has room to finish (#743, #744).
+	finished := map[string]bool{}
+	for _, graph := range graphs {
+		if graph.Status == graphCompleted || graph.Status == graphCancelled {
+			finished[graph.ID] = true
+		}
+	}
+	if archived, err := store.runs.archiveSettled(finished, store.objectives.deliveredRunIDs()); err != nil {
+		log.Printf("could not archive settled agent runs: %v", err)
+	} else if archived > 0 {
+		log.Printf("archived %d settled agent runs", archived)
 	}
 	if !changed {
 		return cancellationsPersisted

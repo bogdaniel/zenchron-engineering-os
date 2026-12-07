@@ -220,7 +220,8 @@ func writeLocalSystemStatus(w http.ResponseWriter, r *http.Request, registry *wo
 	writeJSON(w, http.StatusOK, status)
 }
 
-// ponytail: scans at most maxAgentRuns retained records under the run lock; persist an aggregate if retention grows.
+// It counts live runs and archived ones, the latter from the archive index (#744).
+// ponytail: scans every live run and index entry under the run lock; persist a running aggregate if archives grow large.
 func summarizeStoredRunUsage(runs *agentRunStore) *systemStatusUsage {
 	if runs == nil {
 		return nil
@@ -234,26 +235,35 @@ func summarizeStoredRunUsage(runs *agentRunStore) *systemStatusUsage {
 
 	runs.mu.Lock()
 	defer runs.mu.Unlock()
+	all := make([]*workerapi.Usage, 0, len(runs.items)+len(runs.archived))
 	for _, run := range runs.items {
+		all = append(all, run.Usage)
+	}
+	for id, entry := range runs.archived {
+		if _, live := runs.items[id]; !live {
+			all = append(all, entry.Usage)
+		}
+	}
+	for _, runUsage := range all {
 		usage.Runs++
-		if run.Usage == nil {
+		if runUsage == nil {
 			continue
 		}
 		usage.RunsWithUsage++
 		if tokensValid {
-			if run.Usage.InputTokens > maxTokenTotal-inputTokens || run.Usage.OutputTokens > maxTokenTotal-outputTokens {
+			if runUsage.InputTokens > maxTokenTotal-inputTokens || runUsage.OutputTokens > maxTokenTotal-outputTokens {
 				tokensValid = false
 			} else {
-				inputTokens += run.Usage.InputTokens
-				outputTokens += run.Usage.OutputTokens
+				inputTokens += runUsage.InputTokens
+				outputTokens += runUsage.OutputTokens
 			}
 		}
-		if run.Usage.CostUSD == nil {
+		if runUsage.CostUSD == nil {
 			continue
 		}
 		usage.RunsWithCost++
 		if costValid {
-			costUSD += *run.Usage.CostUSD
+			costUSD += *runUsage.CostUSD
 			costValid = !math.IsInf(costUSD, 0) && !math.IsNaN(costUSD)
 		}
 	}

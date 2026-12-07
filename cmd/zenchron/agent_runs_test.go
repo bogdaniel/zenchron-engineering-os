@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,59 +13,31 @@ import (
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
-// maximalRuns is how many runs, each with every field at its maximum size, must still persist and reload: the old
-// count cap, kept as the worst case the state file limit is sized for.
-const maximalRuns = 200
-
-func TestAgentRunSnapshotPersistsAtMaximumRunCount(t *testing.T) {
+// #743: a run with every field at its validated maximum fits maxStoredRunBytes, and live state full of such runs, plus
+// the one being admitted, persists and reloads within the run state file. Admission then stops, with a reason.
+func TestMaximalRunFitsItsStorageBound(t *testing.T) {
+	maximal := maximalAgentRun(fmt.Sprintf("%032x", 1))
+	data, err := json.Marshal(maximal)
+	if err != nil || !validStoredAgentRun(maximal) || len(data) > maxStoredRunBytes {
+		t.Fatalf("maximal run: %d bytes (bound %d), valid %t, %v", len(data), maxStoredRunBytes, validStoredAgentRun(maximal), err)
+	}
 	path := filepath.Join(t.TempDir(), "agent-runs.json")
 	store := newAgentRunStore(newWorkerRegistry(), newAgentProfileStore())
 	store.path = path
-	now := time.Now().UTC()
-	agentID := strings.Repeat("a", 32)
-	for index := 0; index < maximalRuns; index++ {
+	for index := range maxLiveRuns + 1 {
 		id := fmt.Sprintf("%032x", index+1)
-		profile := agentProfile{ID: agentID, Name: "Engineer", Provider: workerapi.ProviderCodex, Model: "default",
-			Status: "active", SystemPrompt: strings.Repeat("p", 20_000), GoalPrompt: strings.Repeat("g", 5_000),
-			Version: 1, UpdatedAt: now, Tools: []string{"code.write"}}
-		store.items[id] = agentRun{ID: id, AgentID: agentID, AgentName: "Engineer", ProjectID: testProjectID,
-			ProjectName: "platform", Branch: "zenchron/agent-run/" + id, WorkerID: testWorkerID, WorkerName: "worker",
-			Prompt: strings.Repeat("t", 5_000), Output: strings.Repeat("o", 20_000),
-			IssueContext: strings.Repeat("i", maxIssueContextSize), Result: strings.Repeat("r", workerapi.MaxResultSize),
-			ResultAttempt: 1, Status: "succeeded", Attempts: 1, CreatedAt: now, UpdatedAt: now, Profile: &profile}
+		store.items[id] = maximalAgentRun(id)
 	}
 	if err := store.persistLocked(); err != nil {
-		t.Fatalf("persist maximum run snapshot: %v", err)
-	}
-	info, err := os.Stat(path)
-	if err != nil || info.Size() <= maxStateFileSize || info.Size() > maxAgentRunStateFileSize {
-		t.Fatalf("maximum run snapshot size = %v, error %v", info, err)
+		t.Fatalf("persist %d maximal runs: %v", maxLiveRuns+1, err)
 	}
 	reopened, err := openAgentRunStore(path, store.registry, store.agents)
-	if err != nil {
-		t.Fatalf("reopen maximum run snapshot: %v", err)
+	if err != nil || len(reopened.items) != maxLiveRuns+1 {
+		t.Fatalf("reopen: %v, %d runs", err, len(reopened.items))
 	}
-	if len(reopened.items) != maximalRuns {
-		t.Fatalf("reopened %d runs, want %d", len(reopened.items), maximalRuns)
-	}
-	// Admission stays open while three quarters of the limit are free of stored runs, and stops before the rest, which
-	// is kept for the results of runs already admitted.
-	if reopened.persistedBytes != info.Size() {
-		t.Fatalf("tracked size %d, want the stored %d", reopened.persistedBytes, info.Size())
-	}
-	reopened.mu.Lock()
-	open := reopened.historyFullLocked()
-	reopened.persistedBytes = maxAgentRunStateFileSize/4*3 + 1
-	reopened.mu.Unlock()
-	if _, status, message := reopened.enqueue(agentRun{AgentID: agentID}); open != "" || status != http.StatusInsufficientStorage ||
-		!strings.Contains(message, "storage limit") {
-		t.Fatalf("admission at %d bytes = %q; near the limit = %d %q", info.Size(), open, status, message)
-	}
-	if _, status, message := reopened.update("00000000000000000000000000000001", func(item *agentRun) (int, string) {
-		item.Output = "updated"
-		return 0, ""
-	}); status != 0 {
-		t.Fatalf("update maximum run snapshot returned HTTP %d: %s", status, message)
+	if _, status, message := reopened.enqueue(agentRun{AgentID: strings.Repeat("a", 32)}); status != http.StatusInsufficientStorage ||
+		!strings.Contains(message, "guaranteed to fit") {
+		t.Fatalf("admission with %d live runs = %d %q", len(reopened.items), status, message)
 	}
 }
 
@@ -386,4 +357,51 @@ func TestPlanApprovalStopsNearTheWorkGraphStorageLimit(t *testing.T) {
 	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "storage limit") {
 		t.Fatalf("approval near the limit = %d %s", response.Code, response.Body.String())
 	}
+}
+
+// maximalAgentRun is a run with every stored field at its validated maximum: the worst case one live run can reach.
+func maximalAgentRun(id string) agentRun {
+	now := time.Now().UTC()
+	agentID := strings.Repeat("a", 32)
+	profile := agentProfile{ID: agentID, Name: strings.Repeat("n", 100), Provider: workerapi.ProviderCodex, Model: "default",
+		Status: "active", SystemPrompt: strings.Repeat("p", 20_000), GoalPrompt: strings.Repeat("g", 5_000),
+		Version: 1, UpdatedAt: now, Tools: []string{"code.write"}}
+	sha := strings.Repeat("c", 40)
+	obligations := make([]string, maxEvidenceObligations)
+	for index := range obligations {
+		obligations[index] = fmt.Sprintf("%032x", index+1)
+	}
+	evidence := make([]runEvidence, maxRunEvidence)
+	for index := range evidence {
+		evidence[index] = runEvidence{Kind: "browser", CommitSHA: sha, Result: "passed", Summary: strings.Repeat("s", 2000),
+			By: "delegate:" + strings.Repeat("d", 100), At: now, Reason: strings.Repeat("r", 500), Obligations: obligations}
+	}
+	checks := make([]runCheck, maxRunChecks)
+	for index := range checks {
+		checks[index] = runCheck{Name: strings.Repeat("c", 200), Status: strings.Repeat("s", maxObservationWord),
+			Conclusion: strings.Repeat("c", maxObservationWord), URL: strings.Repeat("u", 2048), CommitSHA: sha, CompletedAt: now}
+	}
+	reviews := make([]runReview, maxRunReviews)
+	for index := range reviews {
+		reviews[index] = runReview{ID: int64(index + 1), State: strings.Repeat("s", maxObservationWord), CommitSHA: sha,
+			Author: strings.Repeat("l", 100), SubmittedAt: now}
+	}
+	comments := make([]agentRunComment, maxAgentRunComments)
+	for index := range comments {
+		comments[index] = agentRunComment{Body: strings.Repeat("b", maxAgentRunCommentSize), CreatedAt: now}
+	}
+	attempts := make([]agentRunAttempt, maxAgentRunAttempts+1)
+	for index := range attempts {
+		attempts[index] = agentRunAttempt{Attempt: index + 1, WorkerID: testWorkerID, StartedAt: now, FinishedAt: &now,
+			Status: "succeeded", TerminationReason: "completed", CommitSHA: sha}
+	}
+	return agentRun{ID: id, AgentID: agentID, AgentName: strings.Repeat("n", 100), ProjectID: testProjectID,
+		ProjectName: strings.Repeat("p", 100), Branch: "zenchron/agent-run/" + id, WorkerID: testWorkerID, WorkerName: strings.Repeat("w", 100),
+		Prompt: strings.Repeat("t", maxStoredPrompt), Output: strings.Repeat("o", 20_000), Error: strings.Repeat("e", workerapi.MaxRunErrorSize),
+		IssueContext: strings.Repeat("i", maxIssueContextSize), IssueTitle: strings.Repeat("t", 300), Result: strings.Repeat("r", workerapi.MaxResultSize),
+		ResultAttempt: 1, Status: "succeeded", Attempts: maxAgentRunAttempts, CreatedAt: now, UpdatedAt: now, Profile: &profile,
+		Evidence: evidence, Checks: checks, GitHubReviews: reviews, ReviewComments: comments, AttemptLog: attempts,
+		MergeAudit: &mergeRecord{By: strings.Repeat("b", 100), DelegatedBy: strings.Repeat("d", 100), CandidateSHA: sha, HeadSHA: sha,
+			MergeCommit: sha, Checks: []string{strings.Repeat("c", 200)}, At: now},
+		Provider: strings.Repeat("p", 100), ProviderVersion: strings.Repeat("v", 100), CreatedBy: strings.Repeat("c", 100)}
 }
