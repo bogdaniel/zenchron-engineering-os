@@ -215,8 +215,9 @@ flowchart LR
 - Decomposition (#627): **Decompose into Tasks…** (Live, product Objectives only; disabled with a reason in Mock and
   for Tasks) queues a read-only agent run on an online product checkout. An optional `as_delegate` (body or query)
   needs the product's active delivery delegation naming that delegate (else 403, nothing queued) and records the
-  pass `requested_by` and the run `created_by` as `delegate:<name>`; otherwise both are the signed-in person as
-  before. Its stored prompt pins the Objective, its
+  pass `requested_by` as `delegate:<name>`; the run's `created_by` stays the signed-in person. Delegation is
+  checked per product; dispatch is still limited by the caller's repository access. Its stored prompt pins the
+  Objective, its
   existing children and the typed `decomposition` contract (at most 20 Tasks with 10 Subtasks each). After the run ends,
   the next objectives read validates the result once, as a whole (the same checks as creation, on a discarded copy),
   and stores it as a `proposed` pass with `revision` 1; nothing is created yet. Passes recorded before approval

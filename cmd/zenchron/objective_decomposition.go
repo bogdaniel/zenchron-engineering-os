@@ -189,7 +189,7 @@ func (store *objectiveStore) startDecomposition(w http.ResponseWriter, r *http.R
 	// own lock, so this store never calls into runs while holding store.mu.
 	run, status, message := store.runs.enqueue(agentRun{AgentID: profile.ID, AgentName: profile.Name, ProjectID: project.ID,
 		ProjectName: project.Name, Repository: project.GitRemote, BaseBranch: project.Branch, WorkerID: project.WorkerID,
-		WorkerName: project.WorkerName, Provider: profile.Provider, Profile: &profile, CreatedBy: cmp.Or(delegate, access.user),
+		WorkerName: project.WorkerName, Provider: profile.Provider, Profile: &profile, CreatedBy: access.user,
 		Prompt: store.decompositionPrompt(item, children, guidance, decision)})
 	if status != 0 {
 		http.Error(w, message, status)

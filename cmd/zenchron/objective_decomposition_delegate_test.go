@@ -9,8 +9,9 @@ import (
 	"time"
 )
 
-// A delegate requesting decomposition is recorded as "delegate:<name>" on the pass and its run only under the
-// product's active delivery delegation; without one it is refused, and a person's request is recorded as before.
+// A delegate requesting decomposition is recorded as "delegate:<name>" on the pass only under the product's active
+// delivery delegation (the run stays created by the person); without one it is refused, and a person's request is
+// recorded as before. No delegate may approve the batch or answer its decision.
 func TestDecompositionRequestRecordsTheDelegate(t *testing.T) {
 	harness := newGraphHarness(t)
 	objectives := harness.store.graphs.objectives
@@ -62,7 +63,17 @@ func TestDecompositionRequestRecordsTheDelegate(t *testing.T) {
 	}
 	pass = decompositionPasses(t, harness, denied)[0]
 	run, _ = objectives.runs.get(pass.RunID)
-	if pass.RequestedBy != "delegate:"+delegate || run.CreatedBy != "delegate:"+delegate {
+	if pass.RequestedBy != "delegate:"+delegate || run.CreatedBy != "" {
 		t.Fatalf("delegated pass recorded as %q, run as %q", pass.RequestedBy, run.CreatedBy)
+	}
+
+	// Even a granted delegate may neither approve the batch nor answer a decision.
+	for _, call := range []struct{ path, body string }{
+		{path(denied) + "/" + pass.RunID + "/approval", `{"revision":1,"task_keys":["docs"],"as_delegate":"` + delegate + `"}`},
+		{"/api/v1/objectives/" + denied + "/decompositions/" + pass.RunID + "/decision", `{"resolution":"Cards","as_delegate":"` + delegate + `"}`},
+	} {
+		if code := harness.call(http.MethodPost, call.path, call.body).Code; code != http.StatusForbidden {
+			t.Fatalf("POST %s as a granted delegate = %d, want 403", call.path, code)
+		}
 	}
 }
