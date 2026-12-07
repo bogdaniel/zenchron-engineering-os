@@ -26,12 +26,24 @@ function ProposalCard({ story, proposal, onSaved, workItems }:
   const base = `/api/v1/stories/${encodeURIComponent(story.id)}/proposals`;
   const others = story.proposals.filter((other) => other.id !== proposal.id && other.status === 'proposed');
   // The server refuses approval while a requirement is not confirmed or has wording pending beside it (#631).
-  const unsettled = proposal.requirement_ids.find((id) => {
+  const approvalBlocked = proposal.requirement_ids.map((id) => {
     const requirement = requirements.get(id);
-    return !requirement || !confirmedRevision(requirement) || pendingRevision(requirement);
-  });
-  const approvalBlocked = unsettled ? `Approval waits for “${statement(unsettled)}”: confirm or reject its pending `
-    + 'revision, or remove it from this proposal.' : '';
+    if (!requirement) {
+      return `Approval waits for “${id}”: the requirement was withdrawn or no longer exists; `
+        + 'remove it from this proposal.';
+    }
+    if (!confirmedRevision(requirement)) {
+      return `Approval waits for “${statement(id)}”: no confirmed revision is in force; confirm it first, `
+        + 'or remove it from this proposal.';
+    }
+    if (pendingRevision(requirement)) {
+      return `Approval waits for “${statement(id)}”: confirm or reject its pending revision, `
+        + 'or remove it from this proposal.';
+    }
+    return '';
+  }).find(Boolean) ?? '';
+  const blockedNoteID = `proposal-${proposal.id}-approval-blocked`;
+  const blockedDescription = approvalBlocked ? blockedNoteID : undefined;
 
   async function act(label: string, work: () => Promise<Story>) {
     setSaving(label);
@@ -75,9 +87,11 @@ function ProposalCard({ story, proposal, onSaved, workItems }:
     {proposal.objective_id && <a href={livePageHref('objectives', { objective: proposal.objective_id })}>
       {proposal.objective_id === proposal.id ? `Open the approved ${proposal.kind}` : 'Open the work item it was added to'}</a>}
     {error && <p role="alert" className="work-unit-failure">{error}</p>}
-    {proposal.status === 'proposed' && approvalBlocked && <p className="story-requirement-pending-note">{approvalBlocked}</p>}
+    {proposal.status === 'proposed' && approvalBlocked && <p id={blockedNoteID} role="status"
+      className="story-requirement-pending-note">{approvalBlocked}</p>}
     {proposal.status === 'proposed' && <div className="story-proposal-actions">
       <Button size="compact-xs" color="teal" variant="light" loading={saving === 'approve'} disabled={Boolean(saving || approvalBlocked)}
+        aria-describedby={blockedDescription}
         aria-label={`Approve proposal: ${proposal.title}`} onClick={() => void act('approve', () => storyRequest(
           `${base}/${proposal.id}/approve`, storySchema, { expected_revision: proposal.revision }))}>Approve</Button>
       {targets.length > 0 && <>
@@ -85,6 +99,7 @@ function ProposalCard({ story, proposal, onSaved, workItems }:
           value={addTo || null} searchable clearable onChange={(value) => setAddTo(value ?? '')}
           data={targets.map((item) => ({ value: item.id, label: `${item.title} (${item.kind})` }))} />
         <Button size="compact-xs" color="teal" variant="subtle" disabled={!addTo || Boolean(saving || approvalBlocked)} loading={saving === 'add'}
+          aria-describedby={blockedDescription}
           aria-label={`Add proposal ${proposal.title} to the chosen work item`} onClick={() => void act('add', () => storyRequest(
             `${base}/${proposal.id}/approve`, storySchema, { expected_revision: proposal.revision, objective_id: addTo }))}>
           Approve into it</Button>

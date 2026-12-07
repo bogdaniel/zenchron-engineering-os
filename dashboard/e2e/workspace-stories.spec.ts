@@ -320,9 +320,12 @@ test('Live proposal approval waits for a pending requirement revision at 390', a
   await page.getByRole('list', { name: 'Stories' }).getByRole('button').first().click();
 
   const proposals = page.getByRole('region', { name: 'Objective proposals of Payments scope' });
-  await expect(proposals.getByRole('button', { name: 'Approve proposal: Checkout payments' })).toBeDisabled();
-  await expect(proposals.getByText('Approval waits for “Accept cards at checkout”: confirm or reject its pending revision'))
-    .toBeVisible();
+  const blockedApprove = proposals.getByRole('button', { name: 'Approve proposal: Checkout payments' });
+  await expect(blockedApprove).toBeDisabled();
+  const blockedReason = 'Approval waits for “Accept cards at checkout”: confirm or reject its pending revision, '
+    + 'or remove it from this proposal.';
+  await expect(proposals.getByRole('status').filter({ hasText: blockedReason })).toBeVisible();
+  await expect(blockedApprove).toHaveAccessibleDescription(blockedReason);
   await expect(proposals.getByRole('button', { name: 'Approve proposal: Performance budget' })).toBeEnabled();
   const merge = await proposals.getByLabel('Merge Checkout payments into').boundingBox();
   const card = await proposals.getByRole('listitem').filter({ hasText: 'Approval waits' }).boundingBox();
