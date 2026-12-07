@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -252,10 +253,17 @@ func (store *objectiveStore) openDescendantLocked(id string, depth int) string {
 	if depth > maxHierarchyDepth {
 		return ""
 	}
+	// Oldest child first, so the descendant named in a refusal is the same on every call.
+	var children []objective
 	for _, child := range store.items {
-		if child.ParentID != id {
-			continue
+		if child.ParentID == id {
+			children = append(children, child)
 		}
+	}
+	slices.SortFunc(children, func(a, b objective) int {
+		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), strings.Compare(a.ID, b.ID))
+	})
+	for _, child := range children {
 		if child.Status != "completed" {
 			return child.Kind + " " + strconv.Quote(child.Title)
 		}

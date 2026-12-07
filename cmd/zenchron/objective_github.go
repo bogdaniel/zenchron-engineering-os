@@ -43,6 +43,15 @@ type gitHubIssueLink struct {
 	// explains why attaching failed. Neither affects the link itself.
 	ParentIssue     int    `json:"parent_issue,omitempty"`
 	SubIssueProblem string `json:"sub_issue_problem,omitempty"`
+	// LastWrittenHash fingerprints the title and body Zenchron last wrote to an issue it created. SyncState compares
+	// GitHub's current text with it: in_sync, conflict (someone edited the issue on GitHub; Zenchron does not
+	// overwrite it until a person resolves) or unknown (a link recorded before hashes existed). ConflictAt is when the
+	// conflict was first seen; GitHubTitle and GitHubBody are the edited text while it lasts.
+	LastWrittenHash string    `json:"last_written_hash,omitempty"`
+	SyncState       string    `json:"sync_state,omitempty"`
+	ConflictAt      time.Time `json:"conflict_at,omitzero"`
+	GitHubTitle     string    `json:"github_title,omitempty"`
+	GitHubBody      string    `json:"github_body,omitempty"`
 }
 
 // workItemMarker is the hidden line that identifies the issue Zenchron opened for a work item, so a retried
@@ -152,6 +161,7 @@ func (store *objectiveStore) linkGitHubIssue(w http.ResponseWriter, r *http.Requ
 	if created {
 		link.PublishedRevision = item.GitHubIssue.RequestedRevision
 		link.ConfirmedNotCreatedBy = item.GitHubIssue.ConfirmedNotCreatedBy
+		link.adoptText(issue)
 	}
 	status, err := store.recordIssueLink(id, link)
 	if err != nil {
@@ -289,7 +299,8 @@ func (store *objectiveStore) recordIssueLink(id string, link gitHubIssueLink) (i
 	return 0, nil
 }
 
-// refreshGitHubIssue rereads a linked issue so external title and state changes are visible.
+// refreshGitHubIssue rereads a linked issue so external title, state and text changes are visible. It never writes
+// to GitHub, so text someone edited there is kept and reported as a conflict.
 func (store *objectiveStore) refreshGitHubIssue(w http.ResponseWriter, r *http.Request) {
 	access := accessFor(r)
 	id := strings.ToLower(r.PathValue("id"))
@@ -308,24 +319,14 @@ func (store *objectiveStore) refreshGitHubIssue(w http.ResponseWriter, r *http.R
 		http.Error(w, "GitHub issue details are unavailable; the last observed state is kept", http.StatusBadGateway)
 		return
 	}
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	current := store.items[id]
-	if current.GitHubIssue == nil || current.GitHubIssue.Pending || current.GitHubIssue.Number != item.GitHubIssue.Number {
-		http.Error(w, "the GitHub link changed meanwhile; reload", http.StatusConflict)
+	updated, status, err := store.updateIssueLink(id, item.GitHubIssue.Number, func(link *gitHubIssueLink) {
+		link.observe(issue, time.Now().UTC())
+	})
+	if err != nil {
+		http.Error(w, err.Error(), status)
 		return
 	}
-	previous := current
-	link := *current.GitHubIssue
-	link.Title, link.State, link.URL, link.SyncedAt = issue.Title, issue.State, issue.HTMLURL, time.Now().UTC()
-	current.GitHubIssue = &link
-	store.items[id] = current
-	if err := store.persistLocked(); err != nil {
-		store.items[id] = previous
-		http.Error(w, "could not persist the refreshed GitHub state", http.StatusInternalServerError)
-		return
-	}
-	writeJSON(w, http.StatusOK, current)
+	writeJSON(w, http.StatusOK, updated)
 }
 
 // attachSubIssue makes the item's issue a native GitHub sub-issue of its parent work item's issue when both live in

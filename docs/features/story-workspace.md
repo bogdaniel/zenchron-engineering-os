@@ -21,6 +21,9 @@ flowchart LR
   Worker[Local worker + Codex/Claude CLI] -->|"POST /api/v1/workers/{id}/claim · prompt + story context + discovery contract"| API
   Worker -->|"typed zenchron-result: discovery"| Runs
   API -->|"on next read: validate sources, admit once"| Stories
+  API -->|"decision_request instead: pass waiting_for_decision, run already ended"| Stories
+  Person[Local or signed-in person] -->|"POST /api/v1/stories/{id}/discoveries/{run}/decision · option"| API
+  API -->|"decision entry + new pass with question and answer · enqueue"| Runs
   Tab -->|"POST/PATCH /api/v1/stories/{id}/requirements[/{rid}] · expected_revision"| API
   Tab -->|"POST/PATCH /api/v1/stories/{id}/proposals[/{pid}] · split, merge, reject"| API
   Tab -->|"POST /api/v1/stories/{id}/proposals/{pid}/approve"| API
@@ -111,6 +114,20 @@ flowchart LR
   rejecting or reopening the confirmed revision itself takes effect at once. The story API returns each requirement's
   `effective_revision` (0 when no confirmed revision is in force); the dashboard's proposal form lists requirements by
   that revision and its wording, while the requirement list still shows the pending revision as pending.
+- A discovery run may instead end with `{"decision_request":{"question":"…","options":[…]}}` (2–4 options) when only
+  a person can settle a choice (#625). The pass is recorded durably as `waiting_for_decision` with the question and
+  options; the run itself has ended, so no worker is held, and no new pass starts on the story while one waits. A
+  person answers with `POST /api/v1/stories/{id}/discoveries/{run}/decision` (`resolution`, one of the options; any
+  other answer is 400), shown in the dashboard as option buttons under the pass. A request with an empty question or
+  one over 1000 bytes, or without 2–4 distinct non-empty options of at most 200 bytes, fails the pass instead. Like work-graph decisions it is refused (403) for `as_delegate` callers and
+  unauthenticated remote clients. The answer is appended as a `decision` entry, the pass becomes `decided`, and a new
+  pass with the same agent, checkout and workflow starts with the question and answer in its context. Replaying the
+  identical answer returns 200 without a second pass; a different answer after the decision is 409, and an unknown
+  run or a pass that never asked is 404. The resumed prompt labels the question and options as written by the earlier
+  agent run and only the answer as person-supplied. Rollback: binaries before this change refuse to load a stories
+  file containing `waiting_for_decision` or `decided` passes. Covered by
+  `go test ./cmd/zenchron -run 'TestDiscoveryDecision'` and
+  `npx playwright test e2e/workspace-stories.spec.ts --grep "decision"`.
 - Only a person confirms or rejects. Each decision or edit appends a revision. A stale `expected_revision` is rejected
   with 409. A person may also record a sourced requirement directly.
 - The tab polls every 3 seconds while a pass is running.

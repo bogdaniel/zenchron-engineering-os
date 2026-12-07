@@ -176,6 +176,7 @@ func migrateLegacyObjective(item objective) objective {
 	if item.Revision == 0 {
 		item.Revision = 1
 	}
+	item.GitHubIssue = migrateLegacyIssueLink(item.GitHubIssue)
 	return item
 }
 
