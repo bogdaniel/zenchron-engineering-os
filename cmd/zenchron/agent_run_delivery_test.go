@@ -586,7 +586,8 @@ func TestProgressRenewsLeaseStoresEventsAndFencesOtherWorkersAndAttempts(t *test
 	reopened.mu.Lock()
 	persisted := reopened.loadEventsLocked(run.ID)
 	reopened.mu.Unlock()
-	if len(persisted) != 3 || persisted[2].Message != "done" {
+	// The worker's events survive, followed by the record of who asked for the cancellation (#747).
+	if len(persisted) != 4 || persisted[2].Message != "done" || persisted[3].Message != "Cancellation requested by local operator." {
 		t.Fatalf("events after restart = %#v", persisted)
 	}
 }
