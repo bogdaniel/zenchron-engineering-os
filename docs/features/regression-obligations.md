@@ -22,6 +22,11 @@ flowchart LR
 
 ## Behavior
 
+- One evidence record may re-verify many obligations at once: `obligations: [ids]` (or a single `obligation`, not
+  both), all with the record's result. A run holds at most `maxRunEvidence` records, so a product's obligations can
+  outgrow that count without blocking merges (#743). Record failures separately from passes. Every cited id must be an
+  active obligation that applies to the candidate; at most 200 per record. A correction covers exactly the same set.
+
 - **Creation.** When delivery reconciliation (#721) marks an objective delivered, each integrate acceptance criterion
   that names a browser check and has passed effective browser evidence on the merged candidate becomes an obligation.
   It records:
@@ -62,6 +67,9 @@ flowchart LR
     delivery share its evidence summary.
 
 ## Verification
+
+- `TestOneRecordReverifiesManyObligations`: `maxRunEvidence`+1 obligations re-verified by one record; non-applicable ids,
+  both fields at once, and a correction with a different set are refused.
 
 - `go test ./cmd/zenchron -run TestRegressionObligationBlocksALaterChangeUntilFreshEvidence -count=1` replays the
   description-clamp regression:
