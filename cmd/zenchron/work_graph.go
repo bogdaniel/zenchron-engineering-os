@@ -158,10 +158,15 @@ type workGraphStore struct {
 	path   string
 	// persistedBytes is the size of the last saved state; approval stops before it reaches the file limit.
 	persistedBytes int64
-	runs           *agentRunStore
-	objectives     *objectiveStore
-	agents         *agentProfileStore
-	workflows      *workflowStore
+	// archiveDir holds finished graphs moved out of live state (#744); archived indexes them, and archive holds them
+	// in memory when the store has no path.
+	archiveDir string
+	archived   map[string]archivedGraph
+	archive    map[string]*workGraph
+	runs       *agentRunStore
+	objectives *objectiveStore
+	agents     *agentProfileStore
+	workflows  *workflowStore
 }
 
 type workGraphState struct {
@@ -172,14 +177,17 @@ type workGraphState struct {
 
 func newWorkGraphStore(runs *agentRunStore, objectives *objectiveStore, agents *agentProfileStore, workflows *workflowStore) *workGraphStore {
 	return &workGraphStore{plans: map[string][]objectivePlan{}, graphs: map[string]*workGraph{},
-		runs: runs, objectives: objectives, agents: agents, workflows: workflows}
+		archived: map[string]archivedGraph{}, runs: runs, objectives: objectives, agents: agents, workflows: workflows}
 }
 
 func openWorkGraphStore(
 	path string, runs *agentRunStore, objectives *objectiveStore, agents *agentProfileStore, workflows *workflowStore,
 ) (*workGraphStore, error) {
 	store := newWorkGraphStore(runs, objectives, agents, workflows)
-	store.path = path
+	store.path, store.archiveDir = path, path+".archive"
+	if err := store.openGraphArchiveLocked(); err != nil {
+		return nil, err
+	}
 	var state workGraphState
 	exists, err := loadStateFileWithLimit(path, &state, maxGraphStateFileSize)
 	if info, statErr := os.Stat(path); statErr == nil {
