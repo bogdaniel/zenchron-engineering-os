@@ -60,6 +60,14 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
     const loading = page.getByText(/Loading stories/);
     await expect(loading).toBeVisible();
+    // #631: the Delivery Metrics caption is not cut off at 390, and at 1672 Stories sits beside the product list.
+    const caption = await page.getByText('Observed feature PR links').boundingBox();
+    const metric = await page.getByText('Delivery Metrics', { exact: true }).locator('xpath=ancestor::div[contains(@class, "shared-metric-card")]').boundingBox();
+    expect(caption!.x + caption!.width).toBeLessThanOrEqual(metric!.x + metric!.width);
+    if (viewport.width > 1050) {
+      const directory = await page.getByRole('complementary', { name: 'Product workspaces' }).boundingBox();
+      expect((await loading.boundingBox())!.x).toBeGreaterThan(directory!.x + directory!.width);
+    }
     await loading.scrollIntoViewIfNeeded();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await expect(page).toHaveScreenshot(`stories-live-loading-${viewport.width}.png`, { animations: 'disabled' });
@@ -272,7 +280,11 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     const structure = page.getByRole('region', { name: 'Structure' });
     await expect(structure).toContainText('Merged abcdef1 by alex');
     await expect(structure).toContainText('Completed, not yet accepted');
-    await expect(structure.getByRole('textbox', { name: 'Acceptance evidence for Checkout payments' })).toBeVisible();
+    const evidence = structure.getByRole('textbox', { name: 'Acceptance evidence for Checkout payments' });
+    await expect(evidence).toBeVisible();
+    // #631: the evidence box stays inside the Structure card at 390 instead of being clipped.
+    const [evidenceBox, structureBox] = [await evidence.boundingBox(), await structure.boundingBox()];
+    expect(evidenceBox!.x + evidenceBox!.width).toBeLessThanOrEqual(structureBox!.x + structureBox!.width);
     await expect(structure.getByRole('button', { name: 'Accept Checkout payments' })).toBeDisabled();
     await expectStableCapture(page, structure.getByText('Completed, not yet accepted'), `objective-live-acceptance-pending-${viewport.width}.png`);
   });

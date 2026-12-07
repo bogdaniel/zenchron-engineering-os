@@ -280,6 +280,8 @@
 }
 @media (max-width: 760px) {
   .workspace-mock { padding-top: 8px; }
+  .workspace-mock-metric.delivery .metric-value-row { flex-wrap: wrap; }
+  .workspace-mock-delivery-trend > span { white-space: normal; }
   .workspace-mock-heading { min-height: 66px; flex-wrap: wrap; }
   .workspace-mock-heading p, .workspace-mock-meta, .workspace-mock-heading > button,
   .workspace-mock-heading .workspace-mock-menu { display: none; }
@@ -300,6 +302,11 @@
 .workspace-mock-grid:not(.overview) { grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: auto; }
 .workspace-mock-grid:not(.overview) > .workspace-mock-card { grid-column: 1 / -1; height: auto; min-height: 166px; }
 .workspace-mock-grid.no-primary-cards { display: none; }
+/* Tabs without primary cards (Stories, Decisions) put their panel beside the product list instead of below it. */
+@media (min-width: 1051px) {
+  .workspace-mock:has(.workspace-mock-grid.no-primary-cards) > .workspace-mock-directory { grid-row: span 2; }
+  .workspace-mock:has(.workspace-mock-grid.no-primary-cards) > .workspace-mock-bottom { grid-column: 2; align-self: start; }
+}
 .workspace-mock-card.is-hidden { display: none; }
 .workspace-archived-products { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .workspace-archived-products > li { display: grid; gap: 4px; }
@@ -343,6 +350,12 @@
 .story-requirement p { margin: 0; overflow-wrap: anywhere; }
 .story-requirement-head, .story-requirement-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .story-requirement-head small { color: #a7a1b8; }
+.story-requirement-revisions { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px; }
+.story-requirement-revision { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 6px 8px; border: 1px solid #2e2b41; border-left-width: 3px; border-radius: 6px; }
+.story-requirement-revision.in-force { border-left-color: var(--mantine-color-teal-6); }
+.story-requirement-revision.pending { border-left-color: var(--mantine-color-orange-6); border-style: dashed; border-left-style: solid; }
+.story-requirement-revision small, .story-requirement-pending-note { color: #a7a1b8; }
+.story-requirement-revision ul { margin: 0; padding-left: 16px; }
 .story-discoveries li { display: grid; gap: 2px; }
 .story-discovery-decision { display: grid; gap: 4px; }
 .story-discovery-decision p { margin: 0; overflow-wrap: anywhere; }
@@ -350,12 +363,6 @@
 .story-discovery-request [role="alert"] { grid-column: 1 / -1; }
 .objective-decomposition .story-discovery-request { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (max-width: 700px) { .story-discovery-request, .objective-decomposition .story-discovery-request { grid-template-columns: minmax(0, 1fr); } }
-.story-requirement-revisions { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px; }
-.story-requirement-revision { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 6px 8px; border: 1px solid #2e2b41; border-left-width: 3px; border-radius: 6px; }
-.story-requirement-revision.in-force { border-left-color: var(--mantine-color-teal-6); }
-.story-requirement-revision.pending { border-left-color: var(--mantine-color-orange-6); border-style: dashed; border-left-style: solid; }
-.story-requirement-revision small, .story-requirement-pending-note { color: #a7a1b8; }
-.story-requirement-revision ul { margin: 0; padding-left: 16px; }
 .story-discoveries-heading { margin: 4px 0 0; color: #d8d3e2; font-size: 11px; }
 .story-proposal { display: grid; gap: 4px; padding: 6px 8px; border: 1px solid #2e2b41; border-radius: 8px; }
 .story-proposal p { margin: 0; overflow-wrap: anywhere; }
@@ -379,6 +386,8 @@
 .objective-github-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 6px; margin: 8px 0; }
 .objective-github-issue .mantine-Button-root { height: auto; padding: 0 4px; font-size: 10.5px; }
 .objective-github-issue .mantine-TextInput-root { flex: 1 1 240px; }
+/* The evidence box takes its own line so it never overflows the narrow 390 Structure value column. */
+.objective-github-issue .mantine-Textarea-root { flex: 1 1 100%; min-width: 0; }
 .objective-github-conflict { flex-basis: 100%; display: grid; gap: 4px; min-width: 0; }
 .objective-github-conflict dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; margin: 0; }
 .objective-github-conflict dd { margin: 0; overflow-wrap: anywhere; }

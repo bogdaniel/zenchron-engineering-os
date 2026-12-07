@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Checkbox, Text, TextInput } from '@mantine/core';
+import { Button, Checkbox, Text, Textarea } from '@mantine/core';
 import { ReadOnlyRunRequest } from './ReadOnlyRunRequest';
 import type { Objective } from './objectivesView';
 
@@ -59,7 +59,7 @@ function AcceptanceDecision({ item, live, onChanged }: { item: Objective; live: 
     }
   }
   return <span className="objective-github-issue">Completed, not yet accepted
-    <TextInput size="xs" aria-label={`Acceptance evidence for ${item.title}`} placeholder="What did you verify, and how?"
+    <Textarea size="xs" autosize minRows={1} maxRows={6} aria-label={`Acceptance evidence for ${item.title}`} placeholder="What did you verify, and how?"
       value={evidence} maxLength={2000} onChange={(event) => setEvidence(event.currentTarget.value)} />
     <Checkbox size="xs" checked={attest} onChange={(event) => setAttest(event.currentTarget.checked)}
       label="No WorkGraph delivered this; I attest to the manual evidence" />
