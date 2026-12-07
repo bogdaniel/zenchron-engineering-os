@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,8 +19,10 @@ import (
 
 const (
 	agentRunLease = 3 * time.Minute
-	// ponytail: every run is kept (about 5 KB each, against the 16 MiB state file); archive finished runs when
-	// installs approach this.
+	// Every run is kept (about 5 KB each, against the 64 MiB run state file). Admission stops at maxAgentRuns or at
+	// three quarters of that file (historyFullLocked). The rest holds the results of runs already admitted: unfinished
+	// runs are bounded by worker concurrency, far below the ~125 maximum-size diffs that quarter holds.
+	// ponytail: archive finished runs when installs approach this.
 	maxAgentRuns              = 2000
 	maxAgentRunAttempts       = 3
 	maxAgentRunDiffSize       = 128 << 10
@@ -314,8 +317,11 @@ func (store *agentRunStore) persistLocked() error {
 	}{stateFileVersion, store.items}, maxAgentRunStateFileSize); err != nil {
 		return err
 	}
+	// The state is saved; a failed measurement only leaves the previous size, so it must not fail the save.
 	if info, err := os.Stat(store.path); err == nil {
 		store.persistedBytes = info.Size()
+	} else {
+		log.Printf("could not measure the agent run state: %v", err)
 	}
 	return nil
 }

@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"log"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -39,9 +41,9 @@ const (
 )
 
 const (
-	// ponytail: 100 graphs of at most 400 bounded messages fit the 16 MiB snapshot; add retention or a
-	// database table when objective history grows past that.
-	// ponytail: every graph is kept (about 8 KB each); archive finished graphs when installs approach this.
+	// Every graph is kept. Approval stops at maxWorkGraphs or when stored graphs fill three quarters of the 16 MiB
+	// snapshot (historyFullLocked), leaving the rest for graphs still running.
+	// ponytail: archive finished graphs, or move them to a database table, when installs approach this.
 	maxWorkGraphs    = 500
 	maxGraphMessages = 400
 	// maxUnitRuns bounds how many separate runs a review or integrate unit may start; a produce unit is
@@ -138,14 +140,16 @@ type workGraph struct {
 // the agent-run store, which stays the only queue, lease, and attempt implementation.
 // Lock order: this store's lock may be held while calling the run store, never the reverse.
 type workGraphStore struct {
-	mu         sync.Mutex
-	plans      map[string][]objectivePlan
-	graphs     map[string]*workGraph
-	path       string
-	runs       *agentRunStore
-	objectives *objectiveStore
-	agents     *agentProfileStore
-	workflows  *workflowStore
+	mu     sync.Mutex
+	plans  map[string][]objectivePlan
+	graphs map[string]*workGraph
+	path   string
+	// persistedBytes is the size of the last saved state; approval stops before it reaches the file limit.
+	persistedBytes int64
+	runs           *agentRunStore
+	objectives     *objectiveStore
+	agents         *agentProfileStore
+	workflows      *workflowStore
 }
 
 type workGraphState struct {
@@ -166,6 +170,9 @@ func openWorkGraphStore(
 	store.path = path
 	var state workGraphState
 	exists, err := loadStateFile(path, &state)
+	if info, statErr := os.Stat(path); statErr == nil {
+		store.persistedBytes = info.Size()
+	}
 	if err != nil {
 		return nil, fmt.Errorf("load work graphs: %w", err)
 	}
@@ -217,7 +224,27 @@ func (store *workGraphStore) persistLocked() error {
 	if store.path == "" {
 		return nil
 	}
-	return writeStateFile(store.path, workGraphState{stateFileVersion, store.plans, store.graphs})
+	if err := writeStateFile(store.path, workGraphState{stateFileVersion, store.plans, store.graphs}); err != nil {
+		return err
+	}
+	// The state is saved; a failed measurement only leaves the previous size, so it must not fail the save.
+	if info, err := os.Stat(store.path); err == nil {
+		store.persistedBytes = info.Size()
+	} else {
+		log.Printf("could not measure the work graph state: %v", err)
+	}
+	return nil
+}
+
+// historyFullLocked says why no further graph may be approved, or returns "". The caller holds store.mu.
+func (store *workGraphStore) historyFullLocked() string {
+	switch {
+	case len(store.graphs) >= maxWorkGraphs:
+		return fmt.Sprintf("work graph history is full (%d graphs kept)", maxWorkGraphs)
+	case store.persistedBytes > maxStateFileSize/4*3:
+		return fmt.Sprintf("work graph history is near its %d MiB storage limit", maxStateFileSize>>20)
+	}
+	return ""
 }
 
 func (graph *workGraph) unit(key string) *workUnit {
