@@ -24,6 +24,8 @@ flowchart LR
   Graphs -->|"drop graphs, keep plan stubs, persist"| GLive["work-graphs.json (plan stubs + live plans + live graphs)"]
   PlanReaders["GET /api/v1/objectives/{id}/plans · delivery report · delegated-merge planOf"] -->|"planLocked: stub + record"| GDir
   Claims["claim: engineeringContext"] -->|"archivedByRepository: index findings only"| GDir
+  Claims -->|"pre-findings entry read once: append findings_indexed entry"| GDir
+  Status["GET /api/v1/system/status"] -->|"planStubWarningLocked: storage_warning"| GLive
   Environment["GET /api/v1/products/{id}/environment"] -->|"unreadable graph: history_warning (200)"| Page["Product Workspace history card alert"]
   GraphReaders["GET /api/v1/work-graphs/{id} · /report · delivery · environment · plan binding · obligations"] -->|graphLocked| GLive
   GraphReaders -->|fallback| GDir
@@ -61,7 +63,10 @@ flowchart LR
   admission. A later line for the same id wins, which is how a repeated interrupted pass records the same entry again.
   A last line cut off mid-append is truncated at startup (its record was still live, so it is archived again); any
   other line that does not decode fails startup loudly, never skipped. An `index.json` written before the log is still
-  read once and never rewritten. A `ponytail:` marks that the whole index is held in memory.
+  read once and never rewritten except to add its `log` marker (see Compatibility). A `ponytail:` marks that the
+  whole index is held in memory. A failed write or sync cuts the log back to its size before the append (a failed cut
+  is reported with the original error), so a partial line never precedes a later append. Creating `index.jsonl` or an
+  archive directory (`plans/` included) syncs its parent directory.
 - Work graphs and plans: every message field is bounded once, in `graph.add` (title 200, body 4,000, 8 notes of 500,
   16 recipients, file 500). So a graph that can still change grows by at most `maxGraphGrowthBytes` (4 MiB; 400
   maximal messages measured at about 3.9 MB), and a plan revision fits `maxStoredPlanBytes` (128 KiB). The snapshot
@@ -82,8 +87,9 @@ flowchart LR
   record: each graph's index entry records its 50 newest findings (file, title, whether a handoff followed) at archive
   time, and a claim looks up only its repository's entries through an in-memory per-repository list; the context
   still shows at most 10. An entry indexed before findings were recorded is read from its record (at most 50 per
-  claim); when such a record is unreadable or beyond that bound, the readable findings stay and the context says some
-  archived work could not be read. The product environment answers 200 with the readable history and a
+  claim) and then appended to the index again with its findings (`findings_indexed`), so it is read only once. The
+  readable findings always stay; the context says separately when some archived work could not be read and when some
+  was not read because it is over the per-claim bound. The product environment answers 200 with the readable history and a
   `history_warning` when an archived graph cannot be read; the Product Workspace shows it as an alert on the WorkGraph
   History card. `GET /api/v1/work-graphs` lists live graphs only. A
   change to an archived graph is refused with 409; an unreadable archived record is a 500, never a missing graph.
@@ -98,7 +104,26 @@ flowchart LR
   snapshots and problems, marked `archived`. Revisions keep their positions, so lookups by revision, graph, approval,
   hash and delegation count read the stub alone; the plan list, the delivery report and delegated-merge `planOf`
   restore the content from the record. A missing or unreadable plan record is a 500 from the plan list and refuses the
-  merge binding, never a missing plan. In the test a finished plan went from 2,068 to 614 bytes of live state.
+  merge binding, never a missing plan. In the test a finished plan went from 2,069 to 614 bytes of live state. A plan
+  that never had a graph (for example an invalid revision before the latest) is archived the same way.
+- Plan stubs stay in live state, so every lookup by position keeps working. A `ponytail:` names their ceiling: about
+  25,000 stubs (15 MiB) take the room of four of the ~15 unfinished graphs admission reserves. From 20,000 stubs
+  `GET /api/v1/system/status` reports `work.storage_warning`; the upgrade path is moving the stubs of closed
+  objectives into the archive with a lookup fallback.
+
+## Compatibility
+
+- Forward migration needs no step: an existing run `index.json` is read, and the first archive pass writes new
+  entries to `index.jsonl` (a later line, and the log over `index.json`, wins for the same id). Plans and graphs
+  are archived by the first reconcile after the hour of idleness.
+- Mixed versions are not supported: one control plane owns the data directory (it is locked), so old and new binaries
+  never run against it at once.
+- Rollback is loud, never silently wrong. Before the log is first created, `index.json` gains `"log": "index.jsonl"`;
+  once any graph is archived, `work-graphs.json` carries `archived_graphs`; and an archived plan stub carries
+  `archived`. A binary from before #744 decodes these files refusing unknown fields, so it fails to start naming the
+  field instead of running without the archived runs, graphs and plans. To roll back, stop the control plane and
+  restore the data directory backup taken before upgrading; work done since the upgrade is lost. There is no automatic
+  downgrade, because an older binary cannot read records that left live state.
 
 ## Verification
 
@@ -109,6 +134,12 @@ flowchart LR
   indexes larger than the 16 MiB state limit open, with a legacy `index.json`; an interrupted append is cut off and
   later appends read back; a corrupt line fails startup; archived findings come from the index without reading the
   record, and an unreadable pre-index record is named in the context.
+- `go test ./cmd/zenchron -run 'TestArchiveIndexAppendSurvivesAFailedWrite|TestArchiveIndexLogWinsOverLegacyIndex|TestPlanWithoutAGraphIsArchived|TestEarlierFindingsReindexLegacyArchivedGraphs' -count=1`:
+  a half-written failed append is cut back and the next append opens (the test fails without the cut); a marked
+  `index.json` still loads here and is refused by a decoder without the marker; an id in both indexes resolves to
+  the log's entry, for runs and graphs; a plan without a graph is archived and restored; 20,000 stubs give a
+  `storage_warning`; a pre-findings entry is re-indexed once and then needs no record; unreadable and over-the-bound
+  archived graphs get distinct warnings.
 - `cd dashboard && npm run test:e2e -- e2e/workspace.spec.ts --grep 'history with a warning'`: the WorkGraph History
   card shows the readable history with the warning as an alert.
 
