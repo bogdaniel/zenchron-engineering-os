@@ -116,6 +116,8 @@ type agentRun struct {
 	ReviewRecovery bool `json:"review_recovery,omitempty"`
 	// Merge makes this an integration run that combines admitted candidates instead of starting a provider.
 	Merge []workerapi.MergeInput `json:"merge,omitempty"`
+	// BuildOn are the accepted upstream candidates a producer's run starts from, combined in this order.
+	BuildOn []workerapi.MergeInput `json:"build_on,omitempty"`
 	// Result is the typed result reported by attempt ResultAttempt; the WorkGraph admits it.
 	Result        string `json:"result,omitempty"`
 	ResultAttempt int    `json:"result_attempt,omitempty"`
@@ -287,7 +289,7 @@ func validStoredAgentRun(item agentRun) bool {
 		len(item.Provider) <= 100 && len(item.ProviderVersion) <= 100 && item.DiffAttempt >= 0 && item.DiffAttempt <= item.Attempts &&
 		(item.GraphID == "" || validHexID(item.GraphID)) && len(item.UnitKey) <= maxUnitKeySize &&
 		len(item.Result) <= workerapi.MaxResultSize && item.ResultAttempt >= 0 && item.ResultAttempt <= item.Attempts &&
-		validMergeInputs(item.Merge)
+		validMergeInputs(item.Merge) && validMergeInputs(item.BuildOn)
 }
 
 func validMergeInputs(inputs []workerapi.MergeInput) bool {
@@ -531,7 +533,7 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 		Repository: selected.Repository, StartCommit: selected.StartCommit, VerifySource: selected.VerifySource,
 		AdmitCommit: selected.AdmitCommit,
 		Prompt:      agentRunPrompt(selected) + store.graphs.runContext(selected) + store.stories.discoveryContext(selected.ID), Attempts: selected.Attempts,
-		PublishPullRequest: selected.PublishOnly, Merge: selected.Merge,
+		PublishPullRequest: selected.PublishOnly, Merge: selected.Merge, BuildOn: selected.BuildOn,
 		PublishCommit: store.publicationCommit(selected),
 		PublishOnly:   selected.PublishOnly,
 		Profile: workerapi.AgentProfile{Provider: profile.Provider, Model: profile.Model,

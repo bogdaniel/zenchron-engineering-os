@@ -148,6 +148,8 @@ func (store *workGraphStore) admit(graph *workGraph, unit *workUnit, runs map[st
 		graph.add(graphMessage{Type: messageFinding, From: zenchronSender, To: []string{unit.Key}, RunID: run.ID,
 			Attempt: run.Attempts, Commit: run.CommitSHA, Severity: "high", Title: "Verification failed on your commit",
 			Body: truncateUTF8(cmp.Or(verificationFindingPrefix+detail, "The worker's verification commands failed; run them and fix the cause."), 3500)})
+	case stoppedOnUpstreamConflict(unit, run, true):
+		graph.admitUpstreamConflict(unit, result, origin)
 	case run.Status != "succeeded":
 		unit.Failure = cmp.Or(run.Error, "The run failed.")
 	case unit.Kind == unitReview:
@@ -342,12 +344,7 @@ func (store *workGraphStore) admitIntegration(graph *workGraph, unit *workUnit, 
 		}
 		unit.Candidate, unit.HandoffAt = run.CommitSHA, graph.add(message)
 	case merge.ConflictBranch != "":
-		owner := graph.producers()[0]
-		for _, producer := range graph.producers() {
-			if slices.ContainsFunc(producer.RunIDs, func(id string) bool { return workerapi.AgentRunBranch(id) == merge.ConflictBranch }) {
-				owner = producer
-			}
-		}
+		owner := cmp.Or(graph.producerOfBranch(merge.ConflictBranch), graph.producers()[0])
 		message := origin
 		message.Type, message.To, message.Commit = messageFinding, []string{owner.Key}, owner.Candidate
 		message.Title, message.Severity = "Merge conflict with work that is already integrated", "high"
