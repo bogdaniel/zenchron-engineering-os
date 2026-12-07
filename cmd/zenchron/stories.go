@@ -138,7 +138,9 @@ func validStory(item story) error {
 		}
 	}
 	for _, pass := range item.Discoveries {
-		if !validProductID(pass.RunID) || !slices.Contains([]string{"running", "admitted", "failed"}, pass.Status) {
+		deciding := pass.Status == discoveryWaiting || pass.Status == discoveryDecided
+		if !validProductID(pass.RunID) || !slices.Contains([]string{"running", "admitted", "failed", discoveryWaiting,
+			discoveryDecided}, pass.Status) || deciding != (pass.Decision != nil) {
 			return fmt.Errorf("invalid discovery pass")
 		}
 	}
@@ -395,6 +397,7 @@ func (store *storyStore) routes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/v1/stories/{id}", store.rename)
 	mux.HandleFunc("POST /api/v1/stories/{id}/entries", store.appendEntry)
 	mux.HandleFunc("POST /api/v1/stories/{id}/discovery", store.requestDiscovery)
+	mux.HandleFunc("POST /api/v1/stories/{id}/discoveries/{run}/decision", store.resolveDiscoveryDecision)
 	mux.HandleFunc("POST /api/v1/stories/{id}/requirements", store.saveRequirement)
 	mux.HandleFunc("PATCH /api/v1/stories/{id}/requirements/{requirement}", store.saveRequirement)
 	mux.HandleFunc("POST /api/v1/stories/{id}/proposals", store.saveProposal)
