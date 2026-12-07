@@ -58,8 +58,10 @@ func (store *workGraphStore) earlierFindings(graph *workGraph, productID string,
 	others, err := store.graphsLocked(func(entry archivedGraph) bool {
 		return entry.Repository == graph.Repository && (entry.Status == graphCompleted || entry.Status == graphCancelled)
 	})
+	unreadable := ""
 	if err != nil {
-		log.Printf("earlier findings omitted: %v", err)
+		log.Printf("earlier findings incomplete: %v", err)
+		unreadable = "\nSome archived work of this repository could not be read, so earlier findings on these files may be missing.\n"
 	}
 	for _, other := range others {
 		if other.ID == graph.ID {
@@ -81,7 +83,7 @@ func (store *workGraphStore) earlierFindings(graph *workGraph, productID string,
 		}
 	}
 	if len(found) == 0 {
-		return ""
+		return unreadable
 	}
 	slices.SortFunc(found, func(a, b earlierFinding) int { return b.message.CreatedAt.Compare(a.message.CreatedAt) })
 	var context strings.Builder
@@ -93,7 +95,7 @@ func (store *workGraphStore) earlierFindings(graph *workGraph, productID string,
 			promptLine(finding.message.File, maxContextFileSize), shortCommit(finding.graphID),
 			map[bool]string{true: "a handoff followed", false: "not addressed"}[finding.addressed])
 	}
-	return context.String() + "--- earlier findings end ---\n"
+	return context.String() + "--- earlier findings end ---\n" + unreadable
 }
 
 // promptLine keeps agent or operator text on one prompt line: control characters and line separators become spaces,

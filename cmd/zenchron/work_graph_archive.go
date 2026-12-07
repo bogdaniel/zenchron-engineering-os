@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -109,7 +110,9 @@ func (store *workGraphStore) findGraphLocked(id string) *workGraph {
 }
 
 // graphsLocked returns the live graphs and the archived graphs whose index entry matches, reading only those records.
+// Every readable graph is returned; err joins the failures of archived records that could not be read.
 func (store *workGraphStore) graphsLocked(match func(archivedGraph) bool) ([]*workGraph, error) {
+	var failures []error
 	var graphs []*workGraph
 	for _, graph := range store.graphs {
 		if match(graph.summary()) {
@@ -122,11 +125,12 @@ func (store *workGraphStore) graphsLocked(match func(archivedGraph) bool) ([]*wo
 		}
 		graph, _, err := store.graphLocked(id)
 		if err != nil {
-			return nil, err
+			failures = append(failures, err)
+			continue
 		}
 		graphs = append(graphs, graph)
 	}
-	return graphs, nil
+	return graphs, errors.Join(failures...)
 }
 
 // archivableLocked reports whether a graph can no longer change and nothing still reads it live: it completed or was

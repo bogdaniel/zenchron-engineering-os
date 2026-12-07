@@ -139,6 +139,21 @@ func TestFinishedWorkGraphsAreArchivedAndStayResolvable(t *testing.T) {
 	if count, err := reopened.archiveFinishedLocked(); err != nil || count != 0 {
 		t.Fatalf("second pass = %d, %v; want nothing archived twice", count, err)
 	}
+
+	// When live state cannot be saved, the graph stays live and the archive files written for it are harmless.
+	reopened.graphs[graph.ID] = restored
+	livePath := reopened.path
+	reopened.path = t.TempDir()
+	if count, err := reopened.archiveFinishedLocked(); err == nil || count != 0 {
+		t.Fatalf("archiving with unsavable live state = %d, %v; want an error", count, err)
+	}
+	if again, wasArchived, err := reopened.graphLocked(graph.ID); err != nil || wasArchived || again != restored {
+		t.Fatalf("after a failed save the graph is not live: archived=%t %v", wasArchived, err)
+	}
+	reopened.path = livePath
+	if count, err := reopened.archiveFinishedLocked(); err != nil || count != 1 {
+		t.Fatalf("archiving again after the failed save = %d, %v", count, err)
+	}
 	reopened.mu.Unlock()
 
 	// An unreadable archived record is an error, never a missing graph.

@@ -125,6 +125,14 @@ func TestAcceptanceEvidenceFollowsTheCurrentScope(t *testing.T) {
 	if ids := objectives.completedGraphsOf(objectiveID); len(ids) != 1 {
 		t.Fatalf("a graph planned against the current scope = %v, want it counted", ids)
 	}
+	// An archived graph counts from its index entry alone (#744).
+	graphs.mu.Lock()
+	graphs.archived = map[string]archivedGraph{"g1": graphs.graphs["g1"].summary()}
+	delete(graphs.graphs, "g1")
+	graphs.mu.Unlock()
+	if ids := objectives.completedGraphsOf(objectiveID); len(ids) != 1 {
+		t.Fatalf("an archived graph planned against the current scope = %v, want it counted", ids)
+	}
 	harness.call(http.MethodPatch, "/api/v1/objectives/"+objectiveID, `{"description":"Also refunds."}`)
 	if ids := objectives.completedGraphsOf(objectiveID); len(ids) != 0 {
 		t.Fatalf("a graph planned before a scope change still counts as delivery evidence: %v", ids)
