@@ -260,11 +260,11 @@ flowchart LR
   the result, and reports the commit.
 - A conflict becomes a finding for the producer whose branch did not merge, and integration runs again after that
   producer hands off. Failed verification of the combined candidate fails the unit.
-- Every plan reviews the integrate unit. Once those reviews accept, the candidate is pushed and the pull request created only after they accept, by
-  a second pass of the same run. The worker is told the reviewed commit and pushes nothing if the worktree produces
-  another one; a push that fails is tried again while the run has attempts. Without GitHub credentials or a GitHub origin the
-  unit completes with the candidate on its local branch. A graph approved before plans required that review reports its
-  integration as outstanding with "publication is unavailable".
+- Every plan reviews the integrate unit. The candidate is pushed and the pull request created only after those reviews
+  accept, by a second pass of the same run. The worker is told the reviewed commit and pushes nothing if the worktree
+  produces another one; a push that fails is tried again while the run has attempts. Without GitHub credentials or a
+  GitHub origin the unit completes with the candidate on its local branch. A graph approved before plans required that
+  review reports its integration as outstanding with "publication is unavailable".
 - The pull request names the objective, the graph, and each unit with its agent and candidate. It is never merged.
 
 ### Decisions
