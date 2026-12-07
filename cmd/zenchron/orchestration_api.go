@@ -676,8 +676,14 @@ func (store *workGraphStore) retryUnit(w http.ResponseWriter, r *http.Request) {
 func (store *workGraphStore) resolveDecision(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Resolution string `json:"resolution"`
+		AsDelegate string `json:"as_delegate"`
 	}
 	if !decodeJSONBody(w, r, &input) {
+		return
+	}
+	// A decision request exists because only a person can settle it (#731); no delivery delegation covers it.
+	if strings.TrimSpace(cmp.Or(input.AsDelegate, r.URL.Query().Get("as_delegate"))) != "" || !localOrAuthorizedClient(r) {
+		http.Error(w, "decisions are resolved only by a local or signed-in person, never by a delegate", http.StatusForbidden)
 		return
 	}
 	input.Resolution = strings.TrimSpace(input.Resolution)
