@@ -25,7 +25,7 @@ flowchart LR
     Live -->|"PATCH /api/v1/objectives/{id}"| API
     Detail -->|"Decompose into Tasks… · POST /api/v1/objectives/{id}/decomposition"| API
     Detail -->|"scope diff from objectives read; Approve N selected Tasks · POST /api/v1/objectives/{id}/decomposition/{run}/approval {revision, task_keys}"| API
-    API -->|"approval: 409 if pass revision, Objective revision or children changed; creates only chosen Tasks"| Store
+    API -->|"approval: 403 delegate or remote anonymous; 409 if run gone or pass revision, Objective revision or children changed; creates only chosen pending Tasks"| Store
     Detail -->|"Structure card · POST /api/v1/objectives/{id}/github-issue/refresh and /resolve"| API
     API -->|"GET issue; PATCH title and body only on resolve keep=zenchron"| GitHub[GitHub issues API]
     API -->|"read-only agent run; validated as a proposal on the next GET"| Runs[(agent-runs.json)]
@@ -206,9 +206,12 @@ flowchart LR
   one action, **Approve N selected Tasks** (`POST /api/v1/objectives/{id}/decomposition/{run}/approval` with
   `{revision, task_keys}`). The approval is refused with 409, creating nothing, when the pass revision differs from
   the one shown, the Objective's revision changed since the pass was requested, or its direct children are not the
-  ones shown plus this pass's approved Tasks; with 403 when it names `as_delegate` (approval is a person's
-  decision); and with 409 when a chosen Task depends on a Task that is neither chosen nor already approved. Each
-  approved Task records `approved_by` and `approved_at` and the pass revision increments. Repeating an approval
+  ones shown plus this pass's approved Tasks; with 403 when it names `as_delegate` in the body or the query, or comes
+  from a non-local unauthenticated client (approval is a person's decision); with 409 "the decomposition run is no
+  longer available" when the run record is gone; and with 409 when a chosen Task depends on a Task that is neither chosen nor already approved. Each
+  approved Task records `approved_by` and `approved_at` and the pass revision increments; once every Task is
+  approved the pass status becomes `approved` and the dialog lists its Tasks without the scope diff or checkboxes.
+  Keys already approved are no-ops: a batch mixing approved and pending keys creates only the pending ones, and one
   whose keys are all approved returns 200 and changes nothing. Tasks are created under the Objective, Subtasks under
   their Task, and `depends_on` is mapped from the result's keys, including to Tasks of an earlier approval. Items are unassigned, with `decomposed_by_run` provenance.
   An invalid result creates nothing and the pass shows why. Nothing is dispatched. A Task may carry a `rationale`
