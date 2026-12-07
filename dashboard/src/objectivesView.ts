@@ -34,8 +34,11 @@ const objectiveSchema = z.object({
     to: z.string().default(''), version: z.number().int().nonnegative().default(0) })).default([]),
   decompositions: z.array(z.object({
     run_id: z.string(), agent_name: z.string(), created_at: z.string(),
-    status: z.enum(['running', 'admitted', 'failed']), created: z.array(z.string()).default([]),
+    status: z.enum(['running', 'admitted', 'failed', 'waiting_for_decision', 'decided']), created: z.array(z.string()).default([]),
     problems: z.array(z.string()).default([]),
+    decision: z.object({
+      question: z.string(), options: z.array(z.string()), answer: z.string().default(''), answered_by: z.string().default(''),
+    }).optional(),
     tasks: z.array(z.object({ id: z.string(), title: z.string(), rationale: z.string().default(''),
       existing_issue: z.number().int().positive().optional() })).default([]),
   })).default([]),
