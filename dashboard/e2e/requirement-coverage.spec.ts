@@ -106,4 +106,25 @@ test('Live change request is recorded, flagged on coverage and decided', async (
   await expect(coverage.getByRole('list', { name: 'Change requests for Accept cards and PayPal' })).toContainText('Change request · approved by');
   await expect(coverage.getByText('change requested', { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  // A second request, rejected, at mobile width.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('combobox', { name: 'Entry type' }).click();
+  await page.getByRole('option', { name: 'Change request' }).click();
+  await page.getByRole('combobox', { name: 'Affected requirements' }).click();
+  await page.getByRole('option', { name: 'Accept cards and PayPal' }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('textbox', { name: 'Entry text' }).fill('Drop PayPal.');
+  await page.getByRole('button', { name: 'Add entry' }).click();
+  await expect(coverage.getByText('change requested', { exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Entry type' }).click();
+  await page.getByRole('option', { name: 'Decision', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Decides change request (optional)' }).click();
+  await page.getByRole('option', { name: 'Drop PayPal.' }).click();
+  await page.getByRole('combobox', { name: 'Outcome' }).click();
+  await page.getByRole('option', { name: 'Rejected' }).click();
+  await page.getByRole('textbox', { name: 'Entry text' }).fill('PayPal stays.');
+  await page.getByRole('button', { name: 'Add entry' }).click();
+  await expect(coverage.getByRole('list', { name: 'Change requests for Accept cards and PayPal' })).toContainText('Change request · rejected by');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

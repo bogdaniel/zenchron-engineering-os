@@ -164,8 +164,11 @@ func validStoryEntry(entry storyEntry, earlier map[string]string) error {
 	if entry.Kind != "answer" && !decidesChange && entry.RepliesTo != "" {
 		return fmt.Errorf("only an answer, or a decision on a change request, may set replies_to")
 	}
-	if (entry.Kind == "change_request") != (len(entry.Affects) > 0) || len(entry.Affects) > 50 || (entry.Outcome != "" && !decidesChange) {
-		return fmt.Errorf("a change request names 1 to 50 affected requirements, and only it does")
+	if entry.Outcome != "" && !decidesChange {
+		return fmt.Errorf("only a decision replying to a change request carries an outcome")
+	}
+	if (entry.Kind == "change_request") != (len(entry.Affects) > 0) || len(entry.Affects) > 50 {
+		return fmt.Errorf("a change request names 1 to 50 affected requirements, and only a change request names any")
 	}
 	return nil
 }
@@ -335,8 +338,9 @@ func (store *storyStore) appendEntry(w http.ResponseWriter, r *http.Request) {
 		author = "local"
 	}
 	entry := storyEntry{ID: id, Kind: input.Kind, Text: input.Text, RepliesTo: strings.ToLower(input.RepliesTo),
-		Author: author, CreatedAt: time.Now().UTC(), Affects: input.Affects, Outcome: input.Outcome}
-	// Deciding a change request is a person's act, never an agent's (#630).
+		Author: author, CreatedAt: time.Now().UTC(), Affects: normalizedIDs(input.Affects), Outcome: input.Outcome}
+	// Deciding a change request is a person's act (#630). Workers and agents call other endpoints with worker
+	// credentials, which this check refuses; a local process using the operator's own loopback access is the operator.
 	if entry.Outcome != "" && !localOrAuthorizedClient(r) {
 		http.Error(w, "a change request is decided only by a local or signed-in person", http.StatusForbidden)
 		return
@@ -360,8 +364,8 @@ func (store *storyStore) appendEntry(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if problem := changeRequestProblem(item, entry); problem != "" {
-		http.Error(w, problem, http.StatusConflict)
+	if problem, status := changeRequestProblem(item, entry); problem != "" {
+		http.Error(w, problem, status)
 		return
 	}
 	previous := item
@@ -431,18 +435,30 @@ func (store *storyStore) addDesignReference(w http.ResponseWriter, r *http.Reque
 
 // changeRequestProblem checks a change request against the story: it names existing requirements, and a decision
 // answers a change request nobody has decided yet.
-func changeRequestProblem(item story, entry storyEntry) string {
+func changeRequestProblem(item story, entry storyEntry) (string, int) {
 	for _, id := range entry.Affects {
 		if !slices.ContainsFunc(item.Requirements, func(requirement requirement) bool { return requirement.ID == id }) {
-			return "a change request may name only requirements of this story"
+			return "a change request may name only requirements of this story", http.StatusBadRequest
 		}
 	}
 	if entry.Outcome != "" && slices.ContainsFunc(item.Entries, func(other storyEntry) bool {
 		return other.Kind == "decision" && other.RepliesTo == entry.RepliesTo && other.Outcome != ""
 	}) {
-		return "this change request is already decided"
+		return "this change request is already decided", http.StatusConflict
 	}
-	return ""
+	return "", 0
+}
+
+// normalizedIDs lower-cases and de-duplicates ids, keeping their order.
+func normalizedIDs(ids []string) []string {
+	var normalized []string
+	for _, id := range ids {
+		id = strings.ToLower(strings.TrimSpace(id))
+		if !slices.Contains(normalized, id) {
+			normalized = append(normalized, id)
+		}
+	}
+	return normalized
 }
 
 // changeRequestsOf returns the story's change requests that name a requirement, with their decision status.

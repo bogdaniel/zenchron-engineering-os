@@ -46,6 +46,11 @@ function AppendEntry({ story, onSaved }: { story: Story; onSaved: (story: Story)
   const decided = new Set(story.entries.filter((entry) => entry.outcome).map((entry) => entry.replies_to));
   const openChanges = story.entries.filter((entry) => entry.kind === 'change_request' && !decided.has(entry.id))
     .map((entry) => ({ value: entry.id, label: entry.text.slice(0, 80) }));
+  // A change request decided elsewhere leaves the choice; a stale reply would only be refused.
+  if (kind === 'decision' && repliesTo && !openChanges.some((change) => change.value === repliesTo)) {
+    setRepliesTo('');
+    setOutcome('');
+  }
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const questions = story.entries.filter((entry) => entry.kind === 'question')
@@ -89,7 +94,7 @@ function AppendEntry({ story, onSaved }: { story: Story; onSaved: (story: Story)
 
   return <form className="workspace-story-append" onSubmit={save}>
     <Select size="xs" label="Entry type" data={entryKinds.map((item) => ({ ...item }))} value={kind} allowDeselect={false}
-      onChange={(value) => setKind(value ?? 'conversation')} />
+      onChange={(value) => { setKind(value ?? 'conversation'); setRepliesTo(''); setOutcome(''); setAffects([]); }} />
     {kind === 'answer' && <Select size="xs" label="Answers question" data={questions} value={repliesTo || null} required
       disabled={!questions.length} placeholder={questions.length ? 'Choose a question' : 'Record a question first'}
       onChange={(value) => setRepliesTo(value ?? '')} />}

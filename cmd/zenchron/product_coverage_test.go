@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -158,14 +159,23 @@ func TestChangeRequestIsRecordedDecidedOnceAndShownOnCoverage(t *testing.T) {
 		"no requirement":      `{"kind":"change_request","text":"Add Apple Pay."}`,
 		"unknown requirement": `{"kind":"change_request","text":"Add Apple Pay.","affects":["` + strings.Repeat("e", 32) + `"]}`,
 		"affects on a note":   `{"kind":"note","text":"x","affects":["` + confirmed + `"]}`,
+		"outcome on a note":   `{"kind":"note","text":"x","outcome":"approved"}`,
+		"decision on a note":  `{"kind":"decision","text":"x","replies_to":"` + item.Entries[0].ID + `","outcome":"approved"}`,
+		"too many":            `{"kind":"change_request","text":"x","affects":[` + manyIDs(51) + `]}`,
 	} {
-		if code := harness.call(http.MethodPost, entries, body).Code; code == http.StatusCreated {
-			t.Fatalf("%s: accepted", name)
+		if code := harness.call(http.MethodPost, entries, body).Code; code != http.StatusBadRequest {
+			t.Fatalf("%s: %d, want 400", name, code)
 		}
+	}
+	// Ids are normalized: upper case and repeats name the same requirement once.
+	upper := decodeStory(t, harness.call(http.MethodPost, entries, `{"kind":"change_request","text":"Wording.","affects":["`+
+		strings.ToUpper(confirmed)+`","`+confirmed+`"]}`))
+	if affects := upper.Entries[len(upper.Entries)-1].Affects; len(affects) != 1 || affects[0] != confirmed {
+		t.Fatalf("normalized affects = %v", affects)
 	}
 	requested := decodeStory(t, harness.call(http.MethodPost, entries, `{"kind":"change_request","text":"Also accept Apple Pay.","affects":["`+confirmed+`"]}`))
 	change := requested.Entries[len(requested.Entries)-1].ID
-	if row := coverage(); len(row.ChangeRequests) != 1 || row.ChangeRequests[0].Status != "open" || row.ChangeRequests[0].EntryID != change {
+	if row := coverage(); len(row.ChangeRequests) != 2 || row.ChangeRequests[1].Status != "open" || row.ChangeRequests[1].EntryID != change {
 		t.Fatalf("open change request on coverage = %#v", row.ChangeRequests)
 	}
 	if code := harness.call(http.MethodPost, entries, `{"kind":"decision","text":"Yes.","replies_to":"`+change+`","outcome":"maybe"}`).Code; code != http.StatusBadRequest {
@@ -177,7 +187,16 @@ func TestChangeRequestIsRecordedDecidedOnceAndShownOnCoverage(t *testing.T) {
 	if code := harness.call(http.MethodPost, entries, `{"kind":"decision","text":"Rejected.","replies_to":"`+change+`","outcome":"rejected"}`).Code; code != http.StatusConflict {
 		t.Fatalf("deciding twice = %d, want 409", code)
 	}
-	if row := coverage(); row.ChangeRequests[0].Status != changeApproved || row.ChangeRequests[0].DecidedBy == "" || row.Impacted {
+	if row := coverage(); row.ChangeRequests[1].Status != changeApproved || row.ChangeRequests[1].DecidedBy == "" || row.Impacted {
 		t.Fatalf("decided change request = %#v (deciding alone revises nothing)", row)
 	}
+}
+
+// manyIDs returns n distinct quoted ids, joined for a JSON array.
+func manyIDs(n int) string {
+	ids := make([]string, n)
+	for index := range ids {
+		ids[index] = fmt.Sprintf("%q", fmt.Sprintf("%032x", index))
+	}
+	return strings.Join(ids, ",")
 }

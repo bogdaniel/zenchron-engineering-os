@@ -48,7 +48,9 @@ flowchart LR
 
 - A **change request** entry names 1 to 50 requirements of the story it asks to change. It is append-only like every
   entry, and a person decides it once, with a **decision** entry replying to it and an outcome of `approved` or
-  `rejected`. Deciding is refused unless the caller is a local or signed-in person, and a second decision answers 409.
+  `rejected`. A second decision answers 409. Deciding uses the dashboard's person access (`localOrAuthorizedClient`): workers
+  calling with worker credentials are refused, but a local process using the operator's loopback access counts as the
+  operator.
 - Requirements coverage lists each requirement's change requests with their status, and marks a requirement
   "change requested" while one is open.
 - Deciding changes no requirement. An approved change is applied by revising the requirement, which flags only the
