@@ -108,8 +108,9 @@ flowchart LR
   neither drops the requirement from coverage nor makes pinned proposals stale. A person confirming the pending
   revision makes it the effective revision, which is a real change and flags work approved at the older one. A person
   rejecting it appends the rejection to the history and leaves the earlier confirmed revision in force. A person
-  rejecting or reopening the confirmed revision itself takes effect at once. Outstanding: the dashboard's proposal
-  form still lists only requirements whose latest revision is confirmed.
+  rejecting or reopening the confirmed revision itself takes effect at once. The story API returns each requirement's
+  `effective_revision` (0 when no confirmed revision is in force); the dashboard's proposal form lists requirements by
+  that revision and its wording, while the requirement list still shows the pending revision as pending.
 - Only a person confirms or rejects. Each decision or edit appends a revision. A stale `expected_revision` is rejected
   with 409. A person may also record a sourced requirement directly.
 - The tab polls every 3 seconds while a pass is running.
@@ -165,7 +166,8 @@ flowchart LR
   confirmation with revision history and stale-write rejection.
 - `go test ./cmd/zenchron -run 'TestFollowUpDiscoveryRevisesOnlyTheAffectedRequirement|TestDiscoveryDropsRequirementsTheStoryAlreadyHolds' -count=1`:
   one new proposed revision on the revised requirement with its confirmed revision intact, one new record, the other
-  requirements unchanged, unknown and stale revisions refused.
+  requirements unchanged, unknown and stale revisions refused; the API JSON carries `effective_revision` 1 for the
+  revised requirement and 0 for the unconfirmed one.
 - `go test ./cmd/zenchron -run TestPendingRevisionKeepsTheConfirmedRequirementInForce -count=1`: with an agent revision
   pending the requirement stays covered at its confirmed revision, new proposals are admitted and a proposal pinned
   earlier approves; rejecting the pending wording keeps the confirmed revision; confirming it flags impact.
@@ -177,7 +179,9 @@ flowchart LR
   clearing acceptance; cross-product targets and a parent together with `objective_id` are refused.
 - `npm run test:e2e -- e2e/workspace-stories.spec.ts`: "a second Story adds its requirements to an existing
   Objective" approves through the card's "Approve into it"; proposal split, merge and approve in Live, then the Objective's
-  Structure card shows both requirements. The discovery test runs on the isolated real worker with the
+  Structure card shows both requirements. "Live proposal form keeps a confirmed requirement while an agent revision
+  is pending" reads the server's `effective_revision`, appends an agent revision to the response, and checks the
+  pending wording shows as proposed while only the confirmed wording is offered in the proposal form. The discovery test runs on the isolated real worker with the
   fake Codex CLI (deterministic fixture; it proves the pipeline, not model extraction quality) and confirms the
   requirement in the UI. Also: against the isolated control plane, creates a story, records a
   conversation, question and linked answer, reloads, and checks no horizontal overflow at 390 px; Mock shows no Stories

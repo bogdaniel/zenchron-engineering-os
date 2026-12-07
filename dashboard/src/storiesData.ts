@@ -13,6 +13,8 @@ const revisionSchema = z.object({
 const requirementSchema = z.object({
   id: z.string(), kind: z.enum(['functional', 'non_functional']), sources: z.array(z.string()),
   revisions: z.array(revisionSchema).min(1), discovery_run_id: z.string().default(''),
+  // The revision in force: a confirmed one stays so while later wording is pending; 0 when none is.
+  effective_revision: z.number().int().default(0),
 });
 const discoverySchema = z.object({
   run_id: z.string(), agent_name: z.string(), requested_by: z.string(), created_at: z.string(),
@@ -34,6 +36,11 @@ export const storySchema = z.object({
 export type Proposal = Story['proposals'][number];
 export type Story = z.infer<typeof storySchema>;
 export type Requirement = Story['requirements'][number];
+
+/** The confirmed revision in force, which proposals deliver; undefined when none is. */
+export function confirmedRevision(item: Requirement) {
+  return item.revisions.find((revision) => revision.revision === item.effective_revision);
+}
 
 /** Reads (no body) or POSTs/PATCHes JSON, and validates the response. Errors carry the server's message. */
 export async function storyRequest<T>(url: string, schema: z.ZodType<T>, body?: unknown, method = 'POST'): Promise<T> {
