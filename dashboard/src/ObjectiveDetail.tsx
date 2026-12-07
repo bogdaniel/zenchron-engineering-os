@@ -295,7 +295,7 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
     }} /> : tab === 'overview' ? <ObjectiveOverview item={item} items={source.items} live={!sampleData} details={details}
       onTab={onTab} onSelect={onSelect} onChanged={() => source.retry?.()} />
       : tab === 'structure' ? <div role="tabpanel" className="objective-structure-tab"><ObjectiveStructure item={item} items={source.items}
-        live={!sampleData} onSelect={onSelect} onChanged={() => source.retry?.()} /></div>
+        live={!sampleData} workflows={source.workflows} onSelect={onSelect} onChanged={() => source.retry?.()} /></div>
       : tab === 'plan' ? <>
         {!sampleData && source.items.some((other) => other.parent_id === item.id)
           && <ObjectiveDelivery objectiveID={item.id} productID={item.product_id} />}

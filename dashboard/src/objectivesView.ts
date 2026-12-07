@@ -29,6 +29,9 @@ const objectiveSchema = z.object({
   blocked_by: z.array(z.string()).default([]),
   related: z.array(z.string()).default([]),
   workflow_id: z.string().default(''),
+  // Append-only, oldest first (#626).
+  workflow_history: z.array(z.object({ by: z.string().default(''), at: z.string(), from: z.string().default(''),
+    to: z.string().default(''), version: z.number().int().nonnegative().default(0) })).default([]),
   decompositions: z.array(z.object({
     run_id: z.string(), agent_name: z.string(), created_at: z.string(),
     status: z.enum(['running', 'admitted', 'failed']), created: z.array(z.string()).default([]),

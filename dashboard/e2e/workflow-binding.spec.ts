@@ -1,5 +1,9 @@
 import { expect, test } from '@playwright/test';
 
+const dashboardPort = Number((globalThis as typeof globalThis & {
+  process?: { env?: Record<string, string | undefined> };
+}).process?.env?.ZENCHRON_E2E_DASHBOARD_PORT) || 4173;
+
 // Runs against the isolated control plane: the plan is compiled from the workflow bound to the parent Objective.
 test('a Task plan uses its parent Objective workflow and says which record chose it', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1672, height: 941 });
@@ -43,4 +47,40 @@ test('a Task plan uses its parent Objective workflow and says which record chose
   // Approve the plan so no proposal is left waiting in the shared E2E control plane, which other specs read.
   await page.getByRole('button', { name: 'Approve plan and start' }).click();
   await expect(page.getByRole('region', { name: /Work graph for Payments/ })).toBeVisible({ timeout: 60_000 });
+});
+
+test('Live Structure lists each workflow binding change, oldest first', async ({ page }) => {
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto('/?mode=live#objectives');
+  const seeded = await page.evaluate(async (suffix) => {
+    const send = async (path: string, body: unknown, method = 'POST') => {
+      const response = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!response.ok) throw new Error(`${path}: HTTP ${response.status} ${await response.text()}`);
+      return response.json();
+    };
+    const first = await send('/api/v1/workflows', { name: `zz E2E history first ${suffix}`, description: '' });
+    const second = await send('/api/v1/workflows', { name: `zz E2E history second ${suffix}`, description: '' });
+    const item = await send('/api/v1/objectives', { title: `History ${suffix}`, workflow_id: first.id });
+    await send(`/api/v1/objectives/${item.id}`, { workflow_id: second.id }, 'PATCH');
+    return { id: item.id as string, first: first.name as string, second: second.name as string,
+      firstVersion: first.version as number, secondVersion: second.version as number };
+  }, String(Date.now()));
+
+  await page.goto(`/?mode=live&objective=${seeded.id}&tab=structure#objectives`);
+  const history = page.getByRole('list', { name: 'Workflow binding history' }).getByRole('listitem');
+  await expect(history).toHaveCount(2);
+  await expect(history.nth(0)).toContainText(`none → ${seeded.first} (version ${seeded.firstVersion})`);
+  await expect(history.nth(1)).toContainText(`${seeded.first} → ${seeded.second} (version ${seeded.secondVersion})`);
+});
+
+test('Mock Structure shows illustrative binding history without writing', async ({ page }) => {
+  const writes: string[] = [];
+  page.on('request', (request) => { if (request.method() !== 'GET') writes.push(`${request.method()} ${request.url()}`); });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`http://127.0.0.1:${dashboardPort}/?mode=mock&objective=OBJ-1520&tab=structure#objectives`);
+  const history = page.getByRole('list', { name: 'Workflow binding history' }).getByRole('listitem');
+  await expect(history).toHaveCount(2);
+  await expect(history.nth(1)).toContainText('Ravi Kumar: Standard delivery → Reviewed delivery (version 1)');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(writes).toEqual([]);
 });

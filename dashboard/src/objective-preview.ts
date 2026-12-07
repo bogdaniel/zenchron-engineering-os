@@ -8,7 +8,7 @@ const visibleObjectives = [
   { id: 'OBJ-1506', title: 'Expand test coverage (L1)', description: 'Expand automated coverage across core services.', owner: 'Elena Marin', product: 'Core Product', product_id: '', status: 'on_track', progress: 71, due_date: '2025-02-28', created_at: '2024-12-01T00:00:00Z', updated_at: '2025-01-10T00:00:00Z', approval: 'Approved', workflow_count: 2 },
   { id: 'OBJ-1510', title: 'Ship agent orchestration', description: 'Deliver reliable agent orchestration for engineering teams.', owner: 'Ravi Kumar', product: 'Running Agents', product_id: '', status: 'in_progress', progress: 46, due_date: '2025-03-07', created_at: '2024-12-01T00:00:00Z', updated_at: '2025-01-10T00:00:00Z', approval: 'Approved', workflow_count: 5 },
   { id: 'OBJ-1517', title: 'Migrate to unified pipeline', description: 'Move projects onto the shared delivery pipeline.', owner: 'Dana Lee', product: 'CI Health', product_id: '', status: 'blocked', progress: 19, due_date: '2025-03-14', created_at: '2024-12-01T00:00:00Z', updated_at: '2025-01-10T00:00:00Z', approval: 'Changes Req.', workflow_count: 2 },
-] satisfies Omit<Objective, 'kind' | 'parent_id' | 'revision' | 'depends_on' | 'blocked_by' | 'related' | 'requirement_refs' | 'workflow_id' | 'decompositions' | 'decomposed_by_run' | 'github_issue' | 'acceptance' | 'acceptance_checks'>[];
+] satisfies Omit<Objective, 'kind' | 'parent_id' | 'revision' | 'depends_on' | 'blocked_by' | 'related' | 'requirement_refs' | 'workflow_id' | 'workflow_history' | 'decompositions' | 'decomposed_by_run' | 'github_issue' | 'acceptance' | 'acceptance_checks'>[];
 
 const extraObjectives = Array.from({ length: 36 }, (_, index) => {
   const status: Objective['status'] = index < 25 ? 'on_track' : index < 31 ? 'at_risk'
@@ -37,11 +37,20 @@ const previewStructure: Record<string, Pick<Objective, 'kind' | 'parent_id' | 'd
   'OBJ-1528': { kind: 'subtask', parent_id: 'OBJ-1524', depends_on: [], blocked_by: [] },
 };
 
+// Illustrative binding history for one sample Task; Mock never writes it.
+const previewBindingHistory: Record<string, Objective['workflow_history']> = {
+  'OBJ-1520': [
+    { by: 'Elena Marin', at: '2024-12-02T09:00:00Z', from: '', to: 'Standard delivery', version: 3 },
+    { by: 'Ravi Kumar', at: '2025-01-06T14:30:00Z', from: 'Standard delivery', to: 'Reviewed delivery', version: 1 },
+  ],
+};
+
 const objectivePreviewRecords: Objective[] = [...visibleObjectives, ...extraObjectives].map((item) => ({
   ...item,
   revision: 1,
   requirement_refs: [],
   workflow_id: '',
+  workflow_history: previewBindingHistory[item.id] ?? [],
   decompositions: [],
   acceptance_checks: [],
   decomposed_by_run: '',
@@ -120,6 +129,7 @@ export function useMockObjectives(): ObjectivesSource {
       const item: Objective = {
         ...input, id: `OBJ-${firstLocalObjectiveNumber + items.length - objectivePreviewRecords.length}`, product: '',
         status: 'in_progress', progress: 0, created_at: now, updated_at: now, revision: 1, requirement_refs: [], related: [], decompositions: [], decomposed_by_run: '', acceptance_checks: [],
+        workflow_history: [],
         // ponytail: preview-only, a new item's dependencies are not marked blocked; the server derives this in Live.
         blocked_by: [],
       };
