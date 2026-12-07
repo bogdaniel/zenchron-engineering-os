@@ -277,8 +277,9 @@ corrections below, applied on `fix/631-mobile-usability`:
   proposal whose requirement has a proposed or conflicting revision pending (or is no longer confirmed) cannot be
   approved: the server returns 409 naming the requirement and the card disables Approve and Approve into it with the
   reason. Recaptured: 03 desktop and mobile.
-- **08 mobile GitHub conflict**: Keep GitHub version, Re-apply Zenchron version and Refresh are at least 44 px high.
-  Recaptured: 08, 05 and 07 mobile (the Mock conflict illustration uses the same buttons).
+- **08 mobile GitHub conflict**: Keep GitHub version, Re-apply Zenchron version and Refresh are at least 44 px high,
+  and Keep / Re-apply span the conflict block. Run AI acceptance check and Import GitHub issues… are 44 px too (at
+  760 px and below). Recaptured: 08, 05, 07 and 11 mobile (the Mock conflict illustration uses the same buttons).
 - **11 mobile acceptance**: the evidence box, the attestation and Accept span the Structure card. Recaptured: 11 mobile.
 
 Every one of the 40 images was opened and checked after the recapture. "Owner" marks an image the owner approved
@@ -296,19 +297,19 @@ this change.
 | 04 desktop | Verified | OK: decision options, "Waiting for your decision" |
 | 04 mobile | Verified | OK: fields stack, no overflow |
 | 05 desktop | Verified | OK: Mock conflict buttons disabled with Mock notice |
-| 05 mobile | Verified | Fixed: 44 px conflict buttons. Their widths follow the label (not full width) |
+| 05 mobile | Verified | Fixed: 44 px conflict buttons spanning the conflict block; 44 px Import GitHub issues… |
 | 06 desktop | Verified | OK: tree with kind badges and dependency note |
 | 06 mobile | Verified | OK |
 | 07 desktop | Verified | OK: binding history list |
-| 07 mobile | Verified | Fixed: 44 px conflict buttons; history wraps inside the card |
+| 07 mobile | Verified | Fixed: 44 px full-width conflict buttons; history wraps inside the card |
 | 08 desktop | Verified | OK. Known: Structure scrolls inside the fixed detail panel (finding 10, deliberate) |
-| 08 mobile | Owner correction, verified | Fixed: Keep, Re-apply and Refresh are 44 px. Defect, not in scope: "Run AI acceptance check" and "Import GitHub issues…" stay small (about 24 px) |
+| 08 mobile | Owner correction, verified | Fixed: Keep, Re-apply, Refresh, Run AI acceptance check and Import GitHub issues… are 44 px; Keep and Re-apply span the conflict block |
 | 09 desktop | Verified | OK |
 | 09 mobile | Verified | OK |
 | 10 desktop | Owner + verified | Approved |
 | 10 mobile | Owner + verified | Approved; diff columns wrap |
 | 11 desktop | Verified | OK: evidence box grows. Known: Structure scrolls in the panel (finding 10) |
-| 11 mobile | Owner correction, verified | Fixed: evidence box, attestation and Accept span the card |
+| 11 mobile | Owner correction, verified | Fixed: evidence box, attestation and Accept span the card; Run AI acceptance check is 44 px |
 | 12 desktop | Verified | OK: acceptance summary, no AI check after acceptance |
 | 12 mobile | Verified | OK |
 | 13 desktop | Owner | Approved |
