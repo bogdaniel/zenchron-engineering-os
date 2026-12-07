@@ -121,18 +121,21 @@ func browserEvidence(unit workUnit, commit string, runs map[string]agentRun) []r
 	var evidence []reportEvidence
 	for _, runID := range unit.RunIDs {
 		records := runs[runID].Evidence
-		effective := effectiveEvidence(records)
-		for _, item := range records {
+		superseded := supersededRecords(records)
+		for index, item := range records {
 			if item.Kind != evidenceBrowser || item.CommitSHA != commit || commit == "" {
 				continue
 			}
 			// Superseded records and withdrawals stay visible but no longer decide the status (#733).
 			result := item.Result
-			if !slices.ContainsFunc(effective, func(other runEvidence) bool { return other.At.Equal(item.At) && other.Summary == item.Summary }) &&
-				result != evidenceWithdrawn {
+			if superseded[index] {
 				result += " (superseded)"
 			}
-			evidence = append(evidence, reportEvidence{Kind: evidenceBrowser, Result: result, Source: cmp.Or(item.Reason, item.Summary), By: item.By})
+			source := item.Summary
+			if item.Reason != "" {
+				source = "correction: " + item.Reason + " · " + item.Summary
+			}
+			evidence = append(evidence, reportEvidence{Kind: evidenceBrowser, Result: result, Source: source, By: item.By})
 		}
 	}
 	return evidence

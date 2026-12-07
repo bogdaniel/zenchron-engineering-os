@@ -29,12 +29,7 @@ const evidenceWithdrawn = "withdrawn"
 
 // effectiveEvidence returns the records that still count: neither superseded by a later correction nor a withdrawal.
 func effectiveEvidence(records []runEvidence) []runEvidence {
-	superseded := map[int]bool{}
-	for _, record := range records {
-		if record.Supersedes != nil {
-			superseded[*record.Supersedes] = true
-		}
-	}
+	superseded := supersededRecords(records)
 	var effective []runEvidence
 	for index, record := range records {
 		if !superseded[index] && record.Result != evidenceWithdrawn {
@@ -44,11 +39,25 @@ func effectiveEvidence(records []runEvidence) []runEvidence {
 	return effective
 }
 
+// supersededRecords returns the positions of records a later correction replaced.
+func supersededRecords(records []runEvidence) map[int]bool {
+	superseded := map[int]bool{}
+	for _, record := range records {
+		if record.Supersedes != nil {
+			superseded[*record.Supersedes] = true
+		}
+	}
+	return superseded
+}
+
 // supersessionProblem says why a correction of record index by a new record is refused, or returns "".
-func supersessionProblem(records []runEvidence, index int, kind, commit, reason string) string {
+// A record may be corrected by whoever recorded it, or by a person; a delegate never overturns another party's record.
+func supersessionProblem(records []runEvidence, index int, kind, commit, reason, by string) string {
 	switch {
 	case index < 0 || index >= len(records):
 		return "supersedes must name an existing evidence record of this run"
+	case records[index].By != by && strings.HasPrefix(by, "delegate:"):
+		return "a delegate may correct only evidence it recorded; ask a person to correct " + records[index].By + "'s record"
 	case records[index].Kind != kind || records[index].CommitSHA != commit:
 		return "a correction must be of the same kind and the same candidate as the record it supersedes"
 	case strings.TrimSpace(reason) == "" || len(reason) > 500:
@@ -94,7 +103,8 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 	withdrawal := input.Result == evidenceWithdrawn && input.Supersedes != nil
 	if input.Kind != "browser" || (input.Result != "passed" && input.Result != "failed" && !withdrawal) || !fullGitSHA(input.CommitSHA) ||
 		strings.TrimSpace(input.Summary) == "" || len(input.Summary) > 2000 {
-		http.Error(w, "evidence needs kind browser, result passed or failed, a full commit SHA and a summary of at most 2000 bytes", http.StatusBadRequest)
+		http.Error(w, "evidence needs kind browser, result passed or failed (or withdrawn when it supersedes a record), "+
+			"a full commit SHA and a summary of at most 2000 bytes", http.StatusBadRequest)
 		return
 	}
 	access := accessFor(r)
@@ -131,7 +141,7 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if input.Supersedes != nil {
-		if problem := supersessionProblem(item.Evidence, *input.Supersedes, input.Kind, input.CommitSHA, input.Reason); problem != "" {
+		if problem := supersessionProblem(item.Evidence, *input.Supersedes, input.Kind, input.CommitSHA, input.Reason, by); problem != "" {
 			http.Error(w, problem, http.StatusConflict)
 			return
 		}

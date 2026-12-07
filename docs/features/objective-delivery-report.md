@@ -52,11 +52,13 @@ flowchart LR
   on any of that unit's runs: the same evidence the delegated merge gate requires. Until that exists it stays
   outstanding, owned by the operator or delivery delegate who records it. Evidence is append-only (#733). A correction
   posts a new record of the same kind and candidate with `supersedes` (the earlier record's position) and a reason.
-  Each record can be corrected once, so a stale or concurrent second correction answers 409. A `withdrawn` result,
+  Each record can be corrected once, so a stale or concurrent second correction answers 409. A delegate may correct
+  only records it made; overturning another party's record needs a person. A `withdrawn` result,
   allowed only as a correction, invalidates without replacement, leaving the criterion unverified. A pass needs a new
   passing record. Superseded records stay listed as "(superseded)"; the merge gate and the status use only effective
   records. A failed check of the same commit keeps it
-  failed even after a later pass, as the merge gate refuses any candidate with failed evidence. Verification only
+  failed even after a later pass unless an authorized correction supersedes it, as the merge gate refuses any
+  candidate with effective failed evidence. Verification only
   counts when it passed or failed; `not_configured` is no evidence. The report shows these under "Acceptance criteria evidence".
 
 - `GET /api/v1/work-graphs/{id}/report` returns a report from durable records plus a bounded, read-only GitHub lookup
