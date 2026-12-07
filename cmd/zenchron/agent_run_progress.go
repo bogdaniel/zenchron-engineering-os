@@ -164,7 +164,8 @@ func (store *agentRunStore) verificationFailure(runID string, attempt int) strin
 	defer store.mu.Unlock()
 	var failures []string
 	for _, event := range store.loadEventsLocked(runID) {
-		if event.Attempt == attempt && event.Kind == "verification" && strings.HasPrefix(event.Message, "failed") {
+		// Failed and timed-out commands both block the commit; only passing ones are left out.
+		if event.Attempt == attempt && event.Kind == "verification" && !strings.HasPrefix(event.Message, "passed") {
 			failures = append(failures, event.Message)
 		}
 	}

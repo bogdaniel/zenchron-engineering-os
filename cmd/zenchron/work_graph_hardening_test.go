@@ -347,8 +347,15 @@ func TestVerificationFailureSendsTheOutputBackToTheProducer(t *testing.T) {
 		!strings.Contains(second.Prompt, "Verification failed on your commit") {
 		t.Fatalf("remediation pass = run %s attempt %d, prompt:\n%s", second.ID, second.Attempts, second.Prompt)
 	}
+	// A timed-out command reaches the producer too.
+	harness.store.appendEvents(second.ID, second.Attempts, workerapi.AgentRunEvent{Kind: "verification",
+		Message: "timed out after 10m0s: go test ./..."})
 	failVerification(second)
-	failVerification(harness.claimUnit("api"))
+	third := harness.claimUnit("api")
+	if !strings.Contains(third.Prompt, "timed out after 10m0s") {
+		t.Fatalf("the timed-out command is missing from the next pass:\n%s", third.Prompt)
+	}
+	failVerification(third)
 	if graph := harness.graph(); graph.Status != graphFailed || graph.unit("api").Failure == "" {
 		t.Fatalf("verification failing on the last attempt left %s %#v", graph.Status, graph.unit("api"))
 	}
