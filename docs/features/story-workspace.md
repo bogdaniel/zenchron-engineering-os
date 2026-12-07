@@ -97,6 +97,11 @@ flowchart LR
   questions are dropped and listed under the pass. Kept proposals are `proposed` (`conflicting` when the agent flags a
   contradiction) and are attributed to the agent. Agent questions become question entries authored `AI (<agent>)`.
   Original entries are never changed.
+- A follow-up pass revises only the requirements it names: a proposal with `revises: <requirement id>` appends one
+  `proposed` (or `conflicting`) revision to that requirement, keeping earlier revisions, including a confirmed one,
+  unchanged until a person confirms the new wording. Proposals without `revises` become new records, and a restated
+  requirement is dropped as a repeat. A revision of an unknown requirement, or of one changed since the pass read it,
+  is dropped and listed as a problem.
 - Only a person confirms or rejects. Each decision or edit appends a revision. A stale `expected_revision` is rejected
   with 409. A person may also record a sourced requirement directly.
 - The tab polls every 3 seconds while a pass is running.
@@ -150,6 +155,9 @@ flowchart LR
 - `go test ./cmd/zenchron -run TestStoryDiscovery -count=1`: read-only profile required, one pass at a time, story
   context and contract in the claimed prompt, invented sources dropped, agent questions added as entries, person-only
   confirmation with revision history and stale-write rejection.
+- `go test ./cmd/zenchron -run 'TestFollowUpDiscoveryRevisesOnlyTheAffectedRequirement|TestDiscoveryDropsRequirementsTheStoryAlreadyHolds' -count=1`:
+  one new proposed revision on the revised requirement with its confirmed revision intact, one new record, the other
+  requirements unchanged, unknown and stale revisions refused.
 - `go test ./cmd/zenchron -run 'TestStoryProposal|TestStoryDiscoverySuggests' -count=1`: confirmed-only proposals,
   merge moves requirements, revision-bound and single approval, pinned `requirement_refs`, agent suggestions filtered.
 - `TestContributionEdgesAndRecovery`: kind and cancelled refusals, identical retry, re-pinned revision, recovery of an
