@@ -47,7 +47,8 @@ func (store *objectiveStore) specification(item objective) (string, error) {
 }
 
 // requirementChanges tells a planning agent which delivered requirements changed after the Objective's approval: a
-// newer confirmed revision now in force, or a pending revision that is not in force and must not be planned (#631).
+// newer confirmed revision now in force, a pending revision that is not in force and must not be planned, or approved
+// wording that is no longer agreed because a person rejected or reopened it (#631).
 // It is empty when nothing changed. specification has already checked every ref.
 func (store *objectiveStore) requirementChanges(item objective) string {
 	stories := store.products.stories
@@ -63,7 +64,13 @@ func (store *objectiveStore) requirementChanges(item objective) string {
 			continue
 		}
 		agreed, latest := requirement.effective(), requirement.current()
-		if agreed.Status == requirementConfirmed && agreed.Revision != ref.Revision {
+		if agreed.Status != requirementConfirmed {
+			fmt.Fprintf(&notes, "- Requirement %s: the wording this Objective was approved against (revision %d) is no longer "+
+				"agreed; revision %d (%s by %s) is in force. Do not plan for the approved wording.\n",
+				requirement.ID[:8], ref.Revision, agreed.Revision, agreed.Status, agreed.By)
+			continue
+		}
+		if agreed.Revision != ref.Revision {
 			fmt.Fprintf(&notes, "- Requirement %s: revision %d is confirmed and in force; this Objective was approved against "+
 				"revision %d. In force: %s\n", requirement.ID[:8], agreed.Revision, ref.Revision, agreed.Statement)
 		}
