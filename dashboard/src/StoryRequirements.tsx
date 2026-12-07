@@ -3,8 +3,10 @@ import { Badge, Button } from '@mantine/core';
 import { authorName } from './authorName';
 import { PassDecision, passStatusLabel } from './PassDecision';
 import { ReadOnlyRunRequest } from './ReadOnlyRunRequest';
-import { storyRequest, storySchema } from './storiesData';
+import { confirmedRevision, pendingRevision, storyRequest, storySchema } from './storiesData';
 import type { Requirement, Story } from './storiesData';
+
+type Revision = Requirement['revisions'][number];
 
 function authorLabel(by: string, agentPrefix: string, personPrefix: string) {
   return by.startsWith('agent:') ? `${agentPrefix} (${by.slice(6)})` : `${personPrefix} ${by}`;
@@ -12,10 +14,37 @@ function authorLabel(by: string, agentPrefix: string, personPrefix: string) {
 
 const statusTone: Record<string, string> = { proposed: 'blue', conflicting: 'orange', confirmed: 'teal', rejected: 'red' };
 
+function RevisionWording({ revision }: { revision: Revision }) {
+  return <>
+    <p>{revision.statement}</p>
+    {revision.acceptance_criteria.length > 0 && <ul aria-label={`Acceptance criteria of revision ${revision.revision}`}>
+      {revision.acceptance_criteria.map((line) => <li key={line}>{line}</li>)}</ul>}
+  </>;
+}
+
+/** The confirmed revision in force beside a pending one, so proposed wording never silently replaces agreed intent. */
+function ConflictingRevisions({ inForce, pending }: { inForce: Revision; pending: Revision }) {
+  return <div className="story-requirement-revisions">
+    <section className="story-requirement-revision in-force" aria-label={`Revision ${inForce.revision}, in force`}>
+      <small><b>In force</b> · revision {inForce.revision} · confirmed by {authorName(inForce.by)} · {new Date(inForce.at).toLocaleString()}</small>
+      <RevisionWording revision={inForce} />
+    </section>
+    <section className="story-requirement-revision pending" aria-label={`Revision ${pending.revision}, ${pending.status}, not in force`}>
+      <small><b>{pending.status === 'conflicting' ? 'Conflicting' : 'Proposed'}, not in force</b> · revision {pending.revision}
+        {' · '}{authorLabel(pending.by, 'proposed by AI', 'proposed by')} · {new Date(pending.at).toLocaleString()}</small>
+      <RevisionWording revision={pending} />
+    </section>
+  </div>;
+}
+
 function RequirementCard({ story, item, onSaved }: { story: Story; item: Requirement; onSaved: (story: Story) => void }) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState('');
   const current = item.revisions[item.revisions.length - 1];
+  const inForce = confirmedRevision(item);
+  const pending = pendingRevision(item);
+  // Without a pending revision the card shows the revision in force; a rejected rewording never displaces it.
+  const shown = pending ?? inForce ?? current;
   const entries = new Map(story.entries.map((entry) => [entry.id, entry]));
 
   async function decide(status: 'confirmed' | 'rejected') {
@@ -33,18 +62,17 @@ function RequirementCard({ story, item, onSaved }: { story: Story; item: Require
 
   return <li className="story-requirement">
     <div className="story-requirement-head">
-      <Badge color={statusTone[current.status]} variant="light" size="xs">{current.status}</Badge>
+      <Badge color={statusTone[shown.status]} variant="light" size="xs">{shown.status}</Badge>
       <Badge variant="outline" size="xs">{item.kind === 'functional' ? 'Functional' : 'Non-functional'}</Badge>
       <small>{authorLabel(item.revisions[0].by, 'Proposed by AI', 'Recorded by')}
-        {current.revision > 1 && ` · ${current.status} by ${authorName(current.by)}`} · revision {current.revision}</small>
+        {shown.revision > 1 && ` · ${shown.status} by ${authorName(shown.by)}`} · revision {shown.revision}</small>
     </div>
-    <p>{current.statement}</p>
-    {current.acceptance_criteria.length > 0 && <ul aria-label="Acceptance criteria">
-      {current.acceptance_criteria.map((line) => <li key={line}>{line}</li>)}</ul>}
+    {pending && inForce ? <ConflictingRevisions inForce={inForce} pending={pending} /> : <RevisionWording revision={shown} />}
     <details><summary>Sources ({item.sources.length}) and history ({item.revisions.length})</summary>
       <ul>{item.sources.map((id) => <li key={id}><q>{entries.get(id)?.text ?? id}</q></li>)}</ul>
-      <ol>{item.revisions.map((revision) => <li key={revision.revision}>
-        {revision.status} by {authorName(revision.by)} · {new Date(revision.at).toLocaleString()}</li>)}</ol>
+      <ol aria-label="Revision history">{item.revisions.map((revision) => <li key={revision.revision}>
+        {revision.status} by {authorName(revision.by)} · {new Date(revision.at).toLocaleString()}
+        {revision.revision === item.effective_revision && ' · in force'}: <q>{revision.statement}</q></li>)}</ol>
     </details>
     {error && <p role="alert" className="work-unit-failure">{error}</p>}
     {(current.status === 'proposed' || current.status === 'conflicting') && <div className="story-requirement-actions">
