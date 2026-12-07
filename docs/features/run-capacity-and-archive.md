@@ -47,8 +47,15 @@ flowchart LR
 - Cancelled graphs whose runs are all archived are no longer re-projected on each reconcile.
 - The index is rewritten whole on each pass (about 150 bytes per run); a `ponytail:` marks its ceiling of roughly
   100,000 archived runs.
-- Outstanding: work graphs and objective plans are not archived yet. Graph approval still uses the interim 75%
-  size bound of the 16 MiB graph snapshot.
+- Work graphs and plans: every message field is bounded once, in `graph.add` (title 200, body 4,000, 8 notes of 500,
+  16 recipients, file 500). So a graph that can still change grows by at most `maxGraphGrowthBytes` (4 MiB; 400
+  maximal messages measured at about 3.9 MB), and a plan revision fits `maxStoredPlanBytes` (128 KiB). The snapshot
+  limit is 64 MiB. Approval and plan proposal are refused, naming the reason, unless the stored bytes plus room for
+  every unfinished graph (all but completed and cancelled) and one more still fit. That allows about 15 unfinished
+  graphs at once, since finished graphs only take their actual size (about 8 KB each).
+- Outstanding: finished work graphs and plans are not archived. About 26 direct lookups across 11 files read graphs
+  from live state and would each need an archive fallback first. At about 8 KB per finished graph, live state reaches
+  its limit only after several thousand graphs.
 
 ## Verification
 
