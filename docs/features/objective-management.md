@@ -24,6 +24,9 @@ flowchart LR
     Live -->|"POST /api/v1/objectives"| API
     Live -->|"PATCH /api/v1/objectives/{id}"| API
     Detail -->|"Decompose into Tasks… · POST /api/v1/objectives/{id}/decomposition"| API
+    API -->|"admission: decision_request makes the pass waiting_for_decision (failed at the pass limit), run already ended"| Store
+    Detail -->|"person picks an option · POST /api/v1/objectives/{id}/decompositions/{run}/decision"| API
+    API -->|"pass decided; new read-only run with question and answer in its prompt"| Runs
     Detail -->|"Structure card · POST /api/v1/objectives/{id}/github-issue/refresh and /resolve"| API
     API -->|"GET issue; PATCH title and body only on resolve keep=zenchron"| GitHub[GitHub issues API]
     API -->|"read-only agent run; admitted on the next GET"| Runs[(agent-runs.json)]
@@ -206,6 +209,22 @@ flowchart LR
   `POST /api/v1/objectives/{id}/github-issue` links an existing one (no GitHub write). The issue is read outside the
   objective lock before admission; the whole pass fails, creating nothing, if the issue is unreadable or a pull
   request, is named by two Tasks, or already tracks another work item of the product.
+- A decomposition run may instead end with `{"decision_request":{"question":"…","options":[…]}}` (2–4 options) when
+  only a person can settle a choice (#625), validated exactly as for Story discovery (a malformed request fails the
+  pass). A request from the last pass the limit of 10 allows fails that pass instead, since no pass could continue
+  from the answer. The pass is recorded durably as `waiting_for_decision`; the run has ended, so no worker is held, and no new
+  pass starts on the Objective while one waits (409). The decomposition dialog shows the question with one button per
+  option. A person answers with `POST /api/v1/objectives/{id}/decompositions/{run}/decision` (`resolution`, one of the
+  options, else 400); `as_delegate` callers and unauthenticated remote clients get 403. The answer is recorded on the
+  pass (`decided`, with `answered_by` and `answered_at`), and a new pass on the same agent, checkout and workflow
+  starts with the question and answer placed before the Objective in its pinned prompt; it records `resumes`. Replaying
+  the identical answer returns 200 without a second pass; a different answer after the decision is 409, and an unknown
+  run or a pass that never asked is 404. A person who can see the Objective but may not dispatch to the pass's checkout,
+  or a pass whose run no longer exists, gets 409. Persisted state: loading accepts the new `waiting_for_decision` and `decided`
+  statuses and requires a `decision` exactly on them. Rollback: binaries before this change still load the file (they
+  did not check pass statuses) but ignore a waiting pass, drop `decision` and `resumes` on their next write, and
+  their dashboard rejects the objectives list while such a pass exists; answer or let waiting passes go before rolling
+  back.
 - Workflow bindings (#626): the Live editor's **Workflow binding** sets `workflow_id` (Mock hides it). The Plan tab's
   **Use the effective workflow** strategy proposes with no explicit workflow; the server compiles the nearest bound
   workflow (item, then parent Objectives, then product default) and the revision shows "chosen by the ...". A broken
@@ -255,6 +274,12 @@ flowchart LR
 - `go test ./cmd/zenchron -run TestObjectiveDecomposition -count=1` (includes issue reuse and its refusals) and
   `npm run test:e2e -- e2e/objective-decomposition.spec.ts` (real isolated worker with the deterministic fake Codex
   CLI; proves the pipeline, not decomposition quality).
+- `go test ./cmd/zenchron -run TestDecompositionDecision -count=1` (malformed requests fail the pass; waiting leaves
+  nothing claimable and refuses a new pass; restart keeps the wait; delegate and unauthenticated remote answers are 403;
+  answers must be an option; replay; the resumed prompt carries the decision; a request at the pass limit fails; a
+  reader without dispatch rights and a missing run get 409) and the "Live decomposition waits for a
+  person decision" test in `e2e/objective-decomposition.spec.ts` (fake Codex CLI asks, the dialog answers, the resumed
+  pass admits Tasks).
 
 - `go test ./cmd/zenchron -run 'TestWorkflowBinding|TestProductDefaultWorkflow' -count=1` and
   `npm run test:e2e -- e2e/workflow-binding.spec.ts` (Task plan compiled from its parent Objective's workflow; Live

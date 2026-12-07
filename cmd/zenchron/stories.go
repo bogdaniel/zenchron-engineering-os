@@ -138,9 +138,9 @@ func validStory(item story) error {
 		}
 	}
 	for _, pass := range item.Discoveries {
-		deciding := pass.Status == discoveryWaiting || pass.Status == discoveryDecided
-		if !validProductID(pass.RunID) || !slices.Contains([]string{"running", "admitted", "failed", discoveryWaiting,
-			discoveryDecided}, pass.Status) || deciding != (pass.Decision != nil) {
+		deciding := pass.Status == decisionWaiting || pass.Status == decisionDecided
+		if !validProductID(pass.RunID) || !slices.Contains([]string{"running", "admitted", "failed", decisionWaiting,
+			decisionDecided}, pass.Status) || deciding != (pass.Decision != nil) {
 			return fmt.Errorf("invalid discovery pass")
 		}
 	}

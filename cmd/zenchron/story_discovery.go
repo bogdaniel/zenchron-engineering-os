@@ -125,8 +125,8 @@ type storyDiscovery struct {
 	RequirementRevisions map[string]int `json:"requirement_revisions,omitempty"`
 	// Decision is the person-only choice the pass asked for instead of a result (#625); Resumes names the pass
 	// whose decision this pass continues from.
-	Decision *discoveryDecision `json:"decision,omitempty"`
-	Resumes  string             `json:"resumes,omitempty"`
+	Decision *runDecision `json:"decision,omitempty"`
+	Resumes  string       `json:"resumes,omitempty"`
 }
 
 // snapshot returns the story entries and requirement revisions a pass analyzed.

@@ -1,13 +1,10 @@
 import { useState } from 'react';
 import { Badge, Button } from '@mantine/core';
+import { authorName } from './authorName';
+import { PassDecision } from './PassDecision';
 import { ReadOnlyRunRequest } from './ReadOnlyRunRequest';
 import { storyRequest, storySchema } from './storiesData';
-import type { Discovery, Requirement, Story } from './storiesData';
-
-/** Agent-authored records carry an "agent:" prefix; people are shown by login. */
-export function authorName(by: string) {
-  return by.startsWith('agent:') ? `AI (${by.slice(6)})` : by;
-}
+import type { Requirement, Story } from './storiesData';
 
 function authorLabel(by: string, agentPrefix: string, personPrefix: string) {
   return by.startsWith('agent:') ? `${agentPrefix} (${by.slice(6)})` : `${personPrefix} ${by}`;
@@ -59,37 +56,6 @@ function RequirementCard({ story, item, onSaved }: { story: Story; item: Require
   </li>;
 }
 
-/** A discovery pass's decision request: only a person answers it, and the answer starts a new pass (#625). */
-function DiscoveryDecision({ story, pass, onSaved }: { story: Story; pass: Discovery; onSaved: (story: Story) => void }) {
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState('');
-  if (!pass.decision) return null;
-  if (pass.status === 'decided') {
-    return <small>Asked: {pass.decision.question} · decided by {authorName(pass.decision.answered_by)}: {pass.decision.answer}</small>;
-  }
-
-  async function resolve(resolution: string) {
-    setSaving(resolution);
-    setError('');
-    try {
-      onSaved(await storyRequest(`/api/v1/stories/${encodeURIComponent(story.id)}/discoveries/${encodeURIComponent(pass.run_id)}/decision`,
-        storySchema, { resolution }));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not record the decision.');
-    } finally {
-      setSaving('');
-    }
-  }
-
-  return <div className="story-discovery-decision" role="group" aria-label={`Decision needed: ${pass.decision.question}`}>
-    <p>{pass.decision.question}</p>
-    <div className="story-requirement-actions">{pass.decision.options.map((option) =>
-      <Button key={option} size="compact-xs" variant="light" loading={saving === option} disabled={Boolean(saving)}
-        onClick={() => void resolve(option)}>{option}</Button>)}</div>
-    {error && <p role="alert" className="work-unit-failure">{error}</p>}
-  </div>;
-}
-
 /** Sourced requirements of a story, AI discovery passes, and the person-only confirm/reject decisions (#622). */
 export function StoryRequirements({ story, onSaved, sample = false }: { story: Story; onSaved: (story: Story) => void; sample?: boolean }) {
   return <section className="story-requirements" aria-label={`Requirements of ${story.title}`}>
@@ -106,10 +72,13 @@ export function StoryRequirements({ story, onSaved, sample = false }: { story: S
           : pass.status === 'waiting_for_decision' ? 'orange' : 'teal'}>
           {pass.status}</Badge> {pass.agent_name} · {new Date(pass.created_at).toLocaleString()}
         {pass.problems.map((problem) => <small key={problem}>{problem}</small>)}
-        {!sample && <DiscoveryDecision story={story} pass={pass} onSaved={onSaved} />}
+        {!sample && pass.decision && <PassDecision decision={pass.decision} status={pass.status} onResolve={async (resolution) => {
+          onSaved(await storyRequest(`/api/v1/stories/${encodeURIComponent(story.id)}/discoveries/${encodeURIComponent(pass.run_id)}/decision`,
+            storySchema, { resolution }));
+        }} />}
       </li>)}</ul>}
     {!sample && <ReadOnlyRunRequest productID={story.product_id} label="Run AI discovery" agentLabel="Discovery agent (read-only)" scope="discovery"
-      running={story.discoveries.some((pass) => pass.status === 'running')}
+      running={story.discoveries.some((pass) => pass.status === 'running' || pass.status === 'waiting_for_decision')}
       onStart={async (input) => onSaved(await storyRequest(`/api/v1/stories/${encodeURIComponent(story.id)}/discovery`,
         storySchema, input))} />}
   </section>;
