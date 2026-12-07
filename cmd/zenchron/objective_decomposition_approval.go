@@ -20,8 +20,9 @@ func (store *objectiveStore) approveDecomposition(w http.ResponseWriter, r *http
 	if !decodeJSONBody(w, r, &input) {
 		return
 	}
-	if strings.TrimSpace(input.AsDelegate) != "" {
-		http.Error(w, "approving decomposed Tasks is a person's decision; a delegate cannot approve them", http.StatusForbidden)
+	if strings.TrimSpace(cmp.Or(input.AsDelegate, r.URL.Query().Get("as_delegate"))) != "" || !localOrAuthorizedClient(r) {
+		http.Error(w, "approving decomposed Tasks is a local or signed-in person's decision, never a delegate's",
+			http.StatusForbidden)
 		return
 	}
 	if input.Revision <= 0 || len(input.TaskKeys) == 0 || len(input.TaskKeys) > maxDecompositionTasks {
@@ -42,8 +43,12 @@ func (store *objectiveStore) approveDecomposition(w http.ResponseWriter, r *http
 	}
 	// The run and the reused issues are read before the objective lock, as admission does.
 	run, known := store.runs.get(item.Decompositions[index].RunID)
-	if !known || !access.allows(run.Repository) {
-		http.Error(w, "the decomposition run is unavailable or its repository is not yours", http.StatusForbidden)
+	if !known {
+		http.Error(w, "the decomposition run is no longer available", http.StatusConflict)
+		return
+	}
+	if !access.allows(run.Repository) {
+		http.Error(w, "the decomposition run's repository is not yours", http.StatusForbidden)
 		return
 	}
 	issues := store.readReusedIssues(run)
@@ -63,7 +68,7 @@ func (store *objectiveStore) approveTasks(id string, run agentRun, issues map[in
 	defer store.mu.Unlock()
 	item := store.items[id]
 	index := slices.IndexFunc(item.Decompositions, func(pass decompositionPass) bool { return pass.RunID == run.ID })
-	if index < 0 || item.Decompositions[index].Status != "proposed" || item.Decompositions[index].Result == nil {
+	if index < 0 || item.Decompositions[index].Result == nil {
 		return http.StatusConflict, "only a proposed decomposition pass can be approved"
 	}
 	pass := item.Decompositions[index]
@@ -73,8 +78,13 @@ func (store *objectiveStore) approveTasks(id string, run agentRun, issues map[in
 			approved[task.Key] = task.ID
 		}
 	}
-	if !slices.ContainsFunc(keys, func(key string) bool { return approved[key] == "" }) {
-		return 0, "" // A retried approval that already took effect.
+	// Keys approved earlier are no-ops, so a retried or overlapping batch creates only what is still pending.
+	pending := slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return approved[key] != "" })
+	if len(pending) == 0 {
+		return 0, ""
+	}
+	if pass.Status != "proposed" {
+		return http.StatusConflict, "only a proposed decomposition pass can be approved"
 	}
 	shown := slices.Clone(pass.ChildIDs)
 	for _, taskID := range approved {
@@ -91,11 +101,11 @@ func (store *objectiveStore) approveTasks(id string, run agentRun, issues map[in
 	}
 	chosen := decompositionResult{}
 	for _, task := range pass.Result.Tasks {
-		if slices.Contains(keys, task.Key) && approved[task.Key] == "" {
+		if slices.Contains(pending, task.Key) && approved[task.Key] == "" {
 			chosen.Tasks = append(chosen.Tasks, task)
 		}
 	}
-	if len(chosen.Tasks) != len(keys) {
+	if len(chosen.Tasks) != len(pending) {
 		return http.StatusConflict, "task_keys must name distinct proposed Tasks of this pass that are not approved yet"
 	}
 	batch, created, tasks, err := store.buildBacklogLocked(item, chosen, run, issues, approved)
@@ -110,6 +120,9 @@ func (store *objectiveStore) approveTasks(id string, run agentRun, issues map[in
 	}
 	pass.Created = append(slices.Clone(pass.Created), created...)
 	pass.Revision++
+	if !slices.ContainsFunc(pass.Tasks, func(task decomposedTask) bool { return task.ID == "" }) {
+		pass.Status = "approved"
+	}
 	item.Decompositions = slices.Clone(item.Decompositions)
 	item.Decompositions[index] = pass
 	batch[id] = item

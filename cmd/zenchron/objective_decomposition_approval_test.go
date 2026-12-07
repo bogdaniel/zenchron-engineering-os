@@ -63,9 +63,17 @@ func TestDecompositionBatchApprovalIsRevisionBoundAndCreatesOnlyChosenTasks(t *t
 	approve := func(revision int, keys ...string) int {
 		return approveDecompositionTasks(harness, epic.ID, pass.RunID, revision, keys...)
 	}
-	body := `{"revision":1,"task_keys":["docs"],"as_delegate":"zenchron-agent"}`
-	if code := harness.call(http.MethodPost, "/api/v1/objectives/"+epic.ID+"/decomposition/"+pass.RunID+"/approval", body).Code; code != http.StatusForbidden {
-		t.Fatalf("delegate approval = %d, want 403", code)
+	path := "/api/v1/objectives/" + epic.ID + "/decomposition/" + pass.RunID + "/approval"
+	for _, attempt := range []struct{ path, body string }{
+		{path, `{"revision":1,"task_keys":["docs"],"as_delegate":"zenchron-agent"}`},
+		{path + "?as_delegate=zenchron-agent", `{"revision":1,"task_keys":["docs"]}`},
+	} {
+		if code := harness.call(http.MethodPost, attempt.path, attempt.body).Code; code != http.StatusForbidden {
+			t.Fatalf("delegate approval via %s = %d, want 403", attempt.path, code)
+		}
+	}
+	if code := harness.callFrom("203.0.113.10:41000", http.MethodPost, path, `{"revision":1,"task_keys":["docs"]}`).Code; code != http.StatusForbidden || count() != before {
+		t.Fatalf("remote unauthenticated approval = %d, want 403", code)
 	}
 	if code := approve(1, "payments"); code != http.StatusConflict || count() != before {
 		t.Fatalf("approving a Task without its unapproved dependency = %d, items %d", code, count())
@@ -112,13 +120,51 @@ func TestDecompositionApprovalDependsOnEarlierApprovedTask(t *testing.T) {
 	if code := approveDecompositionTasks(harness, epic.ID, command.ID, 1, "catalog"); code != http.StatusOK {
 		t.Fatalf("first batch = %d", code)
 	}
-	if code := approveDecompositionTasks(harness, epic.ID, command.ID, 2, "payments"); code != http.StatusOK {
-		t.Fatalf("second batch = %d", code)
+	before := len(decodeList[objective](t, harness.call(http.MethodGet, "/api/v1/objectives", "")))
+	// The second batch repeats the approved key; it is a no-op and only the pending Task is created.
+	if code := approveDecompositionTasks(harness, epic.ID, command.ID, 2, "catalog", "payments"); code != http.StatusOK {
+		t.Fatalf("mixed second batch = %d", code)
+	}
+	if after := len(decodeList[objective](t, harness.call(http.MethodGet, "/api/v1/objectives", ""))); after != before+1 {
+		t.Fatalf("mixed batch created %d items, want 1", after-before)
 	}
 	current, _ := harness.store.graphs.objectives.get(epic.ID)
+	if current.Decompositions[0].Status != "approved" {
+		t.Fatalf("fully approved pass status = %q, want approved", current.Decompositions[0].Status)
+	}
 	tasks := current.Decompositions[0].Tasks
 	payments, _ := harness.store.graphs.objectives.get(tasks[1].ID)
 	if len(payments.DependsOn) != 1 || payments.DependsOn[0] != tasks[0].ID {
 		t.Fatalf("payments depends on %v, want [%s]", payments.DependsOn, tasks[0].ID)
+	}
+}
+
+// TestDecompositionApprovalOfVanishedRunConflicts proves a pass whose run record is gone reports a conflict, not a
+// permission failure.
+func TestDecompositionApprovalOfVanishedRunConflicts(t *testing.T) {
+	harness := newGraphHarness(t)
+	productID := strings.Repeat("f", 32)
+	now := time.Now().UTC()
+	harness.store.graphs.objectives.products.items[productID] = product{ID: productID, Name: "Shop",
+		RepositoryIDs: []string{testProjectID}, CreatedAt: now, UpdatedAt: now}
+	var epic objective
+	response := harness.call(http.MethodPost, "/api/v1/objectives", `{"title":"Checkout","product_id":"`+productID+`"}`)
+	if err := json.NewDecoder(response.Body).Decode(&epic); err != nil {
+		t.Fatal(err)
+	}
+	harness.call(http.MethodPost, "/api/v1/objectives/"+epic.ID+"/decomposition",
+		`{"agent_id":"`+harness.reviewer.ID+`","project_id":"`+testProjectID+`"}`)
+	command := harness.claim()
+	harness.report(command, workerapi.AgentRunResult{Status: "succeeded", BaseCommit: commit(9), Output: "Done.",
+		Result: `{"decomposition":{"tasks":[{"key":"catalog","title":"Catalog"}]}}`})
+	harness.call(http.MethodGet, "/api/v1/objectives", "")
+	runs := harness.store.graphs.objectives.runs
+	runs.mu.Lock()
+	delete(runs.items, command.ID)
+	runs.mu.Unlock()
+	body, _ := json.Marshal(map[string]any{"revision": 1, "task_keys": []string{"catalog"}})
+	recorder := harness.call(http.MethodPost, "/api/v1/objectives/"+epic.ID+"/decomposition/"+command.ID+"/approval", string(body))
+	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), "no longer available") {
+		t.Fatalf("approval of a vanished run = %d %q, want 409", recorder.Code, recorder.Body.String())
 	}
 }

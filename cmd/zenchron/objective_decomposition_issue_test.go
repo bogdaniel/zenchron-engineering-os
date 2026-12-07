@@ -67,7 +67,7 @@ func TestObjectiveDecompositionReusesExistingIssues(t *testing.T) {
 	}
 	reloaded, _ := harness.store.graphs.objectives.get(epic.ID)
 	pass := reloaded.Decompositions[len(reloaded.Decompositions)-1]
-	if pass.Status != "proposed" || len(pass.Tasks) != 2 || pass.Tasks[0].Rationale != "Issue #10 already tracks it." ||
+	if pass.Status != "approved" || len(pass.Tasks) != 2 || pass.Tasks[0].Rationale != "Issue #10 already tracks it." ||
 		pass.Tasks[0].ExistingIssue != 10 || pass.Tasks[1].Rationale != "Users need a guide." {
 		t.Fatalf("approved pass = %#v", pass)
 	}
