@@ -217,39 +217,48 @@ Approval of these designs is the owner's decision; this package only presents th
 
 ## Findings from reviewing every capture
 
-Visual defects noticed while reading each image. None are fixed in this package.
+Visual defects noticed while reading each image, and how each was resolved. The images above were recaptured after
+the fixes.
 
-1. **02 requirements**: a `conflicting` requirement shows only the new AI wording; the confirmed revision still in
-   force is not visible on the card, and the history list shows status and author but not each revision's statement.
-2. **02/04 requirements**: the `proposed` status badge has almost no background and reads as plain text.
-3. **04 and 09 decision waits**: while a pass waits for a person, the run button reads "Agent pass running…",
-   although no agent is running.
-4. **04, 09 badges**: pass status renders as the raw enum `WAITING_FOR_DECISION`.
-5. **04 discovery**: the empty proposals section shows two stacked empty notes ("No proposals yet…" and "Confirm a
-   requirement before…").
-6. **03 proposals**: the disabled Merge / Split controls look identical to enabled ones apart from grey text; the
-   mobile action row wraps the Merge button onto its own line.
-7. **05 Structure (390)**: child chips truncate to "TA…" and "Engineering objecti…".
-8. **05/07 Mock Structure**: every Mock objective shows the GitHub conflict illustration even though it says "Not
-   linked", which reads as a real conflict.
-9. **08, 11, 12 Structure (Live)**: "Run AI acceptance check", "Import GitHub issues…" and "Refresh" render as bare
-   bold text rather than buttons; "Run AI acceptance check" is still offered after the item is accepted (12).
-10. **08 desktop**: the Structure panel's fixed height clips the "Import GitHub issues" row at the bottom edge; 13
-    (delivery report) is likewise cut by the panel height and needs inner scrolling.
-11. **11 acceptance (1672)**: the evidence input is narrow and its placeholder is truncated ("What did you verify, anc");
-    the disabled Accept button is low contrast.
-12. **09/10 decomposition dialog (1672)**: the three run selects truncate their placeholders and their labels wrap to
-    two lines unevenly.
-13. **10 decomposition**: "Approve 1 selected Tasks" does not singularise.
-14. **14 WorkGraph (1672)**: "Cancel work" is very low contrast.
-15. **15 access denied / 16 loading**: the detail panel still offers "Create objective" and "create the first
-    objective for this workspace" while access is denied or objectives are still loading.
-16. **19 stories error**: "Could not load stories." uses the normal note colour, not the error colour used by the
-    objectives alerts.
-17. **18–20 (390)**: the Delivery Metrics card truncates "Observed feature PR li…".
-18. **01, 18, 19 (1672)**: a large empty area sits beside the product list before the Stories card.
-19. **Live fixtures**: the objective ID chip shows `DDDDDDDD` because the fixtures use a repeated-letter ID; this is
-    a fixture artefact, not a product defect.
+1. **02 requirements**: a `conflicting` requirement shows only the new AI wording; the history lists status and author,
+   not each revision's statement. **Owner decision**: this is the open question for screen 02; not changed here.
+2. **02/04 requirements**: the `proposed` status badge had almost no background. **Fixed in 61f72ed3** (blue tone).
+3. **04 and 09 decision waits**: the run button read "Agent pass running…" while no agent ran. **Fixed in 3233be68**
+   ("Waiting for your decision").
+4. **04, 09 badges**: pass status rendered as the raw enum `WAITING_FOR_DECISION`. **Fixed in 3233be68**
+   ("waiting for decision").
+5. **04 discovery**: two stacked empty notes in the proposals section. **Fixed in ff079513** (only "Confirm a
+   requirement…" shows until a requirement is confirmed).
+6. **03 proposals**: disabled Merge / Split look like enabled ones apart from grey text; Merge wraps at 390.
+   **Deliberate**: Mantine's standard disabled styling, used for every disabled control in the dashboard; the wrap
+   keeps the row inside 390 px without horizontal scroll.
+7. **05 Structure (390)**: child chips truncated to "TA…". **Fixed in b2b48fad** (the kind badge no longer shrinks;
+   only the title ellipsises).
+8. **05/07 Mock Structure**: the GitHub conflict illustration read as a real conflict. **Fixed in b2b48fad** (it now
+   says "Mock illustration only, not a real conflict"). It stays on every Mock objective so the state can be
+   reviewed from any sample.
+9. **08, 11, 12 Structure (Live)**: "Run AI acceptance check", "Import GitHub issues…" and "Refresh" read as bold
+   text, and the AI check was offered after acceptance. **Fixed in 2a820e76** (light buttons; the check is hidden
+   once accepted).
+10. **08 / 13 desktop**: the Structure card and the delivery report end at the panel edge. **Deliberate**: the desktop
+    detail panel has a fixed height and both scroll inside it (`overflow-y: auto`); 13 and the
+    `objective-structure-mock-1672` baseline show the scrolled content.
+11. **11 acceptance (1672)**: the evidence input was narrow with a cut placeholder. **Fixed in 2a820e76** (the input
+    grows). The disabled Accept button's low contrast is **deliberate** (standard disabled styling until evidence is
+    entered).
+12. **09/10 decomposition dialog (1672)**: the three selects and the button shared one row, cutting placeholders.
+    **Fixed in 87ea5a2a** (two columns in the dialog).
+13. **10 decomposition**: "Approve 1 selected Tasks" did not singularise. **Fixed in 3233be68**.
+14. **14 WorkGraph (1672)**: "Cancel work" is low contrast. **Deliberate**: it is disabled in Mock (read-only) and
+    uses the standard disabled styling.
+15. **15 access denied / 16 loading**: the detail panel offered "Create objective" while access was denied or
+    loading. **Fixed in 9020b470**.
+16. **19 stories error**: "Could not load stories." used the note colour. **Fixed in 9020b470** (shared error colour).
+17. **18–20 (390)**: the Delivery Metrics card truncates "Observed feature PR li…". **Not changed**: this is the
+    Product Workspace header, outside the Objective v2 screens; tracked separately.
+18. **01, 18, 19 (1672)**: empty area beside the product list. **Not changed**: existing Product Workspace layout,
+    outside the Objective v2 screens; tracked separately.
+19. **Live fixtures**: the ID chip shows `DDDDDDDD`. **Deliberate**: fixture artefact, not a product defect.
 
 ## Reproducing
 
