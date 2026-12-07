@@ -95,7 +95,8 @@ func TestChangedPlanCannotReplaceAnExecutingOneAndAnUnchangedPlanNeedsNoNewAppro
 
 	// A different plan is recorded as a proposal but cannot be approved while the first one executes.
 	changed, response := harness.propose(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
-		unitJSON("integrate", unitIntegrate, "", "api"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
+		unitJSON("integrate", unitIntegrate, "", "api"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	if response.StatusCode != http.StatusCreated || changed.Revision != 2 || changed.Status != planProposed {
 		t.Fatalf("changed plan: HTTP %d %#v", response.StatusCode, changed)
 	}
@@ -125,7 +126,8 @@ func TestFailedPlanApprovalRestoresPreviousPlanStatuses(t *testing.T) {
 		t.Fatalf("cancel returned HTTP %d", response.Code)
 	}
 	proposed, response := harness.propose(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
-		unitJSON("integrate", unitIntegrate, "", "api"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
+		unitJSON("integrate", unitIntegrate, "", "api"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	if response.StatusCode != http.StatusCreated || proposed.Revision != 2 {
 		t.Fatalf("propose replacement: HTTP %d, revision %d", response.StatusCode, proposed.Revision)
 	}

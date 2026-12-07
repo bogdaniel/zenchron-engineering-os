@@ -13,7 +13,8 @@ func reviewerRecoveryHarness(t *testing.T) (*graphHarness, workGraph, workerapi.
 	harness.start(harness.planBody(
 		unitJSON("api", unitProduce, harness.profile.ID),
 		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"),
-		unitJSON("integrate", unitIntegrate, "", "review-api"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
+		unitJSON("integrate", unitIntegrate, "", "review-api"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	producer := harness.claimUnit("api")
 	harness.handOff(producer, commit(1), "api")
 	return harness, harness.graph(), harness.claimUnit("review-api")

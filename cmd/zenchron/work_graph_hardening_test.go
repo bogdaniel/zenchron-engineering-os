@@ -53,7 +53,8 @@ func TestCancelledRequeuedProducerFailsItsWorkGraphUnit(t *testing.T) {
 	graph := harness.start(harness.planBody(
 		unitJSON("api", unitProduce, harness.profile.ID),
 		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"),
-		unitJSON("integrate", unitIntegrate, "", "review-api"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
+		unitJSON("integrate", unitIntegrate, "", "review-api"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	api := harness.claimUnit("api")
 	harness.handOff(api, commit(1), "api")
 	harness.verdict(harness.claimUnit("review-api"), commit(1), blockAPI)
@@ -101,7 +102,8 @@ func TestCancelledQueuedPublicationFailsItsWorkGraphUnit(t *testing.T) {
 func TestAdoptedReviewRunDoesNotInheritTheVerdictOfTheRoundBeforeIt(t *testing.T) {
 	harness := newGraphHarness(t)
 	graph := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
-		unitJSON("check", unitReview, harness.reviewer.ID, "api"), unitJSON("integrate", unitIntegrate, "", "check"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
+		unitJSON("check", unitReview, harness.reviewer.ID, "api"), unitJSON("integrate", unitIntegrate, "", "check"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	harness.handOff(harness.claimUnit("api"), commit(1), "api")
 	first := harness.claimUnit("check")
 	// The control plane stopped after queueing the review run and before recording it: an accept from an
@@ -331,7 +333,8 @@ func TestVerificationFailureSendsTheOutputBackToTheProducer(t *testing.T) {
 	harness.start(harness.planBody(
 		unitJSON("api", unitProduce, harness.profile.ID),
 		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"),
-		unitJSON("integrate", unitIntegrate, "", "review-api"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
+		unitJSON("integrate", unitIntegrate, "", "review-api"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	failVerification := func(command workerapi.AgentRunCommand) {
 		harness.store.appendEvents(command.ID, command.Attempts, workerapi.AgentRunEvent{Kind: "verification",
 			Message: "failed: go test ./...\n--- FAIL: TestShopperJourney\n    server_test.go:341: unexpected persisted order"})

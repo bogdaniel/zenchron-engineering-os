@@ -19,7 +19,8 @@ func TestConflictingFindingsAskAPersonInsteadOfSpendingAttempts(t *testing.T) {
 	body := harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
 		unitJSON("ui", unitProduce, harness.second.ID),
 		unitJSON("style", unitReview, harness.reviewer.ID, "api"), unitJSON("copy", unitReview, harness.reviewer.ID, "api"),
-		unitJSON("integrate", unitIntegrate, "", "style", "copy", "ui"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate"))
+		unitJSON("integrate", unitIntegrate, "", "style", "copy", "ui"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate"))
 	if _, response := harness.propose(body); response.StatusCode != http.StatusCreated {
 		buffer := new(strings.Builder)
 		_, _ = io.Copy(buffer, response.Body)

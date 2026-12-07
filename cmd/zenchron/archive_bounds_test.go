@@ -31,7 +31,9 @@ func TestFinishedPlansAreArchivedAndStayResolvable(t *testing.T) {
 	item.ProductID = productID
 	objectives.items[harness.objectiveID] = item
 	graph := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
-		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"), unitJSON("integrate", unitIntegrate, "", "review-api"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
+		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"), unitJSON("integrate", unitIntegrate, "",
+			"review-api"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	api := harness.claimUnit("api")
 	harness.report(api, workerapi.AgentRunResult{CommitSHA: commit(1), BaseCommit: commit(9), Output: "Done.",
 		Verification: workerapi.VerificationPassed, Result: `{"handoff":{"summary":"api"}}`})

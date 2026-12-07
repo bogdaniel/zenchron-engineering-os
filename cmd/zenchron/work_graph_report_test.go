@@ -494,7 +494,8 @@ func TestWorkGraphReportListsUnpublishableIntegrationAsOutstanding(t *testing.T)
 	harness := newGraphHarness(t)
 	started := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
 		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"),
-		unitJSON("integrate", unitIntegrate, "", "review-api"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
+		unitJSON("integrate", unitIntegrate, "", "review-api"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	graphs := harness.store.graphs
 	graphs.mu.Lock()
 	legacy := graphs.graphs[started.ID]

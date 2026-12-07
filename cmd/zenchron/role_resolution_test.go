@@ -22,8 +22,10 @@ func TestPersonaRoleResolvesToTheLeastPrivilegedProfileWithAnExplanation(t *test
 		{ID: "start", Type: "trigger", Data: workflowNodeData{Label: "Start"}},
 		{ID: "build", Type: "agent-task", Data: workflowNodeData{Label: "Build", PersonaID: persona}},
 		{ID: "integrate", Type: "integrate", Data: workflowNodeData{Label: "Integrate"}},
-		{ID: "final", Type: "code-reviewer", Data: workflowNodeData{Label: "Final review", AgentID: strings.Repeat("3", 32)}},
-	}, Edges: []workflowEdge{{ID: "a", Source: "start", Target: "build"}, {ID: "b", Source: "build", Target: "integrate"},
+		{ID: "final", Type: "code-reviewer", Data: workflowNodeData{Label: "Final review", AgentID: strings.Repeat("3",
+			32)}},
+	}, Edges: []workflowEdge{{ID: "a", Source: "start", Target: "build"}, {ID: "b", Source: "build",
+		Target: "integrate"},
 		{ID: "c", Source: "integrate", Target: "final"}}}
 	proposal, problems := compileWorkflow(definition, agents)
 	if len(problems) != 0 {
