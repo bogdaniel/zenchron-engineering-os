@@ -31,7 +31,9 @@ flowchart LR
   missing one.
 
 `depends_on` is separate from hierarchy: same product, distinct, visible, acyclic, at most 50. A product move that
-would split an item from a child or a dependent is rejected. A `related` link type is not implemented. Many-to-many
+would split an item from a child, a dependent or a related item is rejected. `related` links items of the same product
+that inform each other without ordering delivery: distinct, visible, never the item itself, with no cycle rule, and not
+a scope change (#620, #624; `TestRelatedWorkItemsLinkWithoutOrdering`). Many-to-many
 Story/Requirement provenance lands with #621/#622 and references work items by ID.
 
 ## Workflow binding (#626)

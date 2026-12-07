@@ -204,3 +204,31 @@ func TestHierarchyDepthBoundaryMatchesStartupValidation(t *testing.T) {
 		t.Fatalf("a hierarchy the API accepted does not reload: %v", err)
 	}
 }
+
+// #620, #624: related links inform without ordering: mutual links are allowed (no cycle check), but never the item
+// itself, a missing item or another product's, and they keep an item from moving away from its related items.
+func TestRelatedWorkItemsLinkWithoutOrdering(t *testing.T) {
+	server := newMux()
+	_, first, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Catalog","kind":"task"}`)
+	code, second, text := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Search","kind":"task","related":["`+first.ID+`"]}`)
+	if code != http.StatusCreated || len(second.Related) != 1 {
+		t.Fatalf("related create = %d %s", code, text)
+	}
+	if code, linked, text := send(t, server, http.MethodPatch, "/api/v1/objectives/"+first.ID, `{"related":["`+second.ID+`"]}`); code != http.StatusOK ||
+		len(linked.Related) != 1 || linked.ScopeRevision != 0 {
+		t.Fatalf("mutual related link = %d %s (a link is not a scope change)", code, text)
+	}
+	for name, body := range map[string]string{
+		"self":    `{"related":["` + first.ID + `"]}`,
+		"missing": `{"related":["` + strings.Repeat("e", 32) + `"]}`,
+		"twice":   `{"related":["` + second.ID + `","` + second.ID + `"]}`,
+	} {
+		if code, _, _ := send(t, server, http.MethodPatch, "/api/v1/objectives/"+first.ID, body); code != http.StatusBadRequest {
+			t.Fatalf("%s related link = %d, want 400", name, code)
+		}
+	}
+	_, product, _ := send(t, server, http.MethodPost, "/api/v1/products", `{"name":"Shop","repository_ids":[]}`)
+	if code, _, _ := send(t, server, http.MethodPatch, "/api/v1/objectives/"+first.ID, `{"product_id":"`+product.ID+`"}`); code != http.StatusBadRequest {
+		t.Fatalf("moving an item away from a related one = %d, want 400", code)
+	}
+}

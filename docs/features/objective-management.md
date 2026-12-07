@@ -187,7 +187,8 @@ flowchart LR
   workflow (item, then parent Objectives, then product default) and the revision shows "chosen by the ...". A broken
   binding is reported, never replaced.
 - Objective v2 dashboard (#624): New objective takes a Type (Objective, Task, Subtask) and a Parent limited to
-  allowed kinds in the same product. The editor changes Parent and **Depends on** (`depends_on`, same product, acyclic,
+  allowed kinds in the same product. `related` (API) links items that inform each other without ordering; the Structure
+  card lists them as **Related** when there are any (`objective-hierarchy.spec.ts`). The editor changes Parent and **Depends on** (`depends_on`, same product, acyclic,
   at most 50). Live edits send the revision the editor loaded as `expected_revision`, so a concurrent change shows the
   server's conflict message instead of being overwritten. A **Structure** card spans the top of the Overview tab for any
   item with a kind other than objective, a parent, children or dependencies; each link selects that item. Plain

@@ -113,3 +113,22 @@ test('Mock objective hierarchy stays in the preview and fits mobile', async ({ p
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(requests).toEqual([]);
 });
+
+// #620, #624: related items are listed on the Structure card and select each other.
+test('Live related work items link from the Structure card', async ({ page }) => {
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto('/?mode=live#objectives');
+  const ids = await page.evaluate(async (suffix) => {
+    const post = async (body: object) => (await fetch('/api/v1/objectives', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body) })).json();
+    const search = await post({ title: `Search ${suffix}`, kind: 'task' });
+    const catalog = await post({ title: `Catalog ${suffix}`, kind: 'task', related: [search.id] });
+    return { search: search.id as string, catalog: catalog.id as string };
+  }, String(Date.now()));
+  await page.goto(`/?mode=live&objective=${ids.catalog}#objectives`);
+  await page.getByRole('tab', { name: 'Structure', exact: true }).click();
+  const structure = page.getByRole('region', { name: 'Structure' });
+  await expect(structure).toContainText('Related (1)');
+  await structure.getByRole('button', { name: /Search/ }).click();
+  await expect(page.locator('.objective-detail-head h3')).toContainText('Search');
+});

@@ -25,6 +25,7 @@ export function ObjectiveStructure({ item, items, live, onSelect, onChanged }: {
   const parent = byID.get(item.parent_id);
   const children = items.filter((other) => other.parent_id === item.id);
   const dependencies = item.depends_on.map((id) => byID.get(id));
+  const related = item.related.map((id) => byID.get(id));
   const link = (other: Objective | undefined, id: string) => other
     ? <button type="button" className="objective-structure-link" onClick={() => onSelect(other)}>
       {workItemKindBadge(other.kind)}<span>{other.title}</span></button>
@@ -52,6 +53,10 @@ export function ObjectiveStructure({ item, items, live, onSelect, onChanged }: {
       <dt>Depends on ({dependencies.length})</dt>
       <dd>{dependencies.length ? <ul>{dependencies.map((dependency, index) =>
         <li key={item.depends_on[index]}>{link(dependency, item.depends_on[index])}</li>)}</ul> : 'None'}</dd>
+      {related.length > 0 && <>
+        <dt>Related ({related.length})</dt>
+        <dd><ul>{related.map((other, index) => <li key={item.related[index]}>{link(other, item.related[index])}</li>)}</ul></dd>
+      </>}
     </dl>
   </section>;
 }

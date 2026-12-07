@@ -240,6 +240,9 @@ func (store *objectiveStore) checkPlacementLocked(access requestAccess, item obj
 	if err := store.checkDependenciesLocked(access, item, item.DependsOn); err != nil {
 		return err
 	}
+	if err := store.checkRelatedLocked(access, item); err != nil {
+		return err
+	}
 	if store.deliveryCycleWithLocked(item) {
 		return fmt.Errorf("this parent and dependencies would make delivery order impossible (an item would wait for its own parent or child)")
 	}
@@ -250,9 +253,26 @@ func (store *objectiveStore) checkPlacementLocked(access requestAccess, item obj
 // item that depends on it.
 func (store *objectiveStore) hasRelationOutsideProductLocked(id, productID string) bool {
 	for _, other := range store.items {
-		if other.ProductID != productID && (other.ParentID == id || slices.Contains(other.DependsOn, id)) {
+		if other.ProductID != productID && (other.ParentID == id || slices.Contains(other.DependsOn, id) || slices.Contains(other.Related, id)) {
 			return true
 		}
 	}
 	return false
+}
+
+// checkRelatedLocked validates related links: distinct visible items of the same product, never the item itself.
+// They carry no order, so they cannot form a delivery cycle.
+func (store *objectiveStore) checkRelatedLocked(access requestAccess, item objective) error {
+	if len(item.Related) > maxDependencies {
+		return fmt.Errorf("related holds at most %d items", maxDependencies)
+	}
+	seen := map[string]bool{}
+	for _, id := range item.Related {
+		other, exists := store.items[id]
+		if !exists || !store.visible(access, other) || seen[id] || id == item.ID || other.ProductID != item.ProductID {
+			return fmt.Errorf("related must list distinct visible work items of the same product, other than the item")
+		}
+		seen[id] = true
+	}
+	return nil
 }
