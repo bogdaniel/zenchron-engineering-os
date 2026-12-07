@@ -155,6 +155,43 @@ test('Live proposals split, merge and approve into a traceable Objective', async
   await expect(structure).toContainText('Delivers 2 confirmed story requirements');
 });
 
+test('a second Story adds its requirements to an existing Objective', async ({ page }) => {
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto('/?mode=live#workspace');
+  const productID = await page.evaluate(async (suffix) => {
+    const send = async (path: string, body: unknown, method = 'POST') => {
+      const response = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!response.ok) throw new Error(`${path}: HTTP ${response.status} ${await response.text()}`);
+      return response.json();
+    };
+    const product = await send('/api/v1/products', { name: `Shared outcome shop ${suffix}`, description: '', repository_ids: [] });
+    const proposalFor = async (title: string, statement: string) => {
+      const story = await send(`/api/v1/products/${product.id}/stories`, { title });
+      const entry = (await send(`/api/v1/stories/${story.id}/entries`, { kind: 'conversation', text: statement })).entries[0].id;
+      const saved = await send(`/api/v1/stories/${story.id}/requirements`, { kind: 'functional', statement, sources: [entry] });
+      const requirement = saved.requirements[0].id;
+      await send(`/api/v1/stories/${story.id}/requirements/${requirement}`, { status: 'confirmed', expected_revision: 1 }, 'PATCH');
+      const proposed = await send(`/api/v1/stories/${story.id}/proposals`, { title: 'Payments', requirement_ids: [requirement] });
+      return { story: story.id, proposal: proposed.proposals[0].id };
+    };
+    const first = await proposalFor('Kickoff', 'Accept card payments');
+    await send(`/api/v1/stories/${first.story}/proposals/${first.proposal}/approve`, { expected_revision: 1 });
+    await proposalFor('Follow-up call', 'Accept PayPal payments');
+    return product.id as string;
+  }, String(Date.now()));
+  await page.goto(`/?mode=live&product=${productID}#workspace`);
+  await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
+  await page.getByRole('button', { name: /Follow-up call/ }).click();
+  const proposals = page.getByRole('region', { name: 'Objective proposals of Follow-up call' });
+  await proposals.getByRole('combobox', { name: 'Add Payments to an existing work item' }).click();
+  await page.getByRole('option', { name: 'Payments (objective)' }).click();
+  await proposals.getByRole('button', { name: 'Add proposal Payments to the chosen work item' }).click();
+  await expect(proposals.getByText('approved', { exact: true })).toBeVisible();
+  await proposals.getByRole('link', { name: 'Open the work item it was added to' }).click();
+  await page.getByRole('tab', { name: 'Structure', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Structure' })).toContainText('Requirements (2)');
+});
+
 test('Live story uploads a client document and serves it back to the product', async ({ page }) => {
   await page.setViewportSize({ width: 1672, height: 941 });
   await page.goto('/?mode=live#workspace');

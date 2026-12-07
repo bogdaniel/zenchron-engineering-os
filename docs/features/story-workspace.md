@@ -96,6 +96,11 @@ flowchart LR
   `POST /api/v1/objectives`, with `requirement_refs` pinning each story, requirement and revision delivered. The new
   work item reuses the proposal ID, so a retried approval after a failed story write cannot create a duplicate.
   Approval dispatches nothing: execution still needs an approved plan.
+- **Approve into an existing work item** (`objective_id`) adds the proposal's pinned requirement revisions to a work
+  item of the same product instead of creating one, so several Stories feed one Objective. It is a scope change: the
+  item's acceptance and delivery record are cleared, a completed item reopens, `scope_revision` advances and ancestors
+  lose their acceptance. Requirements already attached are kept once, so a retry is harmless. A cancelled item, another
+  product's item, or a parent or ordering given together with `objective_id` is refused.
 - The Objectives detail Structure card shows how many story requirements the item delivers.
 
 ### Coverage and change impact (#630)
@@ -120,7 +125,10 @@ flowchart LR
   confirmation with revision history and stale-write rejection.
 - `go test ./cmd/zenchron -run 'TestStoryProposal|TestStoryDiscoverySuggests' -count=1`: confirmed-only proposals,
   merge moves requirements, revision-bound and single approval, pinned `requirement_refs`, agent suggestions filtered.
-- `npm run test:e2e -- e2e/workspace-stories.spec.ts`: proposal split, merge and approve in Live, then the Objective's
+- `TestSeveralStoriesContributeToOneObjective`: a second Story's proposal joins an existing Objective, reopening it and
+  clearing acceptance; cross-product targets and a parent together with `objective_id` are refused.
+- `npm run test:e2e -- e2e/workspace-stories.spec.ts`: "a second Story adds its requirements to an existing
+  Objective" approves through the card's "Approve into it"; proposal split, merge and approve in Live, then the Objective's
   Structure card shows both requirements. The discovery test runs on the isolated real worker with the
   fake Codex CLI (deterministic fixture; it proves the pipeline, not model extraction quality) and confirms the
   requirement in the UI. Also: against the isolated control plane, creates a story, records a

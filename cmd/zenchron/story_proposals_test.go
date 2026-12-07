@@ -66,6 +66,61 @@ func TestStoryProposalApprovalCreatesTraceableObjectiveOnce(t *testing.T) {
 	}
 }
 
+// #623: a second Story's proposal adds its requirements to an existing Objective instead of creating another; it is a
+// scope change that reopens the completed item and clears its acceptance.
+func TestSeveralStoriesContributeToOneObjective(t *testing.T) {
+	harness := newGraphHarness(t)
+	first, firstRequirement, _ := proposalStory(t, harness)
+	second, secondRequirement, _ := proposalStory(t, harness)
+	propose := func(storyID, requirement string) objectiveProposal {
+		saved := decodeStory(t, harness.call(http.MethodPost, "/api/v1/stories/"+storyID+"/proposals",
+			`{"title":"Payments","requirement_ids":["`+requirement+`"]}`))
+		return saved.Proposals[len(saved.Proposals)-1]
+	}
+	created := propose(first.ID, firstRequirement)
+	decodeStory(t, harness.call(http.MethodPost, "/api/v1/stories/"+first.ID+"/proposals/"+created.ID+"/approve", `{"expected_revision":1}`))
+	if response := harness.call(http.MethodPatch, "/api/v1/objectives/"+created.ID, `{"status":"completed"}`); response.Code != http.StatusOK {
+		t.Fatalf("complete = %d %s", response.Code, response.Body)
+	}
+	before, _ := harness.store.graphs.objectives.get(created.ID)
+
+	added := propose(second.ID, secondRequirement)
+	approve := "/api/v1/stories/" + second.ID + "/proposals/" + added.ID + "/approve"
+	if code := harness.call(http.MethodPost, approve, `{"expected_revision":1,"objective_id":"`+created.ID+`","parent_id":"`+created.ID+`"}`).Code; code != http.StatusBadRequest {
+		t.Fatalf("objective_id with a parent = %d, want 400", code)
+	}
+	approved := decodeStory(t, harness.call(http.MethodPost, approve, `{"expected_revision":1,"objective_id":"`+created.ID+`"}`))
+	if proposal := approved.Proposals[len(approved.Proposals)-1]; proposal.Status != proposalApproved || proposal.ObjectiveID != created.ID {
+		t.Fatalf("second story's proposal = %#v", proposal)
+	}
+	if _, exists := harness.store.graphs.objectives.get(added.ID); exists {
+		t.Fatal("contributing created a second work item")
+	}
+	work, _ := harness.store.graphs.objectives.get(created.ID)
+	stories := map[string]bool{}
+	for _, ref := range work.RequirementRefs {
+		stories[ref.StoryID] = true
+	}
+	if len(work.RequirementRefs) != 2 || !stories[first.ID] || !stories[second.ID] || work.Status != "in_progress" ||
+		work.Acceptance != nil || work.ScopeRevision != work.Revision || work.Revision <= before.Revision {
+		t.Fatalf("objective after a second story contributed = %#v", work)
+	}
+	// Another product's item is refused.
+	other, now := strings.Repeat("f", 32), time.Now().UTC()
+	harness.store.graphs.objectives.products.items[other] = product{ID: other, Name: "Other shop",
+		RepositoryIDs: []string{testProjectID}, CreatedAt: now, UpdatedAt: now}
+	foreign, _, err := harness.store.graphs.objectives.insert(requestAccess{}, objective{ID: strings.Repeat("9", 32),
+		Title: "Elsewhere", ProductID: other, Status: "in_progress", Kind: kindObjective, Revision: 1, CreatedAt: now, UpdatedAt: now})
+	if err != nil {
+		t.Fatalf("insert foreign objective: %v", err)
+	}
+	third := propose(second.ID, secondRequirement)
+	if code := harness.call(http.MethodPost, "/api/v1/stories/"+second.ID+"/proposals/"+third.ID+"/approve",
+		`{"expected_revision":1,"objective_id":"`+foreign.ID+`"}`).Code; code != http.StatusBadRequest {
+		t.Fatalf("contribution across products = %d, want 400", code)
+	}
+}
+
 func TestStoryDiscoverySuggestsObjectivesOnlyForConfirmedRequirements(t *testing.T) {
 	harness := newGraphHarness(t)
 	item, confirmed, unconfirmed := proposalStory(t, harness)

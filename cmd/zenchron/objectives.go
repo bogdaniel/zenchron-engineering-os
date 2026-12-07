@@ -337,6 +337,54 @@ func (store *objectiveStore) insert(access requestAccess, item objective) (objec
 	return item, 0, nil
 }
 
+// contribute adds an approved proposal's pinned requirements to an existing work item of the same product, so several
+// Stories can feed one Objective (#623). It is a scope change: acceptance and delivery evidence of the old scope are
+// cleared, a completed item reopens, and ancestors lose their acceptance. Requirements already attached are kept once,
+// which makes a retry after an interrupted approval idempotent.
+func (store *objectiveStore) contribute(access requestAccess, id, productID string, refs []requirementRef) (objective, int, error) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	item, exists := store.items[id]
+	switch {
+	case !exists || !store.visible(access, item):
+		return objective{}, http.StatusNotFound, fmt.Errorf("objective_id does not identify a work item you can see")
+	case item.ProductID != productID:
+		return objective{}, http.StatusBadRequest, fmt.Errorf("the work item belongs to another product")
+	case item.Status == "cancelled":
+		return objective{}, http.StatusConflict, fmt.Errorf("the work item is cancelled; choose another or create a new one")
+	}
+	previous := item
+	item.RequirementRefs = slices.Clone(item.RequirementRefs)
+	for _, ref := range refs {
+		if !slices.ContainsFunc(item.RequirementRefs, func(held requirementRef) bool {
+			return held.StoryID == ref.StoryID && held.RequirementID == ref.RequirementID
+		}) {
+			item.RequirementRefs = append(item.RequirementRefs, ref)
+		}
+	}
+	if len(item.RequirementRefs) == len(previous.RequirementRefs) {
+		return item, 0, nil
+	}
+	if len(item.RequirementRefs) > maxProposalRequirements {
+		return objective{}, http.StatusConflict, fmt.Errorf("the work item would carry more than %d requirements", maxProposalRequirements)
+	}
+	if item.Status == "completed" {
+		item.Status, item.Progress = "in_progress", 0
+	}
+	item.Acceptance, item.Delivery = nil, nil
+	item.Revision++
+	item.ScopeRevision = item.Revision
+	item.UpdatedAt = time.Now().UTC()
+	snapshot := maps.Clone(store.items)
+	store.items[id] = item
+	store.clearAncestorAcceptanceLocked(item.ParentID)
+	if err := store.persistLocked(); err != nil {
+		store.items = snapshot
+		return objective{}, http.StatusInternalServerError, fmt.Errorf("could not persist objective")
+	}
+	return item, 0, nil
+}
+
 func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Title       *string   `json:"title"`

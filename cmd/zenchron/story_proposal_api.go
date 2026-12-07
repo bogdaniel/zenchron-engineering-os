@@ -75,6 +75,8 @@ func (store *storyStore) approveProposal(w http.ResponseWriter, r *http.Request)
 	var input struct {
 		ExpectedRevision int    `json:"expected_revision"`
 		ParentID         string `json:"parent_id"`
+		// ObjectiveID adds the proposal's requirements to this existing work item instead of creating one (#623).
+		ObjectiveID string `json:"objective_id"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
@@ -124,7 +126,17 @@ func (store *storyStore) approveProposal(w http.ResponseWriter, r *http.Request)
 	}
 	work := item.workItemFor(proposal, by, input.ParentID)
 	work.DependsOn = dependsOn
-	created, status, err := store.objectives.insert(access, work)
+	insert := store.objectives.insert
+	if target := strings.ToLower(strings.TrimSpace(input.ObjectiveID)); target != "" {
+		if input.ParentID != "" || len(dependsOn) > 0 {
+			http.Error(w, "a proposal added to an existing work item takes neither a parent nor an order", http.StatusBadRequest)
+			return
+		}
+		insert = func(access requestAccess, work objective) (objective, int, error) {
+			return store.objectives.contribute(access, target, item.ProductID, work.RequirementRefs)
+		}
+	}
+	created, status, err := insert(access, work)
 	if err != nil {
 		http.Error(w, err.Error(), status)
 		return
