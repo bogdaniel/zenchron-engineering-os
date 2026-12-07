@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button, Textarea } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
+import { authorName } from './authorName';
 import { livePageHref } from './livePageHref';
 import type { GraphMessage, WorkGraph } from './orchestration';
 import type { WorkspaceKnowledgeRow } from './workspaceView';
@@ -101,7 +102,7 @@ export function WorkspaceProductKnowledge({ productID, rows, productRevision, or
     {rows.map((item) => <article key={`${item.scope}-${item.id}`}>
       <BadgeLabel scope={item.scope} revision={item.revision} />
       <p>{item.content}</p>
-      <small>{item.createdBy ? `Recorded by ${item.createdBy}` : 'Actor unrecorded'} ·
+      <small>{item.createdBy ? `Recorded by ${authorName(item.createdBy)}` : 'Actor unrecorded'} ·
         {new Date(item.createdAt).toLocaleString()}</small>
       {item.sourceUnavailable ? <p>Source details are hidden because this viewer cannot read the finding.</p>
         : item.objectiveID && item.graphID && <p><a href={livePageHref('objectives', {
