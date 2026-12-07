@@ -346,16 +346,52 @@ func TestAgentRunRefusesProfilesWithoutAnExecutionAdapter(t *testing.T) {
 	}
 }
 
-// Plan approval stops before the work graph state reaches its file limit, with the reason.
-func TestPlanApprovalStopsNearTheWorkGraphStorageLimit(t *testing.T) {
+// #743: a graph that can still change grows by at most maxGraphGrowthBytes (400 messages at their largest), a plan
+// revision fits maxStoredPlanBytes, add enforces the message bounds, and approval and proposal stop while the
+// unfinished graphs' reserved growth would not fit the snapshot.
+func TestMaximalGraphGrowthFitsItsBound(t *testing.T) {
+	graph := workGraph{ID: strings.Repeat("a", 32)}
+	long := strings.Repeat("x", 10_000)
+	notes := make([]string, 20)
+	recipients := make([]string, 40)
+	for index := range notes {
+		notes[index] = long
+	}
+	for index := range recipients {
+		recipients[index] = strings.Repeat("k", maxUnitKeySize)
+	}
+	for range maxGraphMessages {
+		graph.add(graphMessage{Type: messageFinding, From: strings.Repeat("f", maxUnitKeySize), To: recipients,
+			RunID: strings.Repeat("r", 32), Attempt: 3, Commit: strings.Repeat("c", 40), Title: long, Body: long, Notes: notes,
+			File: long, Line: 99999, Severity: "critical", Resolves: strings.Repeat("m", 50), By: "delegate:" + strings.Repeat("d", 100)})
+	}
+	data, _ := json.Marshal(graph.Messages)
+	if len(data) > maxGraphGrowthBytes || len(graph.Messages[0].Body) != maxMessageBody || len(graph.Messages[0].Notes) != maxMessageNotes {
+		t.Fatalf("%d maximal messages = %d bytes (bound %d); body %d, notes %d", maxGraphMessages, len(data), maxGraphGrowthBytes,
+			len(graph.Messages[0].Body), len(graph.Messages[0].Notes))
+	}
+	units := make([]planUnit, maxPlanUnits)
+	for index := range units {
+		units[index] = planUnit{Key: fmt.Sprintf("unit-%d", index), Kind: unitProduce, Title: strings.Repeat("t", 200),
+			Instructions: strings.Repeat("i", 4000), Acceptance: []string{strings.Repeat("a", 4000)}}
+	}
+	plan, _ := json.Marshal(objectivePlan{ObjectiveID: strings.Repeat("o", 32), planProposal: planProposal{Summary: strings.Repeat("s", 4000), Units: units}})
+	if len(plan) > maxStoredPlanBytes {
+		t.Fatalf("maximal plan = %d bytes, bound %d", len(plan), maxStoredPlanBytes)
+	}
+
 	harness := newGraphHarness(t)
-	plan, _ := harness.propose(harness.reviewedPlan())
+	proposed, _ := harness.propose(harness.reviewedPlan())
 	harness.store.graphs.mu.Lock()
-	harness.store.graphs.persistedBytes = maxStateFileSize/4*3 + 1
+	harness.store.graphs.persistedBytes = maxGraphStateFileSize - maxGraphGrowthBytes
 	harness.store.graphs.mu.Unlock()
-	response := harness.call(http.MethodPost, harness.approvePath(plan.Revision), "")
-	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "storage limit") {
-		t.Fatalf("approval near the limit = %d %s", response.Code, response.Body.String())
+	response := harness.call(http.MethodPost, harness.approvePath(proposed.Revision), "")
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "need room to finish") {
+		t.Fatalf("approval without room = %d %s", response.Code, response.Body.String())
+	}
+	if response := harness.call(http.MethodPost, "/api/v1/objectives/"+harness.objectiveID+"/plans",
+		`{"project_id":"`+testProjectID+`"}`); response.Code != http.StatusInsufficientStorage {
+		t.Fatalf("plan proposal without room = %d %s", response.Code, response.Body.String())
 	}
 }
 
