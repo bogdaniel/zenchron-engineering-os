@@ -119,6 +119,13 @@ func TestFollowUpDiscoveryRevisesOnlyTheAffectedRequirement(t *testing.T) {
 		revised.current().Status != requirementProposed || revised.current().Statement != "Orders ship within the EU and the UK." {
 		t.Fatalf("revised requirement = %#v", revised)
 	}
+	// The confirmed revision stays in force while the agent's wording is pending, and the API says so.
+	for index, want := range map[int]string{1: `"effective_revision":1`, 2: `"effective_revision":0`} {
+		body, err := json.Marshal(item.Requirements[index])
+		if err != nil || !strings.Contains(string(body), want) {
+			t.Fatalf("requirement %d JSON = %s, %v; want %s", index, body, err, want)
+		}
+	}
 	for _, index := range []int{0, 2} {
 		if !reflect.DeepEqual(item.Requirements[index], before[index]) {
 			t.Fatalf("unaffected requirement %d changed: %#v", index, item.Requirements[index])

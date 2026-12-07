@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"unicode/utf8"
@@ -71,6 +72,20 @@ func (item requirement) effective() requirementRevision {
 		}
 	}
 	return item.Revisions[effective]
+}
+
+// MarshalJSON adds effective_revision, the revision number in force (0 when no confirmed revision is), so clients
+// decide what can be proposed from the same rule as the server. It is derived and ignored when read back.
+func (item requirement) MarshalJSON() ([]byte, error) {
+	type stored requirement
+	effective := 0
+	if agreed := item.effective(); agreed.Status == requirementConfirmed {
+		effective = agreed.Revision
+	}
+	return json.Marshal(struct {
+		stored
+		EffectiveRevision int `json:"effective_revision"`
+	}{stored(item), effective})
 }
 
 // storyDiscovery is one read-only AI pass over a story. Its result is admitted once, when the run has ended.
