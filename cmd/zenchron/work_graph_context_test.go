@@ -12,9 +12,9 @@ func TestPlannerContractRequiresAgentToOfferListedCapabilities(t *testing.T) {
 	}
 }
 
-// Publication requires a review of the integrate unit; a plan without one can never open a pull request.
+// Publication requires a review of the integrate unit; plan validation refuses a plan without one.
 func TestPlannerContractRequiresAReviewOfTheIntegratedCandidate(t *testing.T) {
-	if !strings.Contains(plannerContract, "add one review unit whose only dependency is the integrate unit") {
+	if !strings.Contains(plannerContract, "a plan must include a review unit whose only dependency is the integrate unit") {
 		t.Fatal("planner contract does not require a review of the integrated candidate")
 	}
 }

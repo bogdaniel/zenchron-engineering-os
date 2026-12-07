@@ -189,9 +189,10 @@ func saveCompilableWorkflow(t *testing.T, harness *graphHarness, name string) wo
 		{ID: "start", Type: "trigger", Data: workflowNodeData{Label: "Start"}},
 		{ID: "build", Type: "agent-task", Data: workflowNodeData{Label: "Build", AgentID: harness.profile.ID}},
 		{ID: "integrate", Type: "integrate", Data: workflowNodeData{Label: "Integrate"}},
+		{ID: "final", Type: "code-reviewer", Data: workflowNodeData{Label: "Final review", AgentID: harness.reviewer.ID}},
 	}
 	definition.Edges = []workflowEdge{{ID: "start-build", Source: "start", Target: "build"},
-		{ID: "build-integrate", Source: "build", Target: "integrate"}}
+		{ID: "build-integrate", Source: "build", Target: "integrate"}, {ID: "integrate-final", Source: "integrate", Target: "final"}}
 	encoded, err := json.Marshal(struct {
 		Name        string         `json:"name"`
 		Description string         `json:"description"`
@@ -228,11 +229,11 @@ func TestProductDefaultWorkflowIsPinnedIntoNewPlan(t *testing.T) {
 	harness.objectiveID = objective.ID
 	plan, response := harness.propose(`{"project_id":"` + testProjectID + `"}`)
 	if response.StatusCode != http.StatusCreated || plan.WorkflowID != definition.ID || plan.WorkflowVersion != definition.Version ||
-		plan.WorkflowMode != workflowModeCompiled || len(plan.Units) != 2 || plan.WorkflowSource != "product default" {
+		plan.WorkflowMode != workflowModeCompiled || len(plan.Units) != 3 || plan.WorkflowSource != "product default" {
 		t.Fatalf("plan did not use and pin the product workflow: HTTP %d plan %#v", response.StatusCode, plan)
 	}
 	manual, response := harness.propose(harness.planBody(
-		unitJSON("manual", unitProduce, harness.profile.ID), unitJSON("integrate", unitIntegrate, "", "manual")))
+		unitJSON("manual", unitProduce, harness.profile.ID), unitJSON("integrate", unitIntegrate, "", "manual"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	if response.StatusCode != http.StatusCreated || manual.WorkflowID != "" || manual.WorkflowVersion != 0 {
 		t.Fatalf("manual plan inherited product workflow default: HTTP %d plan %#v", response.StatusCode, manual)
 	}
@@ -262,7 +263,7 @@ func TestProductConfigurationRevisionIsPinnedIntoNewPlans(t *testing.T) {
 	harness.objectiveID = objective.ID
 	body := harness.planBody(
 		unitJSON("api", unitProduce, harness.profile.ID),
-		unitJSON("integrate", unitIntegrate, "", "api"))
+		unitJSON("integrate", unitIntegrate, "", "api"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate"))
 	if _, response := harness.propose(body); response.StatusCode != http.StatusCreated {
 		t.Fatalf("propose first plan: HTTP %d, %s", response.StatusCode, response.Body)
 	}

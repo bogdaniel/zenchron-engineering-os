@@ -431,7 +431,7 @@ func TestWorkGraphAdmissionPauseRaceDoesNotFailUnit(t *testing.T) {
 
 func TestProducerIsNotCompleteWithoutAnAdmittedHandoff(t *testing.T) {
 	harness := newGraphHarness(t)
-	harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID), unitJSON("integrate", unitIntegrate, "", "api")))
+	harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID), unitJSON("integrate", unitIntegrate, "", "api"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	first := harness.claimUnit("api")
 	// The provider exited successfully and committed, but reported no typed result.
 	diff := "diff"

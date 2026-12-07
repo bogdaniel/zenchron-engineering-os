@@ -105,7 +105,7 @@ func TestRetriesAndCancellationsRecordTheirActor(t *testing.T) {
 	graph := harness.start(harness.planBody(
 		unitJSON("api", unitProduce, harness.profile.ID),
 		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"),
-		unitJSON("integrate", unitIntegrate, "", "review-api")))
+		unitJSON("integrate", unitIntegrate, "", "review-api"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	api := harness.claimUnit("api")
 	harness.report(api, workerapi.AgentRunResult{Status: "failed", BaseCommit: commit(9), Error: "The provider crashed."})
 	const asAgent = "?as_delegate=Claude%20Code%20(agent)"

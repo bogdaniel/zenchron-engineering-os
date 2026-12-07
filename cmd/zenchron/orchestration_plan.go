@@ -205,7 +205,7 @@ func (proposal *planProposal) problems(agents map[string]agentProfile) []string 
 func (proposal *planProposal) assignmentProblems(units map[string]planUnit, agents map[string]agentProfile) []string {
 	var problems []string
 	add := func(format string, arguments ...any) { problems = append(problems, fmt.Sprintf(format, arguments...)) }
-	integrators := 0
+	integrators, integrationReviews := 0, 0
 	for _, unit := range proposal.Units {
 		kinds := map[string]int{}
 		for _, dependency := range unit.DependsOn {
@@ -225,6 +225,9 @@ func (proposal *planProposal) assignmentProblems(units map[string]planUnit, agen
 			if len(unit.DependsOn) != 1 || kinds[unitReview] > 0 {
 				add("unit %q must review exactly one produce or integrate unit", unit.Key)
 				continue
+			}
+			if units[unit.DependsOn[0]].Kind == unitIntegrate {
+				integrationReviews++
 			}
 			if reason := assignmentProblem(unit, agents, false); reason != "" {
 				add("unit %q %s", unit.Key, reason)
@@ -254,6 +257,10 @@ func (proposal *planProposal) assignmentProblems(units map[string]planUnit, agen
 	}
 	if integrators != 1 {
 		add("a plan needs exactly one integrate unit, which combines the produced work and publishes the pull request")
+	}
+	// Publication requires an accepted independent review of the integrated candidate (publicationBindingLocked).
+	if integrators == 1 && integrationReviews == 0 {
+		add("a plan needs a review unit that depends on the integrate unit; the integrated candidate is published only after an independent review accepts it")
 	}
 	return problems
 }

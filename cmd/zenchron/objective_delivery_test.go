@@ -41,12 +41,12 @@ func TestObjectiveDeliveryOrdersChildTasksByDependenciesAndPlans(t *testing.T) {
 	// Readiness is enforced by the server, not only shown: a blocked child cannot be planned.
 	harness.objectiveID = payments.ID
 	if _, response := harness.propose(harness.planBody(unitJSON("work", unitProduce, harness.profile.ID),
-		unitJSON("integrate", unitIntegrate, "", "work"))); response.StatusCode != http.StatusConflict {
+		unitJSON("integrate", unitIntegrate, "", "work"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate"))); response.StatusCode != http.StatusConflict {
 		t.Fatalf("proposing a plan for a blocked child = %d, want 409", response.StatusCode)
 	}
 	harness.objectiveID = catalog.ID
 	plan, response := harness.propose(harness.planBody(unitJSON("work", unitProduce, harness.profile.ID),
-		unitJSON("integrate", unitIntegrate, "", "work")))
+		unitJSON("integrate", unitIntegrate, "", "work"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	if response.StatusCode != http.StatusCreated {
 		t.Fatalf("propose catalog plan = %d", response.StatusCode)
 	}
@@ -72,7 +72,7 @@ func TestObjectiveDeliveryOrdersChildTasksByDependenciesAndPlans(t *testing.T) {
 	}
 	harness.objectiveID = payments.ID
 	paymentsPlan, response := harness.propose(harness.planBody(unitJSON("work", unitProduce, harness.profile.ID),
-		unitJSON("integrate", unitIntegrate, "", "work")))
+		unitJSON("integrate", unitIntegrate, "", "work"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	if response.StatusCode != http.StatusCreated {
 		t.Fatalf("propose payments plan = %d", response.StatusCode)
 	}
@@ -116,7 +116,7 @@ func TestObjectiveDeliveryOrdersChildTasksByDependenciesAndPlans(t *testing.T) {
 func TestDeliveryUsageCountsEachRunOnceAndKeepsUnknownsExplicit(t *testing.T) {
 	harness := newGraphHarness(t)
 	graph := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
-		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"), unitJSON("integrate", unitIntegrate, "", "review-api")))
+		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"), unitJSON("integrate", unitIntegrate, "", "review-api"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	cost := 0.5
 	api := harness.claimUnit("api")
 	harness.report(api, workerapi.AgentRunResult{CommitSHA: commit(1), BaseCommit: commit(9), Output: "Done.",

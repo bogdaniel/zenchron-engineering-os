@@ -17,7 +17,7 @@ func (harness *graphHarness) upstreamPlan() string {
 		unitJSON("review-repo-intel", unitReview, harness.reviewer.ID, "repo-intel"),
 		unitJSON("review-knowledge", unitReview, harness.reviewer.ID, "knowledge"),
 		unitJSON("workspace-ui", unitProduce, harness.profile.ID, "review-repo-intel", "review-knowledge"),
-		unitJSON("integrate", unitIntegrate, "", "workspace-ui"))
+		unitJSON("integrate", unitIntegrate, "", "workspace-ui"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate"))
 }
 
 // acceptedUpstream runs both upstream producers and their reviews to acceptance and returns the producer commands.
@@ -112,7 +112,7 @@ func TestDependentQueuedOnAnUpstreamThatHandsOffAgainIsRebuiltNotFailed(t *testi
 		unitJSON("review-knowledge", unitReview, harness.reviewer.ID, "knowledge"),
 		unitJSON("workspace-ui", unitProduce, harness.profile.ID, "review-repo-intel", "review-knowledge"),
 		unitJSON("workspace-api", unitProduce, harness.second.ID, "review-repo-intel", "review-knowledge"),
-		unitJSON("integrate", unitIntegrate, "", "workspace-ui", "workspace-api")))
+		unitJSON("integrate", unitIntegrate, "", "workspace-ui", "workspace-api"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	repoIntel, knowledge := harness.acceptedUpstream()
 	// workspace-ui's conflict sends knowledge back to work while workspace-api is still queued on commit(2).
 	ui := harness.claimUnit("workspace-ui")

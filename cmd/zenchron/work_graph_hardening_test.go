@@ -53,7 +53,7 @@ func TestCancelledRequeuedProducerFailsItsWorkGraphUnit(t *testing.T) {
 	graph := harness.start(harness.planBody(
 		unitJSON("api", unitProduce, harness.profile.ID),
 		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"),
-		unitJSON("integrate", unitIntegrate, "", "review-api")))
+		unitJSON("integrate", unitIntegrate, "", "review-api"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	api := harness.claimUnit("api")
 	harness.handOff(api, commit(1), "api")
 	harness.verdict(harness.claimUnit("review-api"), commit(1), blockAPI)
@@ -101,7 +101,7 @@ func TestCancelledQueuedPublicationFailsItsWorkGraphUnit(t *testing.T) {
 func TestAdoptedReviewRunDoesNotInheritTheVerdictOfTheRoundBeforeIt(t *testing.T) {
 	harness := newGraphHarness(t)
 	graph := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
-		unitJSON("check", unitReview, harness.reviewer.ID, "api"), unitJSON("integrate", unitIntegrate, "", "check")))
+		unitJSON("check", unitReview, harness.reviewer.ID, "api"), unitJSON("integrate", unitIntegrate, "", "check"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	harness.handOff(harness.claimUnit("api"), commit(1), "api")
 	first := harness.claimUnit("check")
 	// The control plane stopped after queueing the review run and before recording it: an accept from an
@@ -141,7 +141,8 @@ func TestPlanHistoryIsBoundedAndAPlanNeedsAProducer(t *testing.T) {
 	}
 	for revision := 1; revision <= maxPlanRevisions; revision++ {
 		body := harness.planBody(unitJSON(fmt.Sprintf("unit-%d", revision), unitProduce, harness.profile.ID),
-			unitJSON("integrate", unitIntegrate, "", fmt.Sprintf("unit-%d", revision)))
+			unitJSON("integrate", unitIntegrate, "", fmt.Sprintf("unit-%d", revision)),
+			unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate"))
 		if _, response := harness.propose(body); response.StatusCode != http.StatusCreated {
 			t.Fatalf("revision %d returned HTTP %d", revision, response.StatusCode)
 		}
@@ -158,7 +159,8 @@ func TestPlansAndGraphsNeedTheRepositoryGrantNotOnlyTheObjective(t *testing.T) {
 	_ = json.NewDecoder(harness.user("alice", http.MethodPost, "/api/v1/objectives", `{"title":"Export"}`).Body).Decode(&created)
 	plans := "/api/v1/objectives/" + created.ID + "/plans"
 	plan := `{"project_id":"` + projectA + `","plan":{"summary":"","max_parallel":1,"units":[` +
-		unitJSON("api", unitProduce, harness.profile.ID) + `,` + unitJSON("integrate", unitIntegrate, "", "api") + `]}}`
+		unitJSON("api", unitProduce, harness.profile.ID) + `,` + unitJSON("integrate", unitIntegrate, "", "api") + `,` +
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate") + `]}}`
 	harness.user("alice", http.MethodPost, plans, plan)
 	if response := harness.approve("alice", plans+"/1/approve", aliceWorkerID, aliceToken, commit(9)); response.Code != http.StatusCreated {
 		t.Fatalf("approve returned HTTP %d", response.Code)
@@ -329,7 +331,7 @@ func TestVerificationFailureSendsTheOutputBackToTheProducer(t *testing.T) {
 	harness.start(harness.planBody(
 		unitJSON("api", unitProduce, harness.profile.ID),
 		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"),
-		unitJSON("integrate", unitIntegrate, "", "review-api")))
+		unitJSON("integrate", unitIntegrate, "", "review-api"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	failVerification := func(command workerapi.AgentRunCommand) {
 		harness.store.appendEvents(command.ID, command.Attempts, workerapi.AgentRunEvent{Kind: "verification",
 			Message: "failed: go test ./...\n--- FAIL: TestShopperJourney\n    server_test.go:341: unexpected persisted order"})

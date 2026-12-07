@@ -390,7 +390,7 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   await expect(page.getByRole('heading', { name: `Workflow Builder — ${workflowName}` })).toBeVisible();
   await expect(page.locator('.workflow-version')).toHaveText(/^v1 \(Draft\)/);
   await expect(page.locator('.workflow-status')).toContainText(`Created ${workflowName}`);
-  await expect(page.locator('.workflow-canvas .workflow-node')).toHaveCount(3);
+  await expect(page.locator('.workflow-canvas .workflow-node')).toHaveCount(4);
 
   const sectionTab = (name: string) => page.getByRole('navigation', { name: 'Workflow sections' }).getByRole('button', { name, exact: true });
   const sectionNote = page.locator('.workflow-section-concept');
@@ -401,7 +401,7 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   await expect(page.locator('.workflow-section-preview-title p'))
     .toHaveText('Only workflow name, description, status, and graph are persisted; other workflow settings are unavailable.');
   await expect(page.locator('.workflow-section-meta')).toContainText('v1');
-  await expect(page.locator('.workflow-section-meta')).toContainText('3 Nodes');
+  await expect(page.locator('.workflow-section-meta')).toContainText('4 Nodes');
   await expect(page.locator('.workflow-section-meta')).toContainText('Execution via Objectives');
   await expect(sectionNote).toHaveText('SAVED DEFINITION · EXECUTION VIA OBJECTIVE WORKGRAPH');
   await expect(page.getByLabel('Workflow name')).toHaveValue(workflowName);

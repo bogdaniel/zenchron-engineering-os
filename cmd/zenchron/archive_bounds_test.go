@@ -31,7 +31,7 @@ func TestFinishedPlansAreArchivedAndStayResolvable(t *testing.T) {
 	item.ProductID = productID
 	objectives.items[harness.objectiveID] = item
 	graph := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
-		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"), unitJSON("integrate", unitIntegrate, "", "review-api")))
+		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"), unitJSON("integrate", unitIntegrate, "", "review-api"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	api := harness.claimUnit("api")
 	harness.report(api, workerapi.AgentRunResult{CommitSHA: commit(1), BaseCommit: commit(9), Output: "Done.",
 		Verification: workerapi.VerificationPassed, Result: `{"handoff":{"summary":"api"}}`})
@@ -88,7 +88,7 @@ func TestFinishedPlansAreArchivedAndStayResolvable(t *testing.T) {
 	if _, body := harness.deliveryReport(graph.ID); body != reportBefore {
 		t.Fatalf("report changed by archiving its plan:\n%s\n%s", reportBefore, body)
 	}
-	if plan, _, bound := graphs.planOf(run); !bound || len(plan.Units) != 3 {
+	if plan, _, bound := graphs.planOf(run); !bound || len(plan.Units) != 4 {
 		t.Fatal("the archived plan no longer binds its graph's run")
 	}
 	if env, code := environment(); code != http.StatusOK || len(env.History) != 1 || env.History[0].ApprovedBy != localOperator ||
@@ -104,7 +104,7 @@ func TestFinishedPlansAreArchivedAndStayResolvable(t *testing.T) {
 	reopened.mu.Lock()
 	restored, found, err := reopened.planLocked(harness.objectiveID, 1)
 	reopened.mu.Unlock()
-	if err != nil || !found || !restored.Archived || len(restored.Units) != 3 {
+	if err != nil || !found || !restored.Archived || len(restored.Units) != 4 {
 		t.Fatalf("archived plan after restart: %v %t %+v", err, found, restored)
 	}
 	if live := readLiveWorkGraphState(t, graphs.path); len(live.Plans[harness.objectiveID]) != 0 || live.ArchivedPlans != 1 {
@@ -118,7 +118,7 @@ func TestFinishedPlansAreArchivedAndStayResolvable(t *testing.T) {
 	if _, body := harness.deliveryReport(graph.ID); body != reportBefore {
 		t.Fatalf("report changed across a restart:\n%s\n%s", reportBefore, body)
 	}
-	if plan, _, bound := graphs.planOf(run); !bound || len(plan.Units) != 3 {
+	if plan, _, bound := graphs.planOf(run); !bound || len(plan.Units) != 4 {
 		t.Fatal("the archived plan no longer binds its graph's run after a restart")
 	}
 	if env, code := environment(); code != http.StatusOK || len(env.History) != 1 || env.History[0].ApprovedBy != localOperator {

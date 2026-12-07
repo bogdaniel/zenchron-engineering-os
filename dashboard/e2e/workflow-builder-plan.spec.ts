@@ -50,7 +50,11 @@ test('Live connected journey: persona and CLI profile configure an executable ob
     const response = await fetch('/api/v1/products', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Builder plan product', description: '', repository_ids: [project.id] }) });
     if (response.status !== 201) throw new Error(`Product creation failed (${response.status})`);
-    return { projectName: project.name, personaID, profileID };
+    const reviewer = await fetch('/api/v1/agents', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: `Builder reviewer ${Date.now()}`, provider: 'codex-cli', model: 'default', tools: ['git.diff'] }) });
+    if (reviewer.status !== 201) throw new Error(`Reviewer creation failed (${reviewer.status})`);
+    const reviewerProfile: { name: string } = await reviewer.json();
+    return { projectName: project.name, personaID, profileID, reviewerName: reviewerProfile.name };
   }, { personaID: savedPersona.id as string, profileID: savedProfile.id as string });
 
   await page.goto('/?mode=live#workflows');
@@ -83,6 +87,10 @@ test('Live connected journey: persona and CLI profile configure an executable ob
   await expect(acceptanceField).toHaveValue(`${acceptance[0]}\n`);
   await acceptanceField.pressSequentially(acceptance[1]);
   await expect(acceptanceField).toHaveValue(acceptance.join('\n'));
+  // Publication needs an independent review of the integrated candidate, which the new workflow already contains.
+  await page.getByRole('group', { name: 'Review integrated candidate', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Assigned CLI agent profile' }).click();
+  await page.getByRole('option', { name: `${configured.reviewerName} · codex-cli · default`, exact: true }).click();
 
   const saveResponse = page.waitForResponse((response) => response.request().method() === 'PUT' &&
     new URL(response.url()).pathname === `/api/v1/workflows/${workflow.id}`);
@@ -150,6 +158,7 @@ test('Live connected journey: workspace selections keep objective plan provenanc
     producerAcceptance: 'The producer result names the changed files.',
     reviewerTitle: 'Review the provenance change', reviewerInstructions: 'Judge the exact candidate commit.',
     integrateTitle: 'Integrate and publish the reviewed change',
+    finalReviewTitle: 'Review the integrated change',
   };
   const saved = await page.evaluate(async ({ names, text }) => {
     const send = async (method: string, path: string, body: unknown) => {
@@ -184,10 +193,13 @@ test('Live connected journey: workspace selections keep objective plan provenanc
           description: text.reviewerInstructions, agent_id: reviewer.id, persona_id: reviewerPersona.id } },
         { id: 'integrate', type: 'integrate', position: { x: 720, y: 0 }, data: { label: text.integrateTitle,
           description: '' } },
+        { id: 'final-review', type: 'code-reviewer', position: { x: 960, y: 0 }, data: { label: text.finalReviewTitle,
+          description: text.reviewerInstructions, agent_id: reviewer.id, persona_id: reviewerPersona.id } },
       ],
       edges: [{ id: 'e-trigger-task', source: 'trigger', target: 'task' },
         { id: 'e-task-review', source: 'task', target: 'review' },
-        { id: 'e-review-integrate', source: 'review', target: 'integrate' }],
+        { id: 'e-review-integrate', source: 'review', target: 'integrate' },
+        { id: 'e-integrate-final-review', source: 'integrate', target: 'final-review' }],
     });
     return { project, product, workflow, createdVersion: created.version as number,
       producer, reviewer, producerPersona, reviewerPersona };
@@ -299,6 +311,9 @@ test('Live connected journey: workspace selections keep objective plan provenanc
       persona_version: saved.reviewerPersona.version },
     { key: 'step-3', kind: 'integrate', title: text.integrateTitle, depends_on: ['step-2'], agent_id: undefined,
       profile_version: undefined, persona_id: undefined, persona_version: undefined },
+    { key: 'step-4', kind: 'review', title: text.finalReviewTitle, depends_on: ['step-3'], agent_id: saved.reviewer.id,
+      profile_version: saved.reviewer.version, persona_id: saved.reviewerPersona.id,
+      persona_version: saved.reviewerPersona.version },
   ]);
   expect(plans[0].units[0].acceptance).toEqual([text.producerAcceptance]);
   expect(plans[0]).not.toHaveProperty('profile_snapshots');

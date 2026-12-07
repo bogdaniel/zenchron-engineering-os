@@ -20,10 +20,12 @@ func TestCompileWorkflowUsesConfiguredAssignmentsDependenciesAndAcceptance(t *te
 			AgentID: writerID, PersonaID: personaID, Acceptance: []string{"Tests pass"}}},
 		{ID: "review", Type: "code-reviewer", Data: workflowNodeData{Label: "Review", AgentID: reviewerID}},
 		{ID: "merge", Type: "integrate", Data: workflowNodeData{Label: "Integrate"}},
+		{ID: "final", Type: "code-reviewer", Data: workflowNodeData{Label: "Final review", AgentID: reviewerID}},
 	}, Edges: []workflowEdge{
 		{ID: "start-build", Source: "start", Target: "build"},
 		{ID: "build-review", Source: "build", Target: "review"},
 		{ID: "review-merge", Source: "review", Target: "merge"},
+		{ID: "merge-final", Source: "merge", Target: "final"},
 	}}
 	agents := map[string]agentProfile{
 		writerID: {ID: writerID, Name: "Writer", Provider: workerapi.ProviderCodex, Model: "default", Status: "active",
@@ -35,7 +37,7 @@ func TestCompileWorkflowUsesConfiguredAssignmentsDependenciesAndAcceptance(t *te
 	if len(problems) != 0 {
 		t.Fatalf("compile workflow problems = %v", problems)
 	}
-	if len(proposal.Units) != 3 || proposal.Units[0].AgentID != writerID || proposal.Units[0].PersonaID != personaID ||
+	if len(proposal.Units) != 4 || proposal.Units[0].AgentID != writerID || proposal.Units[0].PersonaID != personaID ||
 		proposal.Units[0].Acceptance[0] != "Tests pass" ||
 		proposal.Units[1].DependsOn[0] != proposal.Units[0].Key || proposal.Units[2].Kind != unitIntegrate {
 		t.Fatalf("compiled proposal did not preserve workflow configuration: %#v", proposal)
@@ -61,9 +63,11 @@ func TestSavedWorkflowCompilesToVersionedObjectivePlan(t *testing.T) {
 			AgentID: harness.profile.ID, Acceptance: []string{"CSV is valid"}}},
 		{ID: "review", Type: "code-reviewer", Data: workflowNodeData{Label: "Review export", AgentID: harness.reviewer.ID}},
 		{ID: "merge", Type: "integrate", Data: workflowNodeData{Label: "Integrate"}},
+		{ID: "final", Type: "code-reviewer", Data: workflowNodeData{Label: "Final review", AgentID: harness.reviewer.ID}},
 	}
 	definition.Edges = []workflowEdge{{ID: "1", Source: "start", Target: "build"},
-		{ID: "2", Source: "build", Target: "review"}, {ID: "3", Source: "review", Target: "merge"}}
+		{ID: "2", Source: "build", Target: "review"}, {ID: "3", Source: "review", Target: "merge"},
+		{ID: "4", Source: "merge", Target: "final"}}
 	save := func() workflow {
 		body, err := json.Marshal(struct {
 			Name        string         `json:"name"`
@@ -102,7 +106,7 @@ func TestSavedWorkflowCompilesToVersionedObjectivePlan(t *testing.T) {
 		return plan
 	}
 	first := propose()
-	if first.WorkflowVersion != definition.Version || first.WorkflowMode != workflowModeCompiled || len(first.Units) != 3 || first.Units[0].Title != "Implement export" ||
+	if first.WorkflowVersion != definition.Version || first.WorkflowMode != workflowModeCompiled || len(first.Units) != 4 || first.Units[0].Title != "Implement export" ||
 		first.Units[0].AgentID != harness.profile.ID || first.Units[0].Acceptance[0] != "CSV is valid" {
 		t.Fatalf("compiled objective plan = %#v", first)
 	}
@@ -113,9 +117,9 @@ func TestSavedWorkflowCompilesToVersionedObjectivePlan(t *testing.T) {
 		len(second.Units[0].Acceptance) != 2 {
 		t.Fatalf("workflow edit did not change pinned compiled plan: first=%#v second=%#v", first, second)
 	}
-	manual := fmt.Sprintf(`{"project_id":%q,"workflow_id":%q,"plan":{"summary":"unrelated","max_parallel":1,"units":[%s,%s]}}`,
+	manual := fmt.Sprintf(`{"project_id":%q,"workflow_id":%q,"plan":{"summary":"unrelated","max_parallel":1,"units":[%s,%s,%s]}}`,
 		testProjectID, definition.ID, unitJSON("manual", unitProduce, harness.profile.ID),
-		unitJSON("integrate", unitIntegrate, "", "manual"))
+		unitJSON("integrate", unitIntegrate, "", "manual"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate"))
 	_, response := harness.propose(manual)
 	body, _ := io.ReadAll(response.Body)
 	_ = response.Body.Close()
