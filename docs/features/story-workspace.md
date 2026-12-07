@@ -44,6 +44,21 @@ flowchart LR
 - The tab shows loading, load-failure with Retry, empty-workspace and empty-story states, and the server's message
   when a save is refused.
 
+### Change requests (#630)
+
+- A **change request** entry names 1 to 50 requirements of the story it asks to change. It is append-only like every
+  entry, and a person decides it once, with a **decision** entry replying to it and an outcome of `approved` or
+  `rejected`. A second decision answers 409. Deciding uses the dashboard's person access (`localOrAuthorizedClient`): workers
+  calling with worker credentials are refused, but a local process using the operator's loopback access counts as the
+  operator.
+- Requirements coverage lists each requirement's change requests with their status, and marks a requirement
+  "change requested" while one is open.
+- Deciding changes no requirement. An approved change is applied by revising the requirement, which flags only the
+  work approved against the older revision as impacted. Unaffected work and earlier evidence are untouched.
+- Coverage is read again after any story change.
+- Covered by `go test ./cmd/zenchron -run TestChangeRequestIsRecordedDecidedOnceAndShownOnCoverage` and
+  `npx playwright test e2e/requirement-coverage.spec.ts --grep "change request"`.
+
 ### Requirements and AI discovery (#622)
 
 - A requirement has a stable ID, kind (`functional`, `non_functional`), 1–10 sources (story entry IDs other than

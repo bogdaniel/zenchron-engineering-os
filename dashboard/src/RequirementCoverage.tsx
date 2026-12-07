@@ -10,6 +10,8 @@ const coverageSchema = z.array(z.object({
   items: z.array(z.object({ id: z.string(), title: z.string(), kind: z.string(), status: z.string(), accepted: z.boolean(),
     acceptance_basis: z.enum(['work_graphs', 'attestation', '']).default(''),
     revision: z.number(), stale: z.boolean() })),
+  change_requests: z.array(z.object({ entry_id: z.string(), text: z.string(), status: z.enum(['open', 'approved', 'rejected']),
+    decided_by: z.string().default('') })).nullable().optional().transform((items) => items ?? []),
 }));
 export type CoverageRow = z.infer<typeof coverageSchema>[number];
 
@@ -33,12 +35,16 @@ export function RequirementCoverage({ productID, sample }: { productID: string; 
           <Badge size="xs" variant="light" color={row.delivered ? 'teal' : row.covered ? 'violet' : 'gray'}>
             {row.delivered ? 'delivered' : row.covered ? 'in delivery' : 'not covered'}</Badge>
           {row.impacted && <Badge size="xs" variant="light" color="orange">changed since approval</Badge>}
+          {row.change_requests.some((change) => change.status === 'open') &&
+            <Badge size="xs" variant="light" color="yellow">change requested</Badge>}
           <small>{row.story_title} · revision {row.revision}</small>
         </div>
         <p>{row.statement}</p>
         {row.items.length > 0 && <ul aria-label={`Work delivering ${row.statement}`}>{row.items.map((item) => <li key={item.id}>
           <a href={livePageHref('objectives', { objective: item.id })}>{item.title}</a> · {item.status.replace('_', ' ')}
           {item.accepted && (item.acceptance_basis === 'work_graphs' ? ' · accepted (verified by WorkGraph)' : ' · accepted (attested manually)')}{item.stale && ` · approved at revision ${item.revision}`}</li>)}</ul>}
+        {row.change_requests.length > 0 && <ul aria-label={`Change requests for ${row.statement}`}>{row.change_requests.map((change) =>
+          <li key={change.entry_id}>Change request · {change.status}{change.decided_by && ` by ${change.decided_by}`} · {change.text}</li>)}</ul>}
       </li>)}</ul>}
   </section>;
 }

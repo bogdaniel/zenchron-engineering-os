@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 const entrySchema = z.object({
   id: z.string(), kind: z.string(), text: z.string(), replies_to: z.string().default(''),
+  affects: z.array(z.string()).default([]), outcome: z.string().default(''),
   author: z.string(), created_at: z.string(),
   attachment: z.object({ name: z.string(), content_type: z.string(), size: z.number(), sha256: z.string() }).optional(),
 });
