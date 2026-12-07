@@ -16,7 +16,11 @@ const requirementSchema = z.object({
 });
 const discoverySchema = z.object({
   run_id: z.string(), agent_name: z.string(), requested_by: z.string(), created_at: z.string(),
-  status: z.enum(['running', 'admitted', 'failed']), problems: z.array(z.string()).default([]),
+  status: z.enum(['running', 'admitted', 'failed', 'waiting_for_decision', 'decided']),
+  problems: z.array(z.string()).default([]),
+  decision: z.object({
+    question: z.string(), options: z.array(z.string()), answer: z.string().default(''), answered_by: z.string().default(''),
+  }).optional(),
 });
 const proposalSchema = z.object({
   id: z.string(), title: z.string(), description: z.string().default(''), rationale: z.string().default(''),
@@ -34,6 +38,7 @@ export const storySchema = z.object({
 export type Proposal = Story['proposals'][number];
 export type Story = z.infer<typeof storySchema>;
 export type Requirement = Story['requirements'][number];
+export type Discovery = Story['discoveries'][number];
 
 /** Reads (no body) or POSTs/PATCHes JSON, and validates the response. Errors carry the server's message. */
 export async function storyRequest<T>(url: string, schema: z.ZodType<T>, body?: unknown, method = 'POST'): Promise<T> {

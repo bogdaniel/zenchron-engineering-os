@@ -28,6 +28,8 @@ type fakeIssues struct {
 	// hideCreated keeps issues created while it is set out of the issue list, as a lagging or filtered list would.
 	hideCreated bool
 	hidden      map[int]bool
+	// patches counts title and body updates.
+	patches int
 }
 
 func (fake *fakeIssues) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -46,6 +48,19 @@ func (fake *fakeIssues) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		newestFirst := slices.DeleteFunc(slices.Clone(fake.issues), func(issue gitHubIssue) bool { return fake.hidden[issue.Number] })
 		slices.Reverse(newestFirst)
 		_ = json.NewEncoder(w).Encode(newestFirst)
+	case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, "/repos/acme/shop/issues/"):
+		var input struct{ Title, Body string }
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &input)
+		for index, issue := range fake.issues {
+			if "/repos/acme/shop/issues/"+strconv.Itoa(issue.Number) == r.URL.Path {
+				fake.patches++
+				fake.issues[index].Title, fake.issues[index].Body = input.Title, input.Body
+				_ = json.NewEncoder(w).Encode(fake.issues[index])
+				return
+			}
+		}
+		http.NotFound(w, r)
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/sub_issues"):
 		if fake.refuseSubIssues {
 			http.Error(w, "sub-issues unavailable", http.StatusUnprocessableEntity)
