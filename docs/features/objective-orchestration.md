@@ -46,7 +46,7 @@ flowchart LR
     Merge --> Verify
   end
   Worker -->|"POST /api/v1/workers/{id}/agent-runs/claim"| Runs
-  Runs -->|"claim reconciles, then leases;<br/>context from work_graph_context.go"| Worker
+  Runs -->|"claim reconciles, then leases;<br/>context from work_graph_context.go<br/>and engineering_context.go"| Worker
   Worker -->|"PUT .../agent-runs/{run}: commit, diff, typed result"| Runs
   Runs -->|admit terminal result once, including cancelled follow-ups| Reconcile
   Worker -->|push verified integration branch with a fresh deadline| Remote[(GitHub remote)]
@@ -186,6 +186,20 @@ flowchart LR
 - A run's context is rebuilt when it is claimed: the objective, the unit's acceptance criteria, the latest handoff of
   each dependency, requests addressed to the unit, findings and decisions since its own latest handoff, and for a
   review the candidate commit and its diff (up to 60 KiB).
+- The context also carries engineering context (#57, `engineering_context.go`), at most 4 KiB with a truncation note.
+  Each section opens with why it is included and is left out when empty:
+  - *Earlier findings on these files*: up to 10 most recent findings from other completed or cancelled WorkGraphs of
+    the same product and repository on a file the unit touches, each with title, file, short graph id, and whether
+    a handoff followed it. The list sits between `--- earlier findings begin ---` and `--- earlier findings end ---`
+    marker lines as task data; titles and files are kept on one line (control characters become spaces) and capped at
+    160 and 200 bytes. Files come from the diff of the unit's own latest run, or for a review from the reviewed
+    candidate's diff; with no known files the section is skipped. Findings of other products never appear.
+  - *Architecture decisions and specifications*: up to 5 paths under `docs/adr/` or `docs/specs/` from the
+    product's latest admitted repository model whose name or purpose contains a word (4+ letters) of the unit title,
+    each with `matched '<word>'` and the model's commit and provenance, noting when the run's base differs. The control
+    plane reads no repository files; documents the model does not list are not found.
+  - *Verification*: whether the worker reports verification commands configured or missing (the commands themselves
+    stay in the worker's `worker.json`), and the build and test commands of the repository model, marked advisory.
 
 ### Delivery report
 
