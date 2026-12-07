@@ -110,3 +110,33 @@ func TestObjectiveDeliveryOrdersChildTasksByDependenciesAndPlans(t *testing.T) {
 		t.Fatal("queued integration was not leased after the dependency completed")
 	}
 }
+
+// #630: usage and cost of a child are counted once per run, even when two plan revisions name the same WorkGraph, and
+// runs without reported usage or cost are counted as unknown rather than as zero.
+func TestDeliveryUsageCountsEachRunOnceAndKeepsUnknownsExplicit(t *testing.T) {
+	harness := newGraphHarness(t)
+	graph := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"), unitJSON("integrate", unitIntegrate, "", "review-api")))
+	cost := 0.5
+	api := harness.claimUnit("api")
+	harness.report(api, workerapi.AgentRunResult{CommitSHA: commit(1), BaseCommit: commit(9), Output: "Done.",
+		Verification: workerapi.VerificationPassed, Result: `{"handoff":{"summary":"api"}}`,
+		Usage: &workerapi.Usage{InputTokens: 1000, OutputTokens: 100, CostUSD: &cost}})
+	review := harness.claimUnit("review-api")
+	harness.report(review, workerapi.AgentRunResult{BaseCommit: commit(1), Output: "Reviewed.", Result: `{"review":{"verdict":"accept"}}`})
+	// A second plan revision naming the same graph must not double-count its runs.
+	harness.store.graphs.mu.Lock()
+	plans := harness.store.graphs.plans[harness.objectiveID]
+	plans = append(plans, plans[len(plans)-1])
+	harness.store.graphs.plans[harness.objectiveID] = plans
+	harness.store.graphs.mu.Unlock()
+	row := childDelivery{ID: harness.objectiveID}
+	harness.store.graphs.mu.Lock()
+	harness.store.graphs.addEvidenceLocked(&row)
+	harness.store.graphs.mu.Unlock()
+	if row.InputTokens != 1000 || row.OutputTokens != 100 || row.CostUSD != cost || row.CostKnownRuns != 1 ||
+		// The review reported no usage and the queued integration has none yet: two unknown, never zero.
+		row.UsageUnknownRuns != 2 || row.CostUnknownRuns != 2 || len(row.GraphIDs) != 2 || row.GraphIDs[0] != graph.ID {
+		t.Fatalf("delivery evidence = %+v", row)
+	}
+}

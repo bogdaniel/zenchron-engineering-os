@@ -14,9 +14,24 @@ const deliverySchema = z.array(z.object({
   pull_request_url: z.string().default(''), issue_url: z.string().default(''), issue_state: z.string().default(''),
   accepted: z.boolean().default(false), cost_usd: z.number().default(0), cost_known_runs: z.number().default(0),
   cost_unknown_runs: z.number().default(0), cost_this_month_usd: z.number().default(0),
+  input_tokens: z.number().default(0), output_tokens: z.number().default(0), usage_unknown_runs: z.number().default(0),
   pull_request_urls: z.array(z.string()).default([]),
 }));
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const tokens = new Intl.NumberFormat('en-US', { notation: 'compact' });
+
+/** Reported token usage, never presenting runs without reported usage as zero tokens. */
+function usageText(rows: { input_tokens: number; output_tokens: number; cost_known_runs: number; cost_unknown_runs: number;
+  usage_unknown_runs: number }[]) {
+  const runs = rows.reduce((sum, row) => sum + row.cost_known_runs + row.cost_unknown_runs, 0);
+  const unknown = rows.reduce((sum, row) => sum + row.usage_unknown_runs, 0);
+  if (!runs) return 'usage: no runs yet';
+  const without = unknown ? `${unknown} run${unknown === 1 ? '' : 's'} without reported usage` : '';
+  if (unknown === runs) return `usage: ${without}`;
+  const input = rows.reduce((sum, row) => sum + row.input_tokens, 0);
+  const output = rows.reduce((sum, row) => sum + row.output_tokens, 0);
+  return `usage: ${tokens.format(input)} input and ${tokens.format(output)} output tokens${without ? ` + ${without}` : ''}`;
+}
 /** Reported cost, never presenting a partial sum as the whole. */
 function costText(usd: number, known: number, unknown: number) {
   if (!known && !unknown) return 'No runs yet';
@@ -74,7 +89,8 @@ export function ObjectiveDelivery({ objectiveID, productID }: { objectiveID: str
       rows.reduce((sum, row) => sum + row.cost_unknown_runs, 0))}
       {` · ${money.format(monthCost)} this month (UTC)`}
       {budgetCents ? `, ${Math.round(monthCost * 10_000 / budgetCents)}% of the product's ${money.format(budgetCents / 100)} monthly budget`
-        : ' · no monthly product budget set'}</p>
+        : ' · no monthly product budget set'}
+      {` · ${usageText(rows)}`}</p>
     <ul className="story-requirement-list">{rows.map((row) => <li key={row.id} className="story-requirement">
       <div className="story-requirement-head">
         <Badge size="xs" variant="light" color={stateTone[row.state]}>{row.state.replace('_', ' ')}</Badge>
