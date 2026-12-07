@@ -14,13 +14,17 @@ import (
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
+// maximalRuns is how many runs, each with every field at its maximum size, must still persist and reload: the old
+// count cap, kept as the worst case the state file limit is sized for.
+const maximalRuns = 200
+
 func TestAgentRunSnapshotPersistsAtMaximumRunCount(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agent-runs.json")
 	store := newAgentRunStore(newWorkerRegistry(), newAgentProfileStore())
 	store.path = path
 	now := time.Now().UTC()
 	agentID := strings.Repeat("a", 32)
-	for index := 0; index < maxAgentRuns; index++ {
+	for index := 0; index < maximalRuns; index++ {
 		id := fmt.Sprintf("%032x", index+1)
 		profile := agentProfile{ID: agentID, Name: "Engineer", Provider: workerapi.ProviderCodex, Model: "default",
 			Status: "active", SystemPrompt: strings.Repeat("p", 20_000), GoalPrompt: strings.Repeat("g", 5_000),
@@ -42,8 +46,21 @@ func TestAgentRunSnapshotPersistsAtMaximumRunCount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen maximum run snapshot: %v", err)
 	}
-	if len(reopened.items) != maxAgentRuns {
-		t.Fatalf("reopened %d runs, want %d", len(reopened.items), maxAgentRuns)
+	if len(reopened.items) != maximalRuns {
+		t.Fatalf("reopened %d runs, want %d", len(reopened.items), maximalRuns)
+	}
+	// Admission stays open while three quarters of the limit are free of stored runs, and stops before the rest, which
+	// is kept for the results of runs already admitted.
+	if reopened.persistedBytes != info.Size() {
+		t.Fatalf("tracked size %d, want the stored %d", reopened.persistedBytes, info.Size())
+	}
+	reopened.mu.Lock()
+	open := reopened.historyFullLocked()
+	reopened.persistedBytes = maxAgentRunStateFileSize/4*3 + 1
+	reopened.mu.Unlock()
+	if _, status, message := reopened.enqueue(agentRun{AgentID: agentID}); open != "" || status != http.StatusInsufficientStorage ||
+		!strings.Contains(message, "storage limit") {
+		t.Fatalf("admission at %d bytes = %q; near the limit = %d %q", info.Size(), open, status, message)
 	}
 	if _, status, message := reopened.update("00000000000000000000000000000001", func(item *agentRun) (int, string) {
 		item.Output = "updated"
@@ -355,5 +372,18 @@ func TestAgentRunRefusesProfilesWithoutAnExecutionAdapter(t *testing.T) {
 		strings.NewReader(`{"agent_id":"`+profile.ID+`","project_id":"`+testProjectID+`","prompt":"Add a feature"}`)))
 	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "no execution adapter") || len(store.items) != 0 {
 		t.Fatalf("run for a provider without an adapter: HTTP %d %q, %d queued", response.Code, response.Body.String(), len(store.items))
+	}
+}
+
+// Plan approval stops before the work graph state reaches its file limit, with the reason.
+func TestPlanApprovalStopsNearTheWorkGraphStorageLimit(t *testing.T) {
+	harness := newGraphHarness(t)
+	plan, _ := harness.propose(harness.reviewedPlan())
+	harness.store.graphs.mu.Lock()
+	harness.store.graphs.persistedBytes = maxStateFileSize/4*3 + 1
+	harness.store.graphs.mu.Unlock()
+	response := harness.call(http.MethodPost, harness.approvePath(plan.Revision), "")
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "storage limit") {
+		t.Fatalf("approval near the limit = %d %s", response.Code, response.Body.String())
 	}
 }
