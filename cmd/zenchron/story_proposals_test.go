@@ -287,3 +287,52 @@ func TestSuggestionCanFollowAnApprovedObjective(t *testing.T) {
 		t.Fatalf("remediation objective = %#v", work)
 	}
 }
+
+// conflictWith records an agent's conflicting rewording of a confirmed requirement, as discovery admission does.
+func conflictWith(t *testing.T, harness *graphHarness, storyID, requirementID, statement string) {
+	t.Helper()
+	stories := harness.store.stories
+	stories.mu.Lock()
+	defer stories.mu.Unlock()
+	stored := stories.items[storyID]
+	index := slices.IndexFunc(stored.Requirements, func(item requirement) bool { return item.ID == requirementID })
+	target := &stored.Requirements[index]
+	target.Revisions = append(slices.Clone(target.Revisions), requirementRevision{Revision: len(target.Revisions) + 1,
+		Statement: statement, AcceptanceCriteria: []string{}, Status: requirementConflicting, By: "agent:Analyst", At: time.Now().UTC()})
+	stories.items[storyID] = stored
+}
+
+// #631: a discovery agent is given the confirmed wording in force, and a conflicting revision only as pending.
+func TestDiscoveryContextKeepsConfirmedRevisionInForce(t *testing.T) {
+	harness := newGraphHarness(t)
+	item, confirmed, _ := proposalStory(t, harness)
+	conflictWith(t, harness, item.ID, confirmed, "Eleven payment methods")
+	if response := harness.call(http.MethodPost, "/api/v1/stories/"+item.ID+"/discovery",
+		`{"agent_id":"`+harness.reviewer.ID+`","project_id":"`+testProjectID+`"}`); response.Code != http.StatusCreated {
+		t.Fatalf("request discovery = %d", response.Code)
+	}
+	prompt := harness.claim().Prompt
+	if !strings.Contains(prompt, "Requirement id "+confirmed+" (confirmed): Ten payment methods (revision 2)") ||
+		!strings.Contains(prompt, "Pending revision 3 of "+confirmed+" (conflicting by agent:Analyst, NOT in force): Eleven payment methods") {
+		t.Fatalf("discovery context does not keep the confirmed revision in force:\n%s", prompt)
+	}
+}
+
+// #631: a plan's requirement context keeps the approved confirmed wording and names a later conflicting revision as
+// pending and not in force.
+func TestPlanRequirementContextMarksPendingRevisionNotInForce(t *testing.T) {
+	harness := newGraphHarness(t)
+	item, confirmed, _ := proposalStory(t, harness)
+	proposals := "/api/v1/stories/" + item.ID + "/proposals"
+	proposal := decodeStory(t, harness.call(http.MethodPost, proposals, `{"title":"Payments","requirement_ids":["`+confirmed+`"]}`)).Proposals[0]
+	harness.call(http.MethodPost, proposals+"/"+proposal.ID+"/approve", `{"expected_revision":1}`)
+	conflictWith(t, harness, item.ID, confirmed, "Eleven payment methods")
+	harness.objectiveID = proposal.ID
+	harness.store.graphs.objectives.products.stories = harness.store.stories
+	harness.start(harness.reviewedPlan())
+	context := harness.store.graphs.plans[proposal.ID][0].RequirementContext
+	if !strings.Contains(context, "- Ten payment methods _(requirement "+confirmed[:8]+", revision 2)_") ||
+		!strings.Contains(context, "revision 3 (conflicting by agent:Analyst) is pending and NOT in force; do not plan for it: Eleven payment methods") {
+		t.Fatalf("plan requirement context = %q", context)
+	}
+}
