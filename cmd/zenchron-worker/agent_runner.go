@@ -467,7 +467,7 @@ func (runner *agentRunner) deliver(
 ) workerapi.AgentRunResult {
 	var err error
 	worktree := workspace.path
-	result.CommitSHA, err = commitAgentRunChanges(gitCtx, worktree, command.BaseBranch, command.ID, command.Attempts)
+	result.CommitSHA, err = commitAgentRunChanges(gitCtx, worktree, cmp.Or(result.BaseCommit, command.BaseBranch), command.ID, command.Attempts)
 	if err != nil {
 		return failed(result, workerapi.TerminationWorkerError, "Could not commit isolated branch changes.")
 	}

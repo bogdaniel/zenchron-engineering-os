@@ -98,19 +98,19 @@ func (buffer *boundedDiff) Write(input []byte) (int, error) {
 // result encoder separately accounts for JSON escaping against the control plane's request limit.
 func (buffer *boundedDiff) String() string { return strings.ToValidUTF8(string(buffer.data), "") }
 
-func collectAgentRunDiff(ctx context.Context, worktree, baseBranch string) (string, bool, error) {
+func collectAgentRunDiff(ctx context.Context, worktree, base string) (string, bool, error) {
 	add := agentRunGitCommand(ctx, "add", "--intent-to-add", "--", ".")
 	add.Dir = worktree
 	if err := add.Run(); err != nil {
 		return "", false, err
 	}
-	mergeBase := agentRunGitCommand(ctx, "merge-base", baseBranch, "HEAD")
+	mergeBase := agentRunGitCommand(ctx, "merge-base", base, "HEAD")
 	mergeBase.Dir = worktree
-	base, err := mergeBase.Output()
+	start, err := mergeBase.Output()
 	if err != nil {
 		return "", false, fmt.Errorf("find agent branch base: %w", err)
 	}
-	command := agentRunGitCommand(ctx, "diff", strings.TrimSpace(string(base)), "--no-ext-diff", "--no-textconv",
+	command := agentRunGitCommand(ctx, "diff", strings.TrimSpace(string(start)), "--no-ext-diff", "--no-textconv",
 		"--no-color", "--ignore-submodules=all", "--")
 	command.Dir = worktree
 	buffer := &boundedDiff{}
@@ -121,7 +121,8 @@ func collectAgentRunDiff(ctx context.Context, worktree, baseBranch string) (stri
 	return buffer.String(), buffer.truncated, nil
 }
 
-func commitAgentRunChanges(ctx context.Context, worktree, baseBranch, runID string, attempt int) (string, error) {
+// base is the verified base commit, or the base branch when that is unknown (#722 leaves the branch behind origin).
+func commitAgentRunChanges(ctx context.Context, worktree, base, runID string, attempt int) (string, error) {
 	add := agentRunGitCommand(ctx, "add", "-A", "--", ".")
 	add.Dir = worktree
 	if err := add.Run(); err != nil {
@@ -148,9 +149,9 @@ func commitAgentRunChanges(ctx context.Context, worktree, baseBranch, runID stri
 	if err != nil {
 		return "", fmt.Errorf("read isolated agent commit: %w", err)
 	}
-	base := agentRunGitCommand(ctx, "merge-base", baseBranch, "HEAD")
-	base.Dir = worktree
-	baseID, err := base.Output()
+	mergeBase := agentRunGitCommand(ctx, "merge-base", base, "HEAD")
+	mergeBase.Dir = worktree
+	baseID, err := mergeBase.Output()
 	if err != nil {
 		return "", fmt.Errorf("find isolated agent branch base: %w", err)
 	}

@@ -326,3 +326,28 @@ func TestProjectHeadFollowsOriginWhenTheCheckoutIsOnlyBehind(t *testing.T) {
 		t.Fatalf("detached, head = %s, want the checked-out %s", head, local)
 	}
 }
+
+// #722: on a base behind origin, a run that changes nothing reports no commit, rather than origin's tip as its work.
+func TestRunWithoutChangesOnABehindBaseReportsNoCommit(t *testing.T) {
+	harness := newRunHarness(t, "printf '%s\\n' '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}'", nil)
+	dir := t.TempDir()
+	origin := filepath.Join(dir, "origin.git")
+	runGit(t, dir, "clone", "--quiet", "--bare", harness.repository, origin)
+	runGit(t, harness.repository, "remote", "add", "origin", "https://github.com/test/repository.git")
+	runGit(t, harness.repository, "config", "url.file://"+filepath.ToSlash(origin)+".insteadOf",
+		"https://github.com/test/repository.git")
+	harness.command.Repository = "github.com/test/repository"
+	upstream := filepath.Join(dir, "upstream")
+	runGit(t, dir, "clone", "--quiet", origin, upstream)
+	runGit(t, upstream, "config", "user.name", "Zenchron Test")
+	runGit(t, upstream, "config", "user.email", "zenchron-test@example.invalid")
+	runGit(t, upstream, "commit", "--quiet", "--allow-empty", "-m", "merged pull request")
+	runGit(t, upstream, "push", "--quiet", "origin", "main")
+
+	if err := harness.process(); err != nil {
+		t.Fatalf("process run: %v", err)
+	}
+	if result := harness.result(); result.CommitSHA != "" {
+		t.Fatalf("a run without changes reported commit %s", result.CommitSHA)
+	}
+}
