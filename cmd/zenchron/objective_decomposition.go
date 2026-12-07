@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"maps"
 	"net/http"
@@ -27,7 +28,9 @@ type decompositionPass struct {
 	CreatedAt   time.Time `json:"created_at"`
 	Status      string    `json:"status"`
 	Created     []string  `json:"created,omitempty"`
-	Problems    []string  `json:"problems,omitempty"`
+	// Tasks summarises the admitted Tasks for review: why each was proposed and the existing issue it reuses.
+	Tasks    []decomposedTask `json:"tasks,omitempty"`
+	Problems []string         `json:"problems,omitempty"`
 	// WorkflowID and WorkflowVersion pin the decomposition workflow whose guidance is in the run's prompt, if chosen.
 	WorkflowID      string `json:"workflow_id,omitempty"`
 	WorkflowVersion int    `json:"workflow_version,omitempty"`
@@ -38,6 +41,14 @@ type decompositionPass struct {
 	ChildIDs []string `json:"child_ids"`
 }
 
+// decomposedTask is one Task a decomposition pass created, with the agent's rationale and any reused issue number.
+type decomposedTask struct {
+	ID            string `json:"id"`
+	Title         string `json:"title"`
+	Rationale     string `json:"rationale,omitempty"`
+	ExistingIssue int    `json:"existing_issue,omitempty"`
+}
+
 // decompositionResult is the typed result a decomposition agent returns.
 type decompositionResult struct {
 	Tasks []struct {
@@ -46,15 +57,29 @@ type decompositionResult struct {
 		Description string   `json:"description"`
 		DependsOn   []string `json:"depends_on"`
 		Subtasks    []string `json:"subtasks"`
+		// Rationale says why the Task is needed; ExistingIssue reuses an open GitHub issue instead of a new item.
+		Rationale     string `json:"rationale"`
+		ExistingIssue int    `json:"existing_issue"`
 	} `json:"tasks"`
 }
+
+const maxDecompositionRationale = 500
 
 func (result decompositionResult) problems() error {
 	if len(result.Tasks) == 0 || len(result.Tasks) > maxDecompositionTasks {
 		return fmt.Errorf("decomposition needs 1 to %d tasks", maxDecompositionTasks)
 	}
 	keys := map[string]bool{}
+	issues := map[int]bool{}
 	for _, task := range result.Tasks {
+		if len(task.Rationale) > maxDecompositionRationale || task.ExistingIssue < 0 {
+			return fmt.Errorf("task %q needs a rationale of at most %d bytes and a positive existing_issue, if any", task.Key, maxDecompositionRationale)
+		}
+		if task.ExistingIssue > 0 && issues[task.ExistingIssue] {
+			return fmt.Errorf("issue #%d is reused by more than one task", task.ExistingIssue)
+		}
+		issues[task.ExistingIssue] = true
+
 		if task.Key == "" || keys[task.Key] || strings.TrimSpace(task.Title) == "" || len(task.Title) > 200 ||
 			len(task.Description) > 5000 || len(task.Subtasks) > maxSubtasksPerTask || tooLong(200, task.Subtasks...) {
 			return fmt.Errorf("each task needs a unique key, a title of at most 200 bytes and at most %d subtasks", maxSubtasksPerTask)
@@ -204,7 +229,8 @@ func childIDs(items map[string]objective, id string) []string {
 
 const decompositionContract = resultContract + "```" + workerapi.ResultFence + `
 {"decomposition":{"tasks":[{"key":"payments","title":"...","description":"what and where in the repository",
-"depends_on":["<key of another task>"],"subtasks":["..."]}]}}
+"depends_on":["<key of another task>"],"subtasks":["..."],"rationale":"why this Task is needed",
+"existing_issue":<optional number of an existing GitHub issue of this repository that already tracks this Task>}]}}
 ` + "```" + `
 Read the repository first. Propose independently deliverable Tasks (each one pull request), order them with depends_on,
 and list Subtasks only where a Task needs persistent breakdown. Do not duplicate existing children. Do not change
@@ -227,6 +253,7 @@ func (store *objectiveStore) admitDecompositions() {
 	}
 	store.mu.RUnlock()
 	ended := map[string]agentRun{}
+	issues := map[string]map[int]gitHubIssue{}
 	for _, runID := range runIDs {
 		run, exists := store.runs.get(runID)
 		if !exists {
@@ -234,6 +261,7 @@ func (store *objectiveStore) admitDecompositions() {
 		}
 		if !activeRun(run) {
 			ended[runID] = run
+			issues[runID] = store.readReusedIssues(run)
 		}
 	}
 	if len(ended) == 0 {
@@ -249,7 +277,7 @@ func (store *objectiveStore) admitDecompositions() {
 				continue
 			}
 			item.Decompositions = slices.Clone(item.Decompositions)
-			item.Decompositions[index] = store.admitPassLocked(item, pass, run)
+			item.Decompositions[index] = store.admitPassLocked(item, pass, run, issues[pass.RunID])
 			store.items[id] = item
 		}
 	}
@@ -259,7 +287,28 @@ func (store *objectiveStore) admitDecompositions() {
 	}
 }
 
-func (store *objectiveStore) admitPassLocked(item objective, pass decompositionPass, run agentRun) decompositionPass {
+// readReusedIssues reads, without any store lock, the existing issues a succeeded result reuses from the run's
+// repository. An issue that cannot be read (or is a pull request) is left out, so admission refuses it.
+func (store *objectiveStore) readReusedIssues(run agentRun) map[int]gitHubIssue {
+	read := map[int]gitHubIssue{}
+	result, err := parseUnitResult(run.Result)
+	owner, repository, isGitHub := githubRepositoryParts(run.Repository)
+	if run.Status != "succeeded" || err != nil || result.Decomposition == nil || !isGitHub {
+		return read
+	}
+	for _, task := range result.Decomposition.Tasks {
+		if task.ExistingIssue <= 0 {
+			continue
+		}
+		issue, err := store.runs.registry.github.issue(context.Background(), owner, repository, task.ExistingIssue)
+		if err == nil && issue.PullRequest == nil && issue.Number == task.ExistingIssue {
+			read[task.ExistingIssue] = issue
+		}
+	}
+	return read
+}
+
+func (store *objectiveStore) admitPassLocked(item objective, pass decompositionPass, run agentRun, issues map[int]gitHubIssue) decompositionPass {
 	result, err := parseUnitResult(run.Result)
 	switch {
 	case run.Status != "succeeded":
@@ -275,8 +324,8 @@ func (store *objectiveStore) admitPassLocked(item objective, pass decompositionP
 	case pass.ChildIDs != nil && !slices.Equal(pass.ChildIDs, childIDs(store.items, item.ID)):
 		pass.Status, pass.Problems = "failed", []string{"The Objective's Tasks changed after this decomposition was requested; request a new pass"}
 	default:
-		created, err := store.createBacklogLocked(item, *result.Decomposition, run)
-		pass.Status, pass.Created = "admitted", created
+		created, tasks, err := store.createBacklogLocked(item, *result.Decomposition, run, issues)
+		pass.Status, pass.Created, pass.Tasks = "admitted", created, tasks
 		if err != nil {
 			pass.Status, pass.Problems = "failed", []string{err.Error()}
 		}
@@ -287,9 +336,10 @@ func (store *objectiveStore) admitPassLocked(item objective, pass decompositionP
 // createBacklogLocked adds the Tasks and Subtasks of a result under parent, all or nothing, and returns their IDs.
 // The batch is built on a copy and checked with the same rules as loading (record validity, hierarchy, delivery
 // cycles) before it replaces the store's items, so admitted AI output can never make the state unloadable.
-func (store *objectiveStore) createBacklogLocked(parent objective, result decompositionResult, run agentRun) ([]string, error) {
+func (store *objectiveStore) createBacklogLocked(parent objective, result decompositionResult, run agentRun,
+	issues map[int]gitHubIssue) ([]string, []decomposedTask, error) {
 	if err := result.problems(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// A Task whose title repeats an existing sibling or another Task of the result would duplicate work.
 	titles := map[string]bool{}
@@ -299,14 +349,18 @@ func (store *objectiveStore) createBacklogLocked(parent objective, result decomp
 	for _, task := range result.Tasks {
 		key := strings.ToLower(strings.TrimSpace(task.Title))
 		if titles[key] {
-			return nil, fmt.Errorf("the result repeats the existing or proposed Task %q", truncateUTF8(strings.TrimSpace(task.Title), 80))
+			return nil, nil, fmt.Errorf("the result repeats the existing or proposed Task %q", truncateUTF8(strings.TrimSpace(task.Title), 80))
 		}
 		titles[key] = true
+	}
+	if err := store.reusableIssuesProblemLocked(parent, result, run, issues); err != nil {
+		return nil, nil, err
 	}
 	now := time.Now().UTC()
 	batch := maps.Clone(store.items)
 	ids := map[string]string{}
 	var created []string
+	var tasks []decomposedTask
 	add := func(item objective) error {
 		id, err := newStoryID()
 		if err != nil {
@@ -323,12 +377,21 @@ func (store *objectiveStore) createBacklogLocked(parent objective, result decomp
 	for _, task := range result.Tasks {
 		if err := add(objective{Title: strings.TrimSpace(task.Title), Description: task.Description, Kind: kindTask,
 			ParentID: parent.ID}); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		ids[task.Key] = created[len(created)-1]
+		tasks = append(tasks, decomposedTask{ID: ids[task.Key], Title: strings.TrimSpace(task.Title), Rationale: task.Rationale,
+			ExistingIssue: task.ExistingIssue})
+		if issue, reused := issues[task.ExistingIssue]; reused && task.ExistingIssue > 0 {
+			// The same link POST /api/v1/objectives/{id}/github-issue records for an existing issue; no GitHub write.
+			linked := batch[ids[task.Key]]
+			linked.GitHubIssue = &gitHubIssueLink{Repository: issueRepository(run), Number: issue.Number, URL: issue.HTMLURL,
+				Title: issue.Title, State: issue.State, SyncedAt: now}
+			batch[linked.ID] = linked
+		}
 		for _, title := range task.Subtasks {
 			if err := add(objective{Title: strings.TrimSpace(title), Kind: kindSubtask, ParentID: ids[task.Key]}); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 	}
@@ -341,17 +404,47 @@ func (store *objectiveStore) createBacklogLocked(parent objective, result decomp
 	}
 	for _, id := range created {
 		if !validStoredObjective(batch[id]) {
-			return nil, fmt.Errorf("the result contains an invalid work item %q", truncateUTF8(batch[id].Title, 80))
+			return nil, nil, fmt.Errorf("the result contains an invalid work item %q", truncateUTF8(batch[id].Title, 80))
 		}
 	}
 	if err := hierarchyProblem(batch); err != nil {
-		return nil, fmt.Errorf("the result breaks the hierarchy: %w", err)
+		return nil, nil, fmt.Errorf("the result breaks the hierarchy: %w", err)
 	}
 	if deliveryCycle(batch) {
-		return nil, fmt.Errorf("the result's dependencies form a cycle")
+		return nil, nil, fmt.Errorf("the result's dependencies form a cycle")
 	}
 	store.items = batch
-	return created, nil
+	return created, tasks, nil
+}
+
+// reusableIssuesProblemLocked refuses a reused issue that could not be read or already tracks a work item of the product.
+func (store *objectiveStore) reusableIssuesProblemLocked(parent objective, result decompositionResult, run agentRun,
+	issues map[int]gitHubIssue) error {
+	repository := issueRepository(run)
+	for _, task := range result.Tasks {
+		if task.ExistingIssue <= 0 {
+			continue
+		}
+		if _, read := issues[task.ExistingIssue]; !read {
+			return fmt.Errorf("issue #%d is not a readable issue in %s, so nothing was created", task.ExistingIssue, cmp.Or(repository, run.Repository))
+		}
+		for _, other := range store.items {
+			if other.ProductID == parent.ProductID && other.GitHubIssue != nil &&
+				strings.EqualFold(other.GitHubIssue.Repository, repository) && other.GitHubIssue.Number == task.ExistingIssue {
+				return fmt.Errorf("%s#%d already tracks %q", repository, task.ExistingIssue, truncateUTF8(other.Title, 80))
+			}
+		}
+	}
+	return nil
+}
+
+// issueRepository is the owner/name of the run's GitHub repository, or "" when it is not on GitHub.
+func issueRepository(run agentRun) string {
+	owner, repository, isGitHub := githubRepositoryParts(run.Repository)
+	if !isGitHub {
+		return ""
+	}
+	return owner + "/" + repository
 }
 
 // agentExplanation returns the agent's final prose before its result block, bounded for display.
