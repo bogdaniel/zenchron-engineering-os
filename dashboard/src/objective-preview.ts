@@ -113,6 +113,7 @@ export function useMockObjectives(): ObjectivesSource {
     items,
     loading: false,
     failed: false,
+    denied: false,
     products: [],
     productsLoading: false,
     productsFailed: false,

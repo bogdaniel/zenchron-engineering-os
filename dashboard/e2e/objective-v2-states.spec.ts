@@ -15,6 +15,18 @@ const states = [
   { name: 'workspace-stories', path: '/?mode=mock#workspace', open: async (page: import('@playwright/test').Page) =>
     page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click(),
   ready: (page: import('@playwright/test').Page) => page.getByRole('region', { name: 'Requirements coverage' }) },
+  // #594 / #277: a dependency that is not completed yet, and a work graph waiting on a person's decision.
+  { name: 'objective-blocked', path: '/?mode=mock&objective=OBJ-1524&tab=structure#objectives',
+    ready: (page: import('@playwright/test').Page) => page.getByRole('region', { name: 'Structure' }).getByText('Blocked by', { exact: true }) },
+  { name: 'objective-decision-pending', path: '/?mode=mock&objective=OBJ-1510&tab=plan#objectives',
+    open: async (page: import('@playwright/test').Page) => {
+      await page.locator('.work-graph').waitFor();
+      // At 390 wide the WorkGraph is sectioned (#618); decisions live in their own section.
+      if ((page.viewportSize()?.width ?? 0) < 600) {
+        await page.getByRole('tablist', { name: 'Work graph sections' }).getByRole('tab', { name: /^Decisions/ }).click();
+      }
+    },
+    ready: (page: import('@playwright/test').Page) => page.getByRole('form', { name: 'Decision for ui' }) },
 ];
 
 for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 }]) {
