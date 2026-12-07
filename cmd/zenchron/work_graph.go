@@ -41,7 +41,8 @@ const (
 const (
 	// ponytail: 100 graphs of at most 400 bounded messages fit the 16 MiB snapshot; add retention or a
 	// database table when objective history grows past that.
-	maxWorkGraphs    = 100
+	// ponytail: every graph is kept (about 8 KB each); archive finished graphs when installs approach this.
+	maxWorkGraphs    = 500
 	maxGraphMessages = 400
 	// maxUnitRuns bounds how many separate runs a review or integrate unit may start; a produce unit is
 	// bounded by the attempts of its one run.

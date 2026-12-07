@@ -14,13 +14,17 @@ import (
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
+// maximalRuns is how many runs, each with every field at its maximum size, must still persist and reload: the old
+// count cap, kept as the worst case the state file limit is sized for.
+const maximalRuns = 200
+
 func TestAgentRunSnapshotPersistsAtMaximumRunCount(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agent-runs.json")
 	store := newAgentRunStore(newWorkerRegistry(), newAgentProfileStore())
 	store.path = path
 	now := time.Now().UTC()
 	agentID := strings.Repeat("a", 32)
-	for index := 0; index < maxAgentRuns; index++ {
+	for index := 0; index < maximalRuns; index++ {
 		id := fmt.Sprintf("%032x", index+1)
 		profile := agentProfile{ID: agentID, Name: "Engineer", Provider: workerapi.ProviderCodex, Model: "default",
 			Status: "active", SystemPrompt: strings.Repeat("p", 20_000), GoalPrompt: strings.Repeat("g", 5_000),
@@ -42,8 +46,18 @@ func TestAgentRunSnapshotPersistsAtMaximumRunCount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen maximum run snapshot: %v", err)
 	}
-	if len(reopened.items) != maxAgentRuns {
-		t.Fatalf("reopened %d runs, want %d", len(reopened.items), maxAgentRuns)
+	if len(reopened.items) != maximalRuns {
+		t.Fatalf("reopened %d runs, want %d", len(reopened.items), maximalRuns)
+	}
+	// Admission stays open while three quarters of the limit are free of stored runs, and stops before the rest, which
+	// is kept for the results of runs already admitted.
+	reopened.mu.Lock()
+	open := reopened.historyFullLocked()
+	reopened.persistedBytes = maxAgentRunStateFileSize/4*3 + 1
+	full := reopened.historyFullLocked()
+	reopened.mu.Unlock()
+	if open != "" || !strings.Contains(full, "storage limit") {
+		t.Fatalf("admission at %d bytes = %q, near the limit = %q", info.Size(), open, full)
 	}
 	if _, status, message := reopened.update("00000000000000000000000000000001", func(item *agentRun) (int, string) {
 		item.Output = "updated"

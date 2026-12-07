@@ -17,8 +17,10 @@ import (
 )
 
 const (
-	agentRunLease             = 3 * time.Minute
-	maxAgentRuns              = 200
+	agentRunLease = 3 * time.Minute
+	// ponytail: every run is kept (about 5 KB each, against the 16 MiB state file); archive finished runs when
+	// installs approach this.
+	maxAgentRuns              = 2000
 	maxAgentRunAttempts       = 3
 	maxAgentRunDiffSize       = 128 << 10
 	maxAgentRunStateFileSize  = 64 << 20
@@ -125,15 +127,17 @@ type agentRun struct {
 const maxStoredPrompt = 5000
 
 type agentRunStore struct {
-	mu       sync.Mutex
-	items    map[string]agentRun
-	diffs    map[string]string
-	path     string
-	diffDir  string
-	eventDir string
-	events   map[string][]agentRunEvent
-	registry *workerRegistry
-	agents   *agentProfileStore
+	mu    sync.Mutex
+	items map[string]agentRun
+	// persistedBytes is the size of the last saved state; admission stops before it reaches the file limit.
+	persistedBytes int64
+	diffs          map[string]string
+	path           string
+	diffDir        string
+	eventDir       string
+	events         map[string][]agentRunEvent
+	registry       *workerRegistry
+	agents         *agentProfileStore
 	// webhookSecret authenticates GitHub deliveries; empty disables the webhook endpoint.
 	webhookSecret []byte
 	deliveries    *webhookDeliveries
@@ -214,6 +218,9 @@ func openAgentRunStore(path string, registry *workerRegistry, agents *agentProfi
 		Items   map[string]agentRun `json:"items"`
 	}
 	exists, err := loadStateFileWithLimit(path, &state, maxAgentRunStateFileSize)
+	if info, statErr := os.Stat(path); statErr == nil {
+		store.persistedBytes = info.Size()
+	}
 	if err != nil {
 		return nil, fmt.Errorf("load agent runs: %w", err)
 	}
@@ -301,10 +308,29 @@ func (store *agentRunStore) persistLocked() error {
 	if store.path == "" {
 		return nil
 	}
-	return writeStateFileWithLimit(store.path, struct {
+	if err := writeStateFileWithLimit(store.path, struct {
 		Version int                 `json:"version"`
 		Items   map[string]agentRun `json:"items"`
-	}{stateFileVersion, store.items}, maxAgentRunStateFileSize)
+	}{stateFileVersion, store.items}, maxAgentRunStateFileSize); err != nil {
+		return err
+	}
+	if info, err := os.Stat(store.path); err == nil {
+		store.persistedBytes = info.Size()
+	}
+	return nil
+}
+
+// historyFullLocked says why no new run may be stored: the run count cap, or the stored runs already filling three
+// quarters of the state file's limit, which leaves room for the results of runs already admitted. The caller holds
+// store.mu.
+func (store *agentRunStore) historyFullLocked() string {
+	switch {
+	case len(store.items) >= maxAgentRuns:
+		return fmt.Sprintf("agent run history is full (%d runs kept); no run was queued", maxAgentRuns)
+	case store.persistedBytes > maxAgentRunStateFileSize/4*3:
+		return fmt.Sprintf("agent run history is near its %d MiB storage limit; no run was queued", maxAgentRunStateFileSize>>20)
+	}
+	return ""
 }
 
 // authorized hides a run from callers who may not touch its repository, exactly as if it did not exist.
@@ -426,8 +452,8 @@ func (store *agentRunStore) enqueue(item agentRun) (agentRun, int, string) {
 	if store.quiesced {
 		return agentRun{}, http.StatusServiceUnavailable, runAdmissionPausedMessage
 	}
-	if len(store.items) >= maxAgentRuns {
-		return agentRun{}, http.StatusInsufficientStorage, "agent run history is full"
+	if full := store.historyFullLocked(); full != "" {
+		return agentRun{}, http.StatusInsufficientStorage, full
 	}
 	if _, exists := store.items[item.ID]; exists {
 		return agentRun{}, http.StatusConflict, "agent run id already exists"
