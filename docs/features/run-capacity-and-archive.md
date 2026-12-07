@@ -2,8 +2,8 @@
 
 Every admitted agent run is guaranteed room to save its results, evidence, failure or cancellation (#743). Live state
 holds at most `maxLiveRuns` runs, each bounded by `maxStoredRunBytes`, so all of them at their largest still fit the
-64 MiB run state file. Runs whose work has settled move to an archive beside it (#744). Nothing is deleted, and every
-reference to an archived run keeps resolving.
+64 MiB run state file. Runs whose work has settled move to an archive beside it, and finished WorkGraphs follow their
+runs (#744). Nothing is deleted, and every reference to an archived run or graph keeps resolving.
 
 ## Feature diagram
 
@@ -17,6 +17,11 @@ flowchart LR
   Readers["get · unitRuns · GET /api/v1/agent-runs/{id}"] --> Live
   Readers -->|fallback| Dir
   Costs["objective costs · system usage"] -->|"graphUsage / index"| Dir
+  Graphs -->|"finished, idle 1h, no live runs: archiveFinishedLocked"| GDir["work-graphs.json.archive/ (<id>.json, index.json)"]
+  Graphs -->|"drop from live, persist"| GLive["work-graphs.json (plans + live graphs)"]
+  GraphReaders["GET /api/v1/work-graphs/{id} · /report · delivery · environment · plan binding · obligations"] -->|graphLocked| GLive
+  GraphReaders -->|fallback| GDir
+  Listings["objective delivery · coverage"] -->|"summaryLocked (index only)"| GDir
 ```
 
 ## Behavior
@@ -53,9 +58,26 @@ flowchart LR
   limit is 64 MiB. Approval and plan proposal are refused, naming the reason, unless the stored bytes plus room for
   every unfinished graph (all but completed and cancelled) and one more still fit. That allows about 15 unfinished
   graphs at once, since finished graphs only take their actual size (about 8 KB each).
-- Outstanding: finished work graphs and plans are not archived. About 26 direct lookups across 11 files read graphs
-  from live state and would each need an archive fallback first. At about 8 KB per finished graph, live state reaches
-  its limit only after several thousand graphs.
+- Finished WorkGraphs are archived on every reconcile, after their runs. A graph is archived when it completed or was
+  cancelled (a failed graph can still be retried), has been idle for an hour, and has no live run. A run is archived
+  only once settled, which includes its merge being recorded as the item's delivery, so a graph's delivery is recorded
+  (or it had none) before it leaves live state. Each graph is written to `work-graphs.json.archive/<id>.json` and the
+  index (objective, repository, status, plan revision, creation time, pull requests) before it is removed from live
+  state; if interrupted, the live copy wins and the next pass archives it again. Costs and usage are not repeated in
+  the graph index: rollups already read them from the run archive index, so they do not change.
+- Archived graphs remain readable through every reference: the delivery report, `GET /api/v1/work-graphs/{id}` (which
+  marks them `archived`), an approved plan's graph, delegated-merge plan binding, regression obligations, product
+  knowledge sources and the product environment (which reads only that objective's archived graphs). Objective
+  delivery and coverage listings use the index alone. Earlier findings in a producer's context read each archived
+  graph of the same repository (a `ponytail:` marks that cost). `GET /api/v1/work-graphs` lists live graphs only. A
+  change to an archived graph is refused with 409; an unreadable archived record is a 500, never a missing graph.
+- Paths that only touch graphs with live runs or unfinished graphs keep reading live state: reconcile, dependency
+  holds, admission room, system status, open decisions, executing-plan checks, run context, pull request bodies,
+  publication binding and result acceptance (which also runs under the run lock, where taking the graph lock would
+  invert the lock order).
+- Plans stay in live state: they are indexed by objective and revision, every graph reference starts from them, and
+  each is bounded by `maxStoredPlanBytes`. In the archive test, archiving one finished graph took live state from
+  about 4.3 KB to 2.1 KB, the remainder being its plan.
 
 ## Verification
 
@@ -68,3 +90,8 @@ flowchart LR
   - archiving keeps references, usage and graph history across a restart;
   - changing an archived run is refused;
   - an interrupted pass is recovered without loss or duplication.
+- `go test ./cmd/zenchron -run 'TestFinishedWorkGraphsAreArchivedAndStayResolvable' -count=1`: a recently changed graph
+  stays live; an idle cancelled graph is archived after its runs and live state shrinks; it leaves the live list; its
+  report is byte-identical; delivery costs and graph references are unchanged; its plan binding and
+  `GET /api/v1/work-graphs/{id}` resolve it as archived; changing it is refused; after a restart it still resolves,
+  an interrupted pass is recovered without a duplicate, a second pass archives nothing, and a missing record is a 500.
