@@ -20,6 +20,9 @@ flowchart LR
   Worker[Local worker + Codex/Claude CLI] -->|"POST /api/v1/workers/{id}/claim · prompt + story context + discovery contract"| API
   Worker -->|"typed zenchron-result: discovery"| Runs
   API -->|"on next read: validate sources, admit once"| Stories
+  API -->|"decision_request instead: pass waiting_for_decision, run already ended"| Stories
+  Person[Local or signed-in person] -->|"POST /api/v1/stories/{id}/discoveries/{run}/decision · option"| API
+  API -->|"decision entry + new pass with question and answer · enqueue"| Runs
   Tab -->|"POST/PATCH /api/v1/stories/{id}/requirements[/{rid}] · expected_revision"| API
   Tab -->|"POST/PATCH /api/v1/stories/{id}/proposals[/{pid}] · split, merge, reject"| API
   Tab -->|"POST /api/v1/stories/{id}/proposals/{pid}/approve"| API
@@ -79,6 +82,16 @@ flowchart LR
   questions are dropped and listed under the pass. Kept proposals are `proposed` (`conflicting` when the agent flags a
   contradiction) and are attributed to the agent. Agent questions become question entries authored `AI (<agent>)`.
   Original entries are never changed.
+- A discovery run may instead end with `{"decision_request":{"question":"…","options":[…]}}` (2–4 options) when only
+  a person can settle a choice (#625). The pass is recorded durably as `waiting_for_decision` with the question and
+  options; the run itself has ended, so no worker is held, and no new pass starts on the story while one waits. A
+  person answers with `POST /api/v1/stories/{id}/discoveries/{run}/decision` (`resolution`), shown in the dashboard as
+  option buttons under the pass. Like work-graph decisions it is refused (403) for `as_delegate` callers and
+  unauthenticated remote clients. The answer is appended as a `decision` entry, the pass becomes `decided`, and a new
+  pass with the same agent, checkout and workflow starts with the question and answer in its context. Replaying the
+  identical answer returns 200 without a second pass. Covered by
+  `go test ./cmd/zenchron -run TestDiscoveryDecisionWaitsDurablyAndResumesWithThePersonsAnswer` and
+  `npx playwright test e2e/workspace-stories.spec.ts --grep "decision"`.
 - Only a person confirms or rejects. Each decision or edit appends a revision. A stale `expected_revision` is rejected
   with 409. A person may also record a sourced requirement directly.
 - The tab polls every 3 seconds while a pass is running.
