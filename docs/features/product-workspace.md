@@ -92,6 +92,15 @@ flowchart LR
     Worker -->|"heartbeat deletion_results · deleted or refused"| CP
     CP --> Deletions[(checkout-deletions.json)]
     Worker -->|"holds project worktree lock; removes only the confirmed, fully pushed checkout"| Checkout[("<projects root>/<name>")]
+    Page -->|"Repos tab"| RepoIntel["WorkspaceRepositoryIntelligence"]
+    RepoIntel -->|"GET /api/v1/products/{id}/repository-intelligence"| Intelligence["repository_intelligence.go<br/>per linked repository: availability, freshness, model facts"]
+    Intelligence -->|"admitRepositoryModels, then product.RepositoryModels"| Store
+    Intelligence -->|"online checkout head; offline = freshness unknown"| Registry["worker registry projects"]
+    Page -->|"Knowledge tab"| EngKnowledgeUI["WorkspaceEngineeringKnowledge"]
+    EngKnowledgeUI -->|"GET /api/v1/products/{id}/engineering-knowledge"| EngKnowledge["engineering_knowledge.go<br/>findings, resolved decisions, obligations"]
+    EngKnowledge -->|"live and archived graphs of visible objectives (graphsLocked)"| Graphs
+    EngKnowledge -->|"product obligations on accessible repositories"| Obligations[(regression-obligations.json)]
+    Mock -->|"Repos and Knowledge tabs · unavailable note, no request"| IntelNote["No intelligence in preview fixture"]
 ```
 
 ## Integration boundaries
@@ -103,6 +112,23 @@ flowchart LR
 ## Behavior
 
 Both modes:
+
+- Repository intelligence (#279 A): `GET /api/v1/products/{id}/repository-intelligence` returns one entry per linked
+  repository the caller may access (others are only counted in `hidden_repositories`; an invisible product is 404).
+  `availability` is `admitted`, `running`, `failed` or `not_modelled` from the latest model record; when a newer run
+  is running or failed, the last admitted model is still shown with `latest_status`. `freshness` is `current` or
+  `stale` against the online checkout's reported head and `unknown` when the checkout is offline or reported none.
+  Modules, dependencies, history and up to 20 `architecture_references` (docs/adr, docs/specs, docs/architecture,
+  linked at the model's commit; `truncated` when more) carry the model's commit and provenance. Nothing is persisted.
+  The Repos tab renders each entry with availability and freshness badges, provenance line and source links.
+- Engineering knowledge (#279 B): `GET /api/v1/products/{id}/engineering-knowledge` lists findings of finished
+  (completed or cancelled) work graphs of the product's visible objectives, newest first with `addressed`; resolved
+  decisions with question, resolution, actor and time (open ones excluded); and regression obligations on accessible
+  repositories with origin graph, run, candidate and evidence, active first. Archived graphs are read from the archive;
+  when one cannot be read, `complete` is false with `incomplete_reason`, never an empty answer. Lists are capped at 50
+  findings, 50 decisions and 100 obligations with `truncated` flags. The Knowledge tab renders them with objective and
+  run links, the knowledge revision and the incomplete note.
+- Mock shows an explicit "unavailable in this preview fixture" note in both cards and calls neither endpoint.
 
 - Default workflow history (#626): `POST` and `PUT /api/v1/products/{id}` append a `workflow_history` entry (who,
   when, from, to, saved workflow version) only when `default_workflow_id` actually changes; earlier entries are never
@@ -380,9 +406,11 @@ the create flow against the real control plane, and the Mock layout:
 
 ```sh
 go test ./cmd/zenchron -run 'TestProducts|TestProductDefaultWorkflow|TestPersistentMuxRestoresObjectivesAndWorkflows'
+go test ./cmd/zenchron -run 'TestRepositoryIntelligence|TestEngineeringKnowledge' -count=1
 # default workflow history list, Live and Mock: npm run test:e2e -- e2e/workspace.spec.ts --grep 'default workflow'
 cd dashboard
 npm run test:e2e -- e2e/workspace.spec.ts e2e/workspace-preview.spec.ts
+npm run test:e2e -- e2e/workspace-intelligence.spec.ts
 npm run test:e2e -- e2e/workspace.spec.ts --grep 'Product Workspace links runs to Reviews|server denial for organization knowledge promotion'
 npm run test:e2e -- e2e/workspace.spec.ts --grep 'local Live product navigation stays Live when opening objective creation'
 npm run test:e2e -- e2e/home.spec.ts --grep 'Product Workspace groups live repositories'
