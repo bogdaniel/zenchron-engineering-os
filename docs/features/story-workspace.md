@@ -119,11 +119,13 @@ flowchart LR
   criteria, who confirmed it and when) next to a **Proposed/Conflicting, not in force** block (revision, wording,
   criteria, who proposed it and when), and the history quotes each revision's wording and marks the one in force.
   Proposal requirement lists, entry "affects" lines and the change-request picker use the wording in force and mark a
-  pending revision as not in force. A rejected rewording never displaces the confirmed wording on the card.
+  pending revision as not in force. A rejected rewording never displaces the confirmed wording on the card. The card's
+  header badge shows the status of the revision in force; a pending revision's status appears only in its own block.
 - Agent context uses the same rule. A discovery pass is given each requirement at its revision in force (at the
   revision count the pass pinned), followed by any pending revision marked "NOT in force". A plan's requirement
   context keeps the approved specification and adds a "Requirement changes since approval" section naming a newer
-  confirmed revision now in force or a pending revision that must not be planned.
+  confirmed revision now in force, a pending revision that must not be planned, or approved wording that is no longer
+  agreed because a person rejected or reopened it after approval (it must not be planned).
 - A discovery run may instead end with `{"decision_request":{"question":"…","options":[…]}}` (2–4 options) when only
   a person can settle a choice (#625). The pass is recorded durably as `waiting_for_decision` with the question and
   options; the run itself has ended, so no worker is held, and no new pass starts on the story while one waits. A
