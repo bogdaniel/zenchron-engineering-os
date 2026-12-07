@@ -51,7 +51,7 @@ Sources: `README.md`, `dev.sh`, `dashboard/src/main.tsx`, `docs/features/local-p
 
 Sources: `dashboard/src/objectives.tsx`, `dashboard/src/ObjectiveDetail.tsx`,
 `dashboard/src/ObjectivePlanPanel.tsx`, `dashboard/src/orchestration.ts`, `dashboard/src/workflows.tsx`,
-`cmd/zenchron/orchestration_api.go`, `cmd/zenchron/workflow_compile.go`,
+`cmd/zenchron/orchestration_plan_api.go`, `cmd/zenchron/workflow_compile.go`,
 `docs/features/objective-orchestration.md`, `docs/features/workflow-builder.md`.
 
 ## Approve and follow the WorkGraph

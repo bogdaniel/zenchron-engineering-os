@@ -14,7 +14,7 @@ flowchart LR
   URL["One-shot plan link parameters"] -->|"Capture project, workflow, and graph before clearing"| Plan
   Operator[Operator] --> Plan["Objectives → Plan tab<br/>ObjectivePlanPanel, WorkGraphView"]
   Operator --> Views["Product Workspace, Agents, Reviews<br/>WorkspaceExecution, AgentWorkUnits, RunGraphContext"]
-  Plan -->|"GET, POST /api/v1/objectives/{id}/plans"| Plans[orchestration_api.go]
+  Plan -->|"GET, POST /api/v1/objectives/{id}/plans"| Plans[orchestration_plan_api.go]
   Plan -->|"GET /api/v1/workers<br/>current CLI readiness"| Readiness[Linked worker provider status]
   Plan -->|"planned workflow and profile links"| Records[Workflows, Agents]
   Plan -->|"POST .../plans/{revision}/approve<br/>202 while the source check runs, then 201 or 409"| Plans
