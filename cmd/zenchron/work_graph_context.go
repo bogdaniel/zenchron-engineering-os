@@ -143,7 +143,7 @@ func (graph *workGraph) inbox(unit *workUnit, withHandoffs bool) string {
 		// hands off again.
 		switch {
 		case message.Type == messageDecisionRequest && message.From == unit.Key:
-			fmt.Fprintf(&inbox, "\nYou asked for a decision: %s\n", message.Body)
+			fmt.Fprintf(&inbox, "\nA decision was requested about your work: %s\n", message.Body)
 		case message.Type == messageDecisionResolution && unit.Kind == unitReview &&
 			slices.ContainsFunc(message.To, func(key string) bool { return slices.Contains(graph.dependencyClosure(unit), key) }):
 			// #678: the reviewer judges work done under this decision, so it must see it too.

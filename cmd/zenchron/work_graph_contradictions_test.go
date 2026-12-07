@@ -1,0 +1,83 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+func blockWith(title string) string {
+	return `{"review":{"verdict":"block","findings":[{"title":"` + title + `","detail":"` + title + `.","file":"api.go","line":1,"severity":"high"}]}}`
+}
+
+// #731: a finding from a second reviewer after the producer addressed the first reviewer's is not sent back as another
+// remediation pass. It is kept on record and a person decides; the producer resumes with the decision, and reviewers
+// see it. Nothing else in the graph waits.
+func TestConflictingFindingsAskAPersonInsteadOfSpendingAttempts(t *testing.T) {
+	harness := newGraphHarness(t)
+	body := harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("ui", unitProduce, harness.second.ID),
+		unitJSON("style", unitReview, harness.reviewer.ID, "api"), unitJSON("copy", unitReview, harness.reviewer.ID, "api"),
+		unitJSON("integrate", unitIntegrate, "", "style", "copy", "ui"))
+	if _, response := harness.propose(body); response.StatusCode != http.StatusCreated {
+		buffer := new(strings.Builder)
+		_, _ = io.Copy(buffer, response.Body)
+		t.Fatalf("plan problems: %s", buffer)
+	}
+	graph := harness.start(body)
+	first := harness.claimUnit("api")
+	harness.handOff(first, commit(1), "api")
+	harness.handOff(harness.claimUnit("ui"), commit(2), "ui")
+	harness.verdict(harness.claimUnit("style"), commit(1), blockWith("Clamp descriptions to two lines"))
+	harness.handOff(harness.claimUnit("api"), commit(3), "api")
+	// Both reviewers now judge the remediated commit: one accepts, the other contradicts the first finding.
+	attempts := len(harness.unit("api").RunIDs)
+	for range 2 {
+		command := harness.claim()
+		run, _ := harness.store.get(command.ID)
+		verdict := `{"review":{"verdict":"accept"}}`
+		if run.UnitKey == "copy" {
+			verdict = blockWith("Show descriptions in full, remove the clamp")
+		}
+		harness.verdict(command, commit(3), verdict)
+	}
+
+	after := harness.graph()
+	var request graphMessage
+	kept := false
+	for _, message := range after.Messages {
+		if message.Type == messageDecisionRequest && message.From == "api" {
+			request = message
+		}
+		kept = kept || (message.Type == messageFinding && message.From == "copy" && len(message.To) == 0 &&
+			strings.Contains(message.Title, "remove the clamp"))
+	}
+	if request.ID == "" || !kept || !strings.Contains(request.Body, "Clamp descriptions") || !strings.Contains(request.Body, "remove the clamp") ||
+		len(request.Notes) != 3 {
+		t.Fatalf("decision request %#v, finding kept %t", request, kept)
+	}
+	// The producer is held: no remediation pass starts and no attempt is spent.
+	harness.nothingToClaim()
+	if runs := len(harness.unit("api").RunIDs); runs != attempts {
+		t.Fatalf("the disagreement spent a producer run: %d, want %d", runs, attempts)
+	}
+	harness.restart()
+	restored := harness.graph()
+	if _, open := restored.openDecision("api"); !open {
+		t.Fatal("the decision request did not survive a restart")
+	}
+	path := "/api/v1/work-graphs/" + graph.ID + "/decisions/" + request.ID
+	if code := harness.call(http.MethodPost, path, `{"resolution":"Keep the two-line clamp; the full-text finding does not apply."}`).Code; code != http.StatusOK {
+		t.Fatalf("resolve = %d", code)
+	}
+	resumed := harness.claimUnit("api")
+	if !strings.Contains(resumed.Prompt, "Keep the two-line clamp") {
+		t.Fatalf("the producer resumed without the decision:\n%s", resumed.Prompt)
+	}
+	harness.handOff(resumed, commit(5), "api")
+	review := harness.claimUnit("style")
+	if !strings.Contains(review.Prompt, "Keep the two-line clamp") {
+		t.Fatalf("a reviewer of the work does not see the decision")
+	}
+}

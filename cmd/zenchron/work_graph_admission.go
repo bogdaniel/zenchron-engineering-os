@@ -244,12 +244,22 @@ func (graph *workGraph) admitReview(
 		note("Accepted candidate " + shortCommit(run.BaseCommit) + ".")
 	default:
 		unit.Verdict = "block"
+		escalated := map[string][]graphMessage{}
 		for _, finding := range result.Review.Findings {
 			message := origin
-			message.Type, message.To = messageFinding, []string{graph.findingOwner(target, finding, owners)}
+			owner := graph.findingOwner(target, finding, owners)
+			message.Type, message.To = messageFinding, []string{owner}
 			message.Title, message.Body, message.File = finding.Title, finding.Detail, finding.File
 			message.Line, message.Severity = finding.Line, finding.Severity
+			if earlier, conflicting := graph.remediatedFindingFromAnother(owner, message.From); conflicting {
+				// #731: kept on record but not sent, so it starts no remediation pass until a person decides.
+				message.To = nil
+				escalated[owner] = append(escalated[owner], earlier, message)
+			}
 			graph.add(message)
+		}
+		for owner, pair := range escalated {
+			graph.escalateConflictingFindings(owner, pair)
 		}
 	}
 }

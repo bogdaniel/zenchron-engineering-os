@@ -126,6 +126,13 @@ flowchart LR
 - Only the latest `proposed` revision can be approved. Approval is refused with 409 while another plan of the objective
   is executing; that graph must be cancelled first. Proposing a plan identical to the executing one returns the
   approved revision and creates nothing. Approving an approved revision returns its graph.
+- Conflicting findings (#731): when a review blocks with a finding for a producer that already addressed a finding
+  from a different source (another reviewer, the final review or the operator), that finding is not sent back as
+  another remediation pass. It is kept on record without a recipient, and a decision request on that producer names
+  both findings and offers to keep the earlier instruction, follow the new finding, or apply both. Only that producer
+  waits; no attempt is spent. The resolution reaches the producer as a standing decision and every reviewer of its
+  work, so the resolved disagreement is not raised again without new evidence. The heuristic escalates any such
+  sequence, not only true contradictions.
 - Approval also refuses with 409 when the worker reports no verify commands for the plan's repository and the plan
   integrates (#703). That candidate could never be verified or published, so the refusal names the worker and the
   `worker.json` entry to add. Workers report this per checkout in the heartbeat (`verification`: `configured` or
@@ -235,6 +242,7 @@ Focused Go tests, through the HTTP API with a fake GitHub (`go test ./cmd/zenchr
 
 | Test | Proves |
 |---|---|
+| `TestConflictingFindingsAskAPersonInsteadOfSpendingAttempts` | A second reviewer's finding after the producer addressed the first one raises a decision request instead of a remediation pass, spends no attempt, survives a restart, and after the resolution the producer and its reviewers work with the decision (#731) |
 | `TestPlanApprovalRefusesWithoutVerificationOnTheWorker`, `TestPlanWithoutIntegrationIsApprovedWithoutVerification` | A worker reporting no verify commands refuses approval of an integrating plan with no run queued; a configured, unreported or unknown setup, or a plan without integration, is not refused (#703). The worker's report: `go test ./cmd/zenchron-worker -run TestHeartbeatReportsVerificationSetup` |
 | `TestObjectiveRunsParallelProducersThroughReviewRemediationIntegrationAndOnePullRequest` | Two producers leased together, exact-commit review, routed finding, remediation on the same run, stale verdict discarded, fresh review, exact merge inputs, publication only after the final review, one PR |
 | `TestProducerIsNotCompleteWithoutAnAdmittedHandoff` | A successful exit is not completion; attempts bound the retries; dependents are blocked |
