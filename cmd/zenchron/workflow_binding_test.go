@@ -84,3 +84,36 @@ func TestWorkflowBindingPrefersNearestItemThenProductAndRejectsBrokenBindings(t 
 		t.Fatalf("broken binding = HTTP %d %s; want an error naming the binding, not a fallback", response.Code, response.Body)
 	}
 }
+
+// #626: a bound workflow cannot weaken the product's engineering policy. A binding resolved to a workflow without the
+// reviews the policy requires is refused with the unmet obligation, exactly as an explicitly chosen workflow is.
+func TestWorkflowBindingCannotWeakenEngineeringPolicy(t *testing.T) {
+	harness := newGraphHarness(t)
+	unreviewed := saveCompilableWorkflow(t, harness, "Build without review")
+	products := harness.store.graphs.objectives.products
+	products.workflows = harness.store.graphs.workflows
+	shop := product{ID: strings.Repeat("d", 32), Name: "Shop", RepositoryIDs: []string{testProjectID},
+		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
+	products.mu.Lock()
+	products.items[shop.ID] = shop
+	products.mu.Unlock()
+	if code := harness.call(http.MethodPut, "/api/v1/products/"+shop.ID+"/engineering-policy", `{"min_reviews":1}`).Code; code != http.StatusOK {
+		t.Fatalf("save policy = %d", code)
+	}
+	response := harness.call(http.MethodPost, "/api/v1/objectives",
+		`{"title":"Checkout","product_id":"`+shop.ID+`","workflow_id":"`+unreviewed.ID+`"}`)
+	var bound objective
+	if err := json.NewDecoder(response.Body).Decode(&bound); err != nil || response.Code != http.StatusCreated {
+		t.Fatalf("create bound objective: HTTP %d %v", response.Code, err)
+	}
+	harness.objectiveID = bound.ID
+	response = harness.call(http.MethodPost, "/api/v1/objectives/"+bound.ID+"/plans", `{"project_id":"`+testProjectID+`"}`)
+	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "engineering policy v1 requires 1 review(s)") {
+		t.Fatalf("plan from a binding weaker than policy = HTTP %d %s; want a refusal naming the obligation", response.Code, response.Body)
+	}
+	var plans []objectivePlan
+	listed := harness.call(http.MethodGet, "/api/v1/objectives/"+bound.ID+"/plans", "")
+	if err := json.NewDecoder(listed.Body).Decode(&plans); err != nil || len(plans) != 0 {
+		t.Fatalf("refused binding persisted plans: %d %v (HTTP %d)", len(plans), err, listed.Code)
+	}
+}
