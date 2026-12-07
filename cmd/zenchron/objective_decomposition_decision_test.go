@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -147,5 +149,67 @@ func TestDecompositionDecisionWaitsDurablyAndResumesWithThePersonsAnswer(t *test
 	if next.ID != resumed.Decompositions[1].RunID || !strings.Contains(next.Prompt, "Question: Which payment provider?") ||
 		!strings.Contains(next.Prompt, "Decision by local: Cards") {
 		t.Fatalf("the resumed pass lacks the decision:\n%s", next.Prompt)
+	}
+}
+
+// A decision request from the last pass the limit allows fails it: no answer could start the resumed pass.
+func TestDecompositionDecisionAtThePassLimitFailsThePass(t *testing.T) {
+	harness, epic, _, command := startDecisionDecomposition(t)
+	objectives := harness.store.graphs.objectives
+	objectives.mu.Lock()
+	item := objectives.items[epic.ID]
+	earlier := make([]decompositionPass, maxDecompositionPasses-1)
+	for index := range earlier {
+		earlier[index] = decompositionPass{RunID: fmt.Sprintf("earlier-%d", index), Status: "failed", Problems: []string{"x"}}
+	}
+	item.Decompositions = append(earlier, item.Decompositions...)
+	objectives.items[epic.ID] = item
+	objectives.mu.Unlock()
+	harness.report(command, workerapi.AgentRunResult{Status: "succeeded", BaseCommit: commit(9), Output: "Need a choice.",
+		Result: `{"decision_request":{"question":"Which payment provider?","options":["Cards","Invoices"]}}`})
+	pass := decompositionPasses(t, harness, epic.ID)[maxDecompositionPasses-1]
+	if pass.Status != "failed" || pass.Decision != nil || len(pass.Problems) != 1 || !strings.Contains(pass.Problems[0], "limit") {
+		t.Fatalf("last pass after a decision request = %#v", pass)
+	}
+}
+
+func TestDecompositionDecisionNeedsDispatchRightsAndTheRun(t *testing.T) {
+	harness, epic, _, command := startDecisionDecomposition(t)
+	harness.report(command, workerapi.AgentRunResult{Status: "succeeded", BaseCommit: commit(9), Output: "Need a choice.",
+		Result: `{"decision_request":{"question":"Which payment provider?","options":["Cards","Invoices"]}}`})
+	decompositionPasses(t, harness, epic.ID)
+	path := "/api/v1/objectives/" + epic.ID + "/decompositions/" + command.ID + "/decision"
+
+	// Alice may read the product's repository, but the checkout's worker belongs to someone else.
+	objectives := harness.store.graphs.objectives
+	item, _ := objectives.get(epic.ID)
+	linked := objectives.products.items[item.ProductID]
+	linked.AccessRepositories = map[string]string{testProjectID: "github.com/acme/platform"}
+	objectives.products.items[item.ProductID] = linked
+	local := harness.server
+	config := requirePublicationAccess(t, harness.deliveryHarness, "different-user")
+	session, err := signSession(authUser{Login: "alice", ExpiresAt: time.Now().Add(time.Hour).Unix()}, config.sessionKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := jsonRequest(http.MethodPost, path, strings.NewReader(`{"resolution":"Cards"}`))
+	request.RemoteAddr = "203.0.113.10:41000"
+	request.AddCookie(&http.Cookie{Name: authSessionCookie, Value: session})
+	response := httptest.NewRecorder()
+	harness.server.ServeHTTP(response, request)
+	if response.Code != http.StatusConflict {
+		t.Fatalf("answer by a reader who may not dispatch = %d %s, want 409", response.Code, response.Body.String())
+	}
+
+	harness.server = local
+	harness.store.mu.Lock()
+	delete(harness.store.items, command.ID)
+	harness.store.mu.Unlock()
+	if response := harness.call(http.MethodPost, path, `{"resolution":"Cards"}`); response.Code != http.StatusConflict ||
+		!strings.Contains(response.Body.String(), "no longer exists") {
+		t.Fatalf("answer after the run is gone = %d %s, want 409", response.Code, response.Body.String())
+	}
+	if pass := decompositionPasses(t, harness, epic.ID)[0]; pass.Status != decisionWaiting {
+		t.Fatalf("a refused answer changed the pass: %#v", pass)
 	}
 }

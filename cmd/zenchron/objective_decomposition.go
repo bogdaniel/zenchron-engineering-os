@@ -352,6 +352,12 @@ func (store *objectiveStore) admitPassLocked(item objective, pass decompositionP
 	switch {
 	case run.Status != "succeeded":
 		pass.Status, pass.Problems = "failed", []string{"The decomposition run did not finish: " + cmp.Or(run.Error, run.Status)}
+	case err == nil && result.Decomposition == nil && result.DecisionRequest != nil &&
+		len(item.Decompositions) >= maxDecompositionPasses:
+		// An answer could never start the resumed pass, so the pass must not wait for one.
+		pass.Status, pass.Problems = "failed", []string{fmt.Sprintf("This pass asked for a decision, but the limit of %d "+
+			"decomposition passes is reached, so no pass could continue from the answer: %s", maxDecompositionPasses,
+			truncateUTF8(result.DecisionRequest.Question, maxDecisionQuestion))}
 	case err == nil && result.Decomposition == nil && result.DecisionRequest != nil:
 		pass.waitForDecision(result.DecisionRequest.Question, result.DecisionRequest.Options)
 	case err != nil || result.Decomposition == nil:
