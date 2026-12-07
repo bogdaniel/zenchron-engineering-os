@@ -33,10 +33,13 @@ const objectiveSchema = z.object({
   workflow_history: workflowHistorySchema,
   decompositions: z.array(z.object({
     run_id: z.string(), agent_name: z.string(), created_at: z.string(),
-    status: z.enum(['running', 'admitted', 'failed']), created: z.array(z.string()).default([]),
-    problems: z.array(z.string()).default([]),
-    tasks: z.array(z.object({ id: z.string(), title: z.string(), rationale: z.string().default(''),
-      existing_issue: z.number().int().positive().optional() })).default([]),
+    // proposed passes wait for a person's batch approval; admitted ones predate approval and created every Task.
+    status: z.enum(['running', 'proposed', 'admitted', 'failed']), created: z.array(z.string()).default([]),
+    problems: z.array(z.string()).default([]), revision: z.number().int().default(0),
+    tasks: z.array(z.object({ id: z.string().default(''), key: z.string().default(''), title: z.string(),
+      rationale: z.string().default(''), existing_issue: z.number().int().positive().optional(),
+      risk: z.enum(['low', 'medium', 'high']).optional(), effort: z.enum(['xs', 's', 'm', 'l', 'xl']).optional(),
+      approved_by: z.string().default(''), approved_at: z.string().optional() })).default([]),
   })).default([]),
   decomposed_by_run: z.string().default(''),
   acceptance_checks: z.array(z.object({

@@ -302,7 +302,7 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
         <ObjectivePlanPanel objectiveID={item.id} productID={item.product_id} sampleData={sampleData} />
       </>
       : <ObjectiveTabPanel tab={tab} details={details} />}
-    {!decompositionUnavailable && <ObjectiveDecomposition item={item} opened={decomposing} onClose={() => setDecomposing(false)}
+    {!decompositionUnavailable && <ObjectiveDecomposition item={item} items={source.items} opened={decomposing} onClose={() => setDecomposing(false)}
       onStarted={() => source.retry?.()} />}
     {!sampleData && item.product_id && <ObjectiveSpecification item={item} opened={writingSpec} onClose={() => setWritingSpec(false)} />}
     {!sampleData && <GitHubIssueDialog item={item} opened={linkingIssue} onClose={() => setLinkingIssue(false)}
