@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -160,5 +161,32 @@ func TestDiscoveryDropsRequirementsTheStoryAlreadyHolds(t *testing.T) {
 	}
 	if len(problems) != 1 || !strings.Contains(problems[0], "repeats requirement "+strings.Repeat("2", 32)) {
 		t.Fatalf("problems = %v", problems)
+	}
+}
+
+// A story saved with requirements (which carry the derived effective_revision) loads again after a restart, and an
+// unknown requirement field is still refused.
+func TestStoriesWithRequirementsReloadAfterSaving(t *testing.T) {
+	harness := newGraphHarness(t)
+	item, _, _ := proposalStory(t, harness)
+	path := filepath.Join(t.TempDir(), "stories.json")
+	stories := harness.store.stories
+	stories.mu.Lock()
+	stories.path = path
+	err := stories.persistLocked()
+	stories.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := openStoryStore(path, stories.products)
+	if err != nil {
+		t.Fatalf("reopen saved stories: %v", err)
+	}
+	if got := reopened.items[item.ID].Requirements; len(got) != 2 || got[0].effective().Revision != 2 {
+		t.Fatalf("reloaded requirements = %#v", got)
+	}
+	var strict requirement
+	if err := json.Unmarshal([]byte(`{"id":"x","kind":"functional","sources":[],"revisions":[],"surprise":1}`), &strict); err == nil {
+		t.Fatal("an unknown requirement field was accepted")
 	}
 }

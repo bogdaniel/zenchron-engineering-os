@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -86,6 +87,23 @@ func (item requirement) MarshalJSON() ([]byte, error) {
 		stored
 		EffectiveRevision int `json:"effective_revision"`
 	}{stored(item), effective})
+}
+
+// UnmarshalJSON accepts what MarshalJSON writes: effective_revision is derived, so it is read and discarded. Every
+// other unknown field is still refused, keeping stored state strict (the stories file is saved through MarshalJSON).
+func (item *requirement) UnmarshalJSON(data []byte) error {
+	type stored requirement
+	var decoded struct {
+		stored
+		EffectiveRevision int `json:"effective_revision"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&decoded); err != nil {
+		return err
+	}
+	*item = requirement(decoded.stored)
+	return nil
 }
 
 // storyDiscovery is one read-only AI pass over a story. Its result is admitted once, when the run has ended.
