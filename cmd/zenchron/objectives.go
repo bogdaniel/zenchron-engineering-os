@@ -35,6 +35,8 @@ type objective struct {
 	Revision int `json:"revision"`
 	// DependsOn lists work items in the same product that must finish first; independent of hierarchy.
 	DependsOn []string `json:"depends_on,omitempty"`
+	// Related links work items of the same product that inform each other without ordering delivery (#620, #624).
+	Related []string `json:"related,omitempty"`
 	// WorkflowID binds a reusable workflow to this item and, unless overridden, its descendants (#626).
 	WorkflowID string `json:"workflow_id,omitempty"`
 	// Decompositions are the AI passes that broke this Objective into Tasks (#627); DecomposedByRun names the pass
@@ -136,6 +138,11 @@ func openObjectiveStore(path string, products *productStore) (*objectiveStore, e
 				return nil, fmt.Errorf("load objectives: invalid dependency for %q", id)
 			}
 		}
+		for _, related := range item.Related {
+			if other, ok := state.Items[related]; !ok || related == id || other.ProductID != item.ProductID {
+				return nil, fmt.Errorf("load objectives: invalid related item for %q", id)
+			}
+		}
 	}
 	if err := hierarchyProblem(state.Items); err != nil {
 		return nil, fmt.Errorf("load objectives: %w", err)
@@ -229,6 +236,7 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 		Kind        string   `json:"kind"`
 		ParentID    string   `json:"parent_id"`
 		DependsOn   []string `json:"depends_on"`
+		Related     []string `json:"related"`
 		WorkflowID  string   `json:"workflow_id"`
 	}
 	if !decodeJSONBody(w, r, &input) {
@@ -288,7 +296,7 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 		Owner: input.Owner, Product: input.Product, ProductID: input.ProductID,
 		Status: "in_progress", DueDate: input.DueDate,
 		CreatedAt: now, UpdatedAt: now, CreatedBy: accessFor(r).user,
-		Kind: input.Kind, ParentID: input.ParentID, Revision: 1, DependsOn: input.DependsOn,
+		Kind: input.Kind, ParentID: input.ParentID, Revision: 1, DependsOn: input.DependsOn, Related: input.Related,
 		WorkflowID: strings.TrimSpace(input.WorkflowID),
 	}
 	item, status, err := store.insert(accessFor(r), item)
@@ -340,6 +348,7 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 		ProductID   *string   `json:"product_id"`
 		ParentID    *string   `json:"parent_id"`
 		DependsOn   *[]string `json:"depends_on"`
+		Related     *[]string `json:"related"`
 		WorkflowID  *string   `json:"workflow_id"`
 		// ExpectedRevision, when sent, must equal the stored revision or the edit is rejected as stale.
 		ExpectedRevision *int `json:"expected_revision"`
@@ -348,7 +357,7 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Title == nil && input.Description == nil && input.Owner == nil && input.DueDate == nil &&
-		input.Status == nil && input.Progress == nil && input.ProductID == nil && input.ParentID == nil && input.DependsOn == nil &&
+		input.Status == nil && input.Progress == nil && input.ProductID == nil && input.ParentID == nil && input.DependsOn == nil && input.Related == nil &&
 		input.WorkflowID == nil {
 		http.Error(w, "at least one objective field is required", http.StatusBadRequest)
 		return
@@ -454,6 +463,9 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 	if input.ParentID != nil {
 		item.ParentID = strings.ToLower(strings.TrimSpace(*input.ParentID))
 	}
+	if input.Related != nil {
+		item.Related = *input.Related
+	}
 	if input.DependsOn != nil {
 		item.DependsOn = *input.DependsOn
 	}
@@ -473,7 +485,7 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 	}
 	if item.ProductID != previous.ProductID && store.hasRelationOutsideProductLocked(id, item.ProductID) {
 		store.mu.Unlock()
-		http.Error(w, "move child work items before changing the product", http.StatusBadRequest)
+		http.Error(w, "move child, dependent and related work items before changing the product", http.StatusBadRequest)
 		return
 	}
 	if item.Status == "completed" {

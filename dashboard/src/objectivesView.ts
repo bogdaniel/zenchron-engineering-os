@@ -25,6 +25,7 @@ const objectiveSchema = z.object({
   parent_id: z.string().default(''),
   revision: z.number().int().positive().default(1),
   depends_on: z.array(z.string()).default([]),
+  related: z.array(z.string()).default([]),
   workflow_id: z.string().default(''),
   decompositions: z.array(z.object({
     run_id: z.string(), agent_name: z.string(), created_at: z.string(),

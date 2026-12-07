@@ -13,6 +13,7 @@ export function workItemKindBadge(kind: Objective['kind']) {
 /** A plain top-level objective with no links keeps the approved six-card overview. */
 export function hasStructure(item: Objective, items: Objective[]) {
   return item.kind !== 'objective' || item.parent_id !== '' || item.depends_on.length > 0 || item.requirement_refs.length > 0 ||
+    item.related.length > 0 || items.some((other) => other.related.includes(item.id)) ||
     Boolean(item.github_issue) || Boolean(item.acceptance) ||
     items.some((other) => other.parent_id === item.id);
 }
@@ -25,6 +26,9 @@ export function ObjectiveStructure({ item, items, live, onSelect, onChanged }: {
   const parent = byID.get(item.parent_id);
   const children = items.filter((other) => other.parent_id === item.id);
   const dependencies = item.depends_on.map((id) => byID.get(id));
+  // A link shows on both items: the ones this item names and the ones naming it.
+  const relatedIDs = [...new Set([...item.related, ...items.filter((other) => other.related.includes(item.id)).map((other) => other.id)])];
+  const related = relatedIDs.map((id) => byID.get(id));
   const link = (other: Objective | undefined, id: string) => other
     ? <button type="button" className="objective-structure-link" onClick={() => onSelect(other)}>
       {workItemKindBadge(other.kind)}<span>{other.title}</span></button>
@@ -52,6 +56,10 @@ export function ObjectiveStructure({ item, items, live, onSelect, onChanged }: {
       <dt>Depends on ({dependencies.length})</dt>
       <dd>{dependencies.length ? <ul>{dependencies.map((dependency, index) =>
         <li key={item.depends_on[index]}>{link(dependency, item.depends_on[index])}</li>)}</ul> : 'None'}</dd>
+      {related.length > 0 && <>
+        <dt>Related ({related.length})</dt>
+        <dd><ul>{related.map((other, index) => <li key={relatedIDs[index]}>{link(other, relatedIDs[index])}</li>)}</ul></dd>
+      </>}
     </dl>
   </section>;
 }
