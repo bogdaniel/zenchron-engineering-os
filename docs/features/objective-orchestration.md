@@ -128,6 +128,9 @@ flowchart LR
   approved revision and creates nothing. Approving an approved revision returns its graph.
 - Only a person resolves a decision request: a caller naming a delivery delegation (`as_delegate`), or one neither
   signed in nor local, is refused with 403 and the request stays open.
+- A producer run whose commit fails the worker's verification commands does not fail the graph while its run has
+  attempts left. Zenchron sends the failing output back as a high-severity finding ("Verification failed on your
+  commit") and the run gets another pass on the same isolated branch. On its last attempt the unit fails as before.
 - Conflicting findings (#731): a review finding is not sent back as another remediation pass when all of these
   hold:
   - the producer's latest pass addressed a finding from a different reviewer, the final review or the operator
@@ -256,6 +259,7 @@ Focused Go tests, through the HTTP API with a fake GitHub (`go test ./cmd/zenchr
 | `TestWorkGraphRecoversAfterRestartWithoutQueueingWorkTwice` | Restart recovery and adoption of an unrecorded run |
 | `TestIntegrationConflictGoesToItsOwnerAndStaleInputsFailVisibly` | Conflict routing, re-integration, stale inputs, unit retry |
 | `TestIntegrationWaitsForRetriedTransitiveProducer` | Integration waits while a retried transitive producer is queued and uses its new branch with its new admitted commit |
+| `TestVerificationFailureSendsTheOutputBackToTheProducer` | A verification failure returns its output to the producer for another pass, and fails the unit only on the last attempt |
 | `TestDecisionRequestBlocksItsUnitUntilAPersonResolvesIt`, `TestOnlyAnAuthorizedPersonCanResolveADecision` | Durable decisions, resume, and who may resolve; `TestConflictingFindingsAskAPersonInsteadOfSpendingAttempts` also checks that a delegate (`as_delegate`) or an unauthenticated remote caller is refused with 403 |
 | `TestCancellingAGraphStopsItsRunsAndFailedUnitsBlockTheirDependents`, `TestCancelledGraphFollowsItsRunningRunUntilItStops` | Cancellation and failure propagation |
 | `TestPublicationPassIsBoundToTheReviewedCommitAndAFailedPushIsRetried` | Only the reviewed commit is published; a failed push is retried |

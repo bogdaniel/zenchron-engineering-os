@@ -140,6 +140,14 @@ func (store *workGraphStore) admit(graph *workGraph, unit *workUnit, runs map[st
 		if reviewInvocationRecoverable(run) && !unit.RecoveryUsed && len(unit.RunIDs) >= maxUnitRuns {
 			unit.Failure += fmt.Sprintf(" The one recovery was not attempted because the %d-run stage budget was exhausted.", maxUnitRuns)
 		}
+	case unit.Kind == unitProduce && run.TerminationReason == workerapi.TerminationVerification && run.CommitSHA != "" &&
+		run.Attempts < maxAgentRunAttempts:
+		// A failing check is the most fixable failure there is: the producer gets the output and another pass of its
+		// run, within the same attempt budget as a review finding, instead of failing the graph with attempts unused.
+		detail := store.runs.verificationFailure(run.ID, run.Attempts)
+		graph.add(graphMessage{Type: messageFinding, From: zenchronSender, To: []string{unit.Key}, RunID: run.ID,
+			Attempt: run.Attempts, Commit: run.CommitSHA, Severity: "high", Title: "Verification failed on your commit",
+			Body: truncateUTF8(cmp.Or(detail, "The worker's verification commands failed; run them and fix the cause."), 3500)})
 	case run.Status != "succeeded":
 		unit.Failure = cmp.Or(run.Error, "The run failed.")
 	case unit.Kind == unitReview:
