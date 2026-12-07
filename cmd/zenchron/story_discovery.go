@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"unicode/utf8"
@@ -48,7 +49,44 @@ type requirement struct {
 	DiscoveryRunID string `json:"discovery_run_id,omitempty"`
 }
 
+// current is the latest revision, whoever wrote it and whatever its status: the wording a person edits or decides on.
 func (item requirement) current() requirementRevision { return item.Revisions[len(item.Revisions)-1] }
+
+// effective is the revision that is agreed. Once a revision is confirmed it stays in force while a later revision is
+// pending: an agent's proposed or conflicting wording, or a person's edit of that pending wording. A person confirming
+// the pending wording makes it effective; a person rejecting it leaves the confirmed revision in force. Any other
+// person decision on the confirmed revision (rejecting or reopening it) takes effect at once.
+func (item requirement) effective() requirementRevision {
+	effective, pending := 0, false
+	for index, revision := range item.Revisions {
+		inForce := item.Revisions[effective].Status == requirementConfirmed
+		switch {
+		case revision.Status == requirementConfirmed || !inForce:
+			effective, pending = index, false
+		case pending && revision.Status == requirementRejected:
+			pending = false
+		case pending || strings.HasPrefix(revision.By, "agent:"):
+			pending = true
+		default:
+			effective, pending = index, false
+		}
+	}
+	return item.Revisions[effective]
+}
+
+// MarshalJSON adds effective_revision, the revision number in force (0 when no confirmed revision is), so clients
+// decide what can be proposed from the same rule as the server. It is derived and ignored when read back.
+func (item requirement) MarshalJSON() ([]byte, error) {
+	type stored requirement
+	effective := 0
+	if agreed := item.effective(); agreed.Status == requirementConfirmed {
+		effective = agreed.Revision
+	}
+	return json.Marshal(struct {
+		stored
+		EffectiveRevision int `json:"effective_revision"`
+	}{stored(item), effective})
+}
 
 // storyDiscovery is one read-only AI pass over a story. Its result is admitted once, when the run has ended.
 type storyDiscovery struct {
@@ -89,16 +127,21 @@ func (pass storyDiscovery) snapshot(item story) ([]storyEntry, []requirementRevi
 
 // discoveryResult is the typed result a discovery agent returns. It is validated before anything is recorded.
 type discoveryResult struct {
-	Requirements []struct {
-		Statement          string   `json:"statement"`
-		Kind               string   `json:"kind"`
-		Sources            []string `json:"sources"`
-		AcceptanceCriteria []string `json:"acceptance_criteria"`
-		Conflict           bool     `json:"conflict"`
-	} `json:"requirements"`
-	Questions []string `json:"questions"`
+	Requirements []proposedRequirement `json:"requirements"`
+	Questions    []string              `json:"questions"`
 	// Objectives may cite only requirements a person has already confirmed.
 	Objectives []objectiveSuggestion `json:"objectives"`
+}
+
+// proposedRequirement is one requirement a discovery agent proposes, new or as a revision of an existing one.
+type proposedRequirement struct {
+	Statement          string   `json:"statement"`
+	Kind               string   `json:"kind"`
+	Sources            []string `json:"sources"`
+	AcceptanceCriteria []string `json:"acceptance_criteria"`
+	Conflict           bool     `json:"conflict"`
+	// Revises names an existing requirement this proposal rewords; empty for a new requirement.
+	Revises string `json:"revises"`
 }
 
 func validRequirementKind(kind string) bool { return kind == "functional" || kind == "non_functional" }
@@ -227,12 +270,13 @@ func (store *storyStore) discoveryInput(item story, pass storyDiscovery) (string
 
 const discoveryContract = resultContract + "```" + workerapi.ResultFence + `
 {"discovery":{"requirements":[{"statement":"...","kind":"functional","sources":["<entry id>"],
-"acceptance_criteria":["..."],"conflict":false}],"questions":["..."],
+"acceptance_criteria":["..."],"conflict":false,"revises":""}],"questions":["..."],
 "objectives":[{"title":"...","description":"...","rationale":"why this scope","kind":"objective",
 "requirements":["<confirmed requirement id>"],"after":["<title of another objective in this list>"]}]}}
 ` + "```" + `
 The requirements listed above already exist: never repeat one, whatever its status. Report only new
-requirements, or a changed wording of an existing one when later entries (such as answers) refine it.
+requirements (leave "revises" empty), or a changed wording of an existing one when later entries (such as answers)
+refine it: then set "revises" to that requirement's id and restate it in full. Leave unaffected requirements out.
 Extract only requirements the cited entries state or clearly imply; never invent client confirmations. Business
 context is a requirement too, not only features: when an entry states what the product is, sells or contains, or whom
 it serves (for example "we sell handmade ceramics"), record that as a non_functional requirement stating the product's
