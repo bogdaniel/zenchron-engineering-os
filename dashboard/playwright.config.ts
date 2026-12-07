@@ -42,6 +42,8 @@ export default defineConfig({
         ZENCHRON_WORKER_NAME: 'playwright-worker',
         ZENCHRON_PROJECTS_ROOT: '.playwright-state/projects',
         ZENCHRON_WORKTREES_ROOT: '.playwright-state/worktrees',
+        // A product worker verifies candidates; without verify commands integrating plans are refused (#703).
+        ZENCHRON_WORKER_CONFIG: 'dashboard/e2e/worker.json',
         PATH: `${fakeCLIDirectory}:${environment.PATH ?? ''}`,
       },
       reuseExistingServer: false,
