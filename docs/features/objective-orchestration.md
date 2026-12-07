@@ -38,6 +38,8 @@ flowchart LR
     BaseChoice -->|no| BaseGuard["product-base guard<br/>compare the base with origin for this attempt<br/>new branch uses verified commit; existing run branch keeps its commit"]
     BaseChoice -->|yes| PinnedBase["Use selected local base<br/>verify pinned graph commit exists when creating a worktree"]
     BaseGuard --> Agent["agent run<br/>worktree + Codex or Claude Code"]
+    PinnedBase --> BuildOn["producer with build_on<br/>git merge accepted upstream candidates in plan order;<br/>conflict: stop before the provider"]
+    BuildOn --> Agent
     BaseGuard --> Merge["integration run<br/>worktree + git merge"]
     PinnedBase --> Agent
     PinnedBase --> Merge
@@ -162,7 +164,17 @@ flowchart LR
   or `cancelled`.
 - A produce unit starts when everything it depends on is settled. It is completed only by an admitted handoff with a
   commit; a successful exit without one produces a finding against the unit and another attempt.
-- A produce unit that depends on a produce unit starts from that unit's branch.
+- A produce unit that depends on produce units, directly or through their review units, builds on their accepted
+  candidates: its run carries them as `build_on` (plan order, exact commits) and starts from the first one's branch;
+  the worker merges the rest with the integrate unit's merge code before the provider starts, refuses a moved branch,
+  and reports the commit that combines them as the run's base, so the run's diff and candidate hold only its own work.
+  The run context lists the upstream units and commits it builds on. A unit with no produce dependency starts from the
+  graph's pinned base as before. Because a dependent candidate contains the exact upstream commits, integration merges
+  them as shared history and applies each upstream change once.
+- When the upstream candidates conflict, the run stops before the provider starts; the unit is `blocked` with the
+  conflicting unit and files as its reason, and the conflict becomes a finding for the producer whose candidate did
+  not merge. Once an upstream candidate changes and is accepted again, the unit starts a fresh run on the new
+  combination. It never silently starts from the base.
 - A failed unit blocks the units that depend on it; other units finish. `POST .../units/{key}/retry` starts a fresh run
   for a failed unit; a retried producer continues from its previous branch.
 - Requeueing remediation, decision-resolution, or publication clears the prior admission attempt. If that queued pass
@@ -275,6 +287,7 @@ Focused Go tests, through the HTTP API with a fake GitHub (`go test ./cmd/zenchr
 | `TestObjectiveRunsParallelProducersThroughReviewRemediationIntegrationAndOnePullRequest` | Two producers leased together, exact-commit review, routed finding, remediation on the same run, stale verdict discarded, fresh review, exact merge inputs, publication only after the final review, one PR |
 | `TestProducerIsNotCompleteWithoutAnAdmittedHandoff` | A successful exit is not completion; attempts bound the retries; dependents are blocked |
 | `TestWorkGraphRecoversAfterRestartWithoutQueueingWorkTwice` | Restart recovery and adoption of an unrecorded run |
+| `TestDependentProducerBuildsOnAcceptedUpstreamCandidatesAndIntegratesThemOnce`, `TestConflictingUpstreamCandidatesBlockTheDependentUntilRemediated` | A producer depending on reviews gets the accepted upstream candidates as `build_on` and in its context, independent units keep the pinned base, a restart hands out the same run, integration inputs are unchanged; a conflict blocks the unit with its reason, survives a restart, routes a finding, and a remediated upstream restarts the unit on the new combination. Worker side: `go test ./cmd/zenchron-worker -run 'TestProducerBuildsOnUpstream|TestProducerStopsWithoutStarting'` (combined base, own-work diff, idempotent retry, integration applies each change once, no provider on conflict) |
 | `TestIntegrationConflictGoesToItsOwnerAndStaleInputsFailVisibly` | Conflict routing, re-integration, stale inputs, unit retry |
 | `TestIntegrationWaitsForRetriedTransitiveProducer` | Integration waits while a retried transitive producer is queued and uses its new branch with its new admitted commit |
 | `TestRetriesAndCancellationsRecordTheirActor` | Retry, run cancel and graph cancel are attributed to the person or the granted delegate; ungranted delegates and delegated acceptance get 403 (#747) |
