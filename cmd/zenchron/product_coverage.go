@@ -118,7 +118,8 @@ func (store *objectiveStore) accept(w http.ResponseWriter, r *http.Request) {
 		Evidence         string `json:"evidence"`
 		// Attest is required when no completed WorkGraph delivered the current scope: the person vouches for the
 		// manual evidence instead.
-		Attest bool `json:"attest"`
+		Attest     bool   `json:"attest"`
+		AsDelegate string `json:"as_delegate"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
@@ -129,8 +130,8 @@ func (store *objectiveStore) accept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Final acceptance is a person's decision: never a worker, an agent or delegated automation.
-	if !localOrAuthorizedClient(r) {
-		http.Error(w, "acceptance is recorded only by a local or signed-in person", http.StatusForbidden)
+	if strings.TrimSpace(cmp.Or(input.AsDelegate, r.URL.Query().Get("as_delegate"))) != "" || !localOrAuthorizedClient(r) {
+		http.Error(w, "acceptance is recorded only by a local or signed-in person, never by a delegate", http.StatusForbidden)
 		return
 	}
 	access := accessFor(r)

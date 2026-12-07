@@ -126,6 +126,10 @@ flowchart LR
 - Only the latest `proposed` revision can be approved. Approval is refused with 409 while another plan of the objective
   is executing; that graph must be cancelled first. Proposing a plan identical to the executing one returns the
   approved revision and creates nothing. Approving an approved revision returns its graph.
+- Retrying a unit, cancelling a work graph and cancelling a run record who did it (#747). A graph change appends a
+  state update with `by`; a run cancellation appends a run event. An agent declares `as_delegate` and must hold an
+  active delivery delegation for the repository, otherwise 403; it is then recorded as `delegate:<name>`, never as
+  the person whose session it used. Acceptance, like decisions, refuses any delegate.
 - Only a person resolves a decision request: a caller naming a delivery delegation (`as_delegate`), or one neither
   signed in nor local, is refused with 403 and the request stays open.
 - A producer run whose commit fails the worker's verification commands does not fail the graph while its run has
@@ -259,6 +263,7 @@ Focused Go tests, through the HTTP API with a fake GitHub (`go test ./cmd/zenchr
 | `TestWorkGraphRecoversAfterRestartWithoutQueueingWorkTwice` | Restart recovery and adoption of an unrecorded run |
 | `TestIntegrationConflictGoesToItsOwnerAndStaleInputsFailVisibly` | Conflict routing, re-integration, stale inputs, unit retry |
 | `TestIntegrationWaitsForRetriedTransitiveProducer` | Integration waits while a retried transitive producer is queued and uses its new branch with its new admitted commit |
+| `TestRetriesAndCancellationsRecordTheirActor` | Retry, run cancel and graph cancel are attributed to the person or the granted delegate; ungranted delegates and delegated acceptance get 403 (#747) |
 | `TestVerificationFailureSendsTheOutputBackToTheProducer` | A verification failure returns its output to the producer for another pass, and fails the unit only on the last attempt |
 | `TestDecisionRequestBlocksItsUnitUntilAPersonResolvesIt`, `TestOnlyAnAuthorizedPersonCanResolveADecision` | Durable decisions, resume, and who may resolve; `TestConflictingFindingsAskAPersonInsteadOfSpendingAttempts` also checks that a delegate (`as_delegate`) or an unauthenticated remote caller is refused with 403 |
 | `TestCancellingAGraphStopsItsRunsAndFailedUnitsBlockTheirDependents`, `TestCancelledGraphFollowsItsRunningRunUntilItStops` | Cancellation and failure propagation |

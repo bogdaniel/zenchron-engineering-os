@@ -644,6 +644,10 @@ func (store *workGraphStore) changeAfterCommit(
 
 // cancelGraph stops a graph: nothing further is queued and its active runs are cancelled.
 func (store *workGraphStore) cancelGraph(w http.ResponseWriter, r *http.Request) {
+	by, ok := store.actor(w, r, "")
+	if !ok {
+		return
+	}
 	store.changeAfterCommit(w, r, func(graph *workGraph) (int, string) {
 		if graph.Status == graphCompleted || graph.Status == graphCancelled {
 			return http.StatusConflict, "the work graph has already finished"
@@ -652,12 +656,17 @@ func (store *workGraphStore) cancelGraph(w http.ResponseWriter, r *http.Request)
 			return http.StatusConflict, "an authorized publication pass or pull request is in progress or already exists"
 		}
 		graph.Status = graphCancelled
+		graph.add(graphMessage{Type: messageStateUpdate, From: "operator", By: by, Body: "Work graph cancelled by " + by + "."})
 		return 0, ""
 	}, store.runs.cancelGraphRuns)
 }
 
 // retryUnit gives a failed unit a fresh run with fresh attempts.
 func (store *workGraphStore) retryUnit(w http.ResponseWriter, r *http.Request) {
+	by, ok := store.actor(w, r, "")
+	if !ok {
+		return
+	}
 	store.change(w, r, func(graph *workGraph) (int, string) {
 		unit := graph.unit(r.PathValue("key"))
 		if unit == nil || unit.Failure == "" || graph.Status == graphCancelled {
@@ -666,6 +675,8 @@ func (store *workGraphStore) retryUnit(w http.ResponseWriter, r *http.Request) {
 		if len(unit.RunIDs) >= maxUnitRuns {
 			return http.StatusConflict, "the unit has used all of its runs and cannot be retried"
 		}
+		graph.add(graphMessage{Type: messageStateUpdate, From: "operator", By: by,
+			Body: fmt.Sprintf("Unit %q retried by %s after: %s", unit.Key, by, truncateUTF8(unit.Failure, 300))})
 		unit.Failure, unit.Restart = "", true
 		return 0, ""
 	})

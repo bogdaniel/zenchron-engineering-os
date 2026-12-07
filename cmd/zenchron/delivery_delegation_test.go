@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -91,5 +92,65 @@ func TestDelegatedPlanApprovalIsRecordedAsTheDelegate(t *testing.T) {
 	approved := harness.store.graphs.plans[created.ID][plan.Revision-1]
 	if approved.ApprovedBy != "delegate:Claude Code (agent)" || approved.AutoApprovedBy != localOperator {
 		t.Fatalf("approval recorded as %q under %q", approved.ApprovedBy, approved.AutoApprovedBy)
+	}
+}
+
+// #747: retries and cancellations name who made them, and an agent acting under a delegation is recorded as that
+// delegate, never as the person whose session it used. A delegate without a grant is refused.
+func TestRetriesAndCancellationsRecordTheirActor(t *testing.T) {
+	harness := newGraphHarness(t)
+	productID := strings.Repeat("d", 32)
+	harness.store.graphs.objectives.products.items[productID] = product{ID: productID, Name: "Shop",
+		RepositoryIDs: []string{testProjectID}, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
+	graph := harness.start(harness.planBody(
+		unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"),
+		unitJSON("integrate", unitIntegrate, "", "review-api")))
+	api := harness.claimUnit("api")
+	harness.report(api, workerapi.AgentRunResult{Status: "failed", BaseCommit: commit(9), Error: "The provider crashed."})
+	const asAgent = "?as_delegate=Claude%20Code%20(agent)"
+	retry := "/api/v1/work-graphs/" + graph.ID + "/units/api/retry"
+	if code := harness.call(http.MethodPost, retry+asAgent, "").Code; code != http.StatusForbidden {
+		t.Fatalf("delegated retry without a grant = %d, want 403", code)
+	}
+	expires := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	harness.call(http.MethodPut, "/api/v1/products/"+productID+"/delivery-delegation", `{"delegate":"Claude Code (agent)",
+		"repository_ids":["`+testProjectID+`"],"publish":true,"expires_at":"`+expires+`"}`)
+	if code := harness.call(http.MethodPost, retry+"?as_delegate=Someone%20else", "").Code; code != http.StatusForbidden {
+		t.Fatalf("retry by an ungranted delegate = %d, want 403", code)
+	}
+	if code := harness.call(http.MethodPost, retry+asAgent, "").Code; code != http.StatusOK {
+		t.Fatalf("delegated retry = %d", code)
+	}
+	current := harness.graph()
+	unit := current.unit("api")
+	queued := unit.RunIDs[len(unit.RunIDs)-1]
+	if code := harness.call(http.MethodPost, "/api/v1/agent-runs/"+queued+"/cancel"+asAgent, "").Code; code != http.StatusAccepted {
+		t.Fatalf("delegated run cancellation = %d", code)
+	}
+	if !slices.ContainsFunc(harness.events(queued, ""), func(event agentRunEvent) bool {
+		return event.Message == "Cancellation requested by delegate:Claude Code (agent)."
+	}) {
+		t.Fatalf("run cancellation is not attributed: %#v", harness.events(queued, ""))
+	}
+	if code := harness.call(http.MethodPost, "/api/v1/work-graphs/"+graph.ID+"/cancel", "").Code; code != http.StatusOK {
+		t.Fatalf("cancel graph = %d", code)
+	}
+	var retried, cancelled graphMessage
+	for _, message := range harness.graph().Messages {
+		switch {
+		case strings.HasPrefix(message.Body, `Unit "api" retried by`):
+			retried = message
+		case strings.HasPrefix(message.Body, "Work graph cancelled by"):
+			cancelled = message
+		}
+	}
+	if retried.By != "delegate:Claude Code (agent)" || cancelled.By != localOperator {
+		t.Fatalf("retry recorded by %q, cancellation by %q", retried.By, cancelled.By)
+	}
+	// Acceptance stays a person's decision even with a delegation in place.
+	if code := harness.call(http.MethodPost, "/api/v1/objectives/"+harness.objectiveID+"/accept"+asAgent,
+		`{"expected_revision":1,"evidence":"Checked in a browser."}`).Code; code != http.StatusForbidden {
+		t.Fatalf("delegated acceptance = %d, want 403", code)
 	}
 }

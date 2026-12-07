@@ -27,22 +27,9 @@ func (store *workGraphStore) addOperatorFinding(w http.ResponseWriter, r *http.R
 		http.Error(w, "a finding needs the full candidate SHA, a title of at most 200 bytes and a body of at most 4000", http.StatusBadRequest)
 		return
 	}
-	access := accessFor(r)
-	by := cmp.Or(access.user, localOperator)
-	if delegate := strings.TrimSpace(input.AsDelegate); delegate != "" {
-		store.mu.Lock()
-		graph := store.graphs[strings.ToLower(r.PathValue("id"))]
-		projectID := ""
-		if graph != nil {
-			projectID = graph.ProjectID
-		}
-		store.mu.Unlock()
-		grant, granted := store.objectives.products.deliveryGrant(access, delegate, projectID, false)
-		if !granted {
-			http.Error(w, "no active delivery delegation lets "+delegate+" act on this work graph", http.StatusForbidden)
-			return
-		}
-		by = "delegate:" + grant.Delegate
+	by, ok := store.actor(w, r, input.AsDelegate)
+	if !ok {
+		return
 	}
 	store.change(w, r, func(graph *workGraph) (int, string) {
 		integrate := graph.integrateUnit()
@@ -70,4 +57,29 @@ func (graph *workGraph) integrateUnit() *workUnit {
 		}
 	}
 	return nil
+}
+
+// actor names who performs a consequential change of the graph at r's {id} (#747): the signed-in or local person, or
+// "delegate:<name>" when the caller acts under the product's delivery delegation. A delegate is named by asDelegate or
+// the as_delegate query parameter and must hold an active grant for the graph's repository; otherwise the request is
+// refused with 403 and false is returned. An agent must declare itself here: with no declaration the change is recorded
+// as the session's person.
+func (store *workGraphStore) actor(w http.ResponseWriter, r *http.Request, asDelegate string) (string, bool) {
+	access := accessFor(r)
+	delegate := strings.TrimSpace(cmp.Or(asDelegate, r.URL.Query().Get("as_delegate")))
+	if delegate == "" {
+		return cmp.Or(access.user, localOperator), true
+	}
+	store.mu.Lock()
+	projectID := ""
+	if graph := store.graphs[strings.ToLower(r.PathValue("id"))]; graph != nil {
+		projectID = graph.ProjectID
+	}
+	store.mu.Unlock()
+	grant, granted := store.objectives.products.deliveryGrant(access, delegate, projectID, false)
+	if !granted {
+		http.Error(w, "no active delivery delegation lets "+delegate+" act on this work graph", http.StatusForbidden)
+		return "", false
+	}
+	return "delegate:" + grant.Delegate, true
 }
