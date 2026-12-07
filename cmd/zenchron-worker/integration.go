@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -86,7 +87,7 @@ func (runner *agentRunner) integrate(
 	if cancelled, _ := reporter.state(); cancelled {
 		return cancelledRun(result)
 	}
-	diff, truncated, err := collectAgentRunDiff(gitCtx, worktree, command.BaseBranch)
+	diff, truncated, err := collectAgentRunDiff(gitCtx, worktree, cmp.Or(result.BaseCommit, command.BaseBranch))
 	if err != nil {
 		return failed(result, workerapi.TerminationWorkerError, "Could not collect the integrated diff.")
 	}
