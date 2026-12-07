@@ -134,8 +134,9 @@ func TestEngineeringContextIsCapped(t *testing.T) {
 	}
 }
 
-// #744: earlier findings come from archived graphs of the same repository too; an archived graph of another
-// repository is not read, and an unreadable archived record keeps the readable findings and says history is missing.
+// #744: earlier findings come from archived graphs of the same repository too, through their index entries, so no
+// archived record is read; an entry indexed before findings were recorded is read from its record, and when that
+// record is unreadable the readable findings stay and the context says history is missing.
 func TestEarlierFindingsReadArchivedGraphsOfTheRepository(t *testing.T) {
 	harness := newObligationHarness(t)
 	objectiveID := harness.objectiveOf(harness.productID)
@@ -163,15 +164,79 @@ func TestEarlierFindingsReadArchivedGraphsOfTheRepository(t *testing.T) {
 		t.Fatalf("context lacks the archived graph's finding or reads another repository's record:\n%s", context)
 	}
 
-	// An unreadable archived record of this repository does not drop the live graphs' findings.
-	harness.finishedGraph(strings.Repeat("3", 32), objectiveID, "style.css", "Live finding")
+	// The finding is answered from the index: its record is not read.
 	if err := os.Remove(filepath.Join(graphs.archiveDir, strings.Repeat("1", 32)+".json")); err != nil {
 		t.Fatal(err)
 	}
 	context = harness.store.graphs.runContext(agentRun{GraphID: harness.graph().ID, UnitKey: "api"})
+	if !strings.Contains(context, "- Archived finding (style.css; work graph 111111111111;") ||
+		strings.Contains(context, "could not be read") {
+		t.Fatalf("an indexed archived finding needed its record:\n%s", context)
+	}
+
+	// An unreadable record of an entry indexed before findings were recorded does not drop the live graphs' findings.
+	harness.finishedGraph(strings.Repeat("3", 32), objectiveID, "style.css", "Live finding")
+	graphs.mu.Lock()
+	legacy := graphs.archived[strings.Repeat("1", 32)]
+	legacy.FindingsIndexed, legacy.Findings = false, nil
+	graphs.archived[strings.Repeat("1", 32)] = legacy
+	graphs.mu.Unlock()
+	context = harness.store.graphs.runContext(agentRun{GraphID: harness.graph().ID, UnitKey: "api"})
 	if !strings.Contains(context, "- Live finding (style.css; work graph 333333333333;") ||
 		!strings.Contains(context, "Some archived work of this repository could not be read") {
 		t.Fatalf("an unreadable archived record hid live findings or went unmentioned:\n%s", context)
+	}
+}
+
+// #744 review: an archived graph indexed before findings were recorded is read once and re-indexed with its findings,
+// so later claims need no record; graphs beyond the per-claim read bound are named apart from unreadable ones.
+func TestEarlierFindingsReindexLegacyArchivedGraphs(t *testing.T) {
+	harness := newObligationHarness(t)
+	objectiveID := harness.objectiveOf(harness.productID)
+	harness.produce("Polish styles", "style.css", "styles look right")
+	id := strings.Repeat("1", 32)
+	harness.finishedGraph(id, objectiveID, "style.css", "Archived finding")
+	graphs := harness.store.graphs
+	graphs.archiveDir = t.TempDir()
+	graphs.mu.Lock()
+	graphs.graphs[id].UpdatedAt = time.Now().Add(-2 * archiveIdle)
+	if _, err := graphs.archiveFinishedLocked(); err != nil {
+		graphs.mu.Unlock()
+		t.Fatal(err)
+	}
+	legacy := graphs.archived[id]
+	legacy.FindingsIndexed, legacy.Findings = false, nil
+	graphs.archived[id] = legacy
+	graphs.mu.Unlock()
+
+	if context := graphs.runContext(agentRun{GraphID: harness.graph().ID, UnitKey: "api"}); !strings.Contains(context, "- Archived finding (style.css;") {
+		t.Fatalf("the legacy archived graph's finding is missing:\n%s", context)
+	}
+	entries := map[string]archivedGraph{}
+	if err := loadIndexLog(graphs.graphArchiveIndexPath(), entries); err != nil || !entries[id].FindingsIndexed ||
+		len(entries[id].Findings) == 0 || !graphs.archived[id].FindingsIndexed {
+		t.Fatalf("legacy entry not re-indexed: %v %+v", err, entries[id])
+	}
+	if err := os.Remove(filepath.Join(graphs.archiveDir, id+".json")); err != nil {
+		t.Fatal(err)
+	}
+	if context := graphs.runContext(agentRun{GraphID: harness.graph().ID, UnitKey: "api"}); !strings.Contains(context, "- Archived finding (style.css;") ||
+		strings.Contains(context, "could not be read") {
+		t.Fatalf("a re-indexed graph still needed its record:\n%s", context)
+	}
+
+	// Legacy entries without records: the first maxLegacyFindingReads are unreadable, the rest over the bound.
+	repository := harness.graph().Repository
+	graphs.mu.Lock()
+	for index := range maxLegacyFindingReads + 2 {
+		graphs.indexArchivedLocked(fmt.Sprintf("%032x", 0xa0+index), archivedGraph{ObjectiveID: objectiveID,
+			Repository: repository, Status: graphCompleted, CreatedAt: time.Now().UTC()})
+	}
+	graphs.mu.Unlock()
+	context := graphs.runContext(agentRun{GraphID: harness.graph().ID, UnitKey: "api"})
+	overCap := fmt.Sprintf(historyOverCapWarning, 2, maxLegacyFindingReads)
+	if !strings.Contains(context, historyIncompleteWarning) || !strings.Contains(context, overCap) {
+		t.Fatalf("want both the unreadable and the over-the-bound warnings:\n%s", context)
 	}
 }
 

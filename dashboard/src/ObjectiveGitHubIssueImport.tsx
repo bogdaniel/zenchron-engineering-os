@@ -51,7 +51,7 @@ export function GitHubIssueImport({ item, live, onChanged }: { item: Objective; 
 
   if (!open) {
     return <span className="objective-github-import-closed">
-      <Button size="compact-xs" variant="subtle" aria-expanded={false} disabled={Boolean(unavailable)}
+      <Button size="compact-xs" variant="light" aria-expanded={false} disabled={Boolean(unavailable)}
         onClick={() => setOpen(true)}>Import GitHub issues…</Button>
       {unavailable && <Text size="xs" c="dimmed">Live only</Text>}
     </span>;

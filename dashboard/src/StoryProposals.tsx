@@ -144,7 +144,7 @@ export function StoryProposals({ story, onSaved, workItems = [] }:
       requirement revisions it delivers, or adds them to an existing work item so several Stories feed one Objective. Nothing is dispatched until its plan is approved.</p>
     {story.proposals.length ? <ul className="story-requirement-list">{story.proposals.map((proposal) =>
       <ProposalCard key={proposal.id} story={story} proposal={proposal} onSaved={onSaved} workItems={workItems} />)}</ul>
-      : <p>No proposals yet. AI discovery suggests them once requirements are confirmed, or propose one here.</p>}
+      : story.requirements.some((item) => confirmedRevision(item)) && <p>No proposals yet. AI discovery suggests them once requirements are confirmed, or propose one here.</p>}
     <NewProposal story={story} onSaved={onSaved} />
   </section>;
 }

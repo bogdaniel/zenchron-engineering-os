@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { Button } from '@mantine/core';
 import { authorName } from './authorName';
 
+/** A pass status as people read it, e.g. "waiting for decision" instead of the stored enum. */
+export const passStatusLabel = (status: string) => status.replaceAll('_', ' ');
+
 export type RunDecision = { question: string; options: string[]; answer: string; answered_by: string };
 
 /** A read-only pass's decision request: only a person answers it, and the answer starts a new pass (#625). */

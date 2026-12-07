@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { Badge, Button, MultiSelect, Select, Textarea, TextInput } from '@mantine/core';
+import { Badge, Button, MultiSelect, Select, Text, Textarea, TextInput } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { RequirementCoverage } from './RequirementCoverage';
@@ -177,7 +177,7 @@ export function WorkspaceStories({ productID, sample }: { productID: string; sam
   }
 
   if (!sample && stories.isLoading) return <p role="status" className="story-requirements-note">Loading stories…</p>;
-  if (!sample && stories.isError) return <div role="alert"><p className="story-requirements-note">Could not load stories.</p>
+  if (!sample && stories.isError) return <div role="alert"><Text className="form-error">Could not load stories.</Text>
     <Button size="compact-xs" variant="light" onClick={() => void stories.refetch()}>Retry</Button></div>;
   return <>
     {sample && <p className="story-requirements-note" role="note">Illustrative sample data. Recording entries, discovery,

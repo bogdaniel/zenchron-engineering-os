@@ -115,31 +115,18 @@ func (store *workGraphStore) listGraphs(w http.ResponseWriter, r *http.Request) 
 // reportGraph answers the delivery report of one graph from what is already stored. It never
 // reconciles or persists, so reading a report cannot change the run it describes.
 func (store *workGraphStore) reportGraph(w http.ResponseWriter, r *http.Request) {
-	access := accessFor(r)
-	store.mu.Lock()
-	stored, _, err := store.graphLocked(strings.ToLower(r.PathValue("id")))
+	graph, plan, err := store.reportSource(strings.ToLower(r.PathValue("id")), accessFor(r))
 	if err != nil {
-		store.mu.Unlock()
 		writeGraphReadError(w, err)
 		return
 	}
-	if stored == nil || !store.mayRead(access, stored) {
-		store.mu.Unlock()
+	if graph == nil {
 		http.NotFound(w, r)
 		return
 	}
-	// Units are rewritten in place by later reconciles; messages are immutable and only appended.
-	graph := *stored
-	graph.Units = slices.Clone(stored.Units)
-	var plan *objectivePlan
-	if graph.PlanRevision > 0 && graph.PlanRevision <= len(store.plans[graph.ObjectiveID]) {
-		approved := store.plans[graph.ObjectiveID][graph.PlanRevision-1]
-		plan = &approved
-	}
-	store.mu.Unlock()
 	runs := store.runs.unitRuns(graph.ID)
-	report := buildDeliveryReport(graph, runs, plan)
-	report.Regressions = store.regressionReport(graph, runs)
+	report := buildDeliveryReport(*graph, runs, plan)
+	report.Regressions = store.regressionReport(*graph, runs)
 	report.observePullRequest(r.Context(), graph.Repository, store.runs.registry.github)
 	writeJSON(w, http.StatusOK, report)
 }

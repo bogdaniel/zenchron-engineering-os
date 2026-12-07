@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"strconv"
@@ -18,18 +19,12 @@ func (store *workGraphStore) listPlans(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	store.reconcileAll()
-	access := accessFor(r)
-	store.mu.Lock()
-	// A plan names files and work of its repository, so it is shown only to callers granted that repository.
-	plans := slices.DeleteFunc(append([]objectivePlan{}, store.plans[item.ID]...), func(plan objectivePlan) bool {
-		return !access.allows(plan.Repository)
-	})
-	for index := range plans {
-		plans[index] = publicPlan(plans[index])
+	body, err := store.planListBody(item.ID, accessFor(r))
+	if err != nil {
+		log.Printf("%v", err)
+		http.Error(w, "an archived plan could not be read", http.StatusInternalServerError)
+		return
 	}
-	slices.Reverse(plans)
-	body := encodeResponse(plans)
-	store.mu.Unlock()
 	writeEncoded(w, http.StatusOK, body)
 }
 

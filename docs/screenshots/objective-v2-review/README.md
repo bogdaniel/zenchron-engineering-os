@@ -1,0 +1,268 @@
+# Objective v2 reference-design review package (#631, #594)
+
+One place for the owner's visual approval of the Objective v2 screens. Every screen is captured at desktop
+1672×941 and mobile 390×844 from this branch's dashboard (served locally on `127.0.0.1:4199`, clock fixed at
+2026-01-15 12:00 UTC, locale en-US).
+
+- **Mock** captures use the dashboard's illustrative sample data (`?mode=mock`, local hosts only).
+- **Live (intercepted)** captures run the Live dashboard with every `/api/v1/...` request answered by Playwright
+  route fixtures, the same shapes the specs in `dashboard/e2e/objective-v2-live-states.spec.ts` use. No control
+  plane was running and no request wrote anything (each capture recorded zero non-GET requests).
+- Every capture also checked that the page has no horizontal overflow (`scrollWidth <= innerWidth`); all passed.
+- The captures are not test baselines. The specs listed per screen are the regression checks.
+
+Approval of these designs is the owner's decision; this package only presents them.
+
+## Screens
+
+### 01. Stories (Mock)
+
+- Route: `/?mode=mock#workspace` → Stories
+- Source: Mock
+- State: Sample story, coverage row, actions disabled
+- Images: [desktop](01-stories-mock-1672.png) · [mobile](01-stories-mock-390.png)
+- Implemented in: [WorkspaceStories.tsx](../../../dashboard/src/WorkspaceStories.tsx), [RequirementCoverage.tsx](../../../dashboard/src/RequirementCoverage.tsx), [story-preview.ts](../../../dashboard/src/story-preview.ts)
+- Covered by: [objective-v2-states.spec.ts](../../../dashboard/e2e/objective-v2-states.spec.ts), [workspace-stories.spec.ts](../../../dashboard/e2e/workspace-stories.spec.ts)
+- Decision needed: Is the Mock Stories layout (coverage above, list left, detail right) the approved structure?
+
+### 02. Requirements: revisions and confirm
+
+- Route: `/?mode=live&product=<id>#workspace` → Stories → story
+- Source: Live (intercepted)
+- State: Confirmed rev 1 with a conflicting AI rev 2, a proposed requirement, a confirmed NFR; history expanded
+- Images: [desktop](02-requirements-revisions-live-1672.png) · [mobile](02-requirements-revisions-live-390.png)
+- Implemented in: [StoryRequirements.tsx](../../../dashboard/src/StoryRequirements.tsx), [storiesData.ts](../../../dashboard/src/storiesData.ts)
+- Covered by: [workspace-stories.spec.ts](../../../dashboard/e2e/workspace-stories.spec.ts)
+- Decision needed: Should a conflicting revision show the confirmed wording in force next to the new one?
+
+### 03. Objective proposals
+
+- Route: same as 02
+- Source: Live (intercepted)
+- State: Two open proposals (approve / reject / merge / split), one approved into an existing item
+- Images: [desktop](03-proposals-live-1672.png) · [mobile](03-proposals-live-390.png)
+- Implemented in: [StoryProposals.tsx](../../../dashboard/src/StoryProposals.tsx)
+- Covered by: [workspace-stories.spec.ts](../../../dashboard/e2e/workspace-stories.spec.ts)
+- Decision needed: Approve the proposal card action layout.
+
+### 04. Discovery decision wait
+
+- Route: same as 02
+- Source: Live (intercepted)
+- State: Discovery pass `waiting_for_decision` with two answers
+- Images: [desktop](04-discovery-decision-live-1672.png) · [mobile](04-discovery-decision-live-390.png)
+- Implemented in: [StoryRequirements.tsx](../../../dashboard/src/StoryRequirements.tsx), [PassDecision.tsx](../../../dashboard/src/PassDecision.tsx), [ReadOnlyRunRequest.tsx](../../../dashboard/src/ReadOnlyRunRequest.tsx)
+- Covered by: [workspace-stories.spec.ts](../../../dashboard/e2e/workspace-stories.spec.ts) (discovery waits for a person decision)
+- Decision needed: Accept the decision presentation and the run button label while waiting.
+
+### 05. Hierarchy / Structure tab
+
+- Route: `/?mode=mock&objective=OBJ-1506&tab=structure#objectives`
+- Source: Mock
+- State: Objective with two child Tasks, GitHub conflict illustration
+- Images: [desktop](05-structure-mock-1672.png) · [mobile](05-structure-mock-390.png)
+- Implemented in: [ObjectiveStructure.tsx](../../../dashboard/src/ObjectiveStructure.tsx), [ObjectiveDetail.tsx](../../../dashboard/src/ObjectiveDetail.tsx)
+- Covered by: [objective-v2-states.spec.ts](../../../dashboard/e2e/objective-v2-states.spec.ts), [objective-hierarchy.spec.ts](../../../dashboard/e2e/objective-hierarchy.spec.ts)
+- Decision needed: Approve Structure field order and the child chips.
+
+### 06. Tasks / Subtasks tree
+
+- Route: `/?mode=mock#objectives` → Tree
+- Source: Mock
+- State: Objective → Task → Subtask nesting with dependency note
+- Images: [desktop](06-tree-mock-1672.png) · [mobile](06-tree-mock-390.png)
+- Implemented in: [ObjectiveTree.tsx](../../../dashboard/src/ObjectiveTree.tsx)
+- Covered by: [objective-v2-states.spec.ts](../../../dashboard/e2e/objective-v2-states.spec.ts), [objective-hierarchy.spec.ts](../../../dashboard/e2e/objective-hierarchy.spec.ts)
+- Decision needed: Approve tree indentation and kind badges.
+
+### 07. Workflow bindings and history
+
+- Route: `/?mode=mock&objective=OBJ-1520&tab=structure#objectives`
+- Source: Mock
+- State: Task with parent, two binding history entries
+- Images: [desktop](07-workflow-binding-history-mock-1672.png) · [mobile](07-workflow-binding-history-mock-390.png)
+- Implemented in: [ObjectiveStructure.tsx](../../../dashboard/src/ObjectiveStructure.tsx), [productEditor.tsx](../../../dashboard/src/productEditor.tsx) (workflowHistorySchema)
+- Covered by: [workflow-binding.spec.ts](../../../dashboard/e2e/workflow-binding.spec.ts)
+- Decision needed: Approve the history wording “who: from → to (version)”.
+
+### 08. GitHub conflict resolution
+
+- Route: `/?mode=live&objective=<id>&tab=structure#objectives`
+- Source: Live (intercepted)
+- State: Linked issue with both versions and Keep / Re-apply actions
+- Images: [desktop](08-github-conflict-live-1672.png) · [mobile](08-github-conflict-live-390.png)
+- Implemented in: [ObjectiveGitHubIssue.tsx](../../../dashboard/src/ObjectiveGitHubIssue.tsx), [ObjectiveStructure.tsx](../../../dashboard/src/ObjectiveStructure.tsx)
+- Covered by: [objective-v2-live-states.spec.ts](../../../dashboard/e2e/objective-v2-live-states.spec.ts), [objective-github-issue.spec.ts](../../../dashboard/e2e/objective-github-issue.spec.ts)
+- Decision needed: Approve the conflict layout and button wording.
+
+### 09. Decomposition decision wait
+
+- Route: `/?mode=live&objective=<id>#objectives` → ⋯ → Decompose into Tasks…
+- Source: Live (intercepted)
+- State: Pass `waiting_for_decision`
+- Images: [desktop](09-decomposition-decision-live-1672.png) · [mobile](09-decomposition-decision-live-390.png)
+- Implemented in: [ObjectiveDecomposition.tsx](../../../dashboard/src/ObjectiveDecomposition.tsx), [PassDecision.tsx](../../../dashboard/src/PassDecision.tsx)
+- Covered by: [objective-decomposition.spec.ts](../../../dashboard/e2e/objective-decomposition.spec.ts)
+- Decision needed: Same decision presentation as discovery: approve?
+
+### 10. Decomposition batch approval, scope diff, estimates
+
+- Route: same as 09
+- Source: Live (intercepted)
+- State: Proposed pass: scope diff (new / reuse / unchanged), agent estimates, one Task selected
+- Images: [desktop](10-decomposition-batch-approval-live-1672.png) · [mobile](10-decomposition-batch-approval-live-390.png)
+- Implemented in: [ObjectiveDecomposition.tsx](../../../dashboard/src/ObjectiveDecomposition.tsx)
+- Covered by: [objective-decomposition.spec.ts](../../../dashboard/e2e/objective-decomposition.spec.ts)
+- Decision needed: Approve scope-diff columns and the estimate line format.
+
+### 11. Acceptance pending
+
+- Route: `/?mode=live&objective=<id>&tab=structure#objectives`
+- Source: Live (intercepted)
+- State: Merged delivery, evidence box, attestation checkbox, Accept disabled
+- Images: [desktop](11-acceptance-pending-live-1672.png) · [mobile](11-acceptance-pending-live-390.png)
+- Implemented in: [ObjectiveAcceptance.tsx](../../../dashboard/src/ObjectiveAcceptance.tsx), [ObjectiveStructure.tsx](../../../dashboard/src/ObjectiveStructure.tsx)
+- Covered by: [objective-v2-live-states.spec.ts](../../../dashboard/e2e/objective-v2-live-states.spec.ts), [acceptance-check.spec.ts](../../../dashboard/e2e/acceptance-check.spec.ts)
+- Decision needed: Approve the acceptance form.
+
+### 12. Accepted
+
+- Route: same as 11
+- Source: Live (intercepted)
+- State: Accepted by a person with basis and evidence
+- Images: [desktop](12-accepted-live-1672.png) · [mobile](12-accepted-live-390.png)
+- Implemented in: [ObjectiveAcceptance.tsx](../../../dashboard/src/ObjectiveAcceptance.tsx)
+- Covered by: [objective-v2-live-states.spec.ts](../../../dashboard/e2e/objective-v2-live-states.spec.ts)
+- Decision needed: Approve the accepted summary line.
+
+### 13. Acceptance evidence / delivery report
+
+- Route: `/?mode=live&objective=<id>&tab=plan#objectives` → View delivery report
+- Source: Live (intercepted)
+- State: Completed WorkGraph, PR, evidenced criterion, measurements
+- Images: [desktop](13-delivery-evidence-live-1672.png) · [mobile](13-delivery-evidence-live-390.png)
+- Implemented in: [ObjectiveDeliveryReport.tsx](../../../dashboard/src/ObjectiveDeliveryReport.tsx), [ObjectiveDelivery.tsx](../../../dashboard/src/ObjectiveDelivery.tsx)
+- Covered by: [objective-v2-live-states.spec.ts](../../../dashboard/e2e/objective-v2-live-states.spec.ts), [objective-delivery.spec.ts](../../../dashboard/e2e/objective-delivery.spec.ts)
+- Decision needed: Approve the report sections and their order.
+
+### 14. WorkGraph detail
+
+- Route: `/?mode=mock&objective=OBJ-1510&tab=plan#objectives` (390: Decisions section)
+- Source: Mock
+- State: Blocked graph waiting for a person decision; units below
+- Images: [desktop](14-workgraph-decision-mock-1672.png) · [mobile](14-workgraph-decision-mock-390.png)
+- Implemented in: [WorkGraphView.tsx](../../../dashboard/src/WorkGraphView.tsx), [ObjectivePlanPanel.tsx](../../../dashboard/src/ObjectivePlanPanel.tsx)
+- Covered by: [objective-v2-states.spec.ts](../../../dashboard/e2e/objective-v2-states.spec.ts), [orchestration.spec.ts](../../../dashboard/e2e/orchestration.spec.ts)
+- Decision needed: Approve the WorkGraph layout and the mobile section tabs.
+
+### 15. Access denied
+
+- Route: `/?mode=live#objectives` (objectives → 403)
+- Source: Live (intercepted)
+- State: Forbidden message without Retry
+- Images: [desktop](15-access-denied-live-1672.png) · [mobile](15-access-denied-live-390.png)
+- Implemented in: [objectives.tsx](../../../dashboard/src/objectives.tsx)
+- Covered by: [objective-v2-live-states.spec.ts](../../../dashboard/e2e/objective-v2-live-states.spec.ts)
+- Decision needed: Approve the denied wording.
+
+### 16. Loading (objectives)
+
+- Route: `/?mode=live#objectives` → Tree, request held
+- Source: Live (intercepted)
+- State: Loading text and placeholder KPIs
+- Images: [desktop](16-objectives-loading-live-1672.png) · [mobile](16-objectives-loading-live-390.png)
+- Implemented in: [objectives.tsx](../../../dashboard/src/objectives.tsx), [ObjectiveTree.tsx](../../../dashboard/src/ObjectiveTree.tsx)
+- Covered by: [objective-v2-live-states.spec.ts](../../../dashboard/e2e/objective-v2-live-states.spec.ts)
+- Decision needed: Accept text loading (no skeleton)?
+
+### 17. Empty (objectives)
+
+- Route: `/?mode=live#objectives` → Tree, `[]`
+- Source: Live (intercepted)
+- State: No objectives
+- Images: [desktop](17-objectives-empty-live-1672.png) · [mobile](17-objectives-empty-live-390.png)
+- Implemented in: [objectives.tsx](../../../dashboard/src/objectives.tsx), [ObjectiveTree.tsx](../../../dashboard/src/ObjectiveTree.tsx)
+- Covered by: [objective-v2-live-states.spec.ts](../../../dashboard/e2e/objective-v2-live-states.spec.ts)
+- Decision needed: Approve the empty wording.
+
+### 18. Loading (stories)
+
+- Route: `/?mode=live&product=<id>#workspace` → Stories, request held
+- Source: Live (intercepted)
+- State: Loading stories
+- Images: [desktop](18-stories-loading-live-1672.png) · [mobile](18-stories-loading-live-390.png)
+- Implemented in: [WorkspaceStories.tsx](../../../dashboard/src/WorkspaceStories.tsx)
+- Covered by: [objective-v2-live-states.spec.ts](../../../dashboard/e2e/objective-v2-live-states.spec.ts)
+- Decision needed: Accept text loading?
+
+### 19. Error (stories)
+
+- Route: same as 18, stories → 500
+- Source: Live (intercepted)
+- State: Could not load stories + Retry
+- Images: [desktop](19-stories-error-live-1672.png) · [mobile](19-stories-error-live-390.png)
+- Implemented in: [WorkspaceStories.tsx](../../../dashboard/src/WorkspaceStories.tsx)
+- Covered by: [objective-v2-live-states.spec.ts](../../../dashboard/e2e/objective-v2-live-states.spec.ts)
+- Decision needed: Approve error presentation.
+
+### 20. Empty (stories)
+
+- Route: same as 18, stories → `[]`
+- Source: Live (intercepted)
+- State: No stories, no confirmed requirements
+- Images: [desktop](20-stories-empty-live-1672.png) · [mobile](20-stories-empty-live-390.png)
+- Implemented in: [WorkspaceStories.tsx](../../../dashboard/src/WorkspaceStories.tsx), [RequirementCoverage.tsx](../../../dashboard/src/RequirementCoverage.tsx)
+- Covered by: [workspace-stories.spec.ts](../../../dashboard/e2e/workspace-stories.spec.ts)
+- Decision needed: Approve empty wording.
+
+## Findings from reviewing every capture
+
+Visual defects noticed while reading each image, and how each was resolved. The images above were recaptured after
+the fixes.
+
+1. **02 requirements**: a `conflicting` requirement shows only the new AI wording; the history lists status and author,
+   not each revision's statement. **Owner decision**: this is the open question for screen 02; not changed here.
+2. **02/04 requirements**: the `proposed` status badge had almost no background. **Fixed in 61f72ed3** (blue tone).
+3. **04 and 09 decision waits**: the run button read "Agent pass running…" while no agent ran. **Fixed in 3233be68**
+   ("Waiting for your decision").
+4. **04, 09 badges**: pass status rendered as the raw enum `WAITING_FOR_DECISION`. **Fixed in 3233be68**
+   ("waiting for decision").
+5. **04 discovery**: two stacked empty notes in the proposals section. **Fixed in ff079513** (only "Confirm a
+   requirement…" shows until a requirement is confirmed).
+6. **03 proposals**: disabled Merge / Split look like enabled ones apart from grey text; Merge wraps at 390.
+   **Deliberate**: Mantine's standard disabled styling, used for every disabled control in the dashboard; the wrap
+   keeps the row inside 390 px without horizontal scroll.
+7. **05 Structure (390)**: child chips truncated to "TA…". **Fixed in b2b48fad** (the kind badge no longer shrinks;
+   only the title ellipsises).
+8. **05/07 Mock Structure**: the GitHub conflict illustration read as a real conflict. **Fixed in b2b48fad** (it now
+   says "Mock illustration only, not a real conflict"). It stays on every Mock objective so the state can be
+   reviewed from any sample.
+9. **08, 11, 12 Structure (Live)**: "Run AI acceptance check", "Import GitHub issues…" and "Refresh" read as bold
+   text, and the AI check was offered after acceptance. **Fixed in 2a820e76** (light buttons; the check is hidden
+   once accepted).
+10. **08 / 13 desktop**: the Structure card and the delivery report end at the panel edge. **Deliberate**: the desktop
+    detail panel has a fixed height and both scroll inside it (`overflow-y: auto`); 13 and the
+    `objective-structure-mock-1672` baseline show the scrolled content.
+11. **11 acceptance (1672)**: the evidence input was narrow with a cut placeholder. **Fixed in 2a820e76** (the input
+    grows). The disabled Accept button's low contrast is **deliberate** (standard disabled styling until evidence is
+    entered).
+12. **09/10 decomposition dialog (1672)**: the three selects and the button shared one row, cutting placeholders.
+    **Fixed in 87ea5a2a** (two columns in the dialog).
+13. **10 decomposition**: "Approve 1 selected Tasks" did not singularise. **Fixed in 3233be68**.
+14. **14 WorkGraph (1672)**: "Cancel work" is low contrast. **Deliberate**: it is disabled in Mock (read-only) and
+    uses the standard disabled styling.
+15. **15 access denied / 16 loading**: the detail panel offered "Create objective" while access was denied or
+    loading. **Fixed in 9020b470**.
+16. **19 stories error**: "Could not load stories." used the note colour. **Fixed in 9020b470** (shared error colour).
+17. **18–20 (390)**: the Delivery Metrics card truncates "Observed feature PR li…". **Not changed**: this is the
+    Product Workspace header, outside the Objective v2 screens; tracked separately.
+18. **01, 18, 19 (1672)**: empty area beside the product list. **Not changed**: existing Product Workspace layout,
+    outside the Objective v2 screens; tracked separately.
+19. **Live fixtures**: the ID chip shows `DDDDDDDD`. **Deliberate**: fixture artefact, not a product defect.
+
+## Reproducing
+
+The captures were made with a scratch Playwright script outside the repository (no new spec was added because the
+images are review material, not baselines). To reproduce: build and serve the dashboard with
+`ZENCHRON_DASHBOARD_PORT=4199 sh ./test-server.sh` in `dashboard/`, then open each route above at both viewports
+with the same intercepted responses as `dashboard/e2e/objective-v2-live-states.spec.ts`.
