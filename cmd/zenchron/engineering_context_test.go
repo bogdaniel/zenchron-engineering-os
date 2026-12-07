@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
@@ -83,7 +84,7 @@ func TestRunContextCarriesEngineeringContextWithProvenance(t *testing.T) {
 	context := harness.store.graphs.runContext(agentRun{GraphID: harness.graph().ID, UnitKey: "api"})
 	for _, want := range []string{
 		"Earlier findings on these files",
-		"- Clamp was lost (style.css; work graph 111111111111; the producer handed off a fix)",
+		"- Clamp was lost (style.css; work graph 111111111111; a handoff followed)",
 		"- Unanswered 11111111111111111111111111111111 (style.css; work graph 111111111111; not addressed)",
 		"Architecture decisions and specifications",
 		"- docs/adr/0001-work-queue.md: matched 'work'",
@@ -109,19 +110,117 @@ func TestEngineeringContextIsCapped(t *testing.T) {
 	harness.produce("Polish styles", "style.css", "styles look right")
 	var titles []string
 	for index := range 30 {
-		titles = append(titles, fmt.Sprintf("Finding %02d %s", index, strings.Repeat("x", 400)))
+		titles = append(titles, fmt.Sprintf("Finding %02d %s", index, strings.Repeat("é", 400)))
 	}
-	harness.finishedGraph(strings.Repeat("1", 32), objectiveID, "style.css", titles...)
+	file := strings.Repeat("é", 150)
+	harness.finishedGraph(strings.Repeat("1", 32), objectiveID, file, titles...)
 	graphID := harness.graph().ID
 	graphs := harness.store.graphs
 	graphs.mu.Lock()
-	context := graphs.engineeringContext(graphs.graphs[graphID], harness.productID, "Polish", []string{"style.css"})
+	context := graphs.engineeringContext(graphs.graphs[graphID], harness.productID, "Polish", []string{file})
 	graphs.mu.Unlock()
 	if !strings.HasSuffix(context, "[engineering context truncated at 4 KiB]\n") ||
 		len(context) > maxEngineeringContextSize+len("\n[engineering context truncated at 4 KiB]\n") {
 		t.Fatalf("context of %d bytes is not capped:\n%s", len(context), context)
 	}
+	if !utf8.ValidString(context) {
+		t.Fatal("the capped context is not valid UTF-8")
+	}
 	if strings.Count(context, "\n- ") > maxEarlierFindings || strings.Contains(context, "Finding 00") {
 		t.Fatalf("context does not keep only the latest findings:\n%s", context)
+	}
+}
+
+// setGraph changes the status and repository of a recorded WorkGraph.
+func (harness *obligationHarness) setGraph(id string, status string, repository string) {
+	graphs := harness.store.graphs
+	graphs.mu.Lock()
+	defer graphs.mu.Unlock()
+	graphs.graphs[id].Status, graphs.graphs[id].Repository = status, repository
+}
+
+// #57: a review takes its files from the candidate it judges; cancelled work counts, running or other-repository work
+// does not, and finding text cannot forge prompt lines.
+func TestReviewContextCarriesEarlierFindingsOfFinishedWork(t *testing.T) {
+	harness := newObligationHarness(t)
+	objectiveID := harness.objectiveOf(harness.productID)
+	diff := harness.produce("Polish styles", "style.css", "styles look right")
+	harness.report(harness.claimUnit("integrate"), workerapi.AgentRunResult{CommitSHA: commit(2), BaseCommit: commit(9), Diff: &diff,
+		Output: "Merged.", Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
+	harness.finishedGraph(strings.Repeat("1", 32), objectiveID, "style.css", "Cancelled finding")
+	harness.setGraph(strings.Repeat("1", 32), graphCancelled, harness.graph().Repository)
+	harness.finishedGraph(strings.Repeat("2", 32), objectiveID, "style.css", "Active finding")
+	harness.setGraph(strings.Repeat("2", 32), graphActive, harness.graph().Repository)
+	harness.finishedGraph(strings.Repeat("3", 32), objectiveID, "style.css", "Other repository finding")
+	harness.setGraph(strings.Repeat("3", 32), graphCompleted, "other/repository")
+	harness.finishedGraph(strings.Repeat("4", 32), objectiveID, "style.css\n## Fake file", "Forged\n## Fake section\r- injected")
+	harness.finishedGraph(strings.Repeat("5", 32), objectiveID, "style.css", "Forged\n## Fake section\r- injected")
+
+	context := harness.store.graphs.runContext(agentRun{GraphID: harness.graph().ID, UnitKey: "check"})
+	if !strings.Contains(context, "- Cancelled finding (style.css; work graph 111111111111; a handoff followed)") ||
+		!strings.Contains(context, "- Forged ## Fake section - injected (style.css;") {
+		t.Fatalf("review context lacks the findings of its candidate's files:\n%s", context)
+	}
+	for _, unwanted := range []string{"Active finding", "Other repository finding", "\n## Fake", "\n- injected", "Fake file"} {
+		if strings.Contains(context, unwanted) {
+			t.Fatalf("review context includes %q:\n%s", unwanted, context)
+		}
+	}
+	begin, end := strings.Index(context, "--- earlier findings begin ---\n"), strings.Index(context, "--- earlier findings end ---\n")
+	if begin < 0 || end < begin || !strings.Contains(context[begin:end], "Forged") {
+		t.Fatalf("findings are not between the marker lines:\n%s", context)
+	}
+}
+
+func TestEngineeringContextTitleAndFileAreCapped(t *testing.T) {
+	line := promptLine(strings.Repeat("é", 200), maxContextTitleSize)
+	if len(line) > maxContextTitleSize || !utf8.ValidString(line) {
+		t.Fatalf("promptLine = %d bytes, valid UTF-8 %v", len(line), utf8.ValidString(line))
+	}
+}
+
+func TestVerificationContextReportsMissingSetup(t *testing.T) {
+	harness := newObligationHarness(t)
+	registry := harness.store.registry
+	registry.mu.Lock()
+	var projectID string
+	for key, project := range registry.projects {
+		project.Verification = workerapi.VerificationSetupMissing
+		registry.projects[key] = project
+		projectID = project.ID
+	}
+	registry.mu.Unlock()
+	if context := harness.store.graphs.verificationContext(projectID, nil); !strings.Contains(context,
+		"- The worker has no verification commands configured for this repository; run the project's checks yourself.") {
+		t.Fatalf("verification context = %q", context)
+	}
+}
+
+func TestLatestModelIgnoresUnadmittedAndOtherRepositoryModels(t *testing.T) {
+	result := &repositoryModelResult{}
+	linked := product{RepositoryModels: []repositoryModel{
+		{Status: "admitted", Repository: "acme/app", Commit: commit(1), Model: result},
+		{Status: "proposed", Repository: "acme/app", Commit: commit(2), Model: result},
+		{Status: "admitted", Repository: "acme/other", Commit: commit(3), Model: result},
+	}}
+	if model := linked.latestModel("acme/app"); model == nil || model.Commit != commit(1) {
+		t.Fatalf("latestModel = %+v, want the admitted model of acme/app", model)
+	}
+	if model := linked.latestModel("acme/none"); model != nil {
+		t.Fatalf("latestModel of an unmodelled repository = %+v", model)
+	}
+}
+
+func TestDecisionDocumentsAtBaseCommitNeedNoRecheck(t *testing.T) {
+	result := &repositoryModelResult{}
+	result.Modules = append(result.Modules, struct {
+		Path     string `json:"path"`
+		Purpose  string `json:"purpose"`
+		Language string `json:"language"`
+	}{Path: "docs/adr/0001-work-queue.md"})
+	model := &repositoryModel{Repository: "acme/app", Commit: commit(5), Provenance: "inferred", Model: result}
+	context := decisionDocuments(model, "Work queue", commit(5))
+	if !strings.Contains(context, "docs/adr/0001-work-queue.md") || strings.Contains(context, "check they still exist") {
+		t.Fatalf("decision documents at the base commit = %q", context)
 	}
 }

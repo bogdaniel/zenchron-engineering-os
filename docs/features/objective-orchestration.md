@@ -190,8 +190,10 @@ flowchart LR
   Each section opens with why it is included and is left out when empty:
   - *Earlier findings on these files*: up to 10 most recent findings from other completed or cancelled WorkGraphs of
     the same product and repository on a file the unit touches, each with title, file, short graph id, and whether
-    the producer handed off after it. Files come from the unit's own earlier candidate diff, or for a review from the
-    reviewed candidate's diff; with no known files the section is skipped. Findings of other products never appear.
+    a handoff followed it. The list sits between `--- earlier findings begin ---` and `--- earlier findings end ---`
+    marker lines as task data; titles and files are kept on one line (control characters become spaces) and capped at
+    160 and 200 bytes. Files come from the diff of the unit's own latest run, or for a review from the reviewed
+    candidate's diff; with no known files the section is skipped. Findings of other products never appear.
   - *Architecture decisions and specifications*: up to 5 paths under `docs/adr/` or `docs/specs/` from the
     product's latest admitted repository model whose name or purpose contains a word (4+ letters) of the unit title,
     each with `matched '<word>'` and the model's commit and provenance, noting when the run's base differs. The control
