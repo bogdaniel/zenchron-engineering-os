@@ -44,6 +44,11 @@ type childDelivery struct {
 	CostUnknownRuns int     `json:"cost_unknown_runs"`
 	// CostThisMonthUSD is the reported cost of runs created in the current UTC month, comparable to a monthly budget.
 	CostThisMonthUSD float64 `json:"cost_this_month_usd"`
+	// InputTokens and OutputTokens sum provider-reported usage of the same runs, each counted once; UsageUnknownRuns
+	// counts runs that reported none, so zero tokens never stands for "unknown".
+	InputTokens      int64 `json:"input_tokens"`
+	OutputTokens     int64 `json:"output_tokens"`
+	UsageUnknownRuns int   `json:"usage_unknown_runs"`
 }
 
 // objectiveDelivery reports, for each direct child of an Objective, whether it is ready to plan, waiting for a
@@ -169,6 +174,12 @@ func (store *workGraphStore) addEvidenceLocked(row *childDelivery) {
 				continue
 			}
 			seenRuns[id] = true
+			if run.Usage == nil {
+				row.UsageUnknownRuns++
+			} else {
+				row.InputTokens += run.Usage.InputTokens
+				row.OutputTokens += run.Usage.OutputTokens
+			}
 			if run.Usage == nil || run.Usage.CostUSD == nil {
 				row.CostUnknownRuns++
 				continue
