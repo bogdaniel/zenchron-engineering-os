@@ -33,6 +33,8 @@ const objectiveSchema = z.object({
     run_id: z.string(), agent_name: z.string(), created_at: z.string(),
     status: z.enum(['running', 'admitted', 'failed']), created: z.array(z.string()).default([]),
     problems: z.array(z.string()).default([]),
+    tasks: z.array(z.object({ id: z.string(), title: z.string(), rationale: z.string().default(''),
+      existing_issue: z.number().int().positive().optional() })).default([]),
   })).default([]),
   decomposed_by_run: z.string().default(''),
   acceptance_checks: z.array(z.object({

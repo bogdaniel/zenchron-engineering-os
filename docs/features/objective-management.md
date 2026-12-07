@@ -25,6 +25,7 @@ flowchart LR
     Live -->|"PATCH /api/v1/objectives/{id}"| API
     Detail -->|"Decompose into Tasks… · POST /api/v1/objectives/{id}/decomposition"| API
     API -->|"read-only agent run; admitted on the next GET"| Runs[(agent-runs.json)]
+    API -->|"admission reads each existing_issue · GET /repos/{owner}/{repo}/issues/{n}"| GitHub[GitHub issues API]
     API --> Store[(Versioned JSON snapshot)]
     API --> Products[(products.json)]
     Products -->|Validate product id and resolve current name| API
@@ -182,7 +183,12 @@ flowchart LR
   existing children and the typed `decomposition` contract (at most 20 Tasks with 10 Subtasks each). After the run ends,
   the next objectives read admits a valid result once. Tasks are created under the Objective, Subtasks under their
   Task, and `depends_on` is mapped from the result's keys. Items are unassigned, with `decomposed_by_run` provenance.
-  An invalid result creates nothing and the pass shows why. Nothing is dispatched.
+  An invalid result creates nothing and the pass shows why. Nothing is dispatched. A Task may carry a `rationale`
+  (at most 500 bytes), listed per Task under the admitted pass as "Why: …", and an `existing_issue` number of the
+  run's GitHub repository: instead of a duplicate, the Task is linked to that issue exactly as
+  `POST /api/v1/objectives/{id}/github-issue` links an existing one (no GitHub write). The issue is read outside the
+  objective lock before admission; the whole pass fails, creating nothing, if the issue is unreadable or a pull
+  request, is named by two Tasks, or already tracks another work item of the product.
 - Workflow bindings (#626): the Live editor's **Workflow binding** sets `workflow_id` (Mock hides it). The Plan tab's
   **Use the effective workflow** strategy proposes with no explicit workflow; the server compiles the nearest bound
   workflow (item, then parent Objectives, then product default) and the revision shows "chosen by the ...". A broken
@@ -213,7 +219,7 @@ flowchart LR
   marker-based idempotent creation, refresh) and `npm run test:e2e -- e2e/objective-github-issue.spec.ts`
   (intercepted API).
 
-- `go test ./cmd/zenchron -run TestObjectiveDecomposition -count=1` and
+- `go test ./cmd/zenchron -run TestObjectiveDecomposition -count=1` (includes issue reuse and its refusals) and
   `npm run test:e2e -- e2e/objective-decomposition.spec.ts` (real isolated worker with the deterministic fake Codex
   CLI; proves the pipeline, not decomposition quality).
 
