@@ -198,6 +198,8 @@ type proposalChange struct {
 	Status           string    `json:"status"`
 	MergedInto       string    `json:"merged_into"`
 	ExpectedRevision int       `json:"expected_revision"`
+	// AsDelegate names the delegate creating a proposal under the product's delivery delegation; creation only.
+	AsDelegate string `json:"as_delegate"`
 }
 
 // changeProposal edits, rejects or marks a proposal merged. Approved proposals are final.

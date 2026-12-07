@@ -16,10 +16,20 @@ func (store *storyStore) saveProposal(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &change) {
 		return
 	}
-	if _, ok := store.visibleStory(w, r, true); !ok {
+	visible, ok := store.visibleStory(w, r, true)
+	if !ok {
 		return
 	}
-	by := cmp.Or(accessFor(r).user, "local")
+	proposalID := strings.ToLower(r.PathValue("proposal"))
+	if proposalID != "" && (change.AsDelegate != "" || r.URL.Query().Has("as_delegate")) {
+		http.Error(w, "as_delegate applies only when creating a proposal", http.StatusBadRequest)
+		return
+	}
+	delegate, ok := store.products.delegateActor(w, r, change.AsDelegate, visible.ProductID)
+	if !ok {
+		return
+	}
+	by := cmp.Or(delegate, accessFor(r).user, "local")
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	item := store.items[strings.ToLower(r.PathValue("id"))]
@@ -30,7 +40,6 @@ func (store *storyStore) saveProposal(w http.ResponseWriter, r *http.Request) {
 	item.Proposals = slices.Clone(item.Proposals)
 	// A pending approval is finished before any change, so nothing can alter a proposal after it was approved.
 	store.recoverApprovalsLocked(&item)
-	proposalID := strings.ToLower(r.PathValue("proposal"))
 	if proposalID == "" {
 		proposal := objectiveProposal{Kind: kindObjective, ProposedBy: by}
 		if change.Title != nil {

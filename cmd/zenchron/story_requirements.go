@@ -15,11 +15,16 @@ func (store *storyStore) requestDiscovery(w http.ResponseWriter, r *http.Request
 		AgentID    string `json:"agent_id"`
 		ProjectID  string `json:"project_id"`
 		WorkflowID string `json:"workflow_id"`
+		AsDelegate string `json:"as_delegate"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
 	}
 	item, ok := store.visibleStory(w, r, true)
+	if !ok {
+		return
+	}
+	delegate, ok := store.products.delegateActor(w, r, input.AsDelegate, item.ProductID)
 	if !ok {
 		return
 	}
@@ -58,11 +63,11 @@ func (store *storyStore) requestDiscovery(w http.ResponseWriter, r *http.Request
 		return
 	}
 	store.startDiscoveryLocked(w, r, item, item, profile, project, storyDiscovery{
-		WorkflowID: strings.TrimSpace(input.WorkflowID), WorkflowVersion: version, Guidance: guidance})
+		WorkflowID: strings.TrimSpace(input.WorkflowID), WorkflowVersion: version, Guidance: guidance, RequestedBy: delegate})
 }
 
-// startDiscoveryLocked queues a discovery run over item and records pass (its workflow fields set by the caller)
-// on it; previous is the stored story restored when persisting fails. The caller holds store.mu.
+// startDiscoveryLocked queues a discovery run over item and records pass (its workflow fields, and RequestedBy when a
+// delegate requests it, set by the caller) on it; previous is the stored story restored when persisting fails. The caller holds store.mu.
 func (store *storyStore) startDiscoveryLocked(w http.ResponseWriter, r *http.Request, item, previous story,
 	profile agentProfile, project projectRecord, pass storyDiscovery) {
 	access := accessFor(r)
@@ -75,7 +80,7 @@ func (store *storyStore) startDiscoveryLocked(w http.ResponseWriter, r *http.Req
 		return
 	}
 	pass.RunID, pass.AgentName, pass.EntryCount, pass.RequirementRevisions = run.ID, profile.Name, len(item.Entries), item.requirementRevisions()
-	pass.RequestedBy, pass.CreatedAt, pass.Status = cmp.Or(access.user, "local"), time.Now().UTC(), "running"
+	pass.RequestedBy, pass.CreatedAt, pass.Status = cmp.Or(pass.RequestedBy, access.user, "local"), time.Now().UTC(), "running"
 	item.Discoveries = append(slices.Clone(item.Discoveries), pass)
 	store.items[item.ID] = item
 	if err := store.persistLocked(); err != nil {

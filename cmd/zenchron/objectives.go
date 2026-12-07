@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -275,6 +276,7 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 		DependsOn   []string `json:"depends_on"`
 		Related     []string `json:"related"`
 		WorkflowID  string   `json:"workflow_id"`
+		AsDelegate  string   `json:"as_delegate"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
@@ -322,6 +324,10 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 		}
 		input.Product = product.Name
 	}
+	delegate, ok := store.products.delegateActor(w, r, input.AsDelegate, input.ProductID)
+	if !ok {
+		return
+	}
 	idBytes := make([]byte, 16)
 	if _, err := rand.Read(idBytes); err != nil {
 		http.Error(w, "could not create objective id", http.StatusInternalServerError)
@@ -332,7 +338,7 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 		ID: hex.EncodeToString(idBytes), Title: input.Title, Description: input.Description,
 		Owner: input.Owner, Product: input.Product, ProductID: input.ProductID,
 		Status: "in_progress", DueDate: input.DueDate,
-		CreatedAt: now, UpdatedAt: now, CreatedBy: accessFor(r).user,
+		CreatedAt: now, UpdatedAt: now, CreatedBy: cmp.Or(delegate, accessFor(r).user),
 		Kind: input.Kind, ParentID: input.ParentID, Revision: 1, DependsOn: input.DependsOn, Related: input.Related,
 		WorkflowID: strings.TrimSpace(input.WorkflowID),
 	}
