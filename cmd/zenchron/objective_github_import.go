@@ -21,6 +21,10 @@ func (store *objectiveStore) importGitHubIssues(w http.ResponseWriter, r *http.R
 		ProjectID string `json:"project_id"`
 		Numbers   []int  `json:"numbers"`
 	}
+	if !localOrAuthorizedClient(r) {
+		http.Error(w, "GitHub issue imports are available only from a local or signed-in client", http.StatusForbidden)
+		return
+	}
 	if !decodeJSONBody(w, r, &input) {
 		return
 	}
@@ -28,10 +32,6 @@ func (store *objectiveStore) importGitHubIssues(w http.ResponseWriter, r *http.R
 	input.Numbers = slices.Compact(input.Numbers)
 	if len(input.Numbers) == 0 || len(input.Numbers) > maxIssueImport || input.Numbers[0] <= 0 {
 		http.Error(w, fmt.Sprintf("numbers must list 1 to %d positive issue numbers", maxIssueImport), http.StatusBadRequest)
-		return
-	}
-	if !localOrAuthorizedClient(r) {
-		http.Error(w, "GitHub issue imports are available only from a local or signed-in client", http.StatusForbidden)
 		return
 	}
 	access := accessFor(r)
@@ -50,6 +50,8 @@ func (store *objectiveStore) importGitHubIssues(w http.ResponseWriter, r *http.R
 		return
 	}
 	issues := make([]gitHubIssue, 0, len(input.Numbers))
+	// ponytail: up to maxIssueImport GitHub reads in sequence, bounded by the request context; read them concurrently
+	// if imports grow.
 	for _, number := range input.Numbers {
 		issue, err := store.runs.registry.github.issue(r.Context(), owner, repository, number)
 		if err != nil || issue.PullRequest != nil {
