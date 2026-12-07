@@ -19,6 +19,8 @@
   --metric-value-size: 26px;
   --metric-detail-size: 11px;
   --metric-value-weight: 650;
+  --text-muted: #a7a1b8;
+  --border-subtle: #2e2b41;
 }
 * {
   box-sizing: border-box;
