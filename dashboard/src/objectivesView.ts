@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
-import { loadProducts } from './productEditor';
+import { loadProducts, workflowHistorySchema } from './productEditor';
 import { loadWorkflows } from './workflowModel';
 
 const statusSchema = z.enum(['on_track', 'at_risk', 'blocked', 'in_progress', 'completed']);
@@ -30,8 +30,7 @@ const objectiveSchema = z.object({
   related: z.array(z.string()).default([]),
   workflow_id: z.string().default(''),
   // Append-only, oldest first (#626).
-  workflow_history: z.array(z.object({ by: z.string().default(''), at: z.string(), from: z.string().default(''),
-    to: z.string().default(''), version: z.number().int().nonnegative().default(0) })).default([]),
+  workflow_history: workflowHistorySchema,
   decompositions: z.array(z.object({
     run_id: z.string(), agent_name: z.string(), created_at: z.string(),
     status: z.enum(['running', 'admitted', 'failed']), created: z.array(z.string()).default([]),
