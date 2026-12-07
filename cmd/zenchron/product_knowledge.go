@@ -232,7 +232,7 @@ func (store *workGraphStore) promoteProductKnowledge(w http.ResponseWriter, r *h
 func (store *workGraphStore) productKnowledgeSource(access requestAccess, productID, graphID, messageID string) (productKnowledge, int) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	graph := store.graphs[graphID]
+	graph := store.findGraphLocked(graphID)
 	if graph == nil || !store.mayRead(access, graph) {
 		return productKnowledge{}, http.StatusNotFound
 	}
@@ -260,7 +260,7 @@ func (store *workGraphStore) productKnowledgeSource(access requestAccess, produc
 func (store *workGraphStore) productKnowledgeSourceVisible(access requestAccess, entry productKnowledge, repository string) bool {
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	graph := store.graphs[entry.GraphID]
+	graph := store.findGraphLocked(entry.GraphID)
 	if graph == nil || !store.mayRead(access, graph) || graph.PlanHash != entry.PlanHash ||
 		(repository != "" && !sameRepository(graph.Repository, repository)) {
 		return false

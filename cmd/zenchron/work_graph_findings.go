@@ -72,7 +72,7 @@ func (store *workGraphStore) actor(w http.ResponseWriter, r *http.Request, asDel
 	}
 	store.mu.Lock()
 	projectID := ""
-	if graph := store.graphs[strings.ToLower(r.PathValue("id"))]; graph != nil {
+	if graph := store.findGraphLocked(strings.ToLower(r.PathValue("id"))); graph != nil {
 		projectID = graph.ProjectID
 	}
 	store.mu.Unlock()

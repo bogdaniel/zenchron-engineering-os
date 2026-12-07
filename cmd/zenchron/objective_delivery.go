@@ -125,8 +125,9 @@ func (store *workGraphStore) childDeliveryLocked(child objective, dependencies m
 			return row
 		case planApproved:
 			row.GraphID = latest.GraphID
-			graph := store.graphs[latest.GraphID]
-			if graph == nil {
+			// The index describes archived graphs, so the listing reads no archived record (#744).
+			graph, exists := store.summaryLocked(latest.GraphID)
+			if !exists {
 				break
 			}
 			switch graph.Status {
@@ -156,20 +157,20 @@ func (store *workGraphStore) addEvidenceLocked(row *childDelivery) {
 	monthStart = time.Date(monthStart.Year(), monthStart.Month(), 1, 0, 0, 0, 0, time.UTC)
 	seenRuns := map[string]bool{}
 	for _, plan := range store.plans[row.ID] {
-		graph := store.graphs[plan.GraphID]
-		if plan.GraphID == "" || graph == nil {
+		graph, exists := store.summaryLocked(plan.GraphID)
+		if plan.GraphID == "" || !exists {
 			continue
 		}
-		row.GraphIDs = append(row.GraphIDs, graph.ID)
-		row.GraphID = graph.ID
-		for _, unit := range graph.Units {
-			if unit.PullRequestURL != "" && !slices.Contains(row.PullRequestURLs, unit.PullRequestURL) {
-				row.PullRequestURLs = append(row.PullRequestURLs, unit.PullRequestURL)
+		row.GraphIDs = append(row.GraphIDs, plan.GraphID)
+		row.GraphID = plan.GraphID
+		for _, url := range graph.PullRequestURLs {
+			if !slices.Contains(row.PullRequestURLs, url) {
+				row.PullRequestURLs = append(row.PullRequestURLs, url)
 			}
 		}
 		// Graph lock, then run lock: the existing order used when claiming work.
 		// Archived runs count from the archive index, so the listing reads no archived records (#744).
-		for id, run := range store.runs.graphUsage(graph.ID) {
+		for id, run := range store.runs.graphUsage(plan.GraphID) {
 			if seenRuns[id] {
 				continue
 			}

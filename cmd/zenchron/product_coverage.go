@@ -223,8 +223,8 @@ func (store *objectiveStore) completedGraphsOf(id string) []string {
 			if plan.ObjectiveRevision < scopeRevisions[itemID] {
 				continue
 			}
-			if graph := graphs.graphs[plan.GraphID]; graph != nil && graph.Status == graphCompleted {
-				completed = append(completed, graph.ID)
+			if graph, exists := graphs.summaryLocked(plan.GraphID); exists && graph.Status == graphCompleted {
+				completed = append(completed, plan.GraphID)
 			}
 		}
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"path"
 	"slices"
 	"strings"
@@ -52,9 +53,16 @@ func (store *workGraphStore) earlierFindings(graph *workGraph, productID string,
 	ofProduct := map[string]bool{}
 	// ponytail: every claim scans all graphs' messages under store.mu and takes the objective store's lock once per
 	// distinct objective, after one diff file read; index findings by product and file if graph counts grow large.
-	for _, other := range store.graphs {
-		if other.ID == graph.ID || other.Repository != graph.Repository ||
-			(other.Status != graphCompleted && other.Status != graphCancelled) {
+	// Archived graphs are finished by definition; only those of this repository are read, one record each (#744).
+	// ponytail: a claim reads every archived graph of its repository; index findings by file if that grows slow.
+	others, err := store.graphsLocked(func(entry archivedGraph) bool {
+		return entry.Repository == graph.Repository && (entry.Status == graphCompleted || entry.Status == graphCancelled)
+	})
+	if err != nil {
+		log.Printf("earlier findings omitted: %v", err)
+	}
+	for _, other := range others {
+		if other.ID == graph.ID {
 			continue
 		}
 		matches, checked := ofProduct[other.ObjectiveID]

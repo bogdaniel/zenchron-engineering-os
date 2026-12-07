@@ -25,6 +25,7 @@ func (store *workGraphStore) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/objectives/{id}/delivery", store.objectiveDelivery)
 	mux.HandleFunc("GET /api/v1/work-graphs", store.listGraphs)
 	mux.HandleFunc("GET /api/v1/action-required", store.actionRequired)
+	mux.HandleFunc("GET /api/v1/work-graphs/{id}", store.showGraph)
 	mux.HandleFunc("GET /api/v1/work-graphs/{id}/report", store.reportGraph)
 	mux.HandleFunc("GET /api/v1/products/{id}/environment", store.environment)
 	mux.HandleFunc("GET /api/v1/products/{id}/engineering-policy", store.engineeringPolicy)
@@ -423,9 +424,10 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 	_, executing := store.executingPlanLocked(item.ID)
 	problem := ""
 	switch {
-	case plan.Status == planApproved && store.graphs[plan.GraphID] != nil && store.mayRead(access, store.graphs[plan.GraphID]):
+	case plan.Status == planApproved && store.findGraphLocked(plan.GraphID) != nil &&
+		store.mayRead(access, store.findGraphLocked(plan.GraphID)):
 		// Approving an approved plan again changes nothing.
-		body := encodeResponse(store.graphs[plan.GraphID])
+		body := encodeResponse(store.findGraphLocked(plan.GraphID))
 		store.mu.Unlock()
 		writeEncoded(w, http.StatusOK, body)
 		return
@@ -534,7 +536,7 @@ func writeEncoded(w http.ResponseWriter, status int, body []byte) {
 
 func (store *workGraphStore) writeGraph(w http.ResponseWriter, status int, graphID string) {
 	store.mu.Lock()
-	body := encodeResponse(store.graphs[graphID])
+	body := encodeResponse(store.findGraphLocked(graphID))
 	store.mu.Unlock()
 	writeEncoded(w, status, body)
 }
@@ -560,7 +562,12 @@ func (store *workGraphStore) listGraphs(w http.ResponseWriter, r *http.Request) 
 func (store *workGraphStore) reportGraph(w http.ResponseWriter, r *http.Request) {
 	access := accessFor(r)
 	store.mu.Lock()
-	stored := store.graphs[strings.ToLower(r.PathValue("id"))]
+	stored, _, err := store.graphLocked(strings.ToLower(r.PathValue("id")))
+	if err != nil {
+		store.mu.Unlock()
+		writeGraphReadError(w, err)
+		return
+	}
 	if stored == nil || !store.mayRead(access, stored) {
 		store.mu.Unlock()
 		http.NotFound(w, r)
@@ -600,10 +607,20 @@ func (store *workGraphStore) changeAfterCommit(
 ) {
 	access := accessFor(r)
 	store.mu.Lock()
-	graph := store.graphs[strings.ToLower(r.PathValue("id"))]
+	graph, archived, err := store.graphLocked(strings.ToLower(r.PathValue("id")))
+	if err != nil {
+		store.mu.Unlock()
+		writeGraphReadError(w, err)
+		return
+	}
 	if graph == nil || !store.mayRead(access, graph) {
 		store.mu.Unlock()
 		http.NotFound(w, r)
+		return
+	}
+	if archived {
+		store.mu.Unlock()
+		http.Error(w, "this work graph is archived: it finished and can no longer change", http.StatusConflict)
 		return
 	}
 	if !access.mayDispatchTo(graph.WorkerID) {

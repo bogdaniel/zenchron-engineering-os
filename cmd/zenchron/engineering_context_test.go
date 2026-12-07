@@ -18,7 +18,8 @@ func (harness *obligationHarness) finishedGraph(id, objectiveID, file string, ti
 	graphs := harness.store.graphs
 	graphs.mu.Lock()
 	defer graphs.mu.Unlock()
-	graph := &workGraph{ID: id, ObjectiveID: objectiveID, Status: graphCompleted, Repository: repository,
+	// Finished just now, so it stays live until archiving's idle time passes (#744).
+	graph := &workGraph{ID: id, ObjectiveID: objectiveID, Status: graphCompleted, Repository: repository, UpdatedAt: time.Now(),
 		Units: []workUnit{{planUnit: planUnit{Key: "api", Kind: unitProduce}}}}
 	for index, title := range titles {
 		graph.Messages = append(graph.Messages, graphMessage{Type: messageFinding, From: "check", To: []string{"api"},

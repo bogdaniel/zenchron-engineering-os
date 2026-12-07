@@ -137,7 +137,7 @@ func (store *regressionStore) add(items []regressionObligation) {
 // candidate changed are the components the criterion is known to depend on.
 func (store *workGraphStore) obligationsFromDelivery(run agentRun, item objective) []regressionObligation {
 	store.mu.Lock()
-	graph := store.graphs[run.GraphID]
+	graph := store.findGraphLocked(run.GraphID)
 	var integrate *workUnit
 	if graph != nil {
 		for index := range graph.Units {
@@ -194,7 +194,7 @@ func (store *workGraphStore) applicableObligations(run agentRun) []regressionObl
 		return nil
 	}
 	store.mu.Lock()
-	graph := store.graphs[run.GraphID]
+	graph := store.findGraphLocked(run.GraphID)
 	objectiveID := ""
 	if graph != nil {
 		objectiveID = graph.ObjectiveID
