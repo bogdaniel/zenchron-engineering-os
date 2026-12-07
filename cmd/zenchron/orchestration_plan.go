@@ -202,6 +202,10 @@ func (proposal *planProposal) problems(agents map[string]agentProfile) []string 
 
 // assignmentProblems checks what each kind of unit may depend on and who may execute it. The
 // dependencies are already known to exist and to be acyclic.
+// missingIntegrationReview is the plan problem for an integrated candidate that nothing reviews.
+const missingIntegrationReview = "a plan needs a review unit that depends on the integrate unit; " +
+	"the integrated candidate is published only after an independent review accepts it"
+
 func (proposal *planProposal) assignmentProblems(units map[string]planUnit, agents map[string]agentProfile) []string {
 	var problems []string
 	add := func(format string, arguments ...any) { problems = append(problems, fmt.Sprintf(format, arguments...)) }
@@ -260,7 +264,7 @@ func (proposal *planProposal) assignmentProblems(units map[string]planUnit, agen
 	}
 	// Publication requires an accepted independent review of the integrated candidate (publicationBindingLocked).
 	if integrators == 1 && integrationReviews == 0 {
-		add("a plan needs a review unit that depends on the integrate unit; the integrated candidate is published only after an independent review accepts it")
+		add(missingIntegrationReview)
 	}
 	return problems
 }

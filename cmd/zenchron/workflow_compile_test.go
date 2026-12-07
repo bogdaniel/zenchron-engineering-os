@@ -63,7 +63,8 @@ func TestSavedWorkflowCompilesToVersionedObjectivePlan(t *testing.T) {
 			AgentID: harness.profile.ID, Acceptance: []string{"CSV is valid"}}},
 		{ID: "review", Type: "code-reviewer", Data: workflowNodeData{Label: "Review export", AgentID: harness.reviewer.ID}},
 		{ID: "merge", Type: "integrate", Data: workflowNodeData{Label: "Integrate"}},
-		{ID: "final", Type: "code-reviewer", Data: workflowNodeData{Label: "Final review", AgentID: harness.reviewer.ID}},
+		{ID: "final", Type: "code-reviewer", Data: workflowNodeData{Label: "Final review",
+			AgentID: harness.reviewer.ID}},
 	}
 	definition.Edges = []workflowEdge{{ID: "1", Source: "start", Target: "build"},
 		{ID: "2", Source: "build", Target: "review"}, {ID: "3", Source: "review", Target: "merge"},
@@ -106,7 +107,8 @@ func TestSavedWorkflowCompilesToVersionedObjectivePlan(t *testing.T) {
 		return plan
 	}
 	first := propose()
-	if first.WorkflowVersion != definition.Version || first.WorkflowMode != workflowModeCompiled || len(first.Units) != 4 || first.Units[0].Title != "Implement export" ||
+	if first.WorkflowVersion != definition.Version || first.WorkflowMode != workflowModeCompiled ||
+		len(first.Units) != 4 || first.Units[0].Title != "Implement export" ||
 		first.Units[0].AgentID != harness.profile.ID || first.Units[0].Acceptance[0] != "CSV is valid" {
 		t.Fatalf("compiled objective plan = %#v", first)
 	}
@@ -117,9 +119,11 @@ func TestSavedWorkflowCompilesToVersionedObjectivePlan(t *testing.T) {
 		len(second.Units[0].Acceptance) != 2 {
 		t.Fatalf("workflow edit did not change pinned compiled plan: first=%#v second=%#v", first, second)
 	}
-	manual := fmt.Sprintf(`{"project_id":%q,"workflow_id":%q,"plan":{"summary":"unrelated","max_parallel":1,"units":[%s,%s,%s]}}`,
+	manual := fmt.Sprintf(`{"project_id":%q,"workflow_id":%q,`+
+		`"plan":{"summary":"unrelated","max_parallel":1,"units":[%s,%s,%s]}}`,
 		testProjectID, definition.ID, unitJSON("manual", unitProduce, harness.profile.ID),
-		unitJSON("integrate", unitIntegrate, "", "manual"), unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate"))
+		unitJSON("integrate", unitIntegrate, "", "manual"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate"))
 	_, response := harness.propose(manual)
 	body, _ := io.ReadAll(response.Body)
 	_ = response.Body.Close()
@@ -251,5 +255,49 @@ func TestPlannerWorkflowGuidanceRejectsOversizedDefinition(t *testing.T) {
 	if _, err := plannerWorkflowGuidance(definition); err == nil ||
 		!strings.Contains(err.Error(), "planner guidance limit") {
 		t.Fatalf("oversized planner guidance error = %v, want explicit size limit", err)
+	}
+}
+
+// The default workflow from POST /api/v1/workflows, once its nodes have profiles, compiles to a plan that reviews the
+// integrated candidate; without that final review it reports how to fix the workflow.
+func TestDefaultWorkflowCompilesToAPlanWithTheFinalReview(t *testing.T) {
+	harness := newGraphHarness(t)
+	created := harness.call(http.MethodPost, "/api/v1/workflows", `{"name":"Default","description":"Default graph"}`)
+	var definition workflow
+	if err := json.NewDecoder(created.Body).Decode(&definition); err != nil || created.Code != http.StatusCreated {
+		t.Fatalf("create workflow: decode error %v, HTTP %d", err, created.Code)
+	}
+	for index, node := range definition.Nodes {
+		switch node.Type {
+		case "agent-task":
+			definition.Nodes[index].Data.AgentID = harness.profile.ID
+		case "code-reviewer":
+			definition.Nodes[index].Data.AgentID = harness.reviewer.ID
+		}
+	}
+	proposal, problems := compileWorkflow(definition, harness.store.graphs.agentProfiles())
+	if len(problems) != 0 {
+		t.Fatalf("default workflow compile problems = %v", problems)
+	}
+	units := map[string]planUnit{}
+	for _, unit := range proposal.Units {
+		units[unit.Key] = unit
+	}
+	reviewsIntegration := false
+	for _, unit := range proposal.Units {
+		if unit.Kind == unitReview && len(unit.DependsOn) == 1 && units[unit.DependsOn[0]].Kind == unitIntegrate {
+			reviewsIntegration = true
+		}
+	}
+	if !reviewsIntegration {
+		t.Fatalf("default workflow plan has no review of the integrated candidate: %#v", proposal.Units)
+	}
+
+	withoutReview := definition
+	withoutReview.Nodes = definition.Nodes[:len(definition.Nodes)-1]
+	withoutReview.Edges = definition.Edges[:len(definition.Edges)-1]
+	_, problems = compileWorkflow(withoutReview, harness.store.graphs.agentProfiles())
+	if !strings.Contains(strings.Join(problems, " "), "add a Code Reviewer node after Integrate") {
+		t.Fatalf("workflow without a final review problems = %v", problems)
 	}
 }
