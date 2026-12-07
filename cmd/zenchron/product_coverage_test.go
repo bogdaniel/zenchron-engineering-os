@@ -40,7 +40,13 @@ func TestRequirementCoverageAcceptanceAndChangeImpact(t *testing.T) {
 	if code, _ := call(http.MethodPost, accept, `{"expected_revision":1,"evidence":"Checked"}`); code != http.StatusConflict {
 		t.Fatalf("accepting an incomplete objective = %d, want 409", code)
 	}
+	// A parent cannot be completed over an open child (#624), but a child may reopen after its parent completed.
+	if code, _ := call(http.MethodPatch, "/api/v1/objectives/"+objectiveID, `{"status":"completed"}`); code != http.StatusConflict {
+		t.Fatalf("completing a parent with an open child = %d, want 409", code)
+	}
+	call(http.MethodPatch, "/api/v1/objectives/"+child.ID, `{"status":"completed"}`)
 	_, done := call(http.MethodPatch, "/api/v1/objectives/"+objectiveID, `{"status":"completed"}`)
+	call(http.MethodPatch, "/api/v1/objectives/"+child.ID, `{"status":"in_progress"}`)
 	if code, _ := call(http.MethodPost, accept, `{"expected_revision":`+strconv.Itoa(done.Revision)+`,"evidence":"Checked"}`); code != http.StatusConflict {
 		t.Fatalf("accepting with an open child = %d, want 409", code)
 	}
