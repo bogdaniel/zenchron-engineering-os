@@ -417,6 +417,19 @@ func (store *objectiveStore) contribute(access requestAccess, id, kind, productI
 	return item, 0, nil
 }
 
+// deliveredRunIDs names the runs whose merge is recorded as a work item's delivery.
+func (store *objectiveStore) deliveredRunIDs() map[string]bool {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	delivered := map[string]bool{}
+	for _, item := range store.items {
+		if item.Delivery != nil {
+			delivered[item.Delivery.RunID] = true
+		}
+	}
+	return delivered
+}
+
 // contributionTo finds the work item a proposal revision was approved into, with who approved it.
 // ponytail: scans every item; index receipts by proposal if products hold thousands of items.
 func (store *objectiveStore) contributionTo(storyID, proposalID string, revision int) (string, string, bool) {

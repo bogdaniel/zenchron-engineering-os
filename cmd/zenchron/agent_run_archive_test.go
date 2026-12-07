@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -36,7 +37,11 @@ func TestSettledRunsAreArchivedAndStayResolvable(t *testing.T) {
 	}
 	usageBefore := summarizeStoredRunUsage(store)
 
-	if archived, err := store.archiveSettled(map[string]bool{finished: true}); err != nil || archived != 1 {
+	// A merged run whose delivery is not recorded yet stays live; once recorded, it settles.
+	if archived, err := store.archiveSettled(map[string]bool{finished: true}, nil); err != nil || archived != 0 {
+		t.Fatalf("archive before the delivery was recorded = %d, %v", archived, err)
+	}
+	if archived, err := store.archiveSettled(map[string]bool{finished: true}, map[string]bool{settledID: true}); err != nil || archived != 1 {
 		t.Fatalf("archive = %d, %v; want only the idle run of the finished graph", archived, err)
 	}
 	if _, live := store.items[settledID]; live || len(store.items) != 2 {
@@ -87,7 +92,7 @@ func TestSettledRunsAreArchivedAndStayResolvable(t *testing.T) {
 	if _, live := again.items[settledID]; !live {
 		t.Fatal("the live copy of a run caught mid-archive was lost")
 	}
-	if archived, err := again.archiveSettled(map[string]bool{finished: true}); err != nil || archived != 1 || len(again.archived) != 1 {
+	if archived, err := again.archiveSettled(map[string]bool{finished: true}, map[string]bool{settledID: true}); err != nil || archived != 1 || len(again.archived) != 1 {
 		t.Fatalf("re-archiving = %d, %v; index holds %d", archived, err, len(again.archived))
 	}
 }
@@ -113,10 +118,57 @@ func TestArchivedRunsStillCountAgainstTheMonthlyBudget(t *testing.T) {
 	run.UpdatedAt = time.Now().UTC().Add(-2 * archiveIdle)
 	runs.items[api.ID] = run
 	runs.mu.Unlock()
-	if archived, err := runs.archiveSettled(map[string]bool{graph.ID: true}); err != nil || archived != 1 {
+	if archived, err := runs.archiveSettled(map[string]bool{graph.ID: true}, nil); err != nil || archived != 1 {
 		t.Fatalf("archive = %d, %v", archived, err)
 	}
 	if after := harness.store.graphs.monthRunsOfProduct(productID); before != 1 || after != before {
 		t.Fatalf("monthly runs %d before archiving, %d after", before, after)
+	}
+}
+
+// #744: what stays live and what settles, and an unreadable archive is an error, not a missing run.
+func TestSettledPredicateAndUnreadableArchive(t *testing.T) {
+	old := time.Now().UTC().Add(-2 * archiveIdle)
+	base := agentRun{Status: "succeeded", UpdatedAt: old}
+	openPR := base
+	openPR.GraphID, openPR.PullRequestURL = "g", "https://github.com/acme/shop/pull/1"
+	standalone := base
+	failedGraph := base
+	failedGraph.GraphID = "failed-graph"
+	running := base
+	running.Status = "running"
+	finished := map[string]bool{"g": true}
+	for name, test := range map[string]struct {
+		run  agentRun
+		want bool
+	}{"open pull request": {openPR, false}, "standalone, idle": {standalone, true}, "graph not finished": {failedGraph, false},
+		"running": {running, false}} {
+		if got := settled(test.run, finished, nil, time.Now().UTC()); got != test.want {
+			t.Errorf("%s: settled = %t, want %t", name, got, test.want)
+		}
+	}
+
+	path := filepath.Join(t.TempDir(), "agent-runs.json")
+	store := newAgentRunStore(newWorkerRegistry(), newAgentProfileStore())
+	store.path, store.archiveDir = path, path+".archive"
+	id := "a0000000000000000000000000000009"
+	item := maximalAgentRun(id)
+	item.MergeAudit, item.UpdatedAt = nil, old
+	store.items[id] = item
+	if archived, err := store.archiveSettled(nil, nil); err != nil || archived != 1 {
+		t.Fatalf("archive standalone = %d, %v", archived, err)
+	}
+	if err := os.Remove(filepath.Join(store.archiveDir, id+".json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := store.get(id); exists {
+		t.Fatal("an unreadable archived run was returned")
+	}
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/agent-runs/"+id, nil)
+	request.SetPathValue("id", id)
+	store.showRun(response, request)
+	if response.Code != http.StatusInternalServerError {
+		t.Fatalf("GET an unreadable archived run = %d, want 500", response.Code)
 	}
 }

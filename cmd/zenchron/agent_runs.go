@@ -653,7 +653,11 @@ func (store *agentRunStore) get(runID string) (agentRun, bool) {
 	if item, exists := store.items[runID]; exists {
 		return item, true
 	}
-	return store.archivedLocked(runID)
+	item, found, err := store.archivedLocked(runID)
+	if err != nil {
+		log.Printf("%v", err)
+	}
+	return item, found && err == nil
 }
 
 // unitRuns returns the runs that execute the units of one WorkGraph, by run id.
@@ -665,9 +669,13 @@ func (store *agentRunStore) unitRuns(graphID string) map[string]agentRun {
 		if _, live := runs[id]; entry.GraphID != graphID || live {
 			continue
 		}
-		if item, exists := store.archivedLocked(id); exists {
-			runs[id] = item
+		item, _, err := store.archivedLocked(id)
+		if err != nil {
+			// The graph's history then reports the run as missing, which reports show as unknown evidence.
+			log.Printf("%v", err)
+			continue
 		}
+		runs[id] = item
 	}
 	return runs
 }

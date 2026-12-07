@@ -2,14 +2,14 @@ package main
 
 import (
 	"fmt"
-
-	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 	"log"
 	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 const (
@@ -26,6 +26,8 @@ const (
 
 // runArchiveIndex names every archived run with what rollups need from it: its WorkGraph, creation time and provider
 // usage. Costs and usage are summed from the index alone; a run's full record is read only when it is asked for.
+// ponytail: the index is rewritten whole on each pass, about 150 bytes a run, so it fits the 16 MiB state file for
+// roughly 100,000 archived runs; shard it by month before installs approach that.
 type runArchiveIndex struct {
 	Version int                    `json:"version"`
 	Runs    map[string]archivedRun `json:"runs"`
@@ -59,35 +61,43 @@ func (store *agentRunStore) openArchiveLocked() error {
 	return nil
 }
 
-// archivedLocked reads one archived run, or reports that there is none.
-func (store *agentRunStore) archivedLocked(id string) (agentRun, bool) {
+// archivedLocked reads one archived run. found is false when the run was never archived; an archived run whose record
+// cannot be read is an error, never reported as missing, so evidence is not silently skipped.
+func (store *agentRunStore) archivedLocked(id string) (agentRun, bool, error) {
 	if _, archived := store.archived[id]; !archived {
-		return agentRun{}, false
+		return agentRun{}, false, nil
 	}
 	if store.archiveDir == "" {
 		item, exists := store.archive[id]
-		return item, exists
+		if !exists {
+			return agentRun{}, true, fmt.Errorf("archived agent run %s is missing", id)
+		}
+		return item, true, nil
 	}
 	var item agentRun
 	exists, err := loadStateFileWithLimit(filepath.Join(store.archiveDir, id+".json"), &item, maxStoredRunBytes)
-	if err != nil || !exists {
-		log.Printf("could not read archived agent run %s: %v", id, err)
-		return agentRun{}, false
+	if err == nil && !exists {
+		err = fmt.Errorf("its record is missing")
 	}
-	return item, true
+	if err != nil {
+		return agentRun{}, true, fmt.Errorf("read archived agent run %s: %w", id, err)
+	}
+	return item, true, nil
 }
 
-// settled reports whether a run can no longer change: it is not running, and either its WorkGraph has finished or,
-// for a run outside any graph, it has been idle long enough that nothing will act on it again.
-func settled(item agentRun, finishedGraphs map[string]bool, now time.Time) bool {
-	if activeRun(item) || item.PublishOnly {
+// settled reports whether a run can no longer change: it is not running or publishing; an unmerged pull request it
+// opened is closed only by a merge recorded here, so such a run stays live; a merged graph run's delivery is already
+// recorded on its work item; its WorkGraph is completed or cancelled (a failed graph can still be retried); and it has
+// been idle long enough that every scan of recent live runs has seen it.
+func settled(item agentRun, finishedGraphs, deliveredRuns map[string]bool, now time.Time) bool {
+	switch {
+	case activeRun(item) || item.PublishOnly:
 		return false
-	}
-	if item.GraphID != "" {
-		return finishedGraphs[item.GraphID] && now.Sub(item.UpdatedAt) >= archiveIdle
-	}
-	// An open pull request may still be merged through Zenchron, which records on the run.
-	if item.PullRequestURL != "" && item.MergeAudit == nil && item.Status == "succeeded" {
+	case item.PullRequestURL != "" && item.MergeAudit == nil && item.Status == "succeeded":
+		return false
+	case item.GraphID != "" && item.MergeAudit != nil && !deliveredRuns[item.ID]:
+		return false
+	case item.GraphID != "" && !finishedGraphs[item.GraphID]:
 		return false
 	}
 	return now.Sub(item.UpdatedAt) >= archiveIdle
@@ -97,13 +107,13 @@ func settled(item agentRun, finishedGraphs map[string]bool, now time.Time) bool 
 // its own file and the index before it leaves live state, so an interruption at any point loses nothing: a run is
 // always live, archived, or both, and both resolves to the live copy. Nothing is deleted. finishedGraphs is computed
 // by the caller from the graph store, which is locked before this store.
-func (store *agentRunStore) archiveSettled(finishedGraphs map[string]bool) (int, error) {
+func (store *agentRunStore) archiveSettled(finishedGraphs, deliveredRuns map[string]bool) (int, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	now := time.Now().UTC()
 	var ids []string
 	for id, item := range store.items {
-		if settled(item, finishedGraphs, now) {
+		if settled(item, finishedGraphs, deliveredRuns, now) {
 			ids = append(ids, id)
 		}
 	}
@@ -158,11 +168,16 @@ func (store *agentRunStore) showRun(w http.ResponseWriter, r *http.Request) {
 	id := strings.ToLower(r.PathValue("id"))
 	store.mu.Lock()
 	item, live := store.items[id]
-	archived := false
+	archived, err := false, error(nil)
 	if !live {
-		item, archived = store.archivedLocked(id)
+		item, archived, err = store.archivedLocked(id)
 	}
 	store.mu.Unlock()
+	if err != nil {
+		log.Printf("%v", err)
+		http.Error(w, "the archived run could not be read", http.StatusInternalServerError)
+		return
+	}
 	if (!live && !archived) || !accessFor(r).allows(item.Repository) {
 		http.NotFound(w, r)
 		return
@@ -190,4 +205,16 @@ func (store *agentRunStore) graphUsage(graphID string) map[string]archivedRun {
 		}
 	}
 	return usage
+}
+
+// hasLiveRuns reports whether any run of a WorkGraph is still in live state.
+func (store *agentRunStore) hasLiveRuns(graphID string) bool {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	for _, item := range store.items {
+		if item.GraphID == graphID {
+			return true
+		}
+	}
+	return false
 }
