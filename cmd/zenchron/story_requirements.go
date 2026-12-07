@@ -114,7 +114,7 @@ func (store *storyStore) admitDiscoveriesLocked(item *story) bool {
 			pass.Status, pass.Problems = "failed", []string{"The agent reported no discovery result: " + cmp.Or(errorText(err), "the result carried none")}
 		default:
 			_, received := store.discoveryInput(*item, *pass)
-			pass.Status, pass.Problems = "admitted", append(item.admitDiscovery(*result.Discovery, run, received),
+			pass.Status, pass.Problems = "admitted", append(item.admitDiscovery(*result.Discovery, run, *pass, received),
 				item.admitSuggestions(result.Discovery.Objectives, run, *pass)...)
 		}
 	}
@@ -123,7 +123,7 @@ func (store *storyStore) admitDiscoveriesLocked(item *story) bool {
 
 // admitDiscovery adds the valid proposals of one result and returns why any were dropped. Questions become
 // question entries authored by the agent; they never replace client statements.
-func (item *story) admitDiscovery(result discoveryResult, run agentRun, received []storyEntry) []string {
+func (item *story) admitDiscovery(result discoveryResult, run agentRun, pass storyDiscovery, received []storyEntry) []string {
 	var problems []string
 	// Sources must come from the entries the run actually received: not entries appended while it ran, nor entries
 	// left out because the context limit was reached.
@@ -134,6 +134,12 @@ func (item *story) admitDiscovery(result discoveryResult, run agentRun, received
 		// #632: a repeated pass must not restate requirements the story already holds; a refinement is a new wording.
 		if existing, repeated := item.liveRequirementStating(proposed.Statement); repeated {
 			problems = append(problems, fmt.Sprintf("Dropped %q: it repeats requirement %s", truncateUTF8(proposed.Statement, 80), existing))
+			continue
+		}
+		if proposed.Revises != "" {
+			if err := item.reviseRequirement(proposed, run, pass, entries, now); err != nil {
+				problems = append(problems, fmt.Sprintf("Dropped revision %q: %s", truncateUTF8(proposed.Statement, 80), err))
+			}
 			continue
 		}
 		if err := cmp.Or(checkRequirementText(proposed.Statement, criteria), checkRequirementSources(proposed.Sources, entries)); err != nil ||
@@ -166,6 +172,42 @@ func (item *story) admitDiscovery(result discoveryResult, run agentRun, received
 		item.Entries = append(item.Entries, entry)
 	}
 	return problems
+}
+
+// reviseRequirement appends one agent-proposed revision to the requirement with id, leaving its earlier revisions
+// untouched: a confirmed revision stays the confirmed record until a person confirms the new one. The requirement must
+// be one the pass was shown, unchanged since then, so a person's edit made while the run worked is never overtaken.
+func (item *story) reviseRequirement(proposed proposedRequirement, run agentRun, pass storyDiscovery,
+	entries map[string]string, now time.Time) error {
+	id, criteria := proposed.Revises, slices.Clone(proposed.AcceptanceCriteria)
+	index := slices.IndexFunc(item.Requirements, func(existing requirement) bool { return existing.ID == id })
+	if index < 0 {
+		return fmt.Errorf("it revises unknown requirement %q", truncateUTF8(id, 40))
+	}
+	target := item.Requirements[index]
+	if pinned, shown := pass.RequirementRevisions[id]; !shown || pinned != len(target.Revisions) {
+		return fmt.Errorf("requirement %s changed since the pass read it", id)
+	}
+	if err := cmp.Or(checkRequirementText(proposed.Statement, criteria), checkRequirementSources(proposed.Sources, entries)); err != nil {
+		return err
+	}
+	status := requirementProposed
+	if proposed.Conflict {
+		status = requirementConflicting
+	}
+	for _, source := range proposed.Sources {
+		if !slices.Contains(target.Sources, source) {
+			target.Sources = append(slices.Clone(target.Sources), source)
+		}
+	}
+	target.Revisions = append(slices.Clone(target.Revisions), requirementRevision{Revision: len(target.Revisions) + 1,
+		Statement: strings.TrimSpace(proposed.Statement), AcceptanceCriteria: criteria, Status: status, By: "agent:" + run.AgentName, At: now})
+	if err := validRequirement(target, entries); err != nil {
+		return err
+	}
+	item.Requirements = slices.Clone(item.Requirements)
+	item.Requirements[index] = target
+	return nil
 }
 
 // saveRequirement records a person's requirement, or a person's revision or decision on an existing one.

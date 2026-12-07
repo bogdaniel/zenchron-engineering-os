@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const dashboardPort = Number((globalThis as typeof globalThis & {
   process?: { env?: Record<string, string | undefined> };
@@ -7,6 +7,7 @@ test.use({ baseURL: `http://127.0.0.1:${dashboardPort}`, locale: 'en-US', timezo
 
 const productID = 'c'.repeat(32);
 const now = '2026-01-15T12:00:00Z';
+const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
 // #594: Live empty and error states of the Objective v2 screens, from deterministic fixtures.
 for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 }]) {
@@ -101,3 +102,172 @@ test('Live agents loading state at 1672', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await expect(page).toHaveScreenshot('agents-live-loading-1672.png', { animations: 'disabled' });
 });
+
+// #594 / #277: Live Product Workspace objective states, each from intercepted API responses.
+const itemID = 'd'.repeat(32);
+const otherID = 'e'.repeat(32);
+const graphID = 'f'.repeat(32);
+const workItem = { id: itemID, title: 'Checkout payments', description: 'Take card payments at checkout.', owner: 'Alex Chen',
+  product: 'Shop', product_id: productID, status: 'in_progress', progress: 40, due_date: '', created_at: now, updated_at: now,
+  kind: 'task', parent_id: '', revision: 3, depends_on: [], blocked_by: [] };
+const catalog = { ...workItem, id: otherID, title: 'Product catalog', status: 'at_risk' };
+const delivery = { run_id: '1'.repeat(32), graph_id: graphID, pull_request_url: 'https://github.com/acme/shop/pull/42',
+  merge_commit: 'abcdef1234567890', merged_by: 'alex', merged_at: now, recorded_at: now };
+const graphUnit = (key: string, kind: string, state: string, extra = {}) => ({ key, kind, title: key, instructions: '',
+  acceptance: [], depends_on: [], capabilities: [], agent_name: kind === 'integrate' ? '' : 'Codex engineer', state, run_ids: [],
+  ...extra });
+const graphFor = (status: string, messages: unknown[] = [], plan_revision = 1) => ({ id: graphID, objective_id: itemID,
+  objective_title: workItem.title, plan_revision, revision: 5, status, project_name: 'shop', base_branch: 'main', max_parallel: 2,
+  created_at: now, updated_at: now, messages, units: [
+    graphUnit('payments', 'produce', status === 'completed' ? 'completed' : 'blocked',
+      status === 'completed' ? {} : { reason: 'Waiting for a decision from a person.' }),
+    graphUnit('integrate', 'integrate', status === 'completed' ? 'completed' : 'waiting',
+      status === 'completed' ? { pull_request_url: delivery.pull_request_url } : {}),
+  ] });
+const planFor = (revision: number, status: string) => ({ objective_id: itemID, revision, status, project_id: 'r'.repeat(32),
+  summary: 'One producer, then integrate.', max_parallel: 2, units: [], graph_id: revision === 1 ? graphID : undefined,
+  created_at: now, approved_by: 'alex' });
+const reportFor = (graphStatus: string, planStatus: string) => ({ graph_id: graphID, graph_revision: 5, objective_id: itemID,
+  objective_title: workItem.title, plan_revision: 1, status: graphStatus,
+  approved_plan: { revision: 1, status: planStatus, hash: 'h1', summary: 'One producer, then integrate.', approved_by: 'alex',
+    approved_at: now },
+  units: [{ key: 'payments', kind: 'produce', agent_name: 'Codex engineer', state: 'completed', run_ids: [], attempts: 1,
+    providers: ['codex-cli'], executions: [] }],
+  handoffs: [], decisions: [], outstanding_steps: [],
+  measurements: { unit_count: 2, run_count: 1, attempt_count: 1, failed_attempts: 0, review_rounds: 0, findings: 0,
+    remediation_passes: 0, decisions_requested: 0, decisions_resolved: 0, human_actions: 1, human_actions_complete: true,
+    max_concurrency: 1, runs_with_usage: 0, runs_with_cost: 0, unknown: [] },
+  pull_request_url: delivery.pull_request_url,
+  criteria: [{ unit: 'payments', criterion: 'Card payments succeed', status: planStatus === 'superseded' ? 'outstanding' : 'evidenced',
+    owner: 'payments', evidence: planStatus === 'superseded' ? []
+      : [{ kind: 'zenchron_verified', result: 'go test ./payments passed', source: 'worker' }] }] });
+
+/** A signed-in Live dashboard whose API answers with the given objective-page state. */
+async function routeLive(page: Page, state: { objectives?: unknown[]; objectivesStatus?: number; graphs?: unknown[];
+  plans?: unknown[]; report?: unknown }) {
+  await page.clock.install({ time: new Date(now) });
+  await page.route('**/api/v1/**', (route) => route.fulfill(json([])));
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill(json({ authenticated: true, local: true, login: 'E2E' })));
+  await page.route('**/api/v1/products', (route) => route.fulfill(json([{ id: productID, name: 'Shop', description: '',
+    repository_ids: [], created_at: now, updated_at: now }])));
+  await page.route('**/api/v1/objectives', (route) => state.objectivesStatus
+    ? route.fulfill({ status: state.objectivesStatus, body: 'invalid request origin' }) : route.fulfill(json(state.objectives ?? [])));
+  await page.route('**/api/v1/work-graphs', (route) => route.fulfill(json(state.graphs ?? [])));
+  await page.route(`**/api/v1/objectives/${itemID}/plans`, (route) => route.fulfill(json(state.plans ?? [])));
+  await page.route(`**/api/v1/work-graphs/${graphID}/report`, (route) => route.fulfill(json(state.report ?? {})));
+}
+
+async function expectStableCapture(page: Page, target: Locator, name: string) {
+  await target.scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expect(page).toHaveScreenshot(name, { animations: 'disabled' });
+}
+
+for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 }]) {
+  test(`Live objectives authorization denied at ${viewport.width}`, async ({ page }) => {
+    await routeLive(page, { objectivesStatus: 403 });
+    await page.setViewportSize(viewport);
+    await page.goto('/?mode=live#objectives');
+    const denied = page.getByRole('alert').filter({ hasText: "You don't have access to these objectives." });
+    await expect(denied).toContainText('ask an administrator');
+    await expect(page.getByText('Could not load objectives.')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Retry/ })).toHaveCount(0);
+    await expectStableCapture(page, denied, `objective-live-forbidden-${viewport.width}.png`);
+  });
+
+  test(`Live objective dependency blocked at ${viewport.width}`, async ({ page }) => {
+    await routeLive(page, { objectives: [{ ...workItem, status: 'blocked', depends_on: [otherID], blocked_by: [otherID] }, catalog] });
+    await page.setViewportSize(viewport);
+    await page.goto(`/?mode=live&objective=${itemID}&tab=structure#objectives`);
+    const structure = page.getByRole('region', { name: 'Structure' });
+    await expect(structure.getByText('Blocked by', { exact: true })).toBeVisible();
+    await expect(structure.getByRole('definition').filter({ hasText: /^Product catalog$/ })).toBeVisible();
+    await expectStableCapture(page, structure, `objective-live-blocked-${viewport.width}.png`);
+  });
+
+  test(`Live work graph with contradictory findings awaiting a decision at ${viewport.width}`, async ({ page }) => {
+    const finding = (id: string, from: string, title: string) => ({ id, type: 'finding', from, to: ['payments'], commit: 'a'.repeat(40),
+      title, body: title, severity: 'high', created_at: now });
+    const messages = [finding('m-1', 'review-security', 'Store the card token server-side'),
+      finding('m-2', 'review-compliance', 'Never store the card token'),
+      { id: 'm-3', type: 'decision_request', from: 'payments', body: 'The reviews disagree: store the card token or not?',
+        notes: ['Store it', 'Do not store it'], created_at: now }];
+    await routeLive(page, { objectives: [workItem], graphs: [graphFor('blocked', messages)], plans: [planFor(1, 'approved')] });
+    await page.setViewportSize(viewport);
+    await page.goto(`/?mode=live&objective=${itemID}&tab=plan#objectives`);
+    if (viewport.width === 390) {
+      await page.getByRole('tablist', { name: 'Work graph sections' }).getByRole('tab', { name: /^Decisions/ }).click();
+    }
+    const decision = page.getByRole('form', { name: 'Decision for payments' });
+    await expect(decision).toContainText('payments needs a decision');
+    await expect(decision).toContainText('The reviews disagree: store the card token or not?');
+    await expect(decision.getByRole('button', { name: 'Resolve decision' })).toBeVisible();
+    await expectStableCapture(page, decision, `objective-live-decision-pending-${viewport.width}.png`);
+  });
+
+  test(`Live delivery report for a superseded plan at ${viewport.width}`, async ({ page }) => {
+    await routeLive(page, { objectives: [workItem], graphs: [graphFor('completed')],
+      plans: [planFor(2, 'approved'), planFor(1, 'superseded')], report: reportFor('completed', 'superseded') });
+    await page.setViewportSize(viewport);
+    await page.goto(`/?mode=live&objective=${itemID}&tab=plan&graph_id=${graphID}#objectives`);
+    const report = page.getByRole('region', { name: 'Objective delivery report' });
+    await report.getByRole('button', { name: 'View delivery report' }).click();
+    await expect(report).toContainText('Approved plan revision 1 · superseded');
+    await expect(report.getByRole('list', { name: 'Acceptance criteria evidence' })).toContainText('Card payments succeed · outstanding');
+    await expectStableCapture(page, report.getByText(/Approved plan revision 1/), `objective-live-evidence-superseded-${viewport.width}.png`);
+  });
+
+  test(`Live GitHub issue synchronization conflict at ${viewport.width}`, async ({ page }) => {
+    await routeLive(page, { objectives: [{ ...workItem, github_issue: { repository: 'acme/shop', number: 101,
+      url: 'https://github.com/acme/shop/issues/101', title: 'Checkout payments', state: 'open', synced_at: now,
+      created_by_zenchron: true, sync_state: 'conflict', conflict_at: now, github_title: 'Checkout payments (edited)',
+      github_body: 'Card and wallet payments.' } }] });
+    await page.setViewportSize(viewport);
+    await page.goto(`/?mode=live&objective=${itemID}&tab=structure#objectives`);
+    const structure = page.getByRole('region', { name: 'Structure' });
+    const conflict = structure.getByRole('group', { name: 'GitHub issue text conflict' });
+    await expect(conflict).toContainText('“Checkout payments” · Take card payments at checkout.');
+    await expect(conflict).toContainText('“Checkout payments (edited)” · Card and wallet payments.');
+    await expect(conflict.getByRole('button', { name: 'Keep GitHub version' })).toBeEnabled();
+    await expect(conflict.getByRole('button', { name: 'Re-apply Zenchron version' })).toBeEnabled();
+    await expect(structure.getByRole('link', { name: 'acme/shop#101' })).toBeVisible();
+    await expectStableCapture(page, conflict, `objective-live-issue-conflict-${viewport.width}.png`);
+  });
+
+  test(`Live delivery completed at ${viewport.width}`, async ({ page }) => {
+    await routeLive(page, { objectives: [{ ...workItem, status: 'completed', progress: 100, delivery }],
+      graphs: [graphFor('completed')], plans: [planFor(1, 'approved')], report: reportFor('completed', 'approved') });
+    await page.setViewportSize(viewport);
+    await page.goto(`/?mode=live&objective=${itemID}&tab=plan#objectives`);
+    const report = page.getByRole('region', { name: 'Objective delivery report' });
+    await report.getByRole('button', { name: 'View delivery report' }).click();
+    await expect(report).toContainText('WorkGraph execution: completed');
+    await expect(report.getByRole('link', { name: delivery.pull_request_url }).first()).toBeVisible();
+    await expect(report.getByRole('list', { name: 'Acceptance criteria evidence' })).toContainText('Card payments succeed · evidenced');
+    await expectStableCapture(page, report.getByText('WorkGraph execution: completed'), `objective-live-delivered-${viewport.width}.png`);
+  });
+
+  test(`Live acceptance pending at ${viewport.width}`, async ({ page }) => {
+    await routeLive(page, { objectives: [{ ...workItem, status: 'completed', progress: 100, delivery }] });
+    await page.setViewportSize(viewport);
+    await page.goto(`/?mode=live&objective=${itemID}&tab=structure#objectives`);
+    const structure = page.getByRole('region', { name: 'Structure' });
+    await expect(structure).toContainText('Merged abcdef1 by alex');
+    await expect(structure).toContainText('Completed, not yet accepted');
+    await expect(structure.getByRole('textbox', { name: 'Acceptance evidence for Checkout payments' })).toBeVisible();
+    await expect(structure.getByRole('button', { name: 'Accept Checkout payments' })).toBeDisabled();
+    await expectStableCapture(page, structure.getByText('Completed, not yet accepted'), `objective-live-acceptance-pending-${viewport.width}.png`);
+  });
+
+  test(`Live accepted at ${viewport.width}`, async ({ page }) => {
+    await routeLive(page, { objectives: [{ ...workItem, status: 'completed', progress: 100, delivery, acceptance: {
+      accepted_by: 'alex', accepted_at: now, revision: 3, evidence: 'Paid with a test card', basis: 'work_graphs', graph_ids: [graphID] } }] });
+    await page.setViewportSize(viewport);
+    await page.goto(`/?mode=live&objective=${itemID}&tab=structure#objectives`);
+    const structure = page.getByRole('region', { name: 'Structure' });
+    const accepted = structure.getByText(/^Accepted by alex on/);
+    await expect(accepted).toContainText('revision 3 · 1 completed WorkGraph(s) · Paid with a test card');
+    await expect(structure.getByRole('button', { name: 'Accept Checkout payments' })).toHaveCount(0);
+    await expectStableCapture(page, accepted, `objective-live-accepted-${viewport.width}.png`);
+  });
+}

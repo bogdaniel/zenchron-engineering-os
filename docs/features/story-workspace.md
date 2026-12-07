@@ -100,6 +100,20 @@ flowchart LR
   questions are dropped and listed under the pass. Kept proposals are `proposed` (`conflicting` when the agent flags a
   contradiction) and are attributed to the agent. Agent questions become question entries authored `AI (<agent>)`.
   Original entries are never changed.
+- A follow-up pass revises only the requirements it names: a proposal with `revises: <requirement id>` appends one
+  `proposed` (or `conflicting`) revision to that requirement, keeping earlier revisions, including a confirmed one,
+  unchanged until a person confirms the new wording. Proposals without `revises` become new records, and a restated
+  requirement is dropped as a repeat. A revision of an unknown requirement, or of one changed since the pass read it,
+  is dropped and listed as a problem.
+- A confirmed requirement stays in force at its latest confirmed revision while a later revision is pending (an agent's
+  `proposed` or `conflicting` wording, or a person's edit of that wording). Coverage, proposal admission, the
+  revision a proposal pins, staleness checks and change impact all use this effective revision, so a pending revision
+  neither drops the requirement from coverage nor makes pinned proposals stale. A person confirming the pending
+  revision makes it the effective revision, which is a real change and flags work approved at the older one. A person
+  rejecting it appends the rejection to the history and leaves the earlier confirmed revision in force. A person
+  rejecting or reopening the confirmed revision itself takes effect at once. The story API returns each requirement's
+  `effective_revision` (0 when no confirmed revision is in force); the dashboard's proposal form lists requirements by
+  that revision and its wording, while the requirement list still shows the pending revision as pending.
 - A discovery run may instead end with `{"decision_request":{"question":"…","options":[…]}}` (2–4 options) when only
   a person can settle a choice (#625). The pass is recorded durably as `waiting_for_decision` with the question and
   options; the run itself has ended, so no worker is held, and no new pass starts on the story while one waits. A
@@ -172,6 +186,13 @@ flowchart LR
 - `go test ./cmd/zenchron -run TestStoryDiscovery -count=1`: read-only profile required, one pass at a time, story
   context and contract in the claimed prompt, invented sources dropped, agent questions added as entries, person-only
   confirmation with revision history and stale-write rejection.
+- `go test ./cmd/zenchron -run 'TestFollowUpDiscoveryRevisesOnlyTheAffectedRequirement|TestDiscoveryDropsRequirementsTheStoryAlreadyHolds' -count=1`:
+  one new proposed revision on the revised requirement with its confirmed revision intact, one new record, the other
+  requirements unchanged, unknown and stale revisions refused; the API JSON carries `effective_revision` 1 for the
+  revised requirement and 0 for the unconfirmed one.
+- `go test ./cmd/zenchron -run TestPendingRevisionKeepsTheConfirmedRequirementInForce -count=1`: with an agent revision
+  pending the requirement stays covered at its confirmed revision, new proposals are admitted and a proposal pinned
+  earlier approves; rejecting the pending wording keeps the confirmed revision; confirming it flags impact.
 - `go test ./cmd/zenchron -run 'TestStoryProposal|TestStoryDiscoverySuggests' -count=1`: confirmed-only proposals,
   merge moves requirements, revision-bound and single approval, pinned `requirement_refs`, agent suggestions filtered.
 - `TestContributionEdgesAndRecovery`: kind and cancelled refusals, identical retry, re-pinned revision, recovery of an
@@ -180,7 +201,9 @@ flowchart LR
   clearing acceptance; cross-product targets and a parent together with `objective_id` are refused.
 - `npm run test:e2e -- e2e/workspace-stories.spec.ts`: "a second Story adds its requirements to an existing
   Objective" approves through the card's "Approve into it"; proposal split, merge and approve in Live, then the Objective's
-  Structure card shows both requirements. The discovery test runs on the isolated real worker with the
+  Structure card shows both requirements. "Live proposal form keeps a confirmed requirement while an agent revision
+  is pending" reads the server's `effective_revision`, appends an agent revision to the response, and checks the
+  pending wording shows as proposed while only the confirmed wording is offered in the proposal form. The discovery test runs on the isolated real worker with the
   fake Codex CLI (deterministic fixture; it proves the pipeline, not model extraction quality) and confirms the
   requirement in the UI. Also: against the isolated control plane, creates a story, records a
   conversation, question and linked answer, reloads, and checks no horizontal overflow at 390 px; Mock shows no Stories

@@ -85,7 +85,7 @@ export type WorkspaceView = {
 };
 
 export type WorkspaceEditable = Pick<Product, 'id' | 'name' | 'description' | 'repository_ids' | 'default_workflow_id'
-  | 'monthly_budget_cents'>;
+  | 'monthly_budget_cents' | 'workflow_history'>;
 
 /** Everything the Product Workspace layout needs. Operations a mode cannot perform are absent. */
 export type WorkspaceSource = {

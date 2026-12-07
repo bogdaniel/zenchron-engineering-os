@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { Badge, Button, MultiSelect, Select, TextInput } from '@mantine/core';
 import { livePageHref } from './livePageHref';
 import { authorName } from './StoryRequirements';
-import { storyRequest, storySchema } from './storiesData';
+import { confirmedRevision, storyRequest, storySchema } from './storiesData';
 import type { Proposal, Story } from './storiesData';
 
 const statusTone: Record<string, string> = { proposed: 'violet', approved: 'teal', rejected: 'red', merged: 'gray' };
@@ -19,7 +19,7 @@ function ProposalCard({ story, proposal, onSaved, workItems }:
   const [addTo, setAddTo] = useState('');
   const targets = workItems.filter((item) => item.kind === proposal.kind);
   const statements = new Map(story.requirements.map((item) =>
-    [item.id, item.revisions[item.revisions.length - 1].statement]));
+    [item.id, (confirmedRevision(item) ?? item.revisions[item.revisions.length - 1]).statement]));
   const base = `/api/v1/stories/${encodeURIComponent(story.id)}/proposals`;
   const others = story.proposals.filter((other) => other.id !== proposal.id && other.status === 'proposed');
 
@@ -96,7 +96,10 @@ function ProposalCard({ story, proposal, onSaved, workItems }:
 }
 
 function NewProposal({ story, onSaved }: { story: Story; onSaved: (story: Story) => void }) {
-  const confirmed = story.requirements.filter((item) => item.revisions[item.revisions.length - 1].status === 'confirmed');
+  const confirmed = story.requirements.flatMap((item) => {
+    const revision = confirmedRevision(item);
+    return revision ? [{ value: item.id, label: revision.statement }] : [];
+  });
   const [title, setTitle] = useState('');
   const [kind, setKind] = useState('objective');
   const [requirementIDs, setRequirementIDs] = useState<string[]>([]);
@@ -126,7 +129,7 @@ function NewProposal({ story, onSaved }: { story: Story; onSaved: (story: Story)
       data={[{ value: 'objective', label: 'Objective' }, { value: 'task', label: 'Task' }]} />
     <MultiSelect size="xs" label="Delivers confirmed requirements" value={requirementIDs} onChange={setRequirementIDs}
       placeholder={requirementIDs.length ? undefined : 'Choose requirements'}
-      data={confirmed.map((item) => ({ value: item.id, label: item.revisions[item.revisions.length - 1].statement }))} />
+      data={confirmed} />
     <Button type="submit" size="xs" loading={saving} disabled={!title.trim() || !requirementIDs.length}>Propose</Button>
     {error && <p role="alert" className="work-unit-failure">{error}</p>}
   </form>;
