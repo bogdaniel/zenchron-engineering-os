@@ -85,6 +85,16 @@ func (store *workGraphStore) runContext(run agentRun) string {
 	if len(unit.Acceptance) > 0 {
 		context.WriteString("\nAcceptance criteria:\n- " + strings.Join(unit.Acceptance, "\n- ") + "\n")
 	}
+	// #734: producers and reviewers keep behaviour already delivered for the product.
+	if objective, exists := store.objectives.get(graph.ObjectiveID); exists && objective.ProductID != "" && store.objectives.obligations != nil {
+		var obligations []regressionObligation
+		for _, obligation := range store.objectives.obligations.active(objective.ProductID, graph.Repository) {
+			if obligation.OriginGraph != graph.ID {
+				obligations = append(obligations, obligation)
+			}
+		}
+		context.WriteString(obligationContext(obligations))
+	}
 	context.WriteString(graph.inbox(unit, !policy.withholds(contextUpstreamHandoffs)))
 	if unit.Kind == unitProduce {
 		return context.String() + producerContract

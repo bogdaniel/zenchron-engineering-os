@@ -570,7 +570,9 @@ func (store *workGraphStore) reportGraph(w http.ResponseWriter, r *http.Request)
 		plan = &approved
 	}
 	store.mu.Unlock()
-	report := buildDeliveryReport(graph, store.runs.unitRuns(graph.ID), plan)
+	runs := store.runs.unitRuns(graph.ID)
+	report := buildDeliveryReport(graph, runs, plan)
+	report.Regressions = store.regressionReport(graph, runs)
 	report.observePullRequest(r.Context(), graph.Repository, store.runs.registry.github)
 	writeJSON(w, http.StatusOK, report)
 }

@@ -66,7 +66,16 @@ func (store *objectiveStore) reconcileDeliveries() {
 	// The whole map is kept: delivery also clears ancestors' acceptance, which a failed save must restore too.
 	snapshot := maps.Clone(store.items)
 	changed := false
+	var delivered []mergedCandidate
 	now := time.Now().UTC()
+	defer func() {
+		// #734: delivered browser-evidenced criteria become regression obligations; outside the objective lock, since
+		// creation reads the graph store. Creation is idempotent, so a failed save is retried next time.
+		for _, candidate := range delivered {
+			item, _ := store.items[candidate.objective]
+			store.obligations.add(graphs.obligationsFromDelivery(candidate.run, item))
+		}
+	}()
 	for _, candidate := range candidates {
 		item, exists := store.items[candidate.objective]
 		// A merge planned before the item's last scope change delivered a different scope.
@@ -83,6 +92,7 @@ func (store *objectiveStore) reconcileDeliveries() {
 		item.UpdatedAt = now
 		store.items[item.ID] = item
 		store.clearAncestorAcceptanceLocked(item.ParentID)
+		delivered = append(delivered, candidate)
 	}
 	if !changed {
 		return

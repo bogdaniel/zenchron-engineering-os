@@ -40,6 +40,10 @@ const reportSchema = z.object({
   publication_authority: z.object({ source_run_id: z.string(), graph_id: z.string(), graph_revision: z.number(),
     plan_revision: z.number(), plan_hash: z.string(), commit_sha: z.string(), by: z.string(), at: z.string(), attempt: z.number() }).optional(),
   pull_request_url: z.string().optional(),
+  regressions: z.array(z.object({ obligation: z.string(), criterion: z.string(), delivered_by: z.string(), commit: z.string(),
+    status: z.enum(['evidenced', 'claimed', 'outstanding', 'failed']),
+    evidence: z.array(z.object({ kind: z.string(), result: z.string(), source: z.string(), by: z.string().optional() })).nullable()
+      .transform((items) => items ?? []) })).nullable().optional().transform((items) => items ?? []),
   criteria: z.array(z.object({ unit: z.string(), criterion: z.string(), commit: z.string().optional(),
     status: z.enum(['evidenced', 'claimed', 'outstanding', 'failed']), owner: z.string(),
     evidence: z.array(z.object({ kind: z.string(), result: z.string(), source: z.string(), by: z.string().optional() })).nullable()
@@ -204,6 +208,11 @@ function ReportDetails({ loaded }: { loaded: LoadedReport }) {
     {report.unknown_evidence.length > 0 && <p className="objective-delivery-unknown">
       Unknown evidence: {report.unknown_evidence.map((item) => unknownEvidenceLabels[item] ?? item).join(', ')}.
     </p>}
+    {report.regressions.length > 0 && <><h5>Regression obligations</h5>
+      <ul aria-label="Regression obligations">{report.regressions.map((regression) =>
+        <li key={regression.obligation}>{regression.criterion} · delivered by {regression.delivered_by} · <b>{criterionLabels[regression.status]}</b>
+          {regression.evidence.length ? ` · ${regression.evidence.map((item) => `${evidenceLabels[item.kind] ?? item.kind}: ${item.result}`).join('; ')}`
+            : ` · needs fresh evidence on ${regression.commit.slice(0, 12)}`}</li>)}</ul></>}
     {report.criteria.length > 0 && <><h5>Acceptance criteria evidence</h5>
       <ul aria-label="Acceptance criteria evidence">{report.criteria.map((criterion, index) =>
         <li key={`${criterion.unit}-${index}`}>{criterion.unit} · {criterion.criterion} · <b>{criterionLabels[criterion.status]}</b>

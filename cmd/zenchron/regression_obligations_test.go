@@ -1,0 +1,188 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
+)
+
+// obligationHarness is a product with a delivery delegation whose objectives deliver through governed WorkGraphs.
+type obligationHarness struct {
+	*graphHarness
+	productID string
+}
+
+func newObligationHarness(t *testing.T) *obligationHarness {
+	harness := newGraphHarness(t)
+	productID := strings.Repeat("d", 32)
+	harness.store.graphs.objectives.products.items[productID] = product{ID: productID, Name: "Shop",
+		RepositoryIDs: []string{testProjectID}, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
+	expires := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	harness.call(http.MethodPut, "/api/v1/products/"+productID+"/delivery-delegation", `{"delegate":"`+delegate+`",
+		"repository_ids":["`+testProjectID+`"],"publish":true,"merge":true,"expires_at":"`+expires+`"}`)
+	return &obligationHarness{graphHarness: harness, productID: productID}
+}
+
+// deliverCandidate runs one objective of the product through produce, integrate, review and publication, the integrated
+// candidate changing file, and returns the published integrate run. browser names a browser acceptance criterion.
+func (harness *obligationHarness) deliverCandidate(title, file, candidate, browser string) agentRun {
+	t := harness.t
+	t.Helper()
+	response := harness.call(http.MethodPost, "/api/v1/objectives", `{"title":"`+title+`","product_id":"`+harness.productID+`"}`)
+	var item objective
+	if err := json.NewDecoder(response.Body).Decode(&item); err != nil || response.Code != http.StatusCreated {
+		t.Fatalf("create objective: %d %v", response.Code, err)
+	}
+	harness.objectiveID = item.ID
+	integrate := strings.Replace(unitJSON("integrate", unitIntegrate, "", "api"), `"acceptance":["integrate works"]`,
+		`"acceptance":["PR check: `+browser+` in a browser"]`, 1)
+	harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID), integrate,
+		unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+	diff := "diff --git a/" + file + " b/" + file + "\n+++ b/" + file + "\n+change\n"
+	harness.report(harness.claimUnit("api"), workerapi.AgentRunResult{CommitSHA: commit(1), BaseCommit: commit(9), Diff: &diff,
+		Output: "Done.", Verification: workerapi.VerificationPassed, Result: `{"handoff":{"summary":"api"}}`})
+	return harness.integrateAndPublish(candidate, diff)
+}
+
+// produce starts an objective of the product and hands off a change to file, leaving integration to the caller.
+func (harness *obligationHarness) produce(title, file, browser string) string {
+	t := harness.t
+	t.Helper()
+	response := harness.call(http.MethodPost, "/api/v1/objectives", `{"title":"`+title+`","product_id":"`+harness.productID+`"}`)
+	var item objective
+	if err := json.NewDecoder(response.Body).Decode(&item); err != nil || response.Code != http.StatusCreated {
+		t.Fatalf("create objective: %d %v", response.Code, err)
+	}
+	harness.objectiveID = item.ID
+	integrate := strings.Replace(unitJSON("integrate", unitIntegrate, "", "api"), `"acceptance":["integrate works"]`,
+		`"acceptance":["PR check: `+browser+` in a browser"]`, 1)
+	harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID), integrate,
+		unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+	diff := "diff --git a/" + file + " b/" + file + "\n+++ b/" + file + "\n+change\n"
+	harness.report(harness.claimUnit("api"), workerapi.AgentRunResult{CommitSHA: commit(1), BaseCommit: commit(9), Diff: &diff,
+		Output: "Done.", Verification: workerapi.VerificationPassed, Result: `{"handoff":{"summary":"api"}}`})
+	return diff
+}
+
+func (harness *obligationHarness) integrateAndPublish(candidate, diff string) agentRun {
+	harness.t.Helper()
+	return harness.publish(harness.integrate(candidate, diff), candidate, diff)
+}
+
+// integrate combines and reviews the candidate, leaving it awaiting publication, where operator checks run.
+func (harness *obligationHarness) integrate(candidate, diff string) agentRun {
+	harness.t.Helper()
+	integration := harness.claimUnit("integrate")
+	harness.report(integration, workerapi.AgentRunResult{CommitSHA: candidate, BaseCommit: commit(9), Diff: &diff, Output: "Merged.",
+		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
+	harness.verdict(harness.claimUnit("check"), candidate, `{"review":{"verdict":"accept"}}`)
+	run, _ := harness.store.get(integration.ID)
+	return run
+}
+
+func (harness *obligationHarness) publish(integration agentRun, candidate, diff string) agentRun {
+	harness.t.Helper()
+	harness.pullHead = candidate
+	harness.pullNumber++
+	harness.authorizePublication(integration.ID, candidate)
+	harness.report(harness.claimUnit("integrate"), workerapi.AgentRunResult{CommitSHA: candidate, BaseCommit: commit(9), Diff: &diff,
+		Output: "Merged.", Verification: workerapi.VerificationPassed, BranchPushed: true, Result: `{"integration":{}}`})
+	run, _ := harness.store.get(integration.ID)
+	return run
+}
+
+func (harness *obligationHarness) evidence(run agentRun, candidate, result, obligation string) {
+	harness.t.Helper()
+	body := `{"kind":"browser","commit_sha":"` + candidate + `","result":"` + result + `","summary":"Checked in a browser.","as_delegate":"` +
+		delegate + `","obligation":"` + obligation + `"}`
+	if response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/evidence", body); response.Code != http.StatusCreated {
+		harness.t.Fatalf("record %s evidence: %d %s", result, response.Code, response.Body.String())
+	}
+}
+
+func (harness *obligationHarness) gate(run agentRun, head string) string {
+	current, _ := harness.store.get(run.ID)
+	_, _, problem := harness.store.delegatedMergeCheck(requestAccess{user: localOperator}, delegate, "github.com/acme/platform",
+		current.PullRequestNumber, head)
+	return problem
+}
+
+// #734, the description-clamp regression: a browser-verified criterion delivered on style.css becomes an obligation.
+// Later work on style.css cannot merge until fresh evidence on its exact candidate shows the delivered behaviour still
+// holds; a detected regression is refused and remediated through the WorkGraph; work on other files is not bound by it.
+func TestRegressionObligationBlocksALaterChangeUntilFreshEvidence(t *testing.T) {
+	harness := newObligationHarness(t)
+	first := harness.deliverCandidate("Clamp descriptions", "style.css", commit(4), "descriptions are clamped to two lines")
+	harness.evidence(first, commit(4), "passed", "")
+	if problem := harness.gate(first, commit(4)); problem != "" {
+		t.Fatalf("the first delivery is refused: %s", problem)
+	}
+	if err := harness.store.recordMerge(first.ID, mergeRecord{By: "delegate:" + delegate, MergeCommit: commit(6), At: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	objectives := harness.store.graphs.objectives
+	objectives.reconcileDeliveries()
+	obligations := objectives.obligations.active(harness.productID, "github.com/acme/platform")
+	if len(obligations) != 1 || obligations[0].OriginCandidate != commit(4) || strings.Join(obligations[0].Files, ",") != "style.css" ||
+		!strings.Contains(obligations[0].Criterion, "clamped") {
+		t.Fatalf("obligations after delivery = %#v", obligations)
+	}
+	obligation := obligations[0].ID
+
+	// Later work on the same stylesheet: producers and reviewers are told about the obligation.
+	diff := harness.produce("Consolidate stylesheets", "style.css", "every page links one stylesheet")
+	producer := agentRun{GraphID: harness.graph().ID, UnitKey: "api"}
+	if context := harness.store.graphs.runContext(producer); !strings.Contains(context, "Regression obligations") ||
+		!strings.Contains(context, "clamped to two lines") {
+		t.Fatalf("the later run's context lacks the obligation:\n%s", context)
+	}
+	// Awaiting publication, the operator checks the candidate: its own criterion passes, the delivered one regressed.
+	second := harness.integrate(commit(7), diff)
+	harness.evidence(second, commit(7), "passed", "")
+	harness.evidence(second, commit(7), "failed", obligation)
+	report, _ := harness.deliveryReport(harness.graph().ID)
+	if len(report.Regressions) != 1 || report.Regressions[0].Status != criterionFailed || report.Regressions[0].Obligation != obligation {
+		t.Fatalf("regression report = %#v", report.Regressions)
+	}
+	// Governed remediation: an operator finding sends the candidate back; the new candidate needs evidence for both.
+	if response := harness.call(http.MethodPost, "/api/v1/work-graphs/"+harness.graph().ID+"/findings",
+		`{"candidate_sha":"`+commit(7)+`","title":"Descriptions lost their clamp","body":"Restore the two-line clamp."}`); response.Code != http.StatusOK {
+		t.Fatalf("operator finding = %d %s", response.Code, response.Body.String())
+	}
+	harness.report(harness.claimUnit("api"), workerapi.AgentRunResult{CommitSHA: commit(2), BaseCommit: commit(9), Diff: &diff,
+		Output: "Restored.", Verification: workerapi.VerificationPassed, Result: `{"handoff":{"summary":"api"}}`})
+	fixed := harness.publish(harness.integrate(commit(8), diff), commit(8), diff)
+	harness.evidence(fixed, commit(8), "passed", "")
+	// The obligation's earlier evidence (the first delivery's, and the failure on 7777) is no proof for 8888.
+	if problem := harness.gate(fixed, commit(8)); !strings.Contains(problem, "regression obligation "+obligation[:8]) {
+		t.Fatalf("the remediated candidate merged without re-verifying the obligation: %q", problem)
+	}
+	harness.evidence(fixed, commit(8), "passed", obligation)
+	if problem := harness.gate(fixed, commit(8)); problem != "" {
+		t.Fatalf("the verified remediation is refused: %s", problem)
+	}
+
+	// Work on an unrelated file is not bound by the obligation.
+	other := harness.deliverCandidate("Fix the README", "README.md", commit(5), "the README renders")
+	harness.evidence(other, commit(5), "passed", "")
+	if problem := harness.gate(other, commit(5)); problem != "" {
+		t.Fatalf("an unrelated change is bound by the obligation: %s", problem)
+	}
+
+	// Only a person retires an obligation, with a reason; its history is kept.
+	path := "/api/v1/regression-obligations/" + obligation + "/retire"
+	if code := harness.call(http.MethodPost, path, `{"reason":""}`).Code; code != http.StatusBadRequest {
+		t.Fatalf("retire without reason = %d", code)
+	}
+	if code := harness.call(http.MethodPost, path, `{"reason":"Descriptions are shown in full from now on."}`).Code; code != http.StatusOK {
+		t.Fatalf("retire = %d", code)
+	}
+	retired, _ := objectives.obligations.get(obligation)
+	if retired.Status != obligationRetired || len(retired.History) != 2 || len(objectives.obligations.active(harness.productID, "github.com/acme/platform")) != 0 {
+		t.Fatalf("retired obligation = %#v", retired)
+	}
+}

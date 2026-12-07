@@ -38,6 +38,8 @@ type deliveryReport struct {
 	PublicationAuthority *reportPublicationAuthority `json:"publication_authority,omitempty"`
 	// Criteria is every acceptance criterion with its evidence and status (#705, #707).
 	Criteria []reportCriterion `json:"criteria"`
+	// Regressions are the product's delivered criteria the integrated candidate must still meet (#734).
+	Regressions []reportRegression `json:"regressions"`
 }
 
 type reportPublicationAuthority struct {
