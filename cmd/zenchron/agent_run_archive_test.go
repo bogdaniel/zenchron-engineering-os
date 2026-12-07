@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,7 +18,7 @@ func TestSettledRunsAreArchivedAndStayResolvable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agent-runs.json")
 	store := newAgentRunStore(newWorkerRegistry(), newAgentProfileStore())
 	store.path, store.archiveDir = path, path+".archive"
-	old := time.Now().UTC().Add(-2 * archiveIdleGraphRun)
+	old := time.Now().UTC().Add(-2 * archiveIdle)
 	cost := 0.25
 	run := func(id, graph, status string, updated time.Time) agentRun {
 		item := maximalAgentRun(id)
@@ -88,5 +89,34 @@ func TestSettledRunsAreArchivedAndStayResolvable(t *testing.T) {
 	}
 	if archived, err := again.archiveSettled(map[string]bool{finished: true}); err != nil || archived != 1 || len(again.archived) != 1 {
 		t.Fatalf("re-archiving = %d, %v; index holds %d", archived, err, len(again.archived))
+	}
+}
+
+// #744: archiving a run does not return it to a delegation's monthly run budget.
+func TestArchivedRunsStillCountAgainstTheMonthlyBudget(t *testing.T) {
+	harness := newGraphHarness(t)
+	productID := strings.Repeat("d", 32)
+	objectives := harness.store.graphs.objectives
+	objectives.products.items[productID] = product{ID: productID, Name: "Shop", RepositoryIDs: []string{testProjectID},
+		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
+	item := objectives.items[harness.objectiveID]
+	item.ProductID = productID
+	objectives.items[harness.objectiveID] = item
+	graph := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"), unitJSON("integrate", unitIntegrate, "", "review-api")))
+	api := harness.claimUnit("api")
+	harness.report(api, workerapi.AgentRunResult{Status: "failed", BaseCommit: commit(9), Error: "The provider crashed."})
+	before := harness.store.graphs.monthRunsOfProduct(productID)
+	runs := harness.store
+	runs.mu.Lock()
+	run := runs.items[api.ID]
+	run.UpdatedAt = time.Now().UTC().Add(-2 * archiveIdle)
+	runs.items[api.ID] = run
+	runs.mu.Unlock()
+	if archived, err := runs.archiveSettled(map[string]bool{graph.ID: true}); err != nil || archived != 1 {
+		t.Fatalf("archive = %d, %v", archived, err)
+	}
+	if after := harness.store.graphs.monthRunsOfProduct(productID); before != 1 || after != before {
+		t.Fatalf("monthly runs %d before archiving, %d after", before, after)
 	}
 }

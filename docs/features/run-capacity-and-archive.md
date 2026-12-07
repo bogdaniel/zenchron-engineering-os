@@ -28,7 +28,8 @@ flowchart LR
   is archived. A run already admitted is never refused room.
 - Every reconcile archives settled runs, oldest first:
   - a run of a completed, cancelled or failed work graph, idle for an hour;
-  - a run outside any graph, idle for 30 days, unless it is a succeeded run with an unmerged pull request.
+  - a run outside any graph (planner, source check, discovery, issue batch), idle for an hour, unless it is a
+    succeeded run with an unmerged pull request.
   Running and publishing runs are never archived.
 - Archiving writes each run to `agent-runs.json.archive/<id>.json` and the index (graph, creation time, usage) before
   removing the run from live state. If it is interrupted, a run is live, archived, or both; the live copy wins and
@@ -37,7 +38,7 @@ flowchart LR
   - `get`, for merge audits, delivery reconciliation and regression obligation sources;
   - a graph's `unitRuns`, for delivery reports and graph history;
   - `GET /api/v1/agent-runs/{id}`, which marks them `archived`.
-  Costs and usage are summed from the index, so totals do not change and listings read no archived records.
+  Costs, usage and a delegation's monthly run budget are counted from the index, so totals do not change and listings read no archived records.
 - An archived run refuses changes with 409: it is settled.
 - Outstanding: work graphs and objective plans are not archived yet. Graph approval still uses the interim 75%
   size bound of the 16 MiB graph snapshot.

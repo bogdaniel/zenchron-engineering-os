@@ -289,6 +289,12 @@ func (store *workGraphStore) monthRunsOfProduct(productID string) int {
 			count++
 		}
 	}
+	// Archived runs still count against the delegation's monthly budget (#744).
+	for id, entry := range store.runs.archived {
+		if _, live := store.runs.items[id]; !live && graphIDs[entry.GraphID] && !entry.CreatedAt.Before(monthStart) {
+			count++
+		}
+	}
 	return count
 }
 

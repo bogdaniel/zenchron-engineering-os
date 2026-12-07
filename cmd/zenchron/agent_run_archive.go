@@ -19,10 +19,9 @@ const (
 	// maxLiveRuns is how many runs live state may hold so that all of them can reach their maximum, plus the one being
 	// admitted, within the run state file. Finished runs move to the archive to make room (#744).
 	maxLiveRuns = maxAgentRunStateFileSize/maxStoredRunBytes - 1
-	// archiveIdleGraphRun and archiveIdleStandaloneRun are how long a settled run stays live after its last change, so
-	// delivery reconciliation and anything reading recent runs has seen it first.
-	archiveIdleGraphRun      = time.Hour
-	archiveIdleStandaloneRun = 30 * 24 * time.Hour
+	// archiveIdle is how long a settled run stays live after its last change, so delivery reconciliation and anything
+	// else scanning recent live runs has seen it first; those scans run on every reconcile.
+	archiveIdle = time.Hour
 )
 
 // runArchiveIndex names every archived run with what rollups need from it: its WorkGraph, creation time and provider
@@ -85,13 +84,13 @@ func settled(item agentRun, finishedGraphs map[string]bool, now time.Time) bool 
 		return false
 	}
 	if item.GraphID != "" {
-		return finishedGraphs[item.GraphID] && now.Sub(item.UpdatedAt) >= archiveIdleGraphRun
+		return finishedGraphs[item.GraphID] && now.Sub(item.UpdatedAt) >= archiveIdle
 	}
 	// An open pull request may still be merged through Zenchron, which records on the run.
 	if item.PullRequestURL != "" && item.MergeAudit == nil && item.Status == "succeeded" {
 		return false
 	}
-	return now.Sub(item.UpdatedAt) >= archiveIdleStandaloneRun
+	return now.Sub(item.UpdatedAt) >= archiveIdle
 }
 
 // archiveSettled moves settled runs, oldest first, out of live state into the archive (#744). Each run is written to
