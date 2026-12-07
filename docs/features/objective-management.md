@@ -27,6 +27,8 @@ flowchart LR
     API -->|"read-only agent run; admitted on the next GET"| Runs[(agent-runs.json)]
     API -->|"admission reads each existing_issue · GET /repos/{owner}/{repo}/issues/{n}"| GitHub[GitHub issues API]
     API --> Store[(Versioned JSON snapshot)]
+    API -->|"binding change appends workflow_history {by, at, from, to, version}"| Store
+    Detail -->|"Structure tab: Workflow binding history list"| Source
     API --> Products[(products.json)]
     Products -->|Validate product id and resolve current name| API
     Page -->|Text, product, owner, status, due-quarter filters| Records[Filtered objective records]
@@ -192,7 +194,12 @@ flowchart LR
 - Workflow bindings (#626): the Live editor's **Workflow binding** sets `workflow_id` (Mock hides it). The Plan tab's
   **Use the effective workflow** strategy proposes with no explicit workflow; the server compiles the nearest bound
   workflow (item, then parent Objectives, then product default) and the revision shows "chosen by the ...". A broken
-  binding is reported, never replaced.
+  binding is reported, never replaced. If both an item and its product bind a workflow the item wins; an explicit
+  `workflow_id` on the proposal outranks both and is recorded as "request"; the plan pins the workflow version.
+- Binding history (#626): every create or `PATCH` that sets, changes or clears `workflow_id` appends
+  `{by, at, from, to, version}` to the item's `workflow_history`; entries are never rewritten. A caller who cannot
+  see the item gets 404 and nothing is recorded. The Structure tab lists the history oldest first (Live); Mock shows
+  illustrative entries on a sample Task and writes nothing.
 - Objective v2 dashboard (#624): New objective takes a Type (Objective, Task, Subtask) and a Parent limited to
   allowed kinds in the same product. `related` (API) links items that inform each other without ordering; the Structure
   card lists them as **Related** when there are any (`objective-hierarchy.spec.ts`). The editor changes Parent and **Depends on** (`depends_on`, same product, acyclic,
@@ -230,7 +237,8 @@ flowchart LR
   CLI; proves the pipeline, not decomposition quality).
 
 - `go test ./cmd/zenchron -run 'TestWorkflowBinding|TestProductDefaultWorkflow' -count=1` and
-  `npm run test:e2e -- e2e/workflow-binding.spec.ts` (Task plan compiled from its parent Objective's workflow).
+  `npm run test:e2e -- e2e/workflow-binding.spec.ts` (Task plan compiled from its parent Objective's workflow; Live
+  binding history list; Mock history at 390×844 with no writes).
 
 - `npm run test:e2e -- e2e/objective-hierarchy.spec.ts` (Live create-under-parent and navigation; Mock hierarchy at
   390×844 without overflow or API calls).
