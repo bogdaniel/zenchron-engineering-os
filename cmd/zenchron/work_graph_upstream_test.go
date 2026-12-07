@@ -90,10 +90,56 @@ func TestConflictingUpstreamCandidatesBlockTheDependentUntilRemediated(t *testin
 		t.Fatalf("remediation = run %s, prompt %q", remediation.ID, remediation.Prompt)
 	}
 	harness.handOff(remediation, commit(5), "knowledge")
+	if waiting := harness.unit("workspace-ui"); waiting.State != unitBlocked ||
+		waiting.Reason != "Waiting for the remediated upstream candidate to be accepted." {
+		t.Fatalf("dependent while the remediation awaits review = %s %q", waiting.State, waiting.Reason)
+	}
 	harness.verdict(harness.claimUnit("review-knowledge"), commit(5), acceptVerdict)
 	retried := harness.claimUnit("workspace-ui")
 	want := []workerapi.MergeInput{{Branch: repoIntel.Branch, Commit: commit(1)}, {Branch: knowledge.Branch, Commit: commit(5)}}
 	if retried.ID == ui.ID || !slices.Equal(retried.BuildOn, want) {
 		t.Fatalf("retried dependent = run %s build on %#v", retried.ID, retried.BuildOn)
+	}
+}
+
+// The upstream producer hands off again while a dependent run is queued on its earlier candidate: the worker refuses
+// the moved branch, and the dependent is blocked naming that producer, then rebuilt on the accepted new candidate.
+func TestDependentQueuedOnAnUpstreamThatHandsOffAgainIsRebuiltNotFailed(t *testing.T) {
+	harness := newGraphHarness(t)
+	harness.start(harness.planBody(
+		unitJSON("repo-intel", unitProduce, harness.profile.ID), unitJSON("knowledge", unitProduce, harness.second.ID),
+		unitJSON("review-repo-intel", unitReview, harness.reviewer.ID, "repo-intel"),
+		unitJSON("review-knowledge", unitReview, harness.reviewer.ID, "knowledge"),
+		unitJSON("workspace-ui", unitProduce, harness.profile.ID, "review-repo-intel", "review-knowledge"),
+		unitJSON("workspace-api", unitProduce, harness.second.ID, "review-repo-intel", "review-knowledge"),
+		unitJSON("integrate", unitIntegrate, "", "workspace-ui", "workspace-api")))
+	repoIntel, knowledge := harness.acceptedUpstream()
+	// workspace-ui's conflict sends knowledge back to work while workspace-api is still queued on commit(2).
+	ui := harness.claimUnit("workspace-ui")
+	harness.report(ui, workerapi.AgentRunResult{Status: "failed", TerminationReason: workerapi.TerminationMergeConflict,
+		Result: `{"integration":{"conflict_branch":"` + knowledge.Branch + `","conflict_files":["shared/index.ts"]}}`})
+	harness.handOff(harness.claimUnit("knowledge"), commit(5), "knowledge")
+	api := harness.claimUnit("workspace-api")
+	stale := []workerapi.MergeInput{{Branch: repoIntel.Branch, Commit: commit(1)}, {Branch: knowledge.Branch, Commit: commit(2)}}
+	if !slices.Equal(api.BuildOn, stale) {
+		t.Fatalf("queued dependent build on = %#v", api.BuildOn)
+	}
+	harness.report(api, workerapi.AgentRunResult{Status: "failed", TerminationReason: workerapi.TerminationWorkerError,
+		Error:  "An input branch no longer points at its admitted commit.",
+		Result: `{"integration":{"stale":["` + knowledge.Branch + `"]}}`})
+	graph := harness.graph()
+	blocked := graph.unit("workspace-api")
+	if blocked.State != unitBlocked || blocked.Failure != "" || !strings.Contains(blocked.Reason, `"knowledge"`) ||
+		graph.Status == graphFailed {
+		t.Fatalf("dependent after its upstream moved = %#v, graph %s", blocked, graph.Status)
+	}
+
+	harness.verdict(harness.claimUnit("review-knowledge"), commit(5), acceptVerdict)
+	want := []workerapi.MergeInput{{Branch: repoIntel.Branch, Commit: commit(1)}, {Branch: knowledge.Branch, Commit: commit(5)}}
+	for _, key := range []string{"workspace-ui", "workspace-api"} {
+		rebuilt := harness.claimUnit(key)
+		if rebuilt.ID == ui.ID || rebuilt.ID == api.ID || !slices.Equal(rebuilt.BuildOn, want) {
+			t.Fatalf("rebuilt %s = run %s build on %#v", key, rebuilt.ID, rebuilt.BuildOn)
+		}
 	}
 }

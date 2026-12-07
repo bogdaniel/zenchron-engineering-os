@@ -37,25 +37,64 @@ func (graph *workGraph) upstreamCandidates(unit *workUnit, runs map[string]agent
 	return inputs
 }
 
-// stoppedOnUpstreamConflict reports whether a producer's current run stopped because the upstream candidates it
-// builds on do not merge. Such a unit is blocked until one of those candidates changes; then it starts again.
-func stoppedOnUpstreamConflict(unit *workUnit, run agentRun, started bool) bool {
-	return unit.Kind == unitProduce && started && run.Status == "failed" &&
-		run.TerminationReason == workerapi.TerminationMergeConflict && len(run.BuildOn) > 0
+// stoppedOnUpstream reports whether a producer's current run stopped before its provider started because of the
+// upstream candidates it builds on: they do not merge, or an upstream branch moved (its producer handed off again)
+// after the run was created. Such a unit is blocked, never failed, until the upstream candidates change and are
+// accepted again; then it starts a fresh run on the new combination.
+func stoppedOnUpstream(unit *workUnit, run agentRun, started bool) bool {
+	if unit.Kind != unitProduce || !started || run.Status != "failed" || len(run.BuildOn) == 0 {
+		return false
+	}
+	return run.TerminationReason == workerapi.TerminationMergeConflict || len(upstreamMerge(run).Stale) > 0
 }
 
-func (graph *workGraph) upstreamConflictUnresolved(unit *workUnit, run agentRun, started bool, runs map[string]agentRun) bool {
-	return stoppedOnUpstreamConflict(unit, run, started) && slices.Equal(run.BuildOn, graph.upstreamCandidates(unit, runs))
+func upstreamMerge(run agentRun) *workerapi.MergeResult {
+	result, _ := parseUnitResult(run.Result)
+	return cmp.Or(result.Integration, &workerapi.MergeResult{})
 }
 
-func (graph *workGraph) upstreamConflictResolved(unit *workUnit, run agentRun, started bool, runs map[string]agentRun) bool {
-	return stoppedOnUpstreamConflict(unit, run, started) && !slices.Equal(run.BuildOn, graph.upstreamCandidates(unit, runs))
+// upstreamRebuildDue reports whether a unit stopped on its upstream candidates may start again: they changed.
+func (graph *workGraph) upstreamRebuildDue(unit *workUnit, run agentRun, started bool, runs map[string]agentRun) bool {
+	return stoppedOnUpstream(unit, run, started) && !slices.Equal(run.BuildOn, graph.upstreamCandidates(unit, runs))
+}
+
+// upstreamBlockReason says why a unit stopped on its upstream candidates is blocked, or "" when it may start again.
+func (graph *workGraph) upstreamBlockReason(unit *workUnit, run agentRun, started bool, runs map[string]agentRun) string {
+	if !stoppedOnUpstream(unit, run, started) {
+		return ""
+	}
+	conflict := run.TerminationReason == workerapi.TerminationMergeConflict
+	changed := !slices.Equal(run.BuildOn, graph.upstreamCandidates(unit, runs))
+	switch {
+	case conflict && !changed:
+		return graph.upstreamConflictReason(run)
+	case !changed:
+		return graph.movedUpstreamReason(run)
+	case graph.dependenciesSettled(unit, runs):
+		return ""
+	case conflict:
+		return "Waiting for the remediated upstream candidate to be accepted."
+	}
+	return graph.movedUpstreamReason(run)
+}
+
+// movedUpstreamReason names the upstream units whose branch moved after the run was created.
+func (graph *workGraph) movedUpstreamReason(run agentRun) string {
+	var owners []string
+	for _, branch := range upstreamMerge(run).Stale {
+		owner := "an upstream unit"
+		if producer := graph.producerOfBranch(branch); producer != nil {
+			owner = fmt.Sprintf("%q", producer.Key)
+		}
+		owners = append(owners, owner)
+	}
+	return truncateUTF8(fmt.Sprintf("The upstream candidate of %s changed after this run was queued. It starts again on "+
+		"the new candidate once that is accepted.", cmp.Or(strings.Join(owners, ", "), "an upstream unit")), 1500)
 }
 
 // upstreamConflictReason says which upstream candidate did not merge, in which files, and who must change it.
 func (graph *workGraph) upstreamConflictReason(run agentRun) string {
-	result, _ := parseUnitResult(run.Result)
-	merge := cmp.Or(result.Integration, &workerapi.MergeResult{})
+	merge := upstreamMerge(run)
 	owner := "an upstream unit"
 	if producer := graph.producerOfBranch(merge.ConflictBranch); producer != nil {
 		owner = fmt.Sprintf("%q", producer.Key)

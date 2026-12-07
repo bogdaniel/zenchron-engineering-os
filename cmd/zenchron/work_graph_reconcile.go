@@ -211,6 +211,10 @@ func (graph *workGraph) settled(unit *workUnit, runs map[string]agentRun) bool {
 	}
 }
 
+func (graph *workGraph) dependenciesSettled(unit *workUnit, runs map[string]agentRun) bool {
+	return !slices.ContainsFunc(unit.DependsOn, func(key string) bool { return !graph.settled(graph.unit(key), runs) })
+}
+
 func (graph *workGraph) producersSettled(runs map[string]agentRun) bool {
 	return !slices.ContainsFunc(graph.producers(), func(producer *workUnit) bool {
 		return !graph.settled(producer, runs)
@@ -232,15 +236,13 @@ func (graph *workGraph) frontier(runs map[string]agentRun, publishable bool) []u
 		if unit.Failure != "" || graph.upstreamFailed(unit) || (started && activeRun(run)) {
 			continue
 		}
-		dependenciesSettled := !slices.ContainsFunc(unit.DependsOn, func(key string) bool {
-			return !graph.settled(graph.unit(key), runs)
-		})
+		dependenciesSettled := graph.dependenciesSettled(unit, runs)
 		if unit.Kind == unitIntegrate {
 			dependenciesSettled = dependenciesSettled && graph.producersSettled(runs)
 		}
 		_, undecided := graph.openDecision(unit.Key)
 		switch {
-		case unit.Kind == unitProduce && (!started || unit.Restart || graph.upstreamConflictResolved(unit, run, started, runs)):
+		case unit.Kind == unitProduce && (!started || unit.Restart || graph.upstreamRebuildDue(unit, run, started, runs)):
 			if dependenciesSettled {
 				actions = append(actions, unitAction{unit.Key, actionStart})
 			}
@@ -498,8 +500,8 @@ func (graph *workGraph) unitState(unit *workUnit, runs map[string]agentRun, publ
 		return unitQueued, ""
 	case started && run.Status == "running":
 		return unitRunning, ""
-	case graph.upstreamConflictUnresolved(unit, run, started, runs):
-		return unitBlocked, graph.upstreamConflictReason(run)
+	case graph.upstreamBlockReason(unit, run, started, runs) != "":
+		return unitBlocked, graph.upstreamBlockReason(unit, run, started, runs)
 	case undecided:
 		return unitBlocked, "Waiting for a decision from a person."
 	case unit.Kind == unitIntegrate:

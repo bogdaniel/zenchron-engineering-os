@@ -148,8 +148,11 @@ func (store *workGraphStore) admit(graph *workGraph, unit *workUnit, runs map[st
 		graph.add(graphMessage{Type: messageFinding, From: zenchronSender, To: []string{unit.Key}, RunID: run.ID,
 			Attempt: run.Attempts, Commit: run.CommitSHA, Severity: "high", Title: "Verification failed on your commit",
 			Body: truncateUTF8(cmp.Or(verificationFindingPrefix+detail, "The worker's verification commands failed; run them and fix the cause."), 3500)})
-	case stoppedOnUpstreamConflict(unit, run, true):
+	case stoppedOnUpstream(unit, run, true) && run.TerminationReason == workerapi.TerminationMergeConflict:
 		graph.admitUpstreamConflict(unit, result, origin)
+	case stoppedOnUpstream(unit, run, true):
+		// An upstream producer handed off again after this run was created; nobody is at fault and the unit is
+		// rebuilt on the new candidate once it is accepted.
 	case run.Status != "succeeded":
 		unit.Failure = cmp.Or(run.Error, "The run failed.")
 	case unit.Kind == unitReview:
