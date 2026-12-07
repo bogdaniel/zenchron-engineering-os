@@ -91,8 +91,9 @@ type objectiveStore struct {
 }
 
 func newObjectiveStore(products *productStore) *objectiveStore {
-	obligations, _ := openRegressionStore("")
-	return &objectiveStore{items: make(map[string]objective), products: products, obligations: obligations}
+	// An in-memory obligation store reads no file, so it cannot fail.
+	return &objectiveStore{items: make(map[string]objective), products: products,
+		obligations: &regressionStore{items: map[string]regressionObligation{}}}
 }
 
 func openObjectiveStore(path string, products *productStore) (*objectiveStore, error) {

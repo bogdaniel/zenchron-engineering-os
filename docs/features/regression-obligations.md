@@ -30,6 +30,8 @@ flowchart LR
   - the files that candidate changed (its known components);
   - an `active` status and a history.
 
+  Obligations are derived on every reconciliation pass from each delivered item, outside any objective lock, and only
+  for saved deliveries. A failed save is retried, and deliveries made before obligations existed are covered.
   Creation is idempotent and survives a restart (`regression-obligations.json`).
 - **Change impact.** An obligation applies to a later integrated candidate of the same product and repository when
   any of these hold:
@@ -37,7 +39,9 @@ flowchart LR
   - the obligation's files are unknown;
   - the candidate's own changes are unknown.
 
-  Impact is never assumed away. It never applies to the graph that delivered it. Unrelated changes are not bound.
+  An empty diff counts as unknown. It never applies to the graph that delivered it, and changes to other files are not
+  bound. Components are the files the delivering candidate changed, so a change to a file they depend on is not seen
+  until repository dependency edges are used.
 - **Context.** Producers and reviewers of the product's other graphs see the active obligations as behaviour they
   must keep.
 - **Evidence.** A check of an obligation is recorded as browser evidence with `obligation` set. It is accepted only
@@ -50,8 +54,12 @@ flowchart LR
   on the integrated candidate. The Objective workspace shows them as "Regression obligations".
 - **Retirement.** Only a local or signed-in person can retire an obligation, with a reason. The obligation and its
   history are kept. `GET /api/v1/products/{id}/regression-obligations` lists active and retired ones.
-- **Limits.** Obligations come from browser-evidenced criteria; automated checks stay with each run's verification.
-  The operator's merge path is the person's decision and is not gated.
+- **Limits.**
+  - Obligations come from browser-evidenced criteria; automated checks stay with each run's verification.
+  - Only the delegated merge gate enforces obligations. A person merging is making that decision and is not gated;
+    the report shows any outstanding obligation.
+  - One passing browser record evidences every browser criterion of the integrate unit, so obligations from one
+    delivery share its evidence summary.
 
 ## Verification
 

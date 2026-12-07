@@ -69,6 +69,12 @@ func openRegressionStore(path string) (*regressionStore, error) {
 	if state.Version != stateFileVersion || state.Items == nil {
 		return nil, fmt.Errorf("load regression obligations: unsupported or invalid state")
 	}
+	for id, item := range state.Items {
+		if id != item.ID || !validHexID(item.ID) || !validProductID(item.ProductID) || len(item.History) == 0 ||
+			(item.Status != obligationActive && item.Status != obligationRetired) || item.Criterion == "" {
+			return nil, fmt.Errorf("load regression obligations: invalid record %q", id)
+		}
+	}
 	store.items = state.Items
 	return store, nil
 }
@@ -108,18 +114,20 @@ func (store *regressionStore) get(id string) (regressionObligation, bool) {
 func (store *regressionStore) add(items []regressionObligation) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	added := false
+	var added []string
 	for _, item := range items {
 		if _, known := store.items[item.ID]; !known {
-			store.items[item.ID], added = item, true
+			store.items[item.ID] = item
+			added = append(added, item.ID)
 		}
 	}
-	if !added {
+	if len(added) == 0 {
 		return
 	}
 	if err := store.persistLocked(); err != nil {
-		for _, item := range items {
-			delete(store.items, item.ID)
+		// Only what this call added is undone; obligations already known stay enforced.
+		for _, id := range added {
+			delete(store.items, id)
 		}
 		log.Printf("could not persist regression obligations; the next reconciliation retries: %v", err)
 	}
@@ -150,6 +158,8 @@ func (store *workGraphStore) obligationsFromDelivery(run agentRun, item objectiv
 		if !namesBrowserCheck(criterion) {
 			continue
 		}
+		// ponytail: one passing browser record evidences every browser criterion of the integrate unit, as the merge gate
+		// requires; record a check per criterion if criteria ever need separate provenance.
 		evidence := slices.IndexFunc(effectiveEvidence(run.Evidence), func(record runEvidence) bool {
 			return record.Kind == evidenceBrowser && record.CommitSHA == run.CommitSHA && record.Result == "passed" && record.Obligation == ""
 		})
@@ -170,7 +180,10 @@ func (store *workGraphStore) obligationsFromDelivery(run agentRun, item objectiv
 
 // applicableObligations returns the active obligations a candidate may break (#734): those of the run's product
 // whose known components the candidate changed. When the candidate's changes or an obligation's components are
-// unknown, the obligation applies: impact is never assumed away. The run's own graph delivers, not regresses.
+// unknown (no diff, an empty one, or no recorded files), the obligation applies. The run's own graph delivers, not
+// regresses.
+// ponytail: components are the files the delivering candidate changed, so a change to a file they depend on is not
+// seen; add the repository model's dependency edges when one exists.
 func (store *workGraphStore) applicableObligations(run agentRun) []regressionObligation {
 	if store.objectives == nil || store.objectives.obligations == nil {
 		return nil
@@ -193,7 +206,7 @@ func (store *workGraphStore) applicableObligations(run agentRun) []regressionObl
 		if obligation.OriginGraph == run.GraphID {
 			continue
 		}
-		if err != nil || !run.DiffAvailable || len(obligation.Files) == 0 ||
+		if err != nil || !run.DiffAvailable || len(changed) == 0 || len(obligation.Files) == 0 ||
 			slices.ContainsFunc(changed, func(file string) bool { return slices.Contains(obligation.Files, file) }) {
 			applicable = append(applicable, obligation)
 		}
@@ -205,7 +218,8 @@ func (store *workGraphStore) applicableObligations(run agentRun) []regressionObl
 func obligationProblem(run agentRun, applicable []regressionObligation, head string) string {
 	for _, obligation := range applicable {
 		if !slices.ContainsFunc(effectiveEvidence(run.Evidence), func(record runEvidence) bool {
-			return record.Obligation == obligation.ID && record.CommitSHA == head && record.Result == "passed"
+			return record.Obligation == obligation.ID && record.Kind == obligation.Method && record.CommitSHA == head &&
+				record.Result == "passed"
 		}) {
 			return fmt.Sprintf("regression obligation %s (%q, delivered by %q) needs fresh passed %s evidence on %s; record it with "+
 				"obligation %s", obligation.ID[:8], truncateUTF8(obligation.Criterion, 120), obligation.ObjectiveTitle,

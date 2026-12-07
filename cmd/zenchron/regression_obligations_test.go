@@ -186,3 +186,55 @@ func TestRegressionObligationBlocksALaterChangeUntilFreshEvidence(t *testing.T) 
 		t.Fatalf("retired obligation = %#v", retired)
 	}
 }
+
+// #734 edge cases: a correction on an empty run, a correction naming another obligation, evidence for an obligation
+// that does not apply, an unavailable diff (applies), a failed obligation save (nothing lost), and re-retiring.
+func TestRegressionObligationEdges(t *testing.T) {
+	harness := newObligationHarness(t)
+	first := harness.deliverCandidate("Clamp descriptions", "style.css", commit(4), "descriptions are clamped to two lines")
+	body := func(extra string) string {
+		return `{"kind":"browser","commit_sha":"` + commit(4) + `","result":"passed","summary":"Checked.","as_delegate":"` + delegate + `"` + extra + `}`
+	}
+	if code := harness.call(http.MethodPost, "/api/v1/agent-runs/"+first.ID+"/evidence", body(`,"supersedes":0,"reason":"x"`)).Code; code != http.StatusConflict {
+		t.Fatalf("correction on a run without evidence = %d, want 409", code)
+	}
+	harness.evidence(first, commit(4), "passed", "")
+	if err := harness.store.recordMerge(first.ID, mergeRecord{By: "delegate:" + delegate, MergeCommit: commit(6), At: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	objectives := harness.store.graphs.objectives
+	// A failed save keeps nothing half-made, and the next pass creates the obligation.
+	objectives.obligations.path = t.TempDir() + "/missing/dir/obligations.json"
+	objectives.reconcileDeliveries()
+	if count := len(objectives.obligations.active(harness.productID, "github.com/acme/platform")); count != 0 {
+		t.Fatalf("an unsaved obligation is enforced: %d", count)
+	}
+	objectives.obligations.path = ""
+	objectives.reconcileDeliveries()
+	obligations := objectives.obligations.active(harness.productID, "github.com/acme/platform")
+	if len(obligations) != 1 {
+		t.Fatalf("the obligation was not created on the next pass: %d", len(obligations))
+	}
+	// A later failed save of nothing new does not remove what exists.
+	objectives.obligations.add(obligations)
+	if len(objectives.obligations.active(harness.productID, "github.com/acme/platform")) != 1 {
+		t.Fatal("a known obligation was removed")
+	}
+	obligation := obligations[0].ID
+	other := harness.deliverCandidate("Fix the README", "README.md", commit(5), "the README renders")
+	if code := harness.call(http.MethodPost, "/api/v1/agent-runs/"+other.ID+"/evidence",
+		strings.Replace(body(`,"obligation":"`+obligation+`"`), commit(4), commit(5), 1)).Code; code != http.StatusConflict {
+		t.Fatalf("evidence for an obligation that does not apply = %d, want 409", code)
+	}
+	// Without a diff the impact is unknown, so the obligation applies.
+	unknown := other
+	unknown.DiffAvailable = false
+	if applicable := harness.store.graphs.applicableObligations(unknown); len(applicable) != 1 {
+		t.Fatalf("an unknown impact skipped the obligation: %d", len(applicable))
+	}
+	path := "/api/v1/regression-obligations/" + obligation + "/retire"
+	harness.call(http.MethodPost, path, `{"reason":"No longer required."}`)
+	if code := harness.call(http.MethodPost, path, `{"reason":"Again."}`).Code; code != http.StatusConflict {
+		t.Fatalf("retiring twice = %d, want 409", code)
+	}
+}

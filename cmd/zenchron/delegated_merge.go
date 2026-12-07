@@ -54,10 +54,12 @@ func supersededRecords(records []runEvidence) map[int]bool {
 
 // supersessionProblem says why a correction of record index by a new record is refused, or returns "".
 // A record may be corrected by whoever recorded it, or by a person; a delegate never overturns another party's record.
-func supersessionProblem(records []runEvidence, index int, kind, commit, reason, by string) string {
+func supersessionProblem(records []runEvidence, index int, kind, commit, reason, by, obligation string) string {
 	switch {
 	case index < 0 || index >= len(records):
 		return "supersedes must name an existing evidence record of this run"
+	case records[index].Obligation != obligation:
+		return "a correction must concern the same regression obligation as the record it supersedes"
 	case records[index].By != by && strings.HasPrefix(by, "delegate:"):
 		return "a delegate may correct only evidence it recorded; ask a person to correct " + records[index].By + "'s record"
 	case records[index].Kind != kind || records[index].CommitSHA != commit:
@@ -133,6 +135,8 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 		by = "delegate:" + grant.Delegate
 	}
 	// Checked before the run lock: applicability reads the graph store, which is locked before runs elsewhere.
+	// ponytail: an obligation retired, or a candidate replaced, between this check and the write can still be cited;
+	// harmless, since the merge gate re-derives applicability and counts only evidence for the current head.
 	input.Obligation = strings.ToLower(strings.TrimSpace(input.Obligation))
 	if input.Obligation != "" && (store.graphs == nil || !slices.ContainsFunc(store.graphs.applicableObligations(item),
 		func(obligation regressionObligation) bool { return obligation.ID == input.Obligation })) {
@@ -150,13 +154,8 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "this run holds the maximum number of evidence records", http.StatusConflict)
 		return
 	}
-	if input.Supersedes != nil && item.Evidence[min(max(*input.Supersedes, 0), max(len(item.Evidence)-1, 0))].Obligation != input.Obligation &&
-		*input.Supersedes >= 0 && *input.Supersedes < len(item.Evidence) {
-		http.Error(w, "a correction must concern the same regression obligation as the record it supersedes", http.StatusConflict)
-		return
-	}
 	if input.Supersedes != nil {
-		if problem := supersessionProblem(item.Evidence, *input.Supersedes, input.Kind, input.CommitSHA, input.Reason, by); problem != "" {
+		if problem := supersessionProblem(item.Evidence, *input.Supersedes, input.Kind, input.CommitSHA, input.Reason, by, input.Obligation); problem != "" {
 			http.Error(w, problem, http.StatusConflict)
 			return
 		}
