@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"time"
 )
 
 // Work item kinds share the objective record so existing IDs, plans, WorkGraphs and deep links stay valid.
@@ -42,6 +43,28 @@ func (store *objectiveStore) resolveWorkflow(item objective, productDefault stri
 		return workflowBinding{WorkflowID: productDefault, Source: "product default"}
 	}
 	return workflowBinding{}
+}
+
+// workflowBindingChange is one append-only entry of an item's binding history (#626): who changed the binding,
+// when, from which workflow to which, and the version the new workflow had then. To is empty when cleared.
+type workflowBindingChange struct {
+	By      string    `json:"by,omitempty"`
+	At      time.Time `json:"at"`
+	From    string    `json:"from,omitempty"`
+	To      string    `json:"to,omitempty"`
+	Version int       `json:"version,omitempty"`
+}
+
+// recordBindingChange appends a history entry when item's binding differs from previous. It never rewrites
+// earlier entries.
+// ponytail: history is unbounded; bindings change rarely, cap it if a record ever grows large.
+func (store *objectiveStore) recordBindingChange(item *objective, previous, by string, at time.Time) {
+	if item.WorkflowID == previous {
+		return
+	}
+	change := workflowBindingChange{By: by, At: at, From: previous, To: item.WorkflowID,
+		Version: store.products.workflowVersion(item.WorkflowID)}
+	item.WorkflowHistory = append(slices.Clip(item.WorkflowHistory), change)
 }
 
 // maxDependencies bounds one item's depends_on list.
