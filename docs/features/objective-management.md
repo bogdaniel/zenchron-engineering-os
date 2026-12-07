@@ -201,6 +201,12 @@ flowchart LR
   (isolated control plane and worker: propose for the ready child, approve its plan into a WorkGraph, then the
   dependant becomes ready).
 
+- `go test ./cmd/zenchron -run 'TestObjectiveCoordination|TestCancellingOneChildGraph|TestFailedChildGraph|TestSiblingWorkStaysClaimable' -count=1`
+  (an Objective with two independent child Tasks and one dependant: delivery states, graphs and the blocked
+  dependant resume identically after every store is reopened from disk; cancelling or failing one child's WorkGraph
+  leaves the independent sibling's graph running while the dependant stays blocked with "waits for <title>"; a child
+  waiting on a decision request does not stop the sibling's runs from being claimed).
+
 - `go test ./cmd/zenchron -run TestWorkItemGitHubIssues -count=1` (fake GitHub API: link, duplicate refusal,
   marker-based idempotent creation, refresh) and `npm run test:e2e -- e2e/objective-github-issue.spec.ts`
   (intercepted API).
