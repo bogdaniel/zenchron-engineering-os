@@ -118,7 +118,8 @@ flowchart LR
   and state, and whether a person accepted it. None of this counts as acceptance by itself. Each child also shows the
   provider-reported cost of its WorkGraph runs (#629), each run counted once. The panel shows the total and this UTC
   month's cost and, when the product has a monthly budget, the share of it this month's cost uses. Runs without a reported cost
-  are counted separately, never as zero. This is a display, not a spending limit. There is no second scheduler, and failed children
+  are counted separately, never as zero. Token usage (input and output) is rolled up the same way (#630): each run
+  once, runs without reported usage counted and named, and "no runs yet" when nothing ran. This is a display, not a spending limit. There is no second scheduler, and failed children
   do not block independent ones. Proposal and approval are refused while a dependency is not completed. A dependency
   that reopens after approval holds every unit of the dependant's WorkGraph not yet dispatched, and its queued runs
   are not leased to a worker (running work finishes), until it is completed again, and the child is shown as blocked before any plan or graph state.

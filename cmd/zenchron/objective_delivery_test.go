@@ -135,7 +135,7 @@ func TestDeliveryUsageCountsEachRunOnceAndKeepsUnknownsExplicit(t *testing.T) {
 	harness.store.graphs.addEvidenceLocked(&row)
 	harness.store.graphs.mu.Unlock()
 	if row.InputTokens != 1000 || row.OutputTokens != 100 || row.CostUSD != cost || row.CostKnownRuns != 1 ||
-		row.UsageUnknownRuns < 1 || row.CostUnknownRuns != row.UsageUnknownRuns || len(row.GraphIDs) != 2 || row.GraphIDs[0] != graph.ID {
+		row.UsageUnknownRuns != 1 || row.CostUnknownRuns != 1 || len(row.GraphIDs) != 2 || row.GraphIDs[0] != graph.ID {
 		t.Fatalf("delivery evidence = %+v", row)
 	}
 }
