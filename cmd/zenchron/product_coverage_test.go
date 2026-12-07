@@ -259,8 +259,9 @@ func TestPendingRevisionKeepsTheConfirmedRequirementInForce(t *testing.T) {
 	if response := harness.call(http.MethodPost, proposals, `{"title":"Refunds","requirement_ids":["`+confirmed+`"]}`); response.Code >= 300 {
 		t.Fatalf("proposing for a requirement with a pending revision = %d %s", response.Code, response.Body.String())
 	}
-	if response := harness.call(http.MethodPost, proposals+"/"+pinned+"/approve", `{"expected_revision":1}`); response.Code >= 300 {
-		t.Fatalf("approving a proposal pinned before the pending revision = %d %s", response.Code, response.Body.String())
+	// #631 owner review: approval waits until a person decides the pending wording.
+	if response := harness.call(http.MethodPost, proposals+"/"+pinned+"/approve", `{"expected_revision":1}`); response.Code != http.StatusConflict {
+		t.Fatalf("approving a proposal while a revision is pending = %d %s, want 409", response.Code, response.Body.String())
 	}
 
 	objectives := harness.store.graphs.objectives
@@ -281,6 +282,9 @@ func TestPendingRevisionKeepsTheConfirmedRequirementInForce(t *testing.T) {
 	}
 	if stale := objectives.staleRequirementUnlocked(work); stale != "" {
 		t.Fatalf("approved work is stale after the pending revision was rejected: %s", stale)
+	}
+	if response := harness.call(http.MethodPost, proposals+"/"+pinned+"/approve", `{"expected_revision":1}`); response.Code >= 300 {
+		t.Fatalf("approving a proposal pinned before the rejected revision = %d %s", response.Code, response.Body.String())
 	}
 
 	// Confirming the agent's wording is a real change: work approved at revision 2 is impacted.
