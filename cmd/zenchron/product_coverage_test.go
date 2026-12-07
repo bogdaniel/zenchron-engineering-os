@@ -206,3 +206,62 @@ func manyIDs(n int) string {
 	}
 	return strings.Join(ids, ",")
 }
+
+// #622: an agent's pending revision of a confirmed requirement does not change what is agreed until a person confirms it.
+func TestPendingRevisionKeepsTheConfirmedRequirementInForce(t *testing.T) {
+	harness := newGraphHarness(t)
+	item, confirmed, _ := proposalStory(t, harness)
+	proposals := "/api/v1/stories/" + item.ID + "/proposals"
+	approved := decodeStory(t, harness.call(http.MethodPost, proposals, `{"title":"Payments","requirement_ids":["`+confirmed+`"]}`)).Proposals[0].ID
+	decodeStory(t, harness.call(http.MethodPost, proposals+"/"+approved+"/approve", `{"expected_revision":1}`))
+	pinned := decodeStory(t, harness.call(http.MethodPost, proposals, `{"title":"Wallets","requirement_ids":["`+confirmed+`"]}`)).Proposals[1].ID
+	proposeRevision := func(statement string) {
+		t.Helper()
+		stories := harness.store.stories
+		stories.mu.Lock()
+		defer stories.mu.Unlock()
+		stored := stories.items[item.ID]
+		result := discoveryResult{Requirements: []proposedRequirement{{Statement: statement, Kind: "functional",
+			Sources: stored.Requirements[0].Sources, Revises: confirmed}}}
+		problems := stored.admitDiscovery(result, agentRun{AgentName: "Analyst"},
+			storyDiscovery{RequirementRevisions: stored.requirementRevisions()}, stored.Entries)
+		if len(problems) != 0 {
+			t.Fatalf("revision refused: %v", problems)
+		}
+		stories.items[item.ID] = stored
+	}
+	coverage := func() requirementCoverage {
+		t.Helper()
+		var rows []requirementCoverage
+		response := harness.call(http.MethodGet, "/api/v1/products/"+item.ProductID+"/coverage", "")
+		if err := json.NewDecoder(response.Body).Decode(&rows); err != nil || len(rows) != 1 {
+			t.Fatalf("coverage HTTP %d rows %#v: %v", response.Code, rows, err)
+		}
+		return rows[0]
+	}
+	requirementPath := "/api/v1/stories/" + item.ID + "/requirements/" + confirmed
+
+	proposeRevision("Ten payment methods including Apple Pay")
+	if row := coverage(); !row.Covered || row.Impacted || row.Revision != 2 || row.Statement != "Ten payment methods" {
+		t.Fatalf("coverage with a pending revision = %#v", row)
+	}
+	if response := harness.call(http.MethodPost, proposals, `{"title":"Refunds","requirement_ids":["`+confirmed+`"]}`); response.Code >= 300 {
+		t.Fatalf("proposing for a requirement with a pending revision = %d %s", response.Code, response.Body.String())
+	}
+	if response := harness.call(http.MethodPost, proposals+"/"+pinned+"/approve", `{"expected_revision":1}`); response.Code >= 300 {
+		t.Fatalf("approving a proposal pinned before the pending revision = %d %s", response.Code, response.Body.String())
+	}
+
+	// Rejecting the agent's wording leaves the confirmed revision in force.
+	decodeStory(t, harness.call(http.MethodPatch, requirementPath, `{"status":"rejected","expected_revision":3}`))
+	if row := coverage(); row.Impacted || row.Revision != 2 || row.Statement != "Ten payment methods" {
+		t.Fatalf("coverage after rejecting the pending revision = %#v", row)
+	}
+
+	// Confirming the agent's wording is a real change: work approved at revision 2 is impacted.
+	proposeRevision("Ten payment methods including Google Pay")
+	decodeStory(t, harness.call(http.MethodPatch, requirementPath, `{"status":"confirmed","expected_revision":5}`))
+	if row := coverage(); !row.Impacted || row.Revision != 6 || row.Statement != "Ten payment methods including Google Pay" {
+		t.Fatalf("coverage after confirming the pending revision = %#v", row)
+	}
+}

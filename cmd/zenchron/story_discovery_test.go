@@ -86,7 +86,7 @@ func TestStoryDiscoveryProposesSourcedRequirementsThatOnlyPeopleConfirm(t *testi
 	}
 }
 
-// #632: a repeated discovery pass restated every confirmed requirement; repeats are now dropped and recorded.
+// #622: a follow-up pass rewords only the requirement it names and keeps the earlier revisions.
 func TestFollowUpDiscoveryRevisesOnlyTheAffectedRequirement(t *testing.T) {
 	entry := storyEntry{ID: strings.Repeat("1", 32), Kind: "conversation", Text: "We sell ceramics; shipping is EU only."}
 	revision := func(statement, status string) []requirementRevision {
@@ -135,6 +135,7 @@ func TestFollowUpDiscoveryRevisesOnlyTheAffectedRequirement(t *testing.T) {
 	}
 }
 
+// #632: a repeated discovery pass restated every confirmed requirement; repeats are now dropped and recorded.
 func TestDiscoveryDropsRequirementsTheStoryAlreadyHolds(t *testing.T) {
 	entry := storyEntry{ID: strings.Repeat("1", 32), Kind: "conversation", Text: "We sell ceramics."}
 	item := story{Entries: []storyEntry{entry}, Requirements: []requirement{{ID: strings.Repeat("2", 32), Kind: "functional",

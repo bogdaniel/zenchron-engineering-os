@@ -126,8 +126,7 @@ func (item *story) admitDiscovery(result discoveryResult, run agentRun, pass sto
 			continue
 		}
 		if proposed.Revises != "" {
-			if err := item.reviseRequirement(proposed.Revises, proposed.Statement, criteria, proposed.Sources, proposed.Conflict,
-				run, pass, entries, now); err != nil {
+			if err := item.reviseRequirement(proposed, run, pass, entries, now); err != nil {
 				problems = append(problems, fmt.Sprintf("Dropped revision %q: %s", truncateUTF8(proposed.Statement, 80), err))
 			}
 			continue
@@ -167,8 +166,9 @@ func (item *story) admitDiscovery(result discoveryResult, run agentRun, pass sto
 // reviseRequirement appends one agent-proposed revision to the requirement with id, leaving its earlier revisions
 // untouched: a confirmed revision stays the confirmed record until a person confirms the new one. The requirement must
 // be one the pass was shown, unchanged since then, so a person's edit made while the run worked is never overtaken.
-func (item *story) reviseRequirement(id, statement string, criteria, sources []string, conflict bool, run agentRun,
-	pass storyDiscovery, entries map[string]string, now time.Time) error {
+func (item *story) reviseRequirement(proposed proposedRequirement, run agentRun, pass storyDiscovery,
+	entries map[string]string, now time.Time) error {
+	id, criteria := proposed.Revises, slices.Clone(proposed.AcceptanceCriteria)
 	index := slices.IndexFunc(item.Requirements, func(existing requirement) bool { return existing.ID == id })
 	if index < 0 {
 		return fmt.Errorf("it revises unknown requirement %q", truncateUTF8(id, 40))
@@ -177,20 +177,20 @@ func (item *story) reviseRequirement(id, statement string, criteria, sources []s
 	if pinned, shown := pass.RequirementRevisions[id]; !shown || pinned != len(target.Revisions) {
 		return fmt.Errorf("requirement %s changed since the pass read it", id)
 	}
-	if err := cmp.Or(checkRequirementText(statement, criteria), checkRequirementSources(sources, entries)); err != nil {
+	if err := cmp.Or(checkRequirementText(proposed.Statement, criteria), checkRequirementSources(proposed.Sources, entries)); err != nil {
 		return err
 	}
 	status := requirementProposed
-	if conflict {
+	if proposed.Conflict {
 		status = requirementConflicting
 	}
-	for _, source := range sources {
+	for _, source := range proposed.Sources {
 		if !slices.Contains(target.Sources, source) {
 			target.Sources = append(slices.Clone(target.Sources), source)
 		}
 	}
 	target.Revisions = append(slices.Clone(target.Revisions), requirementRevision{Revision: len(target.Revisions) + 1,
-		Statement: strings.TrimSpace(statement), AcceptanceCriteria: criteria, Status: status, By: "agent:" + run.AgentName, At: now})
+		Statement: strings.TrimSpace(proposed.Statement), AcceptanceCriteria: criteria, Status: status, By: "agent:" + run.AgentName, At: now})
 	if err := validRequirement(target, entries); err != nil {
 		return err
 	}

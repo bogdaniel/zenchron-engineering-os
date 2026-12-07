@@ -53,7 +53,7 @@ func (store *storyStore) coverage(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		for _, requirement := range item.Requirements {
-			current := requirement.current()
+			current := requirement.effective()
 			if current.Status != requirementConfirmed {
 				continue
 			}

@@ -102,6 +102,14 @@ flowchart LR
   unchanged until a person confirms the new wording. Proposals without `revises` become new records, and a restated
   requirement is dropped as a repeat. A revision of an unknown requirement, or of one changed since the pass read it,
   is dropped and listed as a problem.
+- A confirmed requirement stays in force at its latest confirmed revision while a later revision is pending (an agent's
+  `proposed` or `conflicting` wording, or a person's edit of that wording). Coverage, proposal admission, the
+  revision a proposal pins, staleness checks and change impact all use this effective revision, so a pending revision
+  neither drops the requirement from coverage nor makes pinned proposals stale. A person confirming the pending
+  revision makes it the effective revision, which is a real change and flags work approved at the older one. A person
+  rejecting it appends the rejection to the history and leaves the earlier confirmed revision in force. A person
+  rejecting or reopening the confirmed revision itself takes effect at once. Outstanding: the dashboard's proposal
+  form still lists only requirements whose latest revision is confirmed.
 - Only a person confirms or rejects. Each decision or edit appends a revision. A stale `expected_revision` is rejected
   with 409. A person may also record a sourced requirement directly.
 - The tab polls every 3 seconds while a pass is running.
@@ -158,6 +166,9 @@ flowchart LR
 - `go test ./cmd/zenchron -run 'TestFollowUpDiscoveryRevisesOnlyTheAffectedRequirement|TestDiscoveryDropsRequirementsTheStoryAlreadyHolds' -count=1`:
   one new proposed revision on the revised requirement with its confirmed revision intact, one new record, the other
   requirements unchanged, unknown and stale revisions refused.
+- `go test ./cmd/zenchron -run TestPendingRevisionKeepsTheConfirmedRequirementInForce -count=1`: with an agent revision
+  pending the requirement stays covered at its confirmed revision, new proposals are admitted and a proposal pinned
+  earlier approves; rejecting the pending wording keeps the confirmed revision; confirming it flags impact.
 - `go test ./cmd/zenchron -run 'TestStoryProposal|TestStoryDiscoverySuggests' -count=1`: confirmed-only proposals,
   merge moves requirements, revision-bound and single approval, pinned `requirement_refs`, agent suggestions filtered.
 - `TestContributionEdgesAndRecovery`: kind and cancelled refusals, identical retry, re-pinned revision, recovery of an

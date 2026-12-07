@@ -48,7 +48,30 @@ type requirement struct {
 	DiscoveryRunID string `json:"discovery_run_id,omitempty"`
 }
 
+// current is the latest revision, whoever wrote it and whatever its status: the wording a person edits or decides on.
 func (item requirement) current() requirementRevision { return item.Revisions[len(item.Revisions)-1] }
+
+// effective is the revision that is agreed. Once a revision is confirmed it stays in force while a later revision is
+// pending: an agent's proposed or conflicting wording, or a person's edit of that pending wording. A person confirming
+// the pending wording makes it effective; a person rejecting it leaves the confirmed revision in force. Any other
+// person decision on the confirmed revision (rejecting or reopening it) takes effect at once.
+func (item requirement) effective() requirementRevision {
+	effective, pending := 0, false
+	for index, revision := range item.Revisions {
+		inForce := item.Revisions[effective].Status == requirementConfirmed
+		switch {
+		case revision.Status == requirementConfirmed || !inForce:
+			effective, pending = index, false
+		case pending && revision.Status == requirementRejected:
+			pending = false
+		case pending || strings.HasPrefix(revision.By, "agent:"):
+			pending = true
+		default:
+			effective, pending = index, false
+		}
+	}
+	return item.Revisions[effective]
+}
 
 // storyDiscovery is one read-only AI pass over a story. Its result is admitted once, when the run has ended.
 type storyDiscovery struct {
@@ -85,18 +108,21 @@ func (pass storyDiscovery) snapshot(item story) ([]storyEntry, []requirementRevi
 
 // discoveryResult is the typed result a discovery agent returns. It is validated before anything is recorded.
 type discoveryResult struct {
-	Requirements []struct {
-		Statement          string   `json:"statement"`
-		Kind               string   `json:"kind"`
-		Sources            []string `json:"sources"`
-		AcceptanceCriteria []string `json:"acceptance_criteria"`
-		Conflict           bool     `json:"conflict"`
-		// Revises names an existing requirement this proposal rewords; empty for a new requirement.
-		Revises string `json:"revises"`
-	} `json:"requirements"`
-	Questions []string `json:"questions"`
+	Requirements []proposedRequirement `json:"requirements"`
+	Questions    []string              `json:"questions"`
 	// Objectives may cite only requirements a person has already confirmed.
 	Objectives []objectiveSuggestion `json:"objectives"`
+}
+
+// proposedRequirement is one requirement a discovery agent proposes, new or as a revision of an existing one.
+type proposedRequirement struct {
+	Statement          string   `json:"statement"`
+	Kind               string   `json:"kind"`
+	Sources            []string `json:"sources"`
+	AcceptanceCriteria []string `json:"acceptance_criteria"`
+	Conflict           bool     `json:"conflict"`
+	// Revises names an existing requirement this proposal rewords; empty for a new requirement.
+	Revises string `json:"revises"`
 }
 
 func validRequirementKind(kind string) bool { return kind == "functional" || kind == "non_functional" }
