@@ -81,6 +81,8 @@ flowchart LR
   favorite button is disabled with the reason. Plan Summary lists the target, created, and last-updated dates.
 - A failed list request shows "Could not load objectives." with a retry and "—" in the KPI cards; fixtures are never
   shown in Live. Failed creates and edits show the server's message in the form.
+- A list request refused with 403 instead shows an alert, "You don't have access to these objectives.", with a hint
+  to sign in or ask an administrator, and no retry (#631).
 - The detail header shows the objective ID as a badge beside the title and the due date beside the completion bar.
   Copy objective link copies a deep link (`?objective=<id>#objectives`) that selects that objective. The more-actions
   menu holds **Edit objective**, View related PRs, and View activity; overview card shortcuts and each table row menu
@@ -237,7 +239,9 @@ flowchart LR
   that are not completed, computed on every read and never stored. The Structure card shows **Blocked by** with their
   titles. `PATCH` to `completed` is refused (409, naming the open item) while any descendant is not completed; a child
   may still reopen later, and acceptance then waits for it. Changing **Parent** in the editor moves a Task to another
-  Objective, and the Table view names each item's parent beside its ID ("· in <parent>").
+  Objective, and the Table view names each item's parent beside its ID ("· in <parent>"). At 390 px a long parent
+  title wraps inside the Objective cell instead of being clipped, and neither the Table nor the Tree scrolls the page
+  sideways.
   Checks: `go test ./cmd/zenchron -run TestObjectiveBlockedByAndParentCompletion -count=1` and
   `npm run test:e2e -- e2e/objective-hierarchy.spec.ts --grep 'reparents'`.
 

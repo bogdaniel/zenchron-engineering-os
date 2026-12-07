@@ -59,12 +59,17 @@ type workflowBindingChange struct {
 // earlier entries.
 // ponytail: history is unbounded; bindings change rarely, cap it if a record ever grows large.
 func (store *objectiveStore) recordBindingChange(item *objective, previous, by string, at time.Time) {
-	if item.WorkflowID == previous {
-		return
+	item.WorkflowHistory = withBindingChange(item.WorkflowHistory, workflowBindingChange{By: by, At: at, From: previous,
+		To: item.WorkflowID, Version: store.products.workflowVersion(item.WorkflowID)})
+}
+
+// withBindingChange returns history with change appended, or history itself when change binds nothing new. The
+// earlier entries are never rewritten. Work items and product defaults share it (#626).
+func withBindingChange(history []workflowBindingChange, change workflowBindingChange) []workflowBindingChange {
+	if change.From == change.To {
+		return history
 	}
-	change := workflowBindingChange{By: by, At: at, From: previous, To: item.WorkflowID,
-		Version: store.products.workflowVersion(item.WorkflowID)}
-	item.WorkflowHistory = append(slices.Clip(item.WorkflowHistory), change)
+	return append(slices.Clip(history), change)
 }
 
 // maxDependencies bounds one item's depends_on list.

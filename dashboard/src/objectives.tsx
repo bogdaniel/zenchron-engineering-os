@@ -333,12 +333,15 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
           </div>
           <PanelCard className="objective-table-panel" withBorder>
             <div className="objective-grid-toolbar"><span>{source.loading ? 'Loading objectives…' : `${filteredItems.length} objectives`}</span><TextInput aria-label="Search objectives" placeholder="Search objectives…" value={search} onChange={(event) => setSearch(event.currentTarget.value)} /><span>{gridHint}</span>
-              {source.failed && !listUnavailable && <Button variant="subtle" onClick={source.retry}>Retry</Button>}
+              {source.failed && !source.denied && !listUnavailable && <Button variant="subtle" onClick={source.retry}>Retry</Button>}
             </div>
             <div className={`objective-grid-wrap objective-view-${view}`}>
               {source.loading
                 ? <div className="objective-load-error pending" role="status">Loading objectives…</div>
-                : listUnavailable ? <div className="objective-load-error" role="alert">
+                : listUnavailable && source.denied ? <div className="objective-load-error" role="alert">
+                  <span>You don't have access to these objectives.</span>
+                  <small>Sign in with an account that can see them, or ask an administrator for access.</small>
+                </div> : listUnavailable ? <div className="objective-load-error" role="alert">
                   <span>Could not load objectives.</span>
                   <Button variant="subtle" onClick={source.retry}>Retry loading objectives</Button>
                 </div> : section === 'planning' ? <div className="objective-planning-view" aria-label="Objective planning">

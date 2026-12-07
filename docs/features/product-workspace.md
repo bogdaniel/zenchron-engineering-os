@@ -31,6 +31,8 @@ flowchart LR
     Page -->|"Add / Edit product"| Editor["ProductEditor · productEditor.tsx"]
     Editor -->|"source.saveProduct"| Source
     Live -->|"POST /api/v1/products · PUT /api/v1/products/{id}"| CP
+    CP -->|"append workflow_history entry when default_workflow_id changes"| Store
+    Editor -->|"Default workflow history list · Live from product, Mock illustrative"| History["product.workflow_history"]
     Page -->|"Create objective for selected product"| Objective["ObjectivesPage · product_id prefilled"]
     Page -->|"product default + linked checkout"| Start["WorkspaceObjectiveStart"]
     Start -->|"project/workflow IDs carried to Plan form"| Plans
@@ -101,6 +103,12 @@ flowchart LR
 ## Behavior
 
 Both modes:
+
+- Default workflow history (#626): `POST` and `PUT /api/v1/products/{id}` append a `workflow_history` entry (who,
+  when, from, to, saved workflow version) only when `default_workflow_id` actually changes; earlier entries are never
+  rewritten and refused updates (no access, unknown workflow) record nothing. It uses the same entry type as a work
+  item's binding history. The Edit product dialog lists it under the default workflow picker. Live shows the stored
+  entries; Mock shows illustrative entries for Nova Platform and never writes them.
 
 - Delivery trend (#277): in Live, Delivery Metrics charts WorkGraphs started per week over the last 8 weeks, from
   the recorded WorkGraph creation times in the product environment. With none started in that window the card stays
@@ -372,6 +380,7 @@ the create flow against the real control plane, and the Mock layout:
 
 ```sh
 go test ./cmd/zenchron -run 'TestProducts|TestProductDefaultWorkflow|TestPersistentMuxRestoresObjectivesAndWorkflows'
+# default workflow history list, Live and Mock: npm run test:e2e -- e2e/workspace.spec.ts --grep 'default workflow'
 cd dashboard
 npm run test:e2e -- e2e/workspace.spec.ts e2e/workspace-preview.spec.ts
 npm run test:e2e -- e2e/workspace.spec.ts --grep 'Product Workspace links runs to Reviews|server denial for organization knowledge promotion'

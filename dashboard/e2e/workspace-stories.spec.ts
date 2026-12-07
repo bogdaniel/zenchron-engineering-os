@@ -237,6 +237,46 @@ test('Live proposals split, merge and approve into a traceable Objective', async
   await expect(structure).toContainText('Delivers 2 confirmed story requirements');
 });
 
+// #622: an agent's pending wording of a confirmed requirement does not take it out of the proposal form.
+test('Live proposal form keeps a confirmed requirement while an agent revision is pending', async ({ page }) => {
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto('/?mode=live#workspace');
+  const productID = await page.evaluate(async (suffix) => {
+    const send = async (path: string, body: unknown, method = 'POST') => {
+      const response = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!response.ok) throw new Error(`${path}: HTTP ${response.status} ${await response.text()}`);
+      return response.json();
+    };
+    const product = await send('/api/v1/products', { name: `Pending revision shop ${suffix}`, description: '', repository_ids: [] });
+    const story = await send(`/api/v1/products/${product.id}/stories`, { title: 'Shipping scope' });
+    const entry = (await send(`/api/v1/stories/${story.id}/entries`, { kind: 'conversation', text: 'We ship within the EU.' })).entries[0].id;
+    const saved = await send(`/api/v1/stories/${story.id}/requirements`,
+      { kind: 'functional', statement: 'Orders ship within the EU', sources: [entry] });
+    await send(`/api/v1/stories/${story.id}/requirements/${saved.requirements[0].id}`, { status: 'confirmed', expected_revision: 1 }, 'PATCH');
+    return product.id as string;
+  }, String(Date.now()));
+  // The real response, with a follow-up discovery pass's pending wording appended; effective_revision is the server's.
+  const stories = await page.evaluate(async (id) => (await fetch(`/api/v1/products/${id}/stories`)).json(), productID);
+  const requirement = stories[0].requirements[0];
+  expect(requirement.effective_revision).toBe(2);
+  requirement.revisions.push({ revision: 3, statement: 'Orders ship within the EU and the UK', acceptance_criteria: [],
+    status: 'proposed', by: 'agent:Analyst', at: new Date().toISOString() });
+  await page.route(`**/api/v1/products/${productID}/stories`, (route) => route.fulfill({ json: stories }));
+  await page.goto(`/?mode=live&product=${productID}#workspace`);
+  await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
+
+  const requirements = page.getByRole('region', { name: 'Requirements of Shipping scope' });
+  await expect(requirements.getByText('Orders ship within the EU and the UK')).toBeVisible();
+  await expect(requirements.getByText('proposed', { exact: true })).toBeVisible();
+  const proposals = page.getByRole('region', { name: 'Objective proposals of Shipping scope' });
+  await proposals.getByRole('combobox', { name: 'Delivers confirmed requirements' }).click();
+  await expect(page.getByRole('option', { name: 'Orders ship within the EU and the UK' })).toHaveCount(0);
+  await page.getByRole('option', { name: 'Orders ship within the EU', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await proposals.getByRole('textbox', { name: 'Proposal title' }).fill('Shipping');
+  await expect(proposals.getByRole('button', { name: 'Propose' })).toBeEnabled();
+});
+
 test('a second Story adds its requirements to an existing Objective', async ({ page }) => {
   await page.setViewportSize({ width: 1672, height: 941 });
   await page.goto('/?mode=live#workspace');

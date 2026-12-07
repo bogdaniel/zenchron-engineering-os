@@ -77,7 +77,7 @@ func (item story) checkProposal(proposal objectiveProposal) error {
 	}
 	for index, id := range proposal.RequirementIDs {
 		found, exists := item.requirementByID(id)
-		if !exists || found.current().Status != requirementConfirmed || slices.Contains(proposal.RequirementIDs[:index], id) {
+		if !exists || found.effective().Status != requirementConfirmed || slices.Contains(proposal.RequirementIDs[:index], id) {
 			return fmt.Errorf("requirement %q is not a distinct confirmed requirement of this story", id)
 		}
 	}
@@ -111,25 +111,37 @@ func (item *story) addProposal(proposal objectiveProposal) error {
 	return nil
 }
 
-// pinRevisions records the current revision of each requirement the proposal delivers.
+// pinRevisions records the effective revision of each requirement the proposal delivers.
 func (item story) pinRevisions(proposal *objectiveProposal) {
 	proposal.RequirementRevisions = map[string]int{}
 	for _, id := range proposal.RequirementIDs {
 		if found, exists := item.requirementByID(id); exists {
-			proposal.RequirementRevisions[id] = len(found.Revisions)
+			proposal.RequirementRevisions[id] = found.effective().Revision
 		}
 	}
 }
 
-// changedSince returns the first requirement among ids whose revision differs from pinned, or "".
+// changedSince returns the first requirement among ids whose effective revision differs from pinned, or "". A pending
+// revision is not a change: the agreed requirement is the same until a person confirms the new wording.
 func (item story) changedSince(ids []string, pinned map[string]int) string {
 	for _, id := range ids {
 		found, exists := item.requirementByID(id)
-		if !exists || pinned[id] != len(found.Revisions) {
+		if !exists || pinned[id] != found.effective().Revision {
 			return id
 		}
 	}
 	return ""
+}
+
+// effectiveAt maps each pass pin, a revision count, to the revision that was effective when the pass read it.
+func (item story) effectiveAt(read map[string]int) map[string]int {
+	effective := make(map[string]int, len(read))
+	for id, count := range read {
+		if found, exists := item.requirementByID(id); exists && count > 0 && count <= len(found.Revisions) {
+			effective[id] = requirement{Revisions: found.Revisions[:count]}.effective().Revision
+		}
+	}
+	return effective
 }
 
 // admitSuggestions turns an agent's suggestions into proposals and reports the ones it dropped.
@@ -137,7 +149,7 @@ func (item *story) admitSuggestions(suggestions []objectiveSuggestion, run agent
 	var problems []string
 	added := map[string]int{}
 	for _, suggestion := range suggestions {
-		if stale := item.changedSince(suggestion.Requirements, pass.RequirementRevisions); stale != "" {
+		if stale := item.changedSince(suggestion.Requirements, item.effectiveAt(pass.RequirementRevisions)); stale != "" {
 			problems = append(problems, fmt.Sprintf("Dropped proposal %q: requirement %s changed after discovery read it",
 				truncateUTF8(suggestion.Title, 80), stale))
 			continue

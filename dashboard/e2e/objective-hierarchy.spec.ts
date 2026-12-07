@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 
 const dashboardPort = Number((globalThis as typeof globalThis & {
   process?: { env?: Record<string, string | undefined> };
@@ -140,7 +140,7 @@ test('Live related work items link from the Structure card', async ({ page }) =>
 
 // #624: a Task moves to another Objective from the editor; the table names its parent and the Structure card lists
 // the dependencies that still block it (`blocked_by`, derived by the server).
-test('Live Task reparents to another Objective and shows its parent and blockers', async ({ page }) => {
+test('Live Task reparents to another Objective and shows its parent and blockers', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1672, height: 941 });
   await page.goto('/?mode=live#objectives');
   const suffix = String(Date.now());
@@ -173,4 +173,23 @@ test('Live Task reparents to another Objective and shows its parent and blockers
     .getByRole('treeitem', { name: new RegExp(`Pay ${suffix}`) })).toBeVisible();
   await expect(tree.getByRole('treeitem', { name: new RegExp(`Checkout ${suffix}`) })
     .getByRole('treeitem', { name: new RegExp(`Pay ${suffix}`) })).toHaveCount(0);
+
+  // On a phone the parent stays readable in both views, without horizontal page scroll.
+  const fitsViewport = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  const withinViewport = async (label: Locator) => {
+    await expect(label).toBeInViewport({ ratio: 1 });
+    expect(await label.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  };
+  await page.setViewportSize({ width: 390, height: 844 });
+  const parentInTree = tree.getByText(`Billing ${suffix}`, { exact: true });
+  await parentInTree.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('reparent-tree-390.png') });
+  await withinViewport(parentInTree);
+  expect(await fitsViewport()).toBe(true);
+  await page.getByRole('group', { name: 'Objective views' }).getByRole('button', { name: 'Table' }).click();
+  const parentInTable = page.getByRole('row', { name: new RegExp(`Pay ${suffix}`) }).getByText(`in Billing ${suffix}`);
+  await parentInTable.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('reparent-table-390.png') });
+  await withinViewport(parentInTable);
+  expect(await fitsViewport()).toBe(true);
 });
