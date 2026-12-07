@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -95,9 +96,21 @@ func TestWorkItemGitHubIssueEditConflicts(t *testing.T) {
 		t.Fatalf("resolve with an unknown choice = %d, want 400", code)
 	}
 
+	// GitHub changes again after the conflict was shown: neither choice acts on text the person did not see; the new
+	// text is recorded and shown instead.
+	for index, keep := range []string{"zenchron", "github"} {
+		editIssueOnGitHub(fake, number, "Couriers (edited twice)", fmt.Sprintf("Rates by zone and weight, take %d.", index))
+		if code, _, _ := call(http.MethodPost, base+"/resolve", `{"keep":"`+keep+`"}`, localClient); code != http.StatusConflict || fake.patches != 0 {
+			t.Fatalf("resolve %s after an unseen GitHub edit = %d, patches %d; want 409 and no write", keep, code, fake.patches)
+		}
+	}
+	if _, shown, _ := call(http.MethodPost, base+"/refresh", "", localClient); shown.GitHubIssue.GitHubTitle != "Couriers (edited twice)" {
+		t.Fatalf("the newer GitHub text is not shown: %#v", shown.GitHubIssue)
+	}
+
 	// Keep GitHub's text: it becomes the baseline and nothing is written.
 	code, kept, _ := call(http.MethodPost, base+"/resolve", `{"keep":"github"}`, localClient)
-	if code != http.StatusOK || kept.GitHubIssue.SyncState != issueTextInSync || kept.GitHubIssue.Title != "Couriers (edited)" ||
+	if code != http.StatusOK || kept.GitHubIssue.SyncState != issueTextInSync || kept.GitHubIssue.Title != "Couriers (edited twice)" ||
 		!kept.GitHubIssue.ConflictAt.IsZero() || fake.patches != 0 {
 		t.Fatalf("keep github = %d %#v, patches %d", code, kept.GitHubIssue, fake.patches)
 	}
@@ -145,6 +158,10 @@ func TestWorkItemGitHubIssueLegacyLinkWithoutHash(t *testing.T) {
 	base := "/api/v1/objectives/" + item.ID + "/github-issue"
 	if _, refreshed, _ := call(http.MethodPost, base+"/refresh", "", localClient); refreshed.GitHubIssue.SyncState != issueTextUnknown {
 		t.Fatalf("legacy refresh = %#v, want unknown rather than a conflict", refreshed.GitHubIssue)
+	}
+	// Nobody has seen GitHub's text for a legacy link, so it may be adopted but not overwritten.
+	if code, _, _ := call(http.MethodPost, base+"/resolve", `{"keep":"zenchron"}`, localClient); code != http.StatusConflict || fake.patches != 0 {
+		t.Fatalf("overwriting an unseen legacy issue = %d, patches %d; want 409 and no write", code, fake.patches)
 	}
 	code, adopted, _ := call(http.MethodPost, base+"/resolve", `{"keep":"github"}`, localClient)
 	if code != http.StatusOK || adopted.GitHubIssue.SyncState != issueTextInSync || adopted.GitHubIssue.LastWrittenHash == "" || fake.patches != 0 {

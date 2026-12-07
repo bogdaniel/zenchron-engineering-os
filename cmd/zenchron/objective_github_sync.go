@@ -113,18 +113,36 @@ func (store *objectiveStore) resolveGitHubIssueText(w http.ResponseWriter, r *ht
 		http.Error(w, "this GitHub issue has no text conflict to resolve", http.StatusConflict)
 		return
 	}
+	// Without a captured baseline nobody has seen GitHub's text, so it may be adopted but never overwritten.
+	if link.SyncState == issueTextUnknown && input.Keep == "zenchron" {
+		http.Error(w, "GitHub's text was never compared for this link; adopt it first, then edit the work item", http.StatusConflict)
+		return
+	}
 	owner, repository, _ := strings.Cut(link.Repository, "/")
 	client := store.runs.registry.github
-	var issue gitHubIssue
-	var err error
-	if input.Keep == "zenchron" {
-		issue, err = client.updateIssueText(r.Context(), owner, repository, link.Number, item.Title, issueBody(item))
-	} else {
-		issue, err = client.issue(r.Context(), owner, repository, link.Number)
-	}
+	issue, err := client.issue(r.Context(), owner, repository, link.Number)
 	if err != nil {
 		http.Error(w, "GitHub did not answer; the conflict is kept", http.StatusBadGateway)
 		return
+	}
+	// The person decided on the text they were shown; a newer edit on GitHub is shown first, never adopted or
+	// overwritten unseen.
+	if link.SyncState == issueTextConflict && (issue.Title != link.GitHubTitle || issue.Body != link.GitHubBody) {
+		if _, status, err := store.updateIssueLink(id, link.Number, func(current *gitHubIssueLink) {
+			current.observe(issue, time.Now().UTC())
+		}); err != nil {
+			http.Error(w, err.Error(), status)
+			return
+		}
+		http.Error(w, "the GitHub issue changed again since it was shown; review the new text and decide again", http.StatusConflict)
+		return
+	}
+	if input.Keep == "zenchron" {
+		issue, err = client.updateIssueText(r.Context(), owner, repository, link.Number, item.Title, issueBody(item))
+		if err != nil {
+			http.Error(w, "GitHub did not answer; the conflict is kept", http.StatusBadGateway)
+			return
+		}
 	}
 	updated, status, err := store.updateIssueLink(id, link.Number, func(current *gitHubIssueLink) {
 		current.observe(issue, time.Now().UTC())
