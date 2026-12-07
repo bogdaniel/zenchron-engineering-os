@@ -213,6 +213,13 @@ func validStoredObjective(item objective) bool {
 			return false
 		}
 	}
+	for _, pass := range item.Decompositions {
+		deciding := pass.Status == decisionWaiting || pass.Status == decisionDecided
+		if !slices.Contains([]string{"running", "admitted", "failed", decisionWaiting, decisionDecided}, pass.Status) ||
+			deciding != (pass.Decision != nil) {
+			return false
+		}
+	}
 	return true
 }
 
