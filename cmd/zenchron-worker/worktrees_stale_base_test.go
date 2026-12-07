@@ -300,10 +300,20 @@ func TestProjectHeadFollowsOriginWhenTheCheckoutIsOnlyBehind(t *testing.T) {
 	if head := projectAt(checkout, workerTestID).Head; head != origin {
 		t.Fatalf("behind origin, head = %s, want origin's %s", head, origin)
 	}
-	runGit(t, checkout, "merge", "--quiet", "--ff-only", "origin/main")
+	// Diverged: a local commit on the stale base keeps the checkout's own head.
+	commit(checkout, "diverged", false)
+	diverged := strings.TrimSpace(runGit(t, checkout, "rev-parse", "HEAD"))
+	if head := projectAt(checkout, workerTestID).Head; head != diverged {
+		t.Fatalf("diverged from origin, head = %s, want the checkout's %s", head, diverged)
+	}
+	runGit(t, checkout, "reset", "--quiet", "--hard", "origin/main")
 	commit(checkout, "local-only", false)
 	ahead := strings.TrimSpace(runGit(t, checkout, "rev-parse", "HEAD"))
 	if head := projectAt(checkout, workerTestID).Head; head != ahead {
 		t.Fatalf("ahead of origin, head = %s, want the checkout's %s", head, ahead)
+	}
+	runGit(t, checkout, "checkout", "--quiet", "--detach", local)
+	if head := projectAt(checkout, workerTestID).Head; head != local {
+		t.Fatalf("detached, head = %s, want the checked-out %s", head, local)
 	}
 }

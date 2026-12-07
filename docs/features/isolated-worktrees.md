@@ -72,7 +72,9 @@ sequenceDiagram
   The heartbeat's project `head` follows the same rule: a checkout strictly behind its fetched `origin/<branch>`
   reports origin's commit, so a plan proposed after a merge records the commit runs will build from. Origin is
   fetched by runs and source checks. After a merge, the first approval's source check therefore fetches the new
-  commit and refuses the stale plan, and proposing again records the new head.
+  commit and refuses the stale plan, and proposing again records the new head. Checkout deletion confirms against the
+  same head: a behind checkout holds no local-only commits, and a fetch between confirmation and deletion changes the
+  head, so the deletion is refused.
   A run whose command names a GitHub repository fails closed when `origin` is missing or is another
   repository; a checkout without `origin` that no repository requires is not checked. A run that starts from
   another run's branch inherits that parent's base without rechecking it.

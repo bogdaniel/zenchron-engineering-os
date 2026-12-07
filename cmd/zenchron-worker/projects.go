@@ -64,9 +64,10 @@ func isGitCheckout(path string) bool {
 }
 
 func projectAt(path, workerID string) discoveredProject {
+	branch := currentBranch(path)
 	return discoveredProject{
 		ID: stableID(workerID + "\x00" + path), Name: filepath.Base(path),
-		Branch: currentBranch(path), Remote: gitRemote(path), Head: planningHead(path, currentBranch(path)), Path: path,
+		Branch: branch, Remote: gitRemote(path), Head: planningHead(path, branch), Path: path,
 	}
 }
 
@@ -75,7 +76,7 @@ func projectAt(path, workerID string) discoveredProject {
 // from origin's verified commit and never move the local branch (#722).
 func planningHead(path, branch string) string {
 	head := gitHead(path)
-	if head == "" || branch == "" || branch == "Unknown" {
+	if head == "" || branch == "" || branch == "Unknown" || branch == "Detached HEAD" {
 		return head
 	}
 	origin, err := gitOutput(context.Background(), "-C", path, "rev-parse", "--verify", "--quiet",
@@ -84,6 +85,8 @@ func planningHead(path, branch string) string {
 	if err != nil || origin == "" || origin == head {
 		return head
 	}
+	// Not an ancestor (ahead or diverged) and a Git failure both keep the checkout's own head: never a guess.
+	// ponytail: two git processes per behind-check on every heartbeat; batch with for-each-ref if roots grow large.
 	if _, err := gitOutput(context.Background(), "-C", path, "merge-base", "--is-ancestor", head, origin); err != nil {
 		return head
 	}
