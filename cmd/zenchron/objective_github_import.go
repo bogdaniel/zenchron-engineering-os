@@ -131,7 +131,7 @@ func (store *objectiveStore) insertImportedTasks(access requestAccess, parent ob
 	}
 	previous := store.items
 	store.items = batch
-	store.clearAncestorAcceptanceLocked(parent.ID)
+	store.invalidateAncestorsLocked(parent.ID)
 	if err := store.persistLocked(); err != nil {
 		store.items = previous
 		return nil, http.StatusInternalServerError, fmt.Errorf("could not persist the imported Tasks; nothing was imported")

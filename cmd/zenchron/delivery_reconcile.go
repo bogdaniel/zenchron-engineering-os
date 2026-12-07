@@ -108,7 +108,7 @@ func (store *objectiveStore) markDelivered() {
 		item.Revision++
 		item.UpdatedAt = now
 		store.items[item.ID] = item
-		store.clearAncestorAcceptanceLocked(item.ParentID)
+		store.invalidateAncestorsLocked(item.ParentID)
 		delivered = true
 	}
 	if !delivered {
