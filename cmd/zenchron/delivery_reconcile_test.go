@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // operatorMerge merges pull request 23 through the endpoint as the signed-in operator, with a trusted approval on
@@ -64,6 +65,26 @@ func TestOperatorMergeDeliversTheObjective(t *testing.T) {
 	item, _ := harness.store.graphs.objectives.get(harness.graph().ObjectiveID)
 	if item.Status != "completed" || item.Delivery == nil || item.Delivery.MergedBy != localOperator || item.Acceptance != nil {
 		t.Fatalf("objective = %s, delivery %#v", item.Status, item.Delivery)
+	}
+}
+
+// #624: a merge of an item with an open descendant is recorded as its delivery, but the item stays in progress.
+func TestDeliveryKeepsAnItemWithAnOpenDescendantInProgress(t *testing.T) {
+	harness, run, _ := publishedCandidate(t, false)
+	objectives := harness.store.graphs.objectives
+	id := harness.graph().ObjectiveID
+	now := time.Now().UTC()
+	objectives.mu.Lock()
+	objectives.items["0000000000000000000000000000000c"] = objective{ID: "0000000000000000000000000000000c",
+		Title: "Open child", Kind: kindTask, ParentID: id, Status: "in_progress", Revision: 1, CreatedAt: now, UpdatedAt: now}
+	objectives.mu.Unlock()
+	if err := harness.store.recordMerge(run.ID, mergeRecord{By: localOperator, MergeCommit: commit(8)}); err != nil {
+		t.Fatal(err)
+	}
+	objectives.reconcileDeliveries()
+	item, _ := objectives.get(id)
+	if item.Delivery == nil || item.Status == "completed" {
+		t.Fatalf("status %s, delivery %#v; want the merge recorded and the item in progress", item.Status, item.Delivery)
 	}
 }
 

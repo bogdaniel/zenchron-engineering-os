@@ -104,11 +104,14 @@ func (store *objectiveStore) markDelivered() {
 		item.Delivery = &objectiveDelivery{RunID: candidate.run.ID, GraphID: candidate.run.GraphID,
 			PullRequestURL: candidate.run.PullRequestURL, MergeCommit: audit.MergeCommit, MergedBy: audit.By,
 			MergedAt: audit.At, RecordedAt: now}
-		item.Status, item.Progress = "completed", 100
+		// The merge is recorded either way; an item with an open descendant stays in progress until it closes (#624).
+		if store.openDescendantLocked(item.ID, 0) == "" {
+			item.Status, item.Progress = "completed", 100
+		}
 		item.Revision++
 		item.UpdatedAt = now
 		store.items[item.ID] = item
-		store.clearAncestorAcceptanceLocked(item.ParentID)
+		store.invalidateAncestorsLocked(item.ParentID)
 		delivered = true
 	}
 	if !delivered {

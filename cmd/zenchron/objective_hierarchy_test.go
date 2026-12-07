@@ -49,6 +49,65 @@ func TestObjectiveHierarchyPlacesTasksAndSubtasks(t *testing.T) {
 	}
 }
 
+// #624: a parent is never reported completed while a descendant is open, whether a child is reopened, an open child
+// is moved under it, or an open Subtask is added beneath a completed child.
+func TestCompletedParentReopensWhenADescendantIsOpen(t *testing.T) {
+	server := newMux()
+	status := func(id string) string {
+		t.Helper()
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/objectives", nil))
+		var items []objective
+		if err := json.Unmarshal(response.Body.Bytes(), &items); err != nil {
+			t.Fatalf("list objectives: %v", err)
+		}
+		for _, item := range items {
+			if item.ID == id {
+				return item.Status
+			}
+		}
+		t.Fatalf("objective %s is not listed", id)
+		return ""
+	}
+	_, parent, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Parent"}`)
+	_, child, _ := send(t, server, http.MethodPost, "/api/v1/objectives",
+		`{"title":"Child","kind":"task","parent_id":"`+parent.ID+`"}`)
+	complete := func(id string) {
+		t.Helper()
+		if code, _, text := send(t, server, http.MethodPatch, "/api/v1/objectives/"+id, `{"status":"completed"}`); code != http.StatusOK {
+			t.Fatalf("complete %s = %d %s", id, code, text)
+		}
+	}
+	complete(child.ID)
+	complete(parent.ID)
+	if code, _, _ := send(t, server, http.MethodPatch, "/api/v1/objectives/"+child.ID, `{"status":"in_progress"}`); code != http.StatusOK {
+		t.Fatalf("reopen child = %d", code)
+	}
+	if got := status(parent.ID); got == "completed" {
+		t.Fatal("parent stays completed after its child was reopened")
+	}
+
+	complete(child.ID)
+	complete(parent.ID)
+	_, moved, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Elsewhere","kind":"task"}`)
+	if code, _, _ := send(t, server, http.MethodPatch, "/api/v1/objectives/"+moved.ID, `{"parent_id":"`+parent.ID+`"}`); code != http.StatusOK {
+		t.Fatalf("move open task = %d", code)
+	}
+	if got := status(parent.ID); got == "completed" {
+		t.Fatal("parent stays completed after an open child was moved under it")
+	}
+
+	complete(moved.ID)
+	complete(parent.ID)
+	if code, _, _ := send(t, server, http.MethodPost, "/api/v1/objectives",
+		`{"title":"Late","kind":"subtask","parent_id":"`+child.ID+`"}`); code != http.StatusCreated {
+		t.Fatalf("subtask create = %d", code)
+	}
+	if child, parent := status(child.ID), status(parent.ID); child == "completed" || parent == "completed" {
+		t.Fatalf("after an open subtask was added: child %s, parent %s", child, parent)
+	}
+}
+
 func TestObjectiveHierarchyRejectsCyclesCrossProductAndStaleWrites(t *testing.T) {
 	server := newMux()
 	_, parent, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Parent"}`)

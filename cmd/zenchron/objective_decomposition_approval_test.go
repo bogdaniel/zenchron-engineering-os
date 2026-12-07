@@ -78,8 +78,20 @@ func TestDecompositionBatchApprovalIsRevisionBoundAndCreatesOnlyChosenTasks(t *t
 	if code := approve(1, "payments"); code != http.StatusConflict || count() != before {
 		t.Fatalf("approving a Task without its unapproved dependency = %d, items %d", code, count())
 	}
+	// #624: the Objective was completed and accepted; approved Tasks reopen it.
+	objectives := harness.store.graphs.objectives
+	objectives.mu.Lock()
+	completed := objectives.items[epic.ID]
+	completed.Status, completed.Progress = "completed", 100
+	completed.Acceptance = &objectiveAcceptance{AcceptedBy: "owner", AcceptedAt: now, Revision: completed.Revision}
+	objectives.items[epic.ID] = completed
+	objectives.mu.Unlock()
 	if code := approve(1, "catalog", "docs"); code != http.StatusOK || count() != before+3 {
 		t.Fatalf("subset approval = %d, items %d (want %d)", code, count(), before+3)
+	}
+	if reopened, _ := objectives.get(epic.ID); reopened.Status != "in_progress" || reopened.Acceptance != nil ||
+		reopened.Revision != completed.Revision+1 {
+		t.Fatalf("Objective after approving Tasks under it = %#v", reopened)
 	}
 	if code := approve(1, "catalog", "docs"); code != http.StatusOK || count() != before+3 {
 		t.Fatalf("retried approval = %d, items %d", code, count())

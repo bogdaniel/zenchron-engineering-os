@@ -63,7 +63,29 @@ func TestImportGitHubIssuesAsTasks(t *testing.T) {
 		}
 	}
 
+	// #624: the Objective was completed and accepted; imported Tasks reopen it, and a failed save imports nothing.
+	objectives.mu.Lock()
+	completed := objectives.items[checkout.ID]
+	completed.Status, completed.Progress = "completed", 100
+	completed.Acceptance = &objectiveAcceptance{AcceptedBy: "owner", AcceptedAt: time.Now().UTC(), Revision: completed.Revision}
+	objectives.items[checkout.ID] = completed
+	objectives.path = filepath.Join(t.TempDir(), "missing", "objectives.json")
+	objectives.mu.Unlock()
+	if code, _ := importing("7"); code != http.StatusInternalServerError || count() != 1 {
+		t.Fatalf("import with a failing save = %d, %d items", code, count())
+	}
+	if kept, _ := objectives.get(checkout.ID); kept.Status != "completed" || kept.Acceptance == nil {
+		t.Fatalf("failed import changed the Objective: %#v", kept)
+	}
+	objectives.mu.Lock()
+	objectives.path = ""
+	objectives.mu.Unlock()
+
 	code, body := importing("8,7,7")
+	if reopened, _ := objectives.get(checkout.ID); reopened.Status != "in_progress" || reopened.Acceptance != nil ||
+		reopened.Revision != completed.Revision+1 {
+		t.Fatalf("Objective after importing Tasks under it = %#v", reopened)
+	}
 	var result struct{ Created []objective }
 	_ = json.Unmarshal([]byte(body), &result)
 	if code != http.StatusCreated || len(result.Created) != 2 || count() != 3 {
