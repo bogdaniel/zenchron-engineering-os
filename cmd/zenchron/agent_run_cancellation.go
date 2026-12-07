@@ -1,9 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 func (store *agentRunStore) cancel(w http.ResponseWriter, r *http.Request) {
@@ -13,17 +16,33 @@ func (store *agentRunStore) cancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	store.mu.Lock()
-	alreadyCancelled := store.items[runID].Status == "cancelled"
+	before := store.items[runID]
 	store.mu.Unlock()
+	// #747: the cancellation names who asked for it; an agent declares its delivery delegation.
+	access := accessFor(r)
+	by := cmp.Or(access.user, localOperator)
+	if delegate := strings.TrimSpace(r.URL.Query().Get("as_delegate")); delegate != "" {
+		if store.graphs == nil || store.graphs.objectives == nil {
+			http.Error(w, "delegated cancellation is unavailable", http.StatusForbidden)
+			return
+		}
+		grant, granted := store.graphs.objectives.products.deliveryGrant(access, delegate, before.ProjectID, false)
+		if !granted {
+			http.Error(w, "no active delivery delegation lets "+delegate+" cancel this run", http.StatusForbidden)
+			return
+		}
+		by = "delegate:" + grant.Delegate
+	}
 	item, status, message := store.cancelRun(runID)
 	if status != 0 {
 		http.Error(w, message, status)
 		return
 	}
-	if alreadyCancelled {
+	if before.Status == "cancelled" {
 		writeJSON(w, http.StatusOK, publicAgentRun(item))
 		return
 	}
+	store.appendEvents(runID, item.Attempts, workerapi.AgentRunEvent{Kind: "status", Message: "Cancellation requested by " + by + "."})
 	store.graphs.reconcileAll()
 	writeJSON(w, http.StatusAccepted, publicAgentRun(item))
 }
