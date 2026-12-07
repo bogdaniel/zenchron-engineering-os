@@ -91,6 +91,8 @@ type discoveryResult struct {
 		Sources            []string `json:"sources"`
 		AcceptanceCriteria []string `json:"acceptance_criteria"`
 		Conflict           bool     `json:"conflict"`
+		// Revises names an existing requirement this proposal rewords; empty for a new requirement.
+		Revises string `json:"revises"`
 	} `json:"requirements"`
 	Questions []string `json:"questions"`
 	// Objectives may cite only requirements a person has already confirmed.
@@ -222,12 +224,13 @@ func (store *storyStore) discoveryInput(item story, pass storyDiscovery) (string
 
 const discoveryContract = resultContract + "```" + workerapi.ResultFence + `
 {"discovery":{"requirements":[{"statement":"...","kind":"functional","sources":["<entry id>"],
-"acceptance_criteria":["..."],"conflict":false}],"questions":["..."],
+"acceptance_criteria":["..."],"conflict":false,"revises":""}],"questions":["..."],
 "objectives":[{"title":"...","description":"...","rationale":"why this scope","kind":"objective",
 "requirements":["<confirmed requirement id>"],"after":["<title of another objective in this list>"]}]}}
 ` + "```" + `
 The requirements listed above already exist: never repeat one, whatever its status. Report only new
-requirements, or a changed wording of an existing one when later entries (such as answers) refine it.
+requirements (leave "revises" empty), or a changed wording of an existing one when later entries (such as answers)
+refine it: then set "revises" to that requirement's id and restate it in full. Leave unaffected requirements out.
 Extract only requirements the cited entries state or clearly imply; never invent client confirmations. Business
 context is a requirement too, not only features: when an entry states what the product is, sells or contains, or whom
 it serves (for example "we sell handmade ceramics"), record that as a non_functional requirement stating the product's

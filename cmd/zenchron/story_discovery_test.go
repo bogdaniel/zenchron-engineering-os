@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -85,6 +87,54 @@ func TestStoryDiscoveryProposesSourcedRequirementsThatOnlyPeopleConfirm(t *testi
 }
 
 // #632: a repeated discovery pass restated every confirmed requirement; repeats are now dropped and recorded.
+func TestFollowUpDiscoveryRevisesOnlyTheAffectedRequirement(t *testing.T) {
+	entry := storyEntry{ID: strings.Repeat("1", 32), Kind: "conversation", Text: "We sell ceramics; shipping is EU only."}
+	revision := func(statement, status string) []requirementRevision {
+		return []requirementRevision{{Revision: 1, Statement: statement, Status: status, By: "local", At: time.Now().UTC()}}
+	}
+	cart, shipping, wishlist := strings.Repeat("a", 32), strings.Repeat("b", 32), strings.Repeat("c", 32)
+	item := story{Entries: []storyEntry{entry}, Requirements: []requirement{
+		{ID: cart, Kind: "functional", Sources: []string{entry.ID}, Revisions: revision("Customers can add products to a cart.", requirementConfirmed)},
+		{ID: shipping, Kind: "non_functional", Sources: []string{entry.ID}, Revisions: revision("Orders ship within the EU.", requirementConfirmed)},
+		{ID: wishlist, Kind: "functional", Sources: []string{entry.ID}, Revisions: revision("Customers can keep a wishlist.", requirementProposed)},
+	}}
+	before := slices.Clone(item.Requirements)
+	pass := storyDiscovery{RequirementRevisions: item.requirementRevisions()}
+	var result discoveryResult
+	if err := json.Unmarshal([]byte(`{"requirements":[
+		{"statement":"Orders ship within the EU and the UK.","kind":"non_functional","sources":["`+entry.ID+`"],"revises":"`+shipping+`"},
+		{"statement":"Customers can pay by card.","kind":"functional","sources":["`+entry.ID+`"]},
+		{"statement":"Customers can rate products.","kind":"functional","sources":["`+entry.ID+`"],"revises":"`+strings.Repeat("d", 32)+`"}]}`), &result); err != nil {
+		t.Fatal(err)
+	}
+	problems := item.admitDiscovery(result, agentRun{ID: strings.Repeat("3", 32), AgentName: "Analyst"}, pass, item.Entries)
+	if len(problems) != 1 || !strings.Contains(problems[0], "unknown requirement") {
+		t.Fatalf("problems = %v, want only the unknown revision refused", problems)
+	}
+	if len(item.Requirements) != 4 || item.Requirements[3].current().Statement != "Customers can pay by card." {
+		t.Fatalf("requirements = %#v, want one new record", item.Requirements)
+	}
+	revised := item.Requirements[1]
+	if len(revised.Revisions) != 2 || !reflect.DeepEqual(revised.Revisions[0], before[1].Revisions[0]) ||
+		revised.current().Status != requirementProposed || revised.current().Statement != "Orders ship within the EU and the UK." {
+		t.Fatalf("revised requirement = %#v", revised)
+	}
+	for _, index := range []int{0, 2} {
+		if !reflect.DeepEqual(item.Requirements[index], before[index]) {
+			t.Fatalf("unaffected requirement %d changed: %#v", index, item.Requirements[index])
+		}
+	}
+	// A requirement edited after the pass read it is not revised over the person's edit.
+	item.Requirements[0].Revisions = append(item.Requirements[0].Revisions, requirementRevision{Revision: 2,
+		Statement: "Customers can add products to a basket.", Status: requirementConfirmed, By: "local", At: time.Now().UTC()})
+	stale := discoveryResult{Requirements: result.Requirements[:1]}
+	stale.Requirements[0].Revises, stale.Requirements[0].Statement = cart, "Customers can add bundles to a cart."
+	if problems := item.admitDiscovery(stale, agentRun{AgentName: "Analyst"}, pass, item.Entries); len(problems) != 1 ||
+		len(item.Requirements[0].Revisions) != 2 {
+		t.Fatalf("stale revision admitted: %v %#v", problems, item.Requirements[0])
+	}
+}
+
 func TestDiscoveryDropsRequirementsTheStoryAlreadyHolds(t *testing.T) {
 	entry := storyEntry{ID: strings.Repeat("1", 32), Kind: "conversation", Text: "We sell ceramics."}
 	item := story{Entries: []storyEntry{entry}, Requirements: []requirement{{ID: strings.Repeat("2", 32), Kind: "functional",
@@ -96,7 +146,7 @@ func TestDiscoveryDropsRequirementsTheStoryAlreadyHolds(t *testing.T) {
 		{"statement":"Customers can remove items from the cart.","kind":"functional","sources":["`+entry.ID+`"]}]}`), &result); err != nil {
 		t.Fatal(err)
 	}
-	problems := item.admitDiscovery(result, agentRun{ID: strings.Repeat("3", 32), AgentName: "Planner"}, item.Entries)
+	problems := item.admitDiscovery(result, agentRun{ID: strings.Repeat("3", 32), AgentName: "Planner"}, storyDiscovery{}, item.Entries)
 	if len(item.Requirements) != 2 || item.Requirements[1].current().Statement != "Customers can remove items from the cart." {
 		t.Fatalf("requirements after a repeated pass = %#v", item.Requirements)
 	}
