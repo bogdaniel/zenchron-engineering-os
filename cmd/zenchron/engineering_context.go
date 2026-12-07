@@ -25,7 +25,7 @@ const (
 // engineeringContext gives a producer or reviewer what the product already learned: earlier findings on the files the
 // unit touches, matching decision documents and the verification its candidate will face. Every section says why it
 // is there and is left out when empty; the whole is capped. The caller holds store.mu; reading the product under it
-// follows the store.mu -> products order of approvePlan and proposePlan in orchestration_api.go.
+// follows the store.mu -> products order of approvePlan and proposePlan in orchestration_plan_api.go.
 func (store *workGraphStore) engineeringContext(graph *workGraph, productID, title string, files []string) string {
 	var model *repositoryModel
 	if linked, exists := store.objectives.products.get(productID); exists {
