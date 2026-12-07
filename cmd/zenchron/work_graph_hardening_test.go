@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
@@ -318,5 +319,44 @@ func TestPublicationPersistenceFailureReleasesUpdateBarrier(t *testing.T) {
 	}
 	if harness.pullCreates != 1 {
 		t.Fatalf("restart retry created %d pull requests, want the already-created pull request to be reused", harness.pullCreates)
+	}
+}
+
+// A producer whose commit fails the worker's verification gets the failing output as a finding and another pass of
+// its run, instead of failing the graph with attempts unused; on its last attempt the unit fails as before.
+func TestVerificationFailureSendsTheOutputBackToTheProducer(t *testing.T) {
+	harness := newGraphHarness(t)
+	harness.start(harness.planBody(
+		unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"),
+		unitJSON("integrate", unitIntegrate, "", "review-api")))
+	failVerification := func(command workerapi.AgentRunCommand) {
+		harness.store.appendEvents(command.ID, command.Attempts, workerapi.AgentRunEvent{Kind: "verification",
+			Message: "failed: go test ./...\n--- FAIL: TestShopperJourney\n    server_test.go:341: unexpected persisted order"})
+		harness.report(command, workerapi.AgentRunResult{Status: "failed", CommitSHA: commit(1), BaseCommit: commit(9),
+			Verification: workerapi.VerificationFailed, TerminationReason: workerapi.TerminationVerification,
+			Error: "Verification failed; the changes are committed on the isolated branch."})
+	}
+	first := harness.claimUnit("api")
+	failVerification(first)
+	if graph := harness.graph(); graph.Status != graphActive || graph.unit("api").Failure != "" {
+		t.Fatalf("a fixable verification failure failed the graph: %s %#v", graph.Status, graph.unit("api"))
+	}
+	second := harness.claimUnit("api")
+	if second.ID != first.ID || second.Attempts != 2 || !strings.Contains(second.Prompt, "TestShopperJourney") ||
+		!strings.Contains(second.Prompt, "Verification failed on your commit") {
+		t.Fatalf("remediation pass = run %s attempt %d, prompt:\n%s", second.ID, second.Attempts, second.Prompt)
+	}
+	// A timed-out command reaches the producer too.
+	harness.store.appendEvents(second.ID, second.Attempts, workerapi.AgentRunEvent{Kind: "verification",
+		Message: "timed out after 10m0s: go test ./..."})
+	failVerification(second)
+	third := harness.claimUnit("api")
+	if !strings.Contains(third.Prompt, "timed out after 10m0s") {
+		t.Fatalf("the timed-out command is missing from the next pass:\n%s", third.Prompt)
+	}
+	failVerification(third)
+	if graph := harness.graph(); graph.Status != graphFailed || graph.unit("api").Failure == "" {
+		t.Fatalf("verification failing on the last attempt left %s %#v", graph.Status, graph.unit("api"))
 	}
 }

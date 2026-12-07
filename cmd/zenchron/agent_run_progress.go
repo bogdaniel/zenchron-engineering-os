@@ -156,3 +156,18 @@ func (store *agentRunStore) saveEvents(runID string, events []agentRunEvent) err
 	}
 	return writeStateFile(filepath.Join(store.eventDir, runID+".json"), agentRunEventFile{stateFileVersion, events})
 }
+
+// verificationFailure is what the worker reported for the failed verification commands of a run's attempt: the output a
+// producer needs to fix its change. It is empty when the attempt recorded none.
+func (store *agentRunStore) verificationFailure(runID string, attempt int) string {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	var failures []string
+	for _, event := range store.loadEventsLocked(runID) {
+		// Failed and timed-out commands both block the commit; only passing ones are left out.
+		if event.Attempt == attempt && event.Kind == "verification" && !strings.HasPrefix(event.Message, "passed") {
+			failures = append(failures, event.Message)
+		}
+	}
+	return strings.Join(failures, "\n")
+}
