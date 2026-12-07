@@ -2,8 +2,10 @@
 
 Every admitted agent run is guaranteed room to save its results, evidence, failure or cancellation (#743). Live state
 holds at most `maxLiveRuns` runs, each bounded by `maxStoredRunBytes`, so all of them at their largest still fit the
-64 MiB run state file. Runs whose work has settled move to an archive beside it, and finished WorkGraphs follow their
-runs (#744). Nothing is deleted, and every reference to an archived run or graph keeps resolving.
+64 MiB run state file. Runs whose work has settled move to an archive beside it, finished WorkGraphs follow their runs,
+and finished plans follow their graphs (#744). Archive indexes are append-only logs, so their growth never blocks
+startup or admission. Nothing is deleted, every reference to an archived run, graph or plan keeps resolving, and
+history that cannot be read is reported, never silently dropped.
 
 ## Feature diagram
 
@@ -11,14 +13,18 @@ runs (#744). Nothing is deleted, and every reference to an archived run or graph
 flowchart LR
   Claim["Worker claim / plan approval"] -->|reconcileAll| Graphs["workGraphStore (graphs lock)"]
   Graphs -->|finished graph ids| Archive["agentRunStore.archiveSettled (runs lock)"]
-  Archive -->|"write <id>.json, then index.json"| Dir["agent-runs.json.archive/"]
+  Archive -->|"write <id>.json, then append index.jsonl"| Dir["agent-runs.json.archive/"]
   Archive -->|"drop from live, persist"| Live["agent-runs.json (≤ maxLiveRuns)"]
   Enqueue["agentRunStore.enqueue"] -->|"len(live) < maxLiveRuns else 507"| Live
   Readers["get · unitRuns · GET /api/v1/agent-runs/{id}"] --> Live
   Readers -->|fallback| Dir
   Costs["objective costs · system usage"] -->|"graphUsage / index"| Dir
-  Graphs -->|"finished, idle 1h, no live runs: archiveFinishedLocked"| GDir["work-graphs.json.archive/ (<id>.json, index.json)"]
-  Graphs -->|"drop from live, persist"| GLive["work-graphs.json (plans + live graphs)"]
+  Graphs -->|"finished, idle 1h, no live runs: archiveFinishedLocked"| GDir["work-graphs.json.archive/ (<id>.json, index.jsonl with findings)"]
+  Graphs -->|"finished plan of an archived graph: plans/<objective>-<revision>.json"| GDir
+  Graphs -->|"drop graphs, keep plan stubs, persist"| GLive["work-graphs.json (plan stubs + live plans + live graphs)"]
+  PlanReaders["GET /api/v1/objectives/{id}/plans · delivery report · delegated-merge planOf"] -->|"planLocked: stub + record"| GDir
+  Claims["claim: engineeringContext"] -->|"archivedByRepository: index findings only"| GDir
+  Environment["GET /api/v1/products/{id}/environment"] -->|"unreadable graph: history_warning (200)"| Page["Product Workspace history card alert"]
   GraphReaders["GET /api/v1/work-graphs/{id} · /report · delivery · environment · plan binding · obligations"] -->|graphLocked| GLive
   GraphReaders -->|fallback| GDir
   Listings["objective delivery · coverage"] -->|"summaryLocked (index only)"| GDir
@@ -50,8 +56,12 @@ flowchart LR
 - An archived run refuses changes with 409: it is settled. An archived record that cannot be read is logged and
   reported as an error (500 from the endpoint), never as a missing run.
 - Cancelled graphs whose runs are all archived are no longer re-projected on each reconcile.
-- The index is rewritten whole on each pass (about 150 bytes per run); a `ponytail:` marks its ceiling of roughly
-  100,000 archived runs.
+- Both archive indexes (runs and graphs) are append-only JSON-lines logs (`index.jsonl`): each pass appends its new
+  entries in one synced write, and no file size limit applies to them, so a growing archive can never fail startup or
+  admission. A later line for the same id wins, which is how a repeated interrupted pass records the same entry again.
+  A last line cut off mid-append is truncated at startup (its record was still live, so it is archived again); any
+  other line that does not decode fails startup loudly, never skipped. An `index.json` written before the log is still
+  read once and never rewritten. A `ponytail:` marks that the whole index is held in memory.
 - Work graphs and plans: every message field is bounded once, in `graph.add` (title 200, body 4,000, 8 notes of 500,
   16 recipients, file 500). So a graph that can still change grows by at most `maxGraphGrowthBytes` (4 MiB; 400
   maximal messages measured at about 3.9 MB), and a plan revision fits `maxStoredPlanBytes` (128 KiB). The snapshot
@@ -68,19 +78,39 @@ flowchart LR
 - Archived graphs remain readable through every reference: the delivery report, `GET /api/v1/work-graphs/{id}` (which
   marks them `archived`), an approved plan's graph, delegated-merge plan binding, regression obligations, product
   knowledge sources and the product environment (which reads only that objective's archived graphs). Objective
-  delivery and coverage listings use the index alone. Earlier findings in a producer's context read each archived
-  graph of the same repository (a `ponytail:` marks that cost); an unreadable one is skipped, the readable findings
-  stay, and the context says some archived work could not be read. `GET /api/v1/work-graphs` lists live graphs only. A
+  delivery and coverage listings use the index alone. Earlier findings in a producer's context read no archived
+  record: each graph's index entry records its 50 newest findings (file, title, whether a handoff followed) at archive
+  time, and a claim looks up only its repository's entries through an in-memory per-repository list; the context
+  still shows at most 10. An entry indexed before findings were recorded is read from its record (at most 50 per
+  claim); when such a record is unreadable or beyond that bound, the readable findings stay and the context says some
+  archived work could not be read. The product environment answers 200 with the readable history and a
+  `history_warning` when an archived graph cannot be read; the Product Workspace shows it as an alert on the WorkGraph
+  History card. `GET /api/v1/work-graphs` lists live graphs only. A
   change to an archived graph is refused with 409; an unreadable archived record is a 500, never a missing graph.
 - Paths that only touch graphs with live runs or unfinished graphs keep reading live state: reconcile, dependency
   holds, admission room, system status, open decisions, executing-plan checks, run context, pull request bodies,
   publication binding and result acceptance (which also runs under the run lock, where taking the graph lock would
   invert the lock order).
-- Plans stay in live state: they are indexed by objective and revision, every graph reference starts from them, and
-  each is bounded by `maxStoredPlanBytes`. In the archive test, archiving one finished graph took live state from
-  about 4.3 KB to 2.1 KB, the remainder being its plan.
+- Finished plans follow their graphs. A plan is archived when it is no longer planning or proposed, its graph (if it
+  has one) is archived, and it is not the latest plan of an objective that is still open (not completed or cancelled).
+  Its full record is written to `work-graphs.json.archive/plans/<objective>-<revision>.json` before live state keeps
+  only a stub: every field except the proposal, frozen product and requirement context, workflow guidance, profile
+  snapshots and problems, marked `archived`. Revisions keep their positions, so lookups by revision, graph, approval,
+  hash and delegation count read the stub alone; the plan list, the delivery report and delegated-merge `planOf`
+  restore the content from the record. A missing or unreadable plan record is a 500 from the plan list and refuses the
+  merge binding, never a missing plan. In the test a finished plan went from 2,068 to 614 bytes of live state.
 
 ## Verification
+
+- `go test ./cmd/zenchron -run 'TestFinishedPlansAreArchivedAndStayResolvable|TestArchiveIndexesNeverBlockStartup|TestEarlierFindingsReadArchivedGraphsOfTheRepository' -count=1`:
+  the open objective's latest plan stays live; once the objective is closed its plan is reduced to a stub of at most
+  1 KiB; the plan list, report, `planOf` and environment resolve it, also after a restart; a missing plan record is a
+  500 and refuses the binding; an unreadable archived graph is a `history_warning` on a 200 environment; run and graph
+  indexes larger than the 16 MiB state limit open, with a legacy `index.json`; an interrupted append is cut off and
+  later appends read back; a corrupt line fails startup; archived findings come from the index without reading the
+  record, and an unreadable pre-index record is named in the context.
+- `cd dashboard && npm run test:e2e -- e2e/workspace.spec.ts --grep 'history with a warning'`: the WorkGraph History
+  card shows the readable history with the warning as an alert.
 
 - `go test ./cmd/zenchron -run 'TestMaximalRunFitsItsStorageBound|TestSettledRunsAreArchivedAndStayResolvable|TestSettledPredicateAndUnreadableArchive|TestArchivedRunsStillCountAgainstTheMonthlyBudget' -count=1`:
   - an undelivered merge, an open pull request, a running run and a run of an unfinished graph stay live;
