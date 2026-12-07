@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"strconv"
@@ -73,7 +74,14 @@ func (store *workGraphStore) listPlans(w http.ResponseWriter, r *http.Request) {
 	access := accessFor(r)
 	store.mu.Lock()
 	// A plan names files and work of its repository, so it is shown only to callers granted that repository.
-	plans := slices.DeleteFunc(append([]objectivePlan{}, store.plans[item.ID]...), func(plan objectivePlan) bool {
+	stored, err := store.plansLocked(item.ID)
+	if err != nil {
+		store.mu.Unlock()
+		log.Printf("%v", err)
+		http.Error(w, "an archived plan could not be read", http.StatusInternalServerError)
+		return
+	}
+	plans := slices.DeleteFunc(stored, func(plan objectivePlan) bool {
 		return !access.allows(plan.Repository)
 	})
 	for index := range plans {
@@ -577,11 +585,15 @@ func (store *workGraphStore) reportGraph(w http.ResponseWriter, r *http.Request)
 	graph := *stored
 	graph.Units = slices.Clone(stored.Units)
 	var plan *objectivePlan
-	if graph.PlanRevision > 0 && graph.PlanRevision <= len(store.plans[graph.ObjectiveID]) {
-		approved := store.plans[graph.ObjectiveID][graph.PlanRevision-1]
+	approved, found, err := store.planLocked(graph.ObjectiveID, graph.PlanRevision)
+	store.mu.Unlock()
+	if err != nil {
+		writeGraphReadError(w, err)
+		return
+	}
+	if found {
 		plan = &approved
 	}
-	store.mu.Unlock()
 	runs := store.runs.unitRuns(graph.ID)
 	report := buildDeliveryReport(graph, runs, plan)
 	report.Regressions = store.regressionReport(graph, runs)

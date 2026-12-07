@@ -122,6 +122,9 @@ type objectivePlan struct {
 	CreatedAt        time.Time  `json:"created_at"`
 	ApprovedBy       string     `json:"approved_by,omitempty"`
 	ApprovedAt       *time.Time `json:"approved_at,omitempty"`
+	// Archived marks a finished plan whose content moved to the archive (#744); live state keeps the rest of it, so
+	// every reference by revision, graph, approval and hash still resolves without reading the archive.
+	Archived bool `json:"archived,omitempty"`
 }
 
 // problems normalizes a proposal and returns every reason it must not execute: malformed units, unknown

@@ -134,8 +134,9 @@ func TestEngineeringContextIsCapped(t *testing.T) {
 	}
 }
 
-// #744: earlier findings come from archived graphs of the same repository too; an archived graph of another
-// repository is not read, and an unreadable archived record keeps the readable findings and says history is missing.
+// #744: earlier findings come from archived graphs of the same repository too, through their index entries, so no
+// archived record is read; an entry indexed before findings were recorded is read from its record, and when that
+// record is unreadable the readable findings stay and the context says history is missing.
 func TestEarlierFindingsReadArchivedGraphsOfTheRepository(t *testing.T) {
 	harness := newObligationHarness(t)
 	objectiveID := harness.objectiveOf(harness.productID)
@@ -163,11 +164,23 @@ func TestEarlierFindingsReadArchivedGraphsOfTheRepository(t *testing.T) {
 		t.Fatalf("context lacks the archived graph's finding or reads another repository's record:\n%s", context)
 	}
 
-	// An unreadable archived record of this repository does not drop the live graphs' findings.
-	harness.finishedGraph(strings.Repeat("3", 32), objectiveID, "style.css", "Live finding")
+	// The finding is answered from the index: its record is not read.
 	if err := os.Remove(filepath.Join(graphs.archiveDir, strings.Repeat("1", 32)+".json")); err != nil {
 		t.Fatal(err)
 	}
+	context = harness.store.graphs.runContext(agentRun{GraphID: harness.graph().ID, UnitKey: "api"})
+	if !strings.Contains(context, "- Archived finding (style.css; work graph 111111111111;") ||
+		strings.Contains(context, "could not be read") {
+		t.Fatalf("an indexed archived finding needed its record:\n%s", context)
+	}
+
+	// An unreadable record of an entry indexed before findings were recorded does not drop the live graphs' findings.
+	harness.finishedGraph(strings.Repeat("3", 32), objectiveID, "style.css", "Live finding")
+	graphs.mu.Lock()
+	legacy := graphs.archived[strings.Repeat("1", 32)]
+	legacy.FindingsIndexed, legacy.Findings = false, nil
+	graphs.archived[strings.Repeat("1", 32)] = legacy
+	graphs.mu.Unlock()
 	context = harness.store.graphs.runContext(agentRun{GraphID: harness.graph().ID, UnitKey: "api"})
 	if !strings.Contains(context, "- Live finding (style.css; work graph 333333333333;") ||
 		!strings.Contains(context, "Some archived work of this repository could not be read") {

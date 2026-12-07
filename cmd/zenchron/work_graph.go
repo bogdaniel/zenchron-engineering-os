@@ -162,7 +162,10 @@ type workGraphStore struct {
 	// in memory when the store has no path.
 	archiveDir string
 	archived   map[string]archivedGraph
-	archive    map[string]*workGraph
+	// archivedByRepository lists archived graph ids by repository, so a claim's context reads only its own (#744).
+	archivedByRepository map[string][]string
+	// archive holds archived graphs ("<id>.json") and plans ("plans/<objective>-<revision>.json") by file name.
+	archive    map[string]any
 	runs       *agentRunStore
 	objectives *objectiveStore
 	agents     *agentProfileStore
@@ -177,7 +180,7 @@ type workGraphState struct {
 
 func newWorkGraphStore(runs *agentRunStore, objectives *objectiveStore, agents *agentProfileStore, workflows *workflowStore) *workGraphStore {
 	return &workGraphStore{plans: map[string][]objectivePlan{}, graphs: map[string]*workGraph{},
-		archived: map[string]archivedGraph{}, runs: runs, objectives: objectives, agents: agents, workflows: workflows}
+		archived: map[string]archivedGraph{}, archivedByRepository: map[string][]string{}, runs: runs, objectives: objectives, agents: agents, workflows: workflows}
 }
 
 func openWorkGraphStore(
