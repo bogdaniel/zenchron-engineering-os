@@ -128,6 +128,8 @@ func (store *objectiveStore) approveTasks(id string, run agentRun, issues map[in
 	batch[id] = item
 	previous := store.items
 	store.items = batch
+	// New Tasks reopen a completed Objective and clear acceptance above them (#624).
+	store.invalidateAncestorsLocked(item.ID)
 	if err := store.persistLocked(); err != nil {
 		store.items = previous
 		return http.StatusInternalServerError, "could not persist the approval"

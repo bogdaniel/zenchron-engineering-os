@@ -233,8 +233,10 @@ func (store *objectiveStore) completedGraphsOf(id string) []string {
 
 // invalidateAncestorsLocked removes acceptance from every ancestor of parentID: a changed or new descendant means the
 // accepted scope is no longer the delivered one. A completed ancestor with an open descendant, after a child is
-// reopened, moved or added beneath it, returns to in progress (#624). The caller holds store.mu, has already stored
-// the changed descendant, and persists.
+// reopened, moved or added beneath it, returns to in progress (#624). Its delivery is cleared as contribute clears it
+// and its scope revision moves, so the old merge cannot complete it again while a new merge can; the merge audit stays
+// on the run record. Progress 0 means the progress must be re-estimated for the reopened scope. The caller holds
+// store.mu, has already stored the changed descendant, and persists.
 func (store *objectiveStore) invalidateAncestorsLocked(parentID string) {
 	for depth := 0; parentID != "" && depth <= maxHierarchyDepth; depth++ {
 		ancestor, exists := store.items[parentID]
@@ -243,11 +245,14 @@ func (store *objectiveStore) invalidateAncestorsLocked(parentID string) {
 		}
 		reopened := ancestor.Status == "completed" && store.openDescendantLocked(parentID, 0) != ""
 		if reopened {
-			ancestor.Status, ancestor.Progress = "in_progress", 0
+			ancestor.Status, ancestor.Progress, ancestor.Delivery = "in_progress", 0, nil
 		}
 		if ancestor.Acceptance != nil || reopened {
 			ancestor.Acceptance = nil
 			ancestor.Revision++
+			if reopened {
+				ancestor.ScopeRevision = ancestor.Revision
+			}
 			store.items[parentID] = ancestor
 		}
 		parentID = ancestor.ParentID
