@@ -194,6 +194,9 @@ export function WorkspaceStories({ productID, sample }: { productID: string; sam
       <fieldset className="story-actions" disabled={Boolean(sample)}>
         <AppendEntry story={selected} onSaved={store} />
         <StoryRequirements story={selected} onSaved={store} sample={Boolean(sample)} />
+        {workItems.isError && <div role="alert" className="story-requirements-note">Could not load this product's work
+          items, so proposals can only create new ones. <Button size="compact-xs" variant="light"
+          onClick={() => void workItems.refetch()}>Retry</Button></div>}
         <StoryProposals story={selected} onSaved={store} workItems={workItems.data ?? []} />
       </fieldset>
     </section>}

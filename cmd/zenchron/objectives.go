@@ -62,6 +62,16 @@ type objective struct {
 	// Proposal is the receipt of the approved proposal revision that created this item, if any (#623).
 	Proposal        *proposalReceipt `json:"proposal,omitempty"`
 	RequirementRefs []requirementRef `json:"requirement_refs,omitempty"`
+	// Contributions are receipts of proposals from other Stories approved into this item (#623). They let an approval
+	// interrupted after this write be finished, as Proposal does for a created item.
+	Contributions []contributionReceipt `json:"contributions,omitempty"`
+}
+
+type contributionReceipt struct {
+	StoryID    string `json:"story_id"`
+	ProposalID string `json:"proposal_id"`
+	Revision   int    `json:"revision"`
+	By         string `json:"by"`
 }
 
 type requirementRef struct {
@@ -190,7 +200,7 @@ func validStoredObjective(item objective) bool {
 		strings.TrimSpace(item.Title) == "" || len(item.Title) > 200 ||
 		len(item.Description) > 5000 || len(item.Owner) > 128 || len(item.Product) > 100 ||
 		(item.ProductID != "" && !validProductID(item.ProductID)) ||
-		len(item.RequirementRefs) > maxProposalRequirements ||
+		len(item.RequirementRefs) > maxProposalRequirements || len(item.Contributions) > maxProposalRequirements ||
 		!validObjectiveStatus(item.Status) || !validWorkItemKind(item.Kind) || item.Revision < 1 ||
 		(item.ParentID != "" && !validProductID(item.ParentID)) || item.ParentID == item.ID || len(item.WorkflowID) > 100 || item.Progress < 0 || item.Progress > 100 ||
 		(item.Status == "completed" && item.Progress != 100) || item.CreatedAt.IsZero() || item.UpdatedAt.IsZero() {
@@ -337,11 +347,13 @@ func (store *objectiveStore) insert(access requestAccess, item objective) (objec
 	return item, 0, nil
 }
 
-// contribute adds an approved proposal's pinned requirements to an existing work item of the same product, so several
-// Stories can feed one Objective (#623). It is a scope change: acceptance and delivery evidence of the old scope are
-// cleared, a completed item reopens, and ancestors lose their acceptance. Requirements already attached are kept once,
-// which makes a retry after an interrupted approval idempotent.
-func (store *objectiveStore) contribute(access requestAccess, id, productID string, refs []requirementRef) (objective, int, error) {
+// contribute adds an approved proposal's pinned requirements to an existing work item of the same product and kind, so
+// several Stories can feed one Objective (#623), and records the proposal's receipt there. New or re-pinned requirements
+// are a scope change: acceptance and delivery evidence of the old scope are cleared and ancestors lose their acceptance,
+// as in update. Unlike an edit of title or description, they also reopen a completed item: they are scope nobody has
+// delivered yet. A requirement already pinned at the same revision is kept once, so a retry changes nothing.
+func (store *objectiveStore) contribute(access requestAccess, id, kind, productID string, receipt contributionReceipt,
+	refs []requirementRef) (objective, int, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	item, exists := store.items[id]
@@ -350,39 +362,73 @@ func (store *objectiveStore) contribute(access requestAccess, id, productID stri
 		return objective{}, http.StatusNotFound, fmt.Errorf("objective_id does not identify a work item you can see")
 	case item.ProductID != productID:
 		return objective{}, http.StatusBadRequest, fmt.Errorf("the work item belongs to another product")
+	case item.Kind != kind:
+		return objective{}, http.StatusBadRequest, fmt.Errorf("a %s proposal can only be added to a %s", kind, kind)
 	case item.Status == "cancelled":
 		return objective{}, http.StatusConflict, fmt.Errorf("the work item is cancelled; choose another or create a new one")
 	}
 	previous := item
 	item.RequirementRefs = slices.Clone(item.RequirementRefs)
+	scopeChanged := false
 	for _, ref := range refs {
-		if !slices.ContainsFunc(item.RequirementRefs, func(held requirementRef) bool {
+		index := slices.IndexFunc(item.RequirementRefs, func(held requirementRef) bool {
 			return held.StoryID == ref.StoryID && held.RequirementID == ref.RequirementID
-		}) {
+		})
+		switch {
+		case index < 0:
 			item.RequirementRefs = append(item.RequirementRefs, ref)
+			scopeChanged = true
+		case item.RequirementRefs[index].Revision != ref.Revision:
+			item.RequirementRefs[index] = ref
+			scopeChanged = true
 		}
 	}
-	if len(item.RequirementRefs) == len(previous.RequirementRefs) {
+	recorded := slices.ContainsFunc(item.Contributions, func(held contributionReceipt) bool {
+		return held.StoryID == receipt.StoryID && held.ProposalID == receipt.ProposalID && held.Revision == receipt.Revision
+	})
+	if !scopeChanged && recorded {
 		return item, 0, nil
 	}
-	if len(item.RequirementRefs) > maxProposalRequirements {
-		return objective{}, http.StatusConflict, fmt.Errorf("the work item would carry more than %d requirements", maxProposalRequirements)
+	if len(item.RequirementRefs) > maxProposalRequirements || len(item.Contributions) >= maxProposalRequirements {
+		return objective{}, http.StatusConflict, fmt.Errorf("the work item would carry more than %d requirements or contributions", maxProposalRequirements)
 	}
-	if item.Status == "completed" {
-		item.Status, item.Progress = "in_progress", 0
+	if !recorded {
+		item.Contributions = append(slices.Clone(item.Contributions), receipt)
 	}
-	item.Acceptance, item.Delivery = nil, nil
-	item.Revision++
-	item.ScopeRevision = item.Revision
-	item.UpdatedAt = time.Now().UTC()
 	snapshot := maps.Clone(store.items)
+	if scopeChanged {
+		if item.Status == "completed" {
+			item.Status, item.Progress = "in_progress", 0
+		}
+		item.Acceptance, item.Delivery = nil, nil
+		store.clearAncestorAcceptanceLocked(item.ParentID)
+	}
+	item.Revision++
+	if scopeChanged {
+		item.ScopeRevision = item.Revision
+	}
+	item.UpdatedAt = time.Now().UTC()
 	store.items[id] = item
-	store.clearAncestorAcceptanceLocked(item.ParentID)
 	if err := store.persistLocked(); err != nil {
 		store.items = snapshot
-		return objective{}, http.StatusInternalServerError, fmt.Errorf("could not persist objective")
+		return previous, http.StatusInternalServerError, fmt.Errorf("could not persist objective")
 	}
 	return item, 0, nil
+}
+
+// contributionTo finds the work item a proposal revision was approved into, with who approved it.
+// ponytail: scans every item; index receipts by proposal if products hold thousands of items.
+func (store *objectiveStore) contributionTo(storyID, proposalID string, revision int) (string, string, bool) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	for id, item := range store.items {
+		for _, receipt := range item.Contributions {
+			if receipt.StoryID == storyID && receipt.ProposalID == proposalID && receipt.Revision == revision {
+				return id, receipt.By, true
+			}
+		}
+	}
+	return "", "", false
 }
 
 func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {

@@ -17,6 +17,7 @@ function ProposalCard({ story, proposal, onSaved, workItems }:
   const [mergeInto, setMergeInto] = useState('');
   const [splitIDs, setSplitIDs] = useState<string[]>([]);
   const [addTo, setAddTo] = useState('');
+  const targets = workItems.filter((item) => item.kind === proposal.kind);
   const statements = new Map(story.requirements.map((item) =>
     [item.id, item.revisions[item.revisions.length - 1].statement]));
   const base = `/api/v1/stories/${encodeURIComponent(story.id)}/proposals`;
@@ -63,10 +64,10 @@ function ProposalCard({ story, proposal, onSaved, workItems }:
       <Button size="compact-xs" color="teal" variant="light" loading={saving === 'approve'} disabled={Boolean(saving)}
         aria-label={`Approve proposal: ${proposal.title}`} onClick={() => void act('approve', () => storyRequest(
           `${base}/${proposal.id}/approve`, storySchema, { expected_revision: proposal.revision }))}>Approve</Button>
-      {workItems.length > 0 && <>
+      {targets.length > 0 && <>
         <Select size="xs" aria-label={`Add ${proposal.title} to an existing work item`} placeholder="Or add to existing…"
           value={addTo || null} searchable clearable onChange={(value) => setAddTo(value ?? '')}
-          data={workItems.map((item) => ({ value: item.id, label: `${item.title} (${item.kind})` }))} />
+          data={targets.map((item) => ({ value: item.id, label: `${item.title} (${item.kind})` }))} />
         <Button size="compact-xs" color="teal" variant="subtle" disabled={!addTo || Boolean(saving)} loading={saving === 'add'}
           aria-label={`Add proposal ${proposal.title} to the chosen work item`} onClick={() => void act('add', () => storyRequest(
             `${base}/${proposal.id}/approve`, storySchema, { expected_revision: proposal.revision, objective_id: addTo }))}>
