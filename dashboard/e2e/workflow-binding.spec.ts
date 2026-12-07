@@ -73,7 +73,7 @@ test('Live Structure lists each workflow binding change, oldest first', async ({
   await expect(history.nth(1)).toContainText(`${seeded.first} → ${seeded.second} (version ${seeded.secondVersion})`);
 });
 
-test('Mock Structure shows illustrative binding history without writing', async ({ page }) => {
+test('Mock Structure shows illustrative binding history without writing', async ({ page }, testInfo) => {
   const writes: string[] = [];
   page.on('request', (request) => { if (request.method() !== 'GET') writes.push(`${request.method()} ${request.url()}`); });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -82,5 +82,7 @@ test('Mock Structure shows illustrative binding history without writing', async 
   await expect(history).toHaveCount(2);
   await expect(history.nth(1)).toContainText('Ravi Kumar: Standard delivery → Reviewed delivery (version 1)');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await history.first().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('binding-history-390.png') });
   expect(writes).toEqual([]);
 });

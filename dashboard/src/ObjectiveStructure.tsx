@@ -67,7 +67,7 @@ export function ObjectiveStructure({ item, items, live, workflows = [], onSelect
       <dd>{item.workflow_history.length ? <ol aria-label="Workflow binding history">{item.workflow_history.map((change, index) =>
         <li key={`${change.at}-${index}`}>{new Date(change.at).toLocaleDateString()} · {change.by || 'Local workspace'}:{' '}
           {workflowName(change.from)} → {workflowName(change.to)}{change.version > 0 && ` (version ${change.version})`}</li>)}</ol>
-        : 'No binding changes recorded'}</dd>
+        : item.workflow_id ? 'Bound before binding history was recorded' : 'No binding changes recorded'}</dd>
       {related.length > 0 && <>
         <dt>Related ({related.length})</dt>
         <dd><ul>{related.map((other, index) => <li key={relatedIDs[index]}>{link(other, relatedIDs[index])}</li>)}</ul></dd>

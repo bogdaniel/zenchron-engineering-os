@@ -198,7 +198,9 @@ flowchart LR
   `workflow_id` on the proposal outranks both and is recorded as "request"; the plan pins the workflow version.
 - Binding history (#626): every create or `PATCH` that sets, changes or clears `workflow_id` appends
   `{by, at, from, to, version}` to the item's `workflow_history`; entries are never rewritten. A caller who cannot
-  see the item gets 404 and nothing is recorded. The Structure tab lists the history oldest first (Live); Mock shows
+  see the item gets 404 and nothing is recorded. Items bound before history existed show "Bound before binding
+  history was recorded". `by` is the request's user, so an agent acting through a person's session is recorded as
+  that person. Changes to a product's default workflow are not recorded yet. The Structure tab lists the history oldest first (Live); Mock shows
   illustrative entries on a sample Task and writes nothing.
 - Objective v2 dashboard (#624): New objective takes a Type (Objective, Task, Subtask) and a Parent limited to
   allowed kinds in the same product. `related` (API) links items that inform each other without ordering; the Structure
