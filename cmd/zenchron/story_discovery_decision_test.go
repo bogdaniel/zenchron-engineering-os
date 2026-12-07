@@ -96,7 +96,7 @@ func TestDiscoveryDecisionWaitsDurablyAndResumesWithThePersonsAnswer(t *testing.
 		Result: `{"decision_request":{"question":"Which shipping region?","options":["EU only","Worldwide"]}}`})
 	waiting := decodeStory(t, harness.call(http.MethodGet, "/api/v1/stories/"+created.ID, ""))
 	pass := waiting.Discoveries[0]
-	if pass.Status != discoveryWaiting || pass.Decision == nil || pass.Decision.Question != "Which shipping region?" ||
+	if pass.Status != decisionWaiting || pass.Decision == nil || pass.Decision.Question != "Which shipping region?" ||
 		len(pass.Decision.Options) != 2 {
 		t.Fatalf("pass after a decision request = %#v", pass)
 	}
@@ -113,7 +113,7 @@ func TestDiscoveryDecisionWaitsDurablyAndResumesWithThePersonsAnswer(t *testing.
 	reopened.mu.Lock()
 	restored := reopened.admittedLocked(reopened.items[created.ID])
 	reopened.mu.Unlock()
-	if restored.Discoveries[0].Status != discoveryWaiting || restored.Discoveries[0].Decision.Question != "Which shipping region?" {
+	if restored.Discoveries[0].Status != decisionWaiting || restored.Discoveries[0].Decision.Question != "Which shipping region?" {
 		t.Fatalf("pass after a restart = %#v", restored.Discoveries[0])
 	}
 
@@ -128,7 +128,7 @@ func TestDiscoveryDecisionWaitsDurablyAndResumesWithThePersonsAnswer(t *testing.
 
 	response := harness.call(http.MethodPost, decision, `{"resolution":"EU only"}`)
 	resumed := decodeStory(t, response)
-	if response.Code != http.StatusCreated || len(resumed.Discoveries) != 2 || resumed.Discoveries[0].Status != discoveryDecided ||
+	if response.Code != http.StatusCreated || len(resumed.Discoveries) != 2 || resumed.Discoveries[0].Status != decisionDecided ||
 		resumed.Discoveries[0].Decision.Answer != "EU only" || resumed.Discoveries[1].Resumes != pass.RunID ||
 		resumed.Discoveries[1].Status != "running" {
 		t.Fatalf("resolution = %d %#v", response.Code, resumed.Discoveries)

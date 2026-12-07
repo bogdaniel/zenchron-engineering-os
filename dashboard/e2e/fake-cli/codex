@@ -74,7 +74,13 @@ case "$prompt" in
 *'"acceptance_check":{"criteria"'*)
   result='{\"acceptance_check\":{\"criteria\":[{\"criterion\":\"E2E criterion\",\"met\":true,\"evidence\":\"Checked by the fake CLI\"}]}}' ;;
 *'"decomposition":{"tasks"'*)
-  result='{\"decomposition\":{\"tasks\":[{\"key\":\"catalog\",\"title\":\"E2E catalog task\",\"rationale\":\"E2E: the catalog comes first\",\"subtasks\":[\"E2E catalog schema\"]},{\"key\":\"payments\",\"title\":\"E2E payments task\",\"depends_on\":[\"catalog\"]}]}}' ;;
+  result='{\"decomposition\":{\"tasks\":[{\"key\":\"catalog\",\"title\":\"E2E catalog task\",\"rationale\":\"E2E: the catalog comes first\",\"subtasks\":[\"E2E catalog schema\"]},{\"key\":\"payments\",\"title\":\"E2E payments task\",\"depends_on\":[\"catalog\"]}]}}'
+  # An Objective asking for a decision waits for a person, until the resumed pass carries the answer.
+  case "$prompt" in
+  *"Decision by"*"E2E: ask for a decision"*) ;;
+  *"E2E: ask for a decision"*)
+    result='{\"decision_request\":{\"question\":\"E2E: which payment provider?\",\"options\":[\"Cards\",\"Invoices\"]}}' ;;
+  esac ;;
 *'"discovery":{"requirements"'*)
   # A story discovery pass cites the first client conversation entry listed in its context.
   source=$(printf '%s' "$prompt" | sed -n 's/^- id \([0-9a-f]\{32\}\) \[conversation\].*/\1/p' | head -n 1)

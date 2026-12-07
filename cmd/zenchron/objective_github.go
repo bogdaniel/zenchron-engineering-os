@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -39,6 +38,8 @@ type gitHubIssueLink struct {
 	// ConfirmedNotCreatedBy records the person who, after an unknown outcome, confirmed that no issue was created and
 	// so allowed this new creation.
 	ConfirmedNotCreatedBy string `json:"confirmed_not_created_by,omitempty"`
+	// ImportedBy is the person who imported the issue as a new Task (#628).
+	ImportedBy string `json:"imported_by,omitempty"`
 	// ParentIssue is the parent work item's issue this issue was attached to as a native sub-issue; SubIssueProblem
 	// explains why attaching failed. Neither affects the link itself.
 	ParentIssue     int    `json:"parent_issue,omitempty"`
@@ -120,9 +121,6 @@ func (store *objectiveStore) linkGitHubIssue(w http.ResponseWriter, r *http.Requ
 		http.NotFound(w, r)
 		return
 	}
-	linked, hasProduct := store.products.get(item.ProductID)
-	remote, known := store.runs.registry.repositoryOf(strings.ToLower(input.ProjectID))
-	owner, repository, isGitHub := githubRepositoryParts(remote)
 	switch {
 	case item.GitHubIssue != nil && !item.GitHubIssue.Pending:
 		http.Error(w, "this work item is already linked to a GitHub issue", http.StatusConflict)
@@ -130,17 +128,13 @@ func (store *objectiveStore) linkGitHubIssue(w http.ResponseWriter, r *http.Requ
 	case item.GitHubIssue != nil && !input.Create:
 		http.Error(w, "an issue creation for this work item is unresolved; retry create so it is reconciled first", http.StatusConflict)
 		return
-	case !hasProduct || !linked.active() || !known || !isGitHub || !slices.Contains(linked.RepositoryIDs, strings.ToLower(input.ProjectID)) ||
-		!access.allows(remote):
-		http.Error(w, "project_id must be a GitHub repository of this work item's active product that you may access", http.StatusConflict)
-		return
-	case !store.runs.registry.github.authConfigured():
-		http.Error(w, "GitHub authentication is not configured on the control plane", http.StatusServiceUnavailable)
+	}
+	owner, repository, status, err := store.issueRepositoryOf(access, item, input.ProjectID)
+	if err != nil {
+		http.Error(w, err.Error(), status)
 		return
 	}
 	if input.Create {
-		var status int
-		var err error
 		if item, status, err = store.reserveIssue(id, owner+"/"+repository, cmp.Or(access.user, localOperator), input.ConfirmNotCreated); err != nil {
 			http.Error(w, err.Error(), status)
 			return
@@ -163,7 +157,7 @@ func (store *objectiveStore) linkGitHubIssue(w http.ResponseWriter, r *http.Requ
 		link.ConfirmedNotCreatedBy = item.GitHubIssue.ConfirmedNotCreatedBy
 		link.adoptText(issue)
 	}
-	status, err := store.recordIssueLink(id, link)
+	status, err = store.recordIssueLink(id, link)
 	if err != nil {
 		http.Error(w, err.Error(), status)
 		return

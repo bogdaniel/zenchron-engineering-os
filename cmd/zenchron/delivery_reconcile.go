@@ -77,7 +77,7 @@ func (store *objectiveStore) markDelivered() {
 	var candidates []mergedCandidate
 	graphs.mu.Lock()
 	for _, run := range merged {
-		graph := graphs.graphs[run.GraphID]
+		graph := graphs.findGraphLocked(run.GraphID)
 		if graph == nil {
 			continue
 		}

@@ -66,7 +66,7 @@ Feature docs:
 - [Local worker presence](docs/features/local-worker-presence.md)
 - [Control plane overview](docs/features/control-plane-overview.md)
 - [Regression obligations](docs/features/regression-obligations.md)
-- [Run capacity and archive](docs/features/run-capacity-and-archive.md): guaranteed room for admitted runs; settled runs archived with every reference intact (#743, #744)
+- [Run capacity and archive](docs/features/run-capacity-and-archive.md): guaranteed room for admitted runs; settled runs and finished WorkGraphs archived with every reference intact (#743, #744)
 - [GitHub capabilities](docs/features/github-capabilities.md)
 - [Governed issue fleet](docs/features/governed-issue-fleet.md)
 - [Delivery reconciliation](docs/features/delivery-reconciliation.md)

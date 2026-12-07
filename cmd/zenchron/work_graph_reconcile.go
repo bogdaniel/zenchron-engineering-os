@@ -87,6 +87,12 @@ func (store *workGraphStore) reconcileAll() bool {
 	} else if archived > 0 {
 		log.Printf("archived %d settled agent runs", archived)
 	}
+	// Finished graphs whose runs are all archived follow them; archiving persists live state itself.
+	if archived, err := store.archiveFinishedLocked(); err != nil {
+		log.Printf("could not archive finished work graphs: %v", err)
+	} else if archived > 0 {
+		log.Printf("archived %d finished work graphs", archived)
+	}
 	if !changed {
 		return cancellationsPersisted
 	}
