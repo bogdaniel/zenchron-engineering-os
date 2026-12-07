@@ -56,7 +56,9 @@ flowchart LR
 
 - `GET /api/v1/objectives` returns workspace objectives, newest first.
 - `POST /api/v1/objectives` validates title, description, owner, an optional saved `product_id`, and optional
-  `YYYY-MM-DD` due date; new objectives start `in_progress` at 0%.
+  `YYYY-MM-DD` due date; new objectives start `in_progress` at 0%. An optional `as_delegate` (body or query) needs
+  a `product_id` whose active delivery delegation names that delegate (else 403) and records `created_by` as
+  `delegate:<name>`, shown as "<name> (agent, delegated)"; otherwise `created_by` is the signed-in person as before.
 - `PATCH /api/v1/objectives/{id}` accepts title, description, owner, due date, status, progress, and/or product assignment.
   It validates field lengths and date format; progress is limited to 0–100, and marking an objective `completed` sets
   progress to 100.

@@ -113,16 +113,42 @@ func (store *objectiveStore) setDeliveryDelegation(w http.ResponseWriter, r *htt
 // planApprovalGrant returns the product's active grant when it lets delegate approve plans. The caller must not hold
 // the plan store lock: this takes the product store's.
 func (products *productStore) planApprovalGrant(access requestAccess, delegate, productID string) (*deliveryDelegation, bool) {
+	grant, granted := products.productGrant(access, delegate, productID)
+	if !granted || !grant.ApprovePlans {
+		return nil, false
+	}
+	return grant, true
+}
+
+// productGrant returns a copy of the product's active (unpaused, unexpired) grant to delegate, when the caller may see
+// the active product. The caller must not hold the product store lock.
+func (products *productStore) productGrant(access requestAccess, delegate, productID string) (*deliveryDelegation, bool) {
 	products.mu.Lock()
 	defer products.mu.Unlock()
 	item, exists := products.items[productID]
 	grant := item.DeliveryDelegation
-	if !exists || !item.visible(access) || !item.active() || grant == nil || !grant.ApprovePlans || grant.Paused ||
+	if !exists || !item.visible(access) || !item.active() || grant == nil || grant.Paused ||
 		!time.Now().UTC().Before(grant.ExpiresAt) || grant.Delegate != delegate {
 		return nil, false
 	}
 	copied := *grant
 	return &copied, true
+}
+
+// delegateActor reads an optional delegate declaration (asDelegate, else the as_delegate query parameter) for a record
+// created in productID. It returns "" when none is declared, "delegate:<name>" when the product's delivery delegation
+// grants it, and otherwise writes 403 and returns false. Callers record their person actor when it returns "".
+func (products *productStore) delegateActor(w http.ResponseWriter, r *http.Request, asDelegate, productID string) (string, bool) {
+	delegate := strings.TrimSpace(cmp.Or(asDelegate, r.URL.Query().Get("as_delegate")))
+	if delegate == "" {
+		return "", true
+	}
+	grant, granted := products.productGrant(accessFor(r), delegate, productID)
+	if !granted {
+		http.Error(w, "no active delivery delegation of this product lets "+delegate+" act on it", http.StatusForbidden)
+		return "", false
+	}
+	return "delegate:" + grant.Delegate, true
 }
 
 // deliveryGrant finds an active grant that lets delegate act on the repository, from a product the caller may see.

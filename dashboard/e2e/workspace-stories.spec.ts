@@ -286,6 +286,35 @@ test('Live proposal form keeps a confirmed requirement while an agent revision i
   await expect(proposals.getByRole('button', { name: 'Propose' })).toBeEnabled();
 });
 
+test('a delegated proposal names the agent and the delegation', async ({ page }) => {
+  await page.goto('/?mode=live#workspace');
+  const productID = await page.evaluate(async (suffix) => {
+    const send = async (path: string, body: unknown, method = 'POST') => {
+      const response = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!response.ok) throw new Error(`${path}: HTTP ${response.status} ${await response.text()}`);
+      return response.json();
+    };
+    const product = await send('/api/v1/products', { name: `Delegated shop ${suffix}`, description: '', repository_ids: [] });
+    const story = await send(`/api/v1/products/${product.id}/stories`, { title: 'Delegated scope' });
+    const entry = (await send(`/api/v1/stories/${story.id}/entries`, { kind: 'conversation', text: 'Gift cards.' })).entries[0].id;
+    const saved = await send(`/api/v1/stories/${story.id}/requirements`, { kind: 'functional', statement: 'Gift cards', sources: [entry] });
+    const requirement = saved.requirements[0].id;
+    await send(`/api/v1/stories/${story.id}/requirements/${requirement}`, { status: 'confirmed', expected_revision: 1 }, 'PATCH');
+    await send(`/api/v1/stories/${story.id}/proposals`, { title: 'Gift cards', requirement_ids: [requirement] });
+    return product.id as string;
+  }, String(Date.now()));
+  // A delegation needs a repository this control plane cannot dispatch to here, so the stored actor is set on the read;
+  // the API recording delegate:<name> is covered by TestStoryAndWorkItemCreationRecordTheDelegate.
+  const stories = await page.evaluate(async (id) => (await fetch(`/api/v1/products/${id}/stories`)).json(), productID);
+  expect(stories[0].proposals[0].proposed_by).toBe('local');
+  stories[0].proposals[0].proposed_by = 'delegate:Claude Code (agent)';
+  await page.route(`**/api/v1/products/${productID}/stories`, (route) => route.fulfill({ json: stories }));
+  await page.goto(`/?mode=live&product=${productID}#workspace`);
+  await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
+  const proposals = page.getByRole('region', { name: 'Objective proposals of Delegated scope' });
+  await expect(proposals).toContainText('Claude Code (agent) (agent, delegated) · revision 1');
+});
+
 test('a second Story adds its requirements to an existing Objective', async ({ page }) => {
   await page.setViewportSize({ width: 1672, height: 941 });
   await page.goto('/?mode=live#workspace');
