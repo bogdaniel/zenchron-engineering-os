@@ -371,6 +371,7 @@
 .objective-github-issue small { color: #a7a1b8; }
 .objective-github-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 6px; margin: 8px 0; }
 .objective-github-issue .mantine-Button-root { height: auto; padding: 0 4px; font-size: 10.5px; }
+.objective-github-issue .mantine-TextInput-root { flex: 1 1 240px; }
 .objective-github-conflict { flex-basis: 100%; display: grid; gap: 4px; min-width: 0; }
 .objective-github-conflict dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; margin: 0; }
 .objective-github-conflict dd { margin: 0; overflow-wrap: anywhere; }

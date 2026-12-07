@@ -282,6 +282,7 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     const structure = page.getByRole('region', { name: 'Structure' });
     const accepted = structure.getByText(/^Accepted by alex on/);
     await expect(accepted).toContainText('revision 3 · 1 completed WorkGraph(s) · Paid with a test card');
+    await expect(structure.getByRole('button', { name: 'Run AI acceptance check' })).toHaveCount(0);
     await expect(structure.getByRole('button', { name: 'Accept Checkout payments' })).toHaveCount(0);
     await expectStableCapture(page, accepted, `objective-live-accepted-${viewport.width}.png`);
   });

@@ -100,7 +100,7 @@ export function GitHubIssueSummary({ item, onChanged }: { item: Objective; onCha
       until you adopt its current text.{' '}
       <Button size="compact-xs" variant="subtle" loading={resolving === 'github'} disabled={Boolean(resolving)}
         onClick={() => void resolve('github')}>Adopt GitHub text</Button></small>}
-    <Button size="compact-xs" variant="subtle" loading={refreshing} onClick={() => void refresh()}
+    <Button size="compact-xs" variant="light" loading={refreshing} onClick={() => void refresh()}
       aria-label={`Refresh GitHub issue ${issue.repository}#${issue.number}`}>Refresh</Button>
     {error && <Text role="alert" className="form-error">{error}</Text>}
   </span>;
