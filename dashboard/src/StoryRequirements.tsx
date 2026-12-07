@@ -1,14 +1,10 @@
 import { useState } from 'react';
 import { Badge, Button } from '@mantine/core';
+import { authorName } from './authorName';
 import { PassDecision } from './PassDecision';
 import { ReadOnlyRunRequest } from './ReadOnlyRunRequest';
 import { storyRequest, storySchema } from './storiesData';
 import type { Requirement, Story } from './storiesData';
-
-/** Agent-authored records carry an "agent:" prefix; people are shown by login. */
-export function authorName(by: string) {
-  return by.startsWith('agent:') ? `AI (${by.slice(6)})` : by;
-}
 
 function authorLabel(by: string, agentPrefix: string, personPrefix: string) {
   return by.startsWith('agent:') ? `${agentPrefix} (${by.slice(6)})` : `${personPrefix} ${by}`;

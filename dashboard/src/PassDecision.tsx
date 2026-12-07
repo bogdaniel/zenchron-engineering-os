@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button } from '@mantine/core';
-import { authorName } from './StoryRequirements';
+import { authorName } from './authorName';
 
 export type RunDecision = { question: string; options: string[]; answer: string; answered_by: string };
 

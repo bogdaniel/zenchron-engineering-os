@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Badge, Button, MultiSelect, Select, TextInput } from '@mantine/core';
 import { livePageHref } from './livePageHref';
-import { authorName } from './StoryRequirements';
+import { authorName } from './authorName';
 import { storyRequest, storySchema } from './storiesData';
 import type { Proposal, Story } from './storiesData';
 
