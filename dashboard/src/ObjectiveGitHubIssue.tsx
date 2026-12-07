@@ -106,22 +106,27 @@ export function GitHubIssueSummary({ item, onChanged }: { item: Objective; onCha
   </span>;
 }
 
+/** GitHub repositories of the item's product, as Select options. */
+export function useGitHubRepositoryOptions(item: Objective, enabled: boolean) {
+  const products = useQuery({ queryKey: ['products'], queryFn: loadProducts, retry: false, enabled });
+  const projects = useQuery({ queryKey: ['projects'], retry: false, enabled,
+    queryFn: () => storyRequest('/api/v1/projects', projectsSchema) });
+  const repositoryIDs = products.data?.find((product) => product.id === item.product_id)?.repository_ids ?? [];
+  return (projects.data ?? []).filter((project) => repositoryIDs.includes(project.id)
+    && project.git_remote.startsWith('github.com/')).map((project) => ({ value: project.id, label: project.git_remote }));
+}
+
 /** Live dialog that links an existing issue or opens a new one for a work item. */
 export function GitHubIssueDialog({ item, opened, onClose, onChanged }: {
   item: Objective; opened: boolean; onClose: () => void; onChanged: () => void;
 }) {
-  const products = useQuery({ queryKey: ['products'], queryFn: loadProducts, retry: false, enabled: opened });
-  const projects = useQuery({ queryKey: ['projects'], retry: false, enabled: opened,
-    queryFn: () => storyRequest('/api/v1/projects', projectsSchema) });
   const [projectID, setProjectID] = useState('');
   const [number, setNumber] = useState<number | ''>('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState('');
   const [confirmNotCreated, setConfirmNotCreated] = useState(false);
   const unknownOutcome = Boolean(item.github_issue?.pending && item.github_issue.sent);
-  const repositoryIDs = products.data?.find((product) => product.id === item.product_id)?.repository_ids ?? [];
-  const options = (projects.data ?? []).filter((project) => repositoryIDs.includes(project.id)
-    && project.git_remote.startsWith('github.com/')).map((project) => ({ value: project.id, label: project.git_remote }));
+  const options = useGitHubRepositoryOptions(item, opened);
 
   async function submit(kind: 'link' | 'create') {
     setSaving(kind);

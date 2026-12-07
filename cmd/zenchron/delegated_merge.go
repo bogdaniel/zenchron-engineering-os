@@ -353,7 +353,7 @@ func (store *agentRunStore) recordMerge(runID string, record mergeRecord) error 
 func (store *workGraphStore) planOf(run agentRun) (objectivePlan, *workUnit, bool) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	graph := store.graphs[run.GraphID]
+	graph := store.findGraphLocked(run.GraphID)
 	if graph == nil || graph.PlanRevision < 1 || graph.PlanRevision > len(store.plans[graph.ObjectiveID]) {
 		return objectivePlan{}, nil, false
 	}

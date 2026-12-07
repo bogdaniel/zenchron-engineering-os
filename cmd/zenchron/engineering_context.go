@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"path"
 	"slices"
 	"strings"
@@ -52,9 +53,18 @@ func (store *workGraphStore) earlierFindings(graph *workGraph, productID string,
 	ofProduct := map[string]bool{}
 	// ponytail: every claim scans all graphs' messages under store.mu and takes the objective store's lock once per
 	// distinct objective, after one diff file read; index findings by product and file if graph counts grow large.
-	for _, other := range store.graphs {
-		if other.ID == graph.ID || other.Repository != graph.Repository ||
-			(other.Status != graphCompleted && other.Status != graphCancelled) {
+	// Archived graphs are finished by definition; only those of this repository are read, one record each (#744).
+	// ponytail: a claim reads every archived graph of its repository; index findings by file if that grows slow.
+	others, err := store.graphsLocked(func(entry archivedGraph) bool {
+		return entry.Repository == graph.Repository && (entry.Status == graphCompleted || entry.Status == graphCancelled)
+	})
+	unreadable := ""
+	if err != nil {
+		log.Printf("earlier findings incomplete: %v", err)
+		unreadable = "\nSome archived work of this repository could not be read, so earlier findings on these files may be missing.\n"
+	}
+	for _, other := range others {
+		if other.ID == graph.ID {
 			continue
 		}
 		matches, checked := ofProduct[other.ObjectiveID]
@@ -73,7 +83,7 @@ func (store *workGraphStore) earlierFindings(graph *workGraph, productID string,
 		}
 	}
 	if len(found) == 0 {
-		return ""
+		return unreadable
 	}
 	slices.SortFunc(found, func(a, b earlierFinding) int { return b.message.CreatedAt.Compare(a.message.CreatedAt) })
 	var context strings.Builder
@@ -85,7 +95,7 @@ func (store *workGraphStore) earlierFindings(graph *workGraph, productID string,
 			promptLine(finding.message.File, maxContextFileSize), shortCommit(finding.graphID),
 			map[bool]string{true: "a handoff followed", false: "not addressed"}[finding.addressed])
 	}
-	return context.String() + "--- earlier findings end ---\n"
+	return context.String() + "--- earlier findings end ---\n" + unreadable
 }
 
 // promptLine keeps agent or operator text on one prompt line: control characters and line separators become spaces,

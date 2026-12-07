@@ -2,6 +2,7 @@ import { Badge } from '@mantine/core';
 import { IconHierarchy } from '@tabler/icons-react';
 import { ObjectiveAcceptance } from './ObjectiveAcceptance';
 import { GitHubIssueSummary, MockGitHubIssueConflict } from './ObjectiveGitHubIssue';
+import { GitHubIssueImport } from './ObjectiveGitHubIssueImport';
 import type { Objective } from './objectivesView';
 
 const kindLabels: Record<Objective['kind'], string> = { objective: 'Objective', task: 'Task', subtask: 'Subtask' };
@@ -58,6 +59,10 @@ export function ObjectiveStructure({ item, items, live, workflows = [], onSelect
       <dt>GitHub issue</dt>
       <dd>{item.github_issue ? <GitHubIssueSummary item={item} onChanged={onChanged} />
         : live ? 'Not linked' : <MockGitHubIssueConflict item={item} />}</dd>
+      {item.kind === 'objective' && <>
+        <dt>Import GitHub issues</dt>
+        <dd><GitHubIssueImport item={item} live={live} onChanged={onChanged} /></dd>
+      </>}
       <dt>Depends on ({dependencies.length})</dt>
       <dd>{dependencies.length ? <ul>{dependencies.map((dependency, index) =>
         <li key={item.depends_on[index]}>{link(dependency, item.depends_on[index])}</li>)}</ul> : 'None'}</dd>

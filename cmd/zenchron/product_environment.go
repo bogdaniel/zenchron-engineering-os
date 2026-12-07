@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log"
 	"net/http"
 	"slices"
 	"strings"
@@ -196,9 +197,16 @@ func (store *workGraphStore) environment(w http.ResponseWriter, r *http.Request)
 		}
 		var newest environmentGraph
 		hasNewest := false
-		// ponytail: scans the bounded 100-graph store per objective; index by objective if retention grows.
-		for _, graph := range store.graphs {
-			if graph.ObjectiveID != objective.ID || !store.mayRead(access, graph) {
+		// Archived graphs of this objective are read from their records; other archived graphs are not (#744).
+		// ponytail: scans every live graph and index entry per objective; index by objective if retention grows.
+		graphs, err := store.graphsLocked(func(entry archivedGraph) bool { return entry.ObjectiveID == objective.ID })
+		if err != nil {
+			log.Printf("%v", err)
+			http.Error(w, "an archived work graph could not be read", http.StatusInternalServerError)
+			return
+		}
+		for _, graph := range graphs {
+			if !store.mayRead(access, graph) {
 				continue
 			}
 			reference := environmentGraph{ID: graph.ID, ObjectiveID: objective.ID, PlanRevision: graph.PlanRevision,

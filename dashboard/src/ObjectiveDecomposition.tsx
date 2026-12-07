@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Badge, Button, Checkbox, Modal } from '@mantine/core';
+import { PassDecision } from './PassDecision';
 import { ReadOnlyRunRequest } from './ReadOnlyRunRequest';
 import type { Objective } from './objectivesView';
 
@@ -14,24 +15,30 @@ async function send(path: string, body: unknown) {
 
 const decompositionPath = (objectiveID: string) => `/api/v1/objectives/${encodeURIComponent(objectiveID)}/decomposition`;
 
+
 /** Live dialog that starts a read-only AI decomposition of an Objective and lists its passes (#627). */
 export function ObjectiveDecomposition({ item, items, opened, onClose, onStarted }: {
   item: Objective; items: Objective[]; opened: boolean; onClose: () => void; onStarted: () => void;
 }) {
-  const running = item.decompositions.some((pass) => pass.status === 'running');
+  const running = item.decompositions.some((pass) => pass.status === 'running' || pass.status === 'waiting_for_decision');
   return <Modal opened={opened} onClose={onClose} title={`Decompose ${item.title}`} centered size="lg"
     classNames={{ body: 'objective-decomposition' }}>
     <p className="objective-decomposition-note">A read-only agent reads the repository and proposes Tasks, Subtasks and
       their order. You approve the Tasks to add to this Objective's backlog; nothing is dispatched until a plan is approved.</p>
     {item.decompositions.length > 0 && <ul className="story-discoveries" aria-label="Decomposition passes">
       {item.decompositions.map((pass) => <li key={pass.run_id}>
-        <Badge size="xs" variant="light" color={pass.status === 'failed' ? 'red' : pass.status === 'running' ? 'violet' : 'teal'}>
+        <Badge size="xs" variant="light" color={pass.status === 'failed' ? 'red' : pass.status === 'running' ? 'violet'
+          : pass.status === 'waiting_for_decision' ? 'orange' : 'teal'}>
           {pass.status}</Badge> {pass.agent_name} · {new Date(pass.created_at).toLocaleString()}
         {pass.status === 'admitted' && <small>Added {pass.created.length} Tasks and Subtasks</small>}
         {pass.status === 'proposed' ? <PassReview objective={item} items={items} pass={pass} onApproved={onStarted} />
           : pass.tasks.length > 0 && <ul aria-label="Proposed Tasks">
             {pass.tasks.map((task) => <li key={task.id || task.key}><TaskSummary task={task} /></li>)}</ul>}
         {pass.problems.map((problem) => <small key={problem}>{problem}</small>)}
+        {pass.decision && <PassDecision decision={pass.decision} status={pass.status} onResolve={async (resolution) => {
+          await send(`/api/v1/objectives/${encodeURIComponent(item.id)}/decompositions/${encodeURIComponent(pass.run_id)}/decision`, { resolution });
+          onStarted();
+        }} />}
       </li>)}</ul>}
     <ReadOnlyRunRequest productID={item.product_id} running={running} label="Decompose with AI" scope="decomposition"
       agentLabel="Decomposition agent (read-only)" onStart={async (input) => {

@@ -34,9 +34,14 @@ const objectiveSchema = z.object({
   decompositions: z.array(z.object({
     run_id: z.string(), agent_name: z.string(), created_at: z.string(),
     // proposed passes wait for a person's batch approval and become approved once every Task is; admitted ones
-    // predate approval and created every Task.
-    status: z.enum(['running', 'proposed', 'approved', 'admitted', 'failed']), created: z.array(z.string()).default([]),
+    // predate approval and created every Task. waiting_for_decision passes wait for a person's answer and become
+    // decided when a resumed pass starts.
+    status: z.enum(['running', 'proposed', 'approved', 'admitted', 'failed', 'waiting_for_decision', 'decided']),
+    created: z.array(z.string()).default([]),
     problems: z.array(z.string()).default([]), revision: z.number().int().default(0),
+    decision: z.object({
+      question: z.string(), options: z.array(z.string()), answer: z.string().default(''), answered_by: z.string().default(''),
+    }).optional(),
     tasks: z.array(z.object({ id: z.string().default(''), key: z.string().default(''), title: z.string(),
       rationale: z.string().default(''), existing_issue: z.number().int().positive().optional(),
       risk: z.enum(['low', 'medium', 'high']).optional(), effort: z.enum(['xs', 's', 'm', 'l', 'xl']).optional(),

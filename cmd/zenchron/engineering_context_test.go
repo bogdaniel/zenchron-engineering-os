@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +20,8 @@ func (harness *obligationHarness) finishedGraph(id, objectiveID, file string, ti
 	graphs := harness.store.graphs
 	graphs.mu.Lock()
 	defer graphs.mu.Unlock()
-	graph := &workGraph{ID: id, ObjectiveID: objectiveID, Status: graphCompleted, Repository: repository,
+	// Finished just now, so it stays live until archiving's idle time passes (#744).
+	graph := &workGraph{ID: id, ObjectiveID: objectiveID, Status: graphCompleted, Repository: repository, UpdatedAt: time.Now(),
 		Units: []workUnit{{planUnit: planUnit{Key: "api", Kind: unitProduce}}}}
 	for index, title := range titles {
 		graph.Messages = append(graph.Messages, graphMessage{Type: messageFinding, From: "check", To: []string{"api"},
@@ -128,6 +131,47 @@ func TestEngineeringContextIsCapped(t *testing.T) {
 	}
 	if strings.Count(context, "\n- ") > maxEarlierFindings || strings.Contains(context, "Finding 00") {
 		t.Fatalf("context does not keep only the latest findings:\n%s", context)
+	}
+}
+
+// #744: earlier findings come from archived graphs of the same repository too; an archived graph of another
+// repository is not read, and an unreadable archived record keeps the readable findings and says history is missing.
+func TestEarlierFindingsReadArchivedGraphsOfTheRepository(t *testing.T) {
+	harness := newObligationHarness(t)
+	objectiveID := harness.objectiveOf(harness.productID)
+	harness.produce("Polish styles", "style.css", "styles look right")
+	harness.finishedGraph(strings.Repeat("1", 32), objectiveID, "style.css", "Archived finding")
+	harness.finishedGraph(strings.Repeat("2", 32), objectiveID, "style.css", "Other repository finding")
+	harness.setGraph(strings.Repeat("2", 32), graphCompleted, "other/repository")
+	graphs := harness.store.graphs
+	graphs.archiveDir = t.TempDir()
+	graphs.mu.Lock()
+	for _, id := range []string{strings.Repeat("1", 32), strings.Repeat("2", 32)} {
+		graphs.graphs[id].UpdatedAt = time.Now().Add(-2 * archiveIdle)
+	}
+	count, err := graphs.archiveFinishedLocked()
+	graphs.mu.Unlock()
+	if err != nil || count != 2 {
+		t.Fatalf("archiving the finished graphs = %d, %v", count, err)
+	}
+	if err := os.WriteFile(filepath.Join(graphs.archiveDir, strings.Repeat("2", 32)+".json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	context := harness.store.graphs.runContext(agentRun{GraphID: harness.graph().ID, UnitKey: "api"})
+	if !strings.Contains(context, "- Archived finding (style.css; work graph 111111111111;") ||
+		strings.Contains(context, "could not be read") {
+		t.Fatalf("context lacks the archived graph's finding or reads another repository's record:\n%s", context)
+	}
+
+	// An unreadable archived record of this repository does not drop the live graphs' findings.
+	harness.finishedGraph(strings.Repeat("3", 32), objectiveID, "style.css", "Live finding")
+	if err := os.Remove(filepath.Join(graphs.archiveDir, strings.Repeat("1", 32)+".json")); err != nil {
+		t.Fatal(err)
+	}
+	context = harness.store.graphs.runContext(agentRun{GraphID: harness.graph().ID, UnitKey: "api"})
+	if !strings.Contains(context, "- Live finding (style.css; work graph 333333333333;") ||
+		!strings.Contains(context, "Some archived work of this repository could not be read") {
+		t.Fatalf("an unreadable archived record hid live findings or went unmentioned:\n%s", context)
 	}
 }
 

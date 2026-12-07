@@ -449,6 +449,8 @@ button:disabled, input:disabled {
   .nav-link .nav-mobile-icon { display:block; }
   .nav-label[data-mobile-label] { font-size:0; }
   .nav-label[data-mobile-label]::after { content:attr(data-mobile-label); font-size:12px; }
+  /* Scrolling to an element (focus, scrollIntoView) keeps it clear of the fixed bottom nav. */
+  html { scroll-padding-bottom:82px; }
   .main-content {
     margin:0;
     padding:0 14px 82px;
