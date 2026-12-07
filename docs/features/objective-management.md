@@ -24,10 +24,12 @@ flowchart LR
     Live -->|"POST /api/v1/objectives"| API
     Live -->|"PATCH /api/v1/objectives/{id}"| API
     Detail -->|"Decompose into Tasks… · POST /api/v1/objectives/{id}/decomposition"| API
+    Detail -->|"scope diff from objectives read; Approve N selected Tasks · POST /api/v1/objectives/{id}/decomposition/{run}/approval {revision, task_keys}"| API
+    API -->|"approval: 409 if pass revision, Objective revision or children changed; creates only chosen Tasks"| Store
     Detail -->|"Structure card · POST /api/v1/objectives/{id}/github-issue/refresh and /resolve"| API
     API -->|"GET issue; PATCH title and body only on resolve keep=zenchron"| GitHub[GitHub issues API]
-    API -->|"read-only agent run; admitted on the next GET"| Runs[(agent-runs.json)]
-    API -->|"admission reads each existing_issue · GET /repos/{owner}/{repo}/issues/{n}"| GitHub[GitHub issues API]
+    API -->|"read-only agent run; validated as a proposal on the next GET"| Runs[(agent-runs.json)]
+    API -->|"admission and approval read each existing_issue · GET /repos/{owner}/{repo}/issues/{n}"| GitHub[GitHub issues API]
     API --> Store[(Versioned JSON snapshot)]
     API -->|"binding change appends workflow_history {by, at, from, to, version}"| Store
     Detail -->|"Structure tab: Workflow binding history list"| Source
@@ -198,14 +200,26 @@ flowchart LR
 - Decomposition (#627): **Decompose into Tasks…** (Live, product Objectives only; disabled with a reason in Mock and
   for Tasks) queues a read-only agent run on an online product checkout. Its stored prompt pins the Objective, its
   existing children and the typed `decomposition` contract (at most 20 Tasks with 10 Subtasks each). After the run ends,
-  the next objectives read admits a valid result once. Tasks are created under the Objective, Subtasks under their
-  Task, and `depends_on` is mapped from the result's keys. Items are unassigned, with `decomposed_by_run` provenance.
+  the next objectives read validates the result once, as a whole (the same checks as creation, on a discarded copy),
+  and stores it as a `proposed` pass with `revision` 1; nothing is created yet. Passes recorded before approval
+  existed keep status `admitted` and the Tasks they created. A person approves any subset of the proposed Tasks in
+  one action, **Approve N selected Tasks** (`POST /api/v1/objectives/{id}/decomposition/{run}/approval` with
+  `{revision, task_keys}`). The approval is refused with 409, creating nothing, when the pass revision differs from
+  the one shown, the Objective's revision changed since the pass was requested, or its direct children are not the
+  ones shown plus this pass's approved Tasks; with 403 when it names `as_delegate` (approval is a person's
+  decision); and with 409 when a chosen Task depends on a Task that is neither chosen nor already approved. Each
+  approved Task records `approved_by` and `approved_at` and the pass revision increments. Repeating an approval
+  whose keys are all approved returns 200 and changes nothing. Tasks are created under the Objective, Subtasks under
+  their Task, and `depends_on` is mapped from the result's keys, including to Tasks of an earlier approval. Items are unassigned, with `decomposed_by_run` provenance.
   An invalid result creates nothing and the pass shows why. Nothing is dispatched. A Task may carry a `rationale`
-  (at most 500 bytes), listed per Task under the admitted pass as "Why: …", and an `existing_issue` number of the
+  (at most 500 bytes), listed per Task under the pass as "Why: …", optional `risk` (low, medium, high) and `effort`
+  (xs, s, m, l, xl) estimates, shown as "Estimate (agent): …" and never as measurements (other values fail the pass), and an `existing_issue` number of the
   run's GitHub repository: instead of a duplicate, the Task is linked to that issue exactly as
   `POST /api/v1/objectives/{id}/github-issue` links an existing one (no GitHub write). The issue is read outside the
-  objective lock before admission; the whole pass fails, creating nothing, if the issue is unreadable or a pull
-  request, is named by two Tasks, or already tracks another work item of the product.
+  objective lock before admission and again before approval; the whole pass fails, creating nothing, if the issue is
+  unreadable or a pull request, is named by two Tasks, or already tracks another work item of the product. A proposed
+  pass shows a scope diff computed in the dashboard from the objectives read: **New Tasks** and **Reuse existing
+  issues** (proposed, not yet approved) and **Existing children, unchanged** (children not created by this pass).
 - Workflow bindings (#626): the Live editor's **Workflow binding** sets `workflow_id` (Mock hides it). The Plan tab's
   **Use the effective workflow** strategy proposes with no explicit workflow; the server compiles the nearest bound
   workflow (item, then parent Objectives, then product default) and the revision shows "chosen by the ...". A broken
@@ -252,9 +266,11 @@ flowchart LR
   refusal, legacy links without a hash) and `npm run test:e2e -- e2e/objective-github-issue.spec.ts`
   (intercepted API).
 
-- `go test ./cmd/zenchron -run TestObjectiveDecomposition -count=1` (includes issue reuse and its refusals) and
+- `go test ./cmd/zenchron -run 'TestObjectiveDecomposition|TestInvalidOrStaleDecompositions|TestDecompositionBatchApproval|TestDecompositionApprovalDependsOn' -count=1`
+  (issue reuse and its refusals, estimate validation, subset approval, revision-bound 409s, idempotent retry,
+  delegate refusal, a later batch depending on an earlier one) and
   `npm run test:e2e -- e2e/objective-decomposition.spec.ts` (real isolated worker with the deterministic fake Codex
-  CLI; proves the pipeline, not decomposition quality).
+  CLI: labelled estimates, scope diff, batch approval; proves the pipeline, not decomposition quality).
 
 - `go test ./cmd/zenchron -run 'TestWorkflowBinding|TestProductDefaultWorkflow' -count=1` and
   `npm run test:e2e -- e2e/workflow-binding.spec.ts` (Task plan compiled from its parent Objective's workflow; Live
