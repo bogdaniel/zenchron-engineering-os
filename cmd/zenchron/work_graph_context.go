@@ -104,6 +104,7 @@ func (store *workGraphStore) runContext(run agentRun) string {
 			files = changedFiles(store.latestRunDiff(unit))
 		}
 		context.WriteString(store.engineeringContext(graph, objective.ProductID, unit.Title, files))
+		context.WriteString(graph.buildsOn(run.BuildOn))
 		context.WriteString(graph.inbox(unit, !policy.withholds(contextUpstreamHandoffs)))
 		return context.String() + producerContract
 	}

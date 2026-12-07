@@ -236,6 +236,9 @@ type AgentRunCommand struct {
 	// Merge makes this an integration run: the worker combines these local branches in order instead of
 	// starting a provider. Each branch must still point at the commit named here.
 	Merge []MergeInput `json:"merge,omitempty"`
+	// BuildOn, on a provider run, are the accepted upstream candidates the run builds on: the worker merges them, in
+	// order and exactly as named, into the run branch before the provider starts. A conflict stops the run.
+	BuildOn []MergeInput `json:"build_on,omitempty"`
 }
 
 // MergeInput is one admitted candidate an integration run combines.

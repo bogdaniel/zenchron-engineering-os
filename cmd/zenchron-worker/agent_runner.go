@@ -315,6 +315,9 @@ func (runner *agentRunner) attempt(
 	if len(command.Merge) > 0 {
 		return runner.integrate(ctx, command, project, workspace, result, reporter)
 	}
+	if len(command.BuildOn) > 0 && !runner.buildOnUpstream(ctx, worktree, command.BuildOn, &result, reporter) {
+		return result
+	}
 	if command.AdmitCommit != "" {
 		conflicts, applied, err := admitCandidate(ctx, worktree, result.BaseCommit, command.AdmitCommit, command.Attempts == 1)
 		switch {

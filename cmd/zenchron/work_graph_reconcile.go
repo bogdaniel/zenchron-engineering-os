@@ -211,6 +211,10 @@ func (graph *workGraph) settled(unit *workUnit, runs map[string]agentRun) bool {
 	}
 }
 
+func (graph *workGraph) dependenciesSettled(unit *workUnit, runs map[string]agentRun) bool {
+	return !slices.ContainsFunc(unit.DependsOn, func(key string) bool { return !graph.settled(graph.unit(key), runs) })
+}
+
 func (graph *workGraph) producersSettled(runs map[string]agentRun) bool {
 	return !slices.ContainsFunc(graph.producers(), func(producer *workUnit) bool {
 		return !graph.settled(producer, runs)
@@ -232,15 +236,13 @@ func (graph *workGraph) frontier(runs map[string]agentRun, publishable bool) []u
 		if unit.Failure != "" || graph.upstreamFailed(unit) || (started && activeRun(run)) {
 			continue
 		}
-		dependenciesSettled := !slices.ContainsFunc(unit.DependsOn, func(key string) bool {
-			return !graph.settled(graph.unit(key), runs)
-		})
+		dependenciesSettled := graph.dependenciesSettled(unit, runs)
 		if unit.Kind == unitIntegrate {
 			dependenciesSettled = dependenciesSettled && graph.producersSettled(runs)
 		}
 		_, undecided := graph.openDecision(unit.Key)
 		switch {
-		case unit.Kind == unitProduce && (!started || unit.Restart):
+		case unit.Kind == unitProduce && (!started || unit.Restart || graph.upstreamRebuildDue(unit, run, started, runs)):
 			if dependenciesSettled {
 				actions = append(actions, unitAction{unit.Key, actionStart})
 			}
@@ -425,13 +427,14 @@ func (store *workGraphStore) newUnitRun(graph *workGraph, unit *workUnit, runs m
 		if !exists || profile.Status != "active" {
 			return agentRun{}, "The assigned agent profile no longer exists or is disabled."
 		}
-		// A review starts from the exact candidate it judges; a producer that builds on another producer,
-		// or continues after a retry, starts from that branch.
-		for _, key := range unit.DependsOn {
-			if dependency := graph.unit(key); unit.Kind == unitReview || dependency.Kind == unitProduce {
-				run, _ := graph.current(dependency, runs)
-				item.BaseBranch = run.Branch
-			}
+		// A review starts from the exact candidate it judges. A producer that builds on accepted upstream
+		// candidates starts from the first one and has the worker merge the rest; a retry continues its branch.
+		if unit.Kind == unitReview {
+			run, _ := graph.current(graph.unit(unit.DependsOn[0]), runs)
+			item.BaseBranch = run.Branch
+		}
+		if item.BuildOn = graph.upstreamCandidates(unit, runs); len(item.BuildOn) > 0 {
+			item.BaseBranch = item.BuildOn[0].Branch
 		}
 		previous, started := graph.current(unit, runs)
 		if unit.Kind == unitProduce && unit.FromRun != "" && !started {
@@ -497,6 +500,8 @@ func (graph *workGraph) unitState(unit *workUnit, runs map[string]agentRun, publ
 		return unitQueued, ""
 	case started && run.Status == "running":
 		return unitRunning, ""
+	case graph.upstreamBlockReason(unit, run, started, runs) != "":
+		return unitBlocked, graph.upstreamBlockReason(unit, run, started, runs)
 	case undecided:
 		return unitBlocked, "Waiting for a decision from a person."
 	case unit.Kind == unitIntegrate:
