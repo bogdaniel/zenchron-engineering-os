@@ -138,7 +138,8 @@ flowchart LR
   options; the run itself has ended, so no worker is held, and no new pass starts on the story while one waits. A
   person answers with `POST /api/v1/stories/{id}/discoveries/{run}/decision` (`resolution`, one of the options; any
   other answer is 400), shown in the dashboard as option buttons under the pass. A request with an empty question or
-  one over 1000 bytes, or without 2–4 distinct non-empty options of at most 200 bytes, fails the pass instead. Like work-graph decisions it is refused (403) for `as_delegate` callers and
+  one over 1000 bytes, or without 2–4 distinct non-empty options of at most 200 bytes, fails the pass instead. Like
+  work-graph decisions it is refused (403) for `as_delegate` callers and
   unauthenticated remote clients. The answer is appended as a `decision` entry, the pass becomes `decided`, and a new
   pass with the same agent, checkout and workflow starts with the question and answer in its context. Replaying the
   identical answer returns 200 without a second pass; a different answer after the decision is 409, and an unknown
@@ -164,6 +165,9 @@ flowchart LR
   `POST /api/v1/objectives`, with `requirement_refs` pinning each story, requirement and revision delivered. The new
   work item reuses the proposal ID, so a retried approval after a failed story write cannot create a duplicate.
   Approval dispatches nothing: execution still needs an approved plan.
+- Approval (new item or into an existing one) is refused with 409 naming the requirement while any requirement it
+  delivers has a proposed or conflicting revision pending beside the confirmed one; a person confirms or rejects that
+  wording first (#631 owner review). The card disables Approve and Approve into it and says which requirement waits.
 - **Approve into an existing work item** (`objective_id`) adds the proposal's pinned requirement revisions to a work
   item of the same product and kind instead of creating one, so several Stories feed one Objective. The item records a
   contribution receipt (story, proposal, revision, approver).
@@ -215,10 +219,14 @@ flowchart LR
   requirements unchanged, unknown and stale revisions refused; the API JSON carries `effective_revision` 1 for the
   revised requirement and 0 for the unconfirmed one.
 - `go test ./cmd/zenchron -run TestPendingRevisionKeepsTheConfirmedRequirementInForce -count=1`: with an agent revision
-  pending the requirement stays covered at its confirmed revision, new proposals are admitted and a proposal pinned
-  earlier approves; rejecting the pending wording keeps the confirmed revision; confirming it flags impact.
+  pending the requirement stays covered at its confirmed revision, new proposals are admitted but a proposal pinned
+  earlier cannot be approved until the pending wording is decided; rejecting the pending wording keeps the confirmed revision; confirming it flags impact.
 - `go test ./cmd/zenchron -run 'TestStoryProposal|TestStoryDiscoverySuggests' -count=1`: confirmed-only proposals,
   merge moves requirements, revision-bound and single approval, pinned `requirement_refs`, agent suggestions filtered.
+- `go test ./cmd/zenchron -run TestProposalApprovalWaitsForPendingRequirementRevision -count=1`: approval with a
+  conflicting revision pending is 409 naming the requirement and creates nothing; after rejecting it the approval
+  succeeds. E2E "Live proposal approval waits for a pending requirement revision at 390" checks the disabled Approve,
+  the visible reason, full-width selects and no horizontal overflow.
 - `TestContributionEdgesAndRecovery`: kind and cancelled refusals, identical retry, re-pinned revision, recovery of an
   approval interrupted after the work item was written.
 - `TestSeveralStoriesContributeToOneObjective`: a second Story's proposal joins an existing Objective, reopening it and

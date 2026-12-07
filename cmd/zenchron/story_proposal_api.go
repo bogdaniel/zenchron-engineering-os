@@ -120,6 +120,11 @@ func (store *storyStore) approveProposal(w http.ResponseWriter, r *http.Request)
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
+	if unsettled := item.pendingRequirement(proposal.RequirementIDs); unsettled != "" {
+		http.Error(w, "requirement "+unsettled+" has a proposed or conflicting revision that is not in force; confirm or "+
+			"reject it before approving this proposal", http.StatusConflict)
+		return
+	}
 	if stale := item.changedSince(proposal.RequirementIDs, proposal.RequirementRevisions); stale != "" {
 		http.Error(w, "requirement "+stale+" changed after this proposal was made; edit or re-propose it so the change is reviewed", http.StatusConflict)
 		return

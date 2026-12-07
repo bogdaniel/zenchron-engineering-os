@@ -409,6 +409,18 @@
 .objective-acceptance-check small { color: var(--text-muted); }
 .objective-acceptance-check > .mantine-Button-root { justify-self: start; max-width: 100%; height: auto; min-height: 22px; }
 .objective-acceptance-check > .mantine-Button-root .mantine-Button-label { white-space: normal; text-align: left; }
+/* #631 owner review: on phones, proposal choices get their own lines, issue and acceptance actions are 44px touch
+   targets, conflict choices span the conflict block, and the acceptance evidence form spans the Structure card. */
+@media (max-width: 760px) {
+  .story-proposal-actions { gap: 8px; }
+  .story-proposal-actions .mantine-Select-root, .story-proposal-actions .mantine-MultiSelect-root { flex: 1 1 100%; }
+  .objective-github-issue .mantine-Button-root, .objective-github-import-closed .mantine-Button-root,
+  .objective-acceptance-check .mantine-Button-root { min-height: 44px; padding: 0 12px; }
+  .objective-github-conflict-actions .mantine-Button-root { flex: 1 1 100%; }
+  .objective-structure dd:has(> .objective-acceptance-form) { grid-column: 1 / -1; }
+  .objective-acceptance-form { display: flex; width: 100%; }
+  .objective-acceptance-form > .mantine-Button-root { flex: 1 1 100%; }
+}
 .objective-tree li[role="treeitem"] { outline: none; }
 .objective-tree li[role="treeitem"]:focus-visible > .objective-tree-row { outline: 2px solid #a36bff; outline-offset: 1px; border-radius: 4px; }
 .story-actions { margin: 0; padding: 0; border: 0; min-width: 0; }

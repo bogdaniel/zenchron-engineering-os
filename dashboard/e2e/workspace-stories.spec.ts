@@ -286,6 +286,53 @@ test('Live proposal form keeps a confirmed requirement while an agent revision i
   await expect(proposals.getByRole('button', { name: 'Propose' })).toBeEnabled();
 });
 
+// #631 owner review: a proposal whose requirement has wording pending beside the confirmed one cannot be approved,
+// and on phones its actions wrap with each select on its own line.
+test('Live proposal approval waits for a pending requirement revision at 390', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?mode=live#workspace');
+  const productID = await page.evaluate(async (suffix) => {
+    const send = async (path: string, body: unknown, method = 'POST') => {
+      const response = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!response.ok) throw new Error(`${path}: HTTP ${response.status} ${await response.text()}`);
+      return response.json();
+    };
+    const product = await send('/api/v1/products', { name: `Pending approval shop ${suffix}`, description: '', repository_ids: [] });
+    const story = await send(`/api/v1/products/${product.id}/stories`, { title: 'Payments scope' });
+    const entry = (await send(`/api/v1/stories/${story.id}/entries`, { kind: 'conversation', text: 'Cards at checkout.' })).entries[0].id;
+    const path = `/api/v1/stories/${story.id}/requirements`;
+    await send(path, { kind: 'functional', statement: 'Accept cards at checkout', sources: [entry] });
+    const saved = await send(path, { kind: 'functional', statement: 'Checkout responds within 2 seconds', sources: [entry] });
+    for (const requirement of saved.requirements) {
+      await send(`${path}/${requirement.id}`, { status: 'confirmed', expected_revision: 1 }, 'PATCH');
+    }
+    const proposals = `/api/v1/stories/${story.id}/proposals`;
+    await send(proposals, { title: 'Checkout payments', requirement_ids: [saved.requirements[0].id] });
+    await send(proposals, { title: 'Performance budget', requirement_ids: [saved.requirements[1].id] });
+    return product.id as string;
+  }, String(Date.now()));
+  const stories = await page.evaluate(async (id) => (await fetch(`/api/v1/products/${id}/stories`)).json(), productID);
+  stories[0].requirements[0].revisions.push({ revision: 3, statement: 'Accept cards and bank transfer at checkout',
+    acceptance_criteria: [], status: 'conflicting', by: 'agent:Analyst', at: new Date().toISOString() });
+  await page.route(`**/api/v1/products/${productID}/stories`, (route) => route.fulfill({ json: stories }));
+  await page.goto(`/?mode=live&product=${productID}#workspace`);
+  await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
+  await page.getByRole('list', { name: 'Stories' }).getByRole('button').first().click();
+
+  const proposals = page.getByRole('region', { name: 'Objective proposals of Payments scope' });
+  const blockedApprove = proposals.getByRole('button', { name: 'Approve proposal: Checkout payments' });
+  await expect(blockedApprove).toBeDisabled();
+  const blockedReason = 'Approval waits for “Accept cards at checkout”: confirm or reject its pending revision, '
+    + 'or remove it from this proposal.';
+  await expect(proposals.getByRole('status').filter({ hasText: blockedReason })).toBeVisible();
+  await expect(blockedApprove).toHaveAccessibleDescription(blockedReason);
+  await expect(proposals.getByRole('button', { name: 'Approve proposal: Performance budget' })).toBeEnabled();
+  const merge = await proposals.getByLabel('Merge Checkout payments into').boundingBox();
+  const card = await proposals.getByRole('listitem').filter({ hasText: 'Approval waits' }).boundingBox();
+  expect(merge!.width).toBeGreaterThan(card!.width - 40);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
 test('a delegated proposal names the agent and the delegation', async ({ page }) => {
   await page.goto('/?mode=live#workspace');
   const productID = await page.evaluate(async (suffix) => {

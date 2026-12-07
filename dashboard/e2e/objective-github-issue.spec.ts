@@ -103,7 +103,10 @@ test('Live Structure imports GitHub issues as Tasks and shows refusals', async (
     // The same URL is a same-document navigation; reload so each viewport starts with an empty form.
     await page.reload();
     await page.getByRole('tab', { name: 'Structure', exact: true }).click();
-    await page.getByRole('region', { name: 'Structure' }).getByRole('button', { name: 'Import GitHub issues…' }).click();
+    const openImport = page.getByRole('region', { name: 'Structure' }).getByRole('button', { name: 'Import GitHub issues…' });
+    // #631 owner review: the import action is a 44px touch target on phones.
+    if (viewport.width === 390) expect((await openImport.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await openImport.click();
     const control = page.getByRole('region', { name: 'Structure' }).getByRole('group', { name: 'Import GitHub issues' });
     await control.getByRole('combobox', { name: 'Product repository' }).click();
     await page.getByRole('option', { name: 'github.com/acme/shop' }).click();
