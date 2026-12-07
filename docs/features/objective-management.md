@@ -23,7 +23,7 @@ flowchart LR
     Live -->|"GET /api/v1/products"| API
     Live -->|"POST /api/v1/objectives"| API
     Live -->|"PATCH /api/v1/objectives/{id}"| API
-    Detail -->|"Decompose into Tasks… · POST /api/v1/objectives/{id}/decomposition"| API
+    Detail -->|"Decompose into Tasks… · POST /api/v1/objectives/{id}/decomposition (as_delegate needs product delegation, else 403)"| API
     Detail -->|"scope diff from objectives read; Approve N selected Tasks · POST /api/v1/objectives/{id}/decomposition/{run}/approval {revision, task_keys}"| API
     API -->|"approval: 403 delegate or remote anonymous; 409 if run gone or pass revision, Objective revision or children changed; creates only chosen pending Tasks"| Store
     API -->|"admission: decision_request makes the pass waiting_for_decision (failed at the pass limit), run already ended"| Store
@@ -213,7 +213,11 @@ flowchart LR
   observed state and title, and **Refresh**. A closed issue never completes or accepts the item. GitHub calls run
   outside the objective lock. Fixture-based dashboard verification only; no real GitHub issue is created by the tests.
 - Decomposition (#627): **Decompose into Tasks…** (Live, product Objectives only; disabled with a reason in Mock and
-  for Tasks) queues a read-only agent run on an online product checkout. Its stored prompt pins the Objective, its
+  for Tasks) queues a read-only agent run on an online product checkout. An optional `as_delegate` (body or query)
+  needs the product's active delivery delegation naming that delegate (else 403, nothing queued) and records the
+  pass `requested_by` as `delegate:<name>`; the run's `created_by` stays the signed-in person. Delegation is
+  checked per product; dispatch is still limited by the caller's repository access. Its stored prompt pins the
+  Objective, its
   existing children and the typed `decomposition` contract (at most 20 Tasks with 10 Subtasks each). After the run ends,
   the next objectives read validates the result once, as a whole (the same checks as creation, on a discarded copy),
   and stores it as a `proposed` pass with `revision` 1; nothing is created yet. Passes recorded before approval

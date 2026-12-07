@@ -132,6 +132,7 @@ func (store *objectiveStore) requestDecomposition(w http.ResponseWriter, r *http
 		AgentID    string `json:"agent_id"`
 		ProjectID  string `json:"project_id"`
 		WorkflowID string `json:"workflow_id"`
+		AsDelegate string `json:"as_delegate"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
@@ -141,12 +142,17 @@ func (store *objectiveStore) requestDecomposition(w http.ResponseWriter, r *http
 		http.NotFound(w, r)
 		return
 	}
-	store.startDecomposition(w, r, item, input.AgentID, input.ProjectID, input.WorkflowID, nil)
+	delegate, ok := store.products.delegateActor(w, r, input.AsDelegate, item.ProductID)
+	if !ok {
+		return
+	}
+	store.startDecomposition(w, r, item, delegate, input.AgentID, input.ProjectID, input.WorkflowID, nil)
 }
 
 // startDecomposition queues a decomposition pass of item on the given read-only agent and checkout. answered, if
 // set, is a waiting pass with a person's answer: it is recorded as decided and the new pass continues from it.
-func (store *objectiveStore) startDecomposition(w http.ResponseWriter, r *http.Request, item objective,
+// delegate, if set, is the granted "delegate:<name>" actor recorded instead of the signed-in person.
+func (store *objectiveStore) startDecomposition(w http.ResponseWriter, r *http.Request, item objective, delegate,
 	agentID, projectID, workflowID string, answered *decompositionPass) {
 	access := accessFor(r)
 	linked, hasProduct := store.products.get(item.ProductID)
@@ -169,7 +175,7 @@ func (store *objectiveStore) startDecomposition(w http.ResponseWriter, r *http.R
 		return
 	}
 	pass := decompositionPass{AgentName: profile.Name, ObjectiveRevision: item.Revision,
-		WorkflowID: strings.TrimSpace(workflowID), WorkflowVersion: version, RequestedBy: cmp.Or(access.user, "local"), Status: "running"}
+		WorkflowID: strings.TrimSpace(workflowID), WorkflowVersion: version, RequestedBy: cmp.Or(delegate, access.user, "local"), Status: "running"}
 	decision := ""
 	if answered != nil {
 		pass.Resumes, decision = answered.RunID, answered.Decision.resumeContext("decomposition")

@@ -53,5 +53,5 @@ func (store *objectiveStore) resolveDecompositionDecision(w http.ResponseWriter,
 		return
 	}
 	waiting.Decision = waiting.Decision.answered(resolution, by, time.Now().UTC())
-	store.startDecomposition(w, r, item, run.AgentID, run.ProjectID, waiting.WorkflowID, &waiting)
+	store.startDecomposition(w, r, item, "", run.AgentID, run.ProjectID, waiting.WorkflowID, &waiting)
 }
