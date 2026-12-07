@@ -253,7 +253,13 @@ func (store *workGraphStore) archiveFinishedLocked() (int, error) {
 		maps.Copy(store.graphs, previousGraphs)
 		return 0, err
 	}
-	if len(previousGraphs) == 0 && len(previousPlans) == 0 {
+	indexed, err := store.indexArchivedPlansLocked()
+	if err != nil {
+		maps.Copy(store.graphs, previousGraphs)
+		maps.Copy(store.plans, previousPlans)
+		return 0, err
+	}
+	if len(previousGraphs) == 0 && len(previousPlans) == 0 && indexed == 0 {
 		return 0, nil
 	}
 	if err := store.persistLocked(); err != nil {
