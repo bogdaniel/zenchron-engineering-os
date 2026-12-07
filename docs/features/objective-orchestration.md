@@ -26,7 +26,7 @@ flowchart LR
   DeliveryReport -->|"Export JSON"| ReportDownload[Report projection]
   Plans -->|workflow mode compiled| Compiler[workflow_compile.go]
   Plans -->|workflow mode guidance, version-pinned prompt| Planner[read-only planner run]
-  Compiler --> Validate[orchestration_plan.go<br/>problems]
+  Compiler --> Validate["orchestration_plan.go<br/>problems: incl. a review unit of the integrate unit"]
   Validate -->|profile/persona versions and private prompt snapshots| Pins[Approved plan revision]
   Plans --> Graphs[(work-graphs.json<br/>plans, graphs, messages)]
   Graphs <--> Reconcile["work_graph_reconcile.go<br/>admit, frontier, project"]
@@ -121,7 +121,10 @@ flowchart LR
   a cycle; there is no produce unit or not exactly one integrate unit; a produce unit never reaches the integrate unit; a produce unit
   builds on more than one produce unit; a produce unit's profile is missing, disabled, has no CLI adapter, cannot
   write code, or lacks a listed capability; a review unit does not review exactly one produce or integrate unit; a
-  reviewer's profile may write code or produced the work it reviews; the integrate unit names an agent.
+  reviewer's profile may write code or produced the work it reviews; the integrate unit names an agent; no review unit
+  depends on the integrate unit. Every plan's integrate unit is the one that publishes, and publication needs an
+  accepted independent review of the integrated candidate, so a plan without that review is refused at proposal (400)
+  and at approval (409) instead of running to completion and then being refused publication.
 - A plan submitted in the body that is invalid is answered with 400 and stored nowhere. A planner's invalid plan is
   stored as an `invalid` revision with its problems.
 - An objective keeps at most 20 plan revisions. Plans and graphs are returned only to callers who may see the
@@ -257,10 +260,11 @@ flowchart LR
   the result, and reports the commit.
 - A conflict becomes a finding for the producer whose branch did not merge, and integration runs again after that
   producer hands off. Failed verification of the combined candidate fails the unit.
-- With reviews of the integrate unit, the candidate is pushed and the pull request created only after they accept, by
+- Every plan reviews the integrate unit. Once those reviews accept, the candidate is pushed and the pull request created only after they accept, by
   a second pass of the same run. The worker is told the reviewed commit and pushes nothing if the worktree produces
   another one; a push that fails is tried again while the run has attempts. Without GitHub credentials or a GitHub origin the
-  unit completes with the candidate on its local branch.
+  unit completes with the candidate on its local branch. A graph approved before plans required that review reports its
+  integration as outstanding with "publication is unavailable".
 - The pull request names the objective, the graph, and each unit with its agent and candidate. It is never merged.
 
 ### Decisions
