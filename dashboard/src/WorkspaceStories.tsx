@@ -8,7 +8,7 @@ import { StoryProposals } from './StoryProposals';
 import { authorName } from './authorName';
 import { StoryRequirements } from './StoryRequirements';
 import { objectivesSchema } from './objectivesView';
-import { storyRequest as request, storySchema } from './storiesData';
+import { requirementStatement, storyRequest as request, storySchema } from './storiesData';
 import type { storyPreview } from './story-preview';
 import type { Story } from './storiesData';
 
@@ -29,7 +29,10 @@ function StoryEntries({ story }: { story: Story }) {
       <Badge variant="light" size="xs">{kindLabel[entry.kind] ?? entry.kind}</Badge>
       {entry.replies_to && <small>{entry.outcome ? `Decision (${entry.outcome}) on` : 'Answers'}: {byID.get(entry.replies_to)?.text.slice(0, 80) ?? entry.replies_to}</small>}
       {entry.affects.length > 0 && <small>Affects {entry.affects.length} requirement{entry.affects.length === 1 ? '' : 's'}: {entry.affects
-        .map((id) => story.requirements.find((requirement) => requirement.id === id)?.revisions.at(-1)?.statement.slice(0, 60) ?? id).join('; ')}</small>}
+        .map((id) => {
+          const requirement = story.requirements.find((candidate) => candidate.id === id);
+          return requirement ? requirementStatement(requirement).slice(0, 60) : id;
+        }).join('; ')}</small>}
       {entry.attachment ? <a href={`/api/v1/stories/${encodeURIComponent(story.id)}/attachments/${encodeURIComponent(entry.id)}`}>
         Download {entry.attachment.name} ({Math.ceil(entry.attachment.size / 1024)} KB)</a> : <p>{entry.text}</p>}
       <small>{authorName(entry.author)} · {new Date(entry.created_at).toLocaleString()}</small>
@@ -44,7 +47,7 @@ function AppendEntry({ story, onSaved }: { story: Story; onSaved: (story: Story)
   const [affects, setAffects] = useState<string[]>([]);
   const [outcome, setOutcome] = useState('');
   const requirements = story.requirements.map((requirement) => ({ value: requirement.id,
-    label: (requirement.revisions.at(-1)?.statement ?? requirement.id).slice(0, 80) }));
+    label: requirementStatement(requirement).slice(0, 80) }));
   const decided = new Set(story.entries.filter((entry) => entry.outcome).map((entry) => entry.replies_to));
   const openChanges = story.entries.filter((entry) => entry.kind === 'change_request' && !decided.has(entry.id))
     .map((entry) => ({ value: entry.id, label: entry.text.slice(0, 80) }));

@@ -47,6 +47,18 @@ export function confirmedRevision(item: Requirement) {
   return item.revisions.find((revision) => revision.revision === item.effective_revision);
 }
 
+/** A later proposed or conflicting revision waiting beside the confirmed one; it is not in force (#631). */
+export function pendingRevision(item: Requirement) {
+  const latest = item.revisions[item.revisions.length - 1];
+  const inForce = confirmedRevision(item);
+  return inForce && latest.revision !== inForce.revision && latest.status !== 'rejected' ? latest : undefined;
+}
+
+/** The wording to show for a requirement: the confirmed revision in force, else its latest wording. */
+export function requirementStatement(item: Requirement) {
+  return (confirmedRevision(item) ?? item.revisions[item.revisions.length - 1]).statement;
+}
+
 /** Reads (no body) or POSTs/PATCHes JSON, and validates the response. Errors carry the server's message. */
 export async function storyRequest<T>(url: string, schema: z.ZodType<T>, body?: unknown, method = 'POST'): Promise<T> {
   const response = await fetch(url, body === undefined ? undefined : {

@@ -33,7 +33,7 @@ Approval of these designs is the owner's decision; this package only presents th
 - Images: [desktop](02-requirements-revisions-live-1672.png) · [mobile](02-requirements-revisions-live-390.png)
 - Implemented in: [StoryRequirements.tsx](../../../dashboard/src/StoryRequirements.tsx), [storiesData.ts](../../../dashboard/src/storiesData.ts)
 - Covered by: [workspace-stories.spec.ts](../../../dashboard/e2e/workspace-stories.spec.ts)
-- Decision needed: Should a conflicting revision show the confirmed wording in force next to the new one?
+- Decision: a conflicting or proposed revision is shown next to the confirmed revision in force (owner decision, #631).
 
 ### 03. Objective proposals
 
@@ -221,7 +221,10 @@ Visual defects noticed while reading each image, and how each was resolved. The 
 the fixes.
 
 1. **02 requirements**: a `conflicting` requirement shows only the new AI wording; the history lists status and author,
-   not each revision's statement. **Owner decision**: this is the open question for screen 02; not changed here.
+   not each revision's statement. **Fixed in fd6f03a5** (owner decision): the confirmed revision in force and the
+   pending one are shown side by side with revision, wording, criteria and who confirmed or proposed them; the history
+   quotes each revision and marks the one in force. 03 lists a pending revision as "not in force", and agent context
+   uses the revision in force (f7868bbd).
 2. **02/04 requirements**: the `proposed` status badge had almost no background. **Fixed in 61f72ed3** (blue tone).
 3. **04 and 09 decision waits**: the run button read "Agent pass running…" while no agent ran. **Fixed in 3233be68**
    ("Waiting for your decision").
@@ -254,11 +257,13 @@ the fixes.
 15. **15 access denied / 16 loading**: the detail panel offered "Create objective" while access was denied or
     loading. **Fixed in 9020b470**.
 16. **19 stories error**: "Could not load stories." used the note colour. **Fixed in 9020b470** (shared error colour).
-17. **18–20 (390)**: the Delivery Metrics card truncates "Observed feature PR li…". **Not changed**: this is the
-    Product Workspace header, outside the Objective v2 screens; tracked separately.
-18. **01, 18, 19 (1672)**: empty area beside the product list. **Not changed**: existing Product Workspace layout,
-    outside the Objective v2 screens; tracked separately.
+17. **18–20 (390)**: the Delivery Metrics card truncates "Observed feature PR li…". **Fixed in 9819633d** (the caption
+    wraps under the value).
+18. **01, 18, 19 (1672)**: empty area beside the product list. **Fixed in 9819633d** (tabs without primary cards place
+    their panel beside the product list).
 19. **Live fixtures**: the ID chip shows `DDDDDDDD`. **Deliberate**: fixture artefact, not a product defect.
+20. **11 acceptance (390)**: the evidence input was clipped in the narrow value column. **Fixed in 9819633d** (an
+    autosizing evidence box on its own line).
 
 ## Reproducing
 

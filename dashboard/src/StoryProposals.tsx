@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { Badge, Button, MultiSelect, Select, TextInput } from '@mantine/core';
 import { livePageHref } from './livePageHref';
 import { authorName } from './authorName';
-import { confirmedRevision, storyRequest, storySchema } from './storiesData';
+import { confirmedRevision, pendingRevision, requirementStatement, storyRequest, storySchema } from './storiesData';
 import type { Proposal, Story } from './storiesData';
 
 const statusTone: Record<string, string> = { proposed: 'violet', approved: 'teal', rejected: 'red', merged: 'gray' };
@@ -18,8 +18,11 @@ function ProposalCard({ story, proposal, onSaved, workItems }:
   const [splitIDs, setSplitIDs] = useState<string[]>([]);
   const [addTo, setAddTo] = useState('');
   const targets = workItems.filter((item) => item.kind === proposal.kind);
-  const statements = new Map(story.requirements.map((item) =>
-    [item.id, (confirmedRevision(item) ?? item.revisions[item.revisions.length - 1]).statement]));
+  const requirements = new Map(story.requirements.map((item) => [item.id, item]));
+  const statement = (id: string) => {
+    const requirement = requirements.get(id);
+    return requirement ? requirementStatement(requirement) : id;
+  };
   const base = `/api/v1/stories/${encodeURIComponent(story.id)}/proposals`;
   const others = story.proposals.filter((other) => other.id !== proposal.id && other.status === 'proposed');
 
@@ -56,7 +59,12 @@ function ProposalCard({ story, proposal, onSaved, workItems }:
     {proposal.description && <p>{proposal.description}</p>}
     {proposal.rationale && <p className="story-proposal-rationale">Why: {proposal.rationale}</p>}
     <ul aria-label={`Requirements delivered by ${proposal.title}`}>
-      {proposal.requirement_ids.map((id) => <li key={id}>{statements.get(id) ?? id}</li>)}</ul>
+      {proposal.requirement_ids.map((id) => {
+        const requirement = requirements.get(id);
+        const pending = requirement && pendingRevision(requirement);
+        return <li key={id}>{statement(id)}
+          {pending && <small className="story-requirement-pending-note"> · revision {pending.revision} {pending.status}, not in force</small>}</li>;
+      })}</ul>
     {proposal.objective_id && <a href={livePageHref('objectives', { objective: proposal.objective_id })}>
       {proposal.objective_id === proposal.id ? `Open the approved ${proposal.kind}` : 'Open the work item it was added to'}</a>}
     {error && <p role="alert" className="work-unit-failure">{error}</p>}
@@ -85,7 +93,7 @@ function ProposalCard({ story, proposal, onSaved, workItems }:
       </>}
       {proposal.requirement_ids.length > 1 && <>
         <MultiSelect size="xs" aria-label={`Requirements to split from ${proposal.title}`} placeholder={splitIDs.length ? undefined : 'Split requirements…'}
-          value={splitIDs} data={proposal.requirement_ids.map((id) => ({ value: id, label: statements.get(id) ?? id }))}
+          value={splitIDs} data={proposal.requirement_ids.map((id) => ({ value: id, label: statement(id) }))}
           onChange={setSplitIDs} />
         <Button size="compact-xs" variant="subtle" loading={saving === 'split'} onClick={() => void act('split', split)}
           aria-label={`Split proposal: ${proposal.title}`}

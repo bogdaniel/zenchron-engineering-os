@@ -116,7 +116,7 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 				http.Error(w, "the objective's requirements are unavailable: "+err.Error(), http.StatusConflict)
 				return
 			}
-			plan.RequirementContext = specification
+			plan.RequirementContext = specification + store.objectives.requirementChanges(item)
 		}
 		plan.ProductConfigurationRevision = linkedProduct.configurationRevision()
 		plan.ProductKnowledgeRevision = productKnowledgeRevision

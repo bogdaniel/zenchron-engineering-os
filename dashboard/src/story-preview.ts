@@ -12,7 +12,8 @@ const story: Story = {
   ],
   requirements: [
     { id: 'R1', kind: 'functional', sources: ['E1', 'E3'], discovery_run_id: 'RUN-7', effective_revision: 1,
-      revisions: [{ revision: 1, statement: 'Accept cards, PayPal and bank transfer at launch', acceptance_criteria: ['Each method completes a test order'], status: 'confirmed', by: 'Alex Chen', at }] },
+      revisions: [{ revision: 1, statement: 'Accept cards, PayPal and bank transfer at launch', acceptance_criteria: ['Each method completes a test order'], status: 'confirmed', by: 'Alex Chen', at },
+        { revision: 2, statement: 'Accept cards, PayPal, bank transfer and Klarna at launch', acceptance_criteria: ['Each method completes a test order'], status: 'conflicting', by: 'agent:Discovery', at }] },
     { id: 'R2', kind: 'functional', sources: ['E1'], discovery_run_id: 'RUN-7', effective_revision: 0,
       revisions: [{ revision: 1, statement: 'Quote courier rates per order', acceptance_criteria: [], status: 'proposed', by: 'agent:Discovery', at }] },
   ],

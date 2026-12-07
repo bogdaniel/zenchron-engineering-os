@@ -46,6 +46,45 @@ func (store *objectiveStore) specification(item objective) (string, error) {
 	return spec.String(), nil
 }
 
+// requirementChanges tells a planning agent which delivered requirements changed after the Objective's approval: a
+// newer confirmed revision now in force, a pending revision that is not in force and must not be planned, or approved
+// wording that is no longer agreed because a person rejected or reopened it (#631).
+// It is empty when nothing changed. specification has already checked every ref.
+func (store *objectiveStore) requirementChanges(item objective) string {
+	stories := store.products.stories
+	if stories == nil {
+		return ""
+	}
+	stories.mu.Lock()
+	defer stories.mu.Unlock()
+	var notes strings.Builder
+	for _, ref := range item.RequirementRefs {
+		requirement, found := stories.items[ref.StoryID].requirementByID(ref.RequirementID)
+		if !found {
+			continue
+		}
+		agreed, latest := requirement.effective(), requirement.current()
+		if agreed.Status != requirementConfirmed {
+			fmt.Fprintf(&notes, "- Requirement %s: the wording this Objective was approved against (revision %d) is no longer "+
+				"agreed; revision %d (%s by %s) is in force. Do not plan for the approved wording.\n",
+				requirement.ID[:8], ref.Revision, agreed.Revision, agreed.Status, agreed.By)
+			continue
+		}
+		if agreed.Revision != ref.Revision {
+			fmt.Fprintf(&notes, "- Requirement %s: revision %d is confirmed and in force; this Objective was approved against "+
+				"revision %d. In force: %s\n", requirement.ID[:8], agreed.Revision, ref.Revision, agreed.Statement)
+		}
+		if latest.Revision != agreed.Revision && latest.Status != requirementRejected {
+			fmt.Fprintf(&notes, "- Requirement %s: revision %d (%s by %s) is pending and NOT in force; do not plan for it: %s\n",
+				requirement.ID[:8], latest.Revision, latest.Status, latest.By, latest.Statement)
+		}
+	}
+	if notes.Len() == 0 {
+		return ""
+	}
+	return "\n## Requirement changes since approval\n" + notes.String()
+}
+
 // publishSpecification queues an ordinary agent run that writes the Objective's specification to the repository.
 // The run's pull request goes through the existing governed review and publication; nothing is published here.
 func (store *objectiveStore) publishSpecification(w http.ResponseWriter, r *http.Request) {

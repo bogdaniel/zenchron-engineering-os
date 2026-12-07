@@ -117,7 +117,7 @@ test('Live story discovery runs on a real worker and only a person confirms its 
   await page.getByRole('listbox').getByRole('option').first().click();
   await requirements.getByRole('button', { name: 'Run AI discovery' }).click();
 
-  await expect(requirements.getByText('Support ten payment methods')).toBeVisible({ timeout: 90_000 });
+  await expect(requirements.getByRole('paragraph').filter({ hasText: 'Support ten payment methods' })).toBeVisible({ timeout: 90_000 });
   await expect(requirements.getByText('proposed', { exact: true })).toBeVisible();
   await expect(story.getByRole('list', { name: 'Entries in E-commerce kickoff' })).toContainText('Which ten payment methods?');
   await requirements.getByRole('button', { name: 'Confirm requirement: Support ten payment methods' }).click();
@@ -179,7 +179,7 @@ test('Live discovery waits for a person decision and resumes with the answer', a
   await decision.getByRole('button', { name: 'EU only' }).click();
   await expect(requirements).toContainText('decided by local: EU only');
   await expect(story.getByRole('list', { name: 'Entries in Shipping kickoff' })).toContainText('Decision: EU only');
-  await expect(requirements.getByText('Support ten payment methods')).toBeVisible({ timeout: 90_000 });
+  await expect(requirements.getByRole('paragraph').filter({ hasText: 'Support ten payment methods' })).toBeVisible({ timeout: 90_000 });
   await expect(requirements.getByRole('group', { name: /Decision needed/ })).toHaveCount(0);
 });
 
@@ -267,8 +267,16 @@ test('Live proposal form keeps a confirmed requirement while an agent revision i
   await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
 
   const requirements = page.getByRole('region', { name: 'Requirements of Shipping scope' });
-  await expect(requirements.getByText('Orders ship within the EU and the UK')).toBeVisible();
-  await expect(requirements.getByText('proposed', { exact: true })).toBeVisible();
+  // #631: the header names the revision in force; the pending status shows only in its own block.
+  await expect(requirements.getByText('confirmed', { exact: true })).toBeVisible();
+  await expect(requirements.getByText('proposed', { exact: true })).toHaveCount(0);
+  // #631: the confirmed revision in force stays beside the pending one, each with its revision, wording and authority.
+  const inForce = requirements.getByRole('region', { name: 'Revision 2, in force' });
+  await expect(inForce).toContainText('In force · revision 2 · confirmed by');
+  await expect(inForce.getByText('Orders ship within the EU', { exact: true })).toBeVisible();
+  const pending = requirements.getByRole('region', { name: 'Revision 3, proposed, not in force' });
+  await expect(pending).toContainText('Proposed, not in force · revision 3 · proposed by AI (Analyst)');
+  await expect(pending.getByText('Orders ship within the EU and the UK', { exact: true })).toBeVisible();
   const proposals = page.getByRole('region', { name: 'Objective proposals of Shipping scope' });
   await proposals.getByRole('combobox', { name: 'Delivers confirmed requirements' }).click();
   await expect(page.getByRole('option', { name: 'Orders ship within the EU and the UK' })).toHaveCount(0);
@@ -376,6 +384,12 @@ test('Mock Stories show illustrative records with every action disabled and no A
   await expect(page.getByText('Which payment methods are required at launch?').first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create story' })).toBeDisabled();
   await expect(page.getByRole('combobox', { name: 'Discovery agent (read-only)' })).toHaveCount(0);
+  // #631: a conflicting rewording is shown beside the confirmed revision in force, never in its place.
+  await expect(page.getByRole('region', { name: 'Revision 1, in force' })).toContainText('Accept cards, PayPal and bank transfer at launch');
+  await expect(page.getByRole('region', { name: 'Revision 2, conflicting, not in force' }))
+    .toContainText('Accept cards, PayPal, bank transfer and Klarna at launch');
+  await expect(page.getByRole('list', { name: 'Requirements delivered by Checkout payments' }))
+    .toContainText('Accept cards, PayPal and bank transfer at launch · revision 2 conflicting, not in force');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(requests).toEqual([]);
 });

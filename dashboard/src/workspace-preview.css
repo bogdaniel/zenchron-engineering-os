@@ -280,6 +280,8 @@
 }
 @media (max-width: 760px) {
   .workspace-mock { padding-top: 8px; }
+  .workspace-mock-metric.delivery .metric-value-row { flex-wrap: wrap; }
+  .workspace-mock-delivery-trend > span { white-space: normal; }
   .workspace-mock-heading { min-height: 66px; flex-wrap: wrap; }
   .workspace-mock-heading p, .workspace-mock-meta, .workspace-mock-heading > button,
   .workspace-mock-heading .workspace-mock-menu { display: none; }
@@ -300,6 +302,11 @@
 .workspace-mock-grid:not(.overview) { grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: auto; }
 .workspace-mock-grid:not(.overview) > .workspace-mock-card { grid-column: 1 / -1; height: auto; min-height: 166px; }
 .workspace-mock-grid.no-primary-cards { display: none; }
+/* Tabs without primary cards (Stories, Decisions) put their panel beside the product list instead of below it. */
+@media (min-width: 1051px) {
+  .workspace-mock:has(.workspace-mock-grid.no-primary-cards) > .workspace-mock-directory { grid-row: span 2; }
+  .workspace-mock:has(.workspace-mock-grid.no-primary-cards) > .workspace-mock-bottom { grid-column: 2; align-self: start; }
+}
 .workspace-mock-card.is-hidden { display: none; }
 .workspace-archived-products { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .workspace-archived-products > li { display: grid; gap: 4px; }
@@ -324,25 +331,31 @@
 .workspace-story-detail h4 { margin: 0 0 4px; font-size: 13px; }
 .workspace-stories { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 12px; }
 .workspace-story-list ul, .workspace-story-entries { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
-.workspace-story-list li button { display: grid; width: 100%; padding: 6px 8px; border: 1px solid #2e2b41; border-radius: 8px; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.workspace-story-list li button { display: grid; width: 100%; padding: 6px 8px; border: 1px solid var(--border-subtle); border-radius: 8px; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
 .workspace-story-list li button[aria-pressed="true"] { border-color: #a36bff; background: #201b2c; }
 .workspace-story-list li button:focus-visible { outline: 2px solid #a36bff; outline-offset: 1px; }
 .workspace-story-create, .workspace-story-append { display: grid; gap: 6px; }
 .workspace-story-append { margin-top: 10px; }
-.workspace-story-entry { display: grid; gap: 3px; padding: 6px 8px; border-left: 2px solid #2e2b41; }
+.workspace-story-entry { display: grid; gap: 3px; padding: 6px 8px; border-left: 2px solid var(--border-subtle); }
 .workspace-story-entry.conversation { border-left-color: #a36bff; }
 .workspace-story-entry.decision { border-left-color: #35d59d; }
 .workspace-story-entry p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.workspace-story-entry small, .workspace-story-list small { color: #a7a1b8; }
+.workspace-story-entry small, .workspace-story-list small { color: var(--text-muted); }
 @media (max-width: 700px) { .workspace-stories { grid-template-columns: minmax(0, 1fr); } }
-.story-requirements { display: grid; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid #2e2b41; }
+.story-requirements { display: grid; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-subtle); }
 .story-requirements h4 { margin: 0; font-size: 13px; }
-.story-requirements-note, .story-discoveries small { color: #a7a1b8; font-size: 11px; }
+.story-requirements-note, .story-discoveries small { color: var(--text-muted); font-size: 11px; }
 .story-requirement-list, .story-discoveries { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.story-requirement { display: grid; gap: 4px; padding: 6px 8px; border: 1px solid #2e2b41; border-radius: 8px; }
+.story-requirement { display: grid; gap: 4px; padding: 6px 8px; border: 1px solid var(--border-subtle); border-radius: 8px; }
 .story-requirement p { margin: 0; overflow-wrap: anywhere; }
 .story-requirement-head, .story-requirement-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.story-requirement-head small { color: #a7a1b8; }
+.story-requirement-head small { color: var(--text-muted); }
+.story-requirement-revisions { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px; }
+.story-requirement-revision { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 6px 8px; border: 1px solid var(--border-subtle); border-left-width: 3px; border-radius: 6px; }
+.story-requirement-revision.in-force { border-left-color: var(--mantine-color-teal-6); }
+.story-requirement-revision.pending { border-left-color: var(--mantine-color-orange-6); border-style: dashed; border-left-style: solid; }
+.story-requirement-revision small, .story-requirement-pending-note { color: var(--text-muted); }
+.story-requirement-revision ul { margin: 0; padding-left: 16px; }
 .story-discoveries li { display: grid; gap: 2px; }
 .story-discovery-decision { display: grid; gap: 4px; }
 .story-discovery-decision p { margin: 0; overflow-wrap: anywhere; }
@@ -351,28 +364,30 @@
 .objective-decomposition .story-discovery-request { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (max-width: 700px) { .story-discovery-request, .objective-decomposition .story-discovery-request { grid-template-columns: minmax(0, 1fr); } }
 .story-discoveries-heading { margin: 4px 0 0; color: #d8d3e2; font-size: 11px; }
-.story-proposal { display: grid; gap: 4px; padding: 6px 8px; border: 1px solid #2e2b41; border-radius: 8px; }
+.story-proposal { display: grid; gap: 4px; padding: 6px 8px; border: 1px solid var(--border-subtle); border-radius: 8px; }
 .story-proposal p { margin: 0; overflow-wrap: anywhere; }
-.story-proposal-rationale { color: #a7a1b8; }
+.story-proposal-rationale { color: var(--text-muted); }
 .story-proposal ul { margin: 0; padding-left: 16px; }
 .story-proposal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .story-proposal-actions .mantine-Select-root, .story-proposal-actions .mantine-MultiSelect-root { min-width: 160px; }
 .story-proposal-new { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr) auto; align-items: end; gap: 6px; }
 .story-proposal-new [role="alert"] { grid-column: 1 / -1; }
 @media (max-width: 700px) { .story-proposal-new { grid-template-columns: minmax(0, 1fr); } }
-.objective-decomposition-note { margin: 0 0 10px; color: #a7a1b8; font-size: 12px; }
+.objective-decomposition-note { margin: 0 0 10px; color: var(--text-muted); font-size: 12px; }
 .objective-decomposition { font-size: 12px; }
-.objective-decomposition .story-discoveries small { display: block; color: #a7a1b8; }
+.objective-decomposition .story-discoveries small { display: block; color: var(--text-muted); }
 .objective-decomposition-diff { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px; margin: 6px 0; }
-.objective-decomposition-diff > div { min-width: 0; padding: 6px 8px; border: 1px solid #2e2b41; border-radius: 8px; }
+.objective-decomposition-diff > div { min-width: 0; padding: 6px 8px; border: 1px solid var(--border-subtle); border-radius: 8px; }
 .objective-decomposition-diff ul { margin: 2px 0 0; padding-left: 16px; overflow-wrap: anywhere; }
 .objective-decomposition .story-discoveries li.objective-decomposition-task { grid-template-columns: auto minmax(0, 1fr); align-items: start; column-gap: 8px; }
 .objective-decomposition-task-summary { grid-column: 2; min-width: 0; overflow-wrap: anywhere; }
 .objective-github-issue { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.objective-github-issue small { color: #a7a1b8; }
+.objective-github-issue small { color: var(--text-muted); }
 .objective-github-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 6px; margin: 8px 0; }
 .objective-github-issue .mantine-Button-root { height: auto; padding: 0 4px; font-size: 10.5px; }
 .objective-github-issue .mantine-TextInput-root { flex: 1 1 240px; }
+/* The evidence box takes its own line so it never overflows the narrow 390 Structure value column. */
+.objective-github-issue .mantine-Textarea-root { flex: 1 1 100%; min-width: 0; }
 .objective-github-conflict { flex-basis: 100%; display: grid; gap: 4px; min-width: 0; }
 .objective-github-conflict dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; margin: 0; }
 .objective-github-conflict dd { margin: 0; overflow-wrap: anywhere; }
@@ -386,12 +401,12 @@
 .objective-tree { padding: 8px; overflow: auto; font-size: 11px; }
 .objective-tree-row { display: flex; align-items: center; gap: 6px; min-height: 26px; }
 .objective-tree-row.selected { background: #292039; border-radius: 6px; }
-.objective-tree-row small { color: #a7a1b8; white-space: nowrap; }
+.objective-tree-row small { color: var(--text-muted); white-space: nowrap; }
 .objective-tree-toggle { display: inline-flex; width: 18px; justify-content: center; border: 0; background: transparent; color: #c49aff; cursor: pointer; }
 .objective-tree-toggle:focus-visible { outline: 2px solid #a36bff; }
-.story-upload { display: grid; gap: 4px; color: #a7a1b8; font-size: 11px; }
+.story-upload { display: grid; gap: 4px; color: var(--text-muted); font-size: 11px; }
 .objective-acceptance-check { display: grid; gap: 2px; margin-top: 4px; }
-.objective-acceptance-check small { color: #a7a1b8; }
+.objective-acceptance-check small { color: var(--text-muted); }
 .objective-acceptance-check > .mantine-Button-root { justify-self: start; max-width: 100%; height: auto; min-height: 22px; }
 .objective-acceptance-check > .mantine-Button-root .mantine-Button-label { white-space: normal; text-align: left; }
 .objective-tree li[role="treeitem"] { outline: none; }
