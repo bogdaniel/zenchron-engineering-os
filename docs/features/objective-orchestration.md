@@ -38,7 +38,8 @@ flowchart LR
     BaseChoice -->|no| BaseGuard["product-base guard<br/>compare the base with origin for this attempt<br/>new branch uses verified commit; existing run branch keeps its commit"]
     BaseChoice -->|yes| PinnedBase["Use selected local base<br/>verify pinned graph commit exists when creating a worktree"]
     BaseGuard --> Agent["agent run<br/>worktree + Codex or Claude Code"]
-    PinnedBase --> BuildOn["producer with build_on<br/>git merge accepted upstream candidates in plan order;<br/>conflict: stop before the provider"]
+    PinnedBase --> BuildOn["producer with build_on<br/>git merge accepted upstream candidates in plan order;<br/>conflict or moved branch: stop before the provider"]
+    BaseGuard --> BuildOn
     BuildOn --> Agent
     BaseGuard --> Merge["integration run<br/>worktree + git merge"]
     PinnedBase --> Agent
@@ -173,8 +174,21 @@ flowchart LR
   them as shared history and applies each upstream change once.
 - When the upstream candidates conflict, the run stops before the provider starts; the unit is `blocked` with the
   conflicting unit and files as its reason, and the conflict becomes a finding for the producer whose candidate did
-  not merge. Once an upstream candidate changes and is accepted again, the unit starts a fresh run on the new
-  combination. It never silently starts from the base.
+  not merge. While the remediated candidate awaits review the reason reads "Waiting for the remediated upstream
+  candidate to be accepted."; once it is accepted again, the unit starts a fresh run on the new combination. It never
+  silently starts from the base.
+- When an upstream producer hands off again after a dependent run was created (queued or claimed), the worker finds
+  that producer's branch no longer at the named commit and stops before the provider with the branch listed as
+  `stale`. The dependent is `blocked`, never failed, with a reason naming the moved upstream unit, and is rebuilt as
+  a fresh run on the new candidates once they are accepted.
+- Every run of a graph is created for the graph's worker and only that worker leases it (`WorkerID` is checked on
+  claim), so the upstream run branches a dependent merges are local branches of the same project clone.
+- A retried producer that already has a commit continues its previous branch and also gets the current upstream
+  candidates as `build_on`: the worker merges them on top, so the candidate keeps the earlier work plus the fresh
+  upstream, and the run's base (and diff) starts at the commit that combines them, showing only that attempt's work.
+- An upstream remediation accepted after a dependent producer already handed off does not rebuild the dependent: its
+  candidate keeps the upstream commit it was built on, and the integrate unit merges the new upstream candidate
+  alongside it, where any conflict goes to its owner as an integration finding.
 - A failed unit blocks the units that depend on it; other units finish. `POST .../units/{key}/retry` starts a fresh run
   for a failed unit; a retried producer continues from its previous branch.
 - Requeueing remediation, decision-resolution, or publication clears the prior admission attempt. If that queued pass
@@ -287,7 +301,8 @@ Focused Go tests, through the HTTP API with a fake GitHub (`go test ./cmd/zenchr
 | `TestObjectiveRunsParallelProducersThroughReviewRemediationIntegrationAndOnePullRequest` | Two producers leased together, exact-commit review, routed finding, remediation on the same run, stale verdict discarded, fresh review, exact merge inputs, publication only after the final review, one PR |
 | `TestProducerIsNotCompleteWithoutAnAdmittedHandoff` | A successful exit is not completion; attempts bound the retries; dependents are blocked |
 | `TestWorkGraphRecoversAfterRestartWithoutQueueingWorkTwice` | Restart recovery and adoption of an unrecorded run |
-| `TestDependentProducerBuildsOnAcceptedUpstreamCandidatesAndIntegratesThemOnce`, `TestConflictingUpstreamCandidatesBlockTheDependentUntilRemediated` | A producer depending on reviews gets the accepted upstream candidates as `build_on` and in its context, independent units keep the pinned base, a restart hands out the same run, integration inputs are unchanged; a conflict blocks the unit with its reason, survives a restart, routes a finding, and a remediated upstream restarts the unit on the new combination. Worker side: `go test ./cmd/zenchron-worker -run 'TestProducerBuildsOnUpstream|TestProducerStopsWithoutStarting'` (combined base, own-work diff, idempotent retry, integration applies each change once, no provider on conflict) |
+| `TestDependentProducerBuildsOnAcceptedUpstreamCandidatesAndIntegratesThemOnce`, `TestConflictingUpstreamCandidatesBlockTheDependentUntilRemediated` | A producer depending on reviews gets the accepted upstream candidates as `build_on` and in its context, independent units keep the pinned base, a restart hands out the same run, integration inputs are unchanged; a conflict blocks the unit with its reason, survives a restart, routes a finding, and a remediated upstream restarts the unit on the new combination. Worker side: `go test ./cmd/zenchron-worker -run 'TestProducerBuildsOnUpstream|TestProducerStopsWithoutStarting|TestProducerRefusesAnUpstream|TestRetriedProducerCombines'` (combined base, own-work diff, idempotent retry, integration applies each change once, no provider on conflict or a moved upstream branch, a retry combines its previous branch with fresh upstream) |
+| `TestDependentQueuedOnAnUpstreamThatHandsOffAgainIsRebuiltNotFailed` | An upstream producer hands off again while a dependent run is queued: the stale result blocks the dependent naming that producer, never fails it, and it is rebuilt on the accepted new candidate |
 | `TestIntegrationConflictGoesToItsOwnerAndStaleInputsFailVisibly` | Conflict routing, re-integration, stale inputs, unit retry |
 | `TestIntegrationWaitsForRetriedTransitiveProducer` | Integration waits while a retried transitive producer is queued and uses its new branch with its new admitted commit |
 | `TestRetriesAndCancellationsRecordTheirActor` | Retry, run cancel and graph cancel are attributed to the person or the granted delegate; ungranted delegates and delegated acceptance get 403 (#747) |
