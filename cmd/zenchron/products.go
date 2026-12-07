@@ -544,6 +544,16 @@ func (store *productStore) update(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, item.public())
 }
 
+// workflowVersion is the saved version of workflow id, or zero when it is empty or not saved.
+func (store *productStore) workflowVersion(id string) int {
+	if store.workflows == nil || id == "" {
+		return 0
+	}
+	store.workflows.mu.RLock()
+	defer store.workflows.mu.RUnlock()
+	return store.workflows.items[id].Version
+}
+
 func (store *productStore) validWorkflow(id string) bool {
 	if store.workflows == nil {
 		return false
