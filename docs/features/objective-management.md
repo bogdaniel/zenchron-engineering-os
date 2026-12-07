@@ -203,7 +203,7 @@ flowchart LR
 
 - `go test ./cmd/zenchron -run 'TestObjectiveCoordination|TestCancellingOneChildGraph|TestFailedChildGraph|TestSiblingWorkStaysClaimable' -count=1`
   (an Objective with two independent child Tasks and one dependant: delivery states, graphs and the blocked
-  dependant resume identically after every store is reopened from disk; cancelling or failing one child's WorkGraph
+  dependant resume identically after the objective, agent-run and work-graph stores are reopened from disk; cancelling or failing one child's WorkGraph
   leaves the independent sibling's graph running while the dependant stays blocked with "waits for <title>"; a child
   waiting on a decision request does not stop the sibling's runs from being claimed).
 
