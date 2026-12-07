@@ -167,7 +167,8 @@ test('Live discovery waits for a person decision and resumes with the answer', a
 
   const decision = requirements.getByRole('group', { name: 'Decision needed: E2E: which shipping region?' });
   await expect(decision).toBeVisible({ timeout: 90_000 });
-  await expect(requirements.getByText('waiting_for_decision', { exact: true })).toBeVisible();
+  await expect(requirements.getByText('waiting for decision', { exact: true })).toBeVisible();
+  await expect(requirements.getByRole('button', { name: 'Waiting for your decision' })).toBeDisabled();
   await expect(decision.getByRole('button', { name: 'Worldwide' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('story-decision-desktop.png'), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });

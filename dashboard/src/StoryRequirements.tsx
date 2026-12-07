@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Badge, Button } from '@mantine/core';
 import { authorName } from './authorName';
-import { PassDecision } from './PassDecision';
+import { PassDecision, passStatusLabel } from './PassDecision';
 import { ReadOnlyRunRequest } from './ReadOnlyRunRequest';
 import { storyRequest, storySchema } from './storiesData';
 import type { Requirement, Story } from './storiesData';
@@ -70,7 +70,7 @@ export function StoryRequirements({ story, onSaved, sample = false }: { story: S
       {story.discoveries.map((pass) => <li key={pass.run_id}>
         <Badge size="xs" variant="light" color={pass.status === 'failed' ? 'red' : pass.status === 'running' ? 'violet'
           : pass.status === 'waiting_for_decision' ? 'orange' : 'teal'}>
-          {pass.status}</Badge> {pass.agent_name} · {new Date(pass.created_at).toLocaleString()}
+          {passStatusLabel(pass.status)}</Badge> {pass.agent_name} · {new Date(pass.created_at).toLocaleString()}
         {pass.problems.map((problem) => <small key={problem}>{problem}</small>)}
         {!sample && pass.decision && <PassDecision decision={pass.decision} status={pass.status} onResolve={async (resolution) => {
           onSaved(await storyRequest(`/api/v1/stories/${encodeURIComponent(story.id)}/discoveries/${encodeURIComponent(pass.run_id)}/decision`,
@@ -78,7 +78,8 @@ export function StoryRequirements({ story, onSaved, sample = false }: { story: S
         }} />}
       </li>)}</ul>}
     {!sample && <ReadOnlyRunRequest productID={story.product_id} label="Run AI discovery" agentLabel="Discovery agent (read-only)" scope="discovery"
-      running={story.discoveries.some((pass) => pass.status === 'running' || pass.status === 'waiting_for_decision')}
+      running={story.discoveries.some((pass) => pass.status === 'running')}
+      waiting={story.discoveries.some((pass) => pass.status === 'waiting_for_decision')}
       onStart={async (input) => onSaved(await storyRequest(`/api/v1/stories/${encodeURIComponent(story.id)}/discovery`,
         storySchema, input))} />}
   </section>;
