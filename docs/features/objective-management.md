@@ -28,6 +28,8 @@ flowchart LR
     Detail -->|"person picks an option · POST /api/v1/objectives/{id}/decompositions/{run}/decision"| API
     API -->|"pass decided; new read-only run with question and answer in its prompt"| Runs
     Detail -->|"Structure card · POST /api/v1/objectives/{id}/github-issue/refresh and /resolve"| API
+    Detail -->|"Import GitHub issues (Objective, Live) · POST /api/v1/objectives/{id}/github-issues/import"| API
+    API -->|"import reads each issue · GET /repos/{owner}/{repo}/issues/{n}; no writes"| GitHub
     API -->|"GET issue; PATCH title and body only on resolve keep=zenchron"| GitHub[GitHub issues API]
     API -->|"read-only agent run; admitted on the next GET"| Runs[(agent-runs.json)]
     API -->|"admission reads each existing_issue · GET /repos/{owner}/{repo}/issues/{n}"| GitHub[GitHub issues API]
@@ -190,6 +192,14 @@ flowchart LR
   text. Linked (not created) issues have no baseline and are never compared. The Structure card shows both versions
   summarized with **Keep GitHub version** and **Re-apply Zenchron version** (Live); Mock shows an illustrative,
   disabled conflict. Zenchron does not yet push later item edits to an in-sync issue on its own.
+- Issue import (#628): an Objective's Structure card has **Import GitHub issues** (Live; disabled with a reason in
+  Mock): a product repository and up to 20 comma-separated issue numbers. `POST /api/v1/objectives/{id}/github-issues/import`
+  `{project_id, numbers}` reads every issue first and refuses the whole import (nothing created) when one is unreadable
+  or a pull request (502) or already tracks a work item of the product (409); more than 20 distinct numbers is 400.
+  Then one Task per issue is created under the Objective in a single persisted write that is rolled back if persisting
+  fails: title from the issue, description its body truncated to 5,000 bytes, linked like an existing issue
+  (`created_by_zenchron: false`) with `imported_by` naming the person. Only a local or signed-in person may import.
+  GitHub is only read. Results and refusals are shown under the control.
 - Specifications (#628): **Write specification…** (Live, product items) queues an ordinary agent run with a
   file-writing profile on an online product checkout. The run writes `docs/specs/<id>.md` containing the title, the
   description, the item revision, and each confirmed requirement statement with its acceptance criteria at the
@@ -270,6 +280,11 @@ flowchart LR
   marker-based idempotent creation, refresh, edit conflicts without overwrite, both resolutions, person-only
   refusal, legacy links without a hash) and `npm run test:e2e -- e2e/objective-github-issue.spec.ts`
   (intercepted API).
+
+- `go test ./cmd/zenchron -run TestImportGitHubIssuesAsTasks -count=1` (fake GitHub API: over-limit 400, unreadable
+  issue and pull request refused with nothing created, import with body truncation and no GitHub writes, refusal of an
+  already linked issue) and the import tests in `e2e/objective-github-issue.spec.ts` (intercepted API, both viewports,
+  Mock disabled).
 
 - `go test ./cmd/zenchron -run TestObjectiveDecomposition -count=1` (includes issue reuse and its refusals) and
   `npm run test:e2e -- e2e/objective-decomposition.spec.ts` (real isolated worker with the deterministic fake Codex

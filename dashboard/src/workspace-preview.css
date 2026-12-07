@@ -397,3 +397,4 @@
 .issue-batch { display: grid; gap: 6px; margin-top: 10px; }
 .issue-batch-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; align-items: end; }
 .issue-batch-status ul { display: grid; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; }
+.objective-github-import { display: grid; gap: 6px; max-width: 420px; }
