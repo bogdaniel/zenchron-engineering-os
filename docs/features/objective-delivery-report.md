@@ -50,8 +50,15 @@ flowchart LR
 
   An integrate criterion that names a browser check counts only browser evidence of the integrated candidate, recorded
   on any of that unit's runs: the same evidence the delegated merge gate requires. Until that exists it stays
-  outstanding, owned by the operator or delivery delegate who records it. A failed check of the same commit keeps it
-  failed even after a later pass, as the merge gate refuses any candidate with failed evidence. Verification only
+  outstanding, owned by the operator or delivery delegate who records it. Evidence is append-only (#733). A correction
+  posts a new record of the same kind and candidate with `supersedes` (the earlier record's position) and a reason.
+  Each record can be corrected once, so a stale or concurrent second correction answers 409. A delegate may correct
+  only records it made; overturning another party's record needs a person. A `withdrawn` result,
+  allowed only as a correction, invalidates without replacement, leaving the criterion unverified. A pass needs a new
+  passing record. Superseded records stay listed as "(superseded)"; the merge gate and the status use only effective
+  records. A failed check of the same commit keeps it
+  failed even after a later pass unless an authorized correction supersedes it, as the merge gate refuses any
+  candidate with effective failed evidence. Verification only
   counts when it passed or failed; `not_configured` is no evidence. The report shows these under "Acceptance criteria evidence".
 
 - `GET /api/v1/work-graphs/{id}/report` returns a report from durable records plus a bounded, read-only GitHub lookup
@@ -135,6 +142,16 @@ flowchart LR
   - a browser criterion outstanding, still outstanding after a check of another commit, then failed after a failed
     check;
   - a review of another commit not counted.
+- `go test ./cmd/zenchron -run TestEvidenceCorrectionSupersedesWithoutErasingHistory -count=1` covers:
+  - a failure corrected by withdrawal, which leaves the criterion unverified and the gate still refusing;
+  - refused corrections: no reason, an over-long reason, unknown or negative record, other candidate, a second
+    correction, a withdrawal without `supersedes`;
+  - a verified correction that the gate accepts;
+  - the full history after a restart.
+
+  `TestEvidenceCorrectionAuthorityAndReplacementFailure` covers a delegate refused when correcting a person's record,
+  and a replacement failure blocking the gate again. A correction replaces a record of the same run only, and counts
+  toward the run's 20-record limit.
 
   `cd dashboard && npm run test:e2e -- e2e/orchestration.spec.ts --grep "delivery report"` shows evidenced and
   outstanding criteria at both viewports.

@@ -120,10 +120,22 @@ func criterionStatus(evidence []reportEvidence, browser bool) string {
 func browserEvidence(unit workUnit, commit string, runs map[string]agentRun) []reportEvidence {
 	var evidence []reportEvidence
 	for _, runID := range unit.RunIDs {
-		for _, item := range runs[runID].Evidence {
-			if item.Kind == evidenceBrowser && item.CommitSHA == commit && commit != "" {
-				evidence = append(evidence, reportEvidence{Kind: evidenceBrowser, Result: item.Result, Source: item.Summary, By: item.By})
+		records := runs[runID].Evidence
+		superseded := supersededRecords(records)
+		for index, item := range records {
+			if item.Kind != evidenceBrowser || item.CommitSHA != commit || commit == "" {
+				continue
 			}
+			// Superseded records and withdrawals stay visible but no longer decide the status (#733).
+			result := item.Result
+			if superseded[index] {
+				result += " (superseded)"
+			}
+			source := item.Summary
+			if item.Reason != "" {
+				source = "correction: " + item.Reason + " · " + item.Summary
+			}
+			evidence = append(evidence, reportEvidence{Kind: evidenceBrowser, Result: result, Source: source, By: item.By})
 		}
 	}
 	return evidence
