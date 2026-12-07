@@ -151,9 +151,14 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 	}
 	store.mu.Lock()
 	full := len(store.plans[item.ID]) >= maxPlanRevisions
+	capacity := store.historyFullLocked()
 	store.mu.Unlock()
 	if full {
 		http.Error(w, "this objective reached its limit of plan revisions", http.StatusConflict)
+		return
+	}
+	if capacity != "" {
+		http.Error(w, capacity, http.StatusConflict)
 		return
 	}
 	plan := objectivePlan{ObjectiveID: item.ID, ProjectID: project.ID, Repository: project.GitRemote, SourceCommit: project.Head,

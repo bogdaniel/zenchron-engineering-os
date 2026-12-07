@@ -33,6 +33,10 @@ test('Live Objective decomposition runs on a real worker and adds an ordered bac
   await page.getByRole('listbox').getByRole('option').first().click();
   await dialog.getByRole('button', { name: 'Decompose with AI' }).click();
   await expect(dialog.getByText('Added 3 Tasks and Subtasks')).toBeVisible({ timeout: 90_000 });
+  const proposed = dialog.getByRole('list', { name: 'Proposed Tasks' });
+  await expect(proposed.getByRole('listitem').filter({ hasText: 'E2E catalog task' }))
+    .toContainText('Why: E2E: the catalog comes first');
+  await expect(proposed.getByRole('listitem')).toHaveCount(2);
   await page.screenshot({ path: testInfo.outputPath('decomposition-dialog.png') });
   await page.keyboard.press('Escape');
 

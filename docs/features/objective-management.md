@@ -19,12 +19,13 @@ flowchart LR
     Source -->|Live| Live["useLiveObjectives<br/>TanStack Query"]
     Page -->|"create(input) after Zod validation"| Source
     Detail -->|"update(id, input) after Zod validation"| Source
-    Live -->|"GET /api/v1/objectives"| API[Go control plane]
+    Live -->|"GET /api/v1/objectives (blocked_by derived on read)"| API[Go control plane]
     Live -->|"GET /api/v1/products"| API
     Live -->|"POST /api/v1/objectives"| API
     Live -->|"PATCH /api/v1/objectives/{id}"| API
     Detail -->|"Decompose into Tasks… · POST /api/v1/objectives/{id}/decomposition"| API
     API -->|"read-only agent run; admitted on the next GET"| Runs[(agent-runs.json)]
+    API -->|"admission reads each existing_issue · GET /repos/{owner}/{repo}/issues/{n}"| GitHub[GitHub issues API]
     API --> Store[(Versioned JSON snapshot)]
     API --> Products[(products.json)]
     Products -->|Validate product id and resolve current name| API
@@ -118,7 +119,8 @@ flowchart LR
   and state, and whether a person accepted it. None of this counts as acceptance by itself. Each child also shows the
   provider-reported cost of its WorkGraph runs (#629), each run counted once. The panel shows the total and this UTC
   month's cost and, when the product has a monthly budget, the share of it this month's cost uses. Runs without a reported cost
-  are counted separately, never as zero. This is a display, not a spending limit. There is no second scheduler, and failed children
+  are counted separately, never as zero. Token usage (input and output) is rolled up the same way (#630): each run
+  once, runs without reported usage counted and named, and "no runs yet" when nothing ran. This is a display, not a spending limit. There is no second scheduler, and failed children
   do not block independent ones. Proposal and approval are refused while a dependency is not completed. A dependency
   that reopens after approval holds every unit of the dependant's WorkGraph not yet dispatched, and its queued runs
   are not leased to a worker (running work finishes), until it is completed again, and the child is shown as blocked before any plan or graph state.
@@ -181,7 +183,12 @@ flowchart LR
   existing children and the typed `decomposition` contract (at most 20 Tasks with 10 Subtasks each). After the run ends,
   the next objectives read admits a valid result once. Tasks are created under the Objective, Subtasks under their
   Task, and `depends_on` is mapped from the result's keys. Items are unassigned, with `decomposed_by_run` provenance.
-  An invalid result creates nothing and the pass shows why. Nothing is dispatched.
+  An invalid result creates nothing and the pass shows why. Nothing is dispatched. A Task may carry a `rationale`
+  (at most 500 bytes), listed per Task under the admitted pass as "Why: …", and an `existing_issue` number of the
+  run's GitHub repository: instead of a duplicate, the Task is linked to that issue exactly as
+  `POST /api/v1/objectives/{id}/github-issue` links an existing one (no GitHub write). The issue is read outside the
+  objective lock before admission; the whole pass fails, creating nothing, if the issue is unreadable or a pull
+  request, is named by two Tasks, or already tracks another work item of the product.
 - Workflow bindings (#626): the Live editor's **Workflow binding** sets `workflow_id` (Mock hides it). The Plan tab's
   **Use the effective workflow** strategy proposes with no explicit workflow; the server compiles the nearest bound
   workflow (item, then parent Objectives, then product default) and the revision shows "chosen by the ...". A broken
@@ -194,6 +201,13 @@ flowchart LR
   item with a kind other than objective, a parent, children or dependencies; each link selects that item. Plain
   top-level objectives keep the approved six-card overview. Mock shows a sample hierarchy under OBJ-1506 and never calls
   the API.
+- Blockers and reparenting (#624): each item in `GET /api/v1/objectives` carries `blocked_by`, the `depends_on` ids
+  that are not completed, computed on every read and never stored. The Structure card shows **Blocked by** with their
+  titles. `PATCH` to `completed` is refused (409, naming the open item) while any descendant is not completed; a child
+  may still reopen later, and acceptance then waits for it. Changing **Parent** in the editor moves a Task to another
+  Objective, and the Table view names each item's parent beside its ID ("· in <parent>").
+  Checks: `go test ./cmd/zenchron -run TestObjectiveBlockedByAndParentCompletion -count=1` and
+  `npm run test:e2e -- e2e/objective-hierarchy.spec.ts --grep 'reparents'`.
 
 ## Verification
 
@@ -201,11 +215,17 @@ flowchart LR
   (isolated control plane and worker: propose for the ready child, approve its plan into a WorkGraph, then the
   dependant becomes ready).
 
+- `go test ./cmd/zenchron -run 'TestObjectiveCoordination|TestCancellingOneChildGraph|TestFailedChildGraph|TestSiblingWorkStaysClaimable' -count=1`
+  (an Objective with two independent child Tasks and one dependant: delivery states, graphs and the blocked
+  dependant resume identically after the objective, agent-run and work-graph stores are reopened from disk; cancelling or failing one child's WorkGraph
+  leaves the independent sibling's graph running while the dependant stays blocked with "waits for <title>"; a child
+  waiting on a decision request does not stop the sibling's runs from being claimed).
+
 - `go test ./cmd/zenchron -run TestWorkItemGitHubIssues -count=1` (fake GitHub API: link, duplicate refusal,
   marker-based idempotent creation, refresh) and `npm run test:e2e -- e2e/objective-github-issue.spec.ts`
   (intercepted API).
 
-- `go test ./cmd/zenchron -run TestObjectiveDecomposition -count=1` and
+- `go test ./cmd/zenchron -run TestObjectiveDecomposition -count=1` (includes issue reuse and its refusals) and
   `npm run test:e2e -- e2e/objective-decomposition.spec.ts` (real isolated worker with the deterministic fake Codex
   CLI; proves the pipeline, not decomposition quality).
 

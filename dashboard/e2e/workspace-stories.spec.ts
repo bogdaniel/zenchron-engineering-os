@@ -52,6 +52,37 @@ test('Live Product Workspace records a client story with an answered question', 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+test('Live Stories search matches a title or entry text through the control plane', async ({ page }) => {
+  await page.goto('/?mode=live#workspace');
+  const product = await page.evaluate(async (name) => {
+    const post = async (path: string, body: unknown) => {
+      const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (response.status !== 201) throw new Error(`${path}: HTTP ${response.status}`);
+      return await response.json() as { id: string };
+    };
+    const created = await post('/api/v1/products', { name, repository_ids: [] });
+    await post(`/api/v1/products/${created.id}/stories`, { title: 'Client kickoff' });
+    const payments = await post(`/api/v1/products/${created.id}/stories`, { title: 'Payments' });
+    await post(`/api/v1/stories/${payments.id}/entries`, { kind: 'note', text: 'Courier cost calculation' });
+    return created;
+  }, `Search shop ${Date.now()}`);
+
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto(`/?mode=live&product=${product.id}#workspace`);
+  await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
+  const stories = page.getByRole('list', { name: 'Stories' }).getByRole('listitem');
+  await expect(stories).toHaveCount(2);
+  const searched = page.waitForRequest((request) => request.url().includes('/stories?q=courier'));
+  await page.getByRole('searchbox', { name: 'Search stories' }).fill('courier');
+  await searched;
+  await expect(stories).toHaveCount(1);
+  await expect(stories.first()).toContainText('Payments');
+  await page.getByRole('searchbox', { name: 'Search stories' }).fill('refund');
+  await expect(page.getByText('No stories match this search.')).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Search stories' }).fill('');
+  await expect(stories).toHaveCount(2);
+});
+
 test('Live story discovery runs on a real worker and only a person confirms its requirement', async ({ page }, testInfo) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1672, height: 941 });

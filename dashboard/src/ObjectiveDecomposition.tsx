@@ -23,6 +23,11 @@ export function ObjectiveDecomposition({ item, opened, onClose, onStarted }: {
         <Badge size="xs" variant="light" color={pass.status === 'failed' ? 'red' : pass.status === 'running' ? 'violet' : 'teal'}>
           {pass.status}</Badge> {pass.agent_name} · {new Date(pass.created_at).toLocaleString()}
         {pass.status === 'admitted' && <small>Added {pass.created.length} Tasks and Subtasks</small>}
+        {pass.tasks.length > 0 && <ul aria-label="Proposed Tasks">
+          {pass.tasks.map((task) => <li key={task.id}>
+            <strong>{task.title}</strong>{task.existing_issue && <> · reuses issue #{task.existing_issue}</>}
+            {task.rationale && <small>Why: {task.rationale}</small>}
+          </li>)}</ul>}
         {pass.problems.map((problem) => <small key={problem}>{problem}</small>)}
       </li>)}</ul>}
     <ReadOnlyRunRequest productID={item.product_id} running={running} label="Decompose with AI" scope="decomposition"

@@ -10,7 +10,8 @@ Live; Mock has no Stories tab and does not fabricate discovery records.
 ```mermaid
 flowchart LR
   Owner[Product owner] --> Tab["Stories tab · WorkspaceStories.tsx<br/>Live only"]
-  Tab -->|"GET /api/v1/products/{id}/stories"| API[Go control plane · stories.go]
+  Tab -->|"GET /api/v1/products/{id}/stories?q= · story_search.go"| API[Go control plane · stories.go]
+  Tab -->|"PATCH /api/v1/stories/{id} · title, expected_revision · story_rename.go"| API
   Tab -->|"POST /api/v1/products/{id}/stories"| API
   Tab -->|"POST /api/v1/stories/{id}/entries"| API
   API -->|"product.visible(access); archived → 409"| Products[(products.json)]
@@ -37,6 +38,14 @@ flowchart LR
 - Entry kinds: `conversation`, `note`, `question`, `answer`, `decision`, `assumption`, `attachment_ref`. An
   answer must set `replies_to` to a question in the same story; no other kind may set it.
 - Entries are never edited or deleted. Each records its author (the signed-in login, or `local`) and time.
+- **Search** (`GET /api/v1/products/{id}/stories?q=`) keeps stories whose title or any entry text contains the
+  trimmed query, case-insensitively. The query is at most 200 bytes (longer answers 400), and the product's usual
+  visibility applies (404 for a product the caller cannot see). The Stories list has a **Search stories** box: Live
+  asks the control plane; Mock filters its sample locally and sends no request.
+- **Title edit** (`PATCH /api/v1/stories/{id}` with `title`, `expected_revision`): each story carries a `revision`,
+  starting at 1 (stories saved before revisions existed load as revision 1). A stale revision answers 409, a title that
+  fails the create rule answers 400, and an archived product answers 409. Only the title and revision change; entries
+  are untouched.
 - Limits: title 1–200 bytes, entry text 1–20,000 bytes, 1,000 entries per story.
 - Client documents (PDF, PNG, JPEG, plain text, Markdown, CSV; up to 5 MiB) are uploaded as `attachment` entries
   (`POST /api/v1/stories/{id}/attachments`, raw body, `X-Zenchron-File-Name`). Bytes are stored under the control-plane
@@ -46,6 +55,15 @@ flowchart LR
   references to documents held elsewhere.
 - The tab shows loading, load-failure with Retry, empty-workspace and empty-story states, and the server's message
   when a save is refused.
+
+### Retention
+
+- Stories, their entries and their uploaded attachments are never deleted while their product exists: no endpoint
+  removes a story, an entry or an attachment file. The only file removal is the rollback of an upload whose entry
+  could not be saved, so no recorded attachment is lost.
+- Archiving a product unlinks it from the catalog but keeps its stories, entries and attachments, read-only: reads
+  succeed and new stories or entries answer 409
+  (`go test ./cmd/zenchron -run TestArchivedProductKeepsStoriesReadableButRefusesWrites`).
 
 ### Change requests (#630)
 
@@ -143,6 +161,9 @@ flowchart LR
 
 - `go test ./cmd/zenchron -run TestStory -count=1`: append-only entries, answer/question linkage, restart persistence,
   and 404 for a caller outside the product.
+- `go test ./cmd/zenchron -run 'TestStorySearch|TestStoryRename' -count=1`: search by title and entry text, no match,
+  overlong query, hidden product; rename success, stale 409, invalid title 400, entries unchanged, persisted revision.
+  `npm run test:e2e -- e2e/workspace-stories.spec.ts --grep "search"` searches the Live list through the control plane.
 - `go test ./cmd/zenchron -run TestStoryDiscovery -count=1`: read-only profile required, one pass at a time, story
   context and contract in the claimed prompt, invented sources dropped, agent questions added as entries, person-only
   confirmation with revision history and stale-write rejection.

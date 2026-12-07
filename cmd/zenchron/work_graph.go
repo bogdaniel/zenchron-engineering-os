@@ -41,11 +41,23 @@ const (
 )
 
 const (
-	// Every graph is kept. Approval stops at maxWorkGraphs or when stored graphs fill three quarters of the 16 MiB
-	// snapshot (historyFullLocked), leaving the rest for graphs still running.
-	// ponytail: archive finished graphs, or move them to a database table, when installs approach this.
-	maxWorkGraphs    = 500
-	maxGraphMessages = 400
+	// maxGraphStateFileSize bounds the work graph and plan snapshot, like the run state file (#743).
+	maxGraphStateFileSize = 64 << 20
+	// Message field bounds, enforced once in add so every message, and with them a graph's growth, has a known maximum.
+	maxMessageTitle      = 200
+	maxMessageBody       = 4000
+	maxMessageNotes      = 8
+	maxMessageNote       = 500
+	maxMessageRecipients = 16
+	maxMessageFile       = 500
+	// maxGraphGrowthBytes bounds how much one unfinished graph can still add to the snapshot: maxGraphMessages messages
+	// at their largest, measured by TestMaximalGraphGrowthFitsItsBound at about 3.9 MB. Unit state still growing (at most
+	// maxUnitRuns run ids and a failure text per unit, about 7 KB in all) fits in the remaining margin. Approval and plan proposals reserve it for every
+	// graph that can still change (#743).
+	maxGraphGrowthBytes = 4 << 20
+	// maxStoredPlanBytes bounds one stored plan revision, measured by the same test.
+	maxStoredPlanBytes = 128 << 10
+	maxGraphMessages   = 400
 	// maxUnitRuns bounds how many separate runs a review or integrate unit may start; a produce unit is
 	// bounded by the attempts of its one run.
 	maxUnitRuns = 6
@@ -169,7 +181,7 @@ func openWorkGraphStore(
 	store := newWorkGraphStore(runs, objectives, agents, workflows)
 	store.path = path
 	var state workGraphState
-	exists, err := loadStateFile(path, &state)
+	exists, err := loadStateFileWithLimit(path, &state, maxGraphStateFileSize)
 	if info, statErr := os.Stat(path); statErr == nil {
 		store.persistedBytes = info.Size()
 	}
@@ -224,7 +236,7 @@ func (store *workGraphStore) persistLocked() error {
 	if store.path == "" {
 		return nil
 	}
-	if err := writeStateFile(store.path, workGraphState{stateFileVersion, store.plans, store.graphs}); err != nil {
+	if err := writeStateFileWithLimit(store.path, workGraphState{stateFileVersion, store.plans, store.graphs}, maxGraphStateFileSize); err != nil {
 		return err
 	}
 	// The state is saved; a failed measurement only leaves the previous size, so it must not fail the save.
@@ -236,15 +248,22 @@ func (store *workGraphStore) persistLocked() error {
 	return nil
 }
 
-// historyFullLocked says why no further graph may be approved, or returns "". The caller holds store.mu.
+// historyFullLocked says why no further graph or plan may be stored, or returns "": every graph that can still change
+// keeps room to grow to its largest, so admitted work can always record how it ended (#743). Completed and cancelled
+// graphs no longer grow. The caller holds store.mu.
 func (store *workGraphStore) historyFullLocked() string {
-	switch {
-	case len(store.graphs) >= maxWorkGraphs:
-		return fmt.Sprintf("work graph history is full (%d graphs kept)", maxWorkGraphs)
-	case store.persistedBytes > maxStateFileSize/4*3:
-		return fmt.Sprintf("work graph history is near its %d MiB storage limit", maxStateFileSize>>20)
+	unfinished := 0
+	for _, graph := range store.graphs {
+		if graph.Status != graphCompleted && graph.Status != graphCancelled {
+			unfinished++
+		}
 	}
-	return ""
+	reserved := store.persistedBytes + int64(unfinished+1)*maxGraphGrowthBytes + maxStoredPlanBytes
+	if reserved <= maxGraphStateFileSize {
+		return ""
+	}
+	return fmt.Sprintf("%d work graphs can still change and need room to finish; no further graph or plan is stored until "+
+		"some complete or are cancelled", unfinished)
 }
 
 func (graph *workGraph) unit(key string) *workUnit {
@@ -258,6 +277,14 @@ func (graph *workGraph) unit(key string) *workUnit {
 // add appends an immutable message and returns the position after it.
 func (graph *workGraph) add(message graphMessage) int {
 	message.ID = fmt.Sprintf("%s-%d", graph.ID[:8], len(graph.Messages)+1)
+	// Callers validate their inputs well below these bounds; truncation here is the backstop that makes growth finite.
+	message.Title, message.Body = truncateUTF8(message.Title, maxMessageTitle), truncateUTF8(message.Body, maxMessageBody)
+	message.File = truncateUTF8(message.File, maxMessageFile)
+	message.Notes = slices.Clone(message.Notes[:min(len(message.Notes), maxMessageNotes)])
+	for index := range message.Notes {
+		message.Notes[index] = truncateUTF8(message.Notes[index], maxMessageNote)
+	}
+	message.To = slices.Clone(message.To[:min(len(message.To), maxMessageRecipients)])
 	message.CreatedAt = time.Now().UTC()
 	graph.Messages = append(graph.Messages, message)
 	return len(graph.Messages)

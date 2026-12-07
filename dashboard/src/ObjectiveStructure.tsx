@@ -26,6 +26,7 @@ export function ObjectiveStructure({ item, items, live, onSelect, onChanged }: {
   const parent = byID.get(item.parent_id);
   const children = items.filter((other) => other.parent_id === item.id);
   const dependencies = item.depends_on.map((id) => byID.get(id));
+  const blockedBy = item.blocked_by.map((id) => byID.get(id)?.title ?? `${id.slice(0, 8)} (not visible)`);
   // A link shows on both items: the ones this item names and the ones naming it.
   const relatedIDs = [...new Set([...item.related, ...items.filter((other) => other.related.includes(item.id)).map((other) => other.id)])];
   const related = relatedIDs.map((id) => byID.get(id));
@@ -56,6 +57,9 @@ export function ObjectiveStructure({ item, items, live, onSelect, onChanged }: {
       <dt>Depends on ({dependencies.length})</dt>
       <dd>{dependencies.length ? <ul>{dependencies.map((dependency, index) =>
         <li key={item.depends_on[index]}>{link(dependency, item.depends_on[index])}</li>)}</ul> : 'None'}</dd>
+      {blockedBy.length > 0 && <>
+        <dt>Blocked by</dt><dd>{blockedBy.join(', ')}</dd>
+      </>}
       {related.length > 0 && <>
         <dt>Related ({related.length})</dt>
         <dd><ul>{related.map((other, index) => <li key={relatedIDs[index]}>{link(other, relatedIDs[index])}</li>)}</ul></dd>

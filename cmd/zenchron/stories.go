@@ -49,10 +49,12 @@ type storyEntry struct {
 
 // story is a product-scoped discovery record: client conversations, questions, answers, decisions and references.
 type story struct {
-	ID        string       `json:"id"`
-	ProductID string       `json:"product_id"`
-	Title     string       `json:"title"`
-	CreatedBy string       `json:"created_by"`
+	ID        string `json:"id"`
+	ProductID string `json:"product_id"`
+	Title     string `json:"title"`
+	CreatedBy string `json:"created_by"`
+	// Revision counts title edits; a title change names the revision it read (#621).
+	Revision  int          `json:"revision"`
 	CreatedAt time.Time    `json:"created_at"`
 	UpdatedAt time.Time    `json:"updated_at"`
 	Entries   []storyEntry `json:"entries"`
@@ -91,6 +93,11 @@ func openStoryStore(path string, products *productStore) (*storyStore, error) {
 		return nil, fmt.Errorf("load stories: unsupported or invalid state")
 	}
 	for id, item := range state.Items {
+		if item.Revision == 0 {
+			// Stories recorded before revisions existed start at revision 1.
+			item.Revision = 1
+			state.Items[id] = item
+		}
 		if _, known := products.get(item.ProductID); id != item.ID || !known || validStory(item) != nil {
 			return nil, fmt.Errorf("load stories: invalid record %q", id)
 		}
@@ -100,7 +107,7 @@ func openStoryStore(path string, products *productStore) (*storyStore, error) {
 }
 
 func validStory(item story) error {
-	if !validProductID(item.ID) || !validProductID(item.ProductID) || item.CreatedAt.IsZero() {
+	if !validProductID(item.ID) || !validProductID(item.ProductID) || item.CreatedAt.IsZero() || item.Revision < 1 {
 		return fmt.Errorf("invalid story identity")
 	}
 	if title := strings.TrimSpace(item.Title); title == "" || len(title) > maxStoryTitle {
@@ -209,13 +216,14 @@ func (store *storyStore) productFor(w http.ResponseWriter, r *http.Request, prod
 
 func (store *storyStore) list(w http.ResponseWriter, r *http.Request) {
 	productID := strings.ToLower(r.PathValue("id"))
-	if !store.productFor(w, r, productID, false) {
+	query, ok := storySearchQuery(w, r)
+	if !ok || !store.productFor(w, r, productID, false) {
 		return
 	}
 	store.mu.Lock()
 	items := []story{}
 	for _, item := range store.items {
-		if item.ProductID == productID {
+		if item.ProductID == productID && item.matches(query) {
 			items = append(items, store.admittedLocked(item))
 		}
 	}
@@ -239,7 +247,7 @@ func (store *storyStore) create(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().UTC()
 	item := story{ID: id, ProductID: productID, Title: strings.TrimSpace(input.Title), CreatedBy: accessFor(r).user,
-		CreatedAt: now, UpdatedAt: now, Entries: []storyEntry{}}
+		Revision: 1, CreatedAt: now, UpdatedAt: now, Entries: []storyEntry{}}
 	if err := validStory(item); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -386,6 +394,7 @@ func (store *storyStore) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/products/{id}/stories", store.list)
 	mux.HandleFunc("POST /api/v1/products/{id}/stories", store.create)
 	mux.HandleFunc("GET /api/v1/stories/{id}", store.get)
+	mux.HandleFunc("PATCH /api/v1/stories/{id}", store.rename)
 	mux.HandleFunc("POST /api/v1/stories/{id}/entries", store.appendEntry)
 	mux.HandleFunc("POST /api/v1/stories/{id}/discovery", store.requestDiscovery)
 	mux.HandleFunc("POST /api/v1/stories/{id}/discoveries/{run}/decision", store.resolveDiscoveryDecision)

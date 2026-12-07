@@ -239,3 +239,44 @@ func TestRelatedWorkItemsLinkWithoutOrdering(t *testing.T) {
 		t.Fatalf("moving an item another links to = %d %s, want 400 naming related items", code, text)
 	}
 }
+
+// #624: blocked_by is derived on read from dependencies that are not completed, and a parent cannot be completed
+// while a descendant is open.
+func TestObjectiveBlockedByAndParentCompletion(t *testing.T) {
+	server := newMux()
+	_, parent, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Checkout"}`)
+	_, first, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Cart","kind":"task","parent_id":"`+parent.ID+`"}`)
+	_, second, _ := send(t, server, http.MethodPost, "/api/v1/objectives",
+		`{"title":"Pay","kind":"task","parent_id":"`+parent.ID+`","depends_on":["`+first.ID+`"]}`)
+	blockedBy := func() map[string][]string {
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, jsonRequest(http.MethodGet, "/api/v1/objectives", nil))
+		var items []struct {
+			ID        string   `json:"id"`
+			BlockedBy []string `json:"blocked_by"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &items); err != nil {
+			t.Fatalf("list = %s", response.Body.String())
+		}
+		result := map[string][]string{}
+		for _, item := range items {
+			result[item.ID] = item.BlockedBy
+		}
+		return result
+	}
+	if got := blockedBy(); len(got[second.ID]) != 1 || got[second.ID][0] != first.ID || len(got[first.ID]) != 0 {
+		t.Fatalf("blocked_by = %v, want Pay blocked by Cart only", got)
+	}
+	if code, _, text := send(t, server, http.MethodPatch, "/api/v1/objectives/"+parent.ID, `{"status":"completed"}`); code != http.StatusConflict ||
+		!strings.Contains(text, "Cart") {
+		t.Fatalf("completing a parent with open children = %d %s, want 409", code, text)
+	}
+	send(t, server, http.MethodPatch, "/api/v1/objectives/"+first.ID, `{"status":"completed"}`)
+	if got := blockedBy(); len(got[second.ID]) != 0 {
+		t.Fatalf("blocked_by after the dependency completed = %v", got[second.ID])
+	}
+	send(t, server, http.MethodPatch, "/api/v1/objectives/"+second.ID, `{"status":"completed"}`)
+	if code, _, text := send(t, server, http.MethodPatch, "/api/v1/objectives/"+parent.ID, `{"status":"completed"}`); code != http.StatusOK {
+		t.Fatalf("completing a parent with completed children = %d %s", code, text)
+	}
+}
