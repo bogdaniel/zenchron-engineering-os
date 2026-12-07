@@ -117,7 +117,7 @@ test('Live story discovery runs on a real worker and only a person confirms its 
   await page.getByRole('listbox').getByRole('option').first().click();
   await requirements.getByRole('button', { name: 'Run AI discovery' }).click();
 
-  await expect(requirements.getByText('Support ten payment methods')).toBeVisible({ timeout: 90_000 });
+  await expect(requirements.getByRole('paragraph').filter({ hasText: 'Support ten payment methods' })).toBeVisible({ timeout: 90_000 });
   await expect(requirements.getByText('proposed', { exact: true })).toBeVisible();
   await expect(story.getByRole('list', { name: 'Entries in E-commerce kickoff' })).toContainText('Which ten payment methods?');
   await requirements.getByRole('button', { name: 'Confirm requirement: Support ten payment methods' }).click();
@@ -179,7 +179,7 @@ test('Live discovery waits for a person decision and resumes with the answer', a
   await decision.getByRole('button', { name: 'EU only' }).click();
   await expect(requirements).toContainText('decided by local: EU only');
   await expect(story.getByRole('list', { name: 'Entries in Shipping kickoff' })).toContainText('Decision: EU only');
-  await expect(requirements.getByText('Support ten payment methods')).toBeVisible({ timeout: 90_000 });
+  await expect(requirements.getByRole('paragraph').filter({ hasText: 'Support ten payment methods' })).toBeVisible({ timeout: 90_000 });
   await expect(requirements.getByRole('group', { name: /Decision needed/ })).toHaveCount(0);
 });
 
