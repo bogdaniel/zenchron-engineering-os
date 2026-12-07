@@ -22,8 +22,34 @@ type runEvidence struct {
 	// The earlier record is kept unchanged. A "withdrawn" result corrects without replacing: the check is unverified.
 	Supersedes *int   `json:"supersedes,omitempty"`
 	Reason     string `json:"reason,omitempty"`
-	// Obligation names the regression obligation this check re-verifies on the candidate (#734).
-	Obligation string `json:"obligation,omitempty"`
+	// Obligation names the regression obligation this check re-verifies on the candidate (#734). Obligations names
+	// several at once, all with this record's result (#743), so a candidate's evidence stays bounded however many
+	// obligations a product accumulates. A record uses at most one of the two fields.
+	Obligation  string   `json:"obligation,omitempty"`
+	Obligations []string `json:"obligations,omitempty"`
+}
+
+// maxEvidenceObligations bounds the obligations one record may cover, and so the record's size.
+const maxEvidenceObligations = 200
+
+// covers reports whether the record re-verifies the regression obligation id.
+func (record runEvidence) covers(id string) bool {
+	return record.Obligation == id || slices.Contains(record.Obligations, id)
+}
+
+// regression reports whether the record re-verifies regression obligations rather than the candidate's own work.
+func (record runEvidence) regression() bool {
+	return record.Obligation != "" || len(record.Obligations) > 0
+}
+
+// obligationSet is the sorted set of obligations a record covers, for comparing a correction with its original.
+func (record runEvidence) obligationSet() []string {
+	set := slices.Clone(record.Obligations)
+	if record.Obligation != "" {
+		set = append(set, record.Obligation)
+	}
+	slices.Sort(set)
+	return slices.Compact(set)
 }
 
 // evidenceWithdrawn is the result of a correction that invalidates a record without replacement evidence.
@@ -54,11 +80,11 @@ func supersededRecords(records []runEvidence) map[int]bool {
 
 // supersessionProblem says why a correction of record index by a new record is refused, or returns "".
 // A record may be corrected by whoever recorded it, or by a person; a delegate never overturns another party's record.
-func supersessionProblem(records []runEvidence, index int, kind, commit, reason, by, obligation string) string {
+func supersessionProblem(records []runEvidence, index int, kind, commit, reason, by string, obligations []string) string {
 	switch {
 	case index < 0 || index >= len(records):
 		return "supersedes must name an existing evidence record of this run"
-	case records[index].Obligation != obligation:
+	case !slices.Equal(records[index].obligationSet(), runEvidence{Obligations: obligations}.obligationSet()):
 		return "a correction must concern the same regression obligation as the record it supersedes"
 	case records[index].By != by && strings.HasPrefix(by, "delegate:"):
 		return "a delegate may correct only evidence it recorded; ask a person to correct " + records[index].By + "'s record"
@@ -90,17 +116,41 @@ type mergeRecord struct {
 
 const maxRunEvidence = 20
 
+// citedObligations normalizes the obligations a request cites: one by "obligation" or several by "obligations".
+func citedObligations(single string, several []string) ([]string, string) {
+	if strings.TrimSpace(single) != "" && len(several) > 0 {
+		return nil, "cite obligations with either obligation or obligations, not both"
+	}
+	if single = strings.TrimSpace(single); single != "" {
+		several = []string{single}
+	}
+	if len(several) > maxEvidenceObligations {
+		return nil, fmt.Sprintf("one record may cover at most %d obligations", maxEvidenceObligations)
+	}
+	cited := make([]string, 0, len(several))
+	for _, id := range several {
+		id = strings.ToLower(strings.TrimSpace(id))
+		if !validHexID(id) {
+			return nil, "every obligation must be a 32-character id"
+		}
+		cited = append(cited, id)
+	}
+	slices.Sort(cited)
+	return slices.Compact(cited), ""
+}
+
 // recordEvidence answers POST /api/v1/agent-runs/{id}/evidence. Evidence is bound to the run's exact candidate.
 func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Kind       string `json:"kind"`
-		CommitSHA  string `json:"commit_sha"`
-		Result     string `json:"result"`
-		Summary    string `json:"summary"`
-		AsDelegate string `json:"as_delegate"`
-		Supersedes *int   `json:"supersedes"`
-		Reason     string `json:"reason"`
-		Obligation string `json:"obligation"`
+		Kind        string   `json:"kind"`
+		CommitSHA   string   `json:"commit_sha"`
+		Result      string   `json:"result"`
+		Summary     string   `json:"summary"`
+		AsDelegate  string   `json:"as_delegate"`
+		Supersedes  *int     `json:"supersedes"`
+		Reason      string   `json:"reason"`
+		Obligation  string   `json:"obligation"`
+		Obligations []string `json:"obligations"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
@@ -137,11 +187,22 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 	// Checked before the run lock: applicability reads the graph store, which is locked before runs elsewhere.
 	// ponytail: an obligation retired, or a candidate replaced, between this check and the write can still be cited;
 	// harmless, since the merge gate re-derives applicability and counts only evidence for the current head.
-	input.Obligation = strings.ToLower(strings.TrimSpace(input.Obligation))
-	if input.Obligation != "" && (store.graphs == nil || !slices.ContainsFunc(store.graphs.applicableObligations(item),
-		func(obligation regressionObligation) bool { return obligation.ID == input.Obligation })) {
-		http.Error(w, "obligation does not name an active regression obligation that applies to this candidate", http.StatusConflict)
+	cited, problem := citedObligations(input.Obligation, input.Obligations)
+	if problem != "" {
+		http.Error(w, problem, http.StatusBadRequest)
 		return
+	}
+	if len(cited) > 0 {
+		var applicable []regressionObligation
+		if store.graphs != nil {
+			applicable = store.graphs.applicableObligations(item)
+		}
+		for _, id := range cited {
+			if !slices.ContainsFunc(applicable, func(obligation regressionObligation) bool { return obligation.ID == id }) {
+				http.Error(w, "obligation "+id+" is not an active regression obligation that applies to this candidate", http.StatusConflict)
+				return
+			}
+		}
 	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
@@ -155,7 +216,7 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if input.Supersedes != nil {
-		if problem := supersessionProblem(item.Evidence, *input.Supersedes, input.Kind, input.CommitSHA, input.Reason, by, input.Obligation); problem != "" {
+		if problem := supersessionProblem(item.Evidence, *input.Supersedes, input.Kind, input.CommitSHA, input.Reason, by, cited); problem != "" {
 			http.Error(w, problem, http.StatusConflict)
 			return
 		}
@@ -163,7 +224,13 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 	previous := item
 	item.Evidence = append(slices.Clone(item.Evidence), runEvidence{Kind: input.Kind, CommitSHA: input.CommitSHA,
 		Result: input.Result, Summary: strings.TrimSpace(input.Summary), By: by, At: time.Now().UTC(),
-		Supersedes: input.Supersedes, Reason: strings.TrimSpace(input.Reason), Obligation: input.Obligation})
+		Supersedes: input.Supersedes, Reason: strings.TrimSpace(input.Reason)})
+	// One cited obligation keeps the original field, so records read the same as before #743.
+	if last := &item.Evidence[len(item.Evidence)-1]; len(cited) == 1 {
+		last.Obligation = cited[0]
+	} else {
+		last.Obligations = cited
+	}
 	store.items[id] = item
 	if err := store.persistLocked(); err != nil {
 		store.items[id] = previous

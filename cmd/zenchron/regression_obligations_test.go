@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -236,5 +238,57 @@ func TestRegressionObligationEdges(t *testing.T) {
 	harness.call(http.MethodPost, path, `{"reason":"No longer required."}`)
 	if code := harness.call(http.MethodPost, path, `{"reason":"Again."}`).Code; code != http.StatusConflict {
 		t.Fatalf("retiring twice = %d, want 409", code)
+	}
+}
+
+// #743: a product with more obligations than a run may hold evidence records still merges: one record re-verifies
+// many obligations at once. It cites only applicable obligations, uses one of the two fields, and a correction
+// covers exactly the same set.
+func TestOneRecordReverifiesManyObligations(t *testing.T) {
+	harness := newObligationHarness(t)
+	objectives := harness.store.graphs.objectives
+	for index := range maxRunEvidence + 1 {
+		run := harness.deliverCandidate(fmt.Sprintf("Behaviour %d", index), "style.css", commit(4), fmt.Sprintf("criterion %d holds", index))
+		harness.evidence(run, commit(4), "passed", "")
+		if err := harness.store.recordMerge(run.ID, mergeRecord{By: "delegate:" + delegate, MergeCommit: commit(6), At: time.Now().UTC()}); err != nil {
+			t.Fatal(err)
+		}
+		objectives.reconcileDeliveries()
+	}
+	active := objectives.obligations.active(harness.productID, "github.com/acme/platform")
+	if len(active) <= maxRunEvidence {
+		t.Fatalf("%d obligations; the test needs more than %d", len(active), maxRunEvidence)
+	}
+	ids := make([]string, 0, len(active))
+	for _, obligation := range active {
+		ids = append(ids, `"`+obligation.ID+`"`)
+	}
+	diff := harness.produce("Restyle", "style.css", "the new style applies")
+	later := harness.publish(harness.integrate(commit(7), diff), commit(7), diff)
+	harness.evidence(later, commit(7), "passed", "")
+	record := func(obligations string, extra string) *httptest.ResponseRecorder {
+		return harness.call(http.MethodPost, "/api/v1/agent-runs/"+later.ID+"/evidence", `{"kind":"browser","commit_sha":"`+commit(7)+
+			`","result":"passed","summary":"Re-checked every delivered criterion.","as_delegate":"`+delegate+`","obligations":[`+obligations+`]`+extra+`}`)
+	}
+	if code := record(`"`+strings.Repeat("e", 32)+`"`, "").Code; code != http.StatusConflict {
+		t.Fatalf("citing a non-applicable obligation = %d, want 409", code)
+	}
+	if code := record(ids[0], `,"obligation":`+ids[1]).Code; code != http.StatusBadRequest {
+		t.Fatalf("citing with both fields = %d, want 400", code)
+	}
+	if problem := harness.gate(later, commit(7)); !strings.Contains(problem, "regression obligation") {
+		t.Fatalf("merge allowed before the obligations were re-verified: %q", problem)
+	}
+	if response := record(strings.Join(ids, ","), ""); response.Code != http.StatusCreated {
+		t.Fatalf("one record for %d obligations = %d %s", len(ids), response.Code, response.Body)
+	}
+	if problem := harness.gate(later, commit(7)); problem != "" {
+		t.Fatalf("all obligations verified, merge refused: %s", problem)
+	}
+	// A correction of that record must cover the same set.
+	current, _ := harness.store.get(later.ID)
+	last := len(current.Evidence) - 1
+	if code := record(ids[0], fmt.Sprintf(`,"supersedes":%d,"reason":"Narrower re-check."`, last)).Code; code != http.StatusConflict {
+		t.Fatalf("correction with a different obligation set = %d, want 409", code)
 	}
 }

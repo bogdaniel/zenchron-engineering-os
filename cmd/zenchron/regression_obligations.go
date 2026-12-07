@@ -166,7 +166,7 @@ func (store *workGraphStore) obligationsFromDelivery(run agentRun, item objectiv
 		// ponytail: one passing browser record evidences every browser criterion of the integrate unit, as the merge gate
 		// requires; record a check per criterion if criteria ever need separate provenance.
 		evidence := slices.IndexFunc(effectiveEvidence(run.Evidence), func(record runEvidence) bool {
-			return record.Kind == evidenceBrowser && record.CommitSHA == run.CommitSHA && record.Result == "passed" && record.Obligation == ""
+			return record.Kind == evidenceBrowser && record.CommitSHA == run.CommitSHA && record.Result == "passed" && !record.regression()
 		})
 		if evidence < 0 {
 			continue
@@ -223,11 +223,11 @@ func (store *workGraphStore) applicableObligations(run agentRun) []regressionObl
 func obligationProblem(run agentRun, applicable []regressionObligation, head string) string {
 	for _, obligation := range applicable {
 		if !slices.ContainsFunc(effectiveEvidence(run.Evidence), func(record runEvidence) bool {
-			return record.Obligation == obligation.ID && record.Kind == obligation.Method && record.CommitSHA == head &&
+			return record.covers(obligation.ID) && record.Kind == obligation.Method && record.CommitSHA == head &&
 				record.Result == "passed"
 		}) {
 			return fmt.Sprintf("regression obligation %s (%q, delivered by %q) needs fresh passed %s evidence on %s; record it with "+
-				"obligation %s", obligation.ID[:8], truncateUTF8(obligation.Criterion, 120), obligation.ObjectiveTitle,
+				"obligation %s, or list it in obligations with the others the same check covered", obligation.ID[:8], truncateUTF8(obligation.Criterion, 120), obligation.ObjectiveTitle,
 				obligation.Method, shortCommit(head), obligation.ID)
 		}
 	}
@@ -358,7 +358,7 @@ func (store *workGraphStore) regressionReport(graph workGraph, runs map[string]a
 			entry := reportRegression{Obligation: obligation.ID, Criterion: obligation.Criterion, DeliveredBy: obligation.ObjectiveTitle,
 				Commit: unit.Candidate, Status: criterionOutstanding, Evidence: []reportEvidence{}}
 			for _, record := range effective {
-				if record.Obligation == obligation.ID && record.CommitSHA == unit.Candidate {
+				if record.covers(obligation.ID) && record.CommitSHA == unit.Candidate {
 					entry.Evidence = append(entry.Evidence, reportEvidence{Kind: record.Kind, Result: record.Result, Source: record.Summary, By: record.By})
 				}
 			}

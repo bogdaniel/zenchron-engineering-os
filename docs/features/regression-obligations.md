@@ -63,6 +63,9 @@ flowchart LR
 
 ## Verification
 
+- `TestOneRecordReverifiesManyObligations`: `maxRunEvidence`+1 obligations re-verified by one record; non-applicable ids,
+  both fields at once, and a correction with a different set are refused.
+
 - `go test ./cmd/zenchron -run TestRegressionObligationBlocksALaterChangeUntilFreshEvidence -count=1` replays the
   description-clamp regression:
   - a clamp verified in a browser is delivered and becomes an obligation on `style.css`;
