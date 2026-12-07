@@ -385,6 +385,8 @@
 .story-upload { display: grid; gap: 4px; color: #a7a1b8; font-size: 11px; }
 .objective-acceptance-check { display: grid; gap: 2px; margin-top: 4px; }
 .objective-acceptance-check small { color: #a7a1b8; }
+.objective-acceptance-check > .mantine-Button-root { justify-self: start; max-width: 100%; height: auto; min-height: 22px; }
+.objective-acceptance-check > .mantine-Button-root .mantine-Button-label { white-space: normal; text-align: left; }
 .objective-tree li[role="treeitem"] { outline: none; }
 .objective-tree li[role="treeitem"]:focus-visible > .objective-tree-row { outline: 2px solid #a36bff; outline-offset: 1px; border-radius: 4px; }
 .story-actions { margin: 0; padding: 0; border: 0; min-width: 0; }
