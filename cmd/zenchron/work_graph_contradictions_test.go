@@ -77,8 +77,13 @@ func TestConflictingFindingsAskAPersonInsteadOfSpendingAttempts(t *testing.T) {
 			t.Fatalf("delegate resolution = %d, want 403", code)
 		}
 	}
-	if held := harness.graph(); !func() bool { _, open := held.openDecision("api"); return open }() {
-		t.Fatal("a refused delegate resolved the decision")
+	// Nor can an unauthenticated caller from another machine.
+	if code := harness.callFrom("203.0.113.10:41000", http.MethodPost, path, `{"resolution":"Keep the clamp."}`).Code; code != http.StatusForbidden {
+		t.Fatalf("remote unauthenticated resolution = %d, want 403", code)
+	}
+	held := harness.graph()
+	if _, open := held.openDecision("api"); !open {
+		t.Fatal("a refused caller resolved the decision")
 	}
 	if code := harness.call(http.MethodPost, path, `{"resolution":"Keep the two-line clamp; the full-text finding does not apply."}`).Code; code != http.StatusOK {
 		t.Fatalf("resolve = %d", code)
