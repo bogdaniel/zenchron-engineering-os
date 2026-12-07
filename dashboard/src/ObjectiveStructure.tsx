@@ -19,9 +19,12 @@ export function hasStructure(item: Objective, items: Objective[]) {
 }
 
 /** Parent, children and dependencies of one work item, each a button that selects the linked item. */
-export function ObjectiveStructure({ item, items, live, onSelect, onChanged }: {
-  item: Objective; items: Objective[]; live: boolean; onSelect: (item: Objective) => void; onChanged: () => void;
+export function ObjectiveStructure({ item, items, live, workflows = [], onSelect, onChanged }: {
+  item: Objective; items: Objective[]; live: boolean; workflows?: { value: string; label: string }[];
+  onSelect: (item: Objective) => void; onChanged: () => void;
 }) {
+  const workflowName = (id: string) => id ? workflows.find((option) => option.value === id)?.label.replace(/ · v\d+$/, '') ?? id
+    : 'none';
   const byID = new Map(items.map((other) => [other.id, other]));
   const parent = byID.get(item.parent_id);
   const children = items.filter((other) => other.parent_id === item.id);
@@ -61,6 +64,11 @@ export function ObjectiveStructure({ item, items, live, onSelect, onChanged }: {
       {blockedBy.length > 0 && <>
         <dt>Blocked by</dt><dd>{blockedBy.join(', ')}</dd>
       </>}
+      <dt>Workflow binding history ({item.workflow_history.length})</dt>
+      <dd>{item.workflow_history.length ? <ol aria-label="Workflow binding history">{item.workflow_history.map((change, index) =>
+        <li key={`${change.at}-${index}`}>{new Date(change.at).toLocaleDateString()} · {change.by || 'Local workspace'}:{' '}
+          {workflowName(change.from)} → {workflowName(change.to)}{change.version > 0 && ` (version ${change.version})`}</li>)}</ol>
+        : item.workflow_id ? 'Bound before binding history was recorded' : 'No binding changes recorded'}</dd>
       {related.length > 0 && <>
         <dt>Related ({related.length})</dt>
         <dd><ul>{related.map((other, index) => <li key={relatedIDs[index]}>{link(other, relatedIDs[index])}</li>)}</ul></dd>

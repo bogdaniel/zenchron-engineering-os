@@ -39,6 +39,8 @@ type objective struct {
 	Related []string `json:"related,omitempty"`
 	// WorkflowID binds a reusable workflow to this item and, unless overridden, its descendants (#626).
 	WorkflowID string `json:"workflow_id,omitempty"`
+	// WorkflowHistory records every change of WorkflowID, oldest first; entries are only appended (#626).
+	WorkflowHistory []workflowBindingChange `json:"workflow_history,omitempty"`
 	// Decompositions are the AI passes that broke this Objective into Tasks (#627); DecomposedByRun names the pass
 	// run that created this item.
 	Decompositions  []decompositionPass `json:"decompositions,omitempty"`
@@ -327,6 +329,7 @@ func (store *objectiveStore) create(w http.ResponseWriter, r *http.Request) {
 		Kind: input.Kind, ParentID: input.ParentID, Revision: 1, DependsOn: input.DependsOn, Related: input.Related,
 		WorkflowID: strings.TrimSpace(input.WorkflowID),
 	}
+	store.recordBindingChange(&item, "", item.CreatedBy, now)
 	item, status, err := store.insert(accessFor(r), item)
 	if err != nil {
 		http.Error(w, err.Error(), status)
@@ -644,6 +647,7 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 		item.ScopeRevision = item.Revision
 	}
 	item.UpdatedAt = time.Now().UTC()
+	store.recordBindingChange(&item, previous.WorkflowID, accessFor(r).user, item.UpdatedAt)
 	store.items[id] = item
 	if err := store.persistLocked(); err != nil {
 		store.items = snapshot
