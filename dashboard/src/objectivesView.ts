@@ -110,6 +110,8 @@ export type ObjectivesSource = {
   items: Objective[];
   loading: boolean;
   failed: boolean;
+  /** The control plane refused the list (403): retrying cannot help. */
+  denied: boolean;
   /** Reloads the list. Absent where loading cannot fail. */
   retry?: () => void;
   products: { value: string; label: string }[];
@@ -142,7 +144,7 @@ export type ObjectivesSource = {
 
 async function loadObjectives(): Promise<Objective[]> {
   const response = await fetch('/api/v1/objectives');
-  if (!response.ok) throw new Error(`Could not load objectives (${response.status})`);
+  if (!response.ok) throw Object.assign(new Error(`Could not load objectives (${response.status})`), { status: response.status });
   return objectivesSchema.parse(await response.json());
 }
 
@@ -184,6 +186,7 @@ export function useLiveObjectives(enabled: boolean): ObjectivesSource {
     items,
     loading,
     failed: objectives.isError,
+    denied: (objectives.error as { status?: number } | null)?.status === 403,
     retry: () => void objectives.refetch(),
     products: products.data?.map((product) => ({ value: product.id, label: product.name })) ?? [],
     productsLoading: products.isLoading,

@@ -168,9 +168,10 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     await routeLive(page, { objectivesStatus: 403 });
     await page.setViewportSize(viewport);
     await page.goto('/?mode=live#objectives');
-    const denied = page.getByText('Could not load objectives.');
-    await expect(denied).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Retry loading objectives' })).toBeVisible();
+    const denied = page.getByRole('alert').filter({ hasText: "You don't have access to these objectives." });
+    await expect(denied).toContainText('ask an administrator');
+    await expect(page.getByText('Could not load objectives.')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Retry/ })).toHaveCount(0);
     await expectStableCapture(page, denied, `objective-live-forbidden-${viewport.width}.png`);
   });
 
@@ -219,15 +220,16 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
   test(`Live GitHub issue synchronization conflict at ${viewport.width}`, async ({ page }) => {
     await routeLive(page, { objectives: [{ ...workItem, github_issue: { repository: 'acme/shop', number: 101,
       url: 'https://github.com/acme/shop/issues/101', title: 'Checkout payments', state: 'open', synced_at: now,
-      created_by_zenchron: true } }] });
-    await page.route(`**/api/v1/objectives/${itemID}/github-issue/refresh`, (route) =>
-      route.fulfill({ status: 409, body: 'the GitHub link changed meanwhile; reload' }));
+      created_by_zenchron: true, sync_state: 'conflict', conflict_at: now, github_title: 'Checkout payments (edited)',
+      github_body: 'Card and wallet payments.' } }] });
     await page.setViewportSize(viewport);
     await page.goto(`/?mode=live&objective=${itemID}&tab=structure#objectives`);
     const structure = page.getByRole('region', { name: 'Structure' });
-    await structure.getByRole('button', { name: 'Refresh GitHub issue acme/shop#101' }).click();
-    const conflict = structure.getByRole('alert');
-    await expect(conflict).toHaveText('the GitHub link changed meanwhile; reload');
+    const conflict = structure.getByRole('group', { name: 'GitHub issue text conflict' });
+    await expect(conflict).toContainText('“Checkout payments” · Take card payments at checkout.');
+    await expect(conflict).toContainText('“Checkout payments (edited)” · Card and wallet payments.');
+    await expect(conflict.getByRole('button', { name: 'Keep GitHub version' })).toBeEnabled();
+    await expect(conflict.getByRole('button', { name: 'Re-apply Zenchron version' })).toBeEnabled();
     await expect(structure.getByRole('link', { name: 'acme/shop#101' })).toBeVisible();
     await expectStableCapture(page, conflict, `objective-live-issue-conflict-${viewport.width}.png`);
   });

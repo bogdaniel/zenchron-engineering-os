@@ -77,6 +77,8 @@ flowchart LR
   favorite button is disabled with the reason. Plan Summary lists the target, created, and last-updated dates.
 - A failed list request shows "Could not load objectives." with a retry and "—" in the KPI cards; fixtures are never
   shown in Live. Failed creates and edits show the server's message in the form.
+- A list request refused with 403 instead shows an alert, "You don't have access to these objectives.", with a hint
+  to sign in or ask an administrator, and no retry (#631).
 - The detail header shows the objective ID as a badge beside the title and the due date beside the completion bar.
   Copy objective link copies a deep link (`?objective=<id>#objectives`) that selects that objective. The more-actions
   menu holds **Edit objective**, View related PRs, and View activity; overview card shortcuts and each table row menu
