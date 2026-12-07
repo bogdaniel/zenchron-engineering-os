@@ -43,8 +43,9 @@ function RequirementCard({ story, item, onSaved }: { story: Story; item: Require
   const current = item.revisions[item.revisions.length - 1];
   const inForce = confirmedRevision(item);
   const pending = pendingRevision(item);
-  // Without a pending revision the card shows the revision in force; a rejected rewording never displaces it.
-  const shown = pending ?? inForce ?? current;
+  // The header names the revision in force; a pending revision's status shows only in its own block, and a rejected
+  // rewording never displaces the revision in force.
+  const head = inForce ?? current;
   const entries = new Map(story.entries.map((entry) => [entry.id, entry]));
 
   async function decide(status: 'confirmed' | 'rejected') {
@@ -62,12 +63,12 @@ function RequirementCard({ story, item, onSaved }: { story: Story; item: Require
 
   return <li className="story-requirement">
     <div className="story-requirement-head">
-      <Badge color={statusTone[shown.status]} variant="light" size="xs">{shown.status}</Badge>
+      <Badge color={statusTone[head.status]} variant="light" size="xs">{head.status}</Badge>
       <Badge variant="outline" size="xs">{item.kind === 'functional' ? 'Functional' : 'Non-functional'}</Badge>
       <small>{authorLabel(item.revisions[0].by, 'Proposed by AI', 'Recorded by')}
-        {shown.revision > 1 && ` · ${shown.status} by ${authorName(shown.by)}`} · revision {shown.revision}</small>
+        {head.revision > 1 && ` · ${head.status} by ${authorName(head.by)}`} · revision {head.revision}</small>
     </div>
-    {pending && inForce ? <ConflictingRevisions inForce={inForce} pending={pending} /> : <RevisionWording revision={shown} />}
+    {pending && inForce ? <ConflictingRevisions inForce={inForce} pending={pending} /> : <RevisionWording revision={head} />}
     <details><summary>Sources ({item.sources.length}) and history ({item.revisions.length})</summary>
       <ul>{item.sources.map((id) => <li key={id}><q>{entries.get(id)?.text ?? id}</q></li>)}</ul>
       <ol aria-label="Revision history">{item.revisions.map((revision) => <li key={revision.revision}>

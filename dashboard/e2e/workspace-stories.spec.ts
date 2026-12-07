@@ -267,7 +267,9 @@ test('Live proposal form keeps a confirmed requirement while an agent revision i
   await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
 
   const requirements = page.getByRole('region', { name: 'Requirements of Shipping scope' });
-  await expect(requirements.getByText('proposed', { exact: true })).toBeVisible();
+  // #631: the header names the revision in force; the pending status shows only in its own block.
+  await expect(requirements.getByText('confirmed', { exact: true })).toBeVisible();
+  await expect(requirements.getByText('proposed', { exact: true })).toHaveCount(0);
   // #631: the confirmed revision in force stays beside the pending one, each with its revision, wording and authority.
   const inForce = requirements.getByRole('region', { name: 'Revision 2, in force' });
   await expect(inForce).toContainText('In force · revision 2 · confirmed by');
