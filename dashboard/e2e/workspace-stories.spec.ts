@@ -100,6 +100,57 @@ test('Live story discovery runs on a real worker and only a person confirms its 
   await page.screenshot({ path: testInfo.outputPath('story-discovery-mobile.png'), fullPage: true });
 });
 
+test('Live discovery waits for a person decision and resumes with the answer', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto('/?mode=live#workspace');
+  // The fake Codex CLI asks for a decision when the story says so, and proposes a requirement once the resumed
+  // pass carries the person's answer.
+  const productID = await page.evaluate(async (suffix) => {
+    const post = async (path: string, body: unknown) => {
+      const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (response.status !== 201) throw new Error(`${path}: HTTP ${response.status}`);
+      return response.json();
+    };
+    await post('/api/v1/agents', { name: `Decision reader ${suffix}`, provider: 'codex-cli', model: 'default', tools: ['git.read'],
+      system_prompt: 'Read only.', goal_prompt: 'Extract requirements.' });
+    const projects = await fetch('/api/v1/projects').then((response) => response.json());
+    const product = await post('/api/v1/products', { name: `Decision shop ${suffix}`, description: '',
+      repository_ids: projects.map((project: { id: string }) => project.id) });
+    return product.id as string;
+  }, String(Date.now()));
+  await page.goto(`/?mode=live&product=${productID}#workspace`);
+  await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
+  await page.getByRole('textbox', { name: 'New story title' }).fill('Shipping kickoff');
+  await page.getByRole('button', { name: 'Create story' }).click();
+  const story = page.getByRole('region', { name: 'Story Shipping kickoff' });
+  await story.getByRole('textbox', { name: 'Entry text' }).fill('E2E: ask for a decision. We ship somewhere.');
+  await story.getByRole('button', { name: 'Add entry' }).click();
+
+  const requirements = page.getByRole('region', { name: 'Requirements of Shipping kickoff' });
+  await requirements.getByRole('combobox', { name: 'Discovery agent (read-only)' }).click();
+  await page.getByRole('option', { name: /Decision reader/ }).click();
+  await requirements.getByRole('combobox', { name: 'Product checkout' }).click();
+  await page.getByRole('listbox').getByRole('option').first().click();
+  await requirements.getByRole('button', { name: 'Run AI discovery' }).click();
+
+  const decision = requirements.getByRole('group', { name: 'Decision needed: E2E: which shipping region?' });
+  await expect(decision).toBeVisible({ timeout: 90_000 });
+  await expect(requirements.getByText('waiting_for_decision', { exact: true })).toBeVisible();
+  await expect(decision.getByRole('button', { name: 'Worldwide' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('story-decision-desktop.png'), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('story-decision-mobile.png'), fullPage: true });
+  await page.setViewportSize({ width: 1672, height: 941 });
+
+  await decision.getByRole('button', { name: 'EU only' }).click();
+  await expect(requirements).toContainText('decided by local: EU only');
+  await expect(story.getByRole('list', { name: 'Entries in Shipping kickoff' })).toContainText('Decision: EU only');
+  await expect(requirements.getByText('Support ten payment methods')).toBeVisible({ timeout: 90_000 });
+  await expect(requirements.getByRole('group', { name: /Decision needed/ })).toHaveCount(0);
+});
+
 test('Live proposals split, merge and approve into a traceable Objective', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1672, height: 941 });
   await page.goto('/?mode=live#workspace');
