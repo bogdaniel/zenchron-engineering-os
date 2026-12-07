@@ -40,6 +40,7 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     const alert = page.getByRole('alert').filter({ hasText: 'Could not load stories.' });
     await expect(alert).toBeVisible();
     await expect(alert.getByRole('button', { name: 'Retry' })).toBeVisible();
+    await expect(alert.getByText('Could not load stories.')).toHaveCSS('color', 'rgb(241, 138, 158)');
     await alert.scrollIntoViewIfNeeded();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await expect(page).toHaveScreenshot(`stories-live-error-${viewport.width}.png`, { animations: 'disabled' });
@@ -78,6 +79,7 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     await expect(loading).toBeVisible();
     // Loading is not a failure: it must not use the error colour (screenshot tolerance does not catch a recolour).
     await expect(page.locator('.objective-grid-wrap [role="status"]')).not.toHaveCSS('color', 'rgb(237, 128, 150)');
+    await expect(page.locator('.objective-detail-empty').getByRole('button', { name: 'Create objective' })).toHaveCount(0);
     await loading.scrollIntoViewIfNeeded();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await expect(page).toHaveScreenshot(`objective-tree-live-loading-${viewport.width}.png`, { animations: 'disabled' });
@@ -172,6 +174,7 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     await expect(denied).toContainText('ask an administrator');
     await expect(page.getByText('Could not load objectives.')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Retry/ })).toHaveCount(0);
+    await expect(page.locator('.objective-detail-empty').getByRole('button', { name: 'Create objective' })).toHaveCount(0);
     if (viewport.width === 390) {
       const message = await denied.getByText("You don't have access to these objectives.").boundingBox();
       const hint = await denied.getByText('ask an administrator', { exact: false }).boundingBox();
