@@ -33,8 +33,9 @@ const objectiveSchema = z.object({
   workflow_history: workflowHistorySchema,
   decompositions: z.array(z.object({
     run_id: z.string(), agent_name: z.string(), created_at: z.string(),
-    // proposed passes wait for a person's batch approval; admitted ones predate approval and created every Task.
-    status: z.enum(['running', 'proposed', 'admitted', 'failed']), created: z.array(z.string()).default([]),
+    // proposed passes wait for a person's batch approval and become approved once every Task is; admitted ones
+    // predate approval and created every Task.
+    status: z.enum(['running', 'proposed', 'approved', 'admitted', 'failed']), created: z.array(z.string()).default([]),
     problems: z.array(z.string()).default([]), revision: z.number().int().default(0),
     tasks: z.array(z.object({ id: z.string().default(''), key: z.string().default(''), title: z.string(),
       rationale: z.string().default(''), existing_issue: z.number().int().positive().optional(),

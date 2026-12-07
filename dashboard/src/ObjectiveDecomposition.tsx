@@ -92,11 +92,11 @@ function PassReview({ objective, items, pass, onApproved }: {
       </div>)}
     </section>
     <ul aria-label="Proposed Tasks">
-      {pass.tasks.map((task) => <li key={task.key}>
+      {pass.tasks.map((task) => <li key={task.key} className="objective-decomposition-task">
         {!task.id && <Checkbox size="xs" aria-label={`Approve ${task.title}`} checked={chosen.includes(task.key)}
           onChange={(event) => setChosen(event.currentTarget.checked ? [...chosen, task.key]
             : chosen.filter((key) => key !== task.key))} />}
-        <TaskSummary task={task} />
+        <div className="objective-decomposition-task-summary"><TaskSummary task={task} /></div>
       </li>)}
     </ul>
     {pending.length > 0 && <Button size="xs" disabled={chosen.length === 0} loading={saving} onClick={() => void approve()}>
