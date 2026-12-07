@@ -3,7 +3,7 @@
 Every admitted agent run is guaranteed room to save its results, evidence, failure or cancellation (#743). Live state
 holds at most `maxLiveRuns` runs, each bounded by `maxStoredRunBytes`, so all of them at their largest still fit the
 64 MiB run state file. Runs whose work has settled move to an archive beside it, finished WorkGraphs follow their runs,
-and finished plans follow their graphs (#744). Archive indexes are append-only logs, so their growth never blocks
+and finished plans follow their graphs, leaving live state entirely (#744). Archive indexes are append-only logs, so their growth never blocks
 startup or admission. Nothing is deleted, every reference to an archived run, graph or plan keeps resolving, and
 history that cannot be read is reported, never silently dropped.
 
@@ -21,11 +21,12 @@ flowchart LR
   Costs["objective costs · system usage"] -->|"graphUsage / index"| Dir
   Graphs -->|"finished, idle 1h, no live runs: archiveFinishedLocked"| GDir["work-graphs.json.archive/ (<id>.json, index.jsonl with findings)"]
   Graphs -->|"finished plan of an archived graph: plans/<objective>-<revision>.json"| GDir
-  Graphs -->|"drop graphs, keep plan stubs, persist"| GLive["work-graphs.json (plan stubs + live plans + live graphs)"]
+  Graphs -->|"archived plan stubs: append plans/index.jsonl (objective-revision)"| GDir
+  Graphs -->|"drop graphs and indexed plan stubs, persist"| GLive["work-graphs.json (unfinished plans + live graphs)"]
+  Open["startup: openPlanArchiveLocked"] -->|"merge plans/index.jsonl with live plans by revision"| Plans["store.plans in memory"]
   PlanReaders["GET /api/v1/objectives/{id}/plans · delivery report · delegated-merge planOf"] -->|"planLocked: stub + record"| GDir
   Claims["claim: engineeringContext"] -->|"archivedByRepository: index findings only"| GDir
   Claims -->|"pre-findings entry read once: append findings_indexed entry"| GDir
-  Status["GET /api/v1/system/status"] -->|"planStubWarningLocked: storage_warning"| GLive
   Environment["GET /api/v1/products/{id}/environment"] -->|"unreadable graph: history_warning (200)"| Page["Product Workspace history card alert"]
   GraphReaders["GET /api/v1/work-graphs/{id} · /report · delivery · environment · plan binding · obligations"] -->|graphLocked| GLive
   GraphReaders -->|fallback| GDir
@@ -99,31 +100,42 @@ flowchart LR
   invert the lock order).
 - Finished plans follow their graphs. A plan is archived when it is no longer planning or proposed, its graph (if it
   has one) is archived, and it is not the latest plan of an objective that is still open (not completed or cancelled).
-  Its full record is written to `work-graphs.json.archive/plans/<objective>-<revision>.json` before live state keeps
-  only a stub: every field except the proposal, frozen product and requirement context, workflow guidance, profile
-  snapshots and problems, marked `archived`. Revisions keep their positions, so lookups by revision, graph, approval,
-  hash and delegation count read the stub alone; the plan list, the delivery report and delegated-merge `planOf`
-  restore the content from the record. A missing or unreadable plan record is a 500 from the plan list and refuses the
-  merge binding, never a missing plan. In the test a finished plan went from 2,069 to 614 bytes of live state. A plan
-  that never had a graph (for example an invalid revision before the latest) is archived the same way.
-- Plan stubs stay in live state, so every lookup by position keeps working. A `ponytail:` names their ceiling: about
-  25,000 stubs (15 MiB) take the room of four of the ~15 unfinished graphs admission reserves. From 20,000 stubs
-  `GET /api/v1/system/status` reports `work.storage_warning`; the upgrade path is moving the stubs of closed
-  objectives into the archive with a lookup fallback.
+  Its full record is written to `work-graphs.json.archive/plans/<objective>-<revision>.json`, then its stub (every
+  field except the proposal, frozen product and requirement context, workflow guidance, profile snapshots and
+  problems, marked `archived`) is appended to `plans/index.jsonl` under `<objective>-<revision>`, and only then is
+  live state saved without it. Live `work-graphs.json` therefore keeps only the plans unfinished work needs: the
+  latest plan of each open objective, plans being planned or awaiting approval, and plans of live graphs. A plan that
+  never had a graph (for example an invalid revision before the latest) is archived the same way.
+- At startup the plan index and live state are merged back by revision, so lookups by revision, graph, approval, hash
+  and delegation count, the approvals history on the product environment and objective delivery work unchanged; the
+  plan list, the delivery report and delegated-merge `planOf` restore the content from the record. A missing or
+  unreadable plan record is a 500 from the plan list and refuses the merge binding, never a missing plan. A gap in an
+  objective's revisions (a lost index entry) fails startup loudly instead of renumbering plans. If
+  `plans/index.jsonl` is lost, recovery is manual: the full records remain in `plans/<objective>-<revision>.json`,
+  and an operator can rebuild the index from them (or put those plans back into live state) before restarting.
+- A plan in both live state and the index wins from live state: it was being archived when the process stopped, or
+  its stub changed after it was indexed (for example superseded by a later approval). It stays live until the next
+  archive pass indexes it again, so a failed or interrupted write never loses a change. A failed index write leaves
+  every plan live and unchanged. Stubs an earlier version kept in live state are indexed by the first archive pass.
+- Live plan count is bounded by unfinished work, so the earlier 20,000-stub `storage_warning` on system status is
+  removed. A `ponytail:` names the remaining ceiling: every stub (about 600 bytes) is held in memory, like the other
+  archive indexes.
 
 ## Compatibility
 
 - Forward migration needs no step: an existing run `index.json` is read, and the first archive pass writes new
   entries to `index.jsonl` (a later line, and the log over `index.json`, wins for the same id). Plans and graphs
-  are archived by the first reconcile after the hour of idleness.
+  are archived by the first reconcile after the hour of idleness, and plan stubs already in live state move into
+  `plans/index.jsonl` on the first archive pass.
 - Mixed versions are not supported: one control plane owns the data directory (it is locked), so old and new binaries
   never run against it at once.
 - Rollback is loud, never silently wrong. Before the log is first created, `index.json` gains `"log": "index.jsonl"`;
-  once any graph is archived, `work-graphs.json` carries `archived_graphs`; and an archived plan stub carries
-  `archived`. A binary from before #744 decodes these files refusing unknown fields, so it fails to start naming the
-  field instead of running without the archived runs, graphs and plans. To roll back, stop the control plane and
-  restore the data directory backup taken before upgrading; work done since the upgrade is lost. There is no automatic
-  downgrade, because an older binary cannot read records that left live state.
+  once any graph is archived, `work-graphs.json` carries `archived_graphs`; once any plan is archived it carries
+  `archived_plans` (a binary that expects every revision in live state would otherwise misnumber plans); and an
+  archived plan stub carries `archived`. A binary from before #744 decodes these files refusing unknown fields, so it
+  fails to start naming the field instead of running without the archived runs, graphs and plans. To roll back, stop
+  the control plane and restore the data directory backup taken before upgrading; work done since the upgrade is lost.
+  There is no automatic downgrade, because an older binary cannot read records that left live state.
 
 ## Verification
 
@@ -137,9 +149,14 @@ flowchart LR
 - `go test ./cmd/zenchron -run 'TestArchiveIndexAppendSurvivesAFailedWrite|TestArchiveIndexLogWinsOverLegacyIndex|TestPlanWithoutAGraphIsArchived|TestEarlierFindingsReindexLegacyArchivedGraphs' -count=1`:
   a half-written failed append is cut back and the next append opens (the test fails without the cut); a marked
   `index.json` still loads here and is refused by a decoder without the marker; an id in both indexes resolves to
-  the log's entry, for runs and graphs; a plan without a graph is archived and restored; 20,000 stubs give a
-  `storage_warning`; a pre-findings entry is re-indexed once and then needs no record; unreadable and over-the-bound
+  the log's entry, for runs and graphs; a plan without a graph is archived and restored; a pre-findings entry is re-indexed once and then needs no record; unreadable and over-the-bound
   archived graphs get distinct warnings.
+- `go test ./cmd/zenchron -run 'TestArchivedPlansLeaveLiveState|TestPlanArchiveRecoversFromInterruptionsAndMigratesStubs' -count=1`:
+  archived plans leave live state and resolve by revision after a restart; a second pass appends nothing; a stub
+  changed after indexing stays live, survives a restart, and is indexed again; a lost index entry fails startup; a
+  failed index write leaves live state unchanged; a crash between the index append and the live save recovers from
+  the live copy; stubs kept live by an earlier version resolve and then move out. The first test above also checks
+  every reader (plan list, report, `planOf`, environment) on the restarted store with no plan in live state.
 - `cd dashboard && npm run test:e2e -- e2e/workspace.spec.ts --grep 'history with a warning'`: the WorkGraph History
   card shows the readable history with the warning as an alert.
 

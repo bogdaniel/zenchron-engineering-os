@@ -165,11 +165,13 @@ type workGraphStore struct {
 	// archivedByRepository lists archived graph ids by repository, so a claim's context reads only its own (#744).
 	archivedByRepository map[string][]string
 	// archive holds archived graphs ("<id>.json") and plans ("plans/<objective>-<revision>.json") by file name.
-	archive    map[string]any
-	runs       *agentRunStore
-	objectives *objectiveStore
-	agents     *agentProfileStore
-	workflows  *workflowStore
+	archive map[string]any
+	// indexedPlans holds the stub each archived plan was last indexed with, by planIndexKey (#744).
+	indexedPlans map[string]objectivePlan
+	runs         *agentRunStore
+	objectives   *objectiveStore
+	agents       *agentProfileStore
+	workflows    *workflowStore
 }
 
 type workGraphState struct {
@@ -179,11 +181,14 @@ type workGraphState struct {
 	// ArchivedGraphs counts the archived graphs. A binary from before the graph archive refuses this unknown field, so
 	// after a rollback it fails to start instead of silently missing every archived graph (#744); it is not read back.
 	ArchivedGraphs int `json:"archived_graphs,omitempty"`
+	// ArchivedPlans counts the archived plans live state leaves out, for the same reason: a binary that expects every
+	// revision in live state refuses it instead of misnumbering plans (#744); it is not read back.
+	ArchivedPlans int `json:"archived_plans,omitempty"`
 }
 
 func newWorkGraphStore(runs *agentRunStore, objectives *objectiveStore, agents *agentProfileStore, workflows *workflowStore) *workGraphStore {
 	return &workGraphStore{plans: map[string][]objectivePlan{}, graphs: map[string]*workGraph{},
-		archived: map[string]archivedGraph{}, archivedByRepository: map[string][]string{}, runs: runs, objectives: objectives, agents: agents, workflows: workflows}
+		archived: map[string]archivedGraph{}, indexedPlans: map[string]objectivePlan{}, archivedByRepository: map[string][]string{}, runs: runs, objectives: objectives, agents: agents, workflows: workflows}
 }
 
 func openWorkGraphStore(
@@ -203,7 +208,7 @@ func openWorkGraphStore(
 		return nil, fmt.Errorf("load work graphs: %w", err)
 	}
 	if !exists {
-		return store, nil
+		return store, store.openPlanArchiveLocked(nil)
 	}
 	if state.Version != stateFileVersion || state.Plans == nil || state.Graphs == nil {
 		return nil, fmt.Errorf("load work graphs: unsupported or invalid state")
@@ -213,14 +218,10 @@ func openWorkGraphStore(
 			return nil, fmt.Errorf("load work graphs: invalid record %q", id)
 		}
 	}
-	for objectiveID, plans := range state.Plans {
-		for index, plan := range plans {
-			if !validHexID(objectiveID) || plan.ObjectiveID != objectiveID || plan.Revision != index+1 {
-				return nil, fmt.Errorf("load work graphs: invalid plan for objective %q", objectiveID)
-			}
-		}
+	if err := store.openPlanArchiveLocked(state.Plans); err != nil {
+		return nil, err
 	}
-	store.plans, store.graphs = state.Plans, state.Graphs
+	store.graphs = state.Graphs
 	return store, nil
 }
 
@@ -250,8 +251,9 @@ func (store *workGraphStore) persistLocked() error {
 	if store.path == "" {
 		return nil
 	}
-	if err := writeStateFileWithLimit(store.path, workGraphState{Version: stateFileVersion, Plans: store.plans,
-		Graphs: store.graphs, ArchivedGraphs: len(store.archived)}, maxGraphStateFileSize); err != nil {
+	if err := writeStateFileWithLimit(store.path, workGraphState{Version: stateFileVersion, Plans: store.livePlansLocked(),
+		Graphs: store.graphs, ArchivedGraphs: len(store.archived), ArchivedPlans: len(store.indexedPlans)},
+		maxGraphStateFileSize); err != nil {
 		return err
 	}
 	// The state is saved; a failed measurement only leaves the previous size, so it must not fail the save.

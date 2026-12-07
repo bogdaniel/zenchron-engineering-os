@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,6 +106,23 @@ func TestFinishedPlansAreArchivedAndStayResolvable(t *testing.T) {
 	reopened.mu.Unlock()
 	if err != nil || !found || !restored.Archived || len(restored.Units) != 3 {
 		t.Fatalf("archived plan after restart: %v %t %+v", err, found, restored)
+	}
+	if live := readLiveWorkGraphState(t, graphs.path); len(live.Plans[harness.objectiveID]) != 0 || live.ArchivedPlans != 1 {
+		t.Fatalf("live state still holds the archived plan: %+v", live.Plans)
+	}
+	// Every reader resolves it from the restarted store, which holds no copy of the plan in live state.
+	harness.store.graphs, graphs = reopened, reopened
+	if plans, code := listPlans(); code != http.StatusOK || len(plans) != 1 || plans[0].Summary != plansBefore[0].Summary {
+		t.Fatalf("plan list after restart = %d %+v", code, plans)
+	}
+	if _, body := harness.deliveryReport(graph.ID); body != reportBefore {
+		t.Fatalf("report changed across a restart:\n%s\n%s", reportBefore, body)
+	}
+	if plan, _, bound := graphs.planOf(run); !bound || len(plan.Units) != 3 {
+		t.Fatal("the archived plan no longer binds its graph's run after a restart")
+	}
+	if env, code := environment(); code != http.StatusOK || len(env.History) != 1 || env.History[0].ApprovedBy != localOperator {
+		t.Fatalf("environment after restart = %d %+v", code, env)
 	}
 	if err := os.Remove(filepath.Join(graphs.archiveDir, archivedPlanName(harness.objectiveID, 1))); err != nil {
 		t.Fatal(err)
@@ -308,8 +324,7 @@ func TestArchiveIndexLogWinsOverLegacyIndex(t *testing.T) {
 	}
 }
 
-// #744 review: a finished plan that never had a graph is archived too and still resolves with its content; once stubs
-// approach their ceiling, system status warns about live work graph state.
+// #744 review: a finished plan that never had a graph is archived too and still resolves with its content.
 func TestPlanWithoutAGraphIsArchived(t *testing.T) {
 	harness := newGraphHarness(t)
 	graphs := harness.store.graphs
@@ -333,26 +348,5 @@ func TestPlanWithoutAGraphIsArchived(t *testing.T) {
 	}
 	if latest.Archived {
 		t.Fatal("the proposed plan was archived")
-	}
-
-	status := func() string {
-		response := httptest.NewRecorder()
-		writeLocalSystemStatus(response, localStatusTestRequest(t), newWorkerRegistry(), graphs)
-		var body systemStatus
-		if err := json.NewDecoder(response.Body).Decode(&body); err != nil || response.Code != http.StatusOK {
-			t.Fatalf("system status: %v, HTTP %d", err, response.Code)
-		}
-		return body.Work.StorageWarning
-	}
-	if warning := status(); warning != "" {
-		t.Fatalf("system status warned with one stub: %q", warning)
-	}
-	graphs.mu.Lock()
-	for index := range planStubWarningCount {
-		graphs.plans[fmt.Sprintf("%032x", index)] = []objectivePlan{stub}
-	}
-	graphs.mu.Unlock()
-	if warning := status(); !strings.Contains(warning, "archived plans keep stubs") {
-		t.Fatalf("system status at %d stubs = %q, want a storage warning", planStubWarningCount+1, warning)
 	}
 }
