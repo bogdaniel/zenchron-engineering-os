@@ -76,8 +76,46 @@ func TestConflictingFindingsAskAPersonInsteadOfSpendingAttempts(t *testing.T) {
 		t.Fatalf("the producer resumed without the decision:\n%s", resumed.Prompt)
 	}
 	harness.handOff(resumed, commit(5), "api")
-	review := harness.claimUnit("style")
-	if !strings.Contains(review.Prompt, "Keep the two-line clamp") {
-		t.Fatalf("a reviewer of the work does not see the decision")
+	// Both reviewers judge the resumed commit with the decision in view. A repeated finding is an ordinary finding now:
+	// the latest pass answered a decision, not the earlier finding, so it is not escalated again.
+	for range 2 {
+		command := harness.claim()
+		run, _ := harness.store.get(command.ID)
+		if !strings.Contains(command.Prompt, "Keep the two-line clamp") {
+			t.Fatalf("reviewer %s does not see the decision", run.UnitKey)
+		}
+		verdict := `{"review":{"verdict":"accept"}}`
+		if run.UnitKey == "copy" {
+			verdict = blockWith("Show descriptions in full, remove the clamp")
+		}
+		harness.verdict(command, commit(5), verdict)
+	}
+	requests := 0
+	for _, message := range harness.graph().Messages {
+		if message.Type == messageDecisionRequest {
+			requests++
+		}
+	}
+	if requests != 1 {
+		t.Fatalf("%d decision requests, want the one already resolved", requests)
+	}
+}
+
+// #731: findings from Zenchron's own admission checks, or about other files, are ordinary remediation.
+func TestUnrelatedFindingsAreNotEscalated(t *testing.T) {
+	graph := workGraph{ID: strings.Repeat("a", 32), Units: []workUnit{{planUnit: planUnit{Key: "api", Kind: unitProduce}}}}
+	graph.add(graphMessage{Type: messageFinding, From: zenchronSender, To: []string{"api"}, Title: "No admissible result"})
+	graph.add(graphMessage{Type: messageFinding, From: "security", To: []string{"api"}, Title: "Escape output", File: "api.go"})
+	graph.Units[0].HandoffAt = graph.add(graphMessage{Type: messageHandoff, From: "api"})
+	for name, finding := range map[string]graphMessage{
+		"other file":    {From: "style", File: "style.css"},
+		"same reviewer": {From: "security", File: "api.go"},
+	} {
+		if _, conflicting := graph.conflictingFinding("api", finding); conflicting {
+			t.Fatalf("%s was escalated", name)
+		}
+	}
+	if _, conflicting := graph.conflictingFinding("api", graphMessage{From: "style", File: "api.go"}); !conflicting {
+		t.Fatal("a second reviewer's finding on the same file was not escalated")
 	}
 }
