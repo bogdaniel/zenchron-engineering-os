@@ -144,10 +144,14 @@ flowchart LR
   - a review of another commit not counted.
 - `go test ./cmd/zenchron -run TestEvidenceCorrectionSupersedesWithoutErasingHistory -count=1` covers:
   - a failure corrected by withdrawal, which leaves the criterion unverified and the gate still refusing;
-  - refused corrections: no reason, unknown record, other candidate, a second correction, a withdrawal without
-    `supersedes`;
+  - refused corrections: no reason, an over-long reason, unknown or negative record, other candidate, a second
+    correction, a withdrawal without `supersedes`;
   - a verified correction that the gate accepts;
   - the full history after a restart.
+
+  `TestEvidenceCorrectionAuthorityAndReplacementFailure` covers a delegate refused when correcting a person's record,
+  and a replacement failure blocking the gate again. A correction replaces a record of the same run only, and counts
+  toward the run's 20-record limit.
 
   `cd dashboard && npm run test:e2e -- e2e/orchestration.spec.ts --grep "delivery report"` shows evidenced and
   outstanding criteria at both viewports.
