@@ -110,7 +110,9 @@ flowchart LR
   and delegation count, the approvals history on the product environment and objective delivery work unchanged; the
   plan list, the delivery report and delegated-merge `planOf` restore the content from the record. A missing or
   unreadable plan record is a 500 from the plan list and refuses the merge binding, never a missing plan. A gap in an
-  objective's revisions (a lost index entry) fails startup loudly instead of renumbering plans.
+  objective's revisions (a lost index entry) fails startup loudly instead of renumbering plans. If
+  `plans/index.jsonl` is lost, recovery is manual: the full records remain in `plans/<objective>-<revision>.json`,
+  and an operator can rebuild the index from them (or put those plans back into live state) before restarting.
 - A plan in both live state and the index wins from live state: it was being archived when the process stopped, or
   its stub changed after it was indexed (for example superseded by a later approval). It stays live until the next
   archive pass indexes it again, so a failed or interrupted write never loses a change. A failed index write leaves
