@@ -13,6 +13,29 @@ import (
 // only the proposal, its frozen context and profile snapshots move out. Readers that show that content use planLocked
 // or plansLocked.
 
+// planStubWarningCount is how many archived plan stubs make system status warn about live work graph state.
+// ponytail: archived plans keep a stub of about 600 bytes in live state, so lookups by revision, graph, approval and
+// hash stay unchanged; about 25,000 stubs (15 MiB) take the room of four of the ~15 unfinished graphs admission
+// reserves. Move the stubs of closed objectives into the archive, with a lookup fallback, before installs get there.
+const planStubWarningCount = 20_000
+
+// planStubWarningLocked warns system status once archived plan stubs approach their ceiling. The caller holds store.mu.
+func (store *workGraphStore) planStubWarningLocked() string {
+	stubs := 0
+	for _, plans := range store.plans {
+		for _, plan := range plans {
+			if plan.Archived {
+				stubs++
+			}
+		}
+	}
+	if stubs < planStubWarningCount {
+		return ""
+	}
+	return fmt.Sprintf("%d archived plans keep stubs in live work graph state, which leaves less room for unfinished "+
+		"work graphs; at about 25,000 new work may be refused until the stubs move into the archive", stubs)
+}
+
 // archivedPlanName is the archive file of an objective's plan revision.
 func archivedPlanName(objectiveID string, revision int) string {
 	return filepath.Join("plans", objectiveID+"-"+strconv.Itoa(revision)+".json")
@@ -108,6 +131,45 @@ func (store *workGraphStore) planLocked(objectiveID string, revision int) (plan 
 		return plan, true, fmt.Errorf("read archived plan %d of %s: %w", revision, objectiveID, err)
 	}
 	return plan.withContent(record), true, nil
+}
+
+// planListBody encodes an objective's plans, newest first, with their content. A plan names files and work of its
+// repository, so it is listed only to callers granted that repository.
+func (store *workGraphStore) planListBody(objectiveID string, access requestAccess) ([]byte, error) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	stored, err := store.plansLocked(objectiveID)
+	if err != nil {
+		return nil, err
+	}
+	plans := slices.DeleteFunc(stored, func(plan objectivePlan) bool { return !access.allows(plan.Repository) })
+	for index := range plans {
+		plans[index] = publicPlan(plans[index])
+	}
+	slices.Reverse(plans)
+	return encodeResponse(plans), nil
+}
+
+// reportSource copies a graph the caller may read, live or archived, with its approved plan for a delivery report.
+// graph is nil when it was never stored or the caller may not read it; an unreadable archived record is an error.
+func (store *workGraphStore) reportSource(id string, access requestAccess) (*workGraph, *objectivePlan, error) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	stored, _, err := store.graphLocked(id)
+	if err != nil || stored == nil || !store.mayRead(access, stored) {
+		return nil, nil, err
+	}
+	// Units are rewritten in place by later reconciles; messages are immutable and only appended.
+	graph := *stored
+	graph.Units = slices.Clone(stored.Units)
+	plan, found, err := store.planLocked(graph.ObjectiveID, graph.PlanRevision)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !found {
+		return &graph, nil, nil
+	}
+	return &graph, &plan, nil
 }
 
 // plansLocked returns every plan revision of an objective with its content. The caller holds store.mu.

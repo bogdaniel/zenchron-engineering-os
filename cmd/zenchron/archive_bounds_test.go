@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -205,5 +207,152 @@ func TestArchiveIndexesNeverBlockStartup(t *testing.T) {
 	}
 	if _, err := openWorkGraphStore(graphPath, nil, nil, nil, nil); err == nil {
 		t.Fatal("a corrupt archive index line was skipped")
+	}
+}
+
+// failingIndexFile writes half of what it is given to the real index file, then fails, like a full disk.
+type failingIndexFile struct{ *os.File }
+
+func (file failingIndexFile) Write(data []byte) (int, error) {
+	written, _ := file.File.Write(data[:len(data)/2])
+	return written, errors.New("no space left on device")
+}
+
+// #744 review: a failed append is cut back to the size before it, so the next append starts on a line of its own and
+// the log still opens; an index.json from before the log is marked so a binary that predates the log refuses it.
+func TestArchiveIndexAppendSurvivesAFailedWrite(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "index.jsonl")
+	created := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	legacyID, failedID, laterID := strings.Repeat("a", 32), strings.Repeat("b", 32), strings.Repeat("c", 32)
+	if err := writeStateFile(filepath.Join(dir, "index.json"), runArchiveIndex{Version: stateFileVersion,
+		Runs: map[string]archivedRun{legacyID: {GraphID: "legacy", CreatedAt: created}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := appendIndexLog(path, map[string]archivedRun{legacyID: {GraphID: "log", CreatedAt: created}}); err != nil {
+		t.Fatal(err)
+	}
+	size := fileSize(t, path)
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := []byte(`{"id":"` + failedID + `","entry":{"created_at":"2026-01-02T03:04:05Z"}}` + "\n")
+	err = appendIndexBytes(failingIndexFile{file}, size, line)
+	file.Close()
+	if err == nil || fileSize(t, path) != size {
+		t.Fatalf("failed append = %v, index %d bytes, want an error and %d bytes", err, fileSize(t, path), size)
+	}
+	if err := appendIndexLog(path, map[string]archivedRun{laterID: {CreatedAt: created}}); err != nil {
+		t.Fatal(err)
+	}
+	entries := map[string]archivedRun{}
+	if err := loadIndexLog(path, entries); err != nil || len(entries) != 2 {
+		t.Fatalf("index after a failed then a successful append: %v, %d entries", err, len(entries))
+	}
+	if _, failed := entries[failedID]; failed {
+		t.Fatal("the failed append left its entry in the index")
+	}
+
+	// The legacy index.json still loads in this binary and names the log, so a binary from before the log refuses it.
+	var current runArchiveIndex
+	if _, err := loadStateFile(filepath.Join(dir, "index.json"), &current); err != nil || current.Log != "index.jsonl" ||
+		current.Runs[legacyID].GraphID != "legacy" {
+		t.Fatalf("marked index.json = %v %+v", err, current)
+	}
+	var older struct {
+		Version int                    `json:"version"`
+		Runs    map[string]archivedRun `json:"runs"`
+	}
+	if _, err := loadStateFile(filepath.Join(dir, "index.json"), &older); err == nil {
+		t.Fatal("a binary from before the log would read the marked index.json without noticing the log")
+	}
+}
+
+// #744 review: an id in both the legacy index.json and the log resolves to the log's entry, for runs and graphs.
+func TestArchiveIndexLogWinsOverLegacyIndex(t *testing.T) {
+	created := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	id := strings.Repeat("e", 32)
+	runPath := filepath.Join(t.TempDir(), "agent-runs.json")
+	if err := ensurePrivateDirectory(runPath + ".archive"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeStateFile(filepath.Join(runPath+".archive", "index.json"), runArchiveIndex{Version: stateFileVersion,
+		Runs: map[string]archivedRun{id: {GraphID: "legacy", CreatedAt: created}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := appendIndexLog(filepath.Join(runPath+".archive", "index.jsonl"), map[string]archivedRun{id: {GraphID: "log", CreatedAt: created}}); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := openAgentRunStore(runPath, nil, nil)
+	if err != nil || len(runs.archived) != 1 || runs.archived[id].GraphID != "log" {
+		t.Fatalf("run archive with the id in both indexes: %v %+v", err, runs.archived)
+	}
+
+	graphPath := filepath.Join(t.TempDir(), "work-graphs.json")
+	if err := ensurePrivateDirectory(graphPath + ".archive"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeStateFile(filepath.Join(graphPath+".archive", "index.json"), graphArchiveIndex{Version: stateFileVersion,
+		Graphs: map[string]archivedGraph{id: {Repository: "github.com/acme/shop", Status: graphCancelled, CreatedAt: created}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := appendIndexLog(filepath.Join(graphPath+".archive", "index.jsonl"), map[string]archivedGraph{id: {
+		Repository: "github.com/acme/shop", Status: graphCompleted, CreatedAt: created}}); err != nil {
+		t.Fatal(err)
+	}
+	graphs, err := openWorkGraphStore(graphPath, nil, nil, nil, nil)
+	if err != nil || len(graphs.archived) != 1 || graphs.archived[id].Status != graphCompleted ||
+		len(graphs.archivedByRepository["github.com/acme/shop"]) != 1 {
+		t.Fatalf("graph archive with the id in both indexes: %v %+v", err, graphs.archived)
+	}
+}
+
+// #744 review: a finished plan that never had a graph is archived too and still resolves with its content; once stubs
+// approach their ceiling, system status warns about live work graph state.
+func TestPlanWithoutAGraphIsArchived(t *testing.T) {
+	harness := newGraphHarness(t)
+	graphs := harness.store.graphs
+	graphs.archiveDir = graphs.path + ".archive"
+	graphs.mu.Lock()
+	graphs.plans[harness.objectiveID] = []objectivePlan{
+		{ObjectiveID: harness.objectiveID, Revision: 1, Status: planInvalid, Problems: []string{"no units"},
+			planProposal: planProposal{Summary: "First draft"}},
+		{ObjectiveID: harness.objectiveID, Revision: 2, Status: planProposed, planProposal: planProposal{Summary: "Second"}},
+	}
+	_, err := graphs.archiveFinishedLocked()
+	stub := graphs.plans[harness.objectiveID][0]
+	restored, found, readErr := graphs.planLocked(harness.objectiveID, 1)
+	latest := graphs.plans[harness.objectiveID][1]
+	graphs.mu.Unlock()
+	if err != nil || !stub.Archived || stub.Summary != "" || stub.GraphID != "" {
+		t.Fatalf("plan without a graph after archiving: %v %+v", err, stub)
+	}
+	if readErr != nil || !found || restored.Summary != "First draft" || len(restored.Problems) != 1 {
+		t.Fatalf("archived plan without a graph = %v %t %+v", readErr, found, restored)
+	}
+	if latest.Archived {
+		t.Fatal("the proposed plan was archived")
+	}
+
+	status := func() string {
+		response := httptest.NewRecorder()
+		writeLocalSystemStatus(response, localStatusTestRequest(t), newWorkerRegistry(), graphs)
+		var body systemStatus
+		if err := json.NewDecoder(response.Body).Decode(&body); err != nil || response.Code != http.StatusOK {
+			t.Fatalf("system status: %v, HTTP %d", err, response.Code)
+		}
+		return body.Work.StorageWarning
+	}
+	if warning := status(); warning != "" {
+		t.Fatalf("system status warned with one stub: %q", warning)
+	}
+	graphs.mu.Lock()
+	for index := range planStubWarningCount {
+		graphs.plans[fmt.Sprintf("%032x", index)] = []objectivePlan{stub}
+	}
+	graphs.mu.Unlock()
+	if warning := status(); !strings.Contains(warning, "archived plans keep stubs") {
+		t.Fatalf("system status at %d stubs = %q, want a storage warning", planStubWarningCount+1, warning)
 	}
 }

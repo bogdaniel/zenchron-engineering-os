@@ -32,6 +32,8 @@ const (
 type runArchiveIndex struct {
 	Version int                    `json:"version"`
 	Runs    map[string]archivedRun `json:"runs"`
+	// Log names index.jsonl once the log exists; see markLegacyIndex.
+	Log string `json:"log,omitempty"`
 }
 
 type archivedRun struct {
@@ -137,7 +139,7 @@ func (store *agentRunStore) archiveSettled(finishedGraphs, deliveredRuns map[str
 			}
 			store.archive[id] = item
 		} else {
-			if err := ensurePrivateDirectory(store.archiveDir); err != nil {
+			if err := ensureDurableDirectory(store.archiveDir); err != nil {
 				return 0, fmt.Errorf("create the agent run archive: %w", err)
 			}
 			if err := writeStateFileWithLimit(filepath.Join(store.archiveDir, id+".json"), item, maxStoredRunBytes); err != nil {

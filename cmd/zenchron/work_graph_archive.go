@@ -19,6 +19,8 @@ import (
 type graphArchiveIndex struct {
 	Version int                      `json:"version"`
 	Graphs  map[string]archivedGraph `json:"graphs"`
+	// Log names index.jsonl once the log exists; see markLegacyIndex.
+	Log string `json:"log,omitempty"`
 }
 
 type archivedGraph struct {
@@ -114,6 +116,24 @@ func (store *workGraphStore) openGraphArchiveLocked() error {
 		store.indexArchivedLocked(id, entries[id])
 	}
 	return nil
+}
+
+// reindexArchivedLocked records entries again with their findings, so a graph archived before findings were indexed
+// is read from its record once (#744). A failed append is logged and changes nothing in memory: a later claim reads
+// the record and tries again. The caller holds store.mu.
+func (store *workGraphStore) reindexArchivedLocked(entries map[string]archivedGraph) {
+	if len(entries) == 0 {
+		return
+	}
+	if store.archiveDir != "" {
+		if err := appendIndexLog(store.graphArchiveIndexPath(), entries); err != nil {
+			log.Printf("re-index archived work graphs with their findings: %v", err)
+			return
+		}
+	}
+	for id, entry := range entries {
+		store.indexArchivedLocked(id, entry)
+	}
 }
 
 // summaryLocked describes a live or archived graph from the index alone. The caller holds store.mu.
@@ -256,7 +276,7 @@ func (store *workGraphStore) writeArchivedLocked(name string, record any) error 
 		return nil
 	}
 	path := filepath.Join(store.archiveDir, name)
-	if err := ensurePrivateDirectory(filepath.Dir(path)); err != nil {
+	if err := ensureDurableDirectory(filepath.Dir(path)); err != nil {
 		return fmt.Errorf("create the work graph archive: %w", err)
 	}
 	return writeStateFileWithLimit(path, record, maxGraphStateFileSize)

@@ -80,7 +80,8 @@ func (store *workGraphStore) earlierFindings(graph *workGraph, productID string,
 		}
 	}
 	var failures []error
-	legacyReads := 0
+	legacyReads, skipped := 0, 0
+	reindexed := map[string]archivedGraph{}
 	for _, id := range store.archivedByRepository[graph.Repository] {
 		entry := store.archived[id]
 		if _, live := store.graphs[id]; live || id == graph.ID || !finishedGraph(entry.Status) || !ofThisProduct(entry.ObjectiveID) {
@@ -91,7 +92,7 @@ func (store *workGraphStore) earlierFindings(graph *workGraph, productID string,
 			continue
 		}
 		if legacyReads == maxLegacyFindingReads {
-			failures = append(failures, fmt.Errorf("archived work graph %s was not read: over %d unindexed graphs", id, maxLegacyFindingReads))
+			skipped++
 			continue
 		}
 		legacyReads++
@@ -101,11 +102,16 @@ func (store *workGraphStore) earlierFindings(graph *workGraph, productID string,
 			continue
 		}
 		add(id, other.findings(files))
+		reindexed[id] = other.archiveEntry()
 	}
+	store.reindexArchivedLocked(reindexed)
 	unreadable := ""
 	if len(failures) > 0 {
 		log.Printf("earlier findings incomplete: %v", errors.Join(failures...))
 		unreadable = "\n" + historyIncompleteWarning + "\n"
+	}
+	if skipped > 0 {
+		unreadable += fmt.Sprintf("\n"+historyOverCapWarning+"\n", skipped, maxLegacyFindingReads)
 	}
 	if len(found) == 0 {
 		return unreadable
@@ -125,6 +131,11 @@ func (store *workGraphStore) earlierFindings(graph *workGraph, productID string,
 
 // historyIncompleteWarning tells an agent that some archived work of the repository could not be read.
 const historyIncompleteWarning = "Some archived work of this repository could not be read, so earlier findings on these files may be missing."
+
+// historyOverCapWarning tells an agent that archived work beyond the per-claim read bound was left for later claims,
+// which find it re-indexed.
+const historyOverCapWarning = "%d archived work graphs of this repository were not read in this claim (over %d recorded " +
+	"before findings were indexed), so earlier findings on these files may be missing."
 
 func finishedGraph(status string) bool {
 	return status == graphCompleted || status == graphCancelled

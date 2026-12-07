@@ -176,6 +176,9 @@ type workGraphState struct {
 	Version int                        `json:"version"`
 	Plans   map[string][]objectivePlan `json:"plans"`
 	Graphs  map[string]*workGraph      `json:"graphs"`
+	// ArchivedGraphs counts the archived graphs. A binary from before the graph archive refuses this unknown field, so
+	// after a rollback it fails to start instead of silently missing every archived graph (#744); it is not read back.
+	ArchivedGraphs int `json:"archived_graphs,omitempty"`
 }
 
 func newWorkGraphStore(runs *agentRunStore, objectives *objectiveStore, agents *agentProfileStore, workflows *workflowStore) *workGraphStore {
@@ -247,7 +250,8 @@ func (store *workGraphStore) persistLocked() error {
 	if store.path == "" {
 		return nil
 	}
-	if err := writeStateFileWithLimit(store.path, workGraphState{stateFileVersion, store.plans, store.graphs}, maxGraphStateFileSize); err != nil {
+	if err := writeStateFileWithLimit(store.path, workGraphState{Version: stateFileVersion, Plans: store.plans,
+		Graphs: store.graphs, ArchivedGraphs: len(store.archived)}, maxGraphStateFileSize); err != nil {
 		return err
 	}
 	// The state is saved; a failed measurement only leaves the previous size, so it must not fail the save.
