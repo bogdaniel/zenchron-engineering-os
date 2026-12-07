@@ -85,12 +85,16 @@ flowchart LR
 - A discovery run may instead end with `{"decision_request":{"question":"…","options":[…]}}` (2–4 options) when only
   a person can settle a choice (#625). The pass is recorded durably as `waiting_for_decision` with the question and
   options; the run itself has ended, so no worker is held, and no new pass starts on the story while one waits. A
-  person answers with `POST /api/v1/stories/{id}/discoveries/{run}/decision` (`resolution`), shown in the dashboard as
-  option buttons under the pass. Like work-graph decisions it is refused (403) for `as_delegate` callers and
+  person answers with `POST /api/v1/stories/{id}/discoveries/{run}/decision` (`resolution`, one of the options; any
+  other answer is 400), shown in the dashboard as option buttons under the pass. A request with an empty question or
+  one over 1000 bytes, or without 2–4 distinct non-empty options of at most 200 bytes, fails the pass instead. Like work-graph decisions it is refused (403) for `as_delegate` callers and
   unauthenticated remote clients. The answer is appended as a `decision` entry, the pass becomes `decided`, and a new
   pass with the same agent, checkout and workflow starts with the question and answer in its context. Replaying the
-  identical answer returns 200 without a second pass. Covered by
-  `go test ./cmd/zenchron -run TestDiscoveryDecisionWaitsDurablyAndResumesWithThePersonsAnswer` and
+  identical answer returns 200 without a second pass; a different answer after the decision is 409, and an unknown
+  run or a pass that never asked is 404. The resumed prompt labels the question and options as written by the earlier
+  agent run and only the answer as person-supplied. Rollback: binaries before this change refuse to load a stories
+  file containing `waiting_for_decision` or `decided` passes. Covered by
+  `go test ./cmd/zenchron -run 'TestDiscoveryDecision'` and
   `npx playwright test e2e/workspace-stories.spec.ts --grep "decision"`.
 - Only a person confirms or rejects. Each decision or edit appends a revision. A stale `expected_revision` is rejected
   with 409. A person may also record a sourced requirement directly.

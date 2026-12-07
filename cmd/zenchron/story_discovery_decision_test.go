@@ -10,6 +10,69 @@ import (
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
+// startDecisionStory creates a story with one running discovery pass and returns the claimed run command.
+func startDecisionStory(t *testing.T) (*graphHarness, story, workerapi.AgentRunCommand) {
+	t.Helper()
+	harness := newGraphHarness(t)
+	stories := harness.store.stories
+	stories.path = filepath.Join(t.TempDir(), "stories.json")
+	productID := strings.Repeat("e", 32)
+	now := time.Now().UTC()
+	stories.products.items[productID] = product{ID: productID, Name: "Shop", RepositoryIDs: []string{testProjectID},
+		CreatedAt: now, UpdatedAt: now}
+	created := decodeStory(t, harness.call(http.MethodPost, "/api/v1/products/"+productID+"/stories", `{"title":"Kickoff"}`))
+	request := `{"agent_id":"` + harness.reviewer.ID + `","project_id":"` + testProjectID + `"}`
+	decodeStory(t, harness.call(http.MethodPost, "/api/v1/stories/"+created.ID+"/discovery", request))
+	return harness, created, harness.claim()
+}
+
+func TestDiscoveryDecisionRequestIsValidatedBeforeTheStoryWaits(t *testing.T) {
+	cases := map[string]string{
+		"empty question":    `{"question":"  ","options":["A","B"]}`,
+		"long question":     `{"question":"` + strings.Repeat("q", 1001) + `","options":["A","B"]}`,
+		"one option":        `{"question":"Which?","options":["A"]}`,
+		"five options":      `{"question":"Which?","options":["A","B","C","D","E"]}`,
+		"empty option":      `{"question":"Which?","options":["A"," "]}`,
+		"long option":       `{"question":"Which?","options":["A","` + strings.Repeat("o", 201) + `"]}`,
+		"duplicate options": `{"question":"Which?","options":["A","A"]}`,
+	}
+	for name, request := range cases {
+		t.Run(name, func(t *testing.T) {
+			harness, created, command := startDecisionStory(t)
+			harness.report(command, workerapi.AgentRunResult{Status: "succeeded", BaseCommit: commit(9), Output: "Need a choice.",
+				Result: `{"decision_request":` + request + `}`})
+			pass := decodeStory(t, harness.call(http.MethodGet, "/api/v1/stories/"+created.ID, "")).Discoveries[0]
+			if pass.Status != "failed" || pass.Decision != nil || len(pass.Problems) == 0 {
+				t.Fatalf("pass after a malformed decision request = %#v", pass)
+			}
+		})
+	}
+}
+
+func TestDiscoveryDecisionAnswerMustMatchAnOpenRequest(t *testing.T) {
+	harness, created, command := startDecisionStory(t)
+	base := "/api/v1/stories/" + created.ID + "/discoveries/"
+	if response := harness.call(http.MethodPost, base+"unknown/decision", `{"resolution":"EU only"}`); response.Code != http.StatusNotFound {
+		t.Fatalf("unknown run = %d, want 404", response.Code)
+	}
+	if response := harness.call(http.MethodPost, base+command.ID+"/decision", `{"resolution":"EU only"}`); response.Code != http.StatusNotFound {
+		t.Fatalf("a pass that never asked = %d, want 404", response.Code)
+	}
+	harness.report(command, workerapi.AgentRunResult{Status: "succeeded", BaseCommit: commit(9), Output: "Need a choice.",
+		Result: `{"decision_request":{"question":"Which shipping region?","options":["EU only","Worldwide"]}}`})
+	decodeStory(t, harness.call(http.MethodGet, "/api/v1/stories/"+created.ID, ""))
+	decision := base + command.ID + "/decision"
+	if response := harness.call(http.MethodPost, decision, `{"resolution":"Mars"}`); response.Code != http.StatusBadRequest {
+		t.Fatalf("an answer outside the options = %d, want 400", response.Code)
+	}
+	if response := harness.call(http.MethodPost, decision, `{"resolution":"EU only"}`); response.Code != http.StatusCreated {
+		t.Fatalf("a valid answer = %d, want 201", response.Code)
+	}
+	if response := harness.call(http.MethodPost, decision, `{"resolution":"Worldwide"}`); response.Code != http.StatusConflict {
+		t.Fatalf("a different answer after the decision = %d, want 409", response.Code)
+	}
+}
+
 // #625: a discovery run may end with a decision request; the pass waits durably for a person, not a worker.
 func TestDiscoveryDecisionWaitsDurablyAndResumesWithThePersonsAnswer(t *testing.T) {
 	harness := newGraphHarness(t)
