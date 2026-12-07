@@ -746,7 +746,8 @@ test('an objective plan approved in the dashboard runs through decision, review,
   await expect(report).toContainText('E2E CSV specialist v1');
   await expect(report).toContainText('Model: default');
   await expect(report).toContainText('codex-cli');
-  await expect(report).toContainText('Worker-reported verification: not_configured');
+  // The E2E worker runs its configured verify command (dashboard/e2e/worker.json).
+  await expect(report).toContainText('Worker-reported verification: passed');
   await expect(report).toContainText([
     'Unknown evidence: GitHub checks for the integrated candidate', 'independent policy-backed assurance',
     'publication authority', 'current pull request state',
@@ -805,7 +806,7 @@ test('an objective plan approved in the dashboard runs through decision, review,
   expect(delivery.unknown_evidence).not.toContain('candidate_tree_sha');
   expect(delivery.units.filter((unit) => unit.kind === 'integrate').flatMap((unit) => unit.executions)
     .some((run) => run.candidate_commit && run.candidate_tree_sha)).toBe(true);
-  expect(delivery.units.flatMap((unit) => unit.executions).some((run) => run.verification === 'not_configured')).toBe(true);
+  expect(delivery.units.flatMap((unit) => unit.executions).some((run) => run.verification === 'passed')).toBe(true);
   expect(exported).not.toContain('system_prompt');
   await page.screenshot({ path: testInfo.outputPath('objective-report-desktop.png'), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });

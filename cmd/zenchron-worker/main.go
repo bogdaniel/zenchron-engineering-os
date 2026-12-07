@@ -149,7 +149,7 @@ func run() error {
 			if providersReady {
 				providers = runner.providerStatuses(ctx)
 			}
-			heartbeat := workerapi.Heartbeat{Name: name, Projects: wireProjects(projects), Providers: providers,
+			heartbeat := workerapi.Heartbeat{Name: name, Projects: wireProjects(projects, config), Providers: providers,
 				ProtocolVersion: workerapi.ProtocolVersion, ReleaseRevision: os.Getenv("ZENCHRON_RELEASE_REVISION"),
 				Features:     []string{workerapi.FeatureAdmitCommit},
 				CloneResults: cloneResults, DeletionResults: deletionResults}
@@ -219,11 +219,15 @@ func discoverServedProjects(root, workerID string, config *workerConfig) ([]disc
 	return slices.DeleteFunc(projects, func(project discoveredProject) bool { return !config.serves(project.Remote) }), nil
 }
 
-func wireProjects(projects []discoveredProject) []workerapi.Project {
+func wireProjects(projects []discoveredProject, config *workerConfig) []workerapi.Project {
 	wire := make([]workerapi.Project, 0, len(projects))
 	for _, project := range projects {
+		verification := workerapi.VerificationSetupMissing
+		if len(config.verificationCommands(project.Remote)) > 0 {
+			verification = workerapi.VerificationSetupConfigured
+		}
 		wire = append(wire, workerapi.Project{ID: project.ID, Name: project.Name, Branch: project.Branch, Remote: project.Remote,
-			Head: project.Head})
+			Head: project.Head, Verification: verification})
 	}
 	return wire
 }

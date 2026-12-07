@@ -436,6 +436,11 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 		problem = "the plan's checkout repository changed; propose the plan again"
 	case !online || !access.allows(project.GitRemote) || !access.mayDispatchTo(project.WorkerID):
 		problem = "the plan's project is offline or you may not dispatch work to its worker"
+	case project.Verification == workerapi.VerificationSetupMissing && plan.planProposal.integrates():
+		// #703: an integrated candidate is published only after verification passes (#717); say so before any run.
+		problem = "the worker " + project.WorkerName + " has no verify commands for " + project.GitRemote + ", so the " +
+			"integrated candidate could never be verified or published; add them under \"verify\" for this repository in " +
+			"that worker's worker.json, restart the worker, then approve again"
 	case len(plan.planProposal.problems(profiles)) > 0:
 		problem = "the plan is no longer valid: " + strings.Join(plan.planProposal.problems(profiles), "; ")
 	case len(store.agents.policyProblems(item.ProductID, plan.planProposal, profiles)) > 0:

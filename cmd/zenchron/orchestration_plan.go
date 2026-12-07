@@ -426,3 +426,8 @@ func (plan objectivePlan) frozenContext() string {
 	}
 	return plan.ProductContext + "\n" + plan.RequirementContext
 }
+
+// integrates reports whether the plan combines candidates into one that is verified and may be published.
+func (proposal planProposal) integrates() bool {
+	return slices.ContainsFunc(proposal.Units, func(unit planUnit) bool { return unit.Kind == unitIntegrate })
+}

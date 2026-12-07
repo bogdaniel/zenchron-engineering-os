@@ -692,7 +692,8 @@ test('a real worker run shows its control-plane and worker events as evidence', 
   await page.getByRole('group', { name: 'Review detail sections' }).getByRole('button', { name: 'Evidence' }).click();
   const summary = page.getByLabel('Run evidence summary');
   await expect(summary).toContainText('Prompt-only run');
-  await expect(summary).toContainText('Not configured on the worker');
+  // The E2E worker runs its configured verify command (dashboard/e2e/worker.json) on the candidate.
+  await expect(summary).toContainText('VerificationPassed');
   await expect(summary).toContainText('playwright-worker');
   const events = page.getByRole('region', { name: 'Run events' });
   await expect(events).toContainText('Attempt 1 claimed by worker playwright-worker');

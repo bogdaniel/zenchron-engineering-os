@@ -81,7 +81,7 @@ func TestSendHeartbeatUsesWorkerEndpoint(t *testing.T) {
 	}
 	reply, err := sendHeartbeat(context.Background(), server.Client(), baseURL,
 		"0123456789abcdef0123456789abcdef", workerapi.Heartbeat{Name: "dev-machine",
-			Projects: wireProjects([]discoveredProject{project})})
+			Projects: wireProjects([]discoveredProject{project}, nil)})
 	if err != nil {
 		t.Fatalf("sendHeartbeat: %v", err)
 	}
@@ -325,5 +325,14 @@ func TestCurrentBranchReadsWorktreeMetadataAndHidesExternalPointers(t *testing.T
 	}
 	if branch := currentBranch(checkout); branch != "Unknown" {
 		t.Fatalf("external gitdir currentBranch() = %q, want Unknown", branch)
+	}
+}
+
+// #703: the heartbeat says, per checkout, whether this worker has verify commands for its repository.
+func TestHeartbeatReportsVerificationSetup(t *testing.T) {
+	config := &workerConfig{Repositories: map[string]repositoryConfig{"github.com/acme/shop": {Verify: [][]string{{"go", "test", "./..."}}}}}
+	wire := wireProjects([]discoveredProject{{ID: "a", Remote: "github.com/acme/shop"}, {ID: "b", Remote: "github.com/acme/other"}}, config)
+	if wire[0].Verification != workerapi.VerificationSetupConfigured || wire[1].Verification != workerapi.VerificationSetupMissing {
+		t.Fatalf("verification setup = %q, %q", wire[0].Verification, wire[1].Verification)
 	}
 }
