@@ -172,6 +172,11 @@ flowchart LR
 - `go test ./cmd/zenchron -run TestRequirementCoverage -count=1` and
   `npm run test:e2e -- e2e/requirement-coverage.spec.ts`: in delivery → accepted → delivered, then flagged after
   the requirement changes.
+- `go test ./cmd/zenchron -run 'TestCoverageAndAcceptance|TestSharedWorkGraphEvidence' -count=1`: under an enforced
+  access policy another product's coverage and work items answer 404 and cannot be accepted while the caller's own
+  product's coverage loads and its work is accepted; coverage, change-impact flags and the recorded acceptance are
+  identical after reopening the objective and story stores from disk; one completed WorkGraph behind a work item that
+  delivers two requirements lists the item once per requirement and is recorded once as acceptance evidence.
 
 - `go test ./cmd/zenchron -run TestStory -count=1`: append-only entries, answer/question linkage, restart persistence,
   and 404 for a caller outside the product.
