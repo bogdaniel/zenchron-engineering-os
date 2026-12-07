@@ -151,7 +151,12 @@ func (store *workGraphStore) obligationsFromDelivery(run agentRun, item objectiv
 	if integrate == nil || item.ProductID == "" {
 		return nil
 	}
-	diff, _ := store.runs.readDiff(run)
+	diff, err := store.runs.readDiff(run)
+	if run.DiffAvailable && err != nil {
+		// Retried on the next pass rather than saved without its components.
+		log.Printf("regression obligations of run %s wait for its diff: %v", run.ID, err)
+		return nil
+	}
 	files := changedFiles(diff)
 	var obligations []regressionObligation
 	for _, criterion := range integrate.Acceptance {

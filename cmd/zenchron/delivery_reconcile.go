@@ -60,13 +60,8 @@ func (store *objectiveStore) deliveredItems() []objective {
 	return items
 }
 
-type deliveredCandidate struct {
-	run  agentRun
-	item objective
-}
-
-// markDelivered records the deliveries of merged candidates and returns those it saved.
-func (store *objectiveStore) markDelivered() []deliveredCandidate {
+// markDelivered records the deliveries of merged candidates.
+func (store *objectiveStore) markDelivered() {
 	store.runs.mu.Lock()
 	var merged []agentRun
 	for _, run := range store.runs.items {
@@ -76,7 +71,7 @@ func (store *objectiveStore) markDelivered() []deliveredCandidate {
 	}
 	store.runs.mu.Unlock()
 	if len(merged) == 0 {
-		return nil
+		return
 	}
 	graphs := store.runs.graphs
 	var candidates []mergedCandidate
@@ -97,7 +92,7 @@ func (store *objectiveStore) markDelivered() []deliveredCandidate {
 	defer store.mu.Unlock()
 	// The whole map is kept: delivery also clears ancestors' acceptance, which a failed save must restore too.
 	snapshot := maps.Clone(store.items)
-	var delivered []deliveredCandidate
+	delivered := false
 	now := time.Now().UTC()
 	for _, candidate := range candidates {
 		item, exists := store.items[candidate.objective]
@@ -114,17 +109,15 @@ func (store *objectiveStore) markDelivered() []deliveredCandidate {
 		item.UpdatedAt = now
 		store.items[item.ID] = item
 		store.clearAncestorAcceptanceLocked(item.ParentID)
-		delivered = append(delivered, deliveredCandidate{run: candidate.run, item: item})
+		delivered = true
 	}
-	if len(delivered) == 0 {
-		return nil
+	if !delivered {
+		return
 	}
 	if err := store.persistLocked(); err != nil {
 		store.items = snapshot
 		log.Printf("could not persist reconciled deliveries; will retry: %v", err)
-		return nil
 	}
-	return delivered
 }
 
 // recordGovernedMerge stores the audit of a merge Zenchron performed for a pull request it published, then reconciles
