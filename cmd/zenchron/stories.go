@@ -16,8 +16,14 @@ import (
 // correction is a new entry (#621).
 var storyEntryKinds = map[string]bool{
 	"conversation": true, "note": true, "question": true, "answer": true, "decision": true,
-	"assumption": true, "attachment_ref": true, "attachment": true,
+	"assumption": true, "attachment_ref": true, "attachment": true, "change_request": true,
 }
+
+// Outcomes of a person's decision on a change request (#630).
+const (
+	changeApproved = "approved"
+	changeRejected = "rejected"
+)
 
 const (
 	maxStoryTitle   = 200
@@ -35,6 +41,10 @@ type storyEntry struct {
 	CreatedAt time.Time `json:"created_at"`
 	// Attachment describes an uploaded document; it is set exactly for entries of kind attachment.
 	Attachment *storyAttachment `json:"attachment,omitempty"`
+	// Affects names the requirements a change_request asks to change; Outcome is a person's decision on one, recorded
+	// as a decision entry replying to it (#630).
+	Affects []string `json:"affects,omitempty"`
+	Outcome string   `json:"outcome,omitempty"`
 }
 
 // story is a product-scoped discovery record: client conversations, questions, answers, decisions and references.
@@ -131,7 +141,7 @@ func validStory(item story) error {
 // validStoryEntry checks one entry against the kinds of the entries before it.
 func validStoryEntry(entry storyEntry, earlier map[string]string) error {
 	if !storyEntryKinds[entry.Kind] {
-		return fmt.Errorf("kind must be one of conversation, note, question, answer, decision, assumption, attachment_ref")
+		return fmt.Errorf("kind must be one of conversation, note, question, answer, decision, assumption, attachment_ref, change_request")
 	}
 	if (entry.Kind == "attachment") != (entry.Attachment != nil) || entry.Attachment != nil &&
 		(entry.Attachment.Size < 1 || entry.Attachment.Size > maxStoryAttachment || len(entry.Attachment.SHA256) != 64 ||
@@ -147,8 +157,15 @@ func validStoryEntry(entry storyEntry, earlier map[string]string) error {
 	if entry.Kind == "answer" && earlier[entry.RepliesTo] != "question" {
 		return fmt.Errorf("an answer must reply to a question in this story")
 	}
-	if entry.Kind != "answer" && entry.RepliesTo != "" {
-		return fmt.Errorf("only an answer may set replies_to")
+	decidesChange := entry.Kind == "decision" && entry.RepliesTo != ""
+	if decidesChange && (earlier[entry.RepliesTo] != "change_request" || (entry.Outcome != changeApproved && entry.Outcome != changeRejected)) {
+		return fmt.Errorf("a decision may reply only to a change request, with outcome approved or rejected")
+	}
+	if entry.Kind != "answer" && !decidesChange && entry.RepliesTo != "" {
+		return fmt.Errorf("only an answer, or a decision on a change request, may set replies_to")
+	}
+	if (entry.Kind == "change_request") != (len(entry.Affects) > 0) || len(entry.Affects) > 50 || (entry.Outcome != "" && !decidesChange) {
+		return fmt.Errorf("a change request names 1 to 50 affected requirements, and only it does")
 	}
 	return nil
 }
@@ -296,9 +313,11 @@ func (store *storyStore) admittedLocked(item story) story {
 
 func (store *storyStore) appendEntry(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Kind      string `json:"kind"`
-		Text      string `json:"text"`
-		RepliesTo string `json:"replies_to"`
+		Kind      string   `json:"kind"`
+		Text      string   `json:"text"`
+		RepliesTo string   `json:"replies_to"`
+		Affects   []string `json:"affects"`
+		Outcome   string   `json:"outcome"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
@@ -316,7 +335,12 @@ func (store *storyStore) appendEntry(w http.ResponseWriter, r *http.Request) {
 		author = "local"
 	}
 	entry := storyEntry{ID: id, Kind: input.Kind, Text: input.Text, RepliesTo: strings.ToLower(input.RepliesTo),
-		Author: author, CreatedAt: time.Now().UTC()}
+		Author: author, CreatedAt: time.Now().UTC(), Affects: input.Affects, Outcome: input.Outcome}
+	// Deciding a change request is a person's act, never an agent's (#630).
+	if entry.Outcome != "" && !localOrAuthorizedClient(r) {
+		http.Error(w, "a change request is decided only by a local or signed-in person", http.StatusForbidden)
+		return
+	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	// Reread under the lock so concurrent appends both land in order.
@@ -334,6 +358,10 @@ func (store *storyStore) appendEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := validStoryEntry(entry, earlier); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if problem := changeRequestProblem(item, entry); problem != "" {
+		http.Error(w, problem, http.StatusConflict)
 		return
 	}
 	previous := item
@@ -399,4 +427,46 @@ func (store *storyStore) addDesignReference(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	store.products.addDesignReference(w, r, input)
+}
+
+// changeRequestProblem checks a change request against the story: it names existing requirements, and a decision
+// answers a change request nobody has decided yet.
+func changeRequestProblem(item story, entry storyEntry) string {
+	for _, id := range entry.Affects {
+		if !slices.ContainsFunc(item.Requirements, func(requirement requirement) bool { return requirement.ID == id }) {
+			return "a change request may name only requirements of this story"
+		}
+	}
+	if entry.Outcome != "" && slices.ContainsFunc(item.Entries, func(other storyEntry) bool {
+		return other.Kind == "decision" && other.RepliesTo == entry.RepliesTo && other.Outcome != ""
+	}) {
+		return "this change request is already decided"
+	}
+	return ""
+}
+
+// changeRequestsOf returns the story's change requests that name a requirement, with their decision status.
+func changeRequestsOf(item story, requirementID string) []coverageChange {
+	changes := []coverageChange{}
+	for _, entry := range item.Entries {
+		if entry.Kind != "change_request" || !slices.Contains(entry.Affects, requirementID) {
+			continue
+		}
+		change := coverageChange{EntryID: entry.ID, Text: truncateUTF8(entry.Text, 500), Status: "open", RequestedAt: entry.CreatedAt}
+		for _, decision := range item.Entries {
+			if decision.Kind == "decision" && decision.RepliesTo == entry.ID && decision.Outcome != "" {
+				change.Status, change.DecidedBy = decision.Outcome, decision.Author
+			}
+		}
+		changes = append(changes, change)
+	}
+	return changes
+}
+
+type coverageChange struct {
+	EntryID     string    `json:"entry_id"`
+	Text        string    `json:"text"`
+	Status      string    `json:"status"`
+	DecidedBy   string    `json:"decided_by,omitempty"`
+	RequestedAt time.Time `json:"requested_at"`
 }

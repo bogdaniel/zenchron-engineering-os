@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { Badge, Button, Select, Textarea, TextInput } from '@mantine/core';
+import { Badge, Button, MultiSelect, Select, Textarea, TextInput } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { RequirementCoverage } from './RequirementCoverage';
@@ -15,6 +15,7 @@ const entryKinds = [
   { value: 'conversation', label: 'Client conversation' }, { value: 'note', label: 'Note' },
   { value: 'question', label: 'Question' }, { value: 'answer', label: 'Answer' }, { value: 'decision', label: 'Decision' },
   { value: 'assumption', label: 'Assumption' }, { value: 'attachment_ref', label: 'Attachment reference' },
+  { value: 'change_request', label: 'Change request' },
 ] as const;
 const kindLabel = { ...kindLabels, ...Object.fromEntries(entryKinds.map((kind) => [kind.value, kind.label])) } as Record<string, string>;
 
@@ -24,7 +25,9 @@ function StoryEntries({ story }: { story: Story }) {
   return <ol className="workspace-story-entries" aria-label={`Entries in ${story.title}`}>
     {story.entries.map((entry) => <li key={entry.id} className={`workspace-story-entry ${entry.kind}`}>
       <Badge variant="light" size="xs">{kindLabel[entry.kind] ?? entry.kind}</Badge>
-      {entry.replies_to && <small>Answers: {byID.get(entry.replies_to)?.text.slice(0, 80) ?? entry.replies_to}</small>}
+      {entry.replies_to && <small>{entry.outcome ? `Decision (${entry.outcome}) on` : 'Answers'}: {byID.get(entry.replies_to)?.text.slice(0, 80) ?? entry.replies_to}</small>}
+      {entry.affects.length > 0 && <small>Affects {entry.affects.length} requirement{entry.affects.length === 1 ? '' : 's'}: {entry.affects
+        .map((id) => story.requirements.find((requirement) => requirement.id === id)?.revisions.at(-1)?.statement.slice(0, 60) ?? id).join('; ')}</small>}
       {entry.attachment ? <a href={`/api/v1/stories/${encodeURIComponent(story.id)}/attachments/${encodeURIComponent(entry.id)}`}>
         Download {entry.attachment.name} ({Math.ceil(entry.attachment.size / 1024)} KB)</a> : <p>{entry.text}</p>}
       <small>{authorName(entry.author)} · {new Date(entry.created_at).toLocaleString()}</small>
@@ -36,6 +39,13 @@ function AppendEntry({ story, onSaved }: { story: Story; onSaved: (story: Story)
   const [kind, setKind] = useState('conversation');
   const [text, setText] = useState('');
   const [repliesTo, setRepliesTo] = useState('');
+  const [affects, setAffects] = useState<string[]>([]);
+  const [outcome, setOutcome] = useState('');
+  const requirements = story.requirements.map((requirement) => ({ value: requirement.id,
+    label: (requirement.revisions.at(-1)?.statement ?? requirement.id).slice(0, 80) }));
+  const decided = new Set(story.entries.filter((entry) => entry.outcome).map((entry) => entry.replies_to));
+  const openChanges = story.entries.filter((entry) => entry.kind === 'change_request' && !decided.has(entry.id))
+    .map((entry) => ({ value: entry.id, label: entry.text.slice(0, 80) }));
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const questions = story.entries.filter((entry) => entry.kind === 'question')
@@ -64,9 +74,12 @@ function AppendEntry({ story, onSaved }: { story: Story; onSaved: (story: Story)
     setError('');
     try {
       onSaved(await request(`/api/v1/stories/${encodeURIComponent(story.id)}/entries`, storySchema,
-        { kind, text, replies_to: kind === 'answer' ? repliesTo : '' }));
+        { kind, text, replies_to: kind === 'answer' || (kind === 'decision' && outcome) ? repliesTo : '',
+          ...(kind === 'change_request' ? { affects } : {}), ...(kind === 'decision' && outcome ? { outcome } : {}) }));
       setText('');
       setRepliesTo('');
+      setAffects([]);
+      setOutcome('');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save the entry.');
     } finally {
@@ -80,10 +93,20 @@ function AppendEntry({ story, onSaved }: { story: Story; onSaved: (story: Story)
     {kind === 'answer' && <Select size="xs" label="Answers question" data={questions} value={repliesTo || null} required
       disabled={!questions.length} placeholder={questions.length ? 'Choose a question' : 'Record a question first'}
       onChange={(value) => setRepliesTo(value ?? '')} />}
+    {kind === 'change_request' && <MultiSelect size="xs" label="Affected requirements" data={requirements} value={affects}
+      required placeholder={requirements.length ? 'Choose requirements' : 'Record a requirement first'} disabled={!requirements.length}
+      onChange={setAffects} />}
+    {kind === 'decision' && openChanges.length > 0 && <>
+      <Select size="xs" label="Decides change request (optional)" data={openChanges} value={repliesTo || null} clearable
+        onChange={(value) => { setRepliesTo(value ?? ''); if (!value) setOutcome(''); }} />
+      {repliesTo && <Select size="xs" label="Outcome" data={[{ value: 'approved', label: 'Approved' }, { value: 'rejected', label: 'Rejected' }]}
+        value={outcome || null} required onChange={(value) => setOutcome(value ?? '')} />}
+    </>}
     <Textarea size="xs" label="Entry text" value={text} minRows={3} maxLength={20000} required
       onChange={(event) => setText(event.currentTarget.value)} />
     {error && <p role="alert" className="work-unit-failure">{error}</p>}
-    <Button type="submit" size="xs" loading={saving} disabled={!text.trim() || (kind === 'answer' && !repliesTo)}>
+    <Button type="submit" size="xs" loading={saving} disabled={!text.trim() || (kind === 'answer' && !repliesTo) || (kind === 'change_request' && !affects.length) ||
+      (kind === 'decision' && Boolean(repliesTo) && !outcome)}>
       Add entry</Button>
     <label className="story-upload">Upload a client document (PDF, image, text, Markdown or CSV; up to 5 MiB)
       <input type="file" accept=".pdf,.png,.jpg,.jpeg,.txt,.md,.csv" disabled={saving}
@@ -114,6 +137,8 @@ export function WorkspaceStories({ productID, sample }: { productID: string; sam
     queryClient.setQueryData<Story[]>(queryKey, (current = []) =>
       [story, ...current.filter((item) => item.id !== story.id)]);
     setSelectedID(story.id);
+    // Coverage is derived from the stories (requirements, change requests), so it is read again after any change.
+    void queryClient.invalidateQueries({ queryKey: ['coverage', story.product_id] });
   };
 
   async function create(event: FormEvent<HTMLFormElement>) {

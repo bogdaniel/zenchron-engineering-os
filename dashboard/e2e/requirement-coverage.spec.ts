@@ -64,3 +64,46 @@ test('Live coverage moves from in delivery to delivered on acceptance and flags 
   await expect(coverage).toContainText('approved at revision 2');
   await page.screenshot({ path: testInfo.outputPath('coverage.png'), fullPage: true });
 });
+
+// #630: a client change request is recorded against confirmed requirements, flagged on coverage, and decided by a person.
+test('Live change request is recorded, flagged on coverage and decided', async ({ page }) => {
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto('/?mode=live#workspace');
+  const seeded = await page.evaluate(async (suffix) => {
+    const send = async (path: string, body: unknown, method = 'POST') => {
+      const response = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!response.ok) throw new Error(`${path}: HTTP ${response.status} ${await response.text()}`);
+      return response.json();
+    };
+    const product = await send('/api/v1/products', { name: `Change shop ${suffix}`, description: '', repository_ids: [] });
+    const story = await send(`/api/v1/products/${product.id}/stories`, { title: 'Payments scope' });
+    const entry = (await send(`/api/v1/stories/${story.id}/entries`, { kind: 'conversation', text: 'Cards and PayPal.' })).entries[0].id;
+    const requirement = (await send(`/api/v1/stories/${story.id}/requirements`, { kind: 'functional',
+      statement: 'Accept cards and PayPal', sources: [entry] })).requirements[0].id;
+    await send(`/api/v1/stories/${story.id}/requirements/${requirement}`, { status: 'confirmed', expected_revision: 1 }, 'PATCH');
+    return { productID: product.id as string };
+  }, String(Date.now()));
+  await page.goto(`/?mode=live&product=${seeded.productID}#workspace`);
+  await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
+  await page.getByRole('combobox', { name: 'Entry type' }).click();
+  await page.getByRole('option', { name: 'Change request' }).click();
+  await page.getByRole('combobox', { name: 'Affected requirements' }).click();
+  await page.getByRole('option', { name: 'Accept cards and PayPal' }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('textbox', { name: 'Entry text' }).fill('Also accept Apple Pay.');
+  await page.getByRole('button', { name: 'Add entry' }).click();
+  const coverage = page.getByRole('region', { name: 'Requirements coverage' });
+  await expect(coverage.getByText('change requested', { exact: true })).toBeVisible();
+
+  await page.getByRole('combobox', { name: 'Entry type' }).click();
+  await page.getByRole('option', { name: 'Decision', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Decides change request (optional)' }).click();
+  await page.getByRole('option', { name: 'Also accept Apple Pay.' }).click();
+  await page.getByRole('combobox', { name: 'Outcome' }).click();
+  await page.getByRole('option', { name: 'Approved' }).click();
+  await page.getByRole('textbox', { name: 'Entry text' }).fill('Approved for phase two.');
+  await page.getByRole('button', { name: 'Add entry' }).click();
+  await expect(coverage.getByRole('list', { name: 'Change requests for Accept cards and PayPal' })).toContainText('Change request · approved by');
+  await expect(coverage.getByText('change requested', { exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});

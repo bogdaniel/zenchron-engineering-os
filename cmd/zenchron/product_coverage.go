@@ -35,6 +35,8 @@ type requirementCoverage struct {
 	Covered       bool           `json:"covered"`
 	Delivered     bool           `json:"delivered"`
 	Impacted      bool           `json:"impacted"`
+	// ChangeRequests are the client's requests to change this requirement and their decisions (#630).
+	ChangeRequests []coverageChange `json:"change_requests"`
 }
 
 // coverage lists every confirmed requirement of a product's stories with the work items that deliver it.
@@ -56,7 +58,8 @@ func (store *storyStore) coverage(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			row := requirementCoverage{StoryID: item.ID, StoryTitle: item.Title, RequirementID: requirement.ID,
-				Statement: current.Statement, Revision: current.Revision, Items: []coverageItem{}, Delivered: true}
+				Statement: current.Statement, Revision: current.Revision, Items: []coverageItem{}, Delivered: true,
+				ChangeRequests: changeRequestsOf(item, requirement.ID)}
 			for _, candidate := range work {
 				for _, ref := range candidate.RequirementRefs {
 					if ref.StoryID != item.ID || ref.RequirementID != requirement.ID {
