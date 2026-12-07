@@ -69,7 +69,8 @@ flowchart LR
   marks them `archived`), an approved plan's graph, delegated-merge plan binding, regression obligations, product
   knowledge sources and the product environment (which reads only that objective's archived graphs). Objective
   delivery and coverage listings use the index alone. Earlier findings in a producer's context read each archived
-  graph of the same repository (a `ponytail:` marks that cost). `GET /api/v1/work-graphs` lists live graphs only. A
+  graph of the same repository (a `ponytail:` marks that cost); an unreadable one is skipped, the readable findings
+  stay, and the context says some archived work could not be read. `GET /api/v1/work-graphs` lists live graphs only. A
   change to an archived graph is refused with 409; an unreadable archived record is a 500, never a missing graph.
 - Paths that only touch graphs with live runs or unfinished graphs keep reading live state: reconcile, dependency
   holds, admission room, system status, open decisions, executing-plan checks, run context, pull request bodies,
