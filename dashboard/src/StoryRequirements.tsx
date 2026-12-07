@@ -10,7 +10,7 @@ function authorLabel(by: string, agentPrefix: string, personPrefix: string) {
   return by.startsWith('agent:') ? `${agentPrefix} (${by.slice(6)})` : `${personPrefix} ${by}`;
 }
 
-const statusTone: Record<string, string> = { proposed: 'gray', conflicting: 'orange', confirmed: 'teal', rejected: 'red' };
+const statusTone: Record<string, string> = { proposed: 'blue', conflicting: 'orange', confirmed: 'teal', rejected: 'red' };
 
 function RequirementCard({ story, item, onSaved }: { story: Story; item: Requirement; onSaved: (story: Story) => void }) {
   const [error, setError] = useState('');
