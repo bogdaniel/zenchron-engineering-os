@@ -22,6 +22,8 @@ type runEvidence struct {
 	// The earlier record is kept unchanged. A "withdrawn" result corrects without replacing: the check is unverified.
 	Supersedes *int   `json:"supersedes,omitempty"`
 	Reason     string `json:"reason,omitempty"`
+	// Obligation names the regression obligation this check re-verifies on the candidate (#734).
+	Obligation string `json:"obligation,omitempty"`
 }
 
 // evidenceWithdrawn is the result of a correction that invalidates a record without replacement evidence.
@@ -52,10 +54,12 @@ func supersededRecords(records []runEvidence) map[int]bool {
 
 // supersessionProblem says why a correction of record index by a new record is refused, or returns "".
 // A record may be corrected by whoever recorded it, or by a person; a delegate never overturns another party's record.
-func supersessionProblem(records []runEvidence, index int, kind, commit, reason, by string) string {
+func supersessionProblem(records []runEvidence, index int, kind, commit, reason, by, obligation string) string {
 	switch {
 	case index < 0 || index >= len(records):
 		return "supersedes must name an existing evidence record of this run"
+	case records[index].Obligation != obligation:
+		return "a correction must concern the same regression obligation as the record it supersedes"
 	case records[index].By != by && strings.HasPrefix(by, "delegate:"):
 		return "a delegate may correct only evidence it recorded; ask a person to correct " + records[index].By + "'s record"
 	case records[index].Kind != kind || records[index].CommitSHA != commit:
@@ -96,6 +100,7 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 		AsDelegate string `json:"as_delegate"`
 		Supersedes *int   `json:"supersedes"`
 		Reason     string `json:"reason"`
+		Obligation string `json:"obligation"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
@@ -129,6 +134,15 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 		}
 		by = "delegate:" + grant.Delegate
 	}
+	// Checked before the run lock: applicability reads the graph store, which is locked before runs elsewhere.
+	// ponytail: an obligation retired, or a candidate replaced, between this check and the write can still be cited;
+	// harmless, since the merge gate re-derives applicability and counts only evidence for the current head.
+	input.Obligation = strings.ToLower(strings.TrimSpace(input.Obligation))
+	if input.Obligation != "" && (store.graphs == nil || !slices.ContainsFunc(store.graphs.applicableObligations(item),
+		func(obligation regressionObligation) bool { return obligation.ID == input.Obligation })) {
+		http.Error(w, "obligation does not name an active regression obligation that applies to this candidate", http.StatusConflict)
+		return
+	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	item = store.items[id]
@@ -141,7 +155,7 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if input.Supersedes != nil {
-		if problem := supersessionProblem(item.Evidence, *input.Supersedes, input.Kind, input.CommitSHA, input.Reason, by); problem != "" {
+		if problem := supersessionProblem(item.Evidence, *input.Supersedes, input.Kind, input.CommitSHA, input.Reason, by, input.Obligation); problem != "" {
 			http.Error(w, problem, http.StatusConflict)
 			return
 		}
@@ -149,7 +163,7 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 	previous := item
 	item.Evidence = append(slices.Clone(item.Evidence), runEvidence{Kind: input.Kind, CommitSHA: input.CommitSHA,
 		Result: input.Result, Summary: strings.TrimSpace(input.Summary), By: by, At: time.Now().UTC(),
-		Supersedes: input.Supersedes, Reason: strings.TrimSpace(input.Reason)})
+		Supersedes: input.Supersedes, Reason: strings.TrimSpace(input.Reason), Obligation: input.Obligation})
 	store.items[id] = item
 	if err := store.persistLocked(); err != nil {
 		store.items[id] = previous
@@ -204,6 +218,10 @@ func (store *agentRunStore) delegatedMergeCheck(access requestAccess, delegate, 
 		return run, nil, "the approved plan requires browser verification; record passed browser evidence for " + shortCommit(head)
 	case slices.ContainsFunc(effectiveEvidence(run.Evidence), func(item runEvidence) bool { return item.CommitSHA == head && item.Result == "failed" }):
 		return run, nil, "failed evidence is recorded for this candidate"
+	}
+	// #734: delivered behaviour this candidate may break needs fresh evidence on this exact head.
+	if problem := obligationProblem(run, store.graphs.applicableObligations(run), head); problem != "" {
+		return run, nil, problem
 	}
 	return run, grant, ""
 }

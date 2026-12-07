@@ -115,21 +115,7 @@ func (store *agentRunStore) batchCandidates(batch issueBatchStatus) ([]agentRun,
 		if !run.DiffAvailable || err != nil {
 			return nil, nil, fmt.Sprintf("issue #%d has no stored diff, so its conflict risk is unknown", entry.IssueNumber)
 		}
-		changed := []string{}
-		// The "diff --git a/X b/Y" header names both sides, so added, deleted and renamed files all count.
-		for line := range strings.SplitSeq(diff, "\n") {
-			paths, ok := strings.CutPrefix(line, "diff --git a/")
-			if !ok {
-				continue
-			}
-			before, after, _ := strings.Cut(paths, " b/")
-			for _, file := range []string{before, after} {
-				if file != "" && !slices.Contains(changed, file) {
-					changed = append(changed, file)
-				}
-			}
-		}
-		sources, files = append(sources, run), append(files, changed)
+		sources, files = append(sources, run), append(files, changedFiles(diff))
 	}
 	return sources, files, ""
 }

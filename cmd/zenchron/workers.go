@@ -217,6 +217,8 @@ func newMuxWithStores(
 	mux.HandleFunc("PATCH /api/v1/objectives/{id}", objectives.update)
 	mux.HandleFunc("POST /api/v1/objectives/{id}/decomposition", objectives.requestDecomposition)
 	mux.HandleFunc("POST /api/v1/objectives/{id}/github-issue", objectives.linkGitHubIssue)
+	mux.HandleFunc("GET /api/v1/products/{id}/regression-obligations", objectives.listObligations)
+	mux.HandleFunc("POST /api/v1/regression-obligations/{id}/retire", objectives.retireObligation)
 	mux.HandleFunc("POST /api/v1/objectives/{id}/github-issue/refresh", objectives.refreshGitHubIssue)
 	mux.HandleFunc("POST /api/v1/objectives/{id}/accept", objectives.accept)
 	mux.HandleFunc("PUT /api/v1/objectives/{id}/delegation", objectives.setObjectiveDelegation)

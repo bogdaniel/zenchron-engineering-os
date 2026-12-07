@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -85,15 +86,24 @@ type objectiveStore struct {
 	runs *agentRunStore
 	// issueInFlight marks GitHub issue creations running in this process; it is not persisted.
 	issueInFlight map[string]bool
+	// obligations are the products' regression obligations (#734).
+	obligations *regressionStore
 }
 
 func newObjectiveStore(products *productStore) *objectiveStore {
-	return &objectiveStore{items: make(map[string]objective), products: products}
+	// An in-memory obligation store reads no file, so it cannot fail.
+	return &objectiveStore{items: make(map[string]objective), products: products,
+		obligations: &regressionStore{items: map[string]regressionObligation{}}}
 }
 
 func openObjectiveStore(path string, products *productStore) (*objectiveStore, error) {
 	store := newObjectiveStore(products)
 	store.path = path
+	obligations, err := openRegressionStore(filepath.Join(filepath.Dir(path), "regression-obligations.json"))
+	if err != nil {
+		return nil, err
+	}
+	store.obligations = obligations
 	var state struct {
 		Version int                  `json:"version"`
 		Items   map[string]objective `json:"items"`

@@ -65,6 +65,7 @@ Feature docs:
 
 - [Local worker presence](docs/features/local-worker-presence.md)
 - [Control plane overview](docs/features/control-plane-overview.md)
+- [Regression obligations](docs/features/regression-obligations.md)
 - [GitHub capabilities](docs/features/github-capabilities.md)
 - [Governed issue fleet](docs/features/governed-issue-fleet.md)
 - [Delivery reconciliation](docs/features/delivery-reconciliation.md)

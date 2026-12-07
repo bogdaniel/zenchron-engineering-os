@@ -164,6 +164,8 @@ for (const viewport of viewports) {
       publication_authority: { source_run_id: 'publish-run', graph_id: graphID, graph_revision: 12,
         plan_revision: 1, plan_hash: 'h', commit_sha: 'c'.repeat(40), by: 'operator', at: now, attempt: 2 },
       pull_request_url: 'https://github.com/acme/platform/pull/23',
+      regressions: [{ obligation: 'o'.repeat(32), criterion: 'PR check: descriptions are clamped in a browser', delivered_by: 'Clamp descriptions',
+        commit: 'c'.repeat(40), status: 'outstanding', evidence: [] }],
       criteria: [
         { unit: 'final-review', criterion: 'Every requirement is met', commit: 'c'.repeat(40), status: 'evidenced',
           owner: 'Independent reviewer', evidence: [{ kind: 'independent_review', result: 'accept', source: 'run review-run' }] },
@@ -188,6 +190,9 @@ for (const viewport of viewports) {
     await expect(report).toContainText(`Reviewed candidate: ${'c'.repeat(40)}`);
     await expect(report.getByLabel('Recorded publication authorization')).toContainText('authorization attempt 2');
     await expect(report).toContainText('Unknown evidence: candidate tree SHA, independent policy-backed assurance.');
+    // #734: a delivered criterion this candidate may break needs fresh evidence on its exact commit.
+    await expect(report.getByRole('list', { name: 'Regression obligations' })).toContainText(
+      'descriptions are clamped in a browser · delivered by Clamp descriptions · outstanding · needs fresh evidence on cccccccccccc');
     // #705, #707: each criterion shows its evidence by kind, and a required browser check without one is outstanding.
     const criteria = report.getByRole('list', { name: 'Acceptance criteria evidence' });
     await expect(criteria.getByRole('listitem').filter({ hasText: 'Every requirement is met' }))
