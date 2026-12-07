@@ -625,6 +625,20 @@ test('Live Product Workspace rejects another product’s execution projection', 
   await expect(page.locator('.workspace-mock')).not.toContainText('Other product decision');
 });
 
+test('Live Product Workspace shows readable history with a warning when archived work cannot be read', async ({ page }) => {
+  await useLiveFixtures(page);
+  const warning = 'Some archived work of this product could not be read, so its history and decisions may be incomplete.';
+  await page.route('**/api/v1/products/*/environment', (route) => route.fulfill(json({
+    product_id: novaID, objectives: [], decisions: [], history: [historyEntry], history_warning: warning,
+  })));
+  await page.goto('/#workspace');
+  const history = page.locator('.workspace-mock-card.history');
+  await expect(history.getByRole('alert')).toHaveText(warning, { timeout: 20_000 });
+  await expect(history.locator('.history-list > div')).toHaveCount(1);
+  await expect(history).toContainText('Plan r3 · aaaaaaaa · Approved by octo-owner');
+  await expect(page.getByText('Product execution evidence unavailable.')).toHaveCount(0);
+});
+
 test('Product Workspace links runs to Reviews and resolves decisions through its governed API action', async ({ page }, testInfo) => {
   await useLiveFixtures(page);
   await page.setViewportSize({ width: 1672, height: 941 });

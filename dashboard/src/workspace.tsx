@@ -348,6 +348,7 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
       </Card>
       {!designPreview && <Card className="history" title={`WorkGraph History (${history.rows.length})`} icon={<IconHistory size={15} />} action="View All"
         onAction={() => setActiveTab('History')} hidden={activeTab !== 'Overview' && activeTab !== 'History'}>
+        {history.warning && <Note note={history.warning} />}
         {history.note ? <Note note={history.note} /> : <div className="workspace-mock-list status-list history-list">
           {(showAll ? history.rows : history.rows.slice(0, 5)).map((item) => <div key={item.id}>
             <IconHistory size={13} aria-hidden="true" />
