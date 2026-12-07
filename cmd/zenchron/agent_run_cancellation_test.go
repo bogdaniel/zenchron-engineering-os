@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -111,4 +113,91 @@ func TestAgentRunCancellationFencesWorkerAndKeepsPartialDiff(t *testing.T) {
 		}
 	}
 	t.Fatalf("expired cancelled run %s missing from history", abandoned.ID)
+}
+
+// #743: with live runs at the admission bound, cancelling admitted work persists its completion, the run's slot is
+// released once it is archived so admission resumes, and a restart keeps both the cancellation and the new run.
+func TestCancelledRunReleasesCapacityAndSurvivesRestart(t *testing.T) {
+	registry := newWorkerRegistry()
+	agents := newAgentProfileStore()
+	profile := agentProfile{ID: "abcdefabcdefabcdefabcdefabcdefab", Name: "Review", Provider: workerapi.ProviderCodex,
+		Model: "default", Status: "active", Version: 1, UpdatedAt: time.Now().UTC(), Tools: []string{"code.write"}}
+	agents.items[profile.ID] = profile
+	path := filepath.Join(t.TempDir(), "agent-runs.json")
+	runs, err := openAgentRunStore(path, registry, agents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := newMuxWithStores(newObjectiveStore(newProductStore()), newWorkflowStore(), agents,
+		newProductStore(), registry, runs)
+	call := func(method, target, body string) *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, jsonRequest(method, target, strings.NewReader(body)))
+		return response
+	}
+	heartbeat := `{"name":"worker","providers":[{"id":"codex-cli","version":"1","ready":true}],"projects":[{"id":"` +
+		testProjectID + `","name":"repo","branch":"main"}]}`
+	if response := call(http.MethodPut, "/api/v1/workers/"+testWorkerID+"/heartbeat", heartbeat); response.Code != http.StatusOK {
+		t.Fatalf("heartbeat returned HTTP %d", response.Code)
+	}
+	create := `{"agent_id":"` + profile.ID + `","project_id":"` + testProjectID + `","prompt":"bounded work"}`
+	response := call(http.MethodPost, "/api/v1/agent-runs", create)
+	var admitted agentRun
+	if err := json.NewDecoder(response.Body).Decode(&admitted); err != nil || response.Code != http.StatusAccepted {
+		t.Fatalf("admit run = HTTP %d, %v", response.Code, err)
+	}
+	// Fill live state to the bound with further admitted runs.
+	runs.mu.Lock()
+	for index := 1; len(runs.items) < maxLiveRuns; index++ {
+		filler := runs.items[admitted.ID]
+		filler.ID = fmt.Sprintf("%032x", index)
+		filler.Branch = workerapi.AgentRunBranch(filler.ID)
+		runs.items[filler.ID] = filler
+	}
+	err = runs.persistLocked()
+	runs.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response := call(http.MethodPost, "/api/v1/agent-runs", create); response.Code != http.StatusInsufficientStorage {
+		t.Fatalf("admission at the bound = HTTP %d %s", response.Code, response.Body.String())
+	}
+
+	if response := call(http.MethodPost, "/api/v1/agent-runs/"+admitted.ID+"/cancel", ""); response.Code != http.StatusAccepted {
+		t.Fatalf("cancel = HTTP %d %s", response.Code, response.Body.String())
+	}
+	// A cancelled run still holds its slot until it is archived: its record must outlive the cancellation.
+	if response := call(http.MethodPost, "/api/v1/agent-runs", create); response.Code != http.StatusInsufficientStorage {
+		t.Fatalf("admission before archiving = HTTP %d", response.Code)
+	}
+	runs.mu.Lock()
+	cancelled := runs.items[admitted.ID]
+	cancelled.UpdatedAt = cancelled.UpdatedAt.Add(-archiveIdle)
+	runs.items[admitted.ID] = cancelled
+	runs.mu.Unlock()
+	if archived, err := runs.archiveSettled(map[string]bool{}, map[string]bool{}); err != nil || archived != 1 {
+		t.Fatalf("archive the cancelled run = %d, %v", archived, err)
+	}
+	response = call(http.MethodPost, "/api/v1/agent-runs", create)
+	var resumed agentRun
+	if err := json.NewDecoder(response.Body).Decode(&resumed); err != nil || response.Code != http.StatusAccepted {
+		t.Fatalf("admission after the cancelled run's slot was released = HTTP %d, %v", response.Code, err)
+	}
+
+	reopened, err := openAgentRunStore(path, registry, agents)
+	if err != nil {
+		t.Fatalf("restart: %v", err)
+	}
+	reopened.mu.Lock()
+	defer reopened.mu.Unlock()
+	kept, archived, err := reopened.archivedLocked(admitted.ID)
+	if err != nil || !archived || kept.Status != "cancelled" {
+		t.Fatalf("cancelled run after restart = %q, archived %t, %v", kept.Status, archived, err)
+	}
+	if _, live := reopened.items[resumed.ID]; !live || len(reopened.items) != maxLiveRuns {
+		t.Fatalf("after restart: resumed run live %t, %d live runs (bound %d)", live, len(reopened.items), maxLiveRuns)
+	}
+	if full := reopened.historyFullLocked(); full == "" {
+		t.Fatal("admission bound not enforced after restart")
+	}
 }

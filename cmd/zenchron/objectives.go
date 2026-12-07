@@ -367,7 +367,7 @@ func (store *objectiveStore) insert(access requestAccess, item objective) (objec
 	}
 	snapshot := maps.Clone(store.items)
 	store.items[item.ID] = item
-	store.clearAncestorAcceptanceLocked(item.ParentID)
+	store.invalidateAncestorsLocked(item.ParentID)
 	if err := store.persistLocked(); err != nil {
 		store.items = snapshot
 		return objective{}, http.StatusInternalServerError, fmt.Errorf("could not persist objective")
@@ -430,7 +430,6 @@ func (store *objectiveStore) contribute(access requestAccess, id, kind, productI
 			item.Status, item.Progress = "in_progress", 0
 		}
 		item.Acceptance, item.Delivery = nil, nil
-		store.clearAncestorAcceptanceLocked(item.ParentID)
 	}
 	item.Revision++
 	if scopeChanged {
@@ -438,6 +437,9 @@ func (store *objectiveStore) contribute(access requestAccess, id, kind, productI
 	}
 	item.UpdatedAt = time.Now().UTC()
 	store.items[id] = item
+	if scopeChanged {
+		store.invalidateAncestorsLocked(item.ParentID)
+	}
 	if err := store.persistLocked(); err != nil {
 		store.items = snapshot
 		return objective{}, http.StatusInternalServerError, fmt.Errorf("could not persist objective")
@@ -645,10 +647,6 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 		item.Delivery = nil
 	}
 	snapshot := maps.Clone(store.items)
-	if scopeChanged || item.Status != previous.Status {
-		store.clearAncestorAcceptanceLocked(previous.ParentID)
-		store.clearAncestorAcceptanceLocked(item.ParentID)
-	}
 	item.Revision++
 	if scopeChanged {
 		item.ScopeRevision = item.Revision
@@ -656,6 +654,10 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 	item.UpdatedAt = time.Now().UTC()
 	store.recordBindingChange(&item, previous.WorkflowID, accessFor(r).user, item.UpdatedAt)
 	store.items[id] = item
+	if scopeChanged || item.Status != previous.Status {
+		store.invalidateAncestorsLocked(previous.ParentID)
+		store.invalidateAncestorsLocked(item.ParentID)
+	}
 	if err := store.persistLocked(); err != nil {
 		store.items = snapshot
 		store.items[id] = previous
