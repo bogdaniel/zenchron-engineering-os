@@ -26,11 +26,18 @@ type decompositionPass struct {
 	AgentName   string    `json:"agent_name"`
 	RequestedBy string    `json:"requested_by"`
 	CreatedAt   time.Time `json:"created_at"`
-	Status      string    `json:"status"`
-	Created     []string  `json:"created,omitempty"`
-	// Tasks summarises the admitted Tasks for review: why each was proposed and the existing issue it reuses.
-	Tasks    []decomposedTask `json:"tasks,omitempty"`
-	Problems []string         `json:"problems,omitempty"`
+	// Status is running, proposed (valid, awaiting approval), failed, or admitted for a pass recorded before
+	// approval existed, whose Tasks were created when it ended.
+	Status  string   `json:"status"`
+	Created []string `json:"created,omitempty"`
+	// Tasks summarises the proposed Tasks for review: why each was proposed, the existing issue it reuses, the agent's
+	// estimates and, once approved, the created Task and who approved it.
+	Tasks []decomposedTask `json:"tasks,omitempty"`
+	// Result is the validated proposal approvals create Tasks from; Revision counts its approvals, so an approval
+	// names the revision it was shown and a changed pass is never approved by accident.
+	Result   *decompositionResult `json:"result,omitempty"`
+	Revision int                  `json:"revision,omitempty"`
+	Problems []string             `json:"problems,omitempty"`
 	// WorkflowID and WorkflowVersion pin the decomposition workflow whose guidance is in the run's prompt, if chosen.
 	WorkflowID      string `json:"workflow_id,omitempty"`
 	WorkflowVersion int    `json:"workflow_version,omitempty"`
@@ -45,12 +52,19 @@ type decompositionPass struct {
 	Resumes  string       `json:"resumes,omitempty"`
 }
 
-// decomposedTask is one Task a decomposition pass created, with the agent's rationale and any reused issue number.
+// decomposedTask is one Task a decomposition pass proposed, with the agent's rationale, estimates and any reused issue
+// number. ID, ApprovedBy and ApprovedAt are set when a person approves it and the Task is created.
 type decomposedTask struct {
 	ID            string `json:"id"`
+	Key           string `json:"key,omitempty"`
 	Title         string `json:"title"`
 	Rationale     string `json:"rationale,omitempty"`
 	ExistingIssue int    `json:"existing_issue,omitempty"`
+	// Risk and Effort are the agent's estimates, never measurements.
+	Risk       string     `json:"risk,omitempty"`
+	Effort     string     `json:"effort,omitempty"`
+	ApprovedBy string     `json:"approved_by,omitempty"`
+	ApprovedAt *time.Time `json:"approved_at,omitempty"`
 }
 
 // decompositionResult is the typed result a decomposition agent returns.
@@ -64,12 +78,21 @@ type decompositionResult struct {
 		// Rationale says why the Task is needed; ExistingIssue reuses an existing GitHub issue, open or closed, instead of a new item.
 		Rationale     string `json:"rationale"`
 		ExistingIssue int    `json:"existing_issue"`
+		// Risk (low|medium|high) and Effort (xs..xl) are optional agent estimates.
+		Risk   string `json:"risk,omitempty"`
+		Effort string `json:"effort,omitempty"`
 	} `json:"tasks"`
 }
 
 const maxDecompositionRationale = 500
 
-func (result decompositionResult) problems() error {
+var (
+	decompositionRisks   = []string{"", "low", "medium", "high"}
+	decompositionEfforts = []string{"", "xs", "s", "m", "l", "xl"}
+)
+
+// problems checks the result; a dependency may also name a key in approved, a Task an earlier approval created.
+func (result decompositionResult) problems(approved map[string]string) error {
 	if len(result.Tasks) == 0 || len(result.Tasks) > maxDecompositionTasks {
 		return fmt.Errorf("decomposition needs 1 to %d tasks", maxDecompositionTasks)
 	}
@@ -83,6 +106,9 @@ func (result decompositionResult) problems() error {
 			return fmt.Errorf("issue #%d is reused by more than one task", task.ExistingIssue)
 		}
 		issues[task.ExistingIssue] = true
+		if !slices.Contains(decompositionRisks, task.Risk) || !slices.Contains(decompositionEfforts, task.Effort) {
+			return fmt.Errorf("task %q needs a risk of low, medium or high and an effort of xs, s, m, l or xl, if any", task.Key)
+		}
 
 		if task.Key == "" || keys[task.Key] || strings.TrimSpace(task.Title) == "" || len(task.Title) > 200 ||
 			len(task.Description) > 5000 || len(task.Subtasks) > maxSubtasksPerTask || tooLong(200, task.Subtasks...) {
@@ -92,7 +118,7 @@ func (result decompositionResult) problems() error {
 	}
 	for _, task := range result.Tasks {
 		for index, dependency := range task.DependsOn {
-			if !keys[dependency] || dependency == task.Key || slices.Contains(task.DependsOn[:index], dependency) {
+			if (!keys[dependency] && approved[dependency] == "") || dependency == task.Key || slices.Contains(task.DependsOn[:index], dependency) {
 				return fmt.Errorf("task %q depends on unknown key %q", task.Key, dependency)
 			}
 		}
@@ -261,7 +287,8 @@ func childIDs(items map[string]objective, id string) []string {
 const decompositionContract = resultContract + "```" + workerapi.ResultFence + `
 {"decomposition":{"tasks":[{"key":"payments","title":"...","description":"what and where in the repository",
 "depends_on":["<key of another task>"],"subtasks":["..."],"rationale":"why this Task is needed",
-"existing_issue":<optional number of an existing GitHub issue of this repository that already tracks this Task>}]}}
+"existing_issue":<optional number of an existing GitHub issue of this repository that already tracks this Task>,
+"risk":"<optional estimate: low|medium|high>","effort":"<optional estimate: xs|s|m|l|xl>"}]}}
 ` + "```" + `
 Read the repository first. Propose independently deliverable Tasks (each one pull request), order them with depends_on,
 and list Subtasks only where a Task needs persistent breakdown. Do not duplicate existing children. Do not change
@@ -269,7 +296,7 @@ files. At most 20 tasks and 10 subtasks per task.
 When a choice only a person can make blocks the decomposition, return instead of "decomposition":
 {"decision_request":{"question":"...","options":["...","..."]}} with 2 to 4 options; a new pass gets the answer.`
 
-// admitDecompositions creates the backlog of ended decomposition runs, once each, and persists it. Run states are
+// admitDecompositions validates the proposals of ended decomposition runs, once each, and persists them. Run states are
 // read before store.mu is taken, so the objective lock is never held while the run store is locked.
 func (store *objectiveStore) admitDecompositions() {
 	if store.runs == nil {
@@ -371,22 +398,29 @@ func (store *objectiveStore) admitPassLocked(item objective, pass decompositionP
 	case pass.ChildIDs != nil && !slices.Equal(pass.ChildIDs, childIDs(store.items, item.ID)):
 		pass.Status, pass.Problems = "failed", []string{"The Objective's Tasks changed after this decomposition was requested; request a new pass"}
 	default:
-		created, tasks, err := store.createBacklogLocked(item, *result.Decomposition, run, issues)
-		pass.Status, pass.Created, pass.Tasks = "admitted", created, tasks
+		// The whole proposal is built on a copy and discarded: only a result that could be created is proposed.
+		// Tasks are created later, by a person's approval (#627).
+		_, _, tasks, err := store.buildBacklogLocked(item, *result.Decomposition, run, issues, nil)
 		if err != nil {
 			pass.Status, pass.Problems = "failed", []string{err.Error()}
+			break
 		}
+		for index := range tasks {
+			tasks[index].ID = ""
+		}
+		pass.Status, pass.Tasks, pass.Result, pass.Revision = "proposed", tasks, result.Decomposition, 1
 	}
 	return pass
 }
 
-// createBacklogLocked adds the Tasks and Subtasks of a result under parent, all or nothing, and returns their IDs.
-// The batch is built on a copy and checked with the same rules as loading (record validity, hierarchy, delivery
-// cycles) before it replaces the store's items, so admitted AI output can never make the state unloadable.
-func (store *objectiveStore) createBacklogLocked(parent objective, result decompositionResult, run agentRun,
-	issues map[int]gitHubIssue) ([]string, []decomposedTask, error) {
-	if err := result.problems(); err != nil {
-		return nil, nil, err
+// buildBacklogLocked returns a copy of the items with the Tasks and Subtasks of a result added under parent, all or
+// nothing, and the new IDs. The copy is checked with the same rules as loading (record validity, hierarchy, delivery
+// cycles), so AI output that replaces the store's items can never make the state unloadable. approved maps keys of
+// Tasks an earlier approval created to their IDs, for dependencies on them.
+func (store *objectiveStore) buildBacklogLocked(parent objective, result decompositionResult, run agentRun,
+	issues map[int]gitHubIssue, approved map[string]string) (map[string]objective, []string, []decomposedTask, error) {
+	if err := result.problems(approved); err != nil {
+		return nil, nil, nil, err
 	}
 	// A Task whose title repeats an existing sibling or another Task of the result would duplicate work.
 	titles := map[string]bool{}
@@ -396,12 +430,12 @@ func (store *objectiveStore) createBacklogLocked(parent objective, result decomp
 	for _, task := range result.Tasks {
 		key := strings.ToLower(strings.TrimSpace(task.Title))
 		if titles[key] {
-			return nil, nil, fmt.Errorf("the result repeats the existing or proposed Task %q", truncateUTF8(strings.TrimSpace(task.Title), 80))
+			return nil, nil, nil, fmt.Errorf("the result repeats the existing or proposed Task %q", truncateUTF8(strings.TrimSpace(task.Title), 80))
 		}
 		titles[key] = true
 	}
 	if err := store.reusableIssuesProblemLocked(parent, result, run, issues); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	now := time.Now().UTC()
 	batch := maps.Clone(store.items)
@@ -424,11 +458,11 @@ func (store *objectiveStore) createBacklogLocked(parent objective, result decomp
 	for _, task := range result.Tasks {
 		if err := add(objective{Title: strings.TrimSpace(task.Title), Description: task.Description, Kind: kindTask,
 			ParentID: parent.ID}); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		ids[task.Key] = created[len(created)-1]
-		tasks = append(tasks, decomposedTask{ID: ids[task.Key], Title: strings.TrimSpace(task.Title), Rationale: task.Rationale,
-			ExistingIssue: task.ExistingIssue})
+		tasks = append(tasks, decomposedTask{ID: ids[task.Key], Key: task.Key, Title: strings.TrimSpace(task.Title),
+			Rationale: task.Rationale, ExistingIssue: task.ExistingIssue, Risk: task.Risk, Effort: task.Effort})
 		if issue, reused := issues[task.ExistingIssue]; reused && task.ExistingIssue > 0 {
 			// The same link POST /api/v1/objectives/{id}/github-issue records for an existing issue; no GitHub write.
 			linked := batch[ids[task.Key]]
@@ -438,30 +472,29 @@ func (store *objectiveStore) createBacklogLocked(parent objective, result decomp
 		}
 		for _, title := range task.Subtasks {
 			if err := add(objective{Title: strings.TrimSpace(title), Kind: kindSubtask, ParentID: ids[task.Key]}); err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 		}
 	}
 	for _, task := range result.Tasks {
 		item := batch[ids[task.Key]]
 		for _, dependency := range task.DependsOn {
-			item.DependsOn = append(item.DependsOn, ids[dependency])
+			item.DependsOn = append(item.DependsOn, cmp.Or(ids[dependency], approved[dependency]))
 		}
 		batch[item.ID] = item
 	}
 	for _, id := range created {
 		if !validStoredObjective(batch[id]) {
-			return nil, nil, fmt.Errorf("the result contains an invalid work item %q", truncateUTF8(batch[id].Title, 80))
+			return nil, nil, nil, fmt.Errorf("the result contains an invalid work item %q", truncateUTF8(batch[id].Title, 80))
 		}
 	}
 	if err := hierarchyProblem(batch); err != nil {
-		return nil, nil, fmt.Errorf("the result breaks the hierarchy: %w", err)
+		return nil, nil, nil, fmt.Errorf("the result breaks the hierarchy: %w", err)
 	}
 	if deliveryCycle(batch) {
-		return nil, nil, fmt.Errorf("the result's dependencies form a cycle")
+		return nil, nil, nil, fmt.Errorf("the result's dependencies form a cycle")
 	}
-	store.items = batch
-	return created, tasks, nil
+	return batch, created, tasks, nil
 }
 
 // reusableIssuesProblemLocked refuses a reused issue that could not be read or already tracks a work item of the product.

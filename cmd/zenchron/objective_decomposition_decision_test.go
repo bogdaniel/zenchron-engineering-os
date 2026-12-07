@@ -150,6 +150,12 @@ func TestDecompositionDecisionWaitsDurablyAndResumesWithThePersonsAnswer(t *test
 		!strings.Contains(next.Prompt, "Decision by local: Cards") {
 		t.Fatalf("the resumed pass lacks the decision:\n%s", next.Prompt)
 	}
+	// #627: the resumed pass's Tasks still wait for a person's batch approval.
+	harness.report(next, workerapi.AgentRunResult{Status: "succeeded", BaseCommit: commit(9), Output: "Tasks.",
+		Result: `{"decomposition":{"tasks":[{"key":"cards","title":"Card payments"}]}}`})
+	if final := decompositionPasses(t, harness, epic.ID)[1]; final.Status != "proposed" || len(final.Created) != 0 {
+		t.Fatalf("resumed pass after its result = %#v, want proposed with nothing created", final)
+	}
 }
 
 // A decision request from the last pass the limit allows fails it: no answer could start the resumed pass.

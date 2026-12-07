@@ -24,6 +24,8 @@ flowchart LR
     Live -->|"POST /api/v1/objectives"| API
     Live -->|"PATCH /api/v1/objectives/{id}"| API
     Detail -->|"Decompose into Tasks… · POST /api/v1/objectives/{id}/decomposition"| API
+    Detail -->|"scope diff from objectives read; Approve N selected Tasks · POST /api/v1/objectives/{id}/decomposition/{run}/approval {revision, task_keys}"| API
+    API -->|"approval: 403 delegate or remote anonymous; 409 if run gone or pass revision, Objective revision or children changed; creates only chosen pending Tasks"| Store
     API -->|"admission: decision_request makes the pass waiting_for_decision (failed at the pass limit), run already ended"| Store
     Detail -->|"person picks an option · POST /api/v1/objectives/{id}/decompositions/{run}/decision"| API
     API -->|"pass decided; new read-only run with question and answer in its prompt"| Runs
@@ -31,8 +33,8 @@ flowchart LR
     Detail -->|"Import GitHub issues (Objective, Live) · POST /api/v1/objectives/{id}/github-issues/import"| API
     API -->|"import reads each issue · GET /repos/{owner}/{repo}/issues/{n}; no writes"| GitHub
     API -->|"GET issue; PATCH title and body only on resolve keep=zenchron"| GitHub[GitHub issues API]
-    API -->|"read-only agent run; admitted on the next GET"| Runs[(agent-runs.json)]
-    API -->|"admission reads each existing_issue · GET /repos/{owner}/{repo}/issues/{n}"| GitHub[GitHub issues API]
+    API -->|"read-only agent run; validated as a proposal on the next GET"| Runs[(agent-runs.json)]
+    API -->|"admission and approval read each existing_issue · GET /repos/{owner}/{repo}/issues/{n}"| GitHub[GitHub issues API]
     API --> Store[(Versioned JSON snapshot)]
     API -->|"binding change appends workflow_history {by, at, from, to, version}"| Store
     Detail -->|"Structure tab: Workflow binding history list"| Source
@@ -211,14 +213,29 @@ flowchart LR
 - Decomposition (#627): **Decompose into Tasks…** (Live, product Objectives only; disabled with a reason in Mock and
   for Tasks) queues a read-only agent run on an online product checkout. Its stored prompt pins the Objective, its
   existing children and the typed `decomposition` contract (at most 20 Tasks with 10 Subtasks each). After the run ends,
-  the next objectives read admits a valid result once. Tasks are created under the Objective, Subtasks under their
-  Task, and `depends_on` is mapped from the result's keys. Items are unassigned, with `decomposed_by_run` provenance.
+  the next objectives read validates the result once, as a whole (the same checks as creation, on a discarded copy),
+  and stores it as a `proposed` pass with `revision` 1; nothing is created yet. Passes recorded before approval
+  existed keep status `admitted` and the Tasks they created. A person approves any subset of the proposed Tasks in
+  one action, **Approve N selected Tasks** (`POST /api/v1/objectives/{id}/decomposition/{run}/approval` with
+  `{revision, task_keys}`). The approval is refused with 409, creating nothing, when the pass revision differs from
+  the one shown, the Objective's revision changed since the pass was requested, or its direct children are not the
+  ones shown plus this pass's approved Tasks; with 403 when it names `as_delegate` in the body or the query, or comes
+  from a non-local unauthenticated client (approval is a person's decision); with 409 "the decomposition run is no
+  longer available" when the run record is gone; and with 409 when a chosen Task depends on a Task that is neither chosen nor already approved. Each
+  approved Task records `approved_by` and `approved_at` and the pass revision increments; once every Task is
+  approved the pass status becomes `approved` and the dialog lists its Tasks without the scope diff or checkboxes.
+  Keys already approved are no-ops: a batch mixing approved and pending keys creates only the pending ones, and one
+  whose keys are all approved returns 200 and changes nothing. Tasks are created under the Objective, Subtasks under
+  their Task, and `depends_on` is mapped from the result's keys, including to Tasks of an earlier approval. Items are unassigned, with `decomposed_by_run` provenance.
   An invalid result creates nothing and the pass shows why. Nothing is dispatched. A Task may carry a `rationale`
-  (at most 500 bytes), listed per Task under the admitted pass as "Why: …", and an `existing_issue` number of the
+  (at most 500 bytes), listed per Task under the pass as "Why: …", optional `risk` (low, medium, high) and `effort`
+  (xs, s, m, l, xl) estimates, shown as "Estimate (agent): …" and never as measurements (other values fail the pass), and an `existing_issue` number of the
   run's GitHub repository: instead of a duplicate, the Task is linked to that issue exactly as
   `POST /api/v1/objectives/{id}/github-issue` links an existing one (no GitHub write). The issue is read outside the
-  objective lock before admission; the whole pass fails, creating nothing, if the issue is unreadable or a pull
-  request, is named by two Tasks, or already tracks another work item of the product.
+  objective lock before admission and again before approval; the whole pass fails, creating nothing, if the issue is
+  unreadable or a pull request, is named by two Tasks, or already tracks another work item of the product. A proposed
+  pass shows a scope diff computed in the dashboard from the objectives read: **New Tasks** and **Reuse existing
+  issues** (proposed, not yet approved) and **Existing children, unchanged** (children not created by this pass).
 - A decomposition run may instead end with `{"decision_request":{"question":"…","options":[…]}}` (2–4 options) when
   only a person can settle a choice (#625), validated exactly as for Story discovery (a malformed request fails the
   pass). A request from the last pass the limit of 10 allows fails that pass instead, since no pass could continue
@@ -227,7 +244,7 @@ flowchart LR
   option. A person answers with `POST /api/v1/objectives/{id}/decompositions/{run}/decision` (`resolution`, one of the
   options, else 400); `as_delegate` callers and unauthenticated remote clients get 403. The answer is recorded on the
   pass (`decided`, with `answered_by` and `answered_at`), and a new pass on the same agent, checkout and workflow
-  starts with the question and answer placed before the Objective in its pinned prompt; it records `resumes`. Replaying
+  starts with the question and answer placed before the Objective in its pinned prompt; it records `resumes` and, like any pass, ends `proposed` awaiting batch approval. Replaying
   the identical answer returns 200 without a second pass; a different answer after the decision is 409, and an unknown
   run or a pass that never asked is 404. A person who can see the Objective but may not dispatch to the pass's checkout,
   or a pass whose run no longer exists, gets 409. Persisted state: loading accepts the new `waiting_for_decision` and `decided`
@@ -281,20 +298,23 @@ flowchart LR
   refusal, legacy links without a hash) and `npm run test:e2e -- e2e/objective-github-issue.spec.ts`
   (intercepted API).
 
+- `go test ./cmd/zenchron -run 'TestObjectiveDecomposition|TestInvalidOrStaleDecompositions|TestDecompositionBatchApproval|TestDecompositionApprovalDependsOn' -count=1`
+  (issue reuse and its refusals, estimate validation, subset approval, revision-bound 409s, idempotent retry,
+  delegate refusal, a later batch depending on an earlier one) and
+  `npm run test:e2e -- e2e/objective-decomposition.spec.ts` (real isolated worker with the deterministic fake Codex
+  CLI: labelled estimates, scope diff, batch approval; proves the pipeline, not decomposition quality).
+
 - `go test ./cmd/zenchron -run TestImportGitHubIssuesAsTasks -count=1` (fake GitHub API: over-limit 400, unreadable
   issue and pull request refused with nothing created, import with body truncation and no GitHub writes, refusal of an
   already linked issue) and the import tests in `e2e/objective-github-issue.spec.ts` (intercepted API, both viewports,
   Mock disabled).
 
-- `go test ./cmd/zenchron -run TestObjectiveDecomposition -count=1` (includes issue reuse and its refusals) and
-  `npm run test:e2e -- e2e/objective-decomposition.spec.ts` (real isolated worker with the deterministic fake Codex
-  CLI; proves the pipeline, not decomposition quality).
 - `go test ./cmd/zenchron -run TestDecompositionDecision -count=1` (malformed requests fail the pass; waiting leaves
   nothing claimable and refuses a new pass; restart keeps the wait; delegate and unauthenticated remote answers are 403;
   answers must be an option; replay; the resumed prompt carries the decision; a request at the pass limit fails; a
   reader without dispatch rights and a missing run get 409) and the "Live decomposition waits for a
   person decision" test in `e2e/objective-decomposition.spec.ts` (fake Codex CLI asks, the dialog answers, the resumed
-  pass admits Tasks).
+  pass proposes Tasks).
 
 - `go test ./cmd/zenchron -run 'TestWorkflowBinding|TestProductDefaultWorkflow' -count=1` and
   `npm run test:e2e -- e2e/workflow-binding.spec.ts` (Task plan compiled from its parent Objective's workflow; Live

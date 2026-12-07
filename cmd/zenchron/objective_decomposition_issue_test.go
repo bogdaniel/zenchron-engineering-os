@@ -60,11 +60,16 @@ func TestObjectiveDecompositionReusesExistingIssues(t *testing.T) {
 		}
 	}
 
-	pass := decompose(`{"key":"urgent","title":"Urgent fix","rationale":"Issue #10 already tracks it.","existing_issue":10},
+	proposed := decompose(`{"key":"urgent","title":"Urgent fix","rationale":"Issue #10 already tracks it.","existing_issue":10},
 		{"key":"docs","title":"Docs","rationale":"Users need a guide."}`)
-	if pass.Status != "admitted" || len(pass.Tasks) != 2 || pass.Tasks[0].Rationale != "Issue #10 already tracks it." ||
+	if code := approveDecompositionTasks(harness, epic.ID, proposed.RunID, 1, "urgent", "docs"); code != http.StatusOK {
+		t.Fatalf("approve = %d", code)
+	}
+	reloaded, _ := harness.store.graphs.objectives.get(epic.ID)
+	pass := reloaded.Decompositions[len(reloaded.Decompositions)-1]
+	if pass.Status != "approved" || len(pass.Tasks) != 2 || pass.Tasks[0].Rationale != "Issue #10 already tracks it." ||
 		pass.Tasks[0].ExistingIssue != 10 || pass.Tasks[1].Rationale != "Users need a guide." {
-		t.Fatalf("admitted pass = %#v", pass)
+		t.Fatalf("approved pass = %#v", pass)
 	}
 	urgent, _ := harness.store.graphs.objectives.get(pass.Tasks[0].ID)
 	docs, _ := harness.store.graphs.objectives.get(pass.Tasks[1].ID)
