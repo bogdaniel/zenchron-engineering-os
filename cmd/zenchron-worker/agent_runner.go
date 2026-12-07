@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -345,7 +346,9 @@ func (runner *agentRunner) attempt(
 	// starts only once the provider has stopped.
 	gitCtx, cancelGit := context.WithTimeout(context.WithoutCancel(ctx), runner.limits.gitStage)
 	defer cancelGit()
-	diff, truncated, diffErr := collectAgentRunDiff(gitCtx, worktree, command.BaseBranch)
+	// The verified base, not the base branch name: a local base left behind origin (#722) would otherwise put every
+	// commit merged since into this run's diff.
+	diff, truncated, diffErr := collectAgentRunDiff(gitCtx, worktree, cmp.Or(result.BaseCommit, command.BaseBranch))
 	if diffErr == nil {
 		result.Diff, result.DiffTruncated = &diff, truncated
 	}

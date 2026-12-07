@@ -271,7 +271,11 @@ func TestRunOnABehindBaseReportsOriginsCommit(t *testing.T) {
 	runGit(t, dir, "clone", "--quiet", origin, upstream)
 	runGit(t, upstream, "config", "user.name", "Zenchron Test")
 	runGit(t, upstream, "config", "user.email", "zenchron-test@example.invalid")
-	runGit(t, upstream, "commit", "--quiet", "--allow-empty", "-m", "merged pull request")
+	if err := os.WriteFile(filepath.Join(upstream, "merged.txt"), []byte("merged\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, upstream, "add", "merged.txt")
+	runGit(t, upstream, "commit", "--quiet", "-m", "merged pull request")
 	runGit(t, upstream, "push", "--quiet", "origin", "main")
 	local := strings.TrimSpace(runGit(t, harness.repository, "rev-parse", "main"))
 	want := strings.TrimSpace(runGit(t, upstream, "rev-parse", "HEAD"))
@@ -279,8 +283,13 @@ func TestRunOnABehindBaseReportsOriginsCommit(t *testing.T) {
 	if err := harness.process(); err != nil {
 		t.Fatalf("process run: %v", err)
 	}
-	if result := harness.result(); result.Status != "succeeded" || result.BaseCommit != want {
+	result := harness.result()
+	if result.Status != "succeeded" || result.BaseCommit != want {
 		t.Fatalf("result = %s base %s (%s), want origin's %s", result.Status, result.BaseCommit, result.Error, want)
+	}
+	// The diff is this run's work only, not the commits merged on origin since the local base.
+	if result.Diff == nil || strings.Contains(*result.Diff, "merged.txt") || !strings.Contains(*result.Diff, "changed by agent") {
+		t.Fatalf("diff against the stale local base:\n%v", result.Diff)
 	}
 	if after := strings.TrimSpace(runGit(t, harness.repository, "rev-parse", "main")); after != local {
 		t.Fatal("the run moved the local base branch")
