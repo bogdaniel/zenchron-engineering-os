@@ -306,6 +306,7 @@
   .objective-content-grid { grid-template-columns: 1fr; }
   .objective-detail-stack { grid-template-rows: minmax(420px, auto) auto; }
   .objective-grid-wrap { height: 330px; }
+  .objective-load-error { flex-direction: column; padding: 0 16px; text-align: center; }
   .objective-detail-panel { min-height: 320px; }
   .objective-preview-layout .objective-milestones-card { flex-basis: auto; overflow: visible; }
   .objective-preview-overview .objective-overview-card { max-height: 220px; }

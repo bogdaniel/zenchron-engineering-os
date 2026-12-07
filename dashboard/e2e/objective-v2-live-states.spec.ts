@@ -172,6 +172,11 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     await expect(denied).toContainText('ask an administrator');
     await expect(page.getByText('Could not load objectives.')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Retry/ })).toHaveCount(0);
+    if (viewport.width === 390) {
+      const message = await denied.getByText("You don't have access to these objectives.").boundingBox();
+      const hint = await denied.getByText('ask an administrator', { exact: false }).boundingBox();
+      expect(hint!.y).toBeGreaterThanOrEqual(message!.y + message!.height);
+    }
     await expectStableCapture(page, denied, `objective-live-forbidden-${viewport.width}.png`);
   });
 
@@ -231,6 +236,16 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     await expect(conflict.getByRole('button', { name: 'Keep GitHub version' })).toBeEnabled();
     await expect(conflict.getByRole('button', { name: 'Re-apply Zenchron version' })).toBeEnabled();
     await expect(structure.getByRole('link', { name: 'acme/shop#101' })).toBeVisible();
+    for (const name of ['Keep GitHub version', 'Re-apply Zenchron version']) {
+      const button = conflict.getByRole('button', { name });
+      // Scrolling the button to the bottom edge, as keyboard focus and touch scrolling do, must keep it clear of the bottom nav.
+      await button.evaluate((element) => element.scrollIntoView({ block: 'end' }));
+      expect(await button.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        return box.top >= 0 && box.bottom <= window.innerHeight
+          && element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      }), `${name} is fully in view and not covered`).toBe(true);
+    }
     await expectStableCapture(page, conflict, `objective-live-issue-conflict-${viewport.width}.png`);
   });
 
