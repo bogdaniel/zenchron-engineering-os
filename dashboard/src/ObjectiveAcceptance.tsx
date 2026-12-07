@@ -58,7 +58,7 @@ function AcceptanceDecision({ item, live, onChanged }: { item: Objective; live: 
       setSaving(false);
     }
   }
-  return <span className="objective-github-issue">Completed, not yet accepted
+  return <span className="objective-github-issue objective-acceptance-form">Completed, not yet accepted
     <Textarea size="xs" autosize minRows={1} maxRows={6} aria-label={`Acceptance evidence for ${item.title}`} placeholder="What did you verify, and how?"
       value={evidence} maxLength={2000} onChange={(event) => setEvidence(event.currentTarget.value)} />
     <Checkbox size="xs" checked={attest} onChange={(event) => setAttest(event.currentTarget.checked)}

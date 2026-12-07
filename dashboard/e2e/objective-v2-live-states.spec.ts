@@ -257,6 +257,14 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
           && element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
       }), `${name} is fully in view and not covered`).toBe(true);
     }
+    if (viewport.width === 390) {
+      // #631 owner review: conflict and refresh actions are 44px touch targets on phones.
+      for (const button of [conflict.getByRole('button', { name: 'Keep GitHub version' }),
+        conflict.getByRole('button', { name: 'Re-apply Zenchron version' }),
+        structure.getByRole('button', { name: 'Refresh GitHub issue acme/shop#101' })]) {
+        expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
+    }
     await expectStableCapture(page, conflict, `objective-live-issue-conflict-${viewport.width}.png`);
   });
 
@@ -285,7 +293,15 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     // #631: the evidence box stays inside the Structure card at 390 instead of being clipped.
     const [evidenceBox, structureBox] = [await evidence.boundingBox(), await structure.boundingBox()];
     expect(evidenceBox!.x + evidenceBox!.width).toBeLessThanOrEqual(structureBox!.x + structureBox!.width);
-    await expect(structure.getByRole('button', { name: 'Accept Checkout payments' })).toBeDisabled();
+    const accept = structure.getByRole('button', { name: 'Accept Checkout payments' });
+    await expect(accept).toBeDisabled();
+    if (viewport.width === 390) {
+      // #631 owner review: the evidence form and its action span the card, not the narrow value column.
+      for (const box of [evidenceBox!, (await accept.boundingBox())!]) {
+        expect(box.x).toBeLessThan(structureBox!.x + 30);
+        expect(box.width).toBeGreaterThan(structureBox!.width - 60);
+      }
+    }
     await expectStableCapture(page, structure.getByText('Completed, not yet accepted'), `objective-live-acceptance-pending-${viewport.width}.png`);
   });
 
