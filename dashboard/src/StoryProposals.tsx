@@ -8,11 +8,16 @@ import type { Proposal, Story } from './storiesData';
 
 const statusTone: Record<string, string> = { proposed: 'violet', approved: 'teal', rejected: 'red', merged: 'gray' };
 
-function ProposalCard({ story, proposal, onSaved }: { story: Story; proposal: Proposal; onSaved: (story: Story) => void }) {
+type WorkItem = { id: string; title: string; kind: string };
+
+function ProposalCard({ story, proposal, onSaved, workItems }:
+  { story: Story; proposal: Proposal; onSaved: (story: Story) => void; workItems: WorkItem[] }) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState('');
   const [mergeInto, setMergeInto] = useState('');
   const [splitIDs, setSplitIDs] = useState<string[]>([]);
+  const [addTo, setAddTo] = useState('');
+  const targets = workItems.filter((item) => item.kind === proposal.kind);
   const statements = new Map(story.requirements.map((item) =>
     [item.id, item.revisions[item.revisions.length - 1].statement]));
   const base = `/api/v1/stories/${encodeURIComponent(story.id)}/proposals`;
@@ -53,12 +58,21 @@ function ProposalCard({ story, proposal, onSaved }: { story: Story; proposal: Pr
     <ul aria-label={`Requirements delivered by ${proposal.title}`}>
       {proposal.requirement_ids.map((id) => <li key={id}>{statements.get(id) ?? id}</li>)}</ul>
     {proposal.objective_id && <a href={livePageHref('objectives', { objective: proposal.objective_id })}>
-      Open the approved {proposal.kind}</a>}
+      {proposal.objective_id === proposal.id ? `Open the approved ${proposal.kind}` : 'Open the work item it was added to'}</a>}
     {error && <p role="alert" className="work-unit-failure">{error}</p>}
     {proposal.status === 'proposed' && <div className="story-proposal-actions">
       <Button size="compact-xs" color="teal" variant="light" loading={saving === 'approve'} disabled={Boolean(saving)}
         aria-label={`Approve proposal: ${proposal.title}`} onClick={() => void act('approve', () => storyRequest(
           `${base}/${proposal.id}/approve`, storySchema, { expected_revision: proposal.revision }))}>Approve</Button>
+      {targets.length > 0 && <>
+        <Select size="xs" aria-label={`Add ${proposal.title} to an existing work item`} placeholder="Or add to existing…"
+          value={addTo || null} searchable clearable onChange={(value) => setAddTo(value ?? '')}
+          data={targets.map((item) => ({ value: item.id, label: `${item.title} (${item.kind})` }))} />
+        <Button size="compact-xs" color="teal" variant="subtle" disabled={!addTo || Boolean(saving)} loading={saving === 'add'}
+          aria-label={`Add proposal ${proposal.title} to the chosen work item`} onClick={() => void act('add', () => storyRequest(
+            `${base}/${proposal.id}/approve`, storySchema, { expected_revision: proposal.revision, objective_id: addTo }))}>
+          Approve into it</Button>
+      </>}
       <Button size="compact-xs" color="red" variant="subtle" loading={saving === 'reject'} disabled={Boolean(saving)}
         aria-label={`Reject proposal: ${proposal.title}`} onClick={() => void act('reject', () => patch({ status: 'rejected' }))}>
         Reject</Button>
@@ -119,13 +133,14 @@ function NewProposal({ story, onSaved }: { story: Story; onSaved: (story: Story)
 }
 
 /** Objective and Task proposals for a story's confirmed requirements, and the person's decisions on them (#623). */
-export function StoryProposals({ story, onSaved }: { story: Story; onSaved: (story: Story) => void }) {
+export function StoryProposals({ story, onSaved, workItems = [] }:
+  { story: Story; onSaved: (story: Story) => void; workItems?: WorkItem[] }) {
   return <section className="story-requirements" aria-label={`Objective proposals of ${story.title}`}>
     <h4>Objective proposals ({story.proposals.filter((proposal) => proposal.status === 'proposed').length} open)</h4>
     <p className="story-requirements-note">Approving creates the Objective or Task in this product, linked to the
-      requirement revisions it delivers. Nothing is dispatched until its plan is approved.</p>
+      requirement revisions it delivers, or adds them to an existing work item so several Stories feed one Objective. Nothing is dispatched until its plan is approved.</p>
     {story.proposals.length ? <ul className="story-requirement-list">{story.proposals.map((proposal) =>
-      <ProposalCard key={proposal.id} story={story} proposal={proposal} onSaved={onSaved} />)}</ul>
+      <ProposalCard key={proposal.id} story={story} proposal={proposal} onSaved={onSaved} workItems={workItems} />)}</ul>
       : <p>No proposals yet. AI discovery suggests them once requirements are confirmed, or propose one here.</p>}
     <NewProposal story={story} onSaved={onSaved} />
   </section>;

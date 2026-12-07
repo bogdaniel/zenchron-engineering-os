@@ -2,6 +2,8 @@ package main
 
 import (
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -63,6 +65,121 @@ func TestStoryProposalApprovalCreatesTraceableObjectiveOnce(t *testing.T) {
 	}
 	if response := harness.call(http.MethodPost, proposals+"/"+first.ID+"/approve", `{"expected_revision":3}`); response.Code != http.StatusConflict {
 		t.Fatalf("second approval = %d, want 409", response.Code)
+	}
+}
+
+// #623: a second Story's proposal adds its requirements to an existing Objective instead of creating another; it is a
+// scope change that reopens the completed item and clears its acceptance.
+func TestSeveralStoriesContributeToOneObjective(t *testing.T) {
+	harness := newGraphHarness(t)
+	first, firstRequirement, _ := proposalStory(t, harness)
+	second, secondRequirement, _ := proposalStory(t, harness)
+	propose := func(storyID, requirement string) objectiveProposal {
+		saved := decodeStory(t, harness.call(http.MethodPost, "/api/v1/stories/"+storyID+"/proposals",
+			`{"title":"Payments","requirement_ids":["`+requirement+`"]}`))
+		return saved.Proposals[len(saved.Proposals)-1]
+	}
+	created := propose(first.ID, firstRequirement)
+	decodeStory(t, harness.call(http.MethodPost, "/api/v1/stories/"+first.ID+"/proposals/"+created.ID+"/approve", `{"expected_revision":1}`))
+	if response := harness.call(http.MethodPatch, "/api/v1/objectives/"+created.ID, `{"status":"completed"}`); response.Code != http.StatusOK {
+		t.Fatalf("complete = %d %s", response.Code, response.Body)
+	}
+	before, _ := harness.store.graphs.objectives.get(created.ID)
+
+	added := propose(second.ID, secondRequirement)
+	approve := "/api/v1/stories/" + second.ID + "/proposals/" + added.ID + "/approve"
+	if code := harness.call(http.MethodPost, approve, `{"expected_revision":1,"objective_id":"`+created.ID+`","parent_id":"`+created.ID+`"}`).Code; code != http.StatusBadRequest {
+		t.Fatalf("objective_id with a parent = %d, want 400", code)
+	}
+	approved := decodeStory(t, harness.call(http.MethodPost, approve, `{"expected_revision":1,"objective_id":"`+created.ID+`"}`))
+	if proposal := approved.Proposals[len(approved.Proposals)-1]; proposal.Status != proposalApproved || proposal.ObjectiveID != created.ID {
+		t.Fatalf("second story's proposal = %#v", proposal)
+	}
+	if _, exists := harness.store.graphs.objectives.get(added.ID); exists {
+		t.Fatal("contributing created a second work item")
+	}
+	work, _ := harness.store.graphs.objectives.get(created.ID)
+	stories := map[string]bool{}
+	for _, ref := range work.RequirementRefs {
+		stories[ref.StoryID] = true
+	}
+	if len(work.RequirementRefs) != 2 || !stories[first.ID] || !stories[second.ID] || work.Status != "in_progress" ||
+		work.Acceptance != nil || work.ScopeRevision != work.Revision || work.Revision <= before.Revision {
+		t.Fatalf("objective after a second story contributed = %#v", work)
+	}
+	// Another product's item is refused.
+	other, now := strings.Repeat("f", 32), time.Now().UTC()
+	harness.store.graphs.objectives.products.items[other] = product{ID: other, Name: "Other shop",
+		RepositoryIDs: []string{testProjectID}, CreatedAt: now, UpdatedAt: now}
+	foreign, _, err := harness.store.graphs.objectives.insert(requestAccess{}, objective{ID: strings.Repeat("9", 32),
+		Title: "Elsewhere", ProductID: other, Status: "in_progress", Kind: kindObjective, Revision: 1, CreatedAt: now, UpdatedAt: now})
+	if err != nil {
+		t.Fatalf("insert foreign objective: %v", err)
+	}
+	third := propose(second.ID, secondRequirement)
+	if code := harness.call(http.MethodPost, "/api/v1/stories/"+second.ID+"/proposals/"+third.ID+"/approve",
+		`{"expected_revision":1,"objective_id":"`+foreign.ID+`"}`).Code; code != http.StatusBadRequest {
+		t.Fatalf("contribution across products = %d, want 400", code)
+	}
+}
+
+// #623: the edges of adding a proposal to an existing work item: kind and cancelled refusals, an identical retry,
+// a re-pinned revision, and recovery when the story write failed after the work item was written.
+func TestContributionEdgesAndRecovery(t *testing.T) {
+	harness := newGraphHarness(t)
+	first, firstRequirement, _ := proposalStory(t, harness)
+	second, secondRequirement, _ := proposalStory(t, harness)
+	propose := func(storyID, requirement, kind string) objectiveProposal {
+		saved := decodeStory(t, harness.call(http.MethodPost, "/api/v1/stories/"+storyID+"/proposals",
+			`{"title":"Payments","kind":"`+kind+`","requirement_ids":["`+requirement+`"]}`))
+		return saved.Proposals[len(saved.Proposals)-1]
+	}
+	target := propose(first.ID, firstRequirement, "objective")
+	decodeStory(t, harness.call(http.MethodPost, "/api/v1/stories/"+first.ID+"/proposals/"+target.ID+"/approve", `{"expected_revision":1}`))
+	objectives := harness.store.graphs.objectives
+	approveInto := func(proposal objectiveProposal) int {
+		return harness.call(http.MethodPost, "/api/v1/stories/"+second.ID+"/proposals/"+proposal.ID+"/approve",
+			`{"expected_revision":`+strconv.Itoa(proposal.Revision)+`,"objective_id":"`+target.ID+`"}`).Code
+	}
+	if code := approveInto(propose(second.ID, secondRequirement, "task")); code != http.StatusBadRequest {
+		t.Fatalf("task proposal into an objective = %d, want 400", code)
+	}
+
+	// The work item is written but the story write is lost: reading the story finishes the approval, and the proposal
+	// can no longer be rejected or approved as a new item.
+	interrupted := propose(second.ID, secondRequirement, "objective")
+	refs := []requirementRef{{StoryID: second.ID, RequirementID: secondRequirement, Revision: 2}}
+	receipt := contributionReceipt{StoryID: second.ID, ProposalID: interrupted.ID, Revision: interrupted.Revision, By: "someone"}
+	if _, status, err := objectives.contribute(requestAccess{}, target.ID, kindObjective, first.ProductID, receipt, refs); err != nil {
+		t.Fatalf("contribute = %d %v", status, err)
+	}
+	afterWrite, _ := objectives.get(target.ID)
+	recovered := decodeStory(t, harness.call(http.MethodGet, "/api/v1/stories/"+second.ID, ""))
+	proposal := recovered.Proposals[slices.IndexFunc(recovered.Proposals, func(p objectiveProposal) bool { return p.ID == interrupted.ID })]
+	if proposal.Status != proposalApproved || proposal.ObjectiveID != target.ID || proposal.DecidedBy != "someone" {
+		t.Fatalf("interrupted contribution not recovered: %#v", proposal)
+	}
+	// An identical retry changes nothing.
+	if _, _, err := objectives.contribute(requestAccess{}, target.ID, kindObjective, first.ProductID, receipt, refs); err != nil {
+		t.Fatal(err)
+	}
+	if retried, _ := objectives.get(target.ID); retried.Revision != afterWrite.Revision {
+		t.Fatalf("identical retry changed the item: revision %d -> %d", afterWrite.Revision, retried.Revision)
+	}
+	// A newer revision of the same requirement re-pins it as a scope change.
+	repinned := contributionReceipt{StoryID: second.ID, ProposalID: "other", Revision: 1, By: "someone"}
+	updated, _, err := objectives.contribute(requestAccess{}, target.ID, kindObjective, first.ProductID, repinned,
+		[]requirementRef{{StoryID: second.ID, RequirementID: secondRequirement, Revision: 3}})
+	if err != nil || updated.ScopeRevision != updated.Revision || len(updated.RequirementRefs) != 2 ||
+		updated.RequirementRefs[1].Revision != 3 {
+		t.Fatalf("re-pinned contribution = %#v, %v", updated, err)
+	}
+	// A cancelled item takes nothing.
+	cancelled := updated
+	cancelled.Status = "cancelled"
+	objectives.items[target.ID] = cancelled
+	if _, status, _ := objectives.contribute(requestAccess{}, target.ID, kindObjective, first.ProductID, receipt, refs); status != http.StatusConflict {
+		t.Fatalf("contribution into a cancelled item = %d, want 409", status)
 	}
 }
 

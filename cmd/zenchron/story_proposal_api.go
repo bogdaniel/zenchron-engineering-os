@@ -75,6 +75,8 @@ func (store *storyStore) approveProposal(w http.ResponseWriter, r *http.Request)
 	var input struct {
 		ExpectedRevision int    `json:"expected_revision"`
 		ParentID         string `json:"parent_id"`
+		// ObjectiveID adds the proposal's requirements to this existing work item instead of creating one (#623).
+		ObjectiveID string `json:"objective_id"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
@@ -124,7 +126,18 @@ func (store *storyStore) approveProposal(w http.ResponseWriter, r *http.Request)
 	}
 	work := item.workItemFor(proposal, by, input.ParentID)
 	work.DependsOn = dependsOn
-	created, status, err := store.objectives.insert(access, work)
+	insert := store.objectives.insert
+	if target := strings.ToLower(strings.TrimSpace(input.ObjectiveID)); target != "" {
+		if input.ParentID != "" || len(dependsOn) > 0 {
+			http.Error(w, "a proposal added to an existing work item takes neither a parent nor an order", http.StatusBadRequest)
+			return
+		}
+		receipt := contributionReceipt{StoryID: item.ID, ProposalID: proposal.ID, Revision: proposal.Revision, By: by}
+		insert = func(access requestAccess, work objective) (objective, int, error) {
+			return store.objectives.contribute(access, target, proposal.Kind, item.ProductID, receipt, work.RequirementRefs)
+		}
+	}
+	created, status, err := insert(access, work)
 	if err != nil {
 		http.Error(w, err.Error(), status)
 		return
@@ -149,9 +162,10 @@ func (item story) workItemFor(proposal objectiveProposal, by, parentID string) o
 		Proposal: &proposalReceipt{StoryID: item.ID, Revision: proposal.Revision}}
 }
 
-// recoverApprovalsLocked finishes approvals whose work item was created but whose story write then failed. The item
-// carries the proposal's ID and a receipt of the story and the exact proposal revision approved; only a proposal that
-// is still at that revision is marked approved, attributed to the item's creator. The caller holds store.mu; it only
+// recoverApprovalsLocked finishes approvals whose work item was written but whose story write then failed. A created
+// item carries the proposal's ID and a receipt of the story and the exact proposal revision approved; an item the
+// proposal was added to carries a contribution receipt naming them. Only a proposal still at that revision is marked
+// approved, attributed to whoever approved it. The caller holds store.mu; it only
 // reads the objective store, keeping the stories-then-objectives lock order.
 func (store *storyStore) recoverApprovalsLocked(item *story) bool {
 	if store.objectives == nil {
@@ -162,11 +176,16 @@ func (store *storyStore) recoverApprovalsLocked(item *story) bool {
 		if proposal.Status != proposalProposed {
 			continue
 		}
-		created, exists := store.objectives.get(proposal.ID)
-		if !exists || created.Proposal == nil || created.Proposal.StoryID != item.ID || created.Proposal.Revision != proposal.Revision {
+		objectiveID, decidedBy := "", ""
+		if created, exists := store.objectives.get(proposal.ID); exists && created.Proposal != nil &&
+			created.Proposal.StoryID == item.ID && created.Proposal.Revision == proposal.Revision {
+			objectiveID, decidedBy = created.ID, created.CreatedBy
+		} else if target, by, found := store.objectives.contributionTo(item.ID, proposal.ID, proposal.Revision); found {
+			objectiveID, decidedBy = target, by
+		} else {
 			continue
 		}
-		proposal.Status, proposal.ObjectiveID, proposal.DecidedBy = proposalApproved, created.ID, created.CreatedBy
+		proposal.Status, proposal.ObjectiveID, proposal.DecidedBy = proposalApproved, objectiveID, decidedBy
 		proposal.Revision++
 		proposal.UpdatedAt = time.Now().UTC()
 		item.Proposals[index] = proposal

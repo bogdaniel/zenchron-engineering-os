@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { RequirementCoverage } from './RequirementCoverage';
 import { StoryProposals } from './StoryProposals';
 import { StoryRequirements, authorName } from './StoryRequirements';
+import { objectivesSchema } from './objectivesView';
 import { storyRequest as request, storySchema } from './storiesData';
 import type { storyPreview } from './story-preview';
 import type { Story } from './storiesData';
@@ -132,6 +133,10 @@ export function WorkspaceStories({ productID, sample }: { productID: string; sam
     queryFn: () =>
     request(`/api/v1/products/${encodeURIComponent(productID)}/stories`, z.array(storySchema)) });
   const [selectedID, setSelectedID] = useState('');
+  // Existing work items a proposal can add its requirements to instead of creating one (#623).
+  const workItems = useQuery({ queryKey: ['product-work-items', productID], retry: false, enabled: !sample,
+    queryFn: async () => (await request('/api/v1/objectives', objectivesSchema, undefined, 'GET'))
+      .filter((item) => item.product_id === productID) });
   const [title, setTitle] = useState('');
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
@@ -189,7 +194,10 @@ export function WorkspaceStories({ productID, sample }: { productID: string; sam
       <fieldset className="story-actions" disabled={Boolean(sample)}>
         <AppendEntry story={selected} onSaved={store} />
         <StoryRequirements story={selected} onSaved={store} sample={Boolean(sample)} />
-        <StoryProposals story={selected} onSaved={store} />
+        {workItems.isError && <div role="alert" className="story-requirements-note">Could not load this product's work
+          items, so proposals can only create new ones. <Button size="compact-xs" variant="light"
+          onClick={() => void workItems.refetch()}>Retry</Button></div>}
+        <StoryProposals story={selected} onSaved={store} workItems={workItems.data ?? []} />
       </fieldset>
     </section>}
   </div>

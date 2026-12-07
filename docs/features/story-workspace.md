@@ -96,6 +96,17 @@ flowchart LR
   `POST /api/v1/objectives`, with `requirement_refs` pinning each story, requirement and revision delivered. The new
   work item reuses the proposal ID, so a retried approval after a failed story write cannot create a duplicate.
   Approval dispatches nothing: execution still needs an approved plan.
+- **Approve into an existing work item** (`objective_id`) adds the proposal's pinned requirement revisions to a work
+  item of the same product and kind instead of creating one, so several Stories feed one Objective. The item records a
+  contribution receipt (story, proposal, revision, approver).
+- New or re-pinned requirements are a scope change, as an edit is: acceptance and the delivery record are cleared,
+  `scope_revision` advances and ancestors lose their acceptance. Unlike an edit, a completed item also reopens, because
+  the added requirements are undelivered scope.
+- A requirement already pinned at the same revision is kept once. A newer revision re-pins it.
+- If the story write fails after the item was written, the next read or write of the story finishes the approval from
+  the receipt, so the proposal cannot then be rejected or approved again as a new item.
+- A cancelled item, another product's item, a different kind, or a parent or ordering given together with
+  `objective_id` is refused. The card lists only same-kind items, and if they cannot load it says so with a Retry.
 - The Objectives detail Structure card shows how many story requirements the item delivers.
 
 ### Coverage and change impact (#630)
@@ -120,7 +131,12 @@ flowchart LR
   confirmation with revision history and stale-write rejection.
 - `go test ./cmd/zenchron -run 'TestStoryProposal|TestStoryDiscoverySuggests' -count=1`: confirmed-only proposals,
   merge moves requirements, revision-bound and single approval, pinned `requirement_refs`, agent suggestions filtered.
-- `npm run test:e2e -- e2e/workspace-stories.spec.ts`: proposal split, merge and approve in Live, then the Objective's
+- `TestContributionEdgesAndRecovery`: kind and cancelled refusals, identical retry, re-pinned revision, recovery of an
+  approval interrupted after the work item was written.
+- `TestSeveralStoriesContributeToOneObjective`: a second Story's proposal joins an existing Objective, reopening it and
+  clearing acceptance; cross-product targets and a parent together with `objective_id` are refused.
+- `npm run test:e2e -- e2e/workspace-stories.spec.ts`: "a second Story adds its requirements to an existing
+  Objective" approves through the card's "Approve into it"; proposal split, merge and approve in Live, then the Objective's
   Structure card shows both requirements. The discovery test runs on the isolated real worker with the
   fake Codex CLI (deterministic fixture; it proves the pipeline, not model extraction quality) and confirms the
   requirement in the UI. Also: against the isolated control plane, creates a story, records a
