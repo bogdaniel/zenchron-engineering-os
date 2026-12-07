@@ -39,7 +39,8 @@ Approval of these designs is the owner's decision; this package only presents th
 
 - Route: same as 02
 - Source: Live (intercepted)
-- State: Two open proposals (approve / reject / merge / split), one approved into an existing item
+- State: Two open proposals (approve / reject / merge / split), one approved into an existing item. "Checkout payments"
+  delivers a requirement with a conflicting revision pending, so its Approve is disabled with the reason shown.
 - Images: [desktop](03-proposals-live-1672.png) · [mobile](03-proposals-live-390.png)
 - Implemented in: [StoryProposals.tsx](../../../dashboard/src/StoryProposals.tsx)
 - Covered by: [workspace-stories.spec.ts](../../../dashboard/e2e/workspace-stories.spec.ts)
@@ -264,6 +265,71 @@ the fixes.
 19. **Live fixtures**: the ID chip shows `DDDDDDDD`. **Deliberate**: fixture artefact, not a product defect.
 20. **11 acceptance (390)**: the evidence input was clipped in the narrow value column. **Fixed in 9819633d** (an
     autosizing evidence box on its own line).
+
+## Owner review (#631) and per-image verification
+
+The owner inspected ten images and approved the direction: Requirement revisions (02), Stories desktop (01),
+decomposition batch approval (10), mobile WorkGraph (14), mobile access denied (15) and desktop delivery evidence (13)
+were approved; mobile proposals (03), mobile GitHub conflict (08) and mobile acceptance (11) got the focused
+corrections below, applied on `fix/631-mobile-usability`:
+
+- **03 mobile proposals**: actions wrap with an 8 px gap and the Merge / Split selects take the full card width. A
+  proposal whose requirement has a proposed or conflicting revision pending (or is no longer confirmed) cannot be
+  approved: the server returns 409 naming the requirement and the card disables Approve and Approve into it with the
+  reason. Recaptured: 03 desktop and mobile.
+- **08 mobile GitHub conflict**: Keep GitHub version, Re-apply Zenchron version and Refresh are at least 44 px high.
+  Recaptured: 08, 05 and 07 mobile (the Mock conflict illustration uses the same buttons).
+- **11 mobile acceptance**: the evidence box, the attestation and Accept span the Structure card. Recaptured: 11 mobile.
+
+Every one of the 40 images was opened and checked after the recapture. "Owner" marks an image the owner approved
+(02 and 10 were approved without naming a viewport, so both are also verified here); "Verified" marks one checked in
+this change.
+
+| Image | Reviewer | Result |
+|---|---|---|
+| 01 desktop | Owner | Approved |
+| 01 mobile | Verified | OK: Mock notice, coverage row, no overflow |
+| 02 desktop | Owner + verified | Approved; confirmed and conflicting wording side by side |
+| 02 mobile | Owner + verified | Approved; blocks stack |
+| 03 desktop | Verified | Recaptured: Approve for "Checkout payments" disabled with the reason; second proposal approvable |
+| 03 mobile | Owner correction, verified | Fixed: full-width selects, 8 px gap, disabled Approve with reason. Merge and Split sit on their own lines under their selects (deliberate wrap) |
+| 04 desktop | Verified | OK: decision options, "Waiting for your decision" |
+| 04 mobile | Verified | OK: fields stack, no overflow |
+| 05 desktop | Verified | OK: Mock conflict buttons disabled with Mock notice |
+| 05 mobile | Verified | Fixed: 44 px conflict buttons. Their widths follow the label (not full width) |
+| 06 desktop | Verified | OK: tree with kind badges and dependency note |
+| 06 mobile | Verified | OK |
+| 07 desktop | Verified | OK: binding history list |
+| 07 mobile | Verified | Fixed: 44 px conflict buttons; history wraps inside the card |
+| 08 desktop | Verified | OK. Known: Structure scrolls inside the fixed detail panel (finding 10, deliberate) |
+| 08 mobile | Owner correction, verified | Fixed: Keep, Re-apply and Refresh are 44 px. Defect, not in scope: "Run AI acceptance check" and "Import GitHub issues…" stay small (about 24 px) |
+| 09 desktop | Verified | OK |
+| 09 mobile | Verified | OK |
+| 10 desktop | Owner + verified | Approved |
+| 10 mobile | Owner + verified | Approved; diff columns wrap |
+| 11 desktop | Verified | OK: evidence box grows. Known: Structure scrolls in the panel (finding 10) |
+| 11 mobile | Owner correction, verified | Fixed: evidence box, attestation and Accept span the card |
+| 12 desktop | Verified | OK: acceptance summary, no AI check after acceptance |
+| 12 mobile | Verified | OK |
+| 13 desktop | Owner | Approved |
+| 13 mobile | Verified | OK: report sections stack, PR link wraps |
+| 14 desktop | Verified | OK. Disabled "Cancel work" in Mock (finding 14, deliberate) |
+| 14 mobile | Owner | Approved |
+| 15 desktop | Verified | OK: error and hint in one line, no create action |
+| 15 mobile | Owner | Approved |
+| 16 desktop | Verified | OK: loading placeholders |
+| 16 mobile | Verified | OK |
+| 17 desktop | Verified | OK: empty filter message with Create objective |
+| 17 mobile | Verified | OK |
+| 18 desktop | Verified | OK: loading beside the product list |
+| 18 mobile | Verified | OK: Delivery Metrics caption wraps |
+| 19 desktop | Verified | OK: error colour and Retry |
+| 19 mobile | Verified | OK |
+| 20 desktop | Verified | OK: empty coverage and story list |
+| 20 mobile | Verified | OK |
+
+The recapture also showed small anti-aliasing differences in images this change does not touch; those were left as
+they were, so only the six images named above changed.
 
 ## Reproducing
 
