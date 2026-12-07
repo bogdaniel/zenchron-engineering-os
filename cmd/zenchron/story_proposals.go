@@ -133,6 +133,22 @@ func (item story) changedSince(ids []string, pinned map[string]int) string {
 	return ""
 }
 
+// pendingRequirement returns the first requirement among ids whose latest revision is a proposed or conflicting
+// wording waiting beside the one in force, or "". Approving then would create work against wording about to change (#631).
+func (item story) pendingRequirement(ids []string) string {
+	for _, id := range ids {
+		found, exists := item.requirementByID(id)
+		if !exists {
+			continue
+		}
+		latest := found.current()
+		if latest.Revision != found.effective().Revision && latest.Status != requirementRejected {
+			return id
+		}
+	}
+	return ""
+}
+
 // effectiveAt maps each pass pin, a revision count, to the revision that was effective when the pass read it.
 func (item story) effectiveAt(read map[string]int) map[string]int {
 	effective := make(map[string]int, len(read))

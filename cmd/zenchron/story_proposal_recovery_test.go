@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -44,5 +45,25 @@ func TestStaleProposalApprovalIsRejectedAndInterruptedApprovalRecovers(t *testin
 	if recovered.Proposals[0].Status != proposalApproved || recovered.Proposals[0].ObjectiveID != approved.Proposals[0].ObjectiveID ||
 		recovered.Proposals[0].Title != "Payments" || recovered.Proposals[0].DecidedBy != work.CreatedBy {
 		t.Fatalf("interrupted approval was not recovered as approved: %#v", recovered.Proposals[0])
+	}
+}
+
+// #631: a proposal cannot be approved while one of its requirements has a conflicting revision waiting for a decision.
+func TestProposalApprovalWaitsForPendingRequirementRevision(t *testing.T) {
+	harness := newGraphHarness(t)
+	item, confirmed, _ := proposalStory(t, harness)
+	proposals := "/api/v1/stories/" + item.ID + "/proposals"
+	proposal := decodeStory(t, harness.call(http.MethodPost, proposals, `{"title":"Payments","requirement_ids":["`+confirmed+`"]}`)).Proposals[0]
+	conflictWith(t, harness, item.ID, confirmed, "Eleven payment methods")
+	response := harness.call(http.MethodPost, proposals+"/"+proposal.ID+"/approve", `{"expected_revision":1}`)
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "requirement "+confirmed+" has a proposed or conflicting revision") {
+		t.Fatalf("approving with a pending conflicting revision = %d %s, want 409 naming the requirement", response.Code, response.Body.String())
+	}
+	if _, exists := harness.store.graphs.objectives.get(proposal.ID); exists {
+		t.Fatal("a blocked approval created a work item")
+	}
+	harness.call(http.MethodPatch, "/api/v1/stories/"+item.ID+"/requirements/"+confirmed, `{"status":"rejected","expected_revision":3}`)
+	if response := harness.call(http.MethodPost, proposals+"/"+proposal.ID+"/approve", `{"expected_revision":1}`); response.Code != http.StatusCreated {
+		t.Fatalf("approving once the conflict was rejected = %d %s, want 201", response.Code, response.Body.String())
 	}
 }
