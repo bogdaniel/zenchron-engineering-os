@@ -52,7 +52,7 @@ func (store *storyStore) requestDiscovery(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if slices.ContainsFunc(item.Discoveries, func(pass storyDiscovery) bool {
-		return pass.Status == "running" || pass.Status == discoveryWaiting
+		return pass.Status == "running" || pass.Status == decisionWaiting
 	}) {
 		http.Error(w, "a discovery pass is already running or waiting for a decision on this story", http.StatusConflict)
 		return
