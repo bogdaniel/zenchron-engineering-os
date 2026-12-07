@@ -57,7 +57,7 @@ type decompositionResult struct {
 		Description string   `json:"description"`
 		DependsOn   []string `json:"depends_on"`
 		Subtasks    []string `json:"subtasks"`
-		// Rationale says why the Task is needed; ExistingIssue reuses an open GitHub issue instead of a new item.
+		// Rationale says why the Task is needed; ExistingIssue reuses an existing GitHub issue, open or closed, instead of a new item.
 		Rationale     string `json:"rationale"`
 		ExistingIssue int    `json:"existing_issue"`
 	} `json:"tasks"`
@@ -287,6 +287,9 @@ func (store *objectiveStore) admitDecompositions() {
 	}
 }
 
+// reusedIssuesReadTimeout bounds every GitHub read for one decomposition's reused issues together.
+const reusedIssuesReadTimeout = 15 * time.Second
+
 // readReusedIssues reads, without any store lock, the existing issues a succeeded result reuses from the run's
 // repository. An issue that cannot be read (or is a pull request) is left out, so admission refuses it.
 func (store *objectiveStore) readReusedIssues(run agentRun) map[int]gitHubIssue {
@@ -296,11 +299,14 @@ func (store *objectiveStore) readReusedIssues(run agentRun) map[int]gitHubIssue 
 	if run.Status != "succeeded" || err != nil || result.Decomposition == nil || !isGitHub {
 		return read
 	}
+	// One deadline for all reads, so a slow GitHub cannot hold the objectives listing that admits the pass.
+	ctx, cancel := context.WithTimeout(context.Background(), reusedIssuesReadTimeout)
+	defer cancel()
 	for _, task := range result.Decomposition.Tasks {
 		if task.ExistingIssue <= 0 {
 			continue
 		}
-		issue, err := store.runs.registry.github.issue(context.Background(), owner, repository, task.ExistingIssue)
+		issue, err := store.runs.registry.github.issue(ctx, owner, repository, task.ExistingIssue)
 		if err == nil && issue.PullRequest == nil && issue.Number == task.ExistingIssue {
 			read[task.ExistingIssue] = issue
 		}
