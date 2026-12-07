@@ -264,6 +264,10 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
         structure.getByRole('button', { name: 'Refresh GitHub issue acme/shop#101' })]) {
         expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       }
+      const conflictBox = (await conflict.boundingBox())!;
+      for (const name of ['Keep GitHub version', 'Re-apply Zenchron version']) {
+        expect((await conflict.getByRole('button', { name }).boundingBox())!.width).toBeGreaterThan(conflictBox.width - 30);
+      }
     }
     await expectStableCapture(page, conflict, `objective-live-issue-conflict-${viewport.width}.png`);
   });
@@ -301,6 +305,8 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
         expect(box.x).toBeLessThan(structureBox!.x + 30);
         expect(box.width).toBeGreaterThan(structureBox!.width - 60);
       }
+      const check = structure.getByRole('button', { name: 'Run AI acceptance check' });
+      expect((await check.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
     await expectStableCapture(page, structure.getByText('Completed, not yet accepted'), `objective-live-acceptance-pending-${viewport.width}.png`);
   });
