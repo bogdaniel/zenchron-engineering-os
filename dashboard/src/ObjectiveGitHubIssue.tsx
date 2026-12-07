@@ -12,10 +12,50 @@ async function send(path: string, body?: unknown) {
   if (!response.ok) throw new Error((await response.text()).trim() || `Request failed (${response.status})`);
 }
 
+const summaryLength = 160;
+
+/** Short plain text of an issue or item version, without Zenchron's hidden marker comment. */
+function summarize(text: string) {
+  const plain = text.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ').trim();
+  return plain.length > summaryLength ? `${plain.slice(0, summaryLength)}…` : plain || '(empty)';
+}
+
+/** Both versions of an issue edited on GitHub after Zenchron wrote it, and the person's two choices. */
+function IssueTextConflict({ zenchron, github, since, disabledReason, resolving, onResolve }: {
+  zenchron: { title: string; text: string }; github: { title: string; text: string }; since: string;
+  disabledReason?: string; resolving: string; onResolve: (keep: 'github' | 'zenchron') => void;
+}) {
+  return <div className="objective-github-conflict" role="group" aria-label="GitHub issue text conflict">
+    <Text size="xs" role="status">Edited on GitHub{since && ` (seen ${new Date(since).toLocaleString()})`}. Zenchron will not
+      overwrite it until you choose a version.</Text>
+    <dl>
+      <dt>Zenchron</dt><dd>“{zenchron.title}” · {summarize(zenchron.text)}</dd>
+      <dt>GitHub</dt><dd>“{github.title}” · {summarize(github.text)}</dd>
+    </dl>
+    <span className="objective-github-conflict-actions">
+      <Button size="compact-xs" variant="light" disabled={Boolean(disabledReason || resolving)} title={disabledReason}
+        loading={resolving === 'github'} onClick={() => onResolve('github')}>Keep GitHub version</Button>
+      <Button size="compact-xs" variant="light" disabled={Boolean(disabledReason || resolving)} title={disabledReason}
+        loading={resolving === 'zenchron'} onClick={() => onResolve('zenchron')}>Re-apply Zenchron version</Button>
+    </span>
+  </div>;
+}
+
+/** Mock only: an illustrative, disabled conflict so the state can be reviewed without GitHub. */
+export function MockGitHubIssueConflict({ item }: { item: Objective }) {
+  return <span className="objective-github-issue">
+    <small>Not linked. Illustration of an issue edited on GitHub:</small>
+    <IssueTextConflict zenchron={{ title: item.title, text: item.description }}
+      github={{ title: `${item.title} (edited on GitHub)`, text: 'Text someone changed directly on GitHub.' }} since=""
+      disabledReason="Unavailable in Mock: conflicts are resolved in Live only." resolving="" onResolve={() => undefined} />
+  </span>;
+}
+
 /** The GitHub issue that tracks a work item, as last observed, with a refresh (#628). */
 export function GitHubIssueSummary({ item, onChanged }: { item: Objective; onChanged: () => void }) {
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [resolving, setResolving] = useState('');
   const issue = item.github_issue;
   if (!issue) return null;
   if (issue.pending) {
@@ -35,12 +75,31 @@ export function GitHubIssueSummary({ item, onChanged }: { item: Objective; onCha
       setRefreshing(false);
     }
   }
+  async function resolve(keep: 'github' | 'zenchron') {
+    setResolving(keep);
+    setError('');
+    try {
+      await send(`/api/v1/objectives/${encodeURIComponent(item.id)}/github-issue/resolve`, { keep });
+      onChanged();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not resolve the GitHub issue conflict.');
+    } finally {
+      setResolving('');
+    }
+  }
   return <span className="objective-github-issue">
     <a href={issue.url} target="_blank" rel="noreferrer">{issue.repository}#{issue.number}</a>
     <Badge size="xs" variant="light" color={issue.state === 'closed' ? 'gray' : 'teal'}>{issue.state}</Badge>
     <small>“{issue.title}” · synced {new Date(issue.synced_at).toLocaleString()}
       {issue.parent_issue > 0 && ` · sub-issue of #${issue.parent_issue}`}</small>
     {issue.sub_issue_problem && <small role="status">{issue.sub_issue_problem}</small>}
+    {issue.sync_state === 'conflict' && <IssueTextConflict zenchron={{ title: item.title, text: item.description }}
+      github={{ title: issue.github_title, text: issue.github_body }} since={issue.conflict_at} resolving={resolving}
+      onResolve={(keep) => void resolve(keep)} />}
+    {issue.sync_state === 'unknown' && <small role="status">Created before edit detection: GitHub edits cannot be detected
+      until you adopt its current text.{' '}
+      <Button size="compact-xs" variant="subtle" loading={resolving === 'github'} disabled={Boolean(resolving)}
+        onClick={() => void resolve('github')}>Adopt GitHub text</Button></small>}
     <Button size="compact-xs" variant="subtle" loading={refreshing} onClick={() => void refresh()}
       aria-label={`Refresh GitHub issue ${issue.repository}#${issue.number}`}>Refresh</Button>
     {error && <Text role="alert" className="form-error">{error}</Text>}
