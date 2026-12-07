@@ -51,10 +51,21 @@ func (store *storyStore) requestDiscovery(w http.ResponseWriter, r *http.Request
 	if !store.writableLocked(w, r, item.ProductID) {
 		return
 	}
-	if slices.ContainsFunc(item.Discoveries, func(pass storyDiscovery) bool { return pass.Status == "running" }) {
-		http.Error(w, "a discovery pass is already running for this story", http.StatusConflict)
+	if slices.ContainsFunc(item.Discoveries, func(pass storyDiscovery) bool {
+		return pass.Status == "running" || pass.Status == discoveryWaiting
+	}) {
+		http.Error(w, "a discovery pass is already running or waiting for a decision on this story", http.StatusConflict)
 		return
 	}
+	store.startDiscoveryLocked(w, r, item, item, profile, project, storyDiscovery{
+		WorkflowID: strings.TrimSpace(input.WorkflowID), WorkflowVersion: version, Guidance: guidance})
+}
+
+// startDiscoveryLocked queues a discovery run over item and records pass (its workflow fields set by the caller)
+// on it; previous is the stored story restored when persisting fails. The caller holds store.mu.
+func (store *storyStore) startDiscoveryLocked(w http.ResponseWriter, r *http.Request, item, previous story,
+	profile agentProfile, project projectRecord, pass storyDiscovery) {
+	access := accessFor(r)
 	run, status, message := store.runs.enqueue(agentRun{AgentID: profile.ID, AgentName: profile.Name, ProjectID: project.ID,
 		ProjectName: project.Name, Repository: project.GitRemote, BaseBranch: project.Branch, WorkerID: project.WorkerID,
 		WorkerName: project.WorkerName, Provider: profile.Provider, Profile: &profile, CreatedBy: access.user,
@@ -63,11 +74,9 @@ func (store *storyStore) requestDiscovery(w http.ResponseWriter, r *http.Request
 		http.Error(w, message, status)
 		return
 	}
-	previous := item
-	item.Discoveries = append(slices.Clone(item.Discoveries), storyDiscovery{RunID: run.ID, AgentName: profile.Name,
-		EntryCount: len(item.Entries), RequirementRevisions: item.requirementRevisions(),
-		WorkflowID: strings.TrimSpace(input.WorkflowID), WorkflowVersion: version, Guidance: guidance,
-		RequestedBy: cmp.Or(access.user, "local"), CreatedAt: time.Now().UTC(), Status: "running"})
+	pass.RunID, pass.AgentName, pass.EntryCount, pass.RequirementRevisions = run.ID, profile.Name, len(item.Entries), item.requirementRevisions()
+	pass.RequestedBy, pass.CreatedAt, pass.Status = cmp.Or(access.user, "local"), time.Now().UTC(), "running"
+	item.Discoveries = append(slices.Clone(item.Discoveries), pass)
 	store.items[item.ID] = item
 	if err := store.persistLocked(); err != nil {
 		store.items[item.ID] = previous
@@ -99,6 +108,8 @@ func (store *storyStore) admitDiscoveriesLocked(item *story) bool {
 		switch {
 		case !exists || run.Status != "succeeded":
 			pass.Status, pass.Problems = "failed", []string{"The discovery run did not finish: " + cmp.Or(run.Error, run.Status, "it no longer exists")}
+		case err == nil && result.Discovery == nil && result.DecisionRequest != nil:
+			pass.waitForDecision(result.DecisionRequest.Question, result.DecisionRequest.Options)
 		case err != nil || result.Discovery == nil:
 			pass.Status, pass.Problems = "failed", []string{"The agent reported no discovery result: " + cmp.Or(errorText(err), "the result carried none")}
 		default:
