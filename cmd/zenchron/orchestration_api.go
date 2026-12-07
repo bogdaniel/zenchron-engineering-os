@@ -158,7 +158,7 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if capacity != "" {
-		http.Error(w, capacity, http.StatusInsufficientStorage)
+		http.Error(w, capacity, http.StatusConflict)
 		return
 	}
 	plan := objectivePlan{ObjectiveID: item.ID, ProjectID: project.ID, Repository: project.GitRemote, SourceCommit: project.Head,

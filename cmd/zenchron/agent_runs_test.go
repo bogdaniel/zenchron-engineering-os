@@ -390,8 +390,36 @@ func TestMaximalGraphGrowthFitsItsBound(t *testing.T) {
 		t.Fatalf("approval without room = %d %s", response.Code, response.Body.String())
 	}
 	if response := harness.call(http.MethodPost, "/api/v1/objectives/"+harness.objectiveID+"/plans",
-		`{"project_id":"`+testProjectID+`"}`); response.Code != http.StatusInsufficientStorage {
+		`{"project_id":"`+testProjectID+`"}`); response.Code != http.StatusConflict {
 		t.Fatalf("plan proposal without room = %d %s", response.Code, response.Body.String())
+	}
+	// Finished graphs release their reserve: with one unfinished graph using the room, cancelling it admits a proposal.
+	harness.store.graphs.mu.Lock()
+	harness.store.graphs.persistedBytes = 0
+	harness.store.graphs.mu.Unlock()
+	if code := harness.call(http.MethodPost, harness.approvePath(proposed.Revision), "").Code; code == http.StatusAccepted {
+		harness.answerSourceCheck(commit(9))
+	}
+	if code := harness.call(http.MethodPost, harness.approvePath(proposed.Revision), "").Code; code != http.StatusCreated {
+		t.Fatalf("approval with room = %d", code)
+	}
+	started := harness.graph()
+	harness.store.graphs.mu.Lock()
+	harness.store.graphs.persistedBytes = maxGraphStateFileSize - 2*maxGraphGrowthBytes - maxStoredPlanBytes + 1
+	full := harness.store.graphs.historyFullLocked()
+	harness.store.graphs.mu.Unlock()
+	if started.Status == "" || full == "" {
+		t.Fatalf("with the room held by graph %q (%s), capacity = %q", started.ID, started.Status, full)
+	}
+	if code := harness.call(http.MethodPost, "/api/v1/work-graphs/"+started.ID+"/cancel", "").Code; code != http.StatusOK {
+		t.Fatalf("cancel = %d", code)
+	}
+	harness.store.graphs.mu.Lock()
+	harness.store.graphs.persistedBytes = maxGraphStateFileSize - 2*maxGraphGrowthBytes - maxStoredPlanBytes + 1
+	full = harness.store.graphs.historyFullLocked()
+	harness.store.graphs.mu.Unlock()
+	if full != "" {
+		t.Fatalf("a cancelled graph still holds its reserve: %q", full)
 	}
 }
 

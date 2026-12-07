@@ -51,7 +51,8 @@ const (
 	maxMessageRecipients = 16
 	maxMessageFile       = 500
 	// maxGraphGrowthBytes bounds how much one unfinished graph can still add to the snapshot: maxGraphMessages messages
-	// at their largest, measured by TestMaximalGraphGrowthFitsItsBound. Approval and plan proposals reserve it for every
+	// at their largest, measured by TestMaximalGraphGrowthFitsItsBound at about 3.9 MB. Unit state still growing (at most
+	// maxUnitRuns run ids and a failure text per unit, about 7 KB in all) fits in the remaining margin. Approval and plan proposals reserve it for every
 	// graph that can still change (#743).
 	maxGraphGrowthBytes = 4 << 20
 	// maxStoredPlanBytes bounds one stored plan revision, measured by the same test.
@@ -276,13 +277,14 @@ func (graph *workGraph) unit(key string) *workUnit {
 // add appends an immutable message and returns the position after it.
 func (graph *workGraph) add(message graphMessage) int {
 	message.ID = fmt.Sprintf("%s-%d", graph.ID[:8], len(graph.Messages)+1)
+	// Callers validate their inputs well below these bounds; truncation here is the backstop that makes growth finite.
 	message.Title, message.Body = truncateUTF8(message.Title, maxMessageTitle), truncateUTF8(message.Body, maxMessageBody)
 	message.File = truncateUTF8(message.File, maxMessageFile)
 	message.Notes = slices.Clone(message.Notes[:min(len(message.Notes), maxMessageNotes)])
 	for index := range message.Notes {
 		message.Notes[index] = truncateUTF8(message.Notes[index], maxMessageNote)
 	}
-	message.To = message.To[:min(len(message.To), maxMessageRecipients)]
+	message.To = slices.Clone(message.To[:min(len(message.To), maxMessageRecipients)])
 	message.CreatedAt = time.Now().UTC()
 	graph.Messages = append(graph.Messages, message)
 	return len(graph.Messages)
