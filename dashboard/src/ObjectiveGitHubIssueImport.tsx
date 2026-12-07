@@ -22,6 +22,7 @@ export function GitHubIssueImport({ item, live, onChanged }: { item: Objective; 
   const [error, setError] = useState('');
   const [imported, setImported] = useState<Objective[]>([]);
   const [saving, setSaving] = useState(false);
+  const [open, setOpen] = useState(false);
   const unavailable = live ? undefined : 'Unavailable in Mock: issues are imported in Live only.';
 
   async function submit() {
@@ -48,7 +49,15 @@ export function GitHubIssueImport({ item, live, onChanged }: { item: Objective; 
     }
   }
 
+  if (!open) {
+    return <span className="objective-github-import-closed">
+      <Button size="compact-xs" variant="subtle" aria-expanded={false} disabled={Boolean(unavailable)}
+        onClick={() => setOpen(true)}>Import GitHub issues…</Button>
+      {unavailable && <Text size="xs" c="dimmed">Live only</Text>}
+    </span>;
+  }
   return <div className="objective-github-import" role="group" aria-label="Import GitHub issues">
+    <Button size="compact-xs" variant="subtle" aria-expanded onClick={() => setOpen(false)}>Hide issue import</Button>
     <Select size="xs" label="Product repository" data={options} value={projectID || null} disabled={Boolean(unavailable)}
       onChange={(value) => setProjectID(value ?? '')}
       placeholder={options.length || !live ? 'Choose a GitHub repository' : 'No GitHub repository linked to this product'} />

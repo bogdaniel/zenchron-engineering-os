@@ -103,18 +103,19 @@ test('Live Structure imports GitHub issues as Tasks and shows refusals', async (
     // The same URL is a same-document navigation; reload so each viewport starts with an empty form.
     await page.reload();
     await page.getByRole('tab', { name: 'Structure', exact: true }).click();
+    await page.getByRole('region', { name: 'Structure' }).getByRole('button', { name: 'Import GitHub issues…' }).click();
     const control = page.getByRole('region', { name: 'Structure' }).getByRole('group', { name: 'Import GitHub issues' });
     await control.getByRole('combobox', { name: 'Product repository' }).click();
     await page.getByRole('option', { name: 'github.com/acme/shop' }).click();
     const numbers = control.getByRole('textbox', { name: 'Issue numbers' });
     await numbers.fill('7, x');
-    await control.getByRole('button', { name: 'Import GitHub issues' }).click();
+    await control.getByRole('button', { name: 'Import GitHub issues', exact: true }).click();
     await expect(control.getByRole('alert')).toHaveText('Issue numbers must be positive whole numbers.');
     await numbers.fill('9, 7');
-    await control.getByRole('button', { name: 'Import GitHub issues' }).click();
+    await control.getByRole('button', { name: 'Import GitHub issues', exact: true }).click();
     await expect(control.getByRole('alert')).toContainText('acme/shop#9 already tracks "Reports"');
     await numbers.fill('7, 7');
-    await control.getByRole('button', { name: 'Import GitHub issues' }).click();
+    await control.getByRole('button', { name: 'Import GitHub issues', exact: true }).click();
     await expect(control.getByRole('status')).toHaveText('Imported 1 Task: #7 Payments');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
     await control.screenshot({ path: testInfo.outputPath(`github-issue-import-${viewport.width}.png`) });
@@ -130,7 +131,7 @@ test('Mock Structure shows the GitHub issue import disabled', async ({ page }) =
   localURL.hash = '#objectives';
   await page.goto(localURL.toString());
   await page.getByRole('tab', { name: 'Structure', exact: true }).click();
-  const control = page.getByRole('group', { name: 'Import GitHub issues' });
-  await expect(control.getByRole('button', { name: 'Import GitHub issues' })).toBeDisabled();
-  await expect(control.getByRole('button', { name: 'Import GitHub issues' })).toHaveAttribute('title', /Unavailable in Mock/);
+  // Mock offers only the closed, disabled control with a visible reason; nothing can be imported.
+  await expect(page.getByRole('button', { name: 'Import GitHub issues…' })).toBeDisabled();
+  await expect(page.getByText('Live only')).toBeVisible();
 });
