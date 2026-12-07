@@ -126,6 +126,8 @@ flowchart LR
 - Only the latest `proposed` revision can be approved. Approval is refused with 409 while another plan of the objective
   is executing; that graph must be cancelled first. Proposing a plan identical to the executing one returns the
   approved revision and creates nothing. Approving an approved revision returns its graph.
+- Only a person resolves a decision request: a caller naming a delivery delegation (`as_delegate`), or one neither
+  signed in nor local, is refused with 403 and the request stays open.
 - Conflicting findings (#731): a review finding is not sent back as another remediation pass when all of these
   hold:
   - the producer's latest pass addressed a finding from a different reviewer, the final review or the operator
@@ -254,7 +256,7 @@ Focused Go tests, through the HTTP API with a fake GitHub (`go test ./cmd/zenchr
 | `TestWorkGraphRecoversAfterRestartWithoutQueueingWorkTwice` | Restart recovery and adoption of an unrecorded run |
 | `TestIntegrationConflictGoesToItsOwnerAndStaleInputsFailVisibly` | Conflict routing, re-integration, stale inputs, unit retry |
 | `TestIntegrationWaitsForRetriedTransitiveProducer` | Integration waits while a retried transitive producer is queued and uses its new branch with its new admitted commit |
-| `TestDecisionRequestBlocksItsUnitUntilAPersonResolvesIt`, `TestOnlyAnAuthorizedPersonCanResolveADecision` | Durable decisions, resume, and who may resolve |
+| `TestDecisionRequestBlocksItsUnitUntilAPersonResolvesIt`, `TestOnlyAnAuthorizedPersonCanResolveADecision` | Durable decisions, resume, and who may resolve; `TestConflictingFindingsAskAPersonInsteadOfSpendingAttempts` also checks that a delegate (`as_delegate`) or an unauthenticated remote caller is refused with 403 |
 | `TestCancellingAGraphStopsItsRunsAndFailedUnitsBlockTheirDependents`, `TestCancelledGraphFollowsItsRunningRunUntilItStops` | Cancellation and failure propagation |
 | `TestPublicationPassIsBoundToTheReviewedCommitAndAFailedPushIsRetried` | Only the reviewed commit is published; a failed push is retried |
 | `TestAdoptedReviewRunDoesNotInheritTheVerdictOfTheRoundBeforeIt` | A verdict from before a crash cannot approve a newer candidate |

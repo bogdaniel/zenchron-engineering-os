@@ -68,6 +68,23 @@ func TestConflictingFindingsAskAPersonInsteadOfSpendingAttempts(t *testing.T) {
 		t.Fatal("the decision request did not survive a restart")
 	}
 	path := "/api/v1/work-graphs/" + graph.ID + "/decisions/" + request.ID
+	// An agent acting under a delivery delegation cannot settle it, in the body or the query.
+	for _, attempt := range []struct{ path, body string }{
+		{path, `{"resolution":"Keep the clamp.","as_delegate":"Claude Code (agent)"}`},
+		{path + "?as_delegate=Claude%20Code%20(agent)", `{"resolution":"Keep the clamp."}`},
+	} {
+		if code := harness.call(http.MethodPost, attempt.path, attempt.body).Code; code != http.StatusForbidden {
+			t.Fatalf("delegate resolution = %d, want 403", code)
+		}
+	}
+	// Nor can an unauthenticated caller from another machine.
+	if code := harness.callFrom("203.0.113.10:41000", http.MethodPost, path, `{"resolution":"Keep the clamp."}`).Code; code != http.StatusForbidden {
+		t.Fatalf("remote unauthenticated resolution = %d, want 403", code)
+	}
+	held := harness.graph()
+	if _, open := held.openDecision("api"); !open {
+		t.Fatal("a refused caller resolved the decision")
+	}
 	if code := harness.call(http.MethodPost, path, `{"resolution":"Keep the two-line clamp; the full-text finding does not apply."}`).Code; code != http.StatusOK {
 		t.Fatalf("resolve = %d", code)
 	}
