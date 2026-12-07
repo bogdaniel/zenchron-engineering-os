@@ -126,12 +126,16 @@ function AppendEntry({ story, onSaved }: { story: Story; onSaved: (story: Story)
  */
 export function WorkspaceStories({ productID, sample }: { productID: string; sample?: typeof storyPreview }) {
   const queryClient = useQueryClient();
-  const queryKey = ['stories', productID];
+  const [search, setSearch] = useState('');
+  const query = search.trim();
+  const queryKey = ['stories', productID, query];
   // While a discovery pass runs, reread so its admitted result appears without a manual reload.
   const stories = useQuery({ queryKey, retry: false, enabled: !sample,
+    placeholderData: (previous) => previous,
     refetchInterval: (query) => query.state.data?.some((story) => story.discoveries.some((pass) => pass.status === 'running')) ? 3_000 : false,
     queryFn: () =>
-    request(`/api/v1/products/${encodeURIComponent(productID)}/stories`, z.array(storySchema)) });
+    request(`/api/v1/products/${encodeURIComponent(productID)}/stories${query ? `?q=${encodeURIComponent(query)}` : ''}`,
+      z.array(storySchema)) });
   const [selectedID, setSelectedID] = useState('');
   // Existing work items a proposal can add its requirements to instead of creating one (#623).
   const workItems = useQuery({ queryKey: ['product-work-items', productID], retry: false, enabled: !sample,
@@ -140,12 +144,17 @@ export function WorkspaceStories({ productID, sample }: { productID: string; sam
   const [title, setTitle] = useState('');
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
-  const list = sample?.stories ?? stories.data;
+  // Mock filters its sample locally, the same way the control plane matches a title or entry text.
+  const lowered = query.toLowerCase();
+  const list = sample ? sample.stories.filter((story) => !lowered || [story.title, ...story.entries.map((entry) => entry.text)]
+    .some((text) => text.toLowerCase().includes(lowered))) : stories.data;
   const selected = list?.find((story) => story.id === selectedID) ?? list?.[0];
 
   const store = (story: Story) => {
-    queryClient.setQueryData<Story[]>(queryKey, (current = []) =>
+    queryClient.setQueryData<Story[]>(['stories', productID, ''], (current = []) =>
       [story, ...current.filter((item) => item.id !== story.id)]);
+    // Filtered listings are reread, since the change may make a story match or stop matching.
+    void queryClient.invalidateQueries({ queryKey: ['stories', productID], predicate: (cached) => cached.queryKey[2] !== '' });
     setSelectedID(story.id);
     // Coverage is derived from the stories (requirements, change requests), so it is read again after any change.
     void queryClient.invalidateQueries({ queryKey: ['coverage', story.product_id] });
@@ -183,10 +192,12 @@ export function WorkspaceStories({ productID, sample }: { productID: string; sam
         {error && <p role="alert" className="work-unit-failure">{error}</p>}
       </form>
       </fieldset>
+      <TextInput size="xs" type="search" label="Search stories" value={search} maxLength={200}
+        placeholder="Title or entry text" onChange={(event) => setSearch(event.currentTarget.value)} />
       {list?.length ? <ul aria-label="Stories">{list.map((story) => <li key={story.id}>
         <button type="button" aria-pressed={story.id === selected?.id} onClick={() => setSelectedID(story.id)}>
           <b>{story.title}</b><small>{story.entries.length} entries · {new Date(story.updated_at).toLocaleDateString()}</small>
-        </button></li>)}</ul> : <p>No stories yet. Start one to record a client conversation.</p>}
+        </button></li>)}</ul> : <p>{query ? 'No stories match this search.' : 'No stories yet. Start one to record a client conversation.'}</p>}
     </div>
     {selected && <section className="workspace-story-detail" aria-label={`Story ${selected.title}`}>
       <h4>{selected.title}</h4>
