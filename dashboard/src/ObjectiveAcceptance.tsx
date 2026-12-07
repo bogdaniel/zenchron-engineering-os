@@ -13,8 +13,8 @@ function AcceptanceCheck({ item, live, onChanged }: { item: Objective; live: boo
       ? `${met} of ${latest.verdicts.length} criteria met` : latest.status === 'running' ? 'running…' : latest.problems.join(' ')}</small>}
     {latest?.verdicts.filter((verdict) => !verdict.met).map((verdict) => <small key={verdict.criterion}>Not met: {verdict.criterion}
       {verdict.evidence && ` (${verdict.evidence})`}</small>)}
-    {live && <Button size="compact-xs" variant="subtle" onClick={() => setOpen(!open)}>{open ? 'Hide AI check' : 'Run AI acceptance check'}</Button>}
-    {live && open && <ReadOnlyRunRequest productID={item.product_id} label="Check acceptance" agentLabel="Checking agent (read-only)"
+    {live && !item.acceptance && <Button size="compact-xs" variant="light" onClick={() => setOpen(!open)}>{open ? 'Hide AI check' : 'Run AI acceptance check'}</Button>}
+    {live && !item.acceptance && open && <ReadOnlyRunRequest productID={item.product_id} label="Check acceptance" agentLabel="Checking agent (read-only)"
       scope="acceptance" running={latest?.status === 'running'} onStart={async (input) => {
         const response = await fetch(`/api/v1/objectives/${encodeURIComponent(item.id)}/acceptance-check`, { method: 'POST',
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });

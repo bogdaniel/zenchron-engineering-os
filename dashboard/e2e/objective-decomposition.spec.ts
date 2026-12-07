@@ -101,7 +101,8 @@ test('Live decomposition waits for a person decision and resumes with the answer
 
   const decision = dialog.getByRole('group', { name: 'Decision needed: E2E: which payment provider?' });
   await expect(decision).toBeVisible({ timeout: 90_000 });
-  await expect(dialog.getByText('waiting_for_decision', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('waiting for decision', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Waiting for your decision' })).toBeDisabled();
   await expect(decision.getByRole('button', { name: 'Invoices' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('decomposition-decision-desktop.png') });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -115,7 +116,7 @@ test('Live decomposition waits for a person decision and resumes with the answer
   await expect(dialog.getByRole('list', { name: 'Proposed Tasks' }).getByRole('listitem')).toHaveCount(2, { timeout: 90_000 });
   await expect(dialog.getByRole('group', { name: /Decision needed/ })).toHaveCount(0);
   await dialog.getByRole('checkbox', { name: 'Approve E2E catalog task' }).check();
-  await dialog.getByRole('button', { name: 'Approve 1 selected Tasks' }).click();
+  await dialog.getByRole('button', { name: 'Approve 1 selected Task' }).click();
   await expect(dialog.getByRole('list', { name: 'Proposed Tasks' }).getByRole('listitem').filter({ hasText: 'E2E catalog task' }))
     .toContainText('Approved by', { timeout: 15_000 });
 });

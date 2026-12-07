@@ -345,6 +345,7 @@
 .objective-preview-overview .objective-structure li::before { content: none; }
 .objective-structure ul { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .objective-structure-link { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 1px 4px; border: 1px solid #2e2b41; border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.objective-structure-link .work-item-kind { flex: 0 0 auto; }
 .objective-structure-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .objective-structure-link:focus-visible { outline: 2px solid #a36bff; outline-offset: 1px; }
 .objective-structure-missing { color: #908a9d; }

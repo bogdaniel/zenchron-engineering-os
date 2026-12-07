@@ -12,8 +12,8 @@ import { storyRequest } from './storiesData';
  * Starts a non-code agent pass (story discovery, Objective decomposition): a read-only agent on an online checkout
  * of the product's repositories. Live only; the server repeats every check.
  */
-export function ReadOnlyRunRequest({ productID, running, label, agentLabel, scope, onStart }: {
-  productID: string; running: boolean; label: string; agentLabel: string;
+export function ReadOnlyRunRequest({ productID, running, waiting = false, label, agentLabel, scope, onStart }: {
+  productID: string; running: boolean; waiting?: boolean; label: string; agentLabel: string;
   /** Workflows of this purpose may steer the pass; 'specification' runs a file-writing agent with no workflow. */
   scope: 'discovery' | 'decomposition' | 'acceptance' | 'specification';
   onStart: (input: { agent_id: string; project_id: string; workflow_id?: string }) => Promise<void>;
@@ -60,8 +60,8 @@ export function ReadOnlyRunRequest({ productID, running, label, agentLabel, scop
     {scope !== 'specification' && <Select size="xs" label={`${scope[0].toUpperCase()}${scope.slice(1)} workflow (optional)`}
       data={workflowOptions} value={workflowID || null} clearable onChange={(value) => setWorkflowID(value ?? '')}
       placeholder={workflowOptions.length ? 'None' : `No ${scope} workflows saved`} />}
-    <Button type="submit" size="xs" loading={saving} disabled={!agentID || !projectID || running}>
-      {running ? 'Agent pass running…' : label}</Button>
+    <Button type="submit" size="xs" loading={saving} disabled={!agentID || !projectID || running || waiting}>
+      {waiting ? 'Waiting for your decision' : running ? 'Agent pass running…' : label}</Button>
     {error && <p role="alert" className="work-unit-failure">{error}</p>}
   </form>;
 }
