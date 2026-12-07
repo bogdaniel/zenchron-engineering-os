@@ -131,4 +131,9 @@ test('Live related work items link from the Structure card', async ({ page }) =>
   await expect(structure).toContainText('Related (1)');
   await structure.getByRole('button', { name: /Search/ }).click();
   await expect(page.locator('.objective-detail-head h3')).toContainText('Search');
+  // The link shows on the linked item too, and leads back.
+  const back = page.getByRole('region', { name: 'Structure' });
+  await expect(back).toContainText('Related (1)');
+  await back.getByRole('button', { name: /Catalog/ }).click();
+  await expect(page.locator('.objective-detail-head h3')).toContainText('Catalog');
 });

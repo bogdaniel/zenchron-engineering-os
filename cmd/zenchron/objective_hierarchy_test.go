@@ -231,4 +231,11 @@ func TestRelatedWorkItemsLinkWithoutOrdering(t *testing.T) {
 	if code, _, _ := send(t, server, http.MethodPatch, "/api/v1/objectives/"+first.ID, `{"product_id":"`+product.ID+`"}`); code != http.StatusBadRequest {
 		t.Fatalf("moving an item away from a related one = %d, want 400", code)
 	}
+	// An item that names no link itself still cannot leave an item that links to it.
+	_, third, _ := send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Reports","kind":"task"}`)
+	send(t, server, http.MethodPost, "/api/v1/objectives", `{"title":"Exports","kind":"task","related":["`+third.ID+`"]}`)
+	if code, _, text := send(t, server, http.MethodPatch, "/api/v1/objectives/"+third.ID, `{"product_id":"`+product.ID+`"}`); code != http.StatusBadRequest ||
+		!strings.Contains(text, "related") {
+		t.Fatalf("moving an item another links to = %d %s, want 400 naming related items", code, text)
+	}
 }

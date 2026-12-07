@@ -475,7 +475,7 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 	}
 	if item.ProductID != previous.ProductID && store.hasRelationOutsideProductLocked(id, item.ProductID) {
 		store.mu.Unlock()
-		http.Error(w, "move child work items before changing the product", http.StatusBadRequest)
+		http.Error(w, "move child, dependent and related work items before changing the product", http.StatusBadRequest)
 		return
 	}
 	if item.Status == "completed" {
