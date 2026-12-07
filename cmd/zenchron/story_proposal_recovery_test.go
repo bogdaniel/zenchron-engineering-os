@@ -62,7 +62,10 @@ func TestProposalApprovalWaitsForPendingRequirementRevision(t *testing.T) {
 	if _, exists := harness.store.graphs.objectives.get(proposal.ID); exists {
 		t.Fatal("a blocked approval created a work item")
 	}
-	harness.call(http.MethodPatch, "/api/v1/stories/"+item.ID+"/requirements/"+confirmed, `{"status":"rejected","expected_revision":3}`)
+	if response := harness.call(http.MethodPatch, "/api/v1/stories/"+item.ID+"/requirements/"+confirmed,
+		`{"status":"rejected","expected_revision":3}`); response.Code < 200 || response.Code > 299 {
+		t.Fatalf("rejecting the conflicting revision = %d %s, want 2xx", response.Code, response.Body.String())
+	}
 	if response := harness.call(http.MethodPost, proposals+"/"+proposal.ID+"/approve", `{"expected_revision":1}`); response.Code != http.StatusCreated {
 		t.Fatalf("approving once the conflict was rejected = %d %s, want 201", response.Code, response.Body.String())
 	}
