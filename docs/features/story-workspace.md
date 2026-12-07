@@ -16,7 +16,8 @@ flowchart LR
   Tab -->|"POST /api/v1/stories/{id}/entries"| API
   API -->|"product.visible(access); archived → 409"| Products[(products.json)]
   API -->|"append, then atomic snapshot write"| Stories[(stories.json)]
-  Tab -->|"POST /api/v1/stories/{id}/discovery · agent_id, project_id"| API
+  Tab -->|"POST /api/v1/stories/{id}/discovery · agent_id, project_id, as_delegate?"| API
+  API -->|"as_delegate: active product delivery delegation, else 403"| Products
   API -->|"enqueue read-only agent run"| Runs[(agent-runs.json)]
   Worker[Local worker + Codex/Claude CLI] -->|"POST /api/v1/workers/{id}/claim · prompt + story context + discovery contract"| API
   Worker -->|"typed zenchron-result: discovery"| Runs
@@ -25,7 +26,7 @@ flowchart LR
   Person[Local or signed-in person] -->|"POST /api/v1/stories/{id}/discoveries/{run}/decision · option"| API
   API -->|"decision entry + new pass with question and answer · enqueue"| Runs
   Tab -->|"POST/PATCH /api/v1/stories/{id}/requirements[/{rid}] · expected_revision"| API
-  Tab -->|"POST/PATCH /api/v1/stories/{id}/proposals[/{pid}] · split, merge, reject"| API
+  Tab -->|"POST/PATCH /api/v1/stories/{id}/proposals[/{pid}] · split, merge, reject; POST as_delegate?"| API
   Tab -->|"POST /api/v1/stories/{id}/proposals/{pid}/approve"| API
   API -->|"objectiveStore.insert · requirement_refs pinned"| Objectives[(objectives.json)]
 ```
@@ -46,6 +47,12 @@ flowchart LR
   starting at 1 (stories saved before revisions existed load as revision 1). A stale revision answers 409, a title that
   fails the create rule answers 400, and an archived product answers 409. Only the title and revision change; entries
   are untouched.
+- **Delegated actors.** `POST /api/v1/stories/{id}/discovery` and `POST /api/v1/stories/{id}/proposals` accept an
+  optional `as_delegate` (body or query). It requires an active (unpaused, unexpired) delivery delegation of the
+  story's product to that delegate, else 403, and records `requested_by` / `proposed_by` as `delegate:<name>`;
+  the UI shows it as "<name> (agent, delegated)". Without it the signed-in person (or `local`) is recorded as before.
+  Proposal edits (`PATCH`) refuse `as_delegate` with 400; approvals, requirement confirmation and discovery
+  decisions stay person-only.
 - Limits: title 1–200 bytes, entry text 1–20,000 bytes, 1,000 entries per story.
 - Client documents (PDF, PNG, JPEG, plain text, Markdown, CSV; up to 5 MiB) are uploaded as `attachment` entries
   (`POST /api/v1/stories/{id}/attachments`, raw body, `X-Zenchron-File-Name`). Bytes are stored under the control-plane
