@@ -290,7 +290,9 @@ func (store *objectiveStore) staleRequirementLocked(item objective) string {
 	}
 	for _, ref := range item.RequirementRefs {
 		requirement, found := stories.items[ref.StoryID].requirementByID(ref.RequirementID)
-		if found && len(requirement.Revisions) > ref.Revision {
+		// Only a change to the agreed (effective) revision makes approved work stale; a pending or rejected
+		// rewording leaves the confirmed revision in force (#622).
+		if found && requirement.effective().Revision != ref.Revision {
 			return requirement.ID[:8]
 		}
 	}

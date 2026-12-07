@@ -252,10 +252,24 @@ func TestPendingRevisionKeepsTheConfirmedRequirementInForce(t *testing.T) {
 		t.Fatalf("approving a proposal pinned before the pending revision = %d %s", response.Code, response.Body.String())
 	}
 
+	objectives := harness.store.graphs.objectives
+	work, found := objectives.get(approved)
+	// Production links the objective store's products to the story store (workers.go); the harness keeps them apart.
+	objectives.products.stories = harness.store.stories
+	if !found || len(work.RequirementRefs) != 1 {
+		t.Fatalf("approved work item %s: found %t, refs %#v", approved, found, work.RequirementRefs)
+	}
+	if stale := objectives.staleRequirementUnlocked(work); stale != "" {
+		t.Fatalf("approved work is stale while a revision is only pending: %s", stale)
+	}
+
 	// Rejecting the agent's wording leaves the confirmed revision in force.
 	decodeStory(t, harness.call(http.MethodPatch, requirementPath, `{"status":"rejected","expected_revision":3}`))
 	if row := coverage(); row.Impacted || row.Revision != 2 || row.Statement != "Ten payment methods" {
 		t.Fatalf("coverage after rejecting the pending revision = %#v", row)
+	}
+	if stale := objectives.staleRequirementUnlocked(work); stale != "" {
+		t.Fatalf("approved work is stale after the pending revision was rejected: %s", stale)
 	}
 
 	// Confirming the agent's wording is a real change: work approved at revision 2 is impacted.
@@ -263,5 +277,8 @@ func TestPendingRevisionKeepsTheConfirmedRequirementInForce(t *testing.T) {
 	decodeStory(t, harness.call(http.MethodPatch, requirementPath, `{"status":"confirmed","expected_revision":5}`))
 	if row := coverage(); !row.Impacted || row.Revision != 6 || row.Statement != "Ten payment methods including Google Pay" {
 		t.Fatalf("coverage after confirming the pending revision = %#v", row)
+	}
+	if stale := objectives.staleRequirementUnlocked(work); stale == "" {
+		t.Fatal("approved work is not stale after its requirement's wording was confirmed changed")
 	}
 }
