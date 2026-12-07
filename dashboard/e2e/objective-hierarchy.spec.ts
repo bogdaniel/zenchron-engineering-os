@@ -137,3 +137,40 @@ test('Live related work items link from the Structure card', async ({ page }) =>
   await back.getByRole('button', { name: /Catalog/ }).click();
   await expect(page.locator('.objective-detail-head h3')).toContainText('Catalog');
 });
+
+// #624: a Task moves to another Objective from the editor; the table names its parent and the Structure card lists
+// the dependencies that still block it (`blocked_by`, derived by the server).
+test('Live Task reparents to another Objective and shows its parent and blockers', async ({ page }) => {
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto('/?mode=live#objectives');
+  const suffix = String(Date.now());
+  const ids = await page.evaluate(async (suffix) => {
+    const post = async (body: object) => (await fetch('/api/v1/objectives', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body) })).json();
+    const checkout = await post({ title: `Checkout ${suffix}` });
+    await post({ title: `Billing ${suffix}` });
+    const cart = await post({ title: `Cart ${suffix}`, kind: 'task', parent_id: checkout.id });
+    const pay = await post({ title: `Pay ${suffix}`, kind: 'task', parent_id: checkout.id, depends_on: [cart.id] });
+    return { pay: pay.id as string };
+  }, suffix);
+  await page.goto(`/?mode=live&objective=${ids.pay}#objectives`);
+  await page.getByRole('textbox', { name: 'Search objectives' }).fill(suffix);
+  await expect(page.getByRole('row', { name: new RegExp(`Pay ${suffix}`) })).toContainText(`in Checkout ${suffix}`);
+
+  await page.getByRole('tab', { name: 'Structure', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Structure' })).toContainText(new RegExp(`Blocked by\\s*Cart ${suffix}`));
+
+  await page.getByRole('button', { name: 'More objective actions' }).click();
+  await page.getByRole('menuitem', { name: 'Edit objective' }).click();
+  await page.locator('.detail-edit-grid').getByRole('combobox', { name: 'Parent', exact: true }).click();
+  await page.getByRole('option', { name: `Objective: Billing ${suffix}` }).click();
+  await page.getByRole('button', { name: 'Save updates' }).click();
+  await expect(page.getByRole('row', { name: new RegExp(`Pay ${suffix}`) })).toContainText(`in Billing ${suffix}`);
+
+  await page.getByRole('group', { name: 'Objective views' }).getByRole('button', { name: 'Tree' }).click();
+  const tree = page.getByRole('tree', { name: 'Objective backlog' });
+  await expect(tree.getByRole('treeitem', { name: new RegExp(`Billing ${suffix}`) })
+    .getByRole('treeitem', { name: new RegExp(`Pay ${suffix}`) })).toBeVisible();
+  await expect(tree.getByRole('treeitem', { name: new RegExp(`Checkout ${suffix}`) })
+    .getByRole('treeitem', { name: new RegExp(`Pay ${suffix}`) })).toHaveCount(0);
+});

@@ -19,7 +19,7 @@ flowchart LR
     Source -->|Live| Live["useLiveObjectives<br/>TanStack Query"]
     Page -->|"create(input) after Zod validation"| Source
     Detail -->|"update(id, input) after Zod validation"| Source
-    Live -->|"GET /api/v1/objectives"| API[Go control plane]
+    Live -->|"GET /api/v1/objectives (blocked_by derived on read)"| API[Go control plane]
     Live -->|"GET /api/v1/products"| API
     Live -->|"POST /api/v1/objectives"| API
     Live -->|"PATCH /api/v1/objectives/{id}"| API
@@ -195,6 +195,13 @@ flowchart LR
   item with a kind other than objective, a parent, children or dependencies; each link selects that item. Plain
   top-level objectives keep the approved six-card overview. Mock shows a sample hierarchy under OBJ-1506 and never calls
   the API.
+- Blockers and reparenting (#624): each item in `GET /api/v1/objectives` carries `blocked_by`, the `depends_on` ids
+  that are not completed, computed on every read and never stored. The Structure card shows **Blocked by** with their
+  titles. `PATCH` to `completed` is refused (409, naming the open item) while any descendant is not completed; a child
+  may still reopen later, and acceptance then waits for it. Changing **Parent** in the editor moves a Task to another
+  Objective, and the Table view names each item's parent beside its ID ("· in <parent>").
+  Checks: `go test ./cmd/zenchron -run TestObjectiveBlockedByAndParentCompletion -count=1` and
+  `npm run test:e2e -- e2e/objective-hierarchy.spec.ts --grep 'reparents'`.
 
 ## Verification
 

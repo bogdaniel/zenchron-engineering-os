@@ -214,15 +214,33 @@ func validStoredObjective(item objective) bool {
 	return true
 }
 
+// objectiveListItem is the list response: the stored record plus state derived on read and never persisted.
+type objectiveListItem struct {
+	objective
+	// BlockedBy lists the DependsOn items that are not completed (#624).
+	BlockedBy []string `json:"blocked_by"`
+}
+
+// blockedByLocked lists item's dependencies that are not completed. The caller holds store.mu.
+func (store *objectiveStore) blockedByLocked(item objective) []string {
+	blocked := []string{}
+	for _, id := range item.DependsOn {
+		if store.items[id].Status != "completed" {
+			blocked = append(blocked, id)
+		}
+	}
+	return blocked
+}
+
 func (store *objectiveStore) list(w http.ResponseWriter, r *http.Request) {
 	store.admitDecompositions()
 	store.admitAcceptanceChecks()
 	access := accessFor(r)
 	store.mu.RLock()
-	items := make([]objective, 0, len(store.items))
+	items := make([]objectiveListItem, 0, len(store.items))
 	for _, item := range store.items {
 		if store.visible(access, item) {
-			items = append(items, item)
+			items = append(items, objectiveListItem{objective: item, BlockedBy: store.blockedByLocked(item)})
 		}
 	}
 	store.mu.RUnlock()
@@ -595,6 +613,13 @@ func (store *objectiveStore) update(w http.ResponseWriter, r *http.Request) {
 		store.mu.Unlock()
 		http.Error(w, "move child, dependent and related work items before changing the product", http.StatusBadRequest)
 		return
+	}
+	if item.Status == "completed" && previous.Status != "completed" {
+		if open := store.openDescendantLocked(id, 0); open != "" {
+			store.mu.Unlock()
+			http.Error(w, "complete "+open+" before completing its parent", http.StatusConflict)
+			return
+		}
 	}
 	if item.Status == "completed" {
 		item.Progress = 100

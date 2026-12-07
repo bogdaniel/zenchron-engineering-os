@@ -90,6 +90,9 @@ function objectivePageNumbers(current: number, total: number) {
     .filter((page) => page > 0 && page < total - 1), total - 1])];
 }
 
+/** Lets table cells resolve another item, such as a Task's parent, which may sit on another page. */
+type ObjectiveGridContext = { itemsByID: Map<string, Objective> };
+
 export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleData?: boolean; operator?: string }) {
   const mock = useMockObjectives();
   const live = useLiveObjectives(!sampleData);
@@ -192,11 +195,17 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
     setCreateOpen(true);
   }
 
+  const gridContext = useMemo<ObjectiveGridContext>(() => ({ itemsByID: new Map(items.map((item) => [item.id, item])) }), [items]);
   const columns = useMemo<ColDef<Objective>[]>(() => [
     { field: 'title', headerName: 'Objective', flex: 1.8, minWidth: 156,
-      cellRenderer: ({ value, data }: ICellRendererParams<Objective, string>) => <span className="objective-title-cell">
-        <IconTarget className="objective-title-icon" size={14} aria-hidden="true" /><span>{value}</span>
-        <small>{data && objectiveDisplayID(data.id)}</small></span> },
+      // The cell also shows the parent's title, which can change while the title does not, so always re-render it.
+      equals: () => false,
+      cellRenderer: ({ value, data, context }: ICellRendererParams<Objective, string, ObjectiveGridContext>) => {
+        const parent = data?.parent_id ? context.itemsByID.get(data.parent_id) : undefined;
+        return <span className="objective-title-cell">
+          <IconTarget className="objective-title-icon" size={14} aria-hidden="true" /><span>{value}</span>
+          <small>{data && objectiveDisplayID(data.id)}{parent && ` · in ${parent.title}`}</small></span>;
+      } },
     { field: 'owner', headerName: 'Owner', flex: .8, minWidth: 64, valueFormatter: ({ value }) => value?.replace(/\s+(\S).*$/, ' $1.'),
       cellRenderer: ({ value, valueFormatted }: ICellRendererParams<Objective, string>) => value
         ? <span className="objective-owner-cell"><span className="objective-owner-avatar" aria-hidden="true">{value.split(/\s+/).map((part) => part[0]).join('')}</span>{valueFormatted}</span>
@@ -349,6 +358,7 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
                   rowData={filteredItems}
                   columnDefs={columns}
                   getRowId={({ data }) => data.id}
+                  context={gridContext}
                   rowHeight={42}
                   headerHeight={38}
                   pagination
