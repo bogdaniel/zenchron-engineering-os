@@ -194,3 +194,21 @@ func TestPlanArchiveRecoversFromInterruptionsAndMigratesStubs(t *testing.T) {
 	}
 	wantPlans(t, harness.reopenGraphs(t), harness.objectiveID, true, true, false)
 }
+
+func TestPlanArchiveRejectsInvalidIndexEntries(t *testing.T) {
+	for _, line := range []string{
+		`{"id":"abc-0","entry":{"objective_id":"abc","revision":0,"archived":true}}`,
+		`{"id":"not-hex-1","entry":{"objective_id":"not-hex","revision":1,"archived":true}}`,
+	} {
+		store := &workGraphStore{archiveDir: t.TempDir()}
+		if err := ensureDurableDirectory(filepath.Dir(store.planIndexPath())); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(store.planIndexPath(), []byte(line+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.openPlanArchiveLocked(nil); err == nil || !strings.Contains(err.Error(), "invalid entry") {
+			t.Fatalf("index line %s: err = %v", line, err)
+		}
+	}
+}

@@ -45,7 +45,8 @@ func (store *workGraphStore) openPlanArchiveLocked(live map[string][]objectivePl
 		byRevision[plan.ObjectiveID][plan.Revision] = plan
 	}
 	for key, plan := range store.indexedPlans {
-		if !plan.Archived || key != planIndexKey(plan.ObjectiveID, plan.Revision) {
+		if !plan.Archived || !validHexID(plan.ObjectiveID) || plan.Revision < 1 ||
+			key != planIndexKey(plan.ObjectiveID, plan.Revision) {
 			return fmt.Errorf("load plan archive index: invalid entry %q", key)
 		}
 		add(plan)
