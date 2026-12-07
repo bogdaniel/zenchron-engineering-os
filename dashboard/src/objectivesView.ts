@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
-import { loadProducts } from './productEditor';
+import { loadProducts, workflowHistorySchema } from './productEditor';
 import { loadWorkflows } from './workflowModel';
 
 const statusSchema = z.enum(['on_track', 'at_risk', 'blocked', 'in_progress', 'completed']);
@@ -30,8 +30,7 @@ const objectiveSchema = z.object({
   related: z.array(z.string()).default([]),
   workflow_id: z.string().default(''),
   // Append-only, oldest first (#626).
-  workflow_history: z.array(z.object({ by: z.string().default(''), at: z.string(), from: z.string().default(''),
-    to: z.string().default(''), version: z.number().int().nonnegative().default(0) })).default([]),
+  workflow_history: workflowHistorySchema,
   decompositions: z.array(z.object({
     run_id: z.string(), agent_name: z.string(), created_at: z.string(),
     status: z.enum(['running', 'admitted', 'failed', 'waiting_for_decision', 'decided']), created: z.array(z.string()).default([]),
@@ -116,6 +115,8 @@ export type ObjectivesSource = {
   items: Objective[];
   loading: boolean;
   failed: boolean;
+  /** The control plane refused the list (403): retrying cannot help. */
+  denied: boolean;
   /** Reloads the list. Absent where loading cannot fail. */
   retry?: () => void;
   products: { value: string; label: string }[];
@@ -148,7 +149,7 @@ export type ObjectivesSource = {
 
 async function loadObjectives(): Promise<Objective[]> {
   const response = await fetch('/api/v1/objectives');
-  if (!response.ok) throw new Error(`Could not load objectives (${response.status})`);
+  if (!response.ok) throw Object.assign(new Error(`Could not load objectives (${response.status})`), { status: response.status });
   return objectivesSchema.parse(await response.json());
 }
 
@@ -190,6 +191,7 @@ export function useLiveObjectives(enabled: boolean): ObjectivesSource {
     items,
     loading,
     failed: objectives.isError,
+    denied: (objectives.error as { status?: number } | null)?.status === 403,
     retry: () => void objectives.refetch(),
     products: products.data?.map((product) => ({ value: product.id, label: product.name })) ?? [],
     productsLoading: products.isLoading,

@@ -11,9 +11,9 @@ const story: Story = {
     { id: 'E3', kind: 'answer', text: 'Cards, PayPal and bank transfer first; the rest in phase two.', replies_to: 'E2', affects: [], outcome: '', author: 'Client', created_at: at },
   ],
   requirements: [
-    { id: 'R1', kind: 'functional', sources: ['E1', 'E3'], discovery_run_id: 'RUN-7',
+    { id: 'R1', kind: 'functional', sources: ['E1', 'E3'], discovery_run_id: 'RUN-7', effective_revision: 1,
       revisions: [{ revision: 1, statement: 'Accept cards, PayPal and bank transfer at launch', acceptance_criteria: ['Each method completes a test order'], status: 'confirmed', by: 'Alex Chen', at }] },
-    { id: 'R2', kind: 'functional', sources: ['E1'], discovery_run_id: 'RUN-7',
+    { id: 'R2', kind: 'functional', sources: ['E1'], discovery_run_id: 'RUN-7', effective_revision: 0,
       revisions: [{ revision: 1, statement: 'Quote courier rates per order', acceptance_criteria: [], status: 'proposed', by: 'agent:Discovery', at }] },
   ],
   discoveries: [{ run_id: 'RUN-7', agent_name: 'Discovery analyst', requested_by: 'Alex Chen', created_at: at, status: 'admitted', problems: [] }],

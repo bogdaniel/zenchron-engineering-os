@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { WorkspaceProduct, WorkspaceSource, WorkspaceView } from './workspaceView';
+import type { WorkspaceEditable, WorkspaceProduct, WorkspaceSource, WorkspaceView } from './workspaceView';
 
 type MockProduct = WorkspaceProduct & { description: string };
 
@@ -14,6 +14,14 @@ const fixtureProducts = [
   product('Atlas Workspace', 'Team productivity suite', 'Planning', 'workspace'),
   product('Pulse Integrations', 'Platform & third-party sync', 'Active', 'link'),
 ];
+// Illustrative default workflow history for one sample product; Mock never writes it (#626).
+const previewWorkflowHistory: Record<string, WorkspaceEditable['workflow_history']> = {
+  'nova-platform': [
+    { by: 'Elena Marin', at: '2024-11-04T09:00:00Z', from: '', to: 'Standard delivery', version: 3 },
+    { by: 'Ravi Kumar', at: '2025-01-13T15:20:00Z', from: 'Standard delivery', to: 'Reviewed delivery', version: 1 },
+  ],
+};
+
 const addedProductSummary = 'Product workspace preview';
 
 const initiatives = [
@@ -147,7 +155,8 @@ export function useMockWorkspace(): WorkspaceSource {
       ? current.filter((id) => id !== productID) : [...current, productID]),
     editable: (productID) => {
       const item = products.find((candidate) => candidate.id === productID);
-      return item && { id: item.id, name: item.name, description: item.description, repository_ids: [] };
+      return item && { id: item.id, name: item.name, description: item.description, repository_ids: [],
+        workflow_history: previewWorkflowHistory[item.id] ?? [] };
     },
     editorNote: 'Products added or edited here stay in this preview only; repository links are illustrative.',
     saveProduct: async (input, productID) => {

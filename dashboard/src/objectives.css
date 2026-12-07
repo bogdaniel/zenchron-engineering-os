@@ -80,7 +80,8 @@
 .objective-title-cell { display: grid; min-width: 0; grid-template-columns: 14px minmax(0, 1fr); grid-template-rows: auto auto; align-items: center; column-gap: 4px; row-gap: 2px; }
 .objective-title-icon { grid-row: 1 / 3; color: #bd83ff; }
 .objective-title-cell > span { overflow: hidden; font-size: 10px; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
-.objective-title-cell small { color: #9690a4; font-size: 8px; line-height: 1; }
+/* Wraps so a long parent title stays readable in a narrow column instead of being clipped (#624). */
+.objective-title-cell small { color: #9690a4; font-size: 8px; line-height: 1; white-space: normal; overflow-wrap: anywhere; }
 .objective-preview-layout .objective-grid-wrap { display: flex; flex-direction: column; }
 .objective-preview-layout .objective-grid-wrap > .ag-root-wrapper { min-height: 0; flex: 1; }
 .objective-preview-pagination { display: flex; min-height: 36px; align-items: center; justify-content: space-between; gap: 8px; padding: 0 11px; border-top: 1px solid #292737; color: #d7d2e1; font-size: 10px; }
