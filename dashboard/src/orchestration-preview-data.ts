@@ -14,6 +14,7 @@ const sampleUnits = [
   unit('ui', 'produce', 'Show usage on the run page', 'preview-release-manager', [], ['Usage is visible at 390px wide']),
   unit('review-api', 'review', 'Review the API change', 'preview-code-reviewer', ['api'], []),
   unit('integrate', 'integrate', 'Combine and publish', '', ['review-api', 'ui'], ['Verification passes on the combined change']),
+  unit('review-all', 'review', 'Review the integrated change', 'preview-code-reviewer', ['integrate'], []),
 ];
 const agentNames = { 'preview-test-generator': 'Test Generator', 'preview-release-manager': 'Release Manager',
   'preview-code-reviewer': 'Code Reviewer' };
@@ -34,6 +35,8 @@ const sampleGraph: WorkGraph = {
       verdict: 'accept', publication_authorization_required: false },
     { ...sampleUnits[3], state: 'waiting', reason: 'Waiting for every produced candidate to be admitted.', run_ids: [],
       publication_authorization_required: false },
+    { ...sampleUnits[4], agent_name: 'Code Reviewer', state: 'waiting', reason: 'Waiting for a candidate to review.', run_ids: [],
+      publication_authorization_required: false },
   ],
   messages: [
     message(1, { type: 'handoff', from: 'api', commit: '81c0de4', body: 'Added the usage endpoint with a table test.' }),
@@ -46,7 +49,7 @@ const sampleGraph: WorkGraph = {
 };
 
 const samplePlan: ObjectivePlan = { objective_id: sampleObjectiveID, revision: 1, status: 'approved', project_id: 'preview-project',
-  summary: 'Two independent producers, a review of the API change, then one integrated pull request.', max_parallel: 2,
+  summary: 'Two independent producers, a review of the API change, then one reviewed, integrated pull request.', max_parallel: 2,
   workflow_id: 'preview-workflow', workflow_version: 1, workflow_mode: 'compiled',
   units: sampleUnits, problems: [], graph_id: sampleGraph.id, created_at: at, approved_by: 'Ravi Kumar' };
 
