@@ -78,7 +78,7 @@ export function StoryRequirements({ story, onSaved, sample = false }: { story: S
         }} />}
       </li>)}</ul>}
     {!sample && <ReadOnlyRunRequest productID={story.product_id} label="Run AI discovery" agentLabel="Discovery agent (read-only)" scope="discovery"
-      running={story.discoveries.some((pass) => pass.status === 'running')}
+      running={story.discoveries.some((pass) => pass.status === 'running' || pass.status === 'waiting_for_decision')}
       onStart={async (input) => onSaved(await storyRequest(`/api/v1/stories/${encodeURIComponent(story.id)}/discovery`,
         storySchema, input))} />}
   </section>;
