@@ -564,7 +564,9 @@ test('Archived products prevents a second restore and dismissal during a pending
 });
 
 test('Live Product Workspace saves a default workflow and carries it into objective creation', async ({ page }) => {
-  const productWithoutDefault = { ...nova };
+  const productWithoutDefault = { ...nova, workflow_history: [
+    { by: 'octo-owner', at: createdAt, to: 'release', version: 2 },
+    { by: 'octo-owner', at: '2026-02-01T00:00:00Z', from: 'release' }] };
   delete productWithoutDefault.default_workflow_id;
   const writes = await useLiveFixtures(page, [productWithoutDefault, orion]);
   await page.goto('/?mode=live#workspace');
@@ -572,6 +574,9 @@ test('Live Product Workspace saves a default workflow and carries it into object
   await page.getByRole('menuitem', { name: 'Edit product' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Edit product' });
+  const history = dialog.getByRole('list', { name: 'Default workflow history (2)' }).getByRole('listitem');
+  await expect(history).toHaveText([/octo-owner: No default → Release train \(version 2\)$/,
+    /octo-owner: Release train → No default$/]);
   await dialog.getByRole('combobox', { name: 'Default workflow for new objectives' }).click();
   await page.getByRole('option', { name: 'Release train' }).click();
   await dialog.getByRole('button', { name: 'Save product' }).click();
@@ -581,6 +586,26 @@ test('Live Product Workspace saves a default workflow and carries it into object
 
   await page.getByRole('link', { name: 'Create objective for Nova Platform' }).click();
   await expect(page).toHaveURL(/workflow=release/);
+});
+
+test('Mock Product Workspace shows illustrative default workflow history without writes', async ({ page }, testInfo) => {
+  const writes: string[] = [];
+  await page.route('**/api/v1/**', (route) => {
+    if (route.request().method() !== 'GET') writes.push(route.request().url());
+    return route.fallback();
+  });
+  const localURL = new URL(testInfo.project.use.baseURL!);
+  localURL.hostname = '127.0.0.1';
+  localURL.hash = '#workspace';
+  await page.goto(localURL.toString());
+  await page.getByRole('button', { name: 'Product actions' }).click();
+  await page.getByRole('menuitem', { name: 'Edit product' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit product' });
+  await expect(dialog.getByRole('list', { name: 'Default workflow history (2)' }).getByRole('listitem')).toHaveText([
+    /Elena Marin: No default → Standard delivery \(version 3\)$/,
+    /Ravi Kumar: Standard delivery → Reviewed delivery \(version 1\)$/]);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(writes).toEqual([]);
 });
 
 test('Live Product Workspace rejects another product’s execution projection', async ({ page }) => {

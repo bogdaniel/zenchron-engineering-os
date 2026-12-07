@@ -20,6 +20,9 @@ type product struct {
 	Description           string `json:"description"`
 	ConfigurationRevision int    `json:"configuration_revision"`
 	DefaultWorkflowID     string `json:"default_workflow_id,omitempty"`
+	// WorkflowHistory records every change of DefaultWorkflowID, oldest first; entries are only appended (#626).
+	// ponytail: unbounded like objective binding history; defaults change rarely, cap it if a record grows large.
+	WorkflowHistory []workflowBindingChange `json:"workflow_history,omitempty"`
 	// MonthlyBudgetCents is a reporting-only monthly spending budget in US cents; zero means none. Nothing enforces it.
 	MonthlyBudgetCents int64    `json:"monthly_budget_cents,omitempty"`
 	RepositoryIDs      []string `json:"repository_ids"`
@@ -419,6 +422,8 @@ func (store *productStore) create(w http.ResponseWriter, r *http.Request) {
 		CreatedBy: access.user, AccessRepositories: accessRepositories,
 	}
 	item.ConfigurationHistory = []productConfigurationRevision{item.configurationSnapshot(access.user, now)}
+	item.WorkflowHistory = withBindingChange(nil, workflowBindingChange{By: access.user, At: now,
+		To: item.DefaultWorkflowID, Version: store.workflowVersion(item.DefaultWorkflowID)})
 	store.mu.Lock()
 	if store.nameExists(access, item.Name, "") {
 		store.mu.Unlock()
@@ -480,6 +485,11 @@ func (store *productStore) update(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, monthlyBudgetProblem, http.StatusBadRequest)
 		return
 	}
+	// Read before store.mu so the workflow store's lock is never taken while holding this one.
+	defaultWorkflowVersion := 0
+	if input.DefaultWorkflowID != nil {
+		defaultWorkflowVersion = store.workflowVersion(*input.DefaultWorkflowID)
+	}
 	access := accessFor(r)
 	store.mu.Lock()
 	previous, exists := store.items[id]
@@ -522,6 +532,8 @@ func (store *productStore) update(w http.ResponseWriter, r *http.Request) {
 		item.ConfigurationRevision++
 	}
 	item.UpdatedAt = time.Now().UTC()
+	item.WorkflowHistory = withBindingChange(previous.WorkflowHistory, workflowBindingChange{By: access.user,
+		At: item.UpdatedAt, From: previous.DefaultWorkflowID, To: item.DefaultWorkflowID, Version: defaultWorkflowVersion})
 	item.ConfigurationHistory = slices.Clone(previous.ConfigurationHistory)
 	if configurationChanged {
 		if len(item.ConfigurationHistory) == 0 {
