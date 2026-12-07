@@ -69,6 +69,10 @@ sequenceDiagram
   Ahead and diverged refuse, naming both commits, as does a lookup or fetch that fails or exceeds one minute: an
   unverified base never proceeds. The new run branch starts from the verified commit, not the branch name; plan
   approval's source check and the run's reported `base_commit` name the same commit. Local branches are never moved.
+  The heartbeat's project `head` follows the same rule: a checkout strictly behind its fetched `origin/<branch>`
+  reports origin's commit, so a plan proposed after a merge records the commit runs will build from. Origin is
+  fetched by runs and source checks. After a merge, the first approval's source check therefore fetches the new
+  commit and refuses the stale plan, and proposing again records the new head.
   A run whose command names a GitHub repository fails closed when `origin` is missing or is another
   repository; a checkout without `origin` that no repository requires is not checked. A run that starts from
   another run's branch inherits that parent's base without rechecking it.
@@ -108,7 +112,7 @@ sequenceDiagram
   repeated call and after cleanup, invalid-branch rejection, and the source checkout staying on its branch.
 - `go test ./cmd/zenchron-worker -run 'TestPrepareWorktreeRequiresTheBaseToEqualOrigin|TestRunOnABehindBase' -count=1`
   covers a behind checkout starting from, and reporting, origin's commit without moving or touching it, and the
-  ahead refusal.
+  ahead refusal; `TestProjectHeadFollowsOriginWhenTheCheckoutIsOnlyBehind` covers the reported head.
 - `go test ./cmd/zenchron-worker -run 'TestCleanup|TestPrepareWorktree|TestStaleLease' -count=1` covers lifecycle
   coordination, stale owner descriptors, cleanup refusing live/Git-locked/modified worktrees, sidecar removal and
   error aggregation, and worktree reuse after cleanup.
