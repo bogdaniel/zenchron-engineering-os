@@ -260,6 +260,7 @@ func newMuxWithStores(
 	mux.HandleFunc("POST /api/v1/checkout-deletions", products.checkoutDeletions.create)
 	mux.HandleFunc("POST /api/v1/checkout-deletions/{id}/retry", products.checkoutDeletions.retry)
 	mux.HandleFunc("GET /api/v1/agent-runs", runs.list)
+	mux.HandleFunc("GET /api/v1/agent-runs/{id}", runs.showRun)
 	mux.HandleFunc("GET /api/v1/agent-runs/{id}/diff", runs.authorized(runs.diff))
 	mux.HandleFunc("POST /api/v1/agent-runs/{id}/cancel", runs.authorized(runs.cancel))
 	mux.HandleFunc("POST /api/v1/agent-runs/{id}/comments", runs.authorized(runs.addComment))

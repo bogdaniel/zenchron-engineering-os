@@ -163,7 +163,8 @@ func (store *workGraphStore) addEvidenceLocked(row *childDelivery) {
 			}
 		}
 		// Graph lock, then run lock: the existing order used when claiming work.
-		for id, run := range store.runs.unitRuns(graph.ID) {
+		// Archived runs count from the archive index, so the listing reads no archived records (#744).
+		for id, run := range store.runs.graphUsage(graph.ID) {
 			if seenRuns[id] {
 				continue
 			}

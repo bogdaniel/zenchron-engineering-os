@@ -18,12 +18,7 @@ import (
 )
 
 const (
-	agentRunLease = 3 * time.Minute
-	// Every run is kept (about 5 KB each, against the 64 MiB run state file). Admission stops at maxAgentRuns or at
-	// three quarters of that file (historyFullLocked). The rest holds the results of runs already admitted: unfinished
-	// runs are bounded by worker concurrency, far below the ~125 maximum-size diffs that quarter holds.
-	// ponytail: archive finished runs when installs approach this.
-	maxAgentRuns              = 2000
+	agentRunLease             = 3 * time.Minute
 	maxAgentRunAttempts       = 3
 	maxAgentRunDiffSize       = 128 << 10
 	maxAgentRunStateFileSize  = 64 << 20
@@ -132,15 +127,20 @@ const maxStoredPrompt = 5000
 type agentRunStore struct {
 	mu    sync.Mutex
 	items map[string]agentRun
-	// persistedBytes is the size of the last saved state; admission stops before it reaches the file limit.
+	// persistedBytes is the size of the last saved state.
 	persistedBytes int64
-	diffs          map[string]string
-	path           string
-	diffDir        string
-	eventDir       string
-	events         map[string][]agentRunEvent
-	registry       *workerRegistry
-	agents         *agentProfileStore
+	// archiveDir holds settled runs moved out of live state (#744); archived indexes them by run to WorkGraph, and
+	// archive holds them in memory when the store has no path.
+	archiveDir string
+	archived   map[string]archivedRun
+	archive    map[string]agentRun
+	diffs      map[string]string
+	path       string
+	diffDir    string
+	eventDir   string
+	events     map[string][]agentRunEvent
+	registry   *workerRegistry
+	agents     *agentProfileStore
 	// webhookSecret authenticates GitHub deliveries; empty disables the webhook endpoint.
 	webhookSecret []byte
 	deliveries    *webhookDeliveries
@@ -173,6 +173,9 @@ func (store *agentRunStore) update(runID string, change func(item *agentRun) (in
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	previous, exists := store.items[runID]
+	if _, archived := store.archived[runID]; !exists && archived {
+		return agentRun{}, http.StatusConflict, "the run is settled and archived; it can no longer change"
+	}
 	if !exists {
 		return agentRun{}, http.StatusNotFound, "agent run not found"
 	}
@@ -212,6 +215,10 @@ func openAgentRunStore(path string, registry *workerRegistry, agents *agentProfi
 	store.path = path
 	store.diffDir = path + ".diffs"
 	store.eventDir = path + ".events"
+	store.archiveDir = path + ".archive"
+	if err := store.openArchiveLocked(); err != nil {
+		return nil, err
+	}
 	var err error
 	if store.deliveries, err = openWebhookDeliveries(path + ".deliveries"); err != nil {
 		return nil, err
@@ -326,17 +333,15 @@ func (store *agentRunStore) persistLocked() error {
 	return nil
 }
 
-// historyFullLocked says why no new run may be stored: the run count cap, or the stored runs already filling three
-// quarters of the state file's limit, which leaves room for the results of runs already admitted. The caller holds
-// store.mu.
+// historyFullLocked says why no new run may be stored, or returns "". Live state holds at most maxLiveRuns runs, so
+// every admitted run can reach its largest stored size and still be saved (#743); settled runs are archived as their
+// work finishes to make room. The caller holds store.mu.
 func (store *agentRunStore) historyFullLocked() string {
-	switch {
-	case len(store.items) >= maxAgentRuns:
-		return fmt.Sprintf("agent run history is full (%d runs kept); no run was queued", maxAgentRuns)
-	case store.persistedBytes > maxAgentRunStateFileSize/4*3:
-		return fmt.Sprintf("agent run history is near its %d MiB storage limit; no run was queued", maxAgentRunStateFileSize>>20)
+	if len(store.items) < maxLiveRuns {
+		return ""
 	}
-	return ""
+	return fmt.Sprintf("%d runs are live, the most whose results are guaranteed to fit; no run was queued. Room returns "+
+		"as finished work graphs are archived; finish or cancel stalled work to free it sooner", len(store.items))
 }
 
 // authorized hides a run from callers who may not touch its repository, exactly as if it did not exist.
@@ -641,18 +646,30 @@ func (store *agentRunStore) diff(w http.ResponseWriter, r *http.Request) {
 	}{runID, diff, item.DiffTruncated})
 }
 
+// get returns a live run, or the archived copy of a settled one: every reference to a run keeps resolving (#744).
 func (store *agentRunStore) get(runID string) (agentRun, bool) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	item, exists := store.items[runID]
-	return item, exists
+	if item, exists := store.items[runID]; exists {
+		return item, true
+	}
+	return store.archivedLocked(runID)
 }
 
 // unitRuns returns the runs that execute the units of one WorkGraph, by run id.
 func (store *agentRunStore) unitRuns(graphID string) map[string]agentRun {
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	return unitRunsForGraph(store.items, graphID)
+	runs := unitRunsForGraph(store.items, graphID)
+	for id, entry := range store.archived {
+		if _, live := runs[id]; entry.GraphID != graphID || live {
+			continue
+		}
+		if item, exists := store.archivedLocked(id); exists {
+			runs[id] = item
+		}
+	}
+	return runs
 }
 
 func unitRunsForGraph(items map[string]agentRun, graphID string) map[string]agentRun {

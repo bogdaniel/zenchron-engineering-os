@@ -71,6 +71,18 @@ func (store *workGraphStore) reconcileAll() bool {
 			graph.Revision, graph.UpdatedAt, changed = graph.Revision+1, time.Now().UTC(), true
 		}
 	}
+	// Runs of finished graphs leave live state, so admitted work always has room to finish (#743, #744).
+	finished := map[string]bool{}
+	for _, graph := range graphs {
+		if graph.Status == graphCompleted || graph.Status == graphCancelled || graph.Status == graphFailed {
+			finished[graph.ID] = true
+		}
+	}
+	if archived, err := store.runs.archiveSettled(finished); err != nil {
+		log.Printf("could not archive settled agent runs: %v", err)
+	} else if archived > 0 {
+		log.Printf("archived %d settled agent runs", archived)
+	}
 	if !changed {
 		return cancellationsPersisted
 	}
