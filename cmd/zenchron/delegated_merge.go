@@ -18,6 +18,48 @@ type runEvidence struct {
 	Summary   string    `json:"summary"`
 	By        string    `json:"by"`
 	At        time.Time `json:"at"`
+	// Supersedes names an earlier record of this run, by position, that this one corrects (#733); Reason says why.
+	// The earlier record is kept unchanged. A "withdrawn" result corrects without replacing: the check is unverified.
+	Supersedes *int   `json:"supersedes,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+}
+
+// evidenceWithdrawn is the result of a correction that invalidates a record without replacement evidence.
+const evidenceWithdrawn = "withdrawn"
+
+// effectiveEvidence returns the records that still count: neither superseded by a later correction nor a withdrawal.
+func effectiveEvidence(records []runEvidence) []runEvidence {
+	superseded := map[int]bool{}
+	for _, record := range records {
+		if record.Supersedes != nil {
+			superseded[*record.Supersedes] = true
+		}
+	}
+	var effective []runEvidence
+	for index, record := range records {
+		if !superseded[index] && record.Result != evidenceWithdrawn {
+			effective = append(effective, record)
+		}
+	}
+	return effective
+}
+
+// supersessionProblem says why a correction of record index by a new record is refused, or returns "".
+func supersessionProblem(records []runEvidence, index int, kind, commit, reason string) string {
+	switch {
+	case index < 0 || index >= len(records):
+		return "supersedes must name an existing evidence record of this run"
+	case records[index].Kind != kind || records[index].CommitSHA != commit:
+		return "a correction must be of the same kind and the same candidate as the record it supersedes"
+	case strings.TrimSpace(reason) == "" || len(reason) > 500:
+		return "a correction needs a reason of 1 to 500 bytes"
+	}
+	for _, record := range records {
+		if record.Supersedes != nil && *record.Supersedes == index {
+			return "that record was already corrected; correct the latest record instead"
+		}
+	}
+	return ""
 }
 
 // mergeRecord is the audit of a merge performed through Zenchron: by a delegate under a delivery delegation (#632),
@@ -43,11 +85,14 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 		Result     string `json:"result"`
 		Summary    string `json:"summary"`
 		AsDelegate string `json:"as_delegate"`
+		Supersedes *int   `json:"supersedes"`
+		Reason     string `json:"reason"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
 	}
-	if input.Kind != "browser" || (input.Result != "passed" && input.Result != "failed") || !fullGitSHA(input.CommitSHA) ||
+	withdrawal := input.Result == evidenceWithdrawn && input.Supersedes != nil
+	if input.Kind != "browser" || (input.Result != "passed" && input.Result != "failed" && !withdrawal) || !fullGitSHA(input.CommitSHA) ||
 		strings.TrimSpace(input.Summary) == "" || len(input.Summary) > 2000 {
 		http.Error(w, "evidence needs kind browser, result passed or failed, a full commit SHA and a summary of at most 2000 bytes", http.StatusBadRequest)
 		return
@@ -85,9 +130,16 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "this run holds the maximum number of evidence records", http.StatusConflict)
 		return
 	}
+	if input.Supersedes != nil {
+		if problem := supersessionProblem(item.Evidence, *input.Supersedes, input.Kind, input.CommitSHA, input.Reason); problem != "" {
+			http.Error(w, problem, http.StatusConflict)
+			return
+		}
+	}
 	previous := item
 	item.Evidence = append(slices.Clone(item.Evidence), runEvidence{Kind: input.Kind, CommitSHA: input.CommitSHA,
-		Result: input.Result, Summary: strings.TrimSpace(input.Summary), By: by, At: time.Now().UTC()})
+		Result: input.Result, Summary: strings.TrimSpace(input.Summary), By: by, At: time.Now().UTC(),
+		Supersedes: input.Supersedes, Reason: strings.TrimSpace(input.Reason)})
 	store.items[id] = item
 	if err := store.persistLocked(); err != nil {
 		store.items[id] = previous
@@ -140,7 +192,7 @@ func (store *agentRunStore) delegatedMergeCheck(access requestAccess, delegate, 
 		return run, nil, "requirements assurance is missing: the approved plan did not carry the objective's confirmed requirements; re-plan it"
 	case requiresBrowserEvidence(integrate) && !hasPassedEvidence(run, evidenceBrowser, head):
 		return run, nil, "the approved plan requires browser verification; record passed browser evidence for " + shortCommit(head)
-	case slices.ContainsFunc(run.Evidence, func(item runEvidence) bool { return item.CommitSHA == head && item.Result == "failed" }):
+	case slices.ContainsFunc(effectiveEvidence(run.Evidence), func(item runEvidence) bool { return item.CommitSHA == head && item.Result == "failed" }):
 		return run, nil, "failed evidence is recorded for this candidate"
 	}
 	return run, grant, ""
@@ -158,7 +210,7 @@ func namesBrowserCheck(criterion string) bool {
 }
 
 func hasPassedEvidence(run agentRun, kind, commit string) bool {
-	return slices.ContainsFunc(run.Evidence, func(item runEvidence) bool {
+	return slices.ContainsFunc(effectiveEvidence(run.Evidence), func(item runEvidence) bool {
 		return item.Kind == kind && item.CommitSHA == commit && item.Result == "passed"
 	})
 }
