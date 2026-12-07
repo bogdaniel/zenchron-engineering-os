@@ -273,12 +273,18 @@ flowchart LR
   the API.
 - Blockers and reparenting (#624): each item in `GET /api/v1/objectives` carries `blocked_by`, the `depends_on` ids
   that are not completed, computed on every read and never stored. The Structure card shows **Blocked by** with their
-  titles. `PATCH` to `completed` is refused (409, naming the open item) while any descendant is not completed; a child
-  may still reopen later, and acceptance then waits for it. Changing **Parent** in the editor moves a Task to another
+  titles. `PATCH` to `completed` is refused (409, naming the open item) while any descendant is not
+  completed. A completed item returns to in progress, losing its acceptance and delivery, when a descendant is reopened
+  (by edit or a Story contribution), moved under it, or added beneath it (by create, decomposition approval or GitHub
+  issue import), so no item with an open descendant is reported completed. Reopening also moves its scope revision, so
+  the earlier merge cannot complete it again; that merge's audit stays on its run. Its progress becomes 0, meaning it
+  must be re-estimated for the reopened scope. A governed merge of an item that still has an open descendant is
+  recorded as its delivery, but the item stays in progress. Changing **Parent** in the editor moves a Task to another
   Objective, and the Table view names each item's parent beside its ID ("· in <parent>"). At 390 px a long parent
   title wraps inside the Objective cell instead of being clipped, and neither the Table nor the Tree scrolls the page
   sideways.
-  Checks: `go test ./cmd/zenchron -run TestObjectiveBlockedByAndParentCompletion -count=1` and
+  Checks: `go test ./cmd/zenchron -run 'TestObjectiveBlockedByAndParentCompletion|TestCompletedParentReopens|'`
+  `'TestContributionReopensCompletedAncestor|TestDeliveryKeepsAnItemWithAnOpenDescendant' -count=1` and
   `npm run test:e2e -- e2e/objective-hierarchy.spec.ts --grep 'reparents'`.
 
 ## Verification

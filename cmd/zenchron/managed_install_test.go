@@ -55,6 +55,9 @@ func TestStableEntrypointFollowsTwoSuccessiveReleases(t *testing.T) {
 }
 
 func TestLaunchEnvironmentResolvesRelativeStateDirectory(t *testing.T) {
+	userHome := t.TempDir()
+	t.Setenv("HOME", userHome)
+	t.Setenv("ZENCHRON_MANAGED_HOME", filepath.Join(userHome, "managed"))
 	workingDirectory := t.TempDir()
 	previousDirectory, err := os.Getwd()
 	if err != nil {
