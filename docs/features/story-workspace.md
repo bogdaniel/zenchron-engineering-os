@@ -18,7 +18,7 @@ flowchart LR
   API -->|"append, then atomic snapshot write"| Stories[(stories.json)]
   Tab -->|"POST /api/v1/stories/{id}/discovery · agent_id, project_id"| API
   API -->|"enqueue read-only agent run"| Runs[(agent-runs.json)]
-  Worker[Local worker + Codex/Claude CLI] -->|"POST /api/v1/workers/{id}/claim · prompt + story context + discovery contract"| API
+  Worker[Local worker + Codex/Claude CLI] -->|"POST /api/v1/workers/{id}/claim · prompt + story context (requirements in force, pending marked not in force) + discovery contract"| API
   Worker -->|"typed zenchron-result: discovery"| Runs
   API -->|"on next read: validate sources, admit once"| Stories
   API -->|"decision_request instead: pass waiting_for_decision, run already ended"| Stories
@@ -114,6 +114,16 @@ flowchart LR
   rejecting or reopening the confirmed revision itself takes effect at once. The story API returns each requirement's
   `effective_revision` (0 when no confirmed revision is in force); the dashboard's proposal form lists requirements by
   that revision and its wording, while the requirement list still shows the pending revision as pending.
+- **Confirmed intent stays visible (#631).** Wherever a requirement has a pending revision, the revision in force is
+  shown beside it, never replaced by it: the Stories requirement card shows an **In force** block (revision, wording,
+  criteria, who confirmed it and when) next to a **Proposed/Conflicting, not in force** block (revision, wording,
+  criteria, who proposed it and when), and the history quotes each revision's wording and marks the one in force.
+  Proposal requirement lists, entry "affects" lines and the change-request picker use the wording in force and mark a
+  pending revision as not in force. A rejected rewording never displaces the confirmed wording on the card.
+- Agent context uses the same rule. A discovery pass is given each requirement at its revision in force (at the
+  revision count the pass pinned), followed by any pending revision marked "NOT in force". A plan's requirement
+  context keeps the approved specification and adds a "Requirement changes since approval" section naming a newer
+  confirmed revision now in force or a pending revision that must not be planned.
 - A discovery run may instead end with `{"decision_request":{"question":"…","options":[…]}}` (2–4 options) when only
   a person can settle a choice (#625). The pass is recorded durably as `waiting_for_decision` with the question and
   options; the run itself has ended, so no worker is held, and no new pass starts on the story while one waits. A
@@ -168,6 +178,11 @@ flowchart LR
   requirements and their work are unaffected.
 
 ## Verification
+
+- `go test ./cmd/zenchron -run 'TestDiscoveryContextKeepsConfirmedRevisionInForce|TestPlanRequirementContextMarksPendingRevisionNotInForce' -count=1`:
+  discovery and plan context carry the confirmed wording in force and mark a conflicting revision as not in force
+  (#631). `npm run test:e2e -- e2e/workspace-stories.spec.ts --grep "pending|Mock Stories"` checks the In force and
+  pending blocks in Live (real control plane, pending revision appended to the response) and in Mock.
 
 - `go test ./cmd/zenchron -run TestRequirementCoverage -count=1` and
   `npm run test:e2e -- e2e/requirement-coverage.spec.ts`: in delivery → accepted → delivered, then flagged after
