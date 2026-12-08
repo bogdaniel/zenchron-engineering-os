@@ -382,7 +382,8 @@
 .preview-timeline-dates { display: grid; grid-template-columns: repeat(8, 1fr); margin: 0 0 8.8px 150px; color: #a19ab0; font-size: 12px; }
 .overview-layout.sample-data .preview-timeline-dates { color: #e4dfed; }
 .preview-timeline-row { display: grid; grid-template-columns: 180px minmax(0, 1fr); min-height: 31px; align-items: center; gap: 0; color: #dcd7e5; font-size: 12.5px; letter-spacing: -.4px; }
-.preview-timeline-row > span { display: flex; align-items: center; gap: 6px; }
+/* The bar grid is shifted 30px into this column; the padding keeps a label clear of it, wrapping if it must. */
+.preview-timeline-row > span { display: flex; min-width: 0; align-items: center; gap: 6px; padding-right: 30px; }
 .preview-timeline-row svg { width: 22px; height: 22px; flex: 0 0 22px; margin-left: -5px; }
 .preview-timeline-done { color: #39dda0; }
 .preview-timeline-pending { color: #88839a; }
@@ -466,7 +467,11 @@
   .overview-shell.overview-layout.sample-data .activity-panel .activity-list { margin-left: 0; }
   .overview-shell.overview-layout.sample-data .activity-panel .activity-list > div { gap: 6px; font-size: 12px; }
   .overview-shell.overview-layout.sample-data .activity-panel .activity-list > div > svg { margin-right: 6px; }
-  .overview-shell.overview-layout.sample-data .activity-panel .activity-list span { font-size: 11.5px; letter-spacing: -.25px; }
+  /* On a phone a long activity wraps rather than clips; the panel grows with it. */
+  .overview-shell.overview-layout.sample-data .activity-panel .activity-list span { font-size: 11.5px; letter-spacing: -.25px; white-space: normal; }
+  /* Live values such as "Unavailable" are longer than the mock's numbers: their badge or budget moves to a second line
+     instead of overflowing the card. */
+  .overview-shell.overview-layout .live-metric-grid .metric-value-row { flex-wrap: wrap; row-gap: 4px; }
   .overview-shell.overview-layout .metric-value-row > .mock-trend { gap: 4px; margin-left: 4px; }
   .overview-shell.overview-layout .mock-trend > .mantine-Sparkline-root { width: 58px; flex: 0 0 58px; }
   .overview-shell.overview-layout .mock-trend svg { transform: none; }

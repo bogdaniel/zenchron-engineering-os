@@ -233,12 +233,9 @@ button:disabled, input:disabled {
 .reports-heading-title { display: flex; align-items: baseline; gap: 10px; }
 .reports-heading-title span { color: #c0bacc; font-size: 11px; }
 .app-shell .main-content .reports-greeting .page-heading p {
-  overflow: hidden;
   margin-top: 2px;
   font-size: var(--page-description-size);
   letter-spacing: -.1px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .topbar > .search-box {
   width: min(400px,30vw);

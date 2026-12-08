@@ -27,7 +27,7 @@ export function OverviewPage({ sampleData, ...liveData }: OverviewLiveData & { s
     {row.icon}<span>{row.text}</span><time>{row.time}</time>
   </div>);
   return <>
-    <section className="metric-grid" aria-label="Overview metrics">
+    <section className={`metric-grid${sampleData ? '' : ' live-metric-grid'}`} aria-label="Overview metrics">
       <MetricCard className="metric-card purple" label="Active Objectives" value={kpis.objectives.value} detail={kpis.objectives.detail}
         icon={<IconTarget size={19} />} trend={<KpiTrend badge={kpis.objectives.badge} points={kpis.objectives.points} />} />
       <MetricCard className="metric-card blue" label="Running Agents" value={kpis.agents.value} detail={kpis.agents.detail}
