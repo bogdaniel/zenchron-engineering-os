@@ -17,7 +17,8 @@ function revisionChange(story: Story, proposal: Proposal, id: string, target?: W
 /**
  * The person's approval of a proposed Objective or Task (#789): create a new work item, or add its requirements to an
  * existing one of the same kind in this product. Nothing is preselected: Approve stays disabled until the person picks
- * a target, and its label states the effect, so one click never creates a work item by accident. Lists the requirement revisions the approval links or re-pins.
+ * a target, and its label states the effect, so one click never creates a work item by accident. Lists the requirement
+ * revisions the approval links or re-pins.
  */
 export function ProposalApproval({ story, proposal, workItems, blocked, blockedDescription, saving, onApprove }: {
   story: Story; proposal: Proposal; workItems: WorkItem[]; blocked: boolean; blockedDescription?: string; saving: string;
@@ -50,7 +51,8 @@ export function ProposalApproval({ story, proposal, workItems, blocked, blockedD
       })}</ul>
     <Button size="compact-xs" color="teal" variant="light" loading={saving === 'approve'} aria-describedby={blockedDescription}
       disabled={Boolean(saving) || blocked || !effect}
-      aria-label={`Approve proposal: ${proposal.title}${effect ? ` (${effect})` : ''}`} onClick={() => onApprove(target?.id ?? '')}>
+      aria-label={`Approve proposal: ${proposal.title}${effect ? ` (${effect})` : ''}`}
+      onClick={() => onApprove(target?.id ?? '')}>
       {effect || 'Choose a target to approve'}</Button>
   </div>;
 }
