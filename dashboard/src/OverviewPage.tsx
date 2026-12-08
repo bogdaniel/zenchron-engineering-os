@@ -99,7 +99,7 @@ export function OverviewPage({ sampleData, ...liveData }: OverviewLiveData & { s
           title={<span className="overview-heading-with-info">Trusted-main & Evidence Health<IconInfoCircle className="overview-heading-info" size={14} aria-hidden="true" /></span>} />
         <div className="evidence-health-list">
           {([[IconGitBranch, 'Trusted-main', health.trustedMain], [IconStack2, 'Evidence', health.evidence]] as const).map(([Icon, name, detail]) => <div key={name}>
-            <Icon size={16} /><span>{name}<small>{detail}</small></span>
+            <Icon size={16} /><span>{name}<small title={detail}>{detail}</small></span>
             <Badge className={health.healthy ? 'mock-health-tag' : 'muted-tag'}><span className="health-status-dot" aria-hidden="true" />{health.status}</Badge>
           </div>)}
         </div>

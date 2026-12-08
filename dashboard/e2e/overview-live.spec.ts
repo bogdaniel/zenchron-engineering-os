@@ -434,3 +434,14 @@ test('Live Overview keeps the phone summary without horizontal overflow', async 
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
 });
+
+test('Live Overview health details end in an ellipsis and keep their full text in a title', async ({ page }) => {
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await useLiveSession(page);
+  await page.goto('/?mode=live#overview');
+  const details = page.locator('.evidence-health-list small');
+  await expect(details).toHaveCount(2);
+  await expect(details.first()).toHaveText('Branch protection is not connected');
+  await expect(details.first()).toHaveAttribute('title', 'Branch protection is not connected');
+  for (const detail of await details.all()) await expect(detail).toHaveCSS('text-overflow', 'ellipsis');
+});

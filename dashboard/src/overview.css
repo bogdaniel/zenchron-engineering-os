@@ -213,7 +213,8 @@
 .evidence-health-list > div { display: flex; min-width: 0; align-items: center; gap: 8px; padding: 4px; border: 1px solid #302b42; border-radius: 8px; background: #14131e; }
 .evidence-health-list > div > svg { flex: 0 0 auto; color: #9e92b5; }
 .evidence-health-list > div > span { display: block; min-width: 0; flex: 1; overflow: hidden; color: #e4dfef; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
-.evidence-health-list small { display: block; margin-top: 2px; color: #9690a8; font-size: 8px; line-height: 1.1; }
+/* The panel has a fixed height, so a detail longer than the row ends in an ellipsis (full text in its title). */
+.evidence-health-list small { display: block; overflow: hidden; margin-top: 2px; color: #9690a8; font-size: 8px; line-height: 1.1; text-overflow: ellipsis; }
 .wide-empty { display: flex; min-height: 128px; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #9a93ad; text-align: center; }
 .wide-empty svg { color: #ac89d8; }
 .wide-empty b { color: #e6e1ef; font-size: 11px; font-weight: 600; }
