@@ -152,14 +152,14 @@ func (store *workGraphStore) admit(graph *workGraph, unit *workUnit, runs map[st
 		// run, within the same attempt budget as a review finding, instead of failing the graph with attempts unused.
 		detail := store.runs.verificationFailure(run.ID, run.Attempts)
 		body := truncateUTF8(cmp.Or(verificationFindingPrefix+detail, "The worker's verification commands failed; run them and fix the cause."), 3500)
-		// #147: the same commit failing with the same output after a pass means the producer changed nothing that
-		// could alter the result; another pass would spend an attempt on a known answer.
+		// #147: a commit already reported with this exact verification output cannot produce another result; another
+		// pass would spend an attempt on a known answer.
 		if slices.ContainsFunc(graph.Messages, func(message graphMessage) bool {
 			return message.Type == messageFinding && message.From == zenchronSender && message.Title == verificationFindingTitle &&
 				message.Commit == run.CommitSHA && message.Body == body && slices.Contains(message.To, unit.Key)
 		}) {
 			unit.Failure = fmt.Sprintf("Verification failed again with identical output on the unchanged commit %s; "+
-				"another pass would repeat it. Retry the unit with changed instructions or re-plan it.", shortCommit(run.CommitSHA))
+				"another pass would repeat it. Retry the unit for a fresh run, or re-plan it with changed instructions.", shortCommit(run.CommitSHA))
 			return
 		}
 		graph.add(graphMessage{Type: messageFinding, From: zenchronSender, To: []string{unit.Key}, RunID: run.ID,
