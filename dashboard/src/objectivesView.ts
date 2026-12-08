@@ -190,7 +190,7 @@ export function liveCapacity(items: Objective[], today: Date) {
       completed: completed.filter((time) => time < end).length });
   }
   const undated = items.filter((item) => item.status === 'completed' && !completionTime(item)).length;
-  return { capacity, capacityNote: 'Planned counts work items created this quarter; completed counts items accepted or merged '
+  return { capacity, capacityNote: 'Created counts work items created this quarter (plan times are not read here); completed counts items accepted or merged '
     + `through a governed merge this quarter.${undated ? ` ${undated} completed item${undated === 1 ? ' has' : 's have'} no recorded acceptance or merge time and ${undated === 1 ? 'is' : 'are'} not counted.` : ''}` };
 }
 

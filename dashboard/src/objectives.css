@@ -250,7 +250,7 @@
 .objective-detail-prs em { grid-column: 2; color: #908a9d; font-style: normal; }
 .objective-detail-activity > div { display: flex; justify-content: space-between; gap: 10px; padding: 6px 9px; border: 1px solid #2e2b41; border-radius: 8px; background: #151520; }
 .objective-detail-activity time { flex: none; color: #908a9d; }
-.objective-task-plans { min-height: 0; margin-bottom: 8px; }
+.objective-task-plans { flex: none; margin-bottom: 8px; }
 .objective-task-plans ul { margin: 6px 0 0; padding-left: 14px; color: #aaa5b9; font-size: 9.5px; line-height: 1.5; }
 .objective-unavailable-note { display: grid; min-height: 72px; place-items: center; margin: 0; color: #908a9d; font-size: 10px; text-align: center; }
 .objective-modal .mantine-Modal-content, .objective-modal .mantine-Modal-header { border: 1px solid #373149; color: #f1ecfa; background: #171622; }

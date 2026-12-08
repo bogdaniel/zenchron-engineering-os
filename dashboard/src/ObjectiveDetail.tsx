@@ -164,7 +164,10 @@ function ObjectiveOverview({ item, items, live, details, onTab, onSelect, onChan
         Blockers{blocker && ' (1)'}</ObjectivePreviewHeading>
       <p>{blocker ?? (!live ? notRecorded('blockers') : item.blocked_by.length
         ? `Waits for ${item.blocked_by.map((id) => items.find((other) => other.id === id)?.title ?? id.slice(0, 8)).join(', ')}`
-        : 'No open dependency blocks this item.')}</p>
+        // Only a dependency read in this list is known to be completed.
+        : item.depends_on.some((id) => !items.some((other) => other.id === id))
+          ? 'Unavailable: a dependency of this item is not visible to you, so its state was not read.'
+          : 'No open dependency blocks this item.')}</p>
     </section>
     <section className="objective-overview-card">
       <ObjectivePreviewHeading icon={IconChecklist}>Acceptance Criteria</ObjectivePreviewHeading>
@@ -338,9 +341,10 @@ export function ObjectiveDetail({ item, details, source, ownerOptions, sampleDat
       : tab === 'structure' ? <div role="tabpanel" className="objective-structure-tab"><ObjectiveStructure item={item} items={source.items}
         live={!sampleData} workflows={source.workflows} onSelect={onSelect} onChanged={() => source.retry?.()} /></div>
       : tab === 'plan' ? <>
-        {details.taskPlans && <section className="objective-overview-card objective-task-plans" aria-label="Plans and WorkGraphs">
+        {details.pending && <section className="objective-overview-card objective-task-plans" aria-label="Plans and WorkGraphs">
           <ObjectivePreviewHeading icon={IconListCheck}>Plans and WorkGraphs</ObjectivePreviewHeading>
-          <ul>{details.taskPlans.map((line) => <li key={line}>{line}</li>)}</ul></section>}
+          <Evidence value={details.taskPlans} pending={details.pending} what="plans" empty="No plan has been proposed for this item.">
+            {(lines) => <ul>{lines.map((line) => <li key={line}>{line}</li>)}</ul>}</Evidence></section>}
         {!sampleData && source.items.some((other) => other.parent_id === item.id)
           && <ObjectiveDelivery objectiveID={item.id} productID={item.product_id} />}
         <ObjectivePlanPanel objectiveID={item.id} productID={item.product_id} sampleData={sampleData} />

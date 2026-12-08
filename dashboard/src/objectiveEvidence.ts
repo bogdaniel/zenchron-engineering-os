@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import { reportSchema } from './ObjectiveDeliveryReport';
 import { plansSchema, workGraphSchema } from './orchestration';
 import type { GraphMessage, ObjectivePlan, WorkGraph } from './orchestration';
-import { storyRequest, storySchema } from './storiesData';
+import { storySchema } from './storiesData';
 import type { Story } from './storiesData';
 import type { ObjectiveDetails, Objective, RequirementEvidence } from './objectivesView';
 
@@ -24,21 +24,46 @@ export function objectiveSubtree(item: Objective, items: Objective[]) {
 }
 
 const path = (...parts: string[]) => parts.map(encodeURIComponent).join('/');
+const requestLimit = 4;
 
-// ponytail: one request per item, WorkGraph and Story of the subtree; add a server-side aggregate when Objectives
-// routinely hold hundreds of Tasks.
+/** A record the reader may not see (403) or that no longer exists (404) is treated as absent. */
+async function read<T>(url: string, schema: z.ZodType<T>): Promise<T | undefined> {
+  const response = await fetch(url);
+  if (response.status === 403 || response.status === 404) return undefined;
+  if (!response.ok) throw new Error((await response.text()).trim() || `Request failed (${response.status})`);
+  const parsed = schema.safeParse(await response.json());
+  if (!parsed.success) throw new Error(`the control plane answered ${new URL(url, location.origin).pathname} with an unexpected shape`);
+  return parsed.data;
+}
+
+/** Runs fn over items, at most requestLimit at a time, keeping input order. */
+async function mapLimited<T, R>(items: T[], fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    for (let index = next++; index < items.length; index = next++) results[index] = await fn(items[index]);
+  };
+  await Promise.all(Array.from({ length: Math.min(requestLimit, items.length) }, worker));
+  return results;
+}
+
+const present = <T>(values: (T | undefined)[]) => values.filter((value): value is T => value !== undefined);
+
+// ponytail: up to 4 requests at a time, one per item, WorkGraph, report and Story of the subtree; add a server-side
+// aggregate endpoint when Objectives routinely hold hundreds of Tasks.
 async function loadEvidence(subtree: Objective[]): Promise<LoadedEvidence> {
-  const plans = (await Promise.all(subtree.map((item) =>
-    storyRequest(`/api/v1/objectives/${path(item.id)}/plans`, plansSchema)))).flat();
-  const graphIDs = [...new Set(plans.map((plan) => plan.graph_id ?? '').filter(Boolean))];
+  const plans = present(await mapLimited(subtree, (item) => read(`/api/v1/objectives/${path(item.id)}/plans`, plansSchema)));
+  // Nothing of the subtree is readable: that is a failure of the whole panel, not an empty record.
+  if (!plans.length && subtree.length) throw new Error('None of these items\' plans could be read.');
+  const graphIDs = [...new Set(plans.flat().map((plan) => plan.graph_id ?? '').filter(Boolean))];
   const storyIDs = [...new Set(subtree.flatMap((item) => item.requirement_refs.map((ref) => ref.story_id)))];
-  const [graphs, reports, stories] = await Promise.all([
-    Promise.all(graphIDs.map((id) => storyRequest(`/api/v1/work-graphs/${path(id)}`, workGraphSchema))),
-    Promise.all(graphIDs.map(async (id) => ({ graphID: id,
-      report: await storyRequest(`/api/v1/work-graphs/${path(id)}/report`, reportSchema) }))),
-    Promise.all(storyIDs.map((id) => storyRequest(`/api/v1/stories/${path(id)}`, storySchema))),
-  ]);
-  return { plans, graphs, reports, stories };
+  const graphs = present(await mapLimited(graphIDs, (id) => read(`/api/v1/work-graphs/${path(id)}`, workGraphSchema)));
+  const reports = present(await mapLimited(graphs, async (graph) => {
+    const report = await read(`/api/v1/work-graphs/${path(graph.id)}/report`, reportSchema);
+    return report && { graphID: graph.id, report };
+  }));
+  const stories = present(await mapLimited(storyIDs, (id) => read(`/api/v1/stories/${path(id)}`, storySchema)));
+  return { plans: plans.flat(), graphs, reports, stories };
 }
 
 const when = (value: string) => new Date(value).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -109,7 +134,8 @@ function activity(subtree: Objective[], loaded: LoadedEvidence): NonNullable<Obj
 
 function planLines(subtree: Objective[], loaded: LoadedEvidence) {
   return subtree.flatMap((item) => {
-    const plan = loaded.plans.filter((candidate) => candidate.objective_id === item.id).at(-1);
+    const plan = loaded.plans.filter((candidate) => candidate.objective_id === item.id)
+      .reduce<ObjectivePlan | undefined>((latest, candidate) => !latest || candidate.revision > latest.revision ? candidate : latest, undefined);
     if (!plan) return item.id === subtree[0].id && subtree.length > 1 ? [] : [`${item.title}: no plan proposed`];
     const graph = loaded.graphs.find((candidate) => candidate.id === plan.graph_id);
     const approval = plan.approved_by || plan.auto_approved_by;

@@ -298,7 +298,7 @@ flowchart LR
   `npm run test:e2e -- e2e/objective-hierarchy.spec.ts --grep 'reparents'`.
 
 - Recorded delivery evidence (#630, Live): the selected item and every descendant are read through existing
-  endpoints only: each item's plans, each approved plan's WorkGraph (`GET /api/v1/work-graphs/{id}`, archived
+  endpoints only, at most four requests at a time: each item's plans, each approved plan's WorkGraph (`GET /api/v1/work-graphs/{id}`, archived
   included) and delivery report, and each Story a requirement ref names. **Related PRs** lists every pull request a
   WorkGraph unit, report or governed merge recorded, linked, with its state: Merged (governed merge, with who and when),
   else the state GitHub reported in the delivery report (Open, Draft, Closed, Merged), else "Published" with "GitHub
@@ -308,11 +308,15 @@ flowchart LR
   statement, acceptance criteria, story, the items delivering it (own or inherited, accepted or not) and "changed since
   approval: now revision N" when a later revision is in force. The Plan tab adds **Plans and WorkGraphs**: one line per
   item with its latest plan revision, approver, WorkGraph status and start and finish dates. **Blockers** names the
-  open dependencies or says none block the item. While these load the cards say so; a failed read shows the server's
-  message with Retry. Milestones are not recorded for objectives, so the Milestones tab says "None recorded"; **Milestone
+  open dependencies or says none block the item. A plan, WorkGraph, report or Story answered 403 or 404 is treated as
+  absent and the rest still renders; only when no item's plans can be read, or a read fails otherwise, do the cards,
+  tabs and the Plan tab's **Plans and WorkGraphs** show the error with Retry. While these load the cards say so. The
+  latest plan of an item is its highest revision. **Blockers** says no open dependency blocks the item only when every
+  dependency is in the list read; a dependency the reader cannot see makes it say Unavailable. Milestones are not recorded for objectives, so the Milestones tab says "None recorded"; **Milestone
   Progress** then shows the direct child Tasks with progress, status and WorkGraph finish date ("N of M Tasks
   completed"). Mock keeps its fixtures and sends no request.
-- Objective Planning & Capacity (Live) plots, per week of the current quarter, cumulative items created and items whose
+- Objective Planning & Capacity (Live) plots, per week of the current quarter, cumulative items **Created** (creation
+  times, not plans; the series is named for that) and items whose
   acceptance or governed merge was recorded; a note counts completed items with neither time, which are not plotted.
   The card follows the list: while it loads it says so, a refused (403) or failed list shows that message, and an
   empty list says there is nothing to plot; it never draws a chart of zeros for a list it could not read.

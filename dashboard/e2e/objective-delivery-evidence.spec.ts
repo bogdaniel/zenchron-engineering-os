@@ -9,6 +9,13 @@ const parentID = 'a'.repeat(32);
 const catalogID = 'c'.repeat(32);
 const paymentsID = 'd'.repeat(32);
 const storyID = 'e'.repeat(32);
+const missingStoryID = 'f'.repeat(32);
+const hiddenID = '9'.repeat(32);
+const shippingID = '1'.repeat(32);
+// Mock is the signed-out view on a local address, so the Mock check opens the dashboard on 127.0.0.1.
+const dashboardPort = Number((globalThis as typeof globalThis & {
+  process?: { env?: Record<string, string | undefined> };
+}).process?.env?.ZENCHRON_E2E_DASHBOARD_PORT) || 4173;
 const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 const ref = (revision: number) => ({ story_id: storyID, requirement_id: 'req-1', revision });
 const item = (id: string, title: string, extra: Record<string, unknown>) => ({ id, title, description: '', owner: 'alex',
@@ -20,7 +27,9 @@ const objectives = [
     acceptance: { accepted_by: 'alex', accepted_at: '2026-11-20T10:00:00Z', revision: 3, evidence: 'checked', basis: 'work_graphs', graph_ids: ['g1'] },
     delivery: { run_id: 'r1', graph_id: 'g1', pull_request_url: 'https://github.com/acme/shop/pull/50', merge_commit: 'abc1234def',
       merged_by: 'sam', merged_at: '2026-11-19T15:00:00Z', recorded_at: '2026-11-19T15:00:00Z' } }),
-  item(paymentsID, 'Payments', {}),
+  // Payments depends on an item this reader cannot see and names a story that no longer exists.
+  item(paymentsID, 'Payments', { depends_on: [hiddenID],
+    requirement_refs: [{ story_id: missingStoryID, requirement_id: 'req-9', revision: 1 }] }),
   // Four more long-titled Tasks make the Structure tab taller than the desktop frame, as on a real decomposed Objective.
   ...['Reject checkout when the shipping quote fails for any courier', 'Make payment callback and inventory update recoverable',
     'Mark payments, shipping, inventory, reports and branding specs as accepted', 'Take the gateway lock before reserving stock for an order'].map((title, index) => item(String(index + 1).repeat(32), title, {})),
@@ -64,6 +73,10 @@ async function routeLive(page: Page, storyStatus = 200) {
   await page.route('**/api/v1/work-graphs/g2', (route) => route.fulfill(json(graph('g2', paymentsID, 'Payments', 51))));
   await page.route('**/api/v1/work-graphs/g1/report', (route) => route.fulfill(json(report('g1', catalogID, 'Catalog', 50, true))));
   await page.route('**/api/v1/work-graphs/g2/report', (route) => route.fulfill(json(report('g2', paymentsID, 'Payments', 51, false))));
+  // A descendant's WorkGraph is forbidden and a story is gone: those records are absent, the rest still renders.
+  await page.route(`**/api/v1/objectives/${shippingID}/plans`, (route) => route.fulfill(json([plan(shippingID, 'g3')])));
+  await page.route('**/api/v1/work-graphs/g3', (route) => route.fulfill({ status: 403, body: 'forbidden' }));
+  await page.route(`**/api/v1/stories/${missingStoryID}`, (route) => route.fulfill({ status: 404, body: 'not found' }));
   await page.route(`**/api/v1/stories/${storyID}`, (route) => storyStatus === 200 ? route.fulfill(json(story))
     : route.fulfill({ status: storyStatus, body: 'story store unavailable' }));
 }
@@ -83,6 +96,8 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     await expect(requirements).toContainText('via Catalog (accepted)');
     await expect(page.getByRole('link', { name: '#50' }).first()).toHaveAttribute('href', 'https://github.com/acme/shop/pull/50');
     await expect(page.getByText('Unavailable: the control plane does not record')).toHaveCount(0);
+    await expect(page.getByText('Could not load recorded evidence')).toHaveCount(0);
+    await expect(page.locator('.objective-overview-card').filter({ hasText: 'Blockers' })).toContainText('No open dependency blocks this item.');
     const milestones = page.locator('.objective-milestones-card');
     await expect(milestones).toContainText('6 of 6 Tasks completed');
     await expect(milestones).toContainText('Finished Nov 18, 2026');
@@ -141,3 +156,29 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     await expect(failure.getByRole('button', { name: 'Retry' })).toBeVisible();
   });
 }
+
+test('Live blocker card says unavailable when a dependency is not visible', async ({ page }) => {
+  await routeLive(page);
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto(`/?mode=live&objective=${paymentsID}#objectives`);
+  await expect(page.locator('.objective-overview-card').filter({ hasText: 'Blockers' }))
+    .toContainText('Unavailable: a dependency of this item is not visible to you, so its state was not read.');
+});
+
+test('Mock objective detail reads no evidence from the control plane', async ({ page }) => {
+  const evidenceRequests: string[] = [];
+  page.on('request', (request) => {
+    if (/\/api\/v1\/(objectives\/[^/]+\/plans|work-graphs|stories)/.test(request.url())) evidenceRequests.push(request.url());
+  });
+  // Signed out on a local address is Mock, as in objectives-views.spec.ts.
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill({ status: 401, body: 'authentication required' }));
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto(`http://127.0.0.1:${dashboardPort}/#objectives`);
+  await expect(page.getByRole('tablist', { name: 'Objective details' })).toBeVisible();
+  for (const name of ['Overview', 'Plan', 'Milestones', 'Related PRs', 'Activity']) {
+    await page.getByRole('tablist', { name: 'Objective details' }).getByRole('tab', { name, exact: true }).click();
+  }
+  await expect(page.getByRole('tablist', { name: 'Objective details' }).getByRole('tab', { name: 'Activity' }))
+    .toHaveAttribute('aria-selected', 'true');
+  expect(evidenceRequests).toEqual([]);
+});

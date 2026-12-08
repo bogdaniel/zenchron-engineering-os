@@ -214,6 +214,10 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     await routeLive(page, { objectives: [workItem], graphs: [graphFor('blocked', messages)], plans: [planFor(1, 'approved')] });
     await page.setViewportSize(viewport);
     await page.goto(`/?mode=live&objective=${itemID}&tab=plan#objectives`);
+    // The single-graph read is not served here, so the evidence load fails; the Plan tab says so instead of omitting it.
+    const taskPlans = page.getByRole('region', { name: 'Plans and WorkGraphs' });
+    await expect(taskPlans.getByRole('alert')).toContainText('Could not load recorded evidence');
+    await expect(taskPlans.getByRole('button', { name: 'Retry' })).toBeVisible();
     if (viewport.width === 390) {
       await page.getByRole('tablist', { name: 'Work graph sections' }).getByRole('tab', { name: /^Decisions/ }).click();
     }

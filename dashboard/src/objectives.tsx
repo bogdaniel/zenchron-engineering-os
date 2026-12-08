@@ -122,6 +122,8 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
   const [pagination, setPagination] = useState({ page: 0, pages: 1, count: 0 });
   const selected = selectedID ? items.find((item) => item.id === selectedID) : items[0];
   const evidence = useObjectiveEvidence(selected, items, !sampleData);
+  // Live counts creation times, not plans, so its series is named for what it counts.
+  const plannedLabel = sourceView.referenceFrame ? 'Planned' : 'Created';
   const selectedDetails = selected && { ...sourceView.details(selected), ...evidence };
   useEffect(() => {
     const activeRow = selectedID ? objectiveGridApi?.getRowNode(selectedID) : null;
@@ -429,10 +431,11 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
           <PanelCard className="objective-capacity" withBorder>
             <PanelHeading className="panel-heading" icon={<span className="section-icon purple-icon"><IconCalendar size={18} /></span>}
               title="Objective Planning & Capacity"
-              description="Planned vs. actual objective delivery (This Quarter)"
-              actions={sourceView.capacity && <div className="objective-capacity-legend"><span><i />Planned (cumulative)</span><span><i />Completed (cumulative)</span></div>} />
+              description={sourceView.referenceFrame ? 'Planned vs. actual objective delivery (This Quarter)'
+                : 'Created vs. completed work items (This Quarter)'}
+              actions={sourceView.capacity && <div className="objective-capacity-legend"><span><i />{plannedLabel} (cumulative)</span><span><i />Completed (cumulative)</span></div>} />
             {sourceView.capacity ? <AreaChart className="objective-capacity-chart" h={111} data={sourceView.capacity} dataKey="week"
-              series={[{ name: 'planned', color: '#bd70f2', label: 'Planned' }, { name: 'completed', color: '#23d9a0', label: 'Completed' }]}
+              series={[{ name: 'planned', color: '#bd70f2', label: plannedLabel }, { name: 'completed', color: '#23d9a0', label: 'Completed' }]}
               withXAxis withYAxis withDots withTooltip gridAxis="xy" xAxisProps={{ tickLine: false, axisLine: false }}
               yAxisProps={sourceView.referenceFrame ? { width: 25, domain: [0, 40], ticks: [0, 10, 20, 30, 40], interval: 0 }
                 : { width: 25, allowDecimals: false }} />
