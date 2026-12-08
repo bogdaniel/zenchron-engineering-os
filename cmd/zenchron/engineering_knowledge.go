@@ -1,6 +1,9 @@
 package main
 
 import (
+	"cmp"
+	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
@@ -11,6 +14,11 @@ const (
 	maxKnowledgeFindings              = 50
 	maxKnowledgeDecisions             = 50
 	maxKnowledgeRegressionObligations = 100
+	// maxKnowledgeArchiveReads bounds how many archived graph records one request reads: decisions are not in the
+	// archive index, so only the newest archived graphs contribute them.
+	// ponytail: older archived graphs give findings from the index only and their decisions are reported as not read;
+	// index resolved decisions with the graph (as findings are, #744) if older decisions must stay visible.
+	maxKnowledgeArchiveReads = 50
 )
 
 type engineeringKnowledge struct {
@@ -19,11 +27,22 @@ type engineeringKnowledge struct {
 	KnowledgeRevision     int                              `json:"knowledge_revision"`
 	Complete              bool                             `json:"complete"`
 	IncompleteReason      string                           `json:"incomplete_reason,omitempty"`
+	History               engineeringKnowledgeHistory      `json:"history"`
 	Findings              []engineeringKnowledgeFinding    `json:"findings"`
 	Decisions             []engineeringKnowledgeDecision   `json:"decisions"`
 	RegressionObligations []engineeringKnowledgeObligation `json:"regression_obligations"`
 	Limits                engineeringKnowledgeLimits       `json:"limits"`
 	Truncated             engineeringKnowledgeTruncation   `json:"truncated"`
+}
+
+// engineeringKnowledgeHistory counts the visible archived graphs by how they contributed. Only missing, unreadable
+// and unread graphs make the projection incomplete; run archival never does.
+type engineeringKnowledgeHistory struct {
+	ArchivedRead int `json:"archived_read"`
+	Missing      int `json:"missing"`
+	Unreadable   int `json:"unreadable"`
+	// NotRead are archived graphs beyond the read limit: their indexed findings are included, their decisions are not.
+	NotRead int `json:"not_read"`
 }
 
 type engineeringKnowledgeFinding struct {
@@ -71,12 +90,20 @@ type engineeringKnowledgeLimits struct {
 	Findings              int `json:"findings"`
 	Decisions             int `json:"decisions"`
 	RegressionObligations int `json:"regression_obligations"`
+	ArchivedGraphReads    int `json:"archived_graph_reads"`
 }
 
 type engineeringKnowledgeTruncation struct {
 	Findings              bool `json:"findings"`
 	Decisions             bool `json:"decisions"`
 	RegressionObligations bool `json:"regression_obligations"`
+}
+
+// knowledgeArchiveEntry is an archived graph snapshotted under store.mu; record is set only for an in-memory archive.
+type knowledgeArchiveEntry struct {
+	id     string
+	entry  archivedGraph
+	record *workGraph
 }
 
 func (store *workGraphStore) engineeringKnowledge(w http.ResponseWriter, r *http.Request) {
@@ -87,103 +114,140 @@ func (store *workGraphStore) engineeringKnowledge(w http.ResponseWriter, r *http
 		http.NotFound(w, r)
 		return
 	}
-
-	visibleObjectives := make(map[string]objective)
+	visibleObjectives := make(map[string]bool)
 	for _, item := range store.objectives.ofProduct(productID) {
-		if store.objectives.visible(access, item) {
-			visibleObjectives[item.ID] = item
-		}
+		visibleObjectives[item.ID] = store.objectives.visible(access, item)
+	}
+	visible := func(objectiveID, repository string) bool {
+		return visibleObjectives[objectiveID] && access.allows(repository)
 	}
 	response := engineeringKnowledge{ProductID: productID, GeneratedAt: time.Now().UTC(),
-		KnowledgeRevision: product.KnowledgeRevision, Complete: true,
-		Findings: []engineeringKnowledgeFinding{}, Decisions: []engineeringKnowledgeDecision{},
+		KnowledgeRevision: product.KnowledgeRevision,
+		Findings:          []engineeringKnowledgeFinding{}, Decisions: []engineeringKnowledgeDecision{},
 		RegressionObligations: []engineeringKnowledgeObligation{},
 		Limits: engineeringKnowledgeLimits{Findings: maxKnowledgeFindings, Decisions: maxKnowledgeDecisions,
-			RegressionObligations: maxKnowledgeRegressionObligations}}
+			RegressionObligations: maxKnowledgeRegressionObligations, ArchivedGraphReads: maxKnowledgeArchiveReads}}
 
 	store.mu.Lock()
-	graphs, graphErr := store.graphsLocked(func(entry archivedGraph) bool {
-		_, visible := visibleObjectives[entry.ObjectiveID]
-		return visible && access.allows(entry.Repository)
-	})
-	if graphErr != nil {
-		response.Complete = false
-		response.IncompleteReason = "some archived work graphs could not be read"
-	}
-	store.runs.mu.Lock()
-	for _, graph := range graphs {
-		if _, visible := visibleObjectives[graph.ObjectiveID]; !visible || !access.allows(graph.Repository) {
-			continue
-		}
-		if _, archived := store.archived[graph.ID]; archived {
-			response.Complete = false
-		}
-		for _, unit := range graph.Units {
-			for _, runID := range unit.RunIDs {
-				if _, archived := store.runs.archived[runID]; archived {
-					response.Complete = false
-				}
-			}
-		}
-		if !finishedGraph(graph.Status) {
-			continue
-		}
-		resolutions := make(map[string]graphMessage)
-		for _, message := range graph.Messages {
-			if message.Type == messageDecisionResolution {
-				if _, answered := resolutions[message.Resolves]; !answered {
-					resolutions[message.Resolves] = message
-				}
-			}
-		}
-		for index, message := range graph.Messages {
-			switch message.Type {
-			case messageFinding:
-				response.Findings = append(response.Findings, engineeringKnowledgeFinding{GraphID: graph.ID,
-					MessageID: message.ID, ObjectiveID: graph.ObjectiveID, Repository: graph.Repository, Unit: message.From,
-					Title: message.Title, File: message.File, CreatedAt: message.CreatedAt,
-					Addressed: graph.answered(index, message), SourceCommit: message.Commit})
-			case messageDecisionRequest:
-				resolution, resolved := resolutions[message.ID]
-				if resolved {
-					response.Decisions = append(response.Decisions, engineeringKnowledgeDecision{GraphID: graph.ID,
-						MessageID: message.ID, ObjectiveID: graph.ObjectiveID, Unit: message.From, Question: message.Body,
-						Resolution: resolution.Body, ResolvedBy: resolution.By, ResolvedAt: resolution.CreatedAt,
-						GraphStatus: graph.Status})
-				}
-			}
+	for _, graph := range store.graphs {
+		if visible(graph.ObjectiveID, graph.Repository) && finishedGraph(graph.Status) {
+			response.addGraph(graph)
 		}
 	}
-	store.runs.mu.Unlock()
+	archived, archiveDir := store.knowledgeArchiveLocked(visible), store.archiveDir
 	store.mu.Unlock()
 
+	response.addArchive(archived, archiveDir)
+	response.boundGraphKnowledge()
+	response.addObligations(store.objectives.obligations, productID, visible)
+	response.Complete, response.IncompleteReason = response.History.completeness()
+	writeJSON(w, http.StatusOK, response)
+}
+
+// knowledgeArchiveLocked snapshots the visible finished archived graphs, newest first, so their records are read
+// after store.mu is released. The caller holds store.mu.
+func (store *workGraphStore) knowledgeArchiveLocked(visible func(objectiveID, repository string) bool) []knowledgeArchiveEntry {
+	var entries []knowledgeArchiveEntry
+	for id, entry := range store.archived {
+		if _, live := store.graphs[id]; live || !finishedGraph(entry.Status) || !visible(entry.ObjectiveID, entry.Repository) {
+			continue
+		}
+		item := knowledgeArchiveEntry{id: id, entry: entry}
+		if store.archiveDir == "" {
+			item.record, _ = store.archive[id+".json"].(*workGraph)
+		}
+		entries = append(entries, item)
+	}
+	slices.SortFunc(entries, func(a, b knowledgeArchiveEntry) int {
+		return cmp.Or(b.entry.CreatedAt.Compare(a.entry.CreatedAt), strings.Compare(a.id, b.id))
+	})
+	return entries
+}
+
+// addArchive reads the newest archived records, at most maxKnowledgeArchiveReads, holding no store lock: archived
+// records no longer change. Older graphs contribute the findings their index entry keeps.
+func (response *engineeringKnowledge) addArchive(entries []knowledgeArchiveEntry, archiveDir string) {
+	for index, item := range entries {
+		if index >= maxKnowledgeArchiveReads {
+			response.History.NotRead++
+			response.addIndexedFindings(item)
+			continue
+		}
+		graph, exists, err := item.record, item.record != nil, error(nil)
+		if archiveDir != "" {
+			graph, exists, err = readArchivedGraphRecord(archiveDir, item.id)
+		}
+		if err != nil {
+			log.Printf("engineering knowledge: read archived work graph %s: %v", item.id, err)
+			response.History.Unreadable++
+			continue
+		}
+		if !exists {
+			response.History.Missing++
+			continue
+		}
+		response.History.ArchivedRead++
+		response.addGraph(graph)
+	}
+}
+
+func (response *engineeringKnowledge) addIndexedFindings(item knowledgeArchiveEntry) {
+	for _, finding := range item.entry.Findings {
+		response.Findings = append(response.Findings, engineeringKnowledgeFinding{GraphID: item.id,
+			ObjectiveID: item.entry.ObjectiveID, Repository: item.entry.Repository, Title: finding.Title,
+			File: finding.File, CreatedAt: finding.CreatedAt, Addressed: finding.Addressed})
+	}
+}
+
+// addGraph adds a finished graph's findings and its resolved decisions; unresolved decisions are left out.
+func (response *engineeringKnowledge) addGraph(graph *workGraph) {
+	resolutions := make(map[string]graphMessage)
+	for _, message := range graph.Messages {
+		if _, answered := resolutions[message.Resolves]; message.Type == messageDecisionResolution && !answered {
+			resolutions[message.Resolves] = message
+		}
+	}
+	for index, message := range graph.Messages {
+		if message.Type == messageFinding {
+			response.Findings = append(response.Findings, engineeringKnowledgeFinding{GraphID: graph.ID,
+				MessageID: message.ID, ObjectiveID: graph.ObjectiveID, Repository: graph.Repository, Unit: message.From,
+				Title: message.Title, File: message.File, CreatedAt: message.CreatedAt,
+				Addressed: graph.answered(index, message), SourceCommit: graph.BaseCommit})
+			continue
+		}
+		resolution, resolved := resolutions[message.ID]
+		if message.Type != messageDecisionRequest || !resolved {
+			continue
+		}
+		response.Decisions = append(response.Decisions, engineeringKnowledgeDecision{GraphID: graph.ID,
+			MessageID: message.ID, ObjectiveID: graph.ObjectiveID, Unit: message.From, Question: message.Body,
+			Resolution: resolution.Body, ResolvedBy: resolution.By, ResolvedAt: resolution.CreatedAt,
+			GraphStatus: graph.Status})
+	}
+}
+
+// boundGraphKnowledge orders findings and decisions newest first and caps them at their limits.
+func (response *engineeringKnowledge) boundGraphKnowledge() {
 	slices.SortFunc(response.Findings, func(a, b engineeringKnowledgeFinding) int {
-		if order := b.CreatedAt.Compare(a.CreatedAt); order != 0 {
-			return order
-		}
-		if order := strings.Compare(a.GraphID, b.GraphID); order != 0 {
-			return order
-		}
-		return strings.Compare(a.MessageID, b.MessageID)
+		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), strings.Compare(a.GraphID, b.GraphID),
+			strings.Compare(a.MessageID, b.MessageID))
 	})
 	slices.SortFunc(response.Decisions, func(a, b engineeringKnowledgeDecision) int {
-		if order := b.ResolvedAt.Compare(a.ResolvedAt); order != 0 {
-			return order
-		}
-		if order := strings.Compare(a.GraphID, b.GraphID); order != 0 {
-			return order
-		}
-		return strings.Compare(a.MessageID, b.MessageID)
+		return cmp.Or(b.ResolvedAt.Compare(a.ResolvedAt), strings.Compare(a.GraphID, b.GraphID),
+			strings.Compare(a.MessageID, b.MessageID))
 	})
 	response.Truncated.Findings = len(response.Findings) > maxKnowledgeFindings
 	response.Truncated.Decisions = len(response.Decisions) > maxKnowledgeDecisions
 	response.Findings = response.Findings[:min(len(response.Findings), maxKnowledgeFindings)]
 	response.Decisions = response.Decisions[:min(len(response.Decisions), maxKnowledgeDecisions)]
+}
 
-	store.objectives.obligations.mu.Lock()
-	for _, item := range store.objectives.obligations.items {
-		_, visible := visibleObjectives[item.ObjectiveID]
-		if item.ProductID != productID || !visible || !access.allows(item.Repository) {
+// addObligations adds the product's visible regression obligations, active first, then oldest first.
+func (response *engineeringKnowledge) addObligations(obligations *regressionStore, productID string,
+	visible func(objectiveID, repository string) bool) {
+	obligations.mu.Lock()
+	for _, item := range obligations.items {
+		if item.ProductID != productID || !visible(item.ObjectiveID, item.Repository) {
 			continue
 		}
 		var since time.Time
@@ -196,25 +260,35 @@ func (store *workGraphStore) engineeringKnowledge(w http.ResponseWriter, r *http
 			OriginRun: item.OriginRun, OriginCandidate: item.OriginCandidate, OriginEvidence: item.OriginEvidence,
 			Files: slices.Clone(item.Files), Since: since})
 	}
-	store.objectives.obligations.mu.Unlock()
+	obligations.mu.Unlock()
 	slices.SortFunc(response.RegressionObligations, func(a, b engineeringKnowledgeObligation) int {
-		if a.Status != b.Status {
-			if a.Status == obligationActive {
-				return -1
-			}
-			if b.Status == obligationActive {
-				return 1
-			}
-		}
-		if order := a.Since.Compare(b.Since); order != 0 {
-			return order
-		}
-		return strings.Compare(a.ID, b.ID)
+		activeFirst := cmp.Compare(boolRank(b.Status == obligationActive), boolRank(a.Status == obligationActive))
+		return cmp.Or(activeFirst, a.Since.Compare(b.Since), strings.Compare(a.ID, b.ID))
 	})
-	response.Truncated.RegressionObligations = len(response.RegressionObligations) > maxKnowledgeRegressionObligations
-	response.RegressionObligations = response.RegressionObligations[:min(len(response.RegressionObligations), maxKnowledgeRegressionObligations)]
-	if !response.Complete && response.IncompleteReason == "" {
-		response.IncompleteReason = "archived work graphs or runs are not fully indexed"
+	items := response.RegressionObligations
+	response.Truncated.RegressionObligations = len(items) > maxKnowledgeRegressionObligations
+	response.RegressionObligations = items[:min(len(items), maxKnowledgeRegressionObligations)]
+}
+
+func boolRank(value bool) int {
+	if value {
+		return 1
 	}
-	writeJSON(w, http.StatusOK, response)
+	return 0
+}
+
+// completeness names each reason archived history is incomplete; a fully read archive is complete.
+func (history engineeringKnowledgeHistory) completeness() (bool, string) {
+	var reasons []string
+	if history.Missing > 0 {
+		reasons = append(reasons, fmt.Sprintf("%d archived work graphs have no record", history.Missing))
+	}
+	if history.Unreadable > 0 {
+		reasons = append(reasons, fmt.Sprintf("%d archived work graphs could not be read", history.Unreadable))
+	}
+	if history.NotRead > 0 {
+		reasons = append(reasons, fmt.Sprintf("%d older archived work graphs beyond the %d newest were not read; "+
+			"their indexed findings are shown and their decisions are omitted", history.NotRead, maxKnowledgeArchiveReads))
+	}
+	return len(reasons) == 0, strings.Join(reasons, "; ")
 }

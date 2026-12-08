@@ -2,10 +2,14 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -58,7 +62,7 @@ func getEngineeringKnowledge(t *testing.T, store *workGraphStore, productID stri
 func TestEngineeringKnowledgeAuthorizedObjectivesAndProvenance(t *testing.T) {
 	store, productID, objectiveID, access := engineeringKnowledgeHarness(t)
 	graph := &workGraph{ID: strings.Repeat("b", 32), ObjectiveID: objectiveID, Repository: knowledgeRepository,
-		Status: graphCompleted, Units: []workUnit{{Key: "api", HandoffAt: 3}}, Messages: []graphMessage{
+		Status: graphCompleted, BaseCommit: commit(6), Units: []workUnit{{Key: "api", HandoffAt: 3}}, Messages: []graphMessage{
 			{ID: "finding", Type: messageFinding, From: "review", To: []string{"api"}, Title: "Check boundary", File: "api.go",
 				Commit: commit(2), CreatedAt: time.Unix(200, 0).UTC()},
 			{ID: "question", Type: messageDecisionRequest, From: "api", Body: "Keep the format?"},
@@ -70,7 +74,7 @@ func TestEngineeringKnowledgeAuthorizedObjectivesAndProvenance(t *testing.T) {
 
 	status, result, _ := getEngineeringKnowledge(t, store, productID, access)
 	if status != http.StatusOK || result.KnowledgeRevision != 4 || len(result.Findings) != 1 ||
-		result.Findings[0].MessageID != "finding" || result.Findings[0].SourceCommit != commit(2) ||
+		result.Findings[0].MessageID != "finding" || result.Findings[0].SourceCommit != commit(6) ||
 		!result.Findings[0].Addressed || len(result.Decisions) != 1 || result.Decisions[0].Resolution != "Keep JSON." ||
 		result.Decisions[0].ResolvedBy != "alice" || len(result.RegressionObligations) != 1 ||
 		result.RegressionObligations[0].Criterion != "Preserve JSON output" {
@@ -136,22 +140,129 @@ func TestEngineeringKnowledgeCountsOnlyAuthorizedObligations(t *testing.T) {
 	}
 }
 
-func TestEngineeringKnowledgeReadsArchivedGraphAndReportsIncomplete(t *testing.T) {
+func archivedKnowledgeGraph(objectiveID string, index int) *workGraph {
+	id := fmt.Sprintf("%032x", index+1)
+	return &workGraph{ID: id, ObjectiveID: objectiveID, Repository: knowledgeRepository, Status: graphCompleted,
+		BaseCommit: commit(5), CreatedAt: time.Unix(int64(1000+index), 0).UTC(),
+		Units: []workUnit{{Key: "api", RunIDs: []string{"archived-run-" + id}}}, Messages: []graphMessage{
+			{ID: "finding-" + id, Type: messageFinding, From: "review", Title: "Concern " + id, File: "api.go",
+				Commit: commit(3), CreatedAt: time.Unix(int64(1000+index), 0).UTC()},
+			{ID: "question-" + id, Type: messageDecisionRequest, From: "api", Body: "Question " + id},
+			{ID: "resolution-" + id, Type: messageDecisionResolution, Resolves: "question-" + id, Body: "Answer",
+				By: "alice", CreatedAt: time.Unix(int64(1000+index), 0).UTC()},
+		}}
+}
+
+func TestEngineeringKnowledgeCompleteArchivedHistoryStaysComplete(t *testing.T) {
 	store, productID, objectiveID, access := engineeringKnowledgeHarness(t)
-	graphID := strings.Repeat("b", 32)
-	graph := &workGraph{ID: graphID, ObjectiveID: objectiveID, Repository: knowledgeRepository, Status: graphCompleted,
-		Units: []workUnit{{Key: "api", RunIDs: []string{"archived-run"}}}, Messages: []graphMessage{{
-			ID: "archived-finding", Type: messageFinding, From: "review", Title: "Archived concern", File: "api.go",
-			Commit: commit(3), CreatedAt: time.Unix(200, 0).UTC()}}}
-	store.archived[graphID] = graph.summary()
-	store.archive[graphID+".json"] = graph
-	store.runs.archived["archived-run"] = archivedRun{GraphID: graphID}
+	graph := archivedKnowledgeGraph(objectiveID, 0)
+	store.archived[graph.ID] = graph.archiveEntry()
+	store.archive[graph.ID+".json"] = graph
+	store.runs.archived["archived-run-"+graph.ID] = archivedRun{GraphID: graph.ID}
 
 	status, result, _ := getEngineeringKnowledge(t, store, productID, access)
-	if status != http.StatusOK || len(result.Findings) != 1 || result.Findings[0].MessageID != "archived-finding" ||
-		result.Findings[0].SourceCommit != commit(3) || result.Complete || result.IncompleteReason == "" {
-		t.Fatalf("archived engineering knowledge = HTTP %d, %#v", status, result)
+	if status != http.StatusOK || !result.Complete || result.IncompleteReason != "" || result.History.ArchivedRead != 1 ||
+		len(result.Findings) != 1 || result.Findings[0].SourceCommit != commit(5) || len(result.Decisions) != 1 {
+		t.Fatalf("complete archived engineering knowledge = HTTP %d, %#v", status, result)
 	}
+}
+
+func TestEngineeringKnowledgeReportsMissingAndUnreadableArchive(t *testing.T) {
+	store, productID, objectiveID, access := engineeringKnowledgeHarness(t)
+	store.archiveDir = t.TempDir()
+	readable, unreadable, missing := archivedKnowledgeGraph(objectiveID, 0), archivedKnowledgeGraph(objectiveID, 1),
+		archivedKnowledgeGraph(objectiveID, 2)
+	if err := writeStateFileWithLimit(filepath.Join(store.archiveDir, readable.ID+".json"), readable,
+		maxGraphStateFileSize); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(store.archiveDir, unreadable.ID+".json"), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, graph := range []*workGraph{readable, unreadable, missing} {
+		store.archived[graph.ID] = graph.archiveEntry()
+	}
+
+	status, result, _ := getEngineeringKnowledge(t, store, productID, access)
+	if status != http.StatusOK || result.Complete || result.History.ArchivedRead != 1 || result.History.Unreadable != 1 ||
+		result.History.Missing != 1 || !strings.Contains(result.IncompleteReason, "could not be read") ||
+		!strings.Contains(result.IncompleteReason, "have no record") || len(result.Findings) != 1 {
+		t.Fatalf("missing/unreadable archive = HTTP %d, %#v", status, result)
+	}
+}
+
+func TestEngineeringKnowledgeBoundsArchivedRecordReads(t *testing.T) {
+	store, productID, objectiveID, access := engineeringKnowledgeHarness(t)
+	store.archiveDir = t.TempDir()
+	for index := range maxKnowledgeArchiveReads + 2 {
+		graph := archivedKnowledgeGraph(objectiveID, index)
+		store.archived[graph.ID] = graph.archiveEntry()
+		record := []byte("{unreadable: the two oldest records must never be read")
+		if index >= 2 {
+			var err error
+			if record, err = json.Marshal(graph); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(store.archiveDir, graph.ID+".json"), record, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	status, result, _ := getEngineeringKnowledge(t, store, productID, access)
+	if status != http.StatusOK || result.History.ArchivedRead != maxKnowledgeArchiveReads || result.History.Unreadable != 0 ||
+		result.History.NotRead != 2 || result.Complete || !strings.Contains(result.IncompleteReason, "were not read") ||
+		len(result.Decisions) != maxKnowledgeDecisions || result.Truncated.Decisions || !result.Truncated.Findings {
+		t.Fatalf("bounded archive reads = HTTP %d, history %#v, reason %q, decisions %d", status, result.History,
+			result.IncompleteReason, len(result.Decisions))
+	}
+}
+
+func TestEngineeringKnowledgeExcludesUnfinishedAndUnresolvedAndOrdersNewestFirst(t *testing.T) {
+	store, productID, objectiveID, access := engineeringKnowledgeHarness(t)
+	running := archivedKnowledgeGraph(objectiveID, 0)
+	running.Status = graphActive
+	store.graphs[running.ID] = running
+	older, newer := archivedKnowledgeGraph(objectiveID, 1), archivedKnowledgeGraph(objectiveID, 2)
+	newer.Messages = append(newer.Messages, graphMessage{ID: "open-question", Type: messageDecisionRequest,
+		From: "api", Body: "UNRESOLVED-QUESTION"})
+	store.graphs[older.ID], store.graphs[newer.ID] = older, newer
+
+	status, result, body := getEngineeringKnowledge(t, store, productID, access)
+	if status != http.StatusOK || len(result.Findings) != 2 || len(result.Decisions) != 2 ||
+		result.Findings[0].GraphID != newer.ID || result.Decisions[0].GraphID != newer.ID ||
+		strings.Contains(body, running.ID) || strings.Contains(body, "UNRESOLVED-QUESTION") {
+		t.Fatalf("finished, resolved, newest-first knowledge = HTTP %d %s", status, body)
+	}
+}
+
+func TestEngineeringKnowledgeConcurrentReadsWithGraphMutation(t *testing.T) {
+	store, productID, objectiveID, access := engineeringKnowledgeHarness(t)
+	graph := archivedKnowledgeGraph(objectiveID, 0)
+	store.graphs[graph.ID] = graph
+	archived := archivedKnowledgeGraph(objectiveID, 1)
+	store.archived[archived.ID] = archived.archiveEntry()
+	store.archive[archived.ID+".json"] = archived
+
+	var wait sync.WaitGroup
+	wait.Go(func() {
+		for index := range 200 {
+			store.mu.Lock()
+			graph.Messages = append(graph.Messages, graphMessage{ID: "late-" + strconv.Itoa(index), Type: messageFinding,
+				From: "review", CreatedAt: time.Unix(int64(index), 0).UTC()})
+			store.mu.Unlock()
+		}
+	})
+	for range 4 {
+		wait.Go(func() {
+			for range 25 {
+				if status, _, _ := getEngineeringKnowledge(t, store, productID, access); status != http.StatusOK {
+					t.Errorf("concurrent engineering knowledge = HTTP %d", status)
+				}
+			}
+		})
+	}
+	wait.Wait()
 }
 
 func TestEngineeringKnowledgeCapsCollectionsAndHidesInvisibleProduct(t *testing.T) {
