@@ -22,7 +22,8 @@ remotes list the source path without a link. Freshness is `unknown` when there i
 checkout reporting its HEAD. Live Knowledge includes a separate read-only engineering projection.
 `GET /api/v1/products/{id}/engineering-knowledge` returns findings and resolved decisions of finished WorkGraphs (live
 and archived) and regression obligations, filtered to visible objectives and repositories, findings and decisions newest
-first. A finding's `source_commit` is its graph's base commit. Live graphs are read under the store lock; archived
+first. A finding's `source_commit` is the candidate commit the finding was recorded on; it is empty (shown as unrecorded) when
+the finding recorded none, including findings taken from the archive index. Live graphs are read under the store lock; archived
 records are read after it is released, at most the 50 newest per request. Older archived graphs contribute the findings
 their archive index entry keeps (#744) and no decisions. `history` counts archived graphs read, missing, unreadable
 and not read (an older graph indexed before findings were recorded contributes nothing); an obligation with no

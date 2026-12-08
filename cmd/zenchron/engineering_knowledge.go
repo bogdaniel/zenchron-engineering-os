@@ -215,7 +215,7 @@ func (response *engineeringKnowledge) addGraph(graph *workGraph) {
 			response.Findings = append(response.Findings, engineeringKnowledgeFinding{GraphID: graph.ID,
 				MessageID: message.ID, ObjectiveID: graph.ObjectiveID, Repository: graph.Repository, Unit: message.From,
 				Title: message.Title, File: message.File, CreatedAt: message.CreatedAt,
-				Addressed: graph.answered(index, message), SourceCommit: graph.BaseCommit})
+				Addressed: graph.answered(index, message), SourceCommit: message.Commit})
 			continue
 		}
 		resolution, resolved := resolutions[message.ID]

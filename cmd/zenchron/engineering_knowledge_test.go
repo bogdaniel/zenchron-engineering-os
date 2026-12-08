@@ -74,7 +74,7 @@ func TestEngineeringKnowledgeAuthorizedObjectivesAndProvenance(t *testing.T) {
 
 	status, result, _ := getEngineeringKnowledge(t, store, productID, access)
 	if status != http.StatusOK || result.KnowledgeRevision != 4 || len(result.Findings) != 1 ||
-		result.Findings[0].MessageID != "finding" || result.Findings[0].SourceCommit != commit(6) ||
+		result.Findings[0].MessageID != "finding" || result.Findings[0].SourceCommit != commit(2) ||
 		!result.Findings[0].Addressed || len(result.Decisions) != 1 || result.Decisions[0].Resolution != "Keep JSON." ||
 		result.Decisions[0].ResolvedBy != "alice" || len(result.RegressionObligations) != 1 ||
 		result.RegressionObligations[0].Criterion != "Preserve JSON output" {
@@ -162,7 +162,7 @@ func TestEngineeringKnowledgeCompleteArchivedHistoryStaysComplete(t *testing.T) 
 
 	status, result, _ := getEngineeringKnowledge(t, store, productID, access)
 	if status != http.StatusOK || !result.Complete || result.IncompleteReason != "" || result.History.ArchivedRead != 1 ||
-		len(result.Findings) != 1 || result.Findings[0].SourceCommit != commit(5) || len(result.Decisions) != 1 {
+		len(result.Findings) != 1 || result.Findings[0].SourceCommit != commit(3) || len(result.Decisions) != 1 {
 		t.Fatalf("complete archived engineering knowledge = HTTP %d, %#v", status, result)
 	}
 }
@@ -328,5 +328,17 @@ func TestEngineeringKnowledgeUnindexedArchivedGraphPastReadLimit(t *testing.T) {
 	if status != http.StatusOK || len(result.Findings) != 0 || result.Complete || result.History.NotRead != 1 ||
 		strings.Contains(body, legacy.ID) {
 		t.Fatalf("unindexed archived graph past the read limit = HTTP %d %s, history %#v", status, body, result.History)
+	}
+}
+
+func TestEngineeringKnowledgeLeavesMissingFindingCommitUnknown(t *testing.T) {
+	store, productID, objectiveID, access := engineeringKnowledgeHarness(t)
+	graph := archivedKnowledgeGraph(objectiveID, 0)
+	graph.Messages[0].Commit = ""
+	store.graphs[graph.ID] = graph
+
+	status, result, _ := getEngineeringKnowledge(t, store, productID, access)
+	if status != http.StatusOK || len(result.Findings) != 1 || result.Findings[0].SourceCommit != "" {
+		t.Fatalf("finding without a commit = HTTP %d, %#v", status, result.Findings)
 	}
 }
