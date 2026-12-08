@@ -351,7 +351,16 @@
 .preview-diff > span { color: #8e9b94; }
 .preview-diff i { color: #a4f0c2; font-style: normal; }
 .preview-timeline { position: relative; width: calc(100% + 8px); margin-top: 27px; }
-.preview-timeline-dates { display: grid; grid-template-columns: repeat(8, 1fr); margin: 0 0 11px 150px; color: #a19ab0; font-size: 11px; }
+/* 10.5px keeps a visible gap between the eight dates on Linux CI, where hinted glyphs run wider and a classic
+   scrollbar narrows each column by about 2px; the 17px line keeps the 11px row height the timeline aligns to. */
+.preview-timeline-dates {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  margin: 0 0 11px 150px;
+  color: #a19ab0;
+  font-size: 10.5px;
+  line-height: 17px;
+}
 .overview-layout.sample-data .preview-timeline-dates { color: #e4dfed; }
 .preview-timeline-row { display: grid; grid-template-columns: 180px minmax(0, 1fr); min-height: 31px; align-items: center; gap: 0; color: #dcd7e5; font-size: 12px; letter-spacing: -.4px; }
 /* The bar grid is shifted 30px into this column; the padding keeps a label clear of it, wrapping if it must. */
