@@ -27,7 +27,9 @@ flowchart LR
   API -->|"decision entry + new pass with question and answer · enqueue"| Runs
   Tab -->|"POST/PATCH /api/v1/stories/{id}/requirements[/{rid}] · expected_revision"| API
   Tab -->|"POST/PATCH /api/v1/stories/{id}/proposals[/{pid}] · split, merge, reject; POST as_delegate?"| API
-  Tab -->|"POST /api/v1/stories/{id}/proposals/{pid}/approve"| API
+  Tab -->|"PATCH /api/v1/stories/{id}/requirements/{rid} · statement, acceptance_criteria, status proposed · ReviseRequirement"| API
+  Tab -->|"POST /api/v1/stories/{id}/proposals/{pid}/approve · objective_id? · ProposalApproval.tsx"| API
+  Tab -->|"GET /api/v1/objectives · same-product, same-kind targets with requirement_refs"| API
   API -->|"objectiveStore.insert · requirement_refs pinned"| Objectives[(objectives.json)]
   Tab -.->|"GET /api/v1/stories/{id}/requirements/{rid}/impact · read-only"| API
   API -->|"delivering items: own refs, else nearest ancestor's · story_requirement_impact.go"| Objectives
@@ -157,6 +159,14 @@ flowchart LR
   `npx playwright test e2e/workspace-stories.spec.ts --grep "decision"`.
 - Only a person confirms or rejects. Each decision or edit appends a revision. A stale `expected_revision` is rejected
   with 409. A person may also record a sourced requirement directly.
+- **Person revisions (#790).** **Revise** on a requirement card opens its wording and acceptance criteria (one per
+  line); saving sends `PATCH …/requirements/{rid}` with `statement`, `acceptance_criteria`, `status: proposed` and
+  `expected_revision`. A person's unconfirmed revision that changes the wording or criteria of the confirmed
+  revision waits beside it, exactly like an agent's: the card shows **In force** next to **Proposed, not in force**
+  and offers Confirm or Reject. Reopening (status `proposed` with unchanged wording) still takes effect at once, and a
+  wording edit without a status stays confirmed as before. Mixed-version note: a binary before this change reads a
+  stored person rewording as a reopening, taking the requirement out of force until it is confirmed.
+- Each requirement card shows its short ID (first 8 hex characters; the full ID is in the element's title).
 - The tab polls every 3 seconds while a pass is running.
 
 ### Objective proposals (#623)
@@ -187,6 +197,17 @@ flowchart LR
 - A cancelled item, another product's item, a different kind, or a parent or ordering given together with
   `objective_id` is refused. The card lists only same-kind items, and if they cannot load it says so with a Retry.
 - The Objectives detail Structure card shows how many story requirements the item delivers.
+- **Decision record (#788).** Each proposal card shows its short ID, who proposed it, `created_at` (recorded from this
+  change; absent on older proposals), `updated_at` and revision. Approved, rejected and merged (superseded) proposals
+  stay listed with "<Outcome> by <person> · <time>" (the decision time is the proposal's `updated_at`, since a decided
+  proposal no longer changes) and, for a merge, the proposal it was merged into. Rejected and merged cards are dashed
+  and muted.
+- **Approval choice (#789).** A proposed card asks "Approve … as" **Create new item** or **Add to existing
+  Objective/Task** (disabled when the product has no item of that kind). The existing items are listed as
+  "title · short ID". The card lists each delivered requirement with what approval does to its link: "links revision
+  N", "revision M → N" when the chosen item holds an older revision, or "already at revision N, unchanged". Approval
+  stays person-only (no `as_delegate`). A refused approval shows the server's message, for example the 409
+  "the proposal is no longer the proposed revision you reviewed; reload and retry".
 
 ### Coverage and change impact (#630)
 
@@ -266,8 +287,15 @@ flowchart LR
   approval interrupted after the work item was written.
 - `TestSeveralStoriesContributeToOneObjective`: a second Story's proposal joins an existing Objective, reopening it and
   clearing acceptance; cross-product targets and a parent together with `objective_id` are refused.
+- `go test ./cmd/zenchron -run 'TestStoryProposalRecordsCreationAndDecisionTime|TestPersonRewordingWaitsBesideConfirmedRevision' -count=1`:
+  `created_at` on a new proposal kept through rejection with the decider; a person's proposed rewording leaves the
+  confirmed revision in force until confirmed, while reopening with unchanged wording takes effect at once.
+- `npm run test:e2e -- e2e/story-decisions.spec.ts`: proposal short IDs, times, proposer and decisions; a rejected
+  proposal stays listed; approving into an existing Objective by title and short ID with the revision list; the
+  server's 409 for a stale proposal; a person revision beside the revision in force, then confirmed; Mock shows the
+  same components with every action disabled and no writes; no horizontal overflow at 390 px.
 - `npm run test:e2e -- e2e/workspace-stories.spec.ts`: "a second Story adds its requirements to an existing
-  Objective" approves through the card's "Approve into it"; proposal split, merge and approve in Live, then the Objective's
+  Objective" approves through the card's "Add to existing Objective" choice; proposal split, merge and approve in Live, then the Objective's
   Structure card shows both requirements. "Live proposal form keeps a confirmed requirement while an agent revision
   is pending" reads the server's `effective_revision`, appends an agent revision to the response, and checks the
   pending wording shows as proposed while only the confirmed wording is offered in the proposal form. The discovery test runs on the isolated real worker with the
