@@ -181,10 +181,11 @@ test('Objectives dashboard matches the planning mock at the reference viewport',
   const milestonesTab = page.getByRole('tab', { name: 'Milestones' });
   await milestonesTab.click();
   await expect(milestonesTab).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tabpanel')).toContainText('Unavailable: the control plane does not record milestones for objectives.');
+  await expect(page.getByRole('tabpanel')).toContainText('None recorded: the control plane has no milestone records for objectives.');
   await page.getByRole('tab', { name: 'Overview' }).click();
-  const capacityNote = page.locator('.objective-capacity .objective-unavailable-note');
-  await expect(capacityNote).toHaveText('Unavailable: the control plane does not record when objectives were planned or completed.');
+  const capacityNote = page.locator('.objective-capacity .objective-capacity-chart');
+  await expect(capacityNote).toBeVisible();
+  await expect(page.locator('.objective-capacity')).toContainText('Created');
   await expect(page.getByRole('region', { name: 'Objective metrics' }).locator('.objective-metric')).toHaveCount(6);
   const capacityBounds = await Promise.all([
     capacityNote.boundingBox(),
