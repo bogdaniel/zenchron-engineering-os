@@ -168,6 +168,8 @@ async function routeLive(page: Page, state: { objectives?: unknown[]; objectives
 }
 
 async function expectStableCapture(page: Page, target: Locator, name: string) {
+  // The detail panel's recorded-evidence cards settle asynchronously and change height; scroll only after they have.
+  await expect(page.getByText('Loading recorded evidence…')).toHaveCount(0);
   await target.scrollIntoViewIfNeeded();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await expect(page).toHaveScreenshot(name, { animations: 'disabled' });
