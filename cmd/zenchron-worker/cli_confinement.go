@@ -195,7 +195,34 @@ func newSelfTestDirectory() (string, error) {
 	if err := os.Mkdir(directory, 0o700); err != nil {
 		return "", fmt.Errorf("create sandbox self-test directory: %w", err)
 	}
+	// The marker lets cleanup remove a directory a stopped worker left behind.
+	if err := os.WriteFile(filepath.Join(directory, selfTestMarker), nil, 0o600); err != nil {
+		return "", errors.Join(fmt.Errorf("mark sandbox self-test directory: %w", err), os.RemoveAll(directory))
+	}
 	return directory, nil
+}
+
+// selfTestMarker names a sandbox self-test's directory in the worktrees root.
+const selfTestMarker = ".zenchron-sandbox-self-test"
+
+// removeLeftoverSelfTests removes self-test directories a stopped worker left in the worktrees root.
+func removeLeftoverSelfTests(root string) error {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return fmt.Errorf("read the worktrees root: %w", err)
+	}
+	var removeErr error
+	for _, entry := range entries {
+		directory := filepath.Join(root, entry.Name())
+		if !entry.IsDir() || !validID(entry.Name()) {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(directory, selfTestMarker)); err != nil {
+			continue
+		}
+		removeErr = errors.Join(removeErr, os.RemoveAll(directory))
+	}
+	return removeErr
 }
 
 // judge fails the self-test when anything the sandbox should have refused happened, or what it should

@@ -308,6 +308,36 @@ func TestLegacyWorktreeMovesToTheFlatRootAndCleanupRemovesItsAgentGitDirectory(t
 	}
 }
 
+func TestCleanupRemovesLeftoverSandboxSelfTestsOnly(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "worktrees")
+	t.Setenv("ZENCHRON_WORKTREES_ROOT", root)
+	leftover, err := newSelfTestDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(leftover, "worktrees", "secret"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A run's location without the marker, and other entries of the root, stay.
+	kept := []string{filepath.Join(root, workerTestID), filepath.Join(root, workerTestID+".tmp")}
+	for _, directory := range kept {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := cleanupWorktrees(context.Background(), root, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(leftover); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a leftover sandbox self-test remains: %v", err)
+	}
+	for _, directory := range kept {
+		if _, err := os.Stat(directory); err != nil {
+			t.Errorf("cleanup removed %s, which is not a self-test: %v", directory, err)
+		}
+	}
+}
+
 func runGit(t *testing.T, directory string, args ...string) string {
 	t.Helper()
 	command := exec.Command("git", append([]string{"-C", directory}, args...)...)

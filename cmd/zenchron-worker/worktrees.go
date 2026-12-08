@@ -463,6 +463,9 @@ func cleanupWorktrees(ctx context.Context, root string, projects []discoveredPro
 			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("close worktree lifecycle lock for %s: %w", project.Name, closeErr))
 		}
 	}
+	if err := removeLeftoverSelfTests(root); err != nil && !errors.Is(err, os.ErrNotExist) {
+		cleanupErr = errors.Join(cleanupErr, fmt.Errorf("remove leftover sandbox self-tests: %w", err))
+	}
 	return removed, kept, cleanupErr
 }
 

@@ -309,6 +309,13 @@ func (runner *agentRunner) attempt(
 		}
 	}
 	workspace.owner = owner
+	// The run's own temporary directory, for the provider's sandbox and for verification alike.
+	workspace.tempDir = runTempDirectory(worktree)
+	if err := errors.Join(os.RemoveAll(workspace.tempDir), os.Mkdir(workspace.tempDir, 0o700)); err != nil {
+		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
+		return failed(result, workerapi.TerminationWorkerError, "Could not prepare the run's temporary directory.")
+	}
+	defer os.RemoveAll(workspace.tempDir)
 	if owner.tookOver {
 		reporter.emit("status", "Stopped processes left in the worktree by an earlier attempt.")
 	}
@@ -362,12 +369,6 @@ func (runner *agentRunner) attempt(
 		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
 		return failed(result, workerapi.TerminationWorkerError, "Refused to start: "+reporter.redactor.clean(err.Error())+".")
 	}
-	workspace.tempDir = runTempDirectory(worktree)
-	if err := errors.Join(os.RemoveAll(workspace.tempDir), os.Mkdir(workspace.tempDir, 0o700)); err != nil {
-		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
-		return failed(result, workerapi.TerminationWorkerError, "Could not prepare the run's temporary directory.")
-	}
-	defer os.RemoveAll(workspace.tempDir)
 	workspace.agentEnvironment = agentEnvironment(worktree, npmCache)
 	workspace.readPaths = append(workspace.readPaths, agentGitDirectory(worktree), npmCache)
 	if _, err := os.Stat(npmCache); err == nil && nodeInsideConfidentialLocation(workspace.denyPaths) {
@@ -430,7 +431,12 @@ func (runner *agentRunner) publishCandidate(
 	result.CommitSHA = command.PublishCommit
 	candidateCheckout := false
 	defer func() {
-		if candidateCheckout && gitCommand(gitCtx, "-C", workspace.path, "checkout", command.Branch).Run() != nil {
+		if !candidateCheckout {
+			return
+		}
+		// Verification may have run and redirected the .git link; the checkout must go through the checkout's record.
+		if restoreWorktreeGitLink(gitCtx, project.Path, workspace.path) != nil ||
+			gitCommand(gitCtx, "-C", workspace.path, "checkout", command.Branch).Run() != nil {
 			output = failed(output, workerapi.TerminationWorkerError,
 				"Could not restore the run branch after checking the authorized candidate.")
 		}
