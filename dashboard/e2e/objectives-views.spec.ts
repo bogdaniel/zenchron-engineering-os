@@ -815,8 +815,8 @@ test('Objectives in Live uses the approved layout with honest unavailable parts'
   await expect(shipRow.locator('.ag-cell[col-id="workflow_count"]')).toHaveText('—');
   await expect(page.locator('.objective-preview-pagination')).toContainText('Showing 1–4 of 4 objectives');
   await expect(page.getByRole('textbox', { name: 'Search objectives' })).toBeVisible();
-  await expect(page.locator('.objective-capacity')).toContainText('Unavailable: the control plane does not record when objectives were planned or completed.');
-  await expect(page.locator('.objective-capacity-chart')).toHaveCount(0);
+  await expect(page.locator('.objective-capacity')).toContainText('completed counts items accepted or merged');
+  await expect(page.locator('.objective-capacity-chart')).toHaveCount(1);
 
   await expect(page.locator('.objective-detail-head .objective-preview-id')).toHaveText('11111111');
   await expect(page.locator('.objective-detail-due-date')).toHaveText('Due Nov 30, 2026');
@@ -825,18 +825,15 @@ test('Objectives in Live uses the approved layout with honest unavailable parts'
   const overview = page.locator('.objective-preview-overview .objective-overview-card');
   await expect(overview).toHaveCount(6);
   await expect(overview.nth(0)).toContainText('Finish the API launch.');
-  await expect(overview.nth(1)).toContainText('Unavailable: the control plane does not record blockers');
-  await expect(overview.nth(2)).toContainText('Unavailable: the control plane does not record acceptance criteria');
-  await expect(overview.nth(3)).toContainText('Unavailable: the control plane does not record linked pull requests');
+  await expect(overview.nth(1)).toContainText('No open dependency blocks this item.');
   await expect(overview.nth(4)).toContainText('Target date: Nov 30, 2026');
   await expect(overview.nth(4)).toContainText('Created: Oct 1, 2026');
-  await expect(overview.nth(5)).toContainText('Unavailable: the control plane does not record activity');
-  await expect(page.locator('.objective-milestones-card')).toContainText('Unavailable');
+  await expect(page.locator('.objective-milestones-card'))
+    .toContainText('None recorded: the control plane has no milestone records');
   await expect(page.locator('.objective-milestones-list')).toHaveCount(0);
-  for (const [tab, what] of [['Milestones', 'milestones'], ['Related PRs', 'linked pull requests'], ['Activity', 'activity']]) {
-    await page.getByRole('tab', { name: tab, exact: true }).click();
-    await expect(page.getByRole('tabpanel')).toContainText(`Unavailable: the control plane does not record ${what} for objectives.`);
-  }
+  // Evidence sections (requirements, pull requests, activity) are covered in objective-delivery-evidence.spec.ts.
+  await page.getByRole('tab', { name: 'Milestones', exact: true }).click();
+  await expect(page.getByRole('tabpanel')).toContainText('None recorded: the control plane has no milestone records');
   await expect(page.locator('.objectives-page')).not.toContainText(/OBJ-|Model training run|86\.7%/);
 
   await page.getByRole('button', { name: 'New Objective' }).click();
@@ -853,7 +850,7 @@ test('Objectives in Live uses the approved layout with honest unavailable parts'
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
-test('Live Objective detail copies its deep link and opens unavailable related PRs', async ({ page }) => {
+test('Live Objective detail copies its deep link and opens related PRs', async ({ page }) => {
   await useLocalSession(page);
   const writes: string[] = [];
   page.on('request', (request) => {
@@ -868,15 +865,15 @@ test('Live Objective detail copies its deep link and opens unavailable related P
   await expect(page.locator('.objective-detail-head .objective-preview-id')).toHaveText('11111111');
   await expect(page.getByRole('button', { name: 'Favorite objective' })).toBeDisabled();
   await page.getByRole('button', { name: 'Copy objective link' }).click();
-  await expect(page.getByRole('status')).toHaveText('Objective link copied');
+  const copied = page.getByRole('status').filter({ hasText: 'Objective link copied' });
+  await expect(copied).toHaveCount(1);
+  await expect(copied).toHaveText('Objective link copied');
   expect(await page.evaluate(() => navigator.clipboard.readText()))
     .toContain('?mode=live&objective=11111111111111111111111111111111#objectives');
   await page.getByRole('button', { name: 'More objective actions' }).click();
   await page.getByRole('menuitem', { name: 'View related PRs' }).click();
   const relatedPRsTab = page.getByRole('tab', { name: 'Related PRs', exact: true });
   await expect(relatedPRsTab).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tabpanel'))
-    .toContainText('Unavailable: the control plane does not record linked pull requests');
   expect(writes).toEqual([]);
 });
 

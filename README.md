@@ -103,7 +103,9 @@ capability, and regression inventory, and
 [Backend architecture and decisions](docs/architecture/backend-architecture.md) for component ownership, the
 control-plane and worker boundary, and what is not implemented,
 [Objective orchestration: architecture and decisions](docs/architecture/objective-orchestration.md) for plans,
-WorkGraphs, typed messages, and integration, and the
+WorkGraphs, typed messages, and integration,
+[Adaptive execution](docs/architecture/adaptive-execution.md) for choosing the team shape of a plan and the #279
+execution-efficiency audit behind it, and the
 [Control plane roadmap](docs/architecture/roadmap.md) for delivery phases and acceptance evidence.
 
 ## Focused checks

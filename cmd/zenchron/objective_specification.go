@@ -119,7 +119,7 @@ func (store *objectiveStore) publishSpecification(w http.ResponseWriter, r *http
 		http.Error(w, "agent_id must name an active profile that may write files", http.StatusConflict)
 		return
 	}
-	spec, err := store.specification(item, store.deliveredRefs(item))
+	spec, err := store.specification(item, store.deliveredRefsUnlocked(item))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return

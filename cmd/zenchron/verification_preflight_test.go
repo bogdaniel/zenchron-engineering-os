@@ -16,7 +16,7 @@ func TestPlanApprovalRefusesWithoutVerificationOnTheWorker(t *testing.T) {
 		if setup != "" {
 			verification = `,"verification":"` + setup + `"`
 		}
-		body := `{"name":"worker","providers":[{"id":"codex-cli","version":"1.2.3","ready":true}],"projects":[{"id":"` +
+		body := `{"name":"worker","providers":[{"id":"codex-cli","version":"1.2.3","ready":true,"sandboxed_commands":true}],"projects":[{"id":"` +
 			testProjectID + `","name":"platform","branch":"main","git_remote":"github.com/acme/platform","head":"` + commit(9) +
 			`"` + verification + `}]}`
 		if response := harness.call(http.MethodPut, "/api/v1/workers/"+testWorkerID+"/heartbeat", body); response.Code != http.StatusOK {
@@ -37,7 +37,7 @@ func TestPlanApprovalRefusesWithoutVerificationOnTheWorker(t *testing.T) {
 // #703: a plan that never integrates publishes nothing, so a missing verification setup does not refuse it.
 func TestPlanWithoutIntegrationIsApprovedWithoutVerification(t *testing.T) {
 	harness := newGraphHarness(t)
-	body := `{"name":"worker","providers":[{"id":"codex-cli","version":"1.2.3","ready":true}],"projects":[{"id":"` +
+	body := `{"name":"worker","providers":[{"id":"codex-cli","version":"1.2.3","ready":true,"sandboxed_commands":true}],"projects":[{"id":"` +
 		testProjectID + `","name":"platform","branch":"main","git_remote":"github.com/acme/platform","head":"` + commit(9) +
 		`","verification":"missing"}]}`
 	harness.call(http.MethodPut, "/api/v1/workers/"+testWorkerID+"/heartbeat", body)

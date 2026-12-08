@@ -119,21 +119,46 @@ func TestConflictingFindingsAskAPersonInsteadOfSpendingAttempts(t *testing.T) {
 	}
 }
 
-// #731: findings from Zenchron's own admission checks, or about other files, are ordinary remediation.
-func TestUnrelatedFindingsAreNotEscalated(t *testing.T) {
+// #731, #785: findings from Zenchron's own admission checks, from the same reviewer, about other files, or independent
+// findings on the same unit or file are ordinary remediation. Only a finding at the same location, or one asking to
+// undo the addressed work, is escalated.
+func TestOnlyContradictingFindingsAreEscalated(t *testing.T) {
 	graph := workGraph{ID: strings.Repeat("a", 32), Units: []workUnit{{planUnit: planUnit{Key: "api", Kind: unitProduce}}}}
 	graph.add(graphMessage{Type: messageFinding, From: zenchronSender, To: []string{"api"}, Title: "No admissible result"})
-	graph.add(graphMessage{Type: messageFinding, From: "security", To: []string{"api"}, Title: "Escape output", File: "api.go"})
+	graph.add(graphMessage{Type: messageFinding, From: "security", To: []string{"api"}, Title: "Escape output", File: "api.go", Line: 12})
 	graph.Units[0].HandoffAt = graph.add(graphMessage{Type: messageHandoff, From: "api"})
 	for name, finding := range map[string]graphMessage{
-		"other file":    {From: "style", File: "style.css"},
-		"same reviewer": {From: "security", File: "api.go"},
+		"other file":     {From: "style", File: "style.css", Title: "Revert the colour"},
+		"same reviewer":  {From: "security", File: "api.go", Line: 12},
+		"same file only": {From: "style", File: "api.go", Title: "Name the handler"},
+		// Graph 8b3a56c2, message -31: different lines and concerns in one file.
+		"other line": {From: "review-integrated", File: "api.go", Line: 145, Severity: "high",
+			Title: "Regression obligations bypass objective visibility"},
 	} {
 		if _, conflicting := graph.conflictingFinding("api", finding); conflicting {
 			t.Fatalf("%s was escalated", name)
 		}
 	}
-	if _, conflicting := graph.conflictingFinding("api", graphMessage{From: "style", File: "api.go"}); !conflicting {
-		t.Fatal("a second reviewer's finding on the same file was not escalated")
+	for name, finding := range map[string]graphMessage{
+		"same location": {From: "style", File: "api.go", Line: 12, Title: "Leave output raw"},
+		"asks to undo":  {From: "style", File: "api.go", Title: "Revert the output escaping"},
+		"undo, no file": {From: "style", Body: "Roll back the escaping change."},
+	} {
+		if _, conflicting := graph.conflictingFinding("api", finding); !conflicting {
+			t.Fatalf("%s was not escalated", name)
+		}
+	}
+}
+
+// #785, graph 0901e207 message -16: an addressed environment finding without a file does not make an unrelated
+// finding from another reviewer a contradiction.
+func TestFindingWithoutFileIsNotAContradictionByItself(t *testing.T) {
+	graph := workGraph{ID: strings.Repeat("a", 32), Units: []workUnit{{planUnit: planUnit{Key: "knowledge", Kind: unitProduce}}}}
+	graph.add(graphMessage{Type: messageFinding, From: "review-integrated", To: []string{"knowledge"},
+		Title: "Independent review and required checks remain unverified", Body: "The sandbox could not read the checkout."})
+	graph.Units[0].HandoffAt = graph.add(graphMessage{Type: messageHandoff, From: "knowledge"})
+	finding := graphMessage{From: "review-knowledge", File: "archive.go", Line: 40, Title: "Archived history is incomplete"}
+	if _, conflicting := graph.conflictingFinding("knowledge", finding); conflicting {
+		t.Fatal("an unrelated finding was escalated against a file-less earlier finding")
 	}
 }

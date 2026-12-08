@@ -32,7 +32,7 @@ flowchart LR
   Tab -->|"GET /api/v1/objectives · same-product, same-kind targets with requirement_refs"| API
   API -->|"objectiveStore.insert · requirement_refs pinned"| Objectives[(objectives.json)]
   Tab -.->|"GET /api/v1/stories/{id}/requirements/{rid}/impact · read-only"| API
-  API -->|"delivering items: own refs, else nearest ancestor's · story_requirement_impact.go"| Objectives
+  API -->|"delivering items: own refs, else (completed) refs of the plan of the latest completed graph, else nearest ancestor's · story_requirement_impact.go"| Objectives
   API -->|"plans (requirement_refs frozen), graphs, integrate candidate"| Graphs[(work-graphs.json)]
   API -->|"evidence on the integrate run"| Runs
   API -->|"obligations by origin graph"| Obligations[(regression-obligations.json)]
@@ -204,7 +204,9 @@ flowchart LR
   proposal no longer changes) and, for a merge, the proposal it was merged into. Rejected and merged cards are dashed
   and muted.
 - **Approval choice (#789).** A proposed card asks "Approve … as" **Create new item** or **Add to existing
-  Objective/Task** (disabled when the product has no item of that kind). The existing items are listed as
+  Objective/Task** (disabled when the product has no item of that kind). Neither is preselected: the button reads
+  "Choose a target to approve" and stays disabled until the person picks one, then states the effect ("Create new
+  Objective" or "Add to <title>"), so one click cannot create a new item by accident. The existing items are listed as
   "title · short ID". The card lists each delivered requirement with what approval does to its link: "links revision
   N", "revision M → N" when the chosen item holds an older revision, or "already at revision N, unchanged". Approval
   stays person-only (no `as_delegate`). A refused approval shows the server's message, for example the 409
@@ -223,6 +225,14 @@ flowchart LR
   requirements assurance on delegated merge, the plan's requirement context and the specification and acceptance-check
   prompts all use these delivered refs. Coverage still lists only items that cite the requirement directly; their
   descendants are covered through them, and acceptance of a parent already waits for its open children.
+- **Completed inherited work keeps its delivered revision (#793).** A completed item without refs of its own is
+  judged by the `requirement_refs` of the plan of its latest completed WorkGraph for its current scope (plans before
+  its last scope change are skipped), not by what its ancestor holds now; acceptance, the specification and the
+  acceptance-check prompts use the same pinned refs.
+  When the parent adopts a newer revision, the completed Task stays stale in the impact report (approved revision is
+  the delivered one) and acceptance refuses it, until a new plan frozen at the revision in force completes. Items
+  completed before this change are derived from their stored plans the same way; one whose latest completed plan
+  predates frozen revisions keeps the ancestor's refs. Open items still follow their ancestor, as above.
 - A plan freezes the delivered refs it was proposed against as `requirement_refs`. A candidate is **stale** when one of
   them is no longer the revision in force. A plan proposed before this field is judged by its item's delivered refs and
   is also stale when one of them was confirmed after the plan was created, so approving the change into the item does
@@ -259,6 +269,11 @@ flowchart LR
   impact report lists the Task, its graph, candidate, evidence and obligation, and answers 404 to a caller outside the
   product; after the owner approves the change and the Task is re-planned, the new candidate needs the existing
   regression obligation re-verified and then passes the delegated merge check.
+- `go test ./cmd/zenchron -run TestCompletedInheritedWorkKeepsTheRevisionItWasDeliveredAgainst -count=1` (#793): a
+  merged, completed Task stays stale at revision 2 in the impact report and cannot be accepted after its parent adopts
+  revision 4, beside an open sibling that follows the parent; a sibling completed without a graph, a legacy plan
+  without frozen revisions and a scope change fall back to the parent; own refs win; delivering a new plan frozen at
+  revision 4 makes it current.
 - `go test ./cmd/zenchron -run TestStaleCandidateIsPublishedByNobody -count=1` (#632): the local operator authorizes
   publication of a current candidate, the requirement change is confirmed before the worker reports the pushed
   branch, and no pull request is created; the operator's retry answers the same 409.

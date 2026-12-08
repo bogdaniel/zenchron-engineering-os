@@ -16,7 +16,7 @@ const executionSchema = z.object({
   verification: z.string().optional(), publication: z.string().optional(), pull_request_url: z.string().optional(),
   failure_recorded: z.boolean().optional(),
 });
-const reportSchema = z.object({
+export const reportSchema = z.object({
   graph_id: z.string(), graph_revision: z.number().optional(), objective_id: z.string(), objective_title: z.string(), plan_revision: z.number(),
   workflow_id: z.string().optional(), workflow_version: z.number().optional(),
   workflow_mode: z.enum(['compiled', 'guidance']).optional(), status: z.string(),
