@@ -110,13 +110,14 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 		Status: planProposed, CreatedBy: access.user, CreatedAt: time.Now().UTC()}
 	if item.ProductID != "" {
 		plan.ProductContext = productContext
-		if len(item.RequirementRefs) > 0 {
-			specification, err := store.objectives.specification(item)
+		if refs := store.objectives.deliveredRefs(item); len(refs) > 0 {
+			specification, err := store.objectives.specification(item, refs)
 			if err != nil {
 				http.Error(w, "the objective's requirements are unavailable: "+err.Error(), http.StatusConflict)
 				return
 			}
-			plan.RequirementContext = specification + store.objectives.requirementChanges(item)
+			plan.RequirementContext = specification + store.objectives.requirementChanges(refs)
+			plan.RequirementRefs = refs
 		}
 		plan.ProductConfigurationRevision = linkedProduct.configurationRevision()
 		plan.ProductKnowledgeRevision = productKnowledgeRevision

@@ -282,6 +282,11 @@ func (store *agentRunStore) delegatedMergeCheck(access requestAccess, delegate, 
 		return run, nil, "the approved plan of this candidate is unavailable"
 	case plan.RequirementContext == "" && store.graphs.objectives.hasRequirements(plan.ObjectiveID):
 		return run, nil, "requirements assurance is missing: the approved plan did not carry the objective's confirmed requirements; re-plan it"
+	}
+	if stale := store.graphs.staleRequirementOf(plan); stale != "" {
+		return run, nil, staleCandidateProblem(stale)
+	}
+	switch {
 	case requiresBrowserEvidence(integrate) && !hasPassedEvidence(run, evidenceBrowser, head):
 		return run, nil, "the approved plan requires browser verification; record passed browser evidence for " + shortCommit(head)
 	case slices.ContainsFunc(effectiveEvidence(run.Evidence), func(item runEvidence) bool { return item.CommitSHA == head && item.Result == "failed" }):
@@ -292,6 +297,11 @@ func (store *agentRunStore) delegatedMergeCheck(access requestAccess, delegate, 
 		return run, nil, problem
 	}
 	return run, grant, ""
+}
+
+// staleCandidateProblem refuses a delegated step on a candidate planned against a requirement revision no longer in force.
+func staleCandidateProblem(requirementID string) string {
+	return "requirement " + requirementID + " changed after this candidate's plan was approved; re-plan against the revision in force"
 }
 
 // requiresBrowserEvidence reports whether the plan's integrate unit names a browser check as acceptance.
@@ -377,8 +387,30 @@ func (store *workGraphStore) planOf(run agentRun) (objectivePlan, *workUnit, boo
 	return plan, nil, true
 }
 
-// hasRequirements reports whether the objective was approved against confirmed story requirements.
+// hasRequirements reports whether the objective, or the ancestor it delivers for, was approved against confirmed story
+// requirements.
 func (store *objectiveStore) hasRequirements(id string) bool {
-	item, exists := store.get(id)
-	return exists && len(item.RequirementRefs) > 0
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+	item, exists := store.items[id]
+	return exists && len(deliveredRefs(store.items, item)) > 0
+}
+
+// staleRequirementOf returns the short ID of a requirement the plan was frozen at that is no longer the revision in
+// force, or "" (#632). A plan proposed before plans froze revisions is judged by its item's delivered revisions, and is
+// also stale when one of them was confirmed after the plan was made: approving the change into the item must not make
+// the old candidate current.
+func (store *workGraphStore) staleRequirementOf(plan objectivePlan) string {
+	if len(plan.RequirementRefs) > 0 {
+		return store.objectives.staleRefsUnlocked(plan.RequirementRefs)
+	}
+	item, exists := store.objectives.get(plan.ObjectiveID)
+	if !exists {
+		return ""
+	}
+	refs := store.objectives.deliveredRefs(item)
+	if stale := store.objectives.staleRefsUnlocked(refs); stale != "" {
+		return stale
+	}
+	return store.objectives.confirmedAfterUnlocked(refs, plan.CreatedAt)
 }
