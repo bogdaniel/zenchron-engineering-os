@@ -91,8 +91,9 @@ Feature docs:
 
 Product Workspace Live exposes read-only engineering projections: `GET /api/v1/products/{id}/repository-intelligence`
 returns access-filtered repository models with availability, freshness, architecture source URLs and truncation flags;
-`GET /api/v1/products/{id}/engineering-knowledge` returns access-filtered findings, resolved decisions and regression
-obligations with completeness, limits and per-collection truncation. Repos and Knowledge render the projections with
+`GET /api/v1/products/{id}/engineering-knowledge` returns access-filtered findings and resolved decisions of finished
+WorkGraphs and regression obligations, with limits, per-collection truncation, and a completeness flag that names
+missing, unreadable or unread archived graphs (incomplete coverage still returns the records that were read). Repos and Knowledge render the projections with
 explicit unavailable, loading, empty, error/denied and incomplete states. Mock makes neither request and shows an
 unavailable note. See the [Product Workspace feature diagram](docs/features/product-workspace.md).
 

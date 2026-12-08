@@ -12,12 +12,20 @@ redundant View All action.
 Live Repos includes a read-only repository intelligence projection. `GET /api/v1/products/{id}/repository-intelligence`
 requires a visible product and filters linked repositories through the caller's repository access. Each repository
 reports availability (`admitted`, `running`, `failed`, or `not_modelled`), freshness (`current`, `stale`, or `unknown`),
-model details and architecture source URLs. Model collections are bounded and set `truncated` when values are omitted;
-repositories hidden by access policy are counted without exposing their identity. A current commit is known only when
-the worker reports an online checkout. Live Knowledge includes a separate read-only engineering projection.
-`GET /api/v1/products/{id}/engineering-knowledge` filters archived graphs, decisions and regression obligations to
-visible objectives and repositories. It returns explicit `complete` and per-collection `truncated` flags with record
-limits; incomplete archive indexing carries an `incomplete_reason`. Both panels preserve unknown freshness or
+model details and architecture source URLs, shown as labelled badges. Model collections are bounded and set `truncated`
+when values are omitted; problem truncation has its own `problems_truncated` flag. Repositories hidden by access
+policy are counted without exposing their identity; a linked repository whose name is not known yet is listed as
+`not_modelled`, not counted as hidden. A source URL is given only for a host/owner/name repository; empty or SSH
+remotes list the source path without a link. Freshness is `unknown` when there is no admitted model or no online
+checkout reporting its HEAD. Live Knowledge includes a separate read-only engineering projection.
+`GET /api/v1/products/{id}/engineering-knowledge` returns findings and resolved decisions of finished WorkGraphs (live
+and archived) and regression obligations, filtered to visible objectives and repositories, findings and decisions newest
+first. A finding's `source_commit` is its graph's base commit. Live graphs are read under the store lock; archived
+records are read after it is released, at most the 50 newest per request. Older archived graphs contribute the findings
+their archive index entry keeps (#744) and no decisions. `history` counts archived graphs read, missing, unreadable
+and not read; any of the last three makes `complete` false with an `incomplete_reason` naming each cause. Fully read
+archived history is complete, and run archival never affects completeness. Incomplete is not empty: records that were
+read are still returned. Per-collection `truncated` flags and `limits` report the caps. Both panels preserve unknown freshness or
 incomplete coverage as such, link findings, decisions and obligations to their source objective/WorkGraph, and show
 unavailable notes in Mock without calling these endpoints. A 404 is presented as denied or unavailable because the
 control plane intentionally hides inaccessible products as not found.
@@ -80,7 +88,9 @@ flowchart LR
     Page -->|"Knowledge tab"| EngineeringKnowledgeUI["EngineeringKnowledge · findings, decisions, obligations"]
     EngineeringKnowledgeUI -->|"Live"| EngineeringKnowledgeEndpoint["GET /api/v1/products/{id}/engineering-knowledge"]
     EngineeringKnowledgeEndpoint --> ArchiveProjection["engineering_knowledge.go · objective/repo access"]
-    ArchiveProjection -->|"complete + truncation limits"| ArchiveSources["graph / plan archive indexes + obligations"]
+    ArchiveProjection -->|"store.mu · finished live graphs + archive index snapshot"| GraphStore["workGraphStore live graphs + archived index"]
+    ArchiveProjection -->|"after unlock · newest 50 archived records"| ArchiveFiles["archived WorkGraph records"]
+    ArchiveProjection -->|"obligations.mu"| Obligations["regression obligations"]
     EngineeringKnowledgeUI -->|"source objective and WorkGraph links"| Objective
     EngineeringKnowledgeUI -->|"Mock · unavailable note; no request"| Mock
     Execution -->|"finding + user-curated bounded text"| Capture["WorkspaceFindingKnowledge"]
@@ -400,10 +410,12 @@ Live:
 
 Focused Go tests cover product validation, create/update/list, default-workflow plan pinning, and restart persistence.
 `repository_intelligence_test.go` covers access, freshness and collection bounds; `engineering_knowledge_test.go` covers
-objective/repository filtering, archived graph completeness and collection limits:
+objective/repository filtering, complete/missing/unreadable/not-read archived history, the archived record read bound,
+unfinished and unresolved exclusion, newest-first order, concurrent reads with graph mutation (run with `-race`),
+unknown and SSH repositories, and collection limits:
 
 ```sh
-go test ./cmd/zenchron -run 'TestRepositoryIntelligence|TestEngineeringKnowledge' -count=1
+go test ./cmd/zenchron -run 'TestRepositoryIntelligence|TestEngineeringKnowledge' -count=1 -race
 ```
 
 The E2E checks cover the Live layout with isolated API fixtures, the default workflow carried into objective creation,
