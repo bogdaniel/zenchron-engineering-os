@@ -124,3 +124,79 @@ func TestRecoveryPlanDoesNotReuseCandidatesOfAStaleRequirement(t *testing.T) {
 		t.Fatalf("stale candidate was admitted: %#v", proposal.Plan.Units[0])
 	}
 }
+
+// A unit is reused only when settled() would let its candidate be consumed; a producer that builds on a producer that
+// runs again runs again too.
+func TestRecoveryPlanRerunsUnitsWhoseCandidateIsNotSettled(t *testing.T) {
+	accept := `{"review":{"verdict":"accept"}}`
+	mutate := func(harness *graphHarness, graphID string, change func(graph *workGraph)) {
+		harness.store.graphs.mu.Lock()
+		defer harness.store.graphs.mu.Unlock()
+		change(harness.store.graphs.graphs[graphID])
+	}
+	cases := []struct {
+		name, reason string
+		after        func(harness *graphHarness, graphID string)
+	}{
+		// A blocking review requeues the producer for remediation, so its run no longer holds a finished candidate.
+		{"review blocked", "no finished candidate commit", func(harness *graphHarness, _ string) {
+			harness.verdict(harness.claimUnit("review-api"), commit(1), blockAPI)
+		}},
+		{"review outdated", "has not accepted its latest candidate", func(harness *graphHarness, graphID string) {
+			harness.verdict(harness.claimUnit("review-api"), commit(1), accept)
+			mutate(harness, graphID, func(graph *workGraph) { graph.unit("review-api").Seen = 0 })
+		}},
+		{"open finding", "unanswered findings", func(harness *graphHarness, graphID string) {
+			harness.verdict(harness.claimUnit("review-api"), commit(1), accept)
+			mutate(harness, graphID, func(graph *workGraph) {
+				graph.add(graphMessage{Type: messageFinding, From: "operator", To: []string{"api"}, Title: "Fix it"})
+			})
+		}},
+		{"open decision", "waits for a decision", func(harness *graphHarness, graphID string) {
+			harness.verdict(harness.claimUnit("review-api"), commit(1), accept)
+			mutate(harness, graphID, func(graph *workGraph) {
+				graph.add(graphMessage{Type: messageDecisionRequest, From: "api", Body: "Comma or semicolon?"})
+			})
+		}},
+		{"failed or restarted", "run again", func(harness *graphHarness, graphID string) {
+			harness.verdict(harness.claimUnit("review-api"), commit(1), accept)
+			mutate(harness, graphID, func(graph *workGraph) { graph.unit("api").Restart = true })
+		}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			harness := newGraphHarness(t)
+			graph := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+				unitJSON("review-api", unitReview, harness.reviewer.ID, "api"),
+				unitJSON("ui", unitProduce, harness.second.ID, "review-api"),
+				unitJSON("integrate", unitIntegrate, "", "ui"), unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+			harness.handOff(harness.claimUnit("api"), commit(1), "api")
+			test.after(harness, graph.ID)
+			if response := harness.call(http.MethodPost, "/api/v1/work-graphs/"+graph.ID+"/cancel", ""); response.Code != http.StatusOK {
+				t.Fatalf("cancel = %d %s", response.Code, response.Body.String())
+			}
+			proposal, response := harness.recoveryPlan(graph.ID)
+			if response.Code != http.StatusOK {
+				t.Fatalf("recovery plan = %d %s", response.Code, response.Body.String())
+			}
+			if api := recoveryDecision(t, proposal, "api"); api.Reuse || !strings.Contains(api.Reason, test.reason) {
+				t.Fatalf("api = %#v, want re-run because %q", api, test.reason)
+			}
+			if ui := recoveryDecision(t, proposal, "ui"); ui.Reuse {
+				t.Fatalf("ui builds on a re-run producer but is reused: %#v", ui)
+			}
+		})
+	}
+}
+
+// The recovery walk resolves a producer's upstream through review units only: validation refuses a producer that
+// depends on the integrate unit, so no recovery plan can contain one.
+func TestPlanRefusesAProducerThatDependsOnIntegration(t *testing.T) {
+	harness := newGraphHarness(t)
+	_, response := harness.propose(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("integrate", unitIntegrate, "", "api"), unitJSON("check", unitReview, harness.reviewer.ID, "integrate"),
+		unitJSON("late", unitProduce, harness.second.ID, "integrate")))
+	if response.StatusCode != http.StatusBadRequest {
+		t.Fatalf("producer depending on integrate = HTTP %d, want 400", response.StatusCode)
+	}
+}

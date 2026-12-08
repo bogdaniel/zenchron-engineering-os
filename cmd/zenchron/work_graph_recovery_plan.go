@@ -50,9 +50,8 @@ func (store *workGraphStore) recoveryPlan(w http.ResponseWriter, r *http.Request
 	plan, found, err := store.planLocked(graph.ObjectiveID, graph.PlanRevision)
 	if err != nil || !found || plan.GraphID != graph.ID {
 		store.mu.Unlock()
-		if err != nil {
-			log.Printf("%v", err)
-		}
+		log.Printf("recovery plan of graph %s: approved plan revision %d of objective %s unreadable (found %t, plan graph %q): %v",
+			graph.ID, graph.PlanRevision, graph.ObjectiveID, found, plan.GraphID, err)
 		http.Error(w, "the approved plan of this work graph could not be read", http.StatusInternalServerError)
 		return
 	}
@@ -112,6 +111,9 @@ func (store *workGraphStore) reusableCandidates(access requestAccess, graph *wor
 
 // reusableCandidate decides for one producer, ignoring what it builds on.
 func (store *workGraphStore) reusableCandidate(access requestAccess, graph *workGraph, unit *workUnit) recoveryUnit {
+	if unit.Failure != "" || unit.Restart {
+		return recoveryUnit{Reason: "failed or was asked to run again"}
+	}
 	if len(unit.RunIDs) == 0 || unit.Candidate == "" {
 		return recoveryUnit{Reason: "has no handed-off candidate"}
 	}
