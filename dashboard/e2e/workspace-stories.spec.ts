@@ -228,7 +228,8 @@ test('Live proposals split, merge and approve into a traceable Objective', async
   await expect(proposals.getByText('merged', { exact: true })).toBeVisible();
   await expect(proposals.getByRole('list', { name: 'Requirements delivered by Checkout', exact: true }).getByRole('listitem')).toHaveCount(2);
 
-  await proposals.getByRole('button', { name: 'Approve proposal: Checkout' }).click();
+  await proposals.getByRole('radio', { name: 'Create new item' }).check();
+  await proposals.getByRole('button', { name: 'Approve proposal: Checkout (Create new Objective)' }).click();
   await expect(proposals.getByText('approved', { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('story-proposals-desktop.png'), fullPage: true });
   await proposals.getByRole('link', { name: 'Open the approved objective' }).click();
@@ -326,6 +327,7 @@ test('Live proposal approval waits for a pending requirement revision at 390', a
     + 'or remove it from this proposal.';
   await expect(proposals.getByRole('status').filter({ hasText: blockedReason })).toBeVisible();
   await expect(blockedApprove).toHaveAccessibleDescription(blockedReason);
+  await proposals.getByRole('radiogroup', { name: 'Approve Performance budget as' }).getByRole('radio', { name: 'Create new item' }).check();
   await expect(proposals.getByRole('button', { name: 'Approve proposal: Performance budget' })).toBeEnabled();
   const merge = await proposals.getByLabel('Merge Checkout payments into').boundingBox();
   const card = await proposals.getByRole('listitem').filter({ hasText: 'Approval waits' }).boundingBox();

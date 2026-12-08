@@ -204,7 +204,9 @@ flowchart LR
   proposal no longer changes) and, for a merge, the proposal it was merged into. Rejected and merged cards are dashed
   and muted.
 - **Approval choice (#789).** A proposed card asks "Approve … as" **Create new item** or **Add to existing
-  Objective/Task** (disabled when the product has no item of that kind). The existing items are listed as
+  Objective/Task** (disabled when the product has no item of that kind). Neither is preselected: the button reads
+  "Choose a target to approve" and stays disabled until the person picks one, then states the effect ("Create new
+  Objective" or "Add to <title>"), so one click cannot create a new item by accident. The existing items are listed as
   "title · short ID". The card lists each delivered requirement with what approval does to its link: "links revision
   N", "revision M → N" when the chosen item holds an older revision, or "already at revision N, unchanged". Approval
   stays person-only (no `as_delegate`). A refused approval shows the server's message, for example the 409

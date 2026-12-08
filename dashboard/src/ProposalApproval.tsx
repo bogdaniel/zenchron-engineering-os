@@ -16,17 +16,19 @@ function revisionChange(story: Story, proposal: Proposal, id: string, target?: W
 
 /**
  * The person's approval of a proposed Objective or Task (#789): create a new work item, or add its requirements to an
- * existing one of the same kind in this product. Lists the requirement revisions the approval links or re-pins.
+ * existing one of the same kind in this product. Nothing is preselected: Approve stays disabled until the person picks
+ * a target, and its label states the effect, so one click never creates a work item by accident. Lists the requirement revisions the approval links or re-pins.
  */
 export function ProposalApproval({ story, proposal, workItems, blocked, blockedDescription, saving, onApprove }: {
   story: Story; proposal: Proposal; workItems: WorkItem[]; blocked: boolean; blockedDescription?: string; saving: string;
   onApprove: (objectiveID: string) => void;
 }) {
-  const [mode, setMode] = useState('new');
+  const [mode, setMode] = useState('');
   const [targetID, setTargetID] = useState('');
   const kindLabel = proposal.kind === 'task' ? 'Task' : 'Objective';
   const targets = workItems.filter((item) => item.kind === proposal.kind);
   const target = mode === 'existing' ? targets.find((item) => item.id === targetID) : undefined;
+  const effect = mode === 'new' ? `Create new ${kindLabel}` : target ? `Add to ${target.title}` : '';
   const requirements = new Map(story.requirements.map((item) => [item.id, item]));
 
   return <div className="story-proposal-approval">
@@ -47,8 +49,8 @@ export function ProposalApproval({ story, proposal, workItems, blocked, blockedD
           {' · '}{revisionChange(story, proposal, id, target)}</li>;
       })}</ul>
     <Button size="compact-xs" color="teal" variant="light" loading={saving === 'approve'} aria-describedby={blockedDescription}
-      disabled={Boolean(saving) || blocked || (mode === 'existing' && !target)}
-      aria-label={`Approve proposal: ${proposal.title}`} onClick={() => onApprove(target?.id ?? '')}>
-      {mode === 'existing' ? `Approve into ${kindLabel}` : 'Approve'}</Button>
+      disabled={Boolean(saving) || blocked || !effect}
+      aria-label={`Approve proposal: ${proposal.title}${effect ? ` (${effect})` : ''}`} onClick={() => onApprove(target?.id ?? '')}>
+      {effect || 'Choose a target to approve'}</Button>
   </div>;
 }
