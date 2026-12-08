@@ -214,7 +214,7 @@ lists under `environment` in the worker configuration. Tokens in the developer's
 and `TEMP` point at it; the shared system temporary directory is not writable), and these are unreadable: every home
 directory (`/Users`, `/home`, `/root`), mounted volumes (`/Volumes`, `/mnt`, `/media`, `/srv`), the CLIs'
 configuration directories, the control plane's `ZENCHRON_DATA_DIR`, `ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH`, and
-`ZENCHRON_ACCESS_FILE` when set, the managed installation (`ZENCHRON_MANAGED_HOME` or its default), and every
+`ZENCHRON_ACCESS_FILE` when set (a relative value resolved against the worker's working directory), the managed installation (`ZENCHRON_MANAGED_HOME` or its default), and every
 checkout the worker serves. Operator `read_paths` are re-allowed inside them. Network access is off for model-run
 commands.
 
@@ -246,8 +246,10 @@ are readable, not writable, even when the root is inside the temporary directory
 | Commands (tests, builds) | Always sandboxed by Codex with the worker's permission profile | Only for profiles with `code.write` and `tests.run`, inside Claude Code's sandbox with `failIfUnavailable`, so a missing sandbox stops the run instead of running the shell unconfined |
 | How the boundary is established on a machine | At worker start a self-test runs a command under `codex sandbox` with a run's rules in a run location laid out as the worker lays one out, in a directory of the worktrees root named like a run so no run can read it. It also tries the other run's files under the root's name in capitals and under `/var` for `/private/var`. Confidential files, another run's worktree, and another project's npm cache are created only after the command started. Codex is reported not ready unless every one of them is unreadable, a write into another run fails (`reason: sandbox self-test failed`), and `git status` and a write succeed in the worktree (`reason: sandbox self-test could not run Git in a run location`) | The shell is offered only on macOS with Seatbelt, and only after the same self-test passed at worker start: a short `haiku` model run is asked to run the probe script in Claude Code's sandbox with a run's settings. If the model does not run it, or anything leaks, the provider reports `sandboxed_commands: false` and edits files without running anything; the test runs after detection, so readiness is reported meanwhile and runs get no shell until it passes, and it is not retried until the worker restarts |
 | macOS (tested: Codex 0.173.0, Claude Code 2.1.330) | Verified by the self-test, by `codex sandbox` tests, and by live runs | Verified by live runs for both the file-tool and the sandboxed-shell profile, including files created after start |
-| Linux | The self-test decides at worker start; not exercised by this project's tests | No shell: patterns would be expanded once at start |
-| Windows | Not supported: the worker's process control is POSIX-only | Not supported |
+| Linux | Unverified. The self-test decides at worker start; not exercised by this project's tests | Unverified. No shell: patterns would be expanded once at start |
+| Windows | Unverified and not supported: the worker's process control is POSIX-only | Unverified and not supported |
+
+macOS is the acceptance environment for run isolation (#798); nothing above has been verified on Linux or Windows.
 
 Still readable by a sandboxed command, by design or by limitation, and therefore not to be treated as confidential on
 a worker machine: system directories such as `/etc` and `/usr`, other directories outside the denied roots (for

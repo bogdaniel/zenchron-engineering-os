@@ -135,7 +135,9 @@ that exits successfully is therefore not reported as delivered work unless verif
   offline cache (see [Isolated Git worktrees](isolated-worktrees.md)). Codex is reported ready only after a self-test
   of that sandbox at worker start. Claude Code runs
   without user settings or MCP servers and with file tools only, unless the profile has both `code.write` and
-  `tests.run` and the worker runs on macOS with Seatbelt: then it also gets Bash, forced into Claude Code's sandbox with
+  `tests.run`, the worker runs on macOS with Seatbelt, and Claude Code's sandbox self-test passed after the worker
+  started (it runs after detection; until it passes, and after it fails until the worker restarts, runs get no Bash):
+  then it also gets Bash, forced into Claude Code's sandbox with
   the same rules, which refuses commands that cannot be sandboxed and refuses to start without a working sandbox.
   [Worker enrollment and project access](worker-enrollment-and-project-access.md) states the boundary by provider
   and operating system.

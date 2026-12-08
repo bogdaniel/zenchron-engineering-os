@@ -71,7 +71,10 @@ sequenceDiagram
 - **Moving from the old layout.** A run whose worktree is still at `<root>/<project id>/<run id>`, or at
   `<UserCacheDir>/zenchron/worktrees/<project id>/<run id>` from before the default moved, is moved to
   `<root>/<run id>` with `git worktree move` on its next attempt, after processes an earlier attempt left there
-  are stopped. `cleanup-worktrees` also cleans the old default root.
+  are stopped. Within one filesystem Git moves it. Across filesystems the worker copies it, points Git's registration
+  at the copy, and compares HEAD, branch, status, staged and unstaged diffs, and untracked files' content with the
+  original before removing the original; on any failure the copy is removed, the registration points at the original
+  again, and the attempt fails with the original untouched. `cleanup-worktrees` also cleans the old default root.
 - **The agent's Git directory.** The sandboxed agent cannot read the operator's checkout, where a worktree's Git
   metadata lives. Before the provider starts, the worker copies the run branch and the base branch, and nothing
   else, into `<root>/<run id>.git` (`git clone --bare --no-local --single-branch`, base branch fetched, no remote,
@@ -93,11 +96,13 @@ sequenceDiagram
   `<root>-npm-caches/<project id>`. npm checks every package against the lockfile's integrity hash; a lockfile
   already cached is skipped. A lockfile that cannot be cached refuses the run with the npm error. The provider gets
   `npm_config_cache` pointing at the cache, `npm_config_offline=true`, and no user configuration; the sandbox lets it
-  read the cache, not write it, and denies other projects' caches.
+  read the cache, not write it, and denies other projects' caches. The cache root and the project's cache must be
+  directories owned by the worker's user with mode 0700, not symbolic links; otherwise the run is refused.
 - **Temporary directory.** Each attempt gets `<root>/<run id>.tmp`, emptied at the start and removed at the end and by
   cleanup; it is the only place outside the worktree the sandbox lets the run write, and verification commands get it
   as `TMPDIR`, `TMP`, and `TEMP` too. Cleanup also removes sandbox self-test directories a stopped worker left in
-  the root (marked with `.zenchron-sandbox-self-test`). No network is opened for the agent. Node.js
+  the root: a self-test holds a lock file `<root>/<id>.self-test` beside its directory while it runs, and cleanup
+  removes only directories whose lock file it can take. Nothing inside a run's location can mark it as a self-test. No network is opened for the agent. Node.js
   installed inside the home directory (nvm) cannot start in the sandbox; the run then reports that in its events.
 - **Creation.** `prepareWorktree` is called only from the run pipeline. It validates the run branch and base branch
   with `git check-ref-format`, then runs `git worktree add`. A worktree that already exists on the run branch is
