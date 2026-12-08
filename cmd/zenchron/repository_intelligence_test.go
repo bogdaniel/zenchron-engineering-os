@@ -164,3 +164,41 @@ func TestRepositoryIntelligenceBoundsModelCollections(t *testing.T) {
 			len(entry.Dependencies), len(entry.History), entry.Truncated)
 	}
 }
+
+func TestRepositoryIntelligenceUnknownRepositoryUnlinkableSourcesAndProblemTruncation(t *testing.T) {
+	products, registry := newProductStore(), newWorkerRegistry()
+	productID, unknownProjectID := strings.Repeat("f", 32), strings.Repeat("e", 32)
+	model := &repositoryModelResult{}
+	model.Modules = append(model.Modules, struct {
+		Path     string `json:"path"`
+		Purpose  string `json:"purpose"`
+		Language string `json:"language"`
+	}{Path: "docs/adr/0001.md", Purpose: "Decision", Language: "Markdown"})
+	problems := make([]string, maxIntelligenceProblems+1)
+	for index := range problems {
+		problems[index] = "problem"
+	}
+	const sshRepository = "git@github.com:acme/platform.git"
+	products.items[productID] = product{ID: productID, RepositoryIDs: []string{testProjectID, unknownProjectID},
+		AccessRepositories: map[string]string{testProjectID: sshRepository},
+		RepositoryModels: []repositoryModel{{ProjectID: testProjectID, Repository: sshRepository, Status: "admitted",
+			Commit: testCommit, Model: model, Problems: problems}}}
+	access := requestAccess{enforced: true, repositories: []string{sshRepository}}
+	response := callRepositoryIntelligence(products, registry, access, productID)
+	var result repositoryIntelligenceResponse
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &result) != nil {
+		t.Fatalf("repository intelligence = HTTP %d: %s", response.Code, response.Body.String())
+	}
+	if result.HiddenRepositories != 0 || len(result.Repositories) != 2 || strings.Contains(response.Body.String(), "\"url\"") {
+		t.Fatalf("unknown repository or SSH source links = %s", response.Body.String())
+	}
+	modelled, unknown := result.Repositories[0], result.Repositories[1]
+	if len(modelled.ArchitectureReferences) != 1 || modelled.Truncated || !modelled.ProblemsTruncated ||
+		len(modelled.Problems) != maxIntelligenceProblems {
+		t.Fatalf("SSH repository projection = %#v", modelled)
+	}
+	if unknown.ProjectID != unknownProjectID || unknown.Repository != "" || unknown.Availability != "not_modelled" ||
+		unknown.Freshness != "unknown" {
+		t.Fatalf("unknown repository projection = %#v", unknown)
+	}
+}

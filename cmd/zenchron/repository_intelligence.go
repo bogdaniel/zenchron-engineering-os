@@ -41,6 +41,7 @@ type repositoryIntelligence struct {
 	ArchitectureReferences []repositoryArchitectureReference `json:"architecture_references"`
 	History                []repositoryModelHistory          `json:"history"`
 	Truncated              bool                              `json:"truncated"`
+	ProblemsTruncated      bool                              `json:"problems_truncated"`
 }
 
 type repositoryModelModule struct {
@@ -57,7 +58,8 @@ type repositoryModelDependency struct {
 type repositoryArchitectureReference struct {
 	Path    string `json:"path"`
 	Purpose string `json:"purpose"`
-	URL     string `json:"url"`
+	// URL is omitted when the repository is unknown or not a host/path name, such as an SSH remote.
+	URL string `json:"url,omitempty"`
 }
 
 type repositoryModelHistory struct {
@@ -88,6 +90,11 @@ func (store *objectiveStore) repositoryIntelligence(w http.ResponseWriter, r *ht
 		if repository == "" && len(models) > 0 {
 			repository = models[len(models)-1].Repository
 		}
+		if repository == "" {
+			// The repository is not known yet, so nothing identifies or authorizes it: it is not modelled.
+			response.Repositories = append(response.Repositories, store.intelligenceForRepository(projectID, "", nil))
+			continue
+		}
 		if !access.allows(repository) {
 			response.HiddenRepositories++
 			continue
@@ -116,7 +123,7 @@ func (store *objectiveStore) intelligenceForRepository(projectID, repository str
 		latest := records[len(records)-1]
 		if latest.Status == "running" || latest.Status == "failed" {
 			entry.Availability, entry.LatestStatus = latest.Status, latest.Status
-			entry.Problems, entry.Truncated = boundedModelProblems(latest.Problems)
+			entry.Problems, entry.ProblemsTruncated = boundedModelProblems(latest.Problems)
 		} else if latest.Status == "admitted" && latest.Model != nil {
 			entry.Availability = "admitted"
 		}
@@ -134,10 +141,10 @@ func (store *objectiveStore) intelligenceForRepository(projectID, repository str
 	entry.ModelCommit, entry.ModelRunID, entry.AgentName = admitted.Commit, admitted.RunID, admitted.AgentName
 	entry.CreatedAt, entry.Provenance = &admitted.CreatedAt, admitted.Provenance
 	if entry.LatestStatus == "" {
-		entry.Problems, entry.Truncated = boundedModelProblems(admitted.Problems)
+		entry.Problems, entry.ProblemsTruncated = boundedModelProblems(admitted.Problems)
 	}
 	model := admitted.Model
-	entry.Truncated = entry.Truncated || len(model.Modules) > maxIntelligenceModules ||
+	entry.Truncated = len(model.Modules) > maxIntelligenceModules ||
 		len(model.Dependencies) > maxIntelligenceDependencies || len(model.History) > maxIntelligenceHistory
 	for _, module := range model.Modules[:min(len(model.Modules), maxIntelligenceModules)] {
 		entry.Modules = append(entry.Modules, repositoryModelModule{Path: module.Path, Purpose: module.Purpose, Language: module.Language})
@@ -189,7 +196,12 @@ func architecturePath(value string) bool {
 		strings.HasPrefix(value, "docs/architecture/")
 }
 
+// repositoryCommitURL links a file at commit on the repository's web host, or is empty when the repository is not a
+// host/owner/name path (unknown, or an SSH or scheme-qualified remote).
 func repositoryCommitURL(repository, commit, filePath string) string {
+	if !strings.Contains(repository, "/") || strings.ContainsAny(repository, ":@") {
+		return ""
+	}
 	segments := strings.Split(filePath, "/")
 	for index := range segments {
 		segments[index] = url.PathEscape(segments[index])
