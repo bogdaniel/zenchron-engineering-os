@@ -139,6 +139,7 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		plan.planProposal, plan.ProfileSnapshots = *input.Plan, snapshots
+		plan.Strategy, plan.StrategyReason = plan.strategy()
 		plan.Hash = planHash(project.ID, input.WorkflowID, plan.WorkflowVersion, plan.WorkflowMode, plan.frozenContext(),
 			plan.ProductConfigurationRevision, *input.Plan)
 	case input.Plan == nil && input.PlannerAgentID == "" && definition != nil:
@@ -155,6 +156,7 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		plan.planProposal = proposal
+		plan.Strategy, plan.StrategyReason = plan.strategy()
 		plan.WorkflowMode = workflowModeCompiled
 		plan.Hash = planHash(project.ID, input.WorkflowID, plan.WorkflowVersion, plan.WorkflowMode, plan.frozenContext(),
 			plan.ProductConfigurationRevision, proposal)
@@ -282,6 +284,8 @@ func (store *workGraphStore) admitPlansLocked() bool {
 				}
 				if len(plan.Problems) > 0 {
 					plan.Status = planInvalid
+				} else {
+					plan.Strategy, plan.StrategyReason = plan.strategy()
 				}
 				plan.Hash = planHash(plan.ProjectID, plan.WorkflowID, plan.WorkflowVersion, plan.WorkflowMode,
 					plan.frozenContext(), plan.ProductConfigurationRevision, plan.planProposal)

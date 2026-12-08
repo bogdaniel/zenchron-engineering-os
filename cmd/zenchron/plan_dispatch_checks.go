@@ -39,12 +39,19 @@ func ownsProblem(unit planUnit) string {
 }
 
 // ownershipProblems refuses two produce units that may run concurrently, neither depending on the other, while
-// owning the same path (#797): their candidates would conflict at integration. Undeclared ownership is not checked.
+// owning the same path (#797): their candidates would conflict at integration. Concurrent producers must both
+// declare what they own, because independence that cannot be checked is not assumed: the planner orders them
+// with depends_on instead (adaptive execution, #54).
 func (proposal *planProposal) ownershipProblems(units map[string]planUnit) []string {
 	var problems []string
 	for first, a := range proposal.Units {
 		for _, b := range proposal.Units[first+1:] {
-			if len(a.Owns) == 0 || len(b.Owns) == 0 || reaches(units, a.Key, b.Key) || reaches(units, b.Key, a.Key) {
+			if a.Kind != unitProduce || b.Kind != unitProduce || reaches(units, a.Key, b.Key) || reaches(units, b.Key, a.Key) {
+				continue
+			}
+			if len(a.Owns) == 0 || len(b.Owns) == 0 {
+				problems = append(problems, fmt.Sprintf("produce units %q and %q may run concurrently but do not both "+
+					"declare owns; declare the paths each changes or order them with depends_on", a.Key, b.Key))
 				continue
 			}
 			if shared, overlap := sharedOwnedPath(a.Owns, b.Owns); overlap {

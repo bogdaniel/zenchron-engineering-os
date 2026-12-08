@@ -9,10 +9,12 @@ import (
 	"testing"
 )
 
-// ownedUnitJSON is unitJSON with the paths the unit owns.
+// ownedUnitJSON is a plan unit owning exactly owns; nil owns nothing.
 func ownedUnitJSON(owns []string, key, kind, agentID string, dependsOn ...string) string {
-	paths, _ := json.Marshal(owns)
-	return strings.Replace(unitJSON(key, kind, agentID, dependsOn...), `"agent_id"`, `"owns":`+string(paths)+`,"agent_id"`, 1)
+	dependencies, _ := json.Marshal(append([]string{}, dependsOn...))
+	paths, _ := json.Marshal(append([]string{}, owns...))
+	return fmt.Sprintf(`{"key":%q,"kind":%q,"title":"Work on %s","instructions":"Do the %s part.","acceptance":["%s works"],`+
+		`"depends_on":%s,"capabilities":[],"owns":%s,"agent_id":%q}`, key, kind, key, key, key, dependencies, paths, agentID)
 }
 
 // #797: two producers that may run concurrently cannot own the same path; ordered or disjoint producers can.
@@ -42,6 +44,8 @@ func TestPlanRefusesUnorderedProducersOwningTheSamePath(t *testing.T) {
 		"too many paths":         {plan(manyPaths, nil), "may own at most 32 paths"},
 		"whole repository":       {plan([]string{"."}, []string{"cmd/main.go"}), `both own \".\"`},
 		"whole repository slash": {plan([]string{"cmd/"}, []string{"./"}), `both own \"cmd/\"`},
+		// Independence that cannot be checked is not assumed (#54).
+		"undeclared": {plan(nil, []string{doc}), `\"api\" and \"ui\" may run concurrently but do not both declare owns`},
 		"review owns": {harness.planBody(unitJSON("api", unitProduce, writer), unitJSON("integrate", unitIntegrate, "", "api"),
 			ownedUnitJSON([]string{doc}, "review-integrate", unitReview, reviewer, "integrate")), "only a produce unit owns paths"},
 	}
@@ -58,9 +62,9 @@ func TestPlanRefusesUnorderedProducersOwningTheSamePath(t *testing.T) {
 		t.Fatalf("refused plans queued %d run(s)", harness.runCount())
 	}
 	for name, body := range map[string]string{
-		"ordered producers": plan([]string{doc}, []string{doc}, "api"),
-		"disjoint paths":    plan([]string{"cmd/", "docs/features/api.md"}, []string{"dashboard/", "docs/features/ui.md"}),
-		"undeclared":        plan(nil, []string{doc}),
+		"ordered producers":  plan([]string{doc}, []string{doc}, "api"),
+		"disjoint paths":     plan([]string{"cmd/", "docs/features/api.md"}, []string{"dashboard/", "docs/features/ui.md"}),
+		"ordered undeclared": plan(nil, nil, "api"),
 	} {
 		if _, response := harness.propose(body); response.StatusCode != http.StatusCreated {
 			t.Fatalf("%s: HTTP %d, want the plan accepted", name, response.StatusCode)

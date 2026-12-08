@@ -21,6 +21,10 @@ independent assurance held constant.
 Choose the smallest shape that fits. Moving up a row needs a stated reason in the plan summary (which
 responsibilities are independent, and why).
 
+Every proposed plan records the shape that will actually run as `strategy` (`single`, `sequential`, `parallel`,
+`multi_stage`) with `strategy_reason`, derived from its produce units and `depends_on` edges, never taken from the
+planner's own claim (`plan_strategy.go`).
+
 ## Pre-dispatch validation
 
 `planProposal.problems` already rejects malformed units, unknown or cyclic dependencies, ineligible assignments,
@@ -31,8 +35,9 @@ plan must also hold, checked by the approver today and by `problems` or worker r
    produce unit is reviewed and reaches the integrate unit.
 2. **Upstream dependencies.** A unit that consumes another unit's output depends on that unit's review, so it starts
    from the accepted candidate (#783).
-3. **Shared-file ownership.** No two producers unordered by `depends_on` own the same path, docs included. Not yet
-   mechanically checkable: `planUnit` has no ownership field (#797).
+3. **Shared-file ownership.** No two producers unordered by `depends_on` own the same path, docs included. Checked by
+   `problems` (#797, #803): concurrent producers must both declare `owns` (workflow producer nodes via `data.owns`),
+   and their paths must be disjoint; otherwise the plan is refused and the planner orders them with `depends_on`.
 4. **Reviewer workspace accessibility.** Every assigned worker can run Git and the declared checks inside a run
    worktree under its confinement. Today this fails at run time (#798, consequence #794).
 5. **Handoff size limits.** No instruction asks for content in a handoff that does not fit 2000 bytes plus 8 notes of
