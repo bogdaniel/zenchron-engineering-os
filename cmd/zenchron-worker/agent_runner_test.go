@@ -74,7 +74,7 @@ func newRunHarness(t *testing.T, script string, verify [][]string) *runHarness {
 		BaseBranch: "main", Prompt: "Resolve the issue.", Attempts: 1,
 		Profile: workerapi.AgentProfile{Provider: workerapi.ProviderCodex, Model: defaultModel, Tools: []string{"code.write"}},
 	}
-	harness.worktree = filepath.Join(worktrees, agentRunTestID, agentRunTestID)
+	harness.worktree = filepath.Join(worktrees, agentRunTestID)
 	binary := filepath.Join(t.TempDir(), "fake-codex")
 	if err := os.WriteFile(binary, []byte("#!/bin/sh\n"+script), 0o700); err != nil {
 		t.Fatal(err)
@@ -355,7 +355,7 @@ func TestCLIPublishOnlyRunFindsExactCandidateAfterWorktreeCleanup(t *testing.T) 
 	if firstResult.Status != "succeeded" || firstResult.BranchPushed || firstResult.CommitSHA == "" {
 		t.Fatalf("first candidate result = %#v", firstResult)
 	}
-	root := filepath.Dir(filepath.Dir(harness.worktree))
+	root := filepath.Dir(harness.worktree)
 	removed, kept, err := cleanupWorktrees(context.Background(), root,
 		[]discoveredProject{{ID: first.ProjectID, Name: "repository", Path: harness.repository}})
 	if err != nil || len(removed) != 1 || len(kept) != 0 {
@@ -552,7 +552,7 @@ func TestStaleLeaseStopsAttemptWithoutReportingResult(t *testing.T) {
 	if status := runGit(t, harness.worktree, "status", "--porcelain"); !strings.Contains(status, "README.md") {
 		t.Fatalf("interrupted worktree lost its partial change: %q", status)
 	}
-	root := filepath.Dir(filepath.Dir(harness.worktree))
+	root := filepath.Dir(harness.worktree)
 	projects := []discoveredProject{{ID: agentRunTestID, Name: "repository", Path: harness.repository}}
 	if removed, _, err := cleanupWorktrees(context.Background(), root, projects); err != nil || len(removed) != 0 {
 		t.Fatalf("cleanup removed interrupted worktree %v, error %v", removed, err)
@@ -636,7 +636,7 @@ func TestAgentRunCandidatesDoNotPushWithoutAuthorization(t *testing.T) {
 	stale := newRunHarness(t, fakeChangeScript, nil)
 	stale.runner.push = countPush
 	project := discoveredProject{ID: stale.command.ProjectID, Name: "repository", Path: stale.repository}
-	root := filepath.Dir(filepath.Dir(stale.worktree))
+	root := filepath.Dir(stale.worktree)
 	if err := prepareWorktree(context.Background(), root, project, stale.command.ID, stale.command.Branch, "main", "", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -707,14 +707,14 @@ func TestCleanupWorktreesKeepsLockedAndModifiedWorktrees(t *testing.T) {
 	if err := harness.process(); err != nil {
 		t.Fatalf("process run: %v", err)
 	}
-	root := filepath.Dir(filepath.Dir(harness.worktree))
+	root := filepath.Dir(harness.worktree)
 	projects := []discoveredProject{{ID: agentRunTestID, Name: "repository", Path: harness.repository}}
 	prepare := func(id string) string {
 		t.Helper()
 		if err := prepareWorktree(context.Background(), root, projects[0], id, workerapi.AgentRunBranch(id), "main", "", ""); err != nil {
 			t.Fatal(err)
 		}
-		worktree := filepath.Join(root, agentRunTestID, id)
+		worktree := filepath.Join(root, id)
 		for _, suffix := range []string{".owner", ".owner.processes"} {
 			if err := os.WriteFile(worktree+suffix, nil, 0o600); err != nil {
 				t.Fatal(err)
@@ -785,7 +785,7 @@ func TestCleanupWorktreesKeepsLiveOwnerLock(t *testing.T) {
 	if !ready.Scan() || ready.Text() != "locked" {
 		t.Fatalf("owner lock helper output = %q, error = %v", ready.Text(), ready.Err())
 	}
-	root := filepath.Dir(filepath.Dir(harness.worktree))
+	root := filepath.Dir(harness.worktree)
 	projects := []discoveredProject{{ID: agentRunTestID, Name: "repository", Path: harness.repository}}
 	removed, kept, err := cleanupWorktrees(context.Background(), root, projects)
 	if err != nil || len(removed) != 0 || len(kept) != 1 {
@@ -837,7 +837,7 @@ func TestCleanupWorktreesReportsOwnershipFileRemovalFailure(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(processesPath, "keep"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	root := filepath.Dir(filepath.Dir(harness.worktree))
+	root := filepath.Dir(harness.worktree)
 	projects := []discoveredProject{{ID: agentRunTestID, Name: "repository", Path: harness.repository}}
 	removed, kept, err := cleanupWorktrees(context.Background(), root, projects)
 	if err == nil || !strings.Contains(err.Error(), "remove ownership files") {
