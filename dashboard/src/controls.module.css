@@ -32,6 +32,32 @@
   --button-bd: 1px solid #138b68;
 }
 
+/* "confirm": the mocks' bright green approve action. */
+.root[data-variant='confirm'] {
+  --button-bg: linear-gradient(110deg, #06b982, #168458);
+  --button-hover: #109c6c;
+  --button-color: #eafff5;
+  --button-hover-color: #eafff5;
+  --button-bd: 1px solid #149c6a;
+}
+
+/* "accent": the mocks' soft violet secondary action (New PR). */
+.root[data-variant='accent'] {
+  --button-bg: #2d2140;
+  --button-hover: #382950;
+  --button-color: #e9dcff;
+  --button-hover-color: #e9dcff;
+  --button-bd: 1px solid #8050cc;
+}
+
+/* Disabled coloured actions stay recognisable, dimmed, instead of Mantine's flat grey. */
+.root:is([data-variant='glow'], [data-variant='confirm'], [data-variant='success'], [data-variant='accent']):is(:disabled, [data-disabled]) {
+  border: var(--button-bd);
+  color: var(--button-color);
+  background: var(--button-bg);
+  opacity: 0.5;
+}
+
 /* "quiet": the mocks' borderless header icon (the bell); it shows the surface fill only on hover. */
 .root[data-variant='quiet'] {
   --ai-bg: transparent;

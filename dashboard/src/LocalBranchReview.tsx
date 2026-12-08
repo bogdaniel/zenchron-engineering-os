@@ -5,6 +5,11 @@ import type { AgentRun } from './agentsData';
 import { CodeDiff } from './reviews-preview-diff';
 import { RunGraphContext } from './RunGraphContext';
 
+// The compact dark comment box shared by the local-branch and GitHub review composers.
+export const composerClasses = {
+  root: 'reviews-composer-field', wrapper: 'reviews-composer-wrapper', input: 'reviews-composer-input',
+};
+
 async function postRunAction(runID: string, action: string, failure: string, body?: unknown) {
   const response = await fetch(`/api/v1/agent-runs/${runID}/${action}`, body === undefined ? { method: 'POST' } : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -65,6 +70,7 @@ export function LocalBranchActions({ run, onCommented }: { run?: AgentRun; onCom
         minRows={2}
         maxRows={3}
         disabled={!canComment || reviewAction.isPending}
+        classNames={composerClasses}
       />
       {run && canComment && !run.can_request_changes && (
         <span className="reviews-action-hint">
@@ -74,12 +80,14 @@ export function LocalBranchActions({ run, onCommented }: { run?: AgentRun; onCom
       {reviewAction.isError && <span className="reviews-action-error" role="alert">{reviewAction.error.message}</span>}
       <div>
         <Button
-          variant="default"
+          className="reviews-compact-action"
+          variant="surface"
           disabled={!canComment || !comment.trim() || reviewAction.isPending}
           onClick={() => reviewAction.mutate({ action: 'comments', body: comment.trim() })}
         >Add comment</Button>
         <Button
-          color="violet"
+          className="reviews-compact-action"
+          variant="glow"
           disabled={!run?.can_request_changes || !comment.trim() || reviewAction.isPending}
           onClick={() => reviewAction.mutate({ action: 'request-changes', body: comment.trim() })}
         >Request changes</Button>
@@ -87,7 +95,8 @@ export function LocalBranchActions({ run, onCommented }: { run?: AgentRun; onCom
     </div>
     <div className="reviews-review-actions">
       <Button
-        variant="default"
+        className="reviews-compact-action"
+        variant="surface"
         disabled={!run || !['queued', 'running'].includes(run.status) || run.cancel_requested || cancelRun.isPending}
         onClick={() => cancelRun.mutate()}
       >{run?.cancel_requested ? 'Stopping…' : 'Cancel run'}</Button>
