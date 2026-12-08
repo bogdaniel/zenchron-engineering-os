@@ -232,6 +232,7 @@ func newMuxWithStores(
 	mux.HandleFunc("DELETE /api/v1/products/{id}/delivery-delegation", objectives.setDeliveryDelegation)
 	mux.HandleFunc("POST /api/v1/products/{id}/repository-model", objectives.requestRepositoryModel)
 	mux.HandleFunc("GET /api/v1/products/{id}/repository-model", objectives.repositoryModels)
+	mux.HandleFunc("GET /api/v1/products/{id}/repository-intelligence", objectives.repositoryIntelligence)
 	mux.HandleFunc("DELETE /api/v1/products/{id}/delegation", objectives.setProductDelegation)
 	mux.HandleFunc("POST /api/v1/objectives/{id}/acceptance-check", objectives.requestAcceptanceCheck)
 	mux.HandleFunc("POST /api/v1/objectives/{id}/specification", objectives.publishSpecification)
