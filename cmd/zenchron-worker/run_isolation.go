@@ -1,0 +1,68 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+)
+
+// isolationIDAlphabet is the alphabet of run and project IDs, the only names the worker creates in the
+// worktrees root and the npm cache root besides this run's own entries. Only the worker creates entries
+// there: a sandboxed agent can write only inside its worktree and the temporary directory.
+const isolationIDAlphabet = "0123456789abcdef"
+
+// errUnsafeRunLocation refuses a run whose location the sandbox rules cannot isolate.
+var errUnsafeRunLocation = errors.New("unsafe run location")
+
+// npmCacheRoot holds one offline npm cache per project, beside the worktrees root. It must not be inside
+// the root: Seatbelt cannot evaluate deny patterns for nested directories ("too many levels of backtracking").
+func npmCacheRoot(root string) string { return root + "-npm-caches" }
+
+// runIsolationPatterns returns sandbox deny patterns that cover every run location in the worktrees root
+// except this run's (its worktree, Git directory, and ownership files all start with the run ID), and
+// every project's npm cache except this project's. Both sandboxes evaluate the patterns when a path is
+// opened, so a run location created after the run started is denied too. The root itself stays readable,
+// which Git and npm need to resolve the worktree's path, so the names in it can be listed. Neither sandbox
+// supports a negated character class, so each pattern lists the other ID characters at one position.
+func runIsolationPatterns(root, projectID, runID string) ([]string, error) {
+	if !validID(projectID) || !validID(runID) || projectID != strings.ToLower(projectID) || runID != strings.ToLower(runID) {
+		return nil, fmt.Errorf("%w: invalid project or run id", errUnsafeRunLocation)
+	}
+	if !filepath.IsAbs(root) || filepath.Clean(root) != root || strings.ContainsAny(root, "*?[]{}\\!") {
+		return nil, fmt.Errorf("%w: the worktrees root %q is not a clean absolute path without glob characters",
+			errUnsafeRunLocation, root)
+	}
+	return append(otherIDPatterns(root, runID), otherIDPatterns(npmCacheRoot(root), projectID)...), nil
+}
+
+// otherIDPatterns matches every entry of directory, and everything below it, whose name starts like an ID
+// but not like id: it agrees with id up to some position and has another ID character there.
+func otherIDPatterns(directory, id string) []string {
+	patterns := make([]string, 0, 2*len(id))
+	for position, character := range id {
+		others := strings.ReplaceAll(isolationIDAlphabet, string(character), "")
+		pattern := filepath.Join(directory, id[:position]+"["+others+"]*")
+		patterns = append(patterns, pattern, pattern+"/**")
+	}
+	return patterns
+}
+
+// validateRunRoot refuses a worktrees root inside a confidential location: the sandboxes could not let a
+// run resolve its own path there without opening the location, and neither can express that live.
+func validateRunRoot(root string, confidential []string) error {
+	resolved, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return fmt.Errorf("%w: resolve the worktrees root: %v", errUnsafeRunLocation, err)
+	}
+	if resolved != root {
+		return fmt.Errorf("%w: the worktrees root %q is reached through a symbolic link; use %q", errUnsafeRunLocation, root, resolved)
+	}
+	for _, location := range confidential {
+		if strings.HasPrefix(root+string(filepath.Separator), location+string(filepath.Separator)) {
+			return fmt.Errorf("%w: the worktrees root %q is inside the confidential location %q; "+
+				"set ZENCHRON_WORKTREES_ROOT outside home directories, checkouts, and CLI configuration", errUnsafeRunLocation, root, location)
+		}
+	}
+	return nil
+}

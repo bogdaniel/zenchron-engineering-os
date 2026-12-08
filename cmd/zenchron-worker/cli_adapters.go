@@ -61,14 +61,14 @@ func codexArguments(command workerapi.AgentRunCommand, workspace runWorkspace) [
 }
 
 // codexFilesystemProfile is a TOML inline table of path = access. More specific paths win in Codex, so
-// the worktree and read paths stay usable inside a denied directory.
+// read paths stay usable inside a denied directory; a deny pattern wins over every path.
 func codexFilesystemProfile(workspace runWorkspace, writable bool) string {
 	access := "read"
 	if writable {
 		access = "write"
 	}
 	entries := []string{`"/"="read"`, strconv.Quote(os.TempDir()) + `="write"`}
-	for _, path := range workspace.denyPaths {
+	for _, path := range append(slices.Clone(workspace.denyPaths), workspace.denyPatterns...) {
 		entries = append(entries, strconv.Quote(path)+`="none"`)
 	}
 	entries = append(entries, strconv.Quote(workspace.path)+"="+strconv.Quote(access))
@@ -194,13 +194,12 @@ func claudeSettings(workspace runWorkspace, sandboxed bool) string {
 		AllowUnsandboxedCommands bool       `json:"allowUnsandboxedCommands"`
 		Filesystem               filesystem `json:"filesystem"`
 	}
-	rules := filesystem{DenyRead: workspace.denyPaths, AllowRead: append([]string{workspace.path}, workspace.readPaths...),
-		AllowWrite: []string{os.TempDir()}}
+	rules := filesystem{DenyRead: append(slices.Clone(workspace.denyPaths), workspace.denyPatterns...),
+		AllowRead: append([]string{workspace.path}, workspace.readPaths...), AllowWrite: []string{os.TempDir()},
+		DenyWrite: append(slices.Clone(workspace.denyPatterns), workspace.readPaths...)}
 	// A denied location inside the writable temporary directory would otherwise stay writable. Claude
 	// Code lets a write denial win over the worktree nested in it, so locations that contain the
-	// worktree cannot be listed.
-	// ponytail: with ZENCHRON_WORKTREES_ROOT inside the temporary directory, a Claude Code shell can write
-	// (not read) other runs' worktrees; keep the root elsewhere, as the default is.
+	// worktree cannot be listed; other runs' worktrees are covered by the patterns.
 	for _, path := range workspace.denyPaths {
 		if !strings.HasPrefix(workspace.path+string(filepath.Separator), path+string(filepath.Separator)) {
 			rules.DenyWrite = append(rules.DenyWrite, path)

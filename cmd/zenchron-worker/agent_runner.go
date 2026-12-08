@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -197,7 +198,7 @@ func (runner *agentRunner) run(
 	if err != nil {
 		return failedRun(workerapi.TerminationWorkerError, "Could not prepare an isolated branch."), true
 	}
-	worktree := filepath.Join(root, project.ID, command.ID)
+	worktree := filepath.Join(root, command.ID)
 	activeCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	reporter := &progressReporter{
@@ -206,7 +207,18 @@ func (runner *agentRunner) run(
 	}
 	stopReporting := reporter.start(ctx, cancel)
 	workspace := runWorkspace{path: worktree, environment: runner.config.processEnvironment(project.Remote),
-		readPaths: runner.config.readPaths(project.Remote), denyPaths: confidentialRoots(root, projects)}
+		readPaths: runner.config.readPaths(project.Remote), denyPaths: confidentialRoots(projects)}
+	if provider != nil {
+		patterns, err := runIsolationPatterns(root, project.ID, command.ID)
+		if err == nil {
+			err = validateRunRoot(root, workspace.denyPaths)
+		}
+		if err != nil {
+			stopReporting()
+			return failedRun(workerapi.TerminationWorkerError, "Refused to start: "+err.Error()+"."), true
+		}
+		workspace.denyPatterns = patterns
+	}
 	result := runner.attempt(activeCtx, command, project, root, workspace, provider, reporter)
 	stopReporting()
 	if _, leaseLost := reporter.state(); leaseLost || ctx.Err() != nil {
@@ -235,7 +247,10 @@ func (runner *agentRunner) attempt(
 		return failed(result, workerapi.TerminationWorkerError, "Could not lock the run worktree lifecycle.")
 	}
 	runner.checkout.Lock()
-	err = prepareWorktree(ctx, root, project, command.ID, command.Branch, command.BaseBranch, command.StartCommit, command.Repository)
+	err = moveLegacyWorktree(ctx, legacyWorktreeRoot(), root, project, command.ID, runner.guard)
+	if err == nil {
+		err = prepareWorktree(ctx, root, project, command.ID, command.Branch, command.BaseBranch, command.StartCommit, command.Repository)
+	}
 	runner.checkout.Unlock()
 	if cancelled, _ := reporter.state(); cancelled && err != nil {
 		if closeErr := lifecycleLock.Close(); closeErr != nil {
@@ -336,11 +351,24 @@ func (runner *agentRunner) attempt(
 		}
 	}
 
-	runCtx, cancelRun := context.WithTimeout(ctx, runner.limits.wallClock)
-	// Git keeps a worktree's metadata in the source checkout; a sandboxed agent needs to read it.
-	if gitDir, err := gitOutput(ctx, "-C", worktree, "rev-parse", "--path-format=absolute", "--git-common-dir"); err == nil {
-		workspace.readPaths = append(workspace.readPaths, strings.TrimSpace(gitDir))
+	// The sandbox does not let the agent read the operator's checkout, where the worktree's Git metadata lives.
+	if err := prepareAgentGitDirectory(ctx, project.Path, worktree, command.Branch, command.BaseBranch); err != nil {
+		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
+		return failed(result, workerapi.TerminationWorkerError, "Could not prepare the agent's Git directory.")
 	}
+	defer os.RemoveAll(agentGitDirectory(worktree))
+	npmCache := filepath.Join(npmCacheRoot(root), project.ID)
+	if err := prepareOfflineNpmCache(ctx, project.Path, cmp.Or(result.BaseCommit, command.BaseBranch), npmCache); err != nil {
+		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
+		return failed(result, workerapi.TerminationWorkerError, "Refused to start: "+reporter.redactor.clean(err.Error())+".")
+	}
+	workspace.agentEnvironment = append(agentGitEnvironment(worktree), npmOfflineEnvironment(npmCache)...)
+	workspace.readPaths = append(workspace.readPaths, agentGitDirectory(worktree), npmCache)
+	if _, err := os.Stat(npmCache); err == nil && nodeInsideConfidentialLocation(workspace.denyPaths) {
+		reporter.emit("status", "Node.js is installed inside a confidential location such as the home directory; "+
+			"sandboxed commands cannot run npm until it is installed elsewhere.")
+	}
+	runCtx, cancelRun := context.WithTimeout(ctx, runner.limits.wallClock)
 	execution, runErr := provider.execute(runCtx, command, workspace, runner.limits, reporter.emit)
 	cancelRun()
 	result.Usage, result.TerminationReason = execution.usage, execution.reason
@@ -349,6 +377,10 @@ func (runner *agentRunner) attempt(
 	// starts only once the provider has stopped.
 	gitCtx, cancelGit := context.WithTimeout(context.WithoutCancel(ctx), runner.limits.gitStage)
 	defer cancelGit()
+	if err := restoreWorktreeGitLink(gitCtx, project.Path, worktree); err != nil {
+		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
+		return failed(result, workerapi.TerminationWorkerError, "Could not restore the worktree's Git link after the provider.")
+	}
 	// The verified base, not the base branch name: a local base left behind origin (#722) would otherwise put every
 	// commit merged since into this run's diff.
 	diff, truncated, diffErr := collectAgentRunDiff(gitCtx, worktree, cmp.Or(result.BaseCommit, command.BaseBranch))

@@ -72,12 +72,19 @@ type cliEvent struct {
 type runWorkspace struct {
 	path        string
 	environment []string
-	// readPaths are extra locations a sandboxed provider may read: the repository's Git metadata and
-	// whatever the operator listed, such as a dependency cache.
+	// readPaths are extra locations a sandboxed provider may read but not write, even inside the writable
+	// temporary directory: the agent's Git directory, the project's npm cache, and whatever the operator
+	// listed, such as a dependency cache.
 	readPaths []string
-	// denyPaths are locations a sandboxed provider must not read. The worktree and the read paths lie
-	// inside them and stay readable because the more specific rule wins in both provider sandboxes.
+	// denyPaths are locations a sandboxed provider must not read. The read paths may lie inside them and
+	// stay readable because the more specific rule wins in both provider sandboxes.
 	denyPaths []string
+	// denyPatterns cover everything in the worktrees root except the run's own location. Unlike denyPaths,
+	// a pattern wins over every allow rule, so none may match the worktree or its ancestors.
+	denyPatterns []string
+	// agentEnvironment is added to the provider's environment only: the agent's own Git directory and
+	// the offline npm cache. The worker's Git and verification do not use it.
+	agentEnvironment []string
 	// owner holds the attempt's exclusive claim on the worktree and starts every process in it.
 	owner *worktreeOwner
 	// commandSandbox is set by the provider: its sandbox for repository commands exists on this machine.
@@ -112,13 +119,11 @@ func (provider *cliProvider) detect(ctx context.Context) {
 		err := provider.confinement(confinementCtx, provider.path)
 		unfinished := confinementCtx.Err() != nil
 		cancel()
-		if errors.Is(err, errConfinementViolation) {
-			log.Printf("%s is not ready: %v", provider.id, err)
-			provider.setReadiness(false, false, "sandbox self-test failed")
-			return
-		}
-		if unfinished || err != nil {
-			provider.setReadiness(false, false, "sandbox verification pending")
+		if reason := confinementFailureReason(err, unfinished); reason != "" {
+			if err != nil && !unfinished {
+				log.Printf("%s is not ready: %v", provider.id, err)
+			}
+			provider.setReadiness(false, false, reason)
 			return
 		}
 	}
@@ -167,13 +172,11 @@ func (provider *cliProvider) refreshReadiness(ctx context.Context) {
 		err := provider.confinement(confinementCtx, provider.path)
 		unfinished := confinementCtx.Err() != nil
 		cancel()
-		if errors.Is(err, errConfinementViolation) {
-			log.Printf("%s is not ready: %v", provider.id, err)
-			provider.setReadiness(false, false, "sandbox self-test failed")
-			return
-		}
-		if unfinished || err != nil {
-			provider.setReadiness(false, false, "sandbox verification pending")
+		if reason := confinementFailureReason(err, unfinished); reason != "" {
+			if err != nil && !unfinished {
+				log.Printf("%s is not ready: %v", provider.id, err)
+			}
+			provider.setReadiness(false, false, reason)
 			return
 		}
 		sandboxVerified = true
@@ -184,6 +187,20 @@ func (provider *cliProvider) refreshReadiness(ctx context.Context) {
 	provider.readinessMu.Lock()
 	provider.ready, provider.sandboxVerified, provider.reason = true, sandboxVerified, ""
 	provider.readinessMu.Unlock()
+}
+
+// confinementFailureReason says why a provider whose sandbox self-test did not pass is not ready, or
+// nothing when it passed. Only a proven escape is final; a test that did not finish is retried.
+func confinementFailureReason(err error, unfinished bool) string {
+	switch {
+	case errors.Is(err, errConfinementViolation):
+		return "sandbox self-test failed"
+	case errors.Is(err, errSandboxUnusable):
+		return "sandbox self-test could not run Git in a run location"
+	case unfinished || err != nil:
+		return "sandbox verification pending"
+	}
+	return ""
 }
 
 func authReadinessReason(providerID string, output []byte, err error) string {
@@ -303,7 +320,7 @@ func (provider *cliProvider) execute(
 	process := workspace.owner.command(runCtx, append([]string{provider.path}, provider.args(command, workspace)...))
 	process.Dir = workspace.path
 	// The agent must not depend on, or be able to read, the user's personal Git configuration.
-	process.Env = append([]string{"GIT_CONFIG_GLOBAL=" + os.DevNull}, workspace.environment...)
+	process.Env = append(append([]string{"GIT_CONFIG_GLOBAL=" + os.DevNull}, workspace.environment...), workspace.agentEnvironment...)
 	process.Stdin = strings.NewReader(cliPrompt(command))
 	session := &cliSession{parse: provider.parse, emit: emit, lastActivity: time.Now(), openTools: map[string]bool{}}
 	stderr := &tailBuffer{limit: 2048}

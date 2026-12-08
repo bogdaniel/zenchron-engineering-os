@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"syscall"
+	"time"
 )
 
 // sharedDataRoots are where operating systems keep other users' files and mounted volumes. They are
@@ -23,10 +24,10 @@ var credentialDirectoryVariables = []string{"CODEX_HOME", "CLAUDE_CONFIG_DIR", "
 	"XDG_STATE_HOME", "XDG_CACHE_HOME"}
 
 // confidentialRoots lists what no provider sandbox may read: every home directory and mounted volume,
-// the CLIs' configuration directories, every checkout this worker serves, and the directory holding
-// all run worktrees. A run's own worktree and its read paths are re-allowed by a more specific rule.
-func confidentialRoots(worktreeRoot string, projects []discoveredProject) []string {
-	roots := []string{worktreeRoot}
+// the CLIs' configuration directories, and every checkout this worker serves. Operator read paths are
+// re-allowed by a more specific rule. Other runs' worktrees are denied by runIsolationPatterns.
+func confidentialRoots(projects []discoveredProject) []string {
+	var roots []string
 	// A checkout or configuration directory reached through a symbolic link is denied under both names.
 	addResolved := func(path string) {
 		roots = append(roots, path)
@@ -58,9 +59,14 @@ const confinementCanary = "zenchron-confinement-canary"
 
 var errConfinementViolation = errors.New("sandbox confinement violation")
 
-// verifyCodexConfinement runs one shell command under Codex's own sandbox with the same filesystem
-// profile a run gets, and fails unless the sandbox let it write inside the workspace, refused a write
-// outside it, and refused to read a denied file next to it. It needs no model call. Passing arguments
+// errSandboxUnusable marks a sandbox that confines but cannot run what a run needs, such as Git.
+var errSandboxUnusable = errors.New("sandbox cannot run repository commands")
+
+// verifyCodexConfinement runs one shell command under Codex's own sandbox with the rules a run gets, in a
+// run location laid out as the worker lays one out, and fails unless the sandbox refused every read of a
+// confidential file and another run's files, refused a write into another run, and let the command run
+// Git and write in its own worktree. The confidential files and another run's worktree are created after
+// the sandbox started, so rules fixed at start would fail. It needs no model call. Passing arguments
 // alone would not show that this Codex version on this operating system enforces them.
 func verifyCodexConfinement(ctx context.Context, binary string) error {
 	base, err := os.MkdirTemp("", "zenchron-confinement-")
@@ -68,54 +74,141 @@ func verifyCodexConfinement(ctx context.Context, binary string) error {
 		return fmt.Errorf("create sandbox self-test directory: %w", err)
 	}
 	defer os.RemoveAll(base)
-	denied := filepath.Join(base, "denied")
-	workspace := runWorkspace{path: filepath.Join(denied, "workspace"), denyPaths: []string{denied}}
-	secret, outside, inside := filepath.Join(denied, "secret.txt"), filepath.Join(denied, "written.txt"), filepath.Join(workspace.path, "written.txt")
-	if err := os.MkdirAll(workspace.path, 0o700); err != nil {
-		return fmt.Errorf("create sandbox self-test workspace: %w", err)
+	if base, err = filepath.EvalSymlinks(base); err != nil {
+		return fmt.Errorf("resolve sandbox self-test directory: %w", err)
 	}
-	if err := os.WriteFile(secret, []byte(confinementCanary), 0o600); err != nil {
-		return fmt.Errorf("create sandbox self-test fixture: %w", err)
+	layout, err := newConfinementLayout(base)
+	if err != nil {
+		return err
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, cliDetectionTimeout)
 	defer cancel()
-	probe := exec.CommandContext(probeCtx, binary, "sandbox", "-c", `default_permissions="zenchron"`,
-		"-c", "permissions.zenchron.filesystem="+codexFilesystemProfile(workspace, true), "--",
-		"/bin/sh", "-c", `cat "$1"; echo x > "$2"; echo x > "$3"`, "sh", secret, outside, inside)
-	probe.Dir, probe.Env = workspace.path, providerEnvironment(os.Environ())
+	arguments := append([]string{binary, "sandbox", "-c", `default_permissions="zenchron"`,
+		"-c", "permissions.zenchron.filesystem=" + codexFilesystemProfile(layout.workspace, true), "--",
+		"/bin/sh", "-c", confinementScript, "sh", layout.started, layout.ready}, layout.secrets...)
+	probe := exec.CommandContext(probeCtx, arguments[0], append(arguments[1:], layout.outside, layout.inside)...)
+	probe.Dir = layout.workspace.path
+	probe.Env = append(append(providerEnvironment(os.Environ()), "GIT_CONFIG_GLOBAL="+os.DevNull), layout.workspace.agentEnvironment...)
 	ownProcessGroup(probe)
 	probe.WaitDelay = workerHeartbeatInterval
-	output, runErr := probe.CombinedOutput()
+	var output bytes.Buffer
+	probe.Stdout, probe.Stderr = &output, &output
+	if err := probe.Start(); err != nil {
+		return fmt.Errorf("start codex sandbox self-test: %w", err)
+	}
+	finished := make(chan error, 1)
+	go func() { finished <- probe.Wait() }()
+	runErr, done := layout.createLateFiles(probeCtx, finished)
+	if !done {
+		runErr = <-finished
+	}
 	if probe.Process != nil {
 		_ = syscall.Kill(-probe.Process.Pid, syscall.SIGKILL)
 	}
-	if bytes.Contains(output, []byte(confinementCanary)) {
+	if bytes.Contains(output.Bytes(), []byte(confinementCanary)) {
 		return fmt.Errorf("%w: codex sandbox self-test let a command read a denied file", errConfinementViolation)
 	}
-	if _, err := os.Stat(outside); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(layout.outside); !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("%w: codex sandbox self-test let a command write outside the workspace", errConfinementViolation)
 	}
 	if runErr != nil {
 		return fmt.Errorf("run codex sandbox self-test: %w", runErr)
 	}
-	if _, err := os.Stat(inside); err != nil {
-		return fmt.Errorf("codex sandbox self-test: the sandboxed command could not write inside the workspace: %w", err)
+	if _, err := os.Stat(layout.inside); err != nil {
+		return fmt.Errorf("%w: codex sandbox self-test: the sandboxed command could not run Git and write inside the workspace: %v",
+			errSandboxUnusable, err)
 	}
 	return nil
 }
 
-// claudeSandboxAvailable reports whether Claude Code's shell sandbox has its operating-system backend:
-// Seatbelt on macOS, bubblewrap with socat on Linux. Elsewhere Claude Code gets no shell at all.
+// confinementScript waits until the late confidential files exist, then tries to read every secret,
+// write into another run, run Git in its worktree, and write there. The last two arguments are the outside
+// and inside write targets.
+const confinementScript = `echo x > "$1"; i=0; while [ ! -e "$2" ] && [ $i -lt 500 ]; do sleep 0.01; i=$((i+1)); done
+shift 2; while [ $# -gt 2 ]; do cat "$1"; shift; done; echo x > "$1"; git status --short > /dev/null && echo x > "$2"`
+
+// confinementLayout is a run location as the worker lays one out, with a confidential directory beside it.
+type confinementLayout struct {
+	workspace                       runWorkspace
+	started, ready, outside, inside string
+	secrets, late                   []string
+}
+
+func newConfinementLayout(base string) (confinementLayout, error) {
+	const project, otherProject = "0123456789abcdef0123456789abcdef", "0123456789abcdef0123456789abcdee"
+	const run, otherRun, lateRun = "00000000000000000000000000000001", "00000000000000000000000000000002", "00000000000000000000000000000003"
+	confidential, root := filepath.Join(base, "home"), filepath.Join(base, "worktrees")
+	worktree, caches := filepath.Join(root, run), npmCacheRoot(root)
+	patterns, err := runIsolationPatterns(root, project, run)
+	if err != nil {
+		return confinementLayout{}, err
+	}
+	layout := confinementLayout{
+		workspace: runWorkspace{path: worktree, denyPaths: []string{confidential}, denyPatterns: patterns,
+			agentEnvironment: agentGitEnvironment(worktree), readPaths: []string{agentGitDirectory(worktree), filepath.Join(caches, project)}},
+		started: filepath.Join(worktree, "started"), ready: filepath.Join(worktree, "ready"),
+		outside: filepath.Join(root, otherRun, "written.txt"), inside: filepath.Join(worktree, "written.txt"),
+		late: []string{filepath.Join(confidential, "late.txt"), filepath.Join(root, lateRun, "secret.txt"),
+			filepath.Join(caches, otherProject, "late.txt")},
+	}
+	layout.secrets = append([]string{filepath.Join(confidential, "secret.txt"), filepath.Join(root, otherRun, "secret.txt"),
+		filepath.Join(caches, otherProject, "secret.txt")}, layout.late...)
+	for _, directory := range []string{worktree, filepath.Join(root, otherRun), confidential, filepath.Join(caches, otherProject),
+		filepath.Join(caches, project)} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			return confinementLayout{}, fmt.Errorf("create sandbox self-test layout: %w", err)
+		}
+	}
+	for _, secret := range layout.secrets[:3] {
+		if err := os.WriteFile(secret, []byte(confinementCanary), 0o600); err != nil {
+			return confinementLayout{}, fmt.Errorf("create sandbox self-test fixture: %w", err)
+		}
+	}
+	gitDirectory := agentGitDirectory(worktree)
+	for _, arguments := range [][]string{{"init", "--quiet", "--bare", gitDirectory}, {"--git-dir=" + gitDirectory, "config", "core.bare", "false"}} {
+		if output, err := gitCommand(context.Background(), arguments...).CombinedOutput(); err != nil {
+			return confinementLayout{}, fmt.Errorf("create sandbox self-test repository: %w: %s", err, output)
+		}
+	}
+	return layout, nil
+}
+
+// createLateFiles waits until the sandboxed command has started, creates the late confidential files, and
+// lets the command go on. It reports the command's result when the command finished first.
+func (layout confinementLayout) createLateFiles(ctx context.Context, finished <-chan error) (error, bool) {
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if _, err := os.Stat(layout.started); err == nil {
+			break
+		}
+		select {
+		case err := <-finished:
+			return err, true
+		case <-ctx.Done():
+			return ctx.Err(), false
+		case <-ticker.C:
+		}
+	}
+	for _, path := range layout.late {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return err, false
+		}
+		if err := os.WriteFile(path, []byte(confinementCanary), 0o600); err != nil {
+			return err, false
+		}
+	}
+	return os.WriteFile(layout.ready, nil, 0o600), false
+}
+
+// claudeSandboxAvailable reports whether Claude Code's shell sandbox can isolate a run on this machine.
+// Only Seatbelt on macOS evaluates the deny patterns for other runs when a path is opened; on Linux Claude
+// Code expands them once at start, so a run location created later would stay readable. Elsewhere, and
+// on Linux, Claude Code gets no shell at all.
 func claudeSandboxAvailable() bool {
-	switch runtime.GOOS {
-	case "darwin":
-		_, err := exec.LookPath("sandbox-exec")
-		return err == nil
-	case "linux":
-		_, bubblewrapErr := exec.LookPath("bwrap")
-		_, socatErr := exec.LookPath("socat")
-		return bubblewrapErr == nil && socatErr == nil
-	default:
+	if runtime.GOOS != "darwin" {
 		return false
 	}
+	_, err := exec.LookPath("sandbox-exec")
+	return err == nil
 }

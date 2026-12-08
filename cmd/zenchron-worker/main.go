@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -127,6 +128,14 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// The sandboxes cannot isolate runs in a root inside a confidential location; refuse before claiming any.
+	absoluteProjects, err := filepath.Abs(projectsRoot)
+	if err != nil {
+		return fmt.Errorf("resolve projects root: %w", err)
+	}
+	if err := validateRunRoot(worktrees, confidentialRoots([]discoveredProject{{Path: absoluteProjects}})); err != nil {
+		return err
+	}
 	deletions := &deleter{root: projectsRoot, worktrees: worktrees, workerID: workerID, config: config}
 	defer deletions.wait()
 	for {
@@ -242,6 +251,13 @@ func runWorktreeCleanup(ctx context.Context, projectsRoot, workerID string, conf
 		return err
 	}
 	removed, kept, err := cleanupWorktrees(ctx, root, projects)
+	// Worktrees of runs that finished before the default root moved out of the home directory.
+	if legacy := legacyWorktreeRoot(); legacy != "" {
+		if _, statErr := os.Stat(legacy); statErr == nil {
+			legacyRemoved, legacyKept, legacyErr := cleanupWorktrees(ctx, legacy, projects)
+			removed, kept, err = append(removed, legacyRemoved...), append(kept, legacyKept...), errors.Join(err, legacyErr)
+		}
+	}
 	fmt.Printf("removed %d worktree(s); kept %d active or modified worktree(s)\n", len(removed), len(kept))
 	for _, label := range kept {
 		fmt.Println("kept " + label)
