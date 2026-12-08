@@ -17,6 +17,7 @@ import type { ObjectiveDetailTab } from './ObjectiveDetail';
 import { navigateTabList } from './tabKeyboardNavigation';
 import { ObjectiveTree } from './ObjectiveTree';
 import { useMockObjectives } from './objective-preview';
+import { useObjectiveEvidence } from './objectiveEvidence';
 import { formatObjectiveDate, objectiveFormErrors, objectiveInputSchema, useLiveObjectives, workItemKinds } from './objectivesView';
 import { parentOptions } from './ObjectiveStructure';
 import type { Objective, ObjectiveInput } from './objectivesView';
@@ -120,6 +121,8 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
   const [objectiveGridApi, setObjectiveGridApi] = useState<GridApi<Objective> | null>(null);
   const [pagination, setPagination] = useState({ page: 0, pages: 1, count: 0 });
   const selected = selectedID ? items.find((item) => item.id === selectedID) : items[0];
+  const evidence = useObjectiveEvidence(selected, items, !sampleData);
+  const selectedDetails = selected && { ...sourceView.details(selected), ...evidence };
   useEffect(() => {
     const activeRow = selectedID ? objectiveGridApi?.getRowNode(selectedID) : null;
     if (!activeRow || activeRow.isSelected()) return;
@@ -431,13 +434,15 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
             {sourceView.capacity ? <AreaChart className="objective-capacity-chart" h={111} data={sourceView.capacity} dataKey="week"
               series={[{ name: 'planned', color: '#bd70f2', label: 'Planned' }, { name: 'completed', color: '#23d9a0', label: 'Completed' }]}
               withXAxis withYAxis withDots withTooltip gridAxis="xy" xAxisProps={{ tickLine: false, axisLine: false }}
-              yAxisProps={{ width: 25, domain: [0, 40], ticks: [0, 10, 20, 30, 40], interval: 0 }} />
+              yAxisProps={sourceView.referenceFrame ? { width: 25, domain: [0, 40], ticks: [0, 10, 20, 30, 40], interval: 0 }
+                : { width: 25, allowDecimals: false }} />
               : <p className="objective-unavailable-note">Unavailable: the control plane does not record when objectives were planned or completed.</p>}
+            {sourceView.capacityNote && <p className="objective-capacity-note">{sourceView.capacityNote}</p>}
           </PanelCard>
         </div>
         <div className="objective-detail-stack">
         <PanelCard className="objective-detail-panel" withBorder>
-          {selected ? <ObjectiveDetail item={selected} source={source} ownerOptions={ownerOptions} sampleData={sampleData} tab={detailTab} editing={editing} notice={actionNotice}
+          {selected ? <ObjectiveDetail item={selected} details={selectedDetails!} source={source} ownerOptions={ownerOptions} sampleData={sampleData} tab={detailTab} editing={editing} notice={actionNotice}
             onTab={setDetailTab} onEditing={setEditing} onNotice={setActionNotice} onSelect={selectObjective} /> : selectedID ? (
             <div className="objective-detail-empty" role={source.loading ? 'status' : 'alert'}>
               <span className="detail-objective-icon"><IconTarget size={19} /></span>
@@ -449,7 +454,7 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
             <div className="objective-detail-empty"><span className="detail-objective-icon"><IconTarget size={19} /></span><h3>Objective details</h3>{listUnavailable ? <p>Select an objective to see its plan and progress.</p>
               : <><p>Select an objective to see its plan and progress, or create the first objective for this workspace.</p><Button className="new-objective-button" onClick={openCreateDialog}>Create objective</Button></>}</div>
           )}
-          <ObjectiveMilestones details={selected && sourceView.details(selected)} />
+          <ObjectiveMilestones details={selectedDetails} />
         </PanelCard>
         </div>
       </div>

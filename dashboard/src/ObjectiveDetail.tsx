@@ -14,7 +14,7 @@ import { PanelCard } from './PanelCard';
 import { PanelHeading } from './PanelHeading';
 import { navigateTabList } from './tabKeyboardNavigation';
 import { formatObjectiveDate, objectiveEditSchema, objectiveFormErrors } from './objectivesView';
-import type { Objective, ObjectiveDetails, ObjectiveEdit, ObjectivesSource } from './objectivesView';
+import type { Objective, ObjectiveDetails, ObjectiveEdit, ObjectivesSource, RequirementEvidence } from './objectivesView';
 
 export type ObjectiveDetailTab = 'overview' | 'structure' | 'plan' | 'milestones' | 'pull-requests' | 'activity';
 
@@ -57,6 +57,33 @@ function ObjectivePreviewHeading({ icon: Icon, children, action }: {
 
 function UnavailablePanel({ title, what }: { title: string; what: string }) {
   return <section className="objective-detail-unavailable" role="tabpanel"><b>{title}</b><p>{notRecorded(what)}</p></section>;
+}
+
+/** A Live evidence list: its rows, an explicit empty sentence, or the load state. Mock leaves pending absent. */
+function Evidence<T>({ value, pending, empty, what, children }: {
+  value: T[] | undefined; pending: ObjectiveDetails['pending']; empty: string; what: string; children: (rows: T[]) => React.ReactNode;
+}) {
+  if (value?.length) return children(value);
+  if (value) return <p>{empty}</p>;
+  if (pending?.error) return <div role="alert"><p>Could not load recorded evidence: {pending.error}</p>
+    <Button size="compact-xs" variant="light" onClick={pending.retry}>Retry</Button></div>;
+  if (pending) return <p role="status">Loading recorded evidence…</p>;
+  return <p>{notRecorded(what)}</p>;
+}
+
+function PullRequestLink({ pullRequest }: { pullRequest: NonNullable<ObjectiveDetails['relatedPullRequests']>[number] }) {
+  return pullRequest.url ? <a href={pullRequest.url} target="_blank" rel="noreferrer">{pullRequest.id}</a> : <>{pullRequest.id}</>;
+}
+
+function RequirementList({ rows }: { rows: RequirementEvidence[] }) {
+  return <ul className="objective-requirement-evidence" aria-label="Delivered requirements">{rows.map((row) => <li key={row.key}>
+    <span><b>{row.statement}</b>{row.current > row.revision && <Badge size="xs" color="orange" variant="light">
+      changed since approval: now revision {row.current}</Badge>}</span>
+    <small>{row.story} · pinned revision {row.revision} · {row.items.map((item) =>
+      `${item.inherited ? `via ${item.title}` : 'this item'} (${item.accepted ? 'accepted' : 'not accepted'})`).join(', ')}</small>
+    {row.criteria.length > 0 && <ul aria-label={`Acceptance criteria for ${row.statement}`}>{row.criteria.map((criterion) =>
+      <li key={criterion}>{criterion}</li>)}</ul>}
+  </li>)}</ul>;
 }
 
 function ObjectiveEditForm({ item, source, ownerOptions, onSaved, onCancel }: {
@@ -135,22 +162,27 @@ function ObjectiveOverview({ item, items, live, details, onTab, onSelect, onChan
       <ObjectivePreviewHeading icon={IconAlertTriangle} action={blocker && <button type="button"
         aria-label="View blocker details" onClick={() => onTab('pull-requests')}>View →</button>}>
         Blockers{blocker && ' (1)'}</ObjectivePreviewHeading>
-      <p>{blocker ?? notRecorded('blockers')}</p>
+      <p>{blocker ?? (!live ? notRecorded('blockers') : item.blocked_by.length
+        ? `Waits for ${item.blocked_by.map((id) => items.find((other) => other.id === id)?.title ?? id.slice(0, 8)).join(', ')}`
+        : 'No open dependency blocks this item.')}</p>
     </section>
     <section className="objective-overview-card">
       <ObjectivePreviewHeading icon={IconChecklist}>Acceptance Criteria</ObjectivePreviewHeading>
       {acceptanceCriteria ? <ul>{acceptanceCriteria.map((line) => <li key={line}><span>{line}</span></li>)}</ul>
-        : <p>{notRecorded('acceptance criteria')}</p>}
+        : <Evidence value={details.requirements} pending={details.pending} what="acceptance criteria"
+          empty="No story requirements are linked to this item or its descendants.">{(rows) => <RequirementList rows={rows} />}</Evidence>}
     </section>
     <section className="objective-overview-card">
       <ObjectivePreviewHeading icon={IconGitPullRequest} action={relatedPullRequests && <button type="button"
         aria-label="View all related pull requests" onClick={() => onTab('pull-requests')}>View All ↗</button>}>
         Related PRs{relatedPullRequests && ` (${relatedPullRequests.length})`}</ObjectivePreviewHeading>
-      {relatedPullRequests ? <ul className="objective-preview-related-prs">{relatedPullRequests.map((pullRequest) =>
-        <li key={pullRequest.id} className={pullRequest.status.toLowerCase()}>
-          <IconGitPullRequest size={12} aria-hidden="true" /><span>{pullRequest.id} {pullRequest.title}</span>
-          <em className={`objective-preview-pr-status ${pullRequest.status.toLowerCase()}`}>{pullRequest.status}</em>
-        </li>)}</ul> : <p>{notRecorded('linked pull requests')}</p>}
+      <Evidence value={relatedPullRequests} pending={details.pending} what="linked pull requests"
+        empty="No pull request has been published for this item or its descendants.">{(rows) =>
+        <ul className="objective-preview-related-prs">{rows.map((pullRequest) =>
+          <li key={pullRequest.url ?? pullRequest.id} className={pullRequest.status.toLowerCase()}>
+            <IconGitPullRequest size={12} aria-hidden="true" /><span><PullRequestLink pullRequest={pullRequest} /> {pullRequest.title}</span>
+            <em className={`objective-preview-pr-status ${pullRequest.status.toLowerCase()}`}>{pullRequest.status}</em>
+          </li>)}</ul>}</Evidence>
     </section>
     <section className="objective-overview-card">
       <ObjectivePreviewHeading icon={IconListCheck}>Plan Summary</ObjectivePreviewHeading>
@@ -161,8 +193,9 @@ function ObjectiveOverview({ item, items, live, details, onTab, onSelect, onChan
       <ObjectivePreviewHeading icon={IconActivity} action={activity && <button type="button"
         aria-label="View all objective activity" onClick={() => onTab('activity')}>View All ↗</button>}>
         Activity Feed</ObjectivePreviewHeading>
-      {activity ? <ul>{activity.map((entry) => <li key={entry.text}><span>{entry.text}</span><em>{entry.time}</em></li>)}</ul>
-        : <p>{notRecorded('activity')}</p>}
+      <Evidence value={activity} pending={details.pending} what="activity"
+        empty="No plan, WorkGraph, merge or acceptance is recorded yet.">{(rows) =>
+        <ul>{rows.slice(0, 4).map((entry, index) => <li key={`${entry.at ?? entry.time}-${index}`}><span>{entry.text}</span><em>{entry.time}</em></li>)}</ul>}</Evidence>
     </section>
   </div>;
 }
@@ -180,25 +213,34 @@ function StructureSummary({ item, items, onTab }: { item: Objective; items: Obje
 
 function ObjectiveTabPanel({ tab, details }: { tab: Exclude<ObjectiveDetailTab, 'overview' | 'plan'>; details: ObjectiveDetails }) {
   if (tab === 'milestones') {
-    if (!details.milestones) return <UnavailablePanel title="Milestones" what="milestones" />;
+    if (!details.milestones) return <section className="objective-detail-unavailable" role="tabpanel"><b>Milestones</b>
+      <p>None recorded: the control plane has no milestone records for objectives.
+        {details.childProgress && ' Child Task progress is shown under Milestone Progress.'}</p></section>;
     return <div className="objective-detail-milestones" role="tabpanel">{details.milestones.map((milestone) =>
       <div key={milestone.title}><span>{milestone.title}</span><Progress value={milestone.progress} />
         <b>{milestone.progress}%</b><em>{milestone.status}</em></div>)}</div>;
   }
   if (tab === 'pull-requests') {
-    if (!details.relatedPullRequests) return <UnavailablePanel title="Related pull requests" what="linked pull requests" />;
-    return <div className="objective-detail-prs" role="tabpanel">{details.relatedPullRequests.map((pullRequest) =>
-      <div key={pullRequest.id}><span>{pullRequest.id}</span><b>{pullRequest.title}</b><em>{pullRequest.status}</em></div>)}</div>;
+    if (!details.relatedPullRequests && !details.pending) return <UnavailablePanel title="Related pull requests" what="linked pull requests" />;
+    return <div className="objective-detail-prs" role="tabpanel" aria-label="Related pull requests">
+      <Evidence value={details.relatedPullRequests} pending={details.pending} what="linked pull requests"
+        empty="No pull request has been published for this item or its descendants.">{(rows) => rows.map((pullRequest) =>
+          <div key={pullRequest.url ?? pullRequest.id}><span><PullRequestLink pullRequest={pullRequest} /></span><b>{pullRequest.title}</b>
+            <em>{pullRequest.status}{pullRequest.detail && ` · ${pullRequest.detail}`}</em></div>)}</Evidence></div>;
   }
-  if (!details.activity) return <UnavailablePanel title="Activity" what="activity" />;
-  return <div className="objective-detail-activity" role="tabpanel">{details.activity.map((entry) =>
-    <div key={entry.text}><span>{entry.text}</span><time>{entry.time}</time></div>)}</div>;
+  if (!details.activity && !details.pending) return <UnavailablePanel title="Activity" what="activity" />;
+  return <div className="objective-detail-activity" role="tabpanel" aria-label="Activity">
+    <Evidence value={details.activity} pending={details.pending} what="activity"
+      empty="No plan, WorkGraph, merge or acceptance is recorded yet.">{(rows) => rows.map((entry, index) =>
+        <div key={`${entry.at ?? entry.time}-${index}`}><span>{entry.text}</span><time dateTime={entry.at}>{entry.time}</time></div>)}</Evidence>
+  </div>;
 }
 
 /** The selected objective: header actions, summary, tabs, and the editor that replaces the tab body while editing. */
-export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, editing, notice, onTab, onEditing, onNotice,
+export function ObjectiveDetail({ item, details, source, ownerOptions, sampleData, tab, editing, notice, onTab, onEditing, onNotice,
   onSelect }: {
   item: Objective;
+  details: ObjectiveDetails;
   source: ObjectivesSource;
   ownerOptions: string[];
   sampleData: boolean;
@@ -210,7 +252,6 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
   onNotice: (notice: string) => void;
   onSelect: (item: Objective) => void;
 }) {
-  const details = source.view.details(item);
   const favorite = source.favorites?.ids.includes(item.id) ?? false;
   const [decomposing, setDecomposing] = useState(false);
   const [linkingIssue, setLinkingIssue] = useState(false);
@@ -297,6 +338,9 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
       : tab === 'structure' ? <div role="tabpanel" className="objective-structure-tab"><ObjectiveStructure item={item} items={source.items}
         live={!sampleData} workflows={source.workflows} onSelect={onSelect} onChanged={() => source.retry?.()} /></div>
       : tab === 'plan' ? <>
+        {details.taskPlans && <section className="objective-overview-card objective-task-plans" aria-label="Plans and WorkGraphs">
+          <ObjectivePreviewHeading icon={IconListCheck}>Plans and WorkGraphs</ObjectivePreviewHeading>
+          <ul>{details.taskPlans.map((line) => <li key={line}>{line}</li>)}</ul></section>}
         {!sampleData && source.items.some((other) => other.parent_id === item.id)
           && <ObjectiveDelivery objectiveID={item.id} productID={item.product_id} />}
         <ObjectivePlanPanel objectiveID={item.id} productID={item.product_id} sampleData={sampleData} />
@@ -312,17 +356,21 @@ export function ObjectiveDetail({ item, source, ownerOptions, sampleData, tab, e
 
 /** Sits under the detail panel whether or not an objective is selected. */
 export function ObjectiveMilestones({ details }: { details: ObjectiveDetails | undefined }) {
-  const milestones = details?.milestones;
+  const milestones = details?.milestones ?? details?.childProgress;
   return <PanelCard className="objective-milestones-card" withBorder>
     <PanelHeading className="panel-heading" icon={<span className="section-icon purple-icon">⚑</span>} title="Milestone Progress"
-      actions={<span>{details?.milestoneSummary ?? unavailable}</span>} />
-    {milestones ? <div className="objective-milestones-list">{milestones.map((milestone) => <div key={milestone.title}>
+      actions={<span>{details ? details.milestoneSummary ?? details.childProgressSummary ?? 'None recorded' : unavailable}</span>} />
+    {!details?.milestones && milestones && <p className="objective-milestones-note">No milestones are recorded for objectives;
+      showing the progress of its direct child Tasks.</p>}
+    {milestones ? <div className="objective-milestones-list">{milestones.map((milestone, index) => <div key={`${milestone.title}-${index}`}>
       <span className="objective-milestone-flag">⚑</span><span className="objective-milestone-name">{milestone.title}</span>
       <span className="objective-milestone-progress">
         <Progress value={milestone.progress} color={milestone.progress === 100 ? 'teal' : 'violet'} />
         <b>{milestone.progress}%</b></span>
       <Badge className={`objective-milestone-status ${milestone.status.toLowerCase().replace(' ', '-')}`}>{milestone.status}</Badge>
       <time>{milestone.date}</time>
-    </div>)}</div> : <p className="objective-unavailable-note">The control plane does not record milestones for objectives.</p>}
+    </div>)}</div> : <p className="objective-unavailable-note">{details
+      ? 'None recorded: the control plane has no milestone records for objectives, and this item has no child Tasks.'
+      : 'The control plane does not record milestones for objectives.'}</p>}
   </PanelCard>;
 }
