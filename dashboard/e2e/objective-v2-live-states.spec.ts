@@ -182,6 +182,9 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     await expect(denied).toContainText('ask an administrator');
     await expect(page.getByText('Could not load objectives.')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Retry/ })).toHaveCount(0);
+    // The capacity card mirrors the refused list; it never plots zeros as if the list were empty.
+    await expect(page.locator('.objective-capacity')).toContainText("Unavailable: you don't have access to these objectives.");
+    await expect(page.locator('.objective-capacity-chart')).toHaveCount(0);
     await expect(page.locator('.objective-detail-empty').getByRole('button', { name: 'Create objective' })).toHaveCount(0);
     if (viewport.width === 390) {
       const message = await denied.getByText("You don't have access to these objectives.").boundingBox();

@@ -314,6 +314,8 @@ flowchart LR
   completed"). Mock keeps its fixtures and sends no request.
 - Objective Planning & Capacity (Live) plots, per week of the current quarter, cumulative items created and items whose
   acceptance or governed merge was recorded; a note counts completed items with neither time, which are not plotted.
+  The card follows the list: while it loads it says so, a refused (403) or failed list shows that message, and an
+  empty list says there is nothing to plot; it never draws a chart of zeros for a list it could not read.
 - The detail panel scrolls when a tab is taller than the desktop frame, so the Structure tab's acceptance evidence,
   attestation checkbox and **Accept** button are reachable with the wheel above the pinned Milestone Progress card.
   Check: `cd dashboard && ZENCHRON_E2E_DASHBOARD_PORT=4199 npm run test:e2e -- e2e/objective-delivery-evidence.spec.ts`

@@ -436,8 +436,9 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
               withXAxis withYAxis withDots withTooltip gridAxis="xy" xAxisProps={{ tickLine: false, axisLine: false }}
               yAxisProps={sourceView.referenceFrame ? { width: 25, domain: [0, 40], ticks: [0, 10, 20, 30, 40], interval: 0 }
                 : { width: 25, allowDecimals: false }} />
-              : <p className="objective-unavailable-note">Unavailable: the control plane does not record when objectives were planned or completed.</p>}
-            {sourceView.capacityNote && <p className="objective-capacity-note">{sourceView.capacityNote}</p>}
+              : <p className="objective-unavailable-note">
+                {sourceView.capacityNote ?? 'Unavailable: the control plane does not record when objectives were planned or completed.'}</p>}
+            {sourceView.capacity && sourceView.capacityNote && <p className="objective-capacity-note">{sourceView.capacityNote}</p>}
           </PanelCard>
         </div>
         <div className="objective-detail-stack">

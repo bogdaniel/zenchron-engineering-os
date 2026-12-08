@@ -249,7 +249,12 @@ export function useLiveObjectives(enabled: boolean): ObjectivesSource {
       referenceFrame: false,
       throughput: { value: figure(completed), detail: 'Completed objectives' },
       successRate: { value: figure(items.length ? `${Math.round(completed / items.length * 100)}%` : '—') },
-      ...liveCapacity(items, new Date()),
+      // The chart is drawn only from a loaded list; every other list state says what happened instead of plotting zeros.
+      ...(loading ? { capacityNote: 'Loading objectives…' }
+        : objectives.isError ? { capacityNote: (objectives.error as { status?: number } | null)?.status === 403
+          ? "Unavailable: you don't have access to these objectives." : 'Unavailable: objectives could not be loaded.' }
+          : !items.length ? { capacityNote: 'No objectives yet, so there is nothing to plot.' }
+            : liveCapacity(items, new Date())),
       details: (item) => ({
         planSummary: [
           item.due_date ? `Target date: ${formatObjectiveDate(item.due_date)}` : 'Target date: not set',

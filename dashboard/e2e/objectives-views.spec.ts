@@ -874,7 +874,8 @@ test('Live Objective detail copies its deep link and opens its empty related PRs
   await expect(page.locator('.objective-detail-head .objective-preview-id')).toHaveText('11111111');
   await expect(page.getByRole('button', { name: 'Favorite objective' })).toBeDisabled();
   await page.getByRole('button', { name: 'Copy objective link' }).click();
-  await expect(page.getByRole('status')).toHaveText('Objective link copied');
+  // The capacity chart adds its own (empty) live region, so the notice is picked by its text.
+  await expect(page.getByRole('status').filter({ hasText: 'Objective link copied' })).toHaveText('Objective link copied');
   expect(await page.evaluate(() => navigator.clipboard.readText()))
     .toContain('?mode=live&objective=11111111111111111111111111111111#objectives');
   await page.getByRole('button', { name: 'More objective actions' }).click();
