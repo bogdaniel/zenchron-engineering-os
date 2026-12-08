@@ -16,4 +16,6 @@
 .workspace-intelligence-list small {
   display: block; margin-top: 3px; color: var(--text-muted); overflow-wrap: anywhere;
 }
+.workspace-intelligence-badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .workspace-intelligence-list a { color: var(--mantine-color-violet-3); }
+.workspace-mock-bottom > .workspace-mock-card.engineering-knowledge { grid-column: 1 / -1; height: auto; }

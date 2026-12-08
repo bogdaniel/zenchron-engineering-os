@@ -1,3 +1,4 @@
+import { Badge } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import './workspace-intelligence.css';
@@ -11,8 +12,8 @@ const repositoryIntelligenceSchema = z.object({
     latest_status: z.string().optional(), problems: z.array(z.string()),
     modules: z.array(z.object({ path: z.string(), purpose: z.string(), language: z.string() })),
     dependencies: z.array(z.object({ from: z.string(), to: z.string() })),
-    architecture_references: z.array(z.object({ path: z.string(), purpose: z.string(), url: z.string().url() })),
-    history: z.array(z.object({ module: z.string(), ref: z.string(), note: z.string() })), truncated: z.boolean(),
+    architecture_references: z.array(z.object({ path: z.string(), purpose: z.string(), url: z.string().url().optional() })),
+    history: z.array(z.object({ module: z.string(), ref: z.string(), note: z.string() })), truncated: z.boolean(), problems_truncated: z.boolean(),
   })), hidden_repositories: z.number().int().nonnegative(),
 });
 
@@ -30,6 +31,20 @@ async function loadRepositoryIntelligence(productID: string) {
     throw new Error('Repository intelligence response does not match the selected product');
   }
   return data;
+}
+
+const availabilityLabels: Record<string, [string, string]> = {
+  admitted: ['Model admitted', 'teal'], running: ['Modeling in progress', 'violet'], failed: ['Modeling failed', 'red'],
+  not_modelled: ['Not modelled', 'gray'],
+};
+const freshnessLabels: Record<string, [string, string]> = {
+  current: ['Current with checkout', 'teal'], stale: ['Stale: checkout moved on', 'orange'],
+  unknown: ['Freshness unknown', 'gray'],
+};
+
+function StatusBadge({ labels, value }: { labels: Record<string, [string, string]>; value: string }) {
+  const [label, color] = labels[value] ?? [value, 'gray'];
+  return <Badge size="xs" variant="light" color={color}>{label}</Badge>;
 }
 
 export function RepositoryIntelligence({ productID, mock = false }: { productID: string; mock?: boolean }) {
@@ -59,26 +74,29 @@ export function RepositoryIntelligence({ productID, mock = false }: { productID:
       {data.hidden_repositories} {data.hidden_repositories === 1 ? 'repository' : 'repositories'} hidden by access policy.
     </p>}
     {data.repositories.map((repository) => <article key={repository.project_id}>
-      <h4>{repository.repository}</h4>
-      <p>Availability: {repository.availability} · Freshness: {repository.freshness === 'current' ? 'Current'
-        : repository.freshness === 'stale' ? 'Stale' : 'Unknown'}</p>
+      <h4>{repository.repository || 'Repository not yet identified'}</h4>
+      <div className="workspace-intelligence-badges">
+        <StatusBadge labels={availabilityLabels} value={repository.availability} />
+        <StatusBadge labels={freshnessLabels} value={repository.freshness} />
+      </div>
       {repository.provenance && <p>Source: {repository.provenance}</p>}
       {(repository.model_commit || repository.current_commit) && <p>
         Model commit: {repository.model_commit || 'Unknown'} ·
         Current commit: {repository.current_commit || 'Unknown'}
       </p>}
       {repository.problems.length > 0 && <ul aria-label={`${repository.repository} modeling status`}>
-        {repository.problems.map((problem) => <li key={problem}>{problem}</li>)}
+        {repository.problems.map((problem, index) => <li key={index}>{problem}</li>)}
       </ul>}
-      {repository.modules.length > 0 && <><h5>Modules</h5><ul>{repository.modules.map((module) =>
-        <li key={module.path}><b>{module.path}</b>{module.purpose && ` — ${module.purpose}`}
+      {repository.problems_truncated && <p role="status">Modeling problems are truncated.</p>}
+      {repository.modules.length > 0 && <><h5>Modules</h5><ul>{repository.modules.map((module, index) =>
+        <li key={`${module.path}-${index}`}><b>{module.path}</b>{module.purpose && ` — ${module.purpose}`}
           {module.language && ` (${module.language})`}</li>)}</ul></>}
-      {repository.dependencies.length > 0 && <><h5>Dependencies</h5><ul>{repository.dependencies.map((dependency) =>
-        <li key={`${dependency.from}-${dependency.to}`}>{dependency.from} → {dependency.to}</li>)}</ul></>}
+      {repository.dependencies.length > 0 && <><h5>Dependencies</h5><ul>{repository.dependencies.map((dependency, index) =>
+        <li key={`${dependency.from}-${dependency.to}-${index}`}>{dependency.from} → {dependency.to}</li>)}</ul></>}
       {repository.architecture_references.length > 0 && <><h5>Architecture sources</h5><ul>
-        {repository.architecture_references.map((reference) =>
-        <li key={reference.url}><a href={reference.url} target="_blank" rel="noreferrer"
-          aria-label={`Open source ${reference.path}`}>{reference.path}</a>
+        {repository.architecture_references.map((reference, index) =>
+        <li key={`${reference.path}-${index}`}>{reference.url ? <a href={reference.url} target="_blank"
+          rel="noreferrer" aria-label={`Open source ${reference.path}`}>{reference.path}</a> : reference.path}
           {reference.purpose && ` — ${reference.purpose}`}</li>)}</ul></>}
       {repository.history.length > 0 && <><h5>Model history</h5><ul>{repository.history.map((item, index) =>
         <li key={`${item.module}-${item.ref}-${index}`}><b>{item.module}</b> · {item.ref}

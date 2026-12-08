@@ -17,13 +17,19 @@ const repository = {
   created_at: timestamp, provenance: 'agent', latest_status: 'admitted', problems: [],
   modules: [{ path: 'internal/billing', purpose: 'Billing rules', language: 'Go' }], dependencies: [],
   architecture_references: [{ path: 'docs/architecture/billing.md', purpose: 'Billing boundaries',
-    url: 'https://github.com/acme/platform/blob/main/docs/architecture/billing.md' }], history: [], truncated: true,
+    url: 'https://github.com/acme/platform/blob/main/docs/architecture/billing.md' }], history: [], truncated: true, problems_truncated: false,
 };
 const unknownFreshnessRepository = { ...repository, project_id: 'e'.repeat(32), repository: 'acme/cli',
   freshness: 'unknown',
   availability: 'not_modelled', modules: [], architecture_references: [], truncated: false };
+const unidentifiedRepository = { ...unknownFreshnessRepository, project_id: 'f'.repeat(32), repository: '',
+  model_commit: undefined, current_commit: undefined };
+const sshRepository = { ...repository, project_id: '9'.repeat(32), repository: 'git@github.com:acme/ssh.git',
+  freshness: 'current', truncated: false, problems: ['Model run reported a parser warning'], problems_truncated: true,
+  architecture_references: [{ path: 'docs/adr/0001-ssh.md', purpose: 'SSH remote decision' }] };
 const knowledge = {
   product_id: productID, generated_at: timestamp, knowledge_revision: 3, complete: true, incomplete_reason: '',
+  history: { archived_read: 1, missing: 0, unreadable: 0, not_read: 0 },
   findings: [{ graph_id: 'c'.repeat(32), message_id: 'finding-1', objective_id: 'd'.repeat(32),
     repository: 'acme/platform',
     unit: 'billing', title: 'Validate currency before conversion', file: 'internal/billing/money.go',
@@ -37,7 +43,7 @@ const knowledge = {
     method: 'focused test', status: 'active', objective_id: 'd'.repeat(32), objective_revision: 2,
     origin_graph: 'c'.repeat(32), origin_run: 'run-1', origin_candidate: 'candidate-1',
     origin_evidence: 'evidence-1', files: ['internal/billing/money.go'], since: timestamp }],
-  limits: { findings: 50, decisions: 50, regression_obligations: 100 },
+  limits: { findings: 50, decisions: 50, regression_obligations: 100, archived_graph_reads: 50 },
   truncated: { findings: true, decisions: false, regression_obligations: false },
 };
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -77,7 +83,7 @@ async function routeWorkspace(page: Page, state:
     if (state === 'error') return route.fulfill(json({ error: 'unavailable' }, 503));
     return route.fulfill(json({ product_id: productID, generated_at: timestamp,
       repositories: state === 'empty' ? [] : [repository,
-        ...(state === 'populated' ? [unknownFreshnessRepository] : [])], hidden_repositories: 0 }));
+        ...(state === 'populated' ? [unknownFreshnessRepository, sshRepository, unidentifiedRepository] : [])], hidden_repositories: 0 }));
   });
   await page.route('**/api/v1/products/*/engineering-knowledge', (route) => {
     if (state === 'loading') {
@@ -104,15 +110,25 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     await page.goto('/?mode=live#workspace');
 
     await page.getByRole('button', { name: 'Repos', exact: true }).click();
-    await expect(page.getByText('Availability: admitted').first()).toBeVisible();
-    await expect(page.getByText('Freshness: Stale')).toBeVisible();
-    await expect(page.getByText('Freshness: Unknown')).toBeVisible();
+    await expect(page.getByText('Model admitted').first()).toBeVisible();
+    await expect(page.getByText('Stale: checkout moved on')).toBeVisible();
+    await expect(page.getByText('Freshness unknown').first()).toBeVisible();
+    await expect(page.getByText('Not modelled').first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Repository not yet identified' })).toBeVisible();
+    await expect(page.getByText('docs/adr/0001-ssh.md')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open source docs/adr/0001-ssh.md' })).toHaveCount(0);
+    await expect(page.getByText('Modeling problems are truncated.')).toBeVisible();
     await expect(page.getByText(/Repository intelligence is truncated/)).toBeVisible();
     await expect(page.getByRole('link', { name: 'Open source docs/architecture/billing.md' }))
       .toHaveAttribute('href', /github\.com\/acme\/platform/);
+    await page.screenshot({ path: test.info().outputPath(`repos-${viewport.width}.png`), fullPage: true });
     await page.getByRole('button', { name: 'Knowledge', exact: true }).click();
     await expect(page.getByRole('link', { name: 'Validate currency before conversion' })).toBeVisible();
     await expect(page.getByText('Findings are truncated at 50 records')).toBeVisible();
+    await expect(page.getByText(/source commit 111111111111/)).toBeVisible();
+    await expect(page.getByText(/resolved \d/)).toBeVisible();
+    await expect(page.getByText(/run run-1 · candidate candidate-1 · evidence evidence-1/)).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath(`knowledge-${viewport.width}.png`), fullPage: true });
     await expect(page.getByRole('link', { name: 'Where should tax be calculated?' }))
       .toHaveAttribute('href', /objective=/);
     await expect(page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).resolves.toBe(true);
@@ -164,7 +180,7 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     await expect(page.getByRole('status').filter({ hasText: 'Loading engineering knowledge' })).toBeVisible();
     loading.release();
     await page.getByRole('button', { name: 'Repos', exact: true }).click();
-    await expect(page.getByText('Availability: admitted').first()).toBeVisible();
+    await expect(page.getByText('Model admitted').first()).toBeVisible();
     await page.getByRole('button', { name: 'Knowledge', exact: true }).click();
     await expect(page.getByText('Knowledge revision 3')).toBeVisible();
   });

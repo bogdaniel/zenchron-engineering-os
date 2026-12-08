@@ -7,6 +7,9 @@ const engineeringKnowledgeSchema = z.object({
   product_id: z.string(), generated_at: z.string().datetime(),
   knowledge_revision: z.number().int().nonnegative(),
   complete: z.boolean(), incomplete_reason: z.string().optional(),
+  history: z.object({
+    archived_read: z.number().int(), missing: z.number().int(), unreadable: z.number().int(), not_read: z.number().int(),
+  }),
   findings: z.array(z.object({
     graph_id: z.string(), message_id: z.string(), objective_id: z.string(), repository: z.string(),
     unit: z.string(), title: z.string(), file: z.string(), created_at: z.string().datetime(),
@@ -25,6 +28,7 @@ const engineeringKnowledgeSchema = z.object({
   })),
   limits: z.object({
     findings: z.number().int(), decisions: z.number().int(), regression_obligations: z.number().int(),
+    archived_graph_reads: z.number().int(),
   }),
   truncated: z.object({
     findings: z.boolean(), decisions: z.boolean(), regression_obligations: z.boolean(),
@@ -50,6 +54,15 @@ async function loadEngineeringKnowledge(productID: string) {
 const sourceHref = (objectiveID: string, graphID: string) => livePageHref('objectives', {
   objective: objectiveID, tab: 'plan', graph_id: graphID,
 });
+const formatTime = (value: string) => new Date(value).toLocaleString();
+const shortCommit = (value: string) => value ? value.slice(0, 12) : 'unrecorded';
+
+function SourceLink({ objectiveID, graphID, children }: {
+  objectiveID: string; graphID: string; children: React.ReactNode;
+}) {
+  if (!objectiveID || !graphID) return <span>{children}</span>;
+  return <a href={sourceHref(objectiveID, graphID)}>{children}</a>;
+}
 
 export function EngineeringKnowledge({ productID, mock = false }: {
   productID: string; mock?: boolean;
@@ -82,29 +95,32 @@ export function EngineeringKnowledge({ productID, mock = false }: {
     {!data.complete && <p role="status">
       Knowledge coverage is incomplete{data.incomplete_reason ? `: ${data.incomplete_reason}` : '.'}
     </p>}
-    <p>Knowledge revision {data.knowledge_revision} · generated {new Date(data.generated_at).toLocaleString()}</p>
+    <p>Knowledge revision {data.knowledge_revision} · generated {formatTime(data.generated_at)}</p>
     {data.findings.length > 0 && <section><h4>Findings</h4><ul>
-      {data.findings.map((item) => <li key={`${item.graph_id}-${item.message_id}`}>
-        <a href={sourceHref(item.objective_id, item.graph_id)}>{item.title || item.file || 'Untitled finding'}</a>
-        <small>{item.repository} · {item.file || 'file unrecorded'} ·
-          {item.addressed ? 'Addressed' : 'Open'}</small>
+      {data.findings.map((item, index) => <li key={`${item.graph_id}-${item.message_id}-${index}`}>
+        <SourceLink objectiveID={item.objective_id} graphID={item.graph_id}>
+          {item.title || item.file || 'Untitled finding'}</SourceLink>
+        <small>{item.repository} · {item.file || 'file unrecorded'} · {item.addressed ? 'Addressed' : 'Open'}</small>
+        <small>Recorded {formatTime(item.created_at)} · source commit {shortCommit(item.source_commit)}</small>
       </li>)}</ul>
       {data.truncated.findings && <p role="status">
         Findings are truncated at {data.limits.findings} records.
       </p>}</section>}
     {data.decisions.length > 0 && <section><h4>Resolved decisions</h4><ul>
-      {data.decisions.map((item) => <li key={`${item.graph_id}-${item.message_id}`}>
-        <a href={sourceHref(item.objective_id, item.graph_id)}>{item.question}</a>
-        <small>{item.resolution} · {item.resolved_by || 'Resolver unrecorded'}</small>
+      {data.decisions.map((item, index) => <li key={`${item.graph_id}-${item.message_id}-${index}`}>
+        <SourceLink objectiveID={item.objective_id} graphID={item.graph_id}>{item.question}</SourceLink>
+        <small>{item.resolution} · {item.resolved_by || 'Resolver unrecorded'} · resolved {formatTime(item.resolved_at)}</small>
       </li>)}</ul>
       {data.truncated.decisions && <p role="status">
         Decisions are truncated at {data.limits.decisions} records.
       </p>}</section>}
     {data.regression_obligations.length > 0 && <section><h4>Regression obligations</h4><ul>
-      {data.regression_obligations.map((item) => <li key={item.id}>
-      <a href={sourceHref(item.objective_id, item.origin_graph)}>{item.criterion}</a>
-      <small>{item.repository} · {item.method} · {item.status}</small>
-        {item.files.map((file) => <small key={file}>{file}</small>)}</li>)}</ul>
+      {data.regression_obligations.map((item, index) => <li key={`${item.id}-${index}`}>
+        <SourceLink objectiveID={item.objective_id} graphID={item.origin_graph}>{item.criterion}</SourceLink>
+        <small>{item.repository} · {item.method} · {item.status}</small>
+        <small>Since {formatTime(item.since)} · run {item.origin_run || 'unrecorded'} · candidate {
+          shortCommit(item.origin_candidate)} · evidence {item.origin_evidence || 'unrecorded'}</small>
+        {item.files.map((file, fileIndex) => <small key={`${file}-${fileIndex}`}>{file}</small>)}</li>)}</ul>
       {data.truncated.regression_obligations && <p role="status">
         Obligations are truncated at {data.limits.regression_obligations} records.
       </p>}</section>}
