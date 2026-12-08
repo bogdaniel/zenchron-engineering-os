@@ -18,6 +18,8 @@ import { useMockWorkspace } from './workspace-preview-data';
 import { useLiveWorkspace } from './workspaceView';
 import { WorkspaceExecution } from './WorkspaceExecution';
 import { WorkspaceProductKnowledge } from './WorkspaceProductKnowledge';
+import { WorkspaceRepositoryIntelligence } from './WorkspaceRepositoryIntelligence';
+import { WorkspaceEngineeringKnowledge } from './WorkspaceEngineeringKnowledge';
 import { WorkspaceStories } from './WorkspaceStories';
 import { storyPreview } from './story-preview';
 import { ProductDelegation } from './ProductDelegation';
@@ -391,6 +393,16 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
           : knowledge.note ? <Note note={knowledge.note} /> : selected && <WorkspaceProductKnowledge productID={selected.id}
           rows={showAll ? knowledge.rows : knowledge.rows.slice(0, 5)} productRevision={knowledge.productRevision}
           organizationRevision={knowledge.organizationRevision} />}
+      </Card>}
+      {activeTab === 'Repos' && <Card className="repository-intelligence" title="Repository Intelligence"
+        description="Latest admitted repository model per linked repository; advisory, inferred by an agent."
+        icon={<IconCode size={15} />}>
+        <WorkspaceRepositoryIntelligence productID={selected?.id} preview={designPreview} />
+      </Card>}
+      {activeTab === 'Knowledge' && <Card className="engineering-knowledge" title="Engineering Knowledge"
+        description="Findings, resolved decisions and regression obligations from this product's work."
+        icon={<IconBook size={15} />}>
+        <WorkspaceEngineeringKnowledge productID={selected?.id} preview={designPreview} />
       </Card>}
       <Card className="analytics" title="Delivery Metrics" icon={<IconChartBar size={15} />}
         hidden={cardIsHidden('analytics', ['Overview'])}
