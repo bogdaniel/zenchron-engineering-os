@@ -241,7 +241,8 @@ button:disabled, input:disabled {
   margin: 0 auto;
 }
 .reports-greeting + .search-box { flex: 0 0 300px; margin-inline: 0; }
-.search-box { width: 100%; margin: 0; }
+/* min-width 0: the button trigger's label must not hold the header row wider than the viewport. */
+.search-box { width: 100%; min-width: 0; margin: 0; }
 .greeting-mobile-copy { display: none; }
 @media (min-width: 1201px) {
   .reports-greeting + .search-box { width: 300px; flex: 0 0 300px; }
@@ -259,6 +260,7 @@ button:disabled, input:disabled {
 .search-box-input:hover { border-color: #4a4166; }
 .search-box-input:focus-visible { outline: 2px solid #c491ff; outline-offset: 2px; }
 .search-box-placeholder {
+  display: block;
   overflow: hidden;
   color: #77738d;
   font-size: 12px;
