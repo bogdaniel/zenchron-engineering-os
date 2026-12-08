@@ -49,14 +49,14 @@ export function AgentsMobileSummary({ dataLabel, summary, onRunAgent, onOpenRunH
       <div className="agents-mobile-run-list">
         {runs.length ? runs.map((run) => <div className="agents-mobile-run" key={run.id}>
           <IconRobot size={17} /><div><b>{run.name}</b><small>{run.detail}</small></div>
-          <span className="agents-mobile-run-meta"><Badge>{run.status}</Badge><time>{run.time}</time></span>
+          <span className="agents-mobile-run-meta"><Badge className="agents-mobile-badge" variant="status">{run.status}</Badge><time>{run.time}</time></span>
         </div>) : <p className="agents-mobile-empty">No agent runs recorded.</p>}
       </div>
     </PanelCard>}
     {(section === 'agents' || section === 'reviews') && <PanelCard className="agents-mobile-card" withBorder>
       <PanelHeading title="Pull Request Reviews" actions={<button type="button" onClick={onOpenReviews}>View All <IconChevronRight size={13} /></button>} />
       {review ? <button className="agents-mobile-review" type="button" onClick={onOpenReviews}>
-        <span className="review-accent" /><span><b>{review.title} <Badge>{review.badge}</Badge></b>
+        <span className="review-accent" /><span><b>{review.title} <Badge className="agents-mobile-badge" variant="status">{review.badge}</Badge></b>
           <small>{review.detail}</small></span>
         {review.added && <strong>{review.added} <em>{review.removed}</em></strong>}<IconChevronRight size={15} />
       </button> : <p className="agents-mobile-empty">No agent run has opened a pull request.</p>}
@@ -64,7 +64,7 @@ export function AgentsMobileSummary({ dataLabel, summary, onRunAgent, onOpenRunH
     {(section === 'agents' || section === 'evidence') && <PanelCard className="agents-mobile-card" withBorder>
       <PanelHeading title="Evidence Health" actions={evidence && <span className="agents-mobile-healthy">{evidence.badge}</span>} />
       {evidence ? <div className="agents-mobile-evidence"><IconCheck size={18} /><span><b>{evidence.title}</b>
-        <small>{evidence.detail}</small></span><Badge>{evidence.badge}</Badge></div>
+        <small>{evidence.detail}</small></span><Badge className="agents-mobile-badge" variant="status">{evidence.badge}</Badge></div>
         : <p className="agents-mobile-empty">Evidence health is not reported by the control plane. Open a run in Reviews to read its evidence.</p>}
     </PanelCard>}
     <PanelCard className="agents-mobile-card agents-mobile-quick-actions" withBorder>
