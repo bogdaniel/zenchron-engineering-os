@@ -395,7 +395,11 @@ test('a second Story adds its requirements to an existing Objective', async ({ p
   await proposals.getByRole('radio', { name: 'Add to existing Objective' }).check();
   await proposals.getByRole('combobox', { name: 'Existing Objective for Payments' }).click();
   await page.getByRole('option', { name: /^Payments · / }).click();
+  // Wait for the approval itself (slow CI runners outlast the 5 s assertion while it is in flight).
+  const approval = page.waitForResponse((response) => /\/proposals\/[0-9a-f]+\/approve$/.test(new URL(response.url()).pathname)
+    && response.request().method() === 'POST');
   await proposals.getByRole('button', { name: 'Approve proposal: Payments' }).click();
+  expect((await approval).ok()).toBe(true);
   await expect(proposals.getByText('approved', { exact: true })).toBeVisible();
   await proposals.getByRole('link', { name: 'Open the work item it was added to' }).click();
   await page.getByRole('tab', { name: 'Structure', exact: true }).click();
