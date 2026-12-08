@@ -34,12 +34,17 @@
 .objective-table-panel, .objective-detail-panel, .objective-capacity { min-width: 0; }
 .objective-table-stack .objective-table-panel { min-height: 0; }
 .objective-table-panel { padding: 0; overflow: hidden; }
-.objectives-tabs { display: flex; height: 38px; align-items: center; gap: 8px; padding: 0 8px; border: 1px solid #302d42; border-radius: 10px; color: #a7a1b8; background: #14131f; font-size: 11px; }
-.objective-section-tabs, .objective-view-buttons { display: flex; align-items: center; gap: 8px; }
+/* The two groups share a row when they fit and wrap, views to the right, when they don't. */
+.objectives-tabs { display: flex; min-height: 38px; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: #a7a1b8; font-size: 12px; }
+/* The mock draws the sections and the views as two separate boxed groups. */
+.objective-section-tabs, .objective-view-buttons { display: flex; height: 38px; align-items: center; gap: 4px; padding: 3px; border: 1px solid #302d42; border-radius: 10px; background: #14131f; }
 .objectives-tabs b { align-self: stretch; display: flex; align-items: center; padding: 0 6px; border-bottom: 2px solid #a263ff; color: #ebddff; }
-.objectives-tabs button { padding: 5px 7px; border: 0; border-radius: 6px; color: #a7a1b8; background: transparent; font: inherit; white-space: nowrap; }
+.objectives-tabs button { display: inline-flex; height: 100%; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid transparent; border-radius: 7px; color: #a7a1b8; background: transparent; font: inherit; white-space: nowrap; }
 .objectives-tabs button:disabled { opacity: .52; }
-.objectives-tabs span { flex: 1; }
+.objective-section-tabs button { color: #dcd7e6; font-weight: 500; }
+.objective-view-buttons button { padding: 0 8px; font-size: 11px; }
+.objectives-tabs > span { flex: 1; }
+.objective-view-buttons { margin-left: auto; }
 .objectives-tabs .view-active { border: 1px solid #594079; color: #e8d7ff; background: #2d2140; }
 .objectives-tabs button[aria-pressed="true"] { border: 1px solid #594079; color: #e8d7ff; background: #2d2140; }
 .objectives-tabs button[aria-selected="true"] { border: 1px solid #594079; color: #f2e8ff; background: #4e2581; box-shadow: 0 0 10px #7d3fca66; }
@@ -170,7 +175,7 @@
   max-height: 78px; overflow-y: auto;
 }
 .objective-milestones-card .panel-heading { min-height: 25px; }
-.objective-milestones-card .panel-heading > div:last-child { color: #c5bfd2; font-size: 9px; }
+.objective-milestones-summary { color: #c5bfd2; font-size: 12px; }
 .objective-milestones-list { display: grid; gap: 4px; margin-top: 4px; }
 .objective-milestones-list > div { display: grid; grid-template-columns: 13px minmax(100px, 1.2fr) minmax(95px, 1fr) 90px 70px; align-items: center; gap: 6px; min-height: 18px; color: #c5bfd2; font-size: 10px; }
 .objective-milestone-flag { color: #b783f5; }
@@ -178,9 +183,7 @@
 .objective-milestone-progress { display: flex; min-width: 0; align-items: center; gap: 5px; }
 .objective-milestone-bar { min-width: 0; flex: 1; height: 7px; }
 .objective-milestone-progress b { color: #c5bfd2; font-size: 9px; font-weight: 500; }
-.objective-milestone-status { justify-self: start; border: 1px solid #3b3451; color: #c5bfd2; background: #1a1927; font-size: 9px; }
-.objective-milestone-status.complete { border-color: #276a50; color: #54e0a9; background: #12392e; }
-.objective-milestone-status.in-progress { border-color: #37619a; color: #8fc3ff; background: #172b45; }
+.objective-milestone-status { justify-self: start; font-size: 9px; }
 .objective-milestones-list time { color: #9d97aa; text-align: right; white-space: nowrap; }
 .objective-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .objective-detail-head > div { display: flex; min-width: 0; align-items: center; gap: 9px; }
@@ -295,7 +298,8 @@
   .objective-reference-frame .objective-grid-toolbar { display: none; }
   .objective-preview-layout .objective-grid-wrap { height: 100%; }
   .objective-table-stack { grid-template-rows: auto minmax(0, 1fr) 167px; gap: 12px; }
-  .objective-preview-layout .objectives-tabs { height: 36px; margin-top: 10px; }
+  .objective-preview-layout .objectives-tabs { min-height: 36px; margin-top: 10px; }
+  .objective-preview-layout :is(.objective-section-tabs, .objective-view-buttons) { height: 36px; }
   .objective-preview-layout .objective-table-stack { grid-template-rows: auto minmax(0, 1fr) 164px; gap: 16px; }
   .objective-grid-wrap { height: calc(100% - 93px); min-height: 0; }
   .objective-detail-panel { min-height: 0; }
@@ -352,9 +356,7 @@
   .objective-metric { min-height: 82px; padding: 9px; }
   .objective-filters { grid-template-columns: 1fr 1fr; }
   .objective-filters > :first-child { grid-column: span 2; }
-  .objectives-tabs { height: auto; min-height: 42px; flex-wrap: wrap; gap: 4px; padding: 6px 7px; }
   .objectives-tabs > span { display: none; }
-  .objective-view-buttons { flex-basis: 100%; justify-content: flex-end; order: 2; }
   .objective-grid-toolbar span:last-child { display: none; }
   .objective-grid-wrap { height: 340px; }
   .objective-capacity .shared-panel-heading { flex-wrap: wrap; }

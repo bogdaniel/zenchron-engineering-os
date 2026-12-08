@@ -22,7 +22,8 @@
   --ai-bd: 1px solid transparent;
 }
 
-/* "status": the mocks' tinted status pill (On Track, Approved, Pending, Healthy, KPI deltas). The tone picks the
+/* "status": the mocks' tinted status pill (On Track, Approved, Pending, Healthy, KPI deltas, milestones). data-tone
+   (success by default, warning, teal, violet, info, neutral) picks the
    palette; size and spacing stay with the component that places the badge. */
 .root[data-variant='status'] {
   --badge-bd: 1px solid var(--status-border);
@@ -37,3 +38,5 @@
 .root[data-variant='status'][data-tone='warning'] { --status-border: #73551f; --status-text: #f1c75f; --status-fill: #3b2d12; }
 .root[data-variant='status'][data-tone='teal'] { --status-border: #18685d; --status-text: #51e5cd; --status-fill: #103b37; }
 .root[data-variant='status'][data-tone='violet'] { --status-border: #53367a; --status-text: #d2a3ff; --status-fill: #2d1d43; }
+.root[data-variant='status'][data-tone='info'] { --status-border: #37619a; --status-text: #8fc3ff; --status-fill: #172b45; }
+.root[data-variant='status'][data-tone='neutral'] { --status-border: #3b3451; --status-text: #c5bfd2; --status-fill: #1a1927; }

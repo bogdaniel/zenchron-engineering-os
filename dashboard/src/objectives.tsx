@@ -6,7 +6,8 @@ import { AreaChart, Sparkline } from '@mantine/charts';
 import { useForm } from '@mantine/form';
 import { Badge, Button, Menu, Modal, Progress, Select, Text, Textarea, TextInput } from '@mantine/core';
 import { IconActivity, IconAlertTriangle, IconCalendar, IconChevronDown, IconCircleCheck, IconCircleMinus, IconCube,
-  IconDots, IconHierarchy, IconPlus, IconTarget, IconTargetArrow, IconUser } from '@tabler/icons-react';
+  IconDots, IconHierarchy, IconPlus, IconTarget, IconTargetArrow, IconUser, IconListDetails, IconCalendarEvent, IconRoute,
+  IconLayoutKanban, IconTable, IconLayoutCards, IconBinaryTree2 } from '@tabler/icons-react';
 import { MetricCard } from './MetricCard';
 import { PanelCard } from './PanelCard';
 import { PageHeading } from './PageHeading';
@@ -30,6 +31,8 @@ ModuleRegistry.registerModules([AllCommunityModule]);
 
 const pageSize = 6;
 const objectiveSections = ['objectives', 'planning', 'roadmap'] as const;
+const sectionIcons = { objectives: IconListDetails, planning: IconCalendarEvent, roadmap: IconRoute };
+const viewIcons = { kanban: IconLayoutKanban, table: IconTable, cards: IconLayoutCards, tree: IconBinaryTree2 };
 const selectChevron = <IconChevronDown size={12} aria-hidden="true" />;
 const notProvided = <span title="Unavailable: not provided by the control plane" aria-label="Unavailable">—</span>;
 
@@ -321,6 +324,7 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
                   tabIndex={section === tab ? 0 : -1}
                   onKeyDown={(event) => navigateTabList(event, objectiveSections, setSection)}
                   className={section === tab ? 'objective-section-active' : ''} onClick={() => setSection(tab)}>
+                  {(() => { const Icon = sectionIcons[tab]; return <Icon size={15} aria-hidden="true" />; })()}
                   {tab[0].toUpperCase() + tab.slice(1)}
                 </button>
               ))}
@@ -331,6 +335,7 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
               {(['kanban', 'table', 'cards', 'tree'] as const).map((mode) => (
                 <button key={mode} type="button" aria-pressed={view === mode}
                   className={view === mode ? 'view-active' : ''} onClick={() => setView(mode)}>
+                  {(() => { const Icon = viewIcons[mode]; return <Icon size={14} aria-hidden="true" />; })()}
                   {mode === 'kanban' ? 'Kanban' : mode[0].toUpperCase() + mode.slice(1)}
                 </button>
               ))}
