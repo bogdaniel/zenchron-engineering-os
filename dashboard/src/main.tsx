@@ -445,14 +445,14 @@ function App() {
             <div className="top-actions">
               {modeSwitch('mode-switch mode-switch-phone')}
               <Menu position="bottom-end" withinPortal>
-                <Menu.Target><ActionIcon className="icon-button notification-button" variant="surface" size="input-sm" radius="lg"
-                  aria-label="Notifications"><IconBell size={19} aria-hidden="true" />
+                <Menu.Target><ActionIcon className="icon-button notification-button" variant="quiet" size="input-sm" radius="lg"
+                  aria-label="Notifications"><IconBell size={22} aria-hidden="true" />
                   {identity.hasNotifications && <span className="notification-indicator" aria-hidden="true" />}</ActionIcon></Menu.Target>
                 <Menu.Dropdown><Menu.Label>Notifications</Menu.Label>
                   <Menu.Item disabled>{identity.notificationMessage}</Menu.Item>
                 </Menu.Dropdown>
               </Menu>
-              {!previewPage && auth.data?.authenticated && auth.data.local === false && <ActionIcon className="icon-button" variant="surface" size="input-sm" radius="lg" aria-label="Sign out" title="Sign out"
+              {!previewPage && auth.data?.authenticated && auth.data.local === false && <ActionIcon className="icon-button" variant="quiet" size="input-sm" radius="lg" aria-label="Sign out" title="Sign out"
                 onClick={async () => {
                 setLogoutError(null);
                 try {
@@ -464,9 +464,9 @@ function App() {
                 }
               }}><IconLogout size={17} aria-hidden="true" /></ActionIcon>}
               <Menu position="bottom-end" withinPortal>
-                <Menu.Target><Button className="workspace-button" variant="surface" radius="lg" fz={11} fw={400}
-                  classNames={{ section: 'workspace-button-section' }}
-                  aria-label="Choose workspace" leftSection={<span className="workspace-glyph"><IconStack2 size={15} aria-hidden="true" /></span>}
+                <Menu.Target><Button className="workspace-button" variant="surface" radius="xl"
+                  classNames={{ section: 'workspace-button-section', label: 'workspace-button-label' }}
+                  aria-label="Choose workspace" leftSection={<span className="workspace-glyph"><IconStack2 size={18} aria-hidden="true" /></span>}
                   rightSection={<IconChevronDown size={15} aria-hidden="true" />}>
                   {identity.workspace}
                 </Button></Menu.Target>

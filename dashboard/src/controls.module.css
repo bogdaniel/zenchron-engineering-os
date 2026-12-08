@@ -12,3 +12,12 @@
   --button-hover-color: #bab6cb;
   --button-bd: 1px solid #302d49;
 }
+
+/* "quiet": the mocks' borderless header icon (the bell); it shows the surface fill only on hover. */
+.root[data-variant='quiet'] {
+  --ai-bg: transparent;
+  --ai-hover: #151523;
+  --ai-color: #bab6cb;
+  --ai-hover-color: #e5e0ee;
+  --ai-bd: 1px solid transparent;
+}
