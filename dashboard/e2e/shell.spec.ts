@@ -71,7 +71,8 @@ test('shared shell, headings, and metric cards keep their visual scale across ro
     expect(styles.bodyFont).toContain('Inter');
     expect(styles.navigationFontFamily).toBe(styles.bodyFont);
     expect(panelFontFamily).toBe(styles.bodyFont);
-    expect(styles.navigationFont).toBe('16px');
+    // 15px matches the mocks' sidebar labels in Inter ("Product Workspace" spans ~138px in overview-image-gen-1(4)).
+    expect(styles.navigationFont).toBe('15px');
     expect(styles.navigationWeight).toBe('500');
     await expect(page.locator('.nav-link:not(.active)').first()).toHaveCSS('min-height', '46px');
     const activeLink = page.locator('.nav-link.active');
