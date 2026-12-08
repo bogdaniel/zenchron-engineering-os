@@ -2,14 +2,17 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
-// conflictingFinding returns a finding the producer addressed in its latest pass that the new finding may contradict
+// conflictingFinding returns a finding the producer addressed in its latest pass that the new finding contradicts
 // (#731): it came from another reviewer, the final review or the operator (never Zenchron's own admission findings),
-// and it concerns the same file, or one of them names none. Sending such a finding straight back would spend the
-// producer's attempts on a disagreement that only a person can settle.
-// ponytail: overlap by file, not meaning; ask a reviewer to classify the pair if people are asked too often.
+// and either both point at the same line of the same file, or the new finding asks to undo work on the same file (or
+// one of them names none). Independent findings that merely touch the same unit or file are ordinary remediation
+// (#785). Sending a real contradiction straight back would spend the producer's attempts on a disagreement that only a
+// person can settle.
+// ponytail: location and revert wording, not meaning; ask a reviewer to classify the pair if this misjudges.
 func (graph *workGraph) conflictingFinding(owner string, finding graphMessage) (graphMessage, bool) {
 	unit := graph.unit(owner)
 	if unit == nil || unit.Kind != unitProduce || unit.HandoffAt == 0 {
@@ -29,11 +32,20 @@ func (graph *workGraph) conflictingFinding(owner string, finding graphMessage) (
 			len(earlier.To) != 1 || earlier.To[0] != owner {
 			continue
 		}
-		if earlier.File == "" || finding.File == "" || earlier.File == finding.File {
+		sameLine := earlier.File != "" && earlier.File == finding.File && earlier.Line > 0 && earlier.Line == finding.Line
+		sameFile := earlier.File == "" || finding.File == "" || earlier.File == finding.File
+		if sameLine || (sameFile && asksToUndo(finding)) {
 			return earlier, true
 		}
 	}
 	return graphMessage{}, false
+}
+
+// undoWording is how a finding asks to take back earlier work.
+var undoWording = regexp.MustCompile(`(?i)\b(revert|undo|roll ?back|back out|remove the (fix|change))\b`)
+
+func asksToUndo(finding graphMessage) bool {
+	return undoWording.MatchString(finding.Title + "\n" + finding.Body)
 }
 
 // escalateConflictingFindings asks a person to settle new findings that may contradict what the producer did for an

@@ -145,14 +145,18 @@ flowchart LR
   hold:
   - the producer's latest pass addressed a finding from a different reviewer, the final review or the operator
     (Zenchron's own admission findings never count);
-  - the two findings concern the same file, or one names none.
+  - the two findings point at the same line of the same file, or the new finding asks to undo work (revert, undo,
+    roll back, back out, remove the fix or change) and both concern the same file or one names none (#785).
+
+  Independent findings that only touch the same unit or file, or that follow an addressed finding without a file,
+  are ordinary remediation.
 
   The new finding is instead kept on record without a recipient. A decision request on that producer carries both
   findings in full (file, line, severity, detail) and offers three options: keep the earlier instruction, follow the
   new finding, or apply both. Only that producer waits, and the disagreement spends no attempt; the pass that applies
   the decision does. The resolution reaches the producer as a standing decision and every reviewer of its work. A
-  finding repeated after the decision is ordinary, since the latest pass answered the decision. The overlap test
-  compares files, not meaning.
+  finding repeated after the decision is ordinary, since the latest pass answered the decision. The test compares
+  location and revert wording, not meaning.
 - Approval also refuses with 409 when the worker reports no verify commands for the plan's repository and the plan
   integrates (#703). That candidate could never be verified or published, so the refusal names the worker and the
   `worker.json` entry to add. Workers report this per checkout in the heartbeat (`verification`: `configured` or
@@ -300,7 +304,7 @@ Focused Go tests, through the HTTP API with a fake GitHub (`go test ./cmd/zenchr
 
 | Test | Proves |
 |---|---|
-| `TestConflictingFindingsAskAPersonInsteadOfSpendingAttempts`, `TestUnrelatedFindingsAreNotEscalated` | A second reviewer's finding after the producer addressed the first one raises a decision request instead of a remediation pass, spends no attempt, survives a restart, and after the resolution the producer and its reviewers work with the decision (#731) |
+| `TestConflictingFindingsAskAPersonInsteadOfSpendingAttempts`, `TestOnlyContradictingFindingsAreEscalated`, `TestFindingWithoutFileIsNotAContradictionByItself` | A second reviewer's finding after the producer addressed the first one raises a decision request instead of a remediation pass, spends no attempt, survives a restart, and after the resolution the producer and its reviewers work with the decision (#731); independent findings on the same unit or file, including graphs 8b3a56c2 -31 and 0901e207 -16, stay ordinary remediation while same-line or undo findings escalate (#785) |
 | `TestPlanApprovalRefusesWithoutVerificationOnTheWorker`, `TestPlanWithoutIntegrationIsApprovedWithoutVerification` | A worker reporting no verify commands refuses approval of an integrating plan with no run queued; a configured, unreported or unknown setup, or a plan without integration, is not refused (#703). The worker's report: `go test ./cmd/zenchron-worker -run TestHeartbeatReportsVerificationSetup` |
 | `TestObjectiveRunsParallelProducersThroughReviewRemediationIntegrationAndOnePullRequest` | Two producers leased together, exact-commit review, routed finding, remediation on the same run, stale verdict discarded, fresh review, exact merge inputs, publication only after the final review, one PR |
 | `TestProducerIsNotCompleteWithoutAnAdmittedHandoff` | A successful exit is not completion; attempts bound the retries; dependents are blocked |
