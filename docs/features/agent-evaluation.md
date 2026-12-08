@@ -15,6 +15,11 @@ flowchart LR
   EVAL -- live settled runs, readable repositories --> RUNS
   EVAL -- archived outcomes, readable repositories --> IDX
   EVAL --> COH[Cohorts: provider, version, model, role, repository]
+  UI -- GET /api/v1/projects/{id}/agent-routing --> ROUTE[agentRouting]
+  ROUTE -- assignmentProblem, independence --> PROF[(agent profiles)]
+  ROUTE -- provider ready, version, sandboxed commands --> WK[Project's online worker]
+  ROUTE -- cohorts of the worker's provider version --> EVAL
+  ROUTE --> REC[Eligible candidates ranked, others with exclusions]
 ```
 
 ## Behavior
@@ -32,9 +37,29 @@ flowchart LR
 - `unknown` also names what is not measured yet: independent review acceptance, escaped defects, human supervision
   minutes, and task classes finer than role and repository.
 
+## Routing recommendations
+
+`GET /api/v1/projects/{id}/agent-routing?role=producer|reviewer&capabilities=a,b&independent_of=<agent id>` judges every
+agent profile for a role on a project. It recommends only; plan assignments and approvals are unchanged.
+
+- Hard eligibility first, with the same check a plan uses (`assignmentProblem`): an active profile and persona, a
+  provider with an execution adapter, write permission for producers and none for reviewers, and every requested
+  capability. The provider must be installed and ready on the project's online worker; a reviewer's provider must
+  also run sandboxed commands; a reviewer is never the agent named in `independent_of`.
+- Excluded candidates are listed with every reason, so a fallback is explained: when the preferred provider signs
+  out, the next eligible agent ranks first.
+- Only eligible candidates with at least `limited` evidence are ranked: first-attempt success rate, then mean cost
+  per run when both costs are fully `known`, then median active time. Evidence comes only from the provider version
+  the worker runs now. Eligible candidates with `insufficient` evidence are listed unranked.
+- `cost_state` is `known`, `partial` or `unknown`; `mean_known_cost_usd` averages only runs that reported a cost,
+  and an unknown cost (usual for subscription CLIs) is never converted into a number or treated as cheap.
+- A project the caller may not read, or whose worker is offline, is 404; budgets are not consulted yet.
+
 ## Verification
 
 - `go test ./cmd/zenchron -run 'TestAgentEvaluation' -count=1`: task-class and version separation, evidence
   thresholds, access filtering, archived outcomes.
 - `go test ./cmd/zenchron -run TestSettledRunsAreArchivedAndStayResolvable -count=1`: the outcome survives archiving
   and restart.
+- `go test ./cmd/zenchron -run TestAgentRouting -count=1`: eligibility before ranking, version-bound evidence,
+  unknown cost, cold start, provider fallback, reviewer independence, role validation and access.

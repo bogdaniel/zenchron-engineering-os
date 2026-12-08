@@ -1,0 +1,193 @@
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
+)
+
+// Cost states of a routing candidate: every evaluated run reported a cost, some did, or none did. Subscription CLI
+// usage usually reports none, and an unknown cost is never turned into a number.
+const (
+	costKnown   = "known"
+	costPartial = "partial"
+	costUnknown = "unknown"
+)
+
+// routingCandidate is one agent profile judged for a role on a project: first whether it may do the work at all,
+// then, only if so, what the recorded outcomes of its exact provider version, model, role and repository say.
+type routingCandidate struct {
+	AgentID         string   `json:"agent_id"`
+	Name            string   `json:"name"`
+	Provider        string   `json:"provider"`
+	ProviderVersion string   `json:"provider_version,omitempty"`
+	Model           string   `json:"model"`
+	Eligible        bool     `json:"eligible"`
+	Exclusions      []string `json:"exclusions,omitempty"`
+	// Rank orders eligible candidates with at least limited evidence, from 1; zero means not ranked.
+	Rank     int    `json:"rank,omitempty"`
+	Evidence string `json:"evidence"`
+	Runs     int    `json:"runs"`
+	// FirstAttemptSuccessRate is measured over Runs; absent without evidence.
+	FirstAttemptSuccessRate *float64 `json:"first_attempt_success_rate,omitempty"`
+	CostState               string   `json:"cost_state"`
+	// MeanKnownCostUSD averages only runs that reported a cost.
+	MeanKnownCostUSD    *float64 `json:"mean_known_cost_usd,omitempty"`
+	MedianActiveSeconds *float64 `json:"median_active_seconds,omitempty"`
+	Reason              string   `json:"reason"`
+}
+
+// agentRouting is the response of GET /api/v1/projects/{id}/agent-routing. It recommends; it assigns nothing, so a
+// plan's assignment and its approval stay where they are.
+type agentRouting struct {
+	ProjectID    string             `json:"project_id"`
+	Repository   string             `json:"repository"`
+	Role         string             `json:"role"`
+	Capabilities []string           `json:"capabilities"`
+	Candidates   []routingCandidate `json:"candidates"`
+}
+
+// routeAgents judges every profile for role on a worker and ranks the eligible ones by evidence: first-attempt
+// success, then known cost per run, then median active time. Pure, so the API and tests share it.
+func routeAgents(profiles map[string]agentProfile, worker workerRecord, repository, role string, capabilities []string,
+	independentOf string, evaluation agentEvaluation) []routingCandidate {
+	candidates := []routingCandidate{}
+	for _, profile := range profiles {
+		candidates = append(candidates, judgeCandidate(profile, profiles, worker, repository, role, capabilities,
+			independentOf, evaluation))
+	}
+	slices.SortFunc(candidates, compareCandidates)
+	rank := 0
+	for index := range candidates {
+		if candidates[index].Eligible && candidates[index].Evidence != evidenceInsufficient {
+			rank++
+			candidates[index].Rank = rank
+		}
+	}
+	return candidates
+}
+
+func judgeCandidate(profile agentProfile, profiles map[string]agentProfile, worker workerRecord, repository, role string,
+	capabilities []string, independentOf string, evaluation agentEvaluation) routingCandidate {
+	candidate := routingCandidate{AgentID: profile.ID, Name: profile.Name, Provider: profile.Provider,
+		Model: cmp.Or(profile.Model, "provider default"), Evidence: evidenceInsufficient, CostState: costUnknown}
+	unit := planUnit{AgentID: profile.ID, PersonaID: profile.PersonaID, Capabilities: capabilities}
+	if problem := assignmentProblem(unit, profiles, role == roleProducer); problem != "" {
+		candidate.Exclusions = append(candidate.Exclusions, strings.TrimPrefix(problem, "is assigned to "))
+	}
+	if profile.ID == independentOf {
+		candidate.Exclusions = append(candidate.Exclusions, "is the agent whose work is reviewed; a reviewer must be independent")
+	}
+	index := slices.IndexFunc(worker.Providers, func(status workerapi.ProviderStatus) bool { return status.ID == profile.Provider })
+	switch {
+	case index < 0:
+		candidate.Exclusions = append(candidate.Exclusions, fmt.Sprintf("provider %s is not installed on worker %s",
+			profile.Provider, worker.Name))
+	case !worker.Providers[index].Ready:
+		candidate.Exclusions = append(candidate.Exclusions, fmt.Sprintf("provider %s is not ready on worker %s: %s",
+			profile.Provider, worker.Name, cmp.Or(worker.Providers[index].Reason, "no reason reported")))
+	case role == roleReviewer && !worker.Providers[index].SandboxedCommands:
+		candidate.Exclusions = append(candidate.Exclusions, fmt.Sprintf("provider %s cannot run Git and checks in a "+
+			"sandbox on worker %s, which a review needs", profile.Provider, worker.Name))
+	default:
+		candidate.ProviderVersion = worker.Providers[index].Version
+	}
+	candidate.Eligible = len(candidate.Exclusions) == 0
+	if !candidate.Eligible {
+		candidate.Reason = "not eligible: " + strings.Join(candidate.Exclusions, "; ")
+		return candidate
+	}
+	// Evidence comes only from the version the worker runs now; another version's results are not this one's.
+	for _, cohort := range evaluation.Cohorts {
+		if cohort.Provider == candidate.Provider && cohort.ProviderVersion == candidate.ProviderVersion &&
+			cohort.Model == candidate.Model && cohort.Role == role && cohort.Repository == repository {
+			candidate.describe(cohort)
+		}
+	}
+	if candidate.Evidence == evidenceInsufficient {
+		candidate.Reason = fmt.Sprintf("eligible; not ranked: %d recorded runs of %s %s as %s here is insufficient evidence",
+			candidate.Runs, candidate.Provider, cmp.Or(candidate.ProviderVersion, "(version unknown)"), role)
+	}
+	return candidate
+}
+
+func (candidate *routingCandidate) describe(cohort agentCohort) {
+	candidate.Runs, candidate.Evidence = cohort.Runs, cohort.Evidence
+	rate := float64(cohort.FirstAttemptSucceeded) / float64(cohort.Runs)
+	median := cohort.MedianActiveSeconds
+	candidate.FirstAttemptSuccessRate, candidate.MedianActiveSeconds = &rate, &median
+	switch {
+	case cohort.RunsWithCost == cohort.Runs:
+		candidate.CostState = costKnown
+	case cohort.RunsWithCost > 0:
+		candidate.CostState = costPartial
+	}
+	if cohort.RunsWithCost > 0 {
+		mean := cohort.CostUSD / float64(cohort.RunsWithCost)
+		candidate.MeanKnownCostUSD = &mean
+	}
+	candidate.Reason = fmt.Sprintf("eligible; %d of %d runs succeeded on the first attempt (%s evidence), cost %s",
+		cohort.FirstAttemptSucceeded, cohort.Runs, cohort.Evidence, candidate.CostState)
+}
+
+// compareCandidates puts eligible candidates with evidence first, best first; cost only breaks ties when both are
+// fully known, so an unknown cost never looks cheap.
+func compareCandidates(a, b routingCandidate) int {
+	rankable := func(candidate routingCandidate) int {
+		switch {
+		case candidate.Eligible && candidate.Evidence != evidenceInsufficient:
+			return 0
+		case candidate.Eligible:
+			return 1
+		}
+		return 2
+	}
+	if order := cmp.Compare(rankable(a), rankable(b)); order != 0 || rankable(a) != 0 {
+		return cmp.Or(order, cmp.Compare(a.Name, b.Name))
+	}
+	if order := cmp.Compare(*b.FirstAttemptSuccessRate, *a.FirstAttemptSuccessRate); order != 0 {
+		return order
+	}
+	if a.CostState == costKnown && b.CostState == costKnown {
+		if order := cmp.Compare(*a.MeanKnownCostUSD, *b.MeanKnownCostUSD); order != 0 {
+			return order
+		}
+	}
+	return cmp.Or(cmp.Compare(*a.MedianActiveSeconds, *b.MedianActiveSeconds), cmp.Compare(a.Name, b.Name))
+}
+
+// agentRouting answers GET /api/v1/projects/{id}/agent-routing?role=producer|reviewer&capabilities=a,b&independent_of=id.
+func (store *workGraphStore) agentRouting(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	role := query.Get("role")
+	if role != roleProducer && role != roleReviewer {
+		http.Error(w, "role must be producer or reviewer", http.StatusBadRequest)
+		return
+	}
+	var capabilities []string
+	if raw := strings.TrimSpace(query.Get("capabilities")); raw != "" {
+		capabilities = strings.Split(raw, ",")
+	}
+	if !validAgentTools(capabilities) {
+		http.Error(w, "capabilities must be known, distinct agent tools", http.StatusBadRequest)
+		return
+	}
+	project, online := store.runs.registry.onlineProject(r.PathValue("id"))
+	if !online || !accessFor(r).allows(project.GitRemote) {
+		http.Error(w, "project not found or its worker is offline", http.StatusNotFound)
+		return
+	}
+	worker, online := store.runs.registry.onlineWorker(project.WorkerID)
+	if !online {
+		http.Error(w, "project not found or its worker is offline", http.StatusNotFound)
+		return
+	}
+	evaluation := store.runs.evaluate(accessFor(r))
+	writeJSON(w, http.StatusOK, agentRouting{ProjectID: project.ID, Repository: project.GitRemote, Role: role,
+		Capabilities: append([]string{}, capabilities...), Candidates: routeAgents(store.agentProfiles(), worker,
+			project.GitRemote, role, capabilities, strings.ToLower(query.Get("independent_of")), evaluation)})
+}

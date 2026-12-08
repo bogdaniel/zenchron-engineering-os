@@ -202,7 +202,11 @@ func (cohort *agentCohort) finish() {
 // agentEvaluations answers GET /api/v1/agent-evaluations over live and archived runs of repositories the caller may
 // read; runs of other repositories influence no cohort or count.
 func (store *agentRunStore) agentEvaluations(w http.ResponseWriter, r *http.Request) {
-	access := accessFor(r)
+	writeJSON(w, http.StatusOK, store.evaluate(accessFor(r)))
+}
+
+// evaluate aggregates the outcomes of runs of repositories access may read.
+func (store *agentRunStore) evaluate(access requestAccess) agentEvaluation {
 	store.mu.Lock()
 	var outcomes []runOutcome
 	for _, item := range store.items {
@@ -216,5 +220,5 @@ func (store *agentRunStore) agentEvaluations(w http.ResponseWriter, r *http.Requ
 		}
 	}
 	store.mu.Unlock()
-	writeJSON(w, http.StatusOK, evaluateAgents(outcomes))
+	return evaluateAgents(outcomes)
 }
