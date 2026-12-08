@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { AppShell, MantineProvider, Menu, SegmentedControl, Text } from '@mantine/core';
+import { ActionIcon, AppShell, Button, MantineProvider, Menu, SegmentedControl, Text } from '@mantine/core';
 import { dashboardTheme } from './theme';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
@@ -445,13 +445,15 @@ function App() {
             <div className="top-actions">
               {modeSwitch('mode-switch mode-switch-phone')}
               <Menu position="bottom-end" withinPortal>
-                <Menu.Target><button className="icon-button notification-button" aria-label="Notifications" type="button"><IconBell size={19} />
-                  {identity.hasNotifications && <span className="notification-indicator" aria-hidden="true" />}</button></Menu.Target>
+                <Menu.Target><ActionIcon className="icon-button notification-button" variant="surface" size="input-sm" radius="lg"
+                  aria-label="Notifications"><IconBell size={19} aria-hidden="true" />
+                  {identity.hasNotifications && <span className="notification-indicator" aria-hidden="true" />}</ActionIcon></Menu.Target>
                 <Menu.Dropdown><Menu.Label>Notifications</Menu.Label>
                   <Menu.Item disabled>{identity.notificationMessage}</Menu.Item>
                 </Menu.Dropdown>
               </Menu>
-              {!previewPage && auth.data?.authenticated && auth.data.local === false && <button className="icon-button" aria-label="Sign out" title="Sign out" onClick={async () => {
+              {!previewPage && auth.data?.authenticated && auth.data.local === false && <ActionIcon className="icon-button" variant="surface" size="input-sm" radius="lg" aria-label="Sign out" title="Sign out"
+                onClick={async () => {
                 setLogoutError(null);
                 try {
                   const response = await fetch('/api/v1/auth/logout', { method: 'POST' });
@@ -460,12 +462,14 @@ function App() {
                 } catch {
                   setLogoutError('Sign-out could not be confirmed. Please try again.');
                 }
-              }}><IconLogout size={17} /></button>}
+              }}><IconLogout size={17} aria-hidden="true" /></ActionIcon>}
               <Menu position="bottom-end" withinPortal>
-                <Menu.Target><button className="workspace-button" type="button" aria-label="Choose workspace">
-                  <span className="workspace-glyph"><IconStack2 size={15} /></span>
-                  {identity.workspace} <IconChevronDown size={15} />
-                </button></Menu.Target>
+                <Menu.Target><Button className="workspace-button" variant="surface" radius="lg" fz={11} fw={400}
+                  classNames={{ section: 'workspace-button-section' }}
+                  aria-label="Choose workspace" leftSection={<span className="workspace-glyph"><IconStack2 size={15} aria-hidden="true" /></span>}
+                  rightSection={<IconChevronDown size={15} aria-hidden="true" />}>
+                  {identity.workspace}
+                </Button></Menu.Target>
                 <Menu.Dropdown><Menu.Label>{identity.workspace}</Menu.Label>
                   <Menu.Item onClick={() => goToPage('#workspace')}>Open Product Workspace</Menu.Item></Menu.Dropdown>
               </Menu>

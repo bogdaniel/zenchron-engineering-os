@@ -233,7 +233,7 @@
 @media (min-width: 1622px) {
   .overview-layout .metric-card { min-height: 100px; }
   .overview-layout .top-actions { gap: 28px; }
-  .overview-layout .workspace-button { min-width: 170px; justify-content: space-between; padding: 0 12px; }
+  .overview-layout .workspace-button { min-width: 170px; --button-justify: space-between; --button-padding-x: 18px; }
   .overview-layout .user-chip { min-width: 180px; margin-left: 0; }
   .overview-layout .metric-grid { grid-template-columns: 270fr 266fr 266fr 270fr 259fr; }
   .overview-layout .search-box { width: 410px; }

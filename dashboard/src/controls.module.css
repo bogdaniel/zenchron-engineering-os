@@ -1,0 +1,14 @@
+/* "surface": the mocks' dark outlined control (header bell, sign-out and workspace picker). Mantine reads these
+   variables for its own background, border, colors and radius, so the variant needs no other rule. */
+.root[data-variant='surface'] {
+  --ai-bg: #151523;
+  --ai-hover: #151523;
+  --ai-color: #bab6cb;
+  --ai-hover-color: #bab6cb;
+  --ai-bd: 1px solid #302d49;
+  --button-bg: #151523;
+  --button-hover: #151523;
+  --button-color: #bab6cb;
+  --button-hover-color: #bab6cb;
+  --button-bd: 1px solid #302d49;
+}

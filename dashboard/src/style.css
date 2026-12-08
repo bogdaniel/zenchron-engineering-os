@@ -288,24 +288,13 @@ button:disabled, input:disabled {
   gap: 10px;
 }
 .top-actions > .mantine-Menu-root { display: contents; }
-.icon-button, .workspace-button {
-  display: flex;
-  height: 36px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid #302d49;
-  border-radius: 10px;
-  color: #bab6cb;
-  background: #151523;
-}
-.icon-button {
-  width: 36px;
-}
-.workspace-button {
-  gap: 8px;
-  padding: 0 10px;
-  font-size: 11px;
-}
+/* The bell's unread dot sits outside the icon box, which ActionIcon clips by default. */
+.notification-button { overflow: visible; }
+/* Mantine pads a button with sections by padding-x / 1.5: 15px gives the mock's 10px. */
+.workspace-button { --button-padding-x: 15px; }
+/* The mock spaces the workspace glyph and chevron 8px from the name; Mantine's section margin is spacing-xs. */
+.workspace-button-section[data-position='left'] { margin-inline-end: 8px; }
+.workspace-button-section[data-position='right'] { margin-inline-start: 8px; }
 .workspace-glyph {
   display: grid;
   width: 19px;
