@@ -15,7 +15,7 @@ flowchart LR
   Operator[Operator] --> Plan["Objectives → Plan tab<br/>ObjectivePlanPanel, WorkGraphView"]
   Operator --> Views["Product Workspace, Agents, Reviews<br/>WorkspaceExecution, AgentWorkUnits, RunGraphContext"]
   Plan -->|"GET, POST /api/v1/objectives/{id}/plans"| Plans[orchestration_plan_api.go]
-  Plan -->|"GET /api/v1/workers<br/>current CLI readiness"| Readiness[Linked worker provider status]
+  Plan -->|"GET /api/v1/workers<br/>current CLI readiness"| Readiness["Worker heartbeat provider status<br/>ready, sandboxed_commands"]
   Plan -->|"planned workflow and profile links"| Records[Workflows, Agents]
   Plan -->|"POST .../plans/{revision}/approve<br/>202 while the source check runs, then 201 or 409"| Plans
   Plans -->|"approval: reserve and enqueue verify_source run<br/>bound to plan revision, hash, project, worker, branch"| Runs
@@ -163,10 +163,12 @@ flowchart LR
   `path.Match` patterns; at most 32 clean relative paths of 200 bytes). A proposal in which two produce units that no
   `depends_on` path orders both own a path, or a path inside the other's directory or matching the other's pattern,
   is invalid with a problem naming both units and the path (#797). Units without `owns` are not checked, and only a
-  produce unit may own paths. Two overlapping patterns are detected only when one matches the other.
+  produce unit may own paths. `.` (or `./`) owns the whole repository and overlaps every path. Two overlapping patterns are detected only when one matches the other.
 - Approval refuses with 409, before any run, when a review unit's profile provider is not reported ready with
   `sandboxed_commands` on the graph's worker: the reviewer could not run Git or checks in the candidate's worktree
-  (#794). The refusal names the unit, profile, provider and worker.
+  (#794). The refusal names the unit, profile, provider and worker. It fails closed: an older worker that does not
+  report `sandboxed_commands` is refused for plans with review units. A plan that is no longer valid (for example a
+  deleted reviewer profile) reports that problem first.
 - Not checked mechanically: whether instructions ask for handoff content beyond the handoff limits, since that is not
   decidable from the plan text, and whether every producer has its own review; the review of the integrated candidate
   stays required.
@@ -314,8 +316,9 @@ Focused Go tests, through the HTTP API with a fake GitHub (`go test ./cmd/zenchr
 |---|---|
 | `TestConflictingFindingsAskAPersonInsteadOfSpendingAttempts`, `TestUnrelatedFindingsAreNotEscalated` | A second reviewer's finding after the producer addressed the first one raises a decision request instead of a remediation pass, spends no attempt, survives a restart, and after the resolution the producer and its reviewers work with the decision (#731) |
 | `TestPlanApprovalRefusesWithoutVerificationOnTheWorker`, `TestPlanWithoutIntegrationIsApprovedWithoutVerification` | A worker reporting no verify commands refuses approval of an integrating plan with no run queued; a configured, unreported or unknown setup, or a plan without integration, is not refused (#703). The worker's report: `go test ./cmd/zenchron-worker -run TestHeartbeatReportsVerificationSetup` |
-| `TestPlanRefusesUnorderedProducersOwningTheSamePath` | Unordered producers owning the same file, a file in the other's directory, or a file matching the other's pattern are refused at proposal with no run queued; ordered, disjoint or undeclared ownership is accepted; escaping paths and ownership on a review unit are refused (#797) |
+| `TestPlanRefusesUnorderedProducersOwningTheSamePath` | Unordered producers owning the same file, a file in the other's directory, or a file matching the other's pattern are refused at proposal with no run queued; ordered, disjoint or undeclared ownership is accepted; escaping, absolute or over-200-byte paths, more than 32 paths, and ownership on a review unit are refused; `.` overlaps everything (#797) |
 | `TestPlanApprovalRefusesReviewersWithoutSandboxedCommands` | A reviewer provider that is not ready or lacks sandboxed commands on the worker refuses approval with no run queued; a ready sandboxed provider is not refused (#794) |
+| `TestPlanApprovalReportsADeletedReviewerAsAnInvalidPlan` | A reviewer profile deleted after proposal is reported as an invalid plan, not as a readiness problem |
 | `TestObjectiveRunsParallelProducersThroughReviewRemediationIntegrationAndOnePullRequest` | Two producers leased together, exact-commit review, routed finding, remediation on the same run, stale verdict discarded, fresh review, exact merge inputs, publication only after the final review, one PR |
 | `TestProducerIsNotCompleteWithoutAnAdmittedHandoff` | A successful exit is not completion; attempts bound the retries; dependents are blocked |
 | `TestWorkGraphRecoversAfterRestartWithoutQueueingWorkTwice` | Restart recovery and adoption of an unrecorded run |
