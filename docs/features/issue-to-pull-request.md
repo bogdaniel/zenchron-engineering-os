@@ -131,7 +131,11 @@ that exits successfully is therefore not reported as delivered work unless verif
   worktree is writable (read-only when the profile lacks `code.write`), the temporary directory is writable, network
   access is off, and home directories, mounted volumes, every checkout the worker serves, and the other runs'
   worktrees are unreadable; the run's own worktree, the repository's Git metadata, and operator-listed read paths
-  are re-allowed. Codex is reported ready only after a self-test of that sandbox at worker start. Claude Code runs
+  are re-allowed. A denied directory that contains one of those paths (such as `/Users` or the home directory) is
+  not denied itself but replaced by its entries, minus the way to the allowed path, because Git and npm resolve every
+  ancestor of the worktree and fail on a denied one ("Invalid path '/Users'"); entries created there after the run
+  starts are not denied. Codex is reported ready only after a self-test of that sandbox at worker start, which also
+  runs `git status` in a workspace inside a denied directory. Claude Code runs
   without user settings or MCP servers and with file tools only, unless the profile has both `code.write` and
   `tests.run` and the worker has Claude Code's sandbox backend: then it also gets Bash, forced into that sandbox with
   the same rules, which refuses commands that cannot be sandboxed and refuses to start without a working sandbox.
@@ -311,6 +315,9 @@ Automated, deterministic:
   drives a fake CLI through the real process runner in real Git repositories: verified commit, verification failure,
   provider failure, inactivity versus a long-running tool, wall-clock limit, cancellation with partial diff, lost
   lease, unauthorized branch, option-like model names, redaction, and cleanup safety.
+- `go test ./cmd/zenchron-worker -run 'TestInstalledCodex|TestProviderArgumentsBoundAgentPermissions' -count=1`
+  checks the generated sandbox rules and, with Codex installed, runs `git status` in a worktree whose checkout and
+  Git directory sit under a denied root.
 - `go test ./cmd/zenchron -run 'TestIssueRun|TestPullRequest|TestProgress|TestStaleAttempt|TestRunWaits|TestResult|TestVerificationFailure' -count=1`
   covers the issue snapshot, latest-comment pagination and truncation, untrusted-comment filtering, identity linking,
   idempotent publication, lease renewal and fencing, provider gating, result validation, and review import against a

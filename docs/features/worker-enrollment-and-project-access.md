@@ -213,19 +213,21 @@ lists under `environment` in the worker configuration. Tokens in the developer's
 `code.write`), the temporary directory is writable, and these are unreadable: every home directory (`/Users`, `/home`,
 `/root`), mounted volumes (`/Volumes`, `/mnt`, `/media`, `/srv`), every checkout the worker serves, and the directory
 holding all run worktrees. The run's own worktree, the repository's Git metadata, and operator `read_paths` are
-re-allowed inside them. Network access is off for model-run commands.
+re-allowed inside them. A denied directory that contains one of those is replaced by its entries, minus the way to
+the re-allowed path, so Git and npm can resolve the worktree's ancestors. Network access is off for model-run commands.
 
 | | Codex CLI | Claude Code |
 |---|---|---|
 | Settings and file access | Uses the worker's filesystem profile | Loads operator user settings only; project and local settings in the agent-writable worktree are excluded. File tools are limited to the worktree by Claude Code's permission layer; outside paths are refused |
 | Commands (tests, builds) | Always sandboxed by Codex with the worker's permission profile | Only for profiles with `code.write` and `tests.run`, inside Claude Code's sandbox with `failIfUnavailable`, so a missing sandbox stops the run instead of running the shell unconfined |
-| How the boundary is established on a machine | At worker start a self-test runs a command under `codex sandbox` with the run's profile; Codex is reported not ready (`reason: sandbox self-test failed`) unless a denied file is unreadable, an outside write fails, and a workspace write succeeds | The shell is offered only where the backend exists: Seatbelt on macOS, bubblewrap and socat on Linux; otherwise the provider reports `sandboxed_commands: false` and edits files without running anything |
+| How the boundary is established on a machine | At worker start a self-test runs a command under `codex sandbox` with the run's profile; Codex is reported not ready (`reason: sandbox self-test failed`) unless a denied file is unreadable, an outside write fails, and a workspace write and `git status` in it succeed | The shell is offered only where the backend exists: Seatbelt on macOS, bubblewrap and socat on Linux; otherwise the provider reports `sandboxed_commands: false` and edits files without running anything |
 | macOS (tested: Codex 0.167.0, Claude Code 2.1.322) | Verified by the self-test, by `codex sandbox` tests, and by a live adversarial run | Verified by a live adversarial run for both the file-tool and the sandboxed-shell profile |
 | Linux | The self-test decides at worker start; not exercised by this project's tests | Backend detection and `failIfUnavailable` apply; not exercised by this project's tests |
 | Windows | Not supported: the worker's process control is POSIX-only | Not supported |
 
 Still readable by a sandboxed command, by design or by limitation, and therefore not to be treated as confidential on
-a worker machine: system directories such as `/etc` and `/usr`, other directories outside the denied roots (for
+a worker machine: system directories such as `/etc` and `/usr`, the entry names of directories on the way to the
+worktree and read paths (such as `/Users` and the home directory) and files created in them after a run starts, other directories outside the denied roots (for
 example `/opt` and `/Library`), and the system temporary directory, which is shared by all runs on the worker. With `ZENCHRON_WORKTREES_ROOT` placed inside the temporary directory, a Claude Code shell
 could write, though not read, other runs' worktrees; keep the default location.
 
