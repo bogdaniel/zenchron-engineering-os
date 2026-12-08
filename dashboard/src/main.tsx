@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ActionIcon, AppShell, Button, MantineProvider, Menu, SegmentedControl, Text } from '@mantine/core';
+import { ActionIcon, AppShell, Button, MantineProvider, Menu, SegmentedControl, Text, UnstyledButton } from '@mantine/core';
 import { dashboardTheme } from './theme';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
@@ -474,12 +474,12 @@ function App() {
                   <Menu.Item onClick={() => goToPage('#workspace')}>Open Product Workspace</Menu.Item></Menu.Dropdown>
               </Menu>
               <Menu position="bottom-end" withinPortal>
-                <Menu.Target><button className="user-chip" type="button" aria-label="User profile menu">
+                <Menu.Target><UnstyledButton className="user-chip" aria-label="User profile menu">
                   {identity.avatar ? <img className="avatar avatar-image" src={identity.avatar} alt="" />
                     : <span className="avatar">{identity.initial}</span>}
                   <span>{identity.name}<small>{identity.role}</small></span>
                   <IconChevronDown className="user-profile-chevron" size={15} aria-hidden="true" />
-                </button></Menu.Target>
+                </UnstyledButton></Menu.Target>
                 <Menu.Dropdown><Menu.Label>{identity.name}</Menu.Label>
                   <Menu.Item onClick={() => goToPage('#settings')}>Open Settings</Menu.Item></Menu.Dropdown>
               </Menu>
