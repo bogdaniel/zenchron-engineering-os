@@ -14,8 +14,10 @@ requires a visible product and filters linked repositories through the caller's 
 reports availability (`admitted`, `running`, `failed`, or `not_modelled`), freshness (`current`, `stale`, or `unknown`),
 model details and architecture source URLs, shown as labelled badges. Model collections are bounded and set `truncated`
 when values are omitted; problem truncation has its own `problems_truncated` flag. Repositories hidden by access
-policy are counted without exposing their identity; a linked repository whose name is not known yet is listed as
-`not_modelled`, not counted as hidden. A source URL is given only for a host/owner/name repository; empty or SSH
+policy are counted without exposing their identity; a linked repository whose name is not known yet cannot be
+authorized, so it is counted as hidden for repository-restricted callers and listed as `not_modelled` only for
+unrestricted ones. A model commit is shown only for a modelled repository, and the current checkout commit only when an
+online worker reports it. A source URL is given only for a host/owner/name repository; empty or SSH
 remotes list the source path without a link. Freshness is `unknown` when there is no admitted model or no online
 checkout reporting its HEAD. Live Knowledge includes a separate read-only engineering projection.
 `GET /api/v1/products/{id}/engineering-knowledge` returns findings and resolved decisions of finished WorkGraphs (live
@@ -23,7 +25,8 @@ and archived) and regression obligations, filtered to visible objectives and rep
 first. A finding's `source_commit` is its graph's base commit. Live graphs are read under the store lock; archived
 records are read after it is released, at most the 50 newest per request. Older archived graphs contribute the findings
 their archive index entry keeps (#744) and no decisions. `history` counts archived graphs read, missing, unreadable
-and not read; any of the last three makes `complete` false with an `incomplete_reason` naming each cause. Fully read
+and not read (an older graph indexed before findings were recorded contributes nothing); an obligation with no
+history omits `since` and the UI shows it as unrecorded. Any of the last three history counts makes `complete` false with an `incomplete_reason` naming each cause. Fully read
 archived history is complete, and run archival never affects completeness. Incomplete is not empty: records that were
 read are still returned. Per-collection `truncated` flags and `limits` report the caps. Both panels preserve unknown freshness or
 incomplete coverage as such, link findings, decisions and obligations to their source objective/WorkGraph, and show
