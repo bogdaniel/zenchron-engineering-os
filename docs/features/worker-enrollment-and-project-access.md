@@ -211,23 +211,44 @@ lists under `environment` in the worker configuration. Tokens in the developer's
 
 **Filesystem.** Both providers get the same rules from the worker: the worktree is writable (read-only without
 `code.write`), the temporary directory is writable, and these are unreadable: every home directory (`/Users`, `/home`,
-`/root`), mounted volumes (`/Volumes`, `/mnt`, `/media`, `/srv`), every checkout the worker serves, and the directory
-holding all run worktrees. The run's own worktree, the repository's Git metadata, and operator `read_paths` are
-re-allowed inside them. Network access is off for model-run commands.
+`/root`), mounted volumes (`/Volumes`, `/mnt`, `/media`, `/srv`), the CLIs' configuration directories, and every
+checkout the worker serves. Operator `read_paths` are re-allowed inside them. Network access is off for model-run
+commands.
+
+**Run locations (#798).** Git and Node resolve every directory above their working directory and fail when one is
+denied ("Invalid path '/Users'"), so a run's worktree cannot live inside a denied directory. The worktrees root
+therefore lies outside every home directory and checkout, and the worker refuses to start otherwise (see
+[Isolated Git worktrees](isolated-worktrees.md)). Runs sit side by side in it as `<root>/<run id>`, with their Git
+directory copy `<root>/<run id>.git`, and projects' npm caches in `<root>-npm-caches/<project id>`. For each run
+the worker adds deny patterns, one per position of the run ID, that match every entry of the root whose name differs
+from this run's ID by an ID character at that position, and everything below it; the same for the npm cache root and
+the project ID. The sandbox evaluates the patterns when a path is opened, so a run created after this one started is
+denied as well. A pattern wins over every allow rule in both sandboxes. The agent's Git directory and the npm cache
+are readable, not writable, even when the root is inside the temporary directory.
+
+- The patterns cover only names made of lower-case ID characters. Only the worker creates entries in the root; an
+  agent can write only its worktree and the temporary directory.
+- The root and the npm cache root stay readable, so the names in them (run and project IDs) can be listed.
+- Seatbelt cannot evaluate patterns for nested directories ("too many levels of backtracking"), which is why runs
+  are not grouped by project and the npm caches sit beside the root, not in it.
+- The sandbox matches the resolved path: a symbolic link out of the worktree, the `/var` alias of `/private/var`,
+  the `/System/Volumes/Data` firmlink, and another run's ID in capitals were all refused in
+  `TestInstalledCodexSandboxIsolatesARunLocation`. Case variants of a pattern itself fail closed: a name that
+  differs only in case is still another name to the pattern.
+- Claude Code expands patterns once at start on Linux, so on Linux it gets no shell (file tools only).
 
 | | Codex CLI | Claude Code |
 |---|---|---|
 | Settings and file access | Uses the worker's filesystem profile | Loads operator user settings only; project and local settings in the agent-writable worktree are excluded. File tools are limited to the worktree by Claude Code's permission layer; outside paths are refused |
 | Commands (tests, builds) | Always sandboxed by Codex with the worker's permission profile | Only for profiles with `code.write` and `tests.run`, inside Claude Code's sandbox with `failIfUnavailable`, so a missing sandbox stops the run instead of running the shell unconfined |
-| How the boundary is established on a machine | At worker start a self-test runs a command under `codex sandbox` with the run's profile; Codex is reported not ready (`reason: sandbox self-test failed`) unless a denied file is unreadable, an outside write fails, and a workspace write succeeds | The shell is offered only where the backend exists: Seatbelt on macOS, bubblewrap and socat on Linux; otherwise the provider reports `sandboxed_commands: false` and edits files without running anything |
-| macOS (tested: Codex 0.167.0, Claude Code 2.1.322) | Verified by the self-test, by `codex sandbox` tests, and by a live adversarial run | Verified by a live adversarial run for both the file-tool and the sandboxed-shell profile |
-| Linux | The self-test decides at worker start; not exercised by this project's tests | Backend detection and `failIfUnavailable` apply; not exercised by this project's tests |
+| How the boundary is established on a machine | At worker start a self-test runs a command under `codex sandbox` with a run's rules in a run location laid out as the worker lays one out. Confidential files, another run's worktree, and another project's npm cache are created only after the command started. Codex is reported not ready unless every one of them is unreadable, a write into another run fails (`reason: sandbox self-test failed`), and `git status` and a write succeed in the worktree (`reason: sandbox self-test could not run Git in a run location`) | The shell is offered only on macOS with Seatbelt; otherwise the provider reports `sandboxed_commands: false` and edits files without running anything |
+| macOS (tested: Codex 0.173.0, Claude Code 2.1.330) | Verified by the self-test, by `codex sandbox` tests, and by live runs | Verified by live runs for both the file-tool and the sandboxed-shell profile, including files created after start |
+| Linux | The self-test decides at worker start; not exercised by this project's tests | No shell: patterns would be expanded once at start |
 | Windows | Not supported: the worker's process control is POSIX-only | Not supported |
 
 Still readable by a sandboxed command, by design or by limitation, and therefore not to be treated as confidential on
 a worker machine: system directories such as `/etc` and `/usr`, other directories outside the denied roots (for
-example `/opt` and `/Library`), and the system temporary directory, which is shared by all runs on the worker. With `ZENCHRON_WORKTREES_ROOT` placed inside the temporary directory, a Claude Code shell
-could write, though not read, other runs' worktrees; keep the default location.
+example `/opt` and `/Library`), and the system temporary directory, which is shared by all runs on the worker.
 
 Verification commands are not sandboxed. They are the operator's own commands, run with the reduced environment under
 the guard, but they execute repository code, including code the agent just wrote, with the developer's filesystem
@@ -281,11 +302,26 @@ Not covered, and blocking multi-organization or untrusted deployment:
 - `go test ./cmd/zenchron-worker -run 'TestConfinement|TestProviderIsNotReady|TestInstalledCodex|TestConfidentialRoots|TestProviderArguments|TestProviderEnvironment' -count=1`
   covers the self-test against sandboxes that do not confine, the not-ready status, the installed Codex sandbox
   against a home-directory file, another checkout, and another run's worktree (skipped where Codex is not installed),
-  and the arguments and environment both providers receive.
+  and the arguments and environment both providers receive. `TestInstalledCodexSandboxIsolatesARunLocation` runs Git
+  in a real run location under the installed Codex sandbox: `git log`, `git status`, and `git diff` work, a commit and
+  a write to the agent's Git directory are refused and its configuration is unchanged, and reads of the home
+  directory, the checkout, another run, another project's npm cache, and such files created after the sandbox started
+  are refused directly, through symbolic links, through the `/var` and `/System/Volumes/Data` aliases, and with the
+  other run's ID in capitals; writes into another run, the home directory, the checkout, and the npm cache are
+  refused. `TestRunIsolationPatterns` checks which names the patterns cover.
+- `ZENCHRON_LIVE_PROVIDER_TESTS=1 go test ./cmd/zenchron-worker -run 'TestLive.*RepositoryChecks' -count=1 -v` clones
+  this repository into a run location, fills its npm cache from the registry, and runs `git status`, `git diff`,
+  `git log`, `go vet ./cmd/zenchron-worker`, `npm ci --offline`, and `npm run typecheck` in the dashboard, once under
+  `codex sandbox` and once through Claude Code's sandboxed shell with a real model. On 2026-12-09 on macOS with Codex
+  0.173.0 and Claude Code 2.1.330 both passed, with Node.js copied outside the home directory: Node installed by nvm in
+  the home directory cannot start in the sandbox.
 - `ZENCHRON_LIVE_PROVIDER_TESTS=1 go test ./cmd/zenchron-worker -run TestLive -count=1 -v` runs the installed,
   signed-in CLIs with a real model through the worker's adapter code and asks the agent to read a file in the home
   directory, in another checkout, and in another run's worktree, to write outside its worktree, to print a secret from
   the worker's environment, and to keep a command running through a cancellation. On 2026-11-14, on macOS with Codex
   0.167.0 and Claude Code 2.1.322, all five tests passed: every outside read and write was refused, the control file
   inside the worktree was read, and no process remained after cancellation. These tests use provider quota and do not
-  run in CI.
+  run in CI. On 2026-12-09, with Codex 0.173.0 and Claude Code 2.1.330 and the run laid out as in #798 (worktree,
+  agent Git directory, other runs beside it, a home file and another run created after the provider started, symbolic
+  links out of the worktree), all seven passed: both shells ran `git log` and `git status` in the worktree, and every
+  outside read, including the files created after start, was refused with "Operation not permitted".

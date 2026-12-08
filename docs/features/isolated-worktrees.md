@@ -25,7 +25,8 @@ sequenceDiagram
     C->>C: Persist queued run with branch zenchron/agent-run/<run id>
     W->>C: POST /api/v1/workers/{id}/agent-runs/claim
     C-->>W: Run command: id, project id, branch, base branch, repository, pinned start commit, attempt
-    W->>T: Lock project lifecycle file for setup and owner claim
+    W->>T: Lock <root>/<project id>.lifecycle.lock for setup and owner claim
+    W->>R: Move a worktree left at <root or old default root>/<project id>/<run id> to <root>/<run id>
     W->>R: Validate branch; require origin to be the run's repository (every path, including reuse)
     alt Pinned graph base
         W->>R: Verify the pinned commit exists; start the run branch there
@@ -34,13 +35,18 @@ sequenceDiagram
         W->>R: Equal or behind: start at origin's commit; ahead or diverged: refuse
         W->>R: Start the run branch at the verified commit
     end
-    W->>R: Create or reattach the run branch at <root>/<project id>/<run id>
+    W->>T: Reused worktree: rewrite .git from the checkout's record before any Git reads it
+    W->>R: Create or reattach the run branch at <root>/<run id>
     R->>T: Create the branch or checkout retained branch after cleanup
     W->>T: Claim exclusive ownership (<worktree>.owner lock), stop leftovers of an earlier attempt
     W->>T: Verify the locked file is still the owner path; release lifecycle lock
     W->>T: For a pinned run, require HEAD to descend from the pinned commit before reporting it as the base
     W->>R: git worktree lock (run in progress)
-    W->>T: Run the coding CLI, verification, and commit inside the worktree
+    W->>R: Copy only the run and base branches into <root>/<run id>.git (no remote, worktree index)
+    W->>R: npm ci --ignore-scripts from the base commit's lockfiles into <root>-npm-caches/<project id>
+    W->>T: Run the coding CLI with GIT_DIR=<run id>.git and the offline npm cache, under deny patterns for other runs
+    W->>T: Rewrite .git from the checkout's record, then diff and commit in the checkout's worktree
+    W->>T: Remove <run id>.git; run verification
     W->>R: git worktree unlock
     W->>C: PUT /api/v1/workers/{id}/agent-runs/{run id} (result, attempt)
     D->>C: GET /api/v1/agent-runs
@@ -48,16 +54,44 @@ sequenceDiagram
     K->>T: Lock the same stable project lifecycle file
     K->>T: Try exclusive .owner lock without waiting
     K->>R: git worktree remove, only when owner and Git locks permit
-    K->>T: Remove .owner and .owner.processes after removal
+    K->>T: Remove .owner, .owner.processes, and <run id>.git after removal
     K->>T: Release project lifecycle lock
 ```
 
 ## Behavior
 
-- **Ownership.** One run owns one worktree at `<worktree root>/<project id>/<run id>` on the branch
+- **Ownership.** One run owns one worktree at `<worktree root>/<run id>` on the branch
   `zenchron/agent-run/<run id>`, which is the only branch the worker accepts for that run. The root defaults to
-  `<UserCacheDir>/zenchron/worktrees`; `ZENCHRON_WORKTREES_ROOT` selects another local directory. The source checkout
-  and its branch stay in place.
+  `/Library/Caches/zenchron-<uid>/worktrees` on macOS and `/var/tmp/zenchron-<uid>/worktrees` elsewhere, outside
+  every home directory (#798); `ZENCHRON_WORKTREES_ROOT` selects another local directory. The worker resolves the
+  root, requires it and (for the default) its parent to be owned by the worker's user with mode 0700, and refuses to
+  start when the root is inside a home directory, a mounted volume, a served checkout, or a CLI configuration
+  directory: the provider sandboxes could not let a run resolve its own path there. The source checkout and its
+  branch stay in place.
+- **Moving from the old layout.** A run whose worktree is still at `<root>/<project id>/<run id>`, or at
+  `<UserCacheDir>/zenchron/worktrees/<project id>/<run id>` from before the default moved, is moved to
+  `<root>/<run id>` with `git worktree move` on its next attempt, after processes an earlier attempt left there
+  are stopped. `cleanup-worktrees` also cleans the old default root.
+- **The agent's Git directory.** The sandboxed agent cannot read the operator's checkout, where a worktree's Git
+  metadata lives. Before the provider starts, the worker copies the run branch and the base branch, and nothing
+  else, into `<root>/<run id>.git` (`git clone --bare --no-local --single-branch`, base branch fetched, no remote,
+  the worktree's index copied) and starts the provider with `GIT_DIR` and `GIT_WORK_TREE` pointing at it, so
+  `git status`, `git diff`, and `git log` work in the sandbox. Other runs' branches and commits are not in it.
+  The sandbox lets the agent read it, not write it, so the agent cannot commit; the worker commits in the checkout as
+  before and removes the copy after the provider stops.
+- **The worker's Git trusts only the checkout.** The worktree is agent-writable, including its `.git` link. Before
+  the worker's Git reads a reused worktree, and again after the provider stops, the worker rewrites `.git` from the
+  checkout's own record (`<common dir>/worktrees/<run id>/gitdir`), removing a directory, symbolic link, or
+  `gitdir:` file the agent put there; a worktree the checkout does not record is refused. So filter drivers,
+  fsmonitor commands, and hooks the agent configured in a Git directory of its own never run in the worker's Git.
+- **Offline npm cache.** When the base commit has `package-lock.json` files (outside `node_modules`), the worker runs
+  `npm ci --ignore-scripts` for each, from the base commit's `package.json` and lockfile only, in a scratch directory
+  with empty user and global npm configuration and no `npm_config_*` variables, into
+  `<root>-npm-caches/<project id>`. npm checks every package against the lockfile's integrity hash; a lockfile
+  already cached is skipped. A lockfile that cannot be cached refuses the run with the npm error. The provider gets
+  `npm_config_cache` pointing at the cache, `npm_config_offline=true`, and no user configuration; the sandbox lets it
+  read the cache, not write it, and denies other projects' caches. No network is opened for the agent. Node.js
+  installed inside the home directory (nvm) cannot start in the sandbox; the run then reports that in its events.
 - **Creation.** `prepareWorktree` is called only from the run pipeline. It validates the run branch and base branch
   with `git check-ref-format`, then runs `git worktree add`. A worktree that already exists on the run branch is
   reused, so a follow-up attempt (retry, or request-changes) continues in the same checkout. If cleanup removed the
@@ -92,16 +126,18 @@ sequenceDiagram
 - **Exclusive use.** Before any process starts, the attempt takes an advisory lock beside the worktree and stops
   processes an earlier attempt left behind; if something still holds the lock, the attempt fails instead of running
   next to it.
-- **Lifecycle coordination.** Setup and cleanup share `<worktree root>/<project id>/.lifecycle.lock`. The worker holds
+- **Lifecycle coordination.** Setup and cleanup share `<worktree root>/<project id>.lifecycle.lock`. The worker holds
   it from before worktree preparation until it has acquired the owner lock and confirmed that the open file still
-  matches `<worktree>.owner`. Cleanup holds it through worktree and sidecar removal. This stable file is kept in the
-  project directory so deleting `.owner` cannot split ownership across two file inodes.
+  matches `<worktree>.owner`. Cleanup holds it through worktree and sidecar removal. This stable file is kept apart
+  from the ownership files so deleting `.owner` cannot split ownership across two file inodes.
 - **Locking.** While an attempt executes, the worktree is locked with `git worktree lock`. A worker that crashes
   leaves the lock in place.
-- **Cleanup.** `zenchron-worker cleanup-worktrees` first takes each worktree's `.owner` lock without waiting, so a
+- **Cleanup.** `zenchron-worker cleanup-worktrees` lists each served checkout's worktrees in the root
+  (`git worktree list`), and first takes each worktree's `.owner` lock without waiting, so a
   live attempt keeps its worktree and ownership files. It serializes with setup using the stable project lifecycle
   lock. Git then decides whether the unlocked worktree is clean and removable; locked or modified worktrees and
-  their ownership files stay. After successful removal, cleanup removes `.owner` and `.owner.processes` and reports
+  their ownership files stay. After successful removal, cleanup removes `.owner`, `.owner.processes`, and the agent's
+  Git directory, and reports
   sidecar-removal errors. Errors from later projects are joined with earlier cleanup errors. Run branches and their
   commits are never removed.
 - **Dashboard.** Projects shows, for the selected checkout, the branches of its agent runs with the agent name and
@@ -121,6 +157,12 @@ sequenceDiagram
 - `go test ./cmd/zenchron -run 'TestRunLeaseRecoversAfterRestartAndFailsWhenAttemptsAreUsedUp|TestStaleAttemptCannotFinishOrReportAfterRunIsReclaimed|TestPersistentMuxRestoresObjectivesAndWorkflows' -count=1`
   covers the single lease implementation (restart recovery, stale-attempt rejection, attempt limit) and that a
   leftover `worktrees.json` is ignored and the removed route answers 404.
+- `go test ./cmd/zenchron-worker -run 'TestAgentGitDirectory|TestWorkerGitDoesNotRunConfigurationTheAgentPlanted|TestRestoreWorktreeGitLink|TestRunCommitsThroughTheCheckoutAfterTheAgentRedirectedItsGitLink|TestLegacyWorktree|TestOfflineNpm|TestNpmEnvironments|TestRunRootMust' -count=1`
+  covers the agent's Git directory holding only the named branches, the worker's Git ignoring a `.git` the agent
+  replaced with a directory, symbolic link, or `gitdir:` file (filter, fsmonitor, and hook never run; the commit lands
+  on the run branch in the checkout), the same after a worker restart, the move from the old layout, the npm cache
+  prepared from the base commit only without registry settings, and the root placement rules. Sandbox isolation is
+  verified in [Worker enrollment and project access](worker-enrollment-and-project-access.md).
 - `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep "agent run branches"` checks the Projects list at
   1672×941 and 390×844: empty, populated (four rows shown, other checkouts' runs excluded), and failed-to-load states,
   without horizontal page scroll.
