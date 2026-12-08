@@ -9,6 +9,19 @@ The Mock Knowledge tab remains navigable and displays the fixture's explicit una
 Live knowledge API or fabricate knowledge records. The Knowledge section is already the full view, so it has no
 redundant View All action.
 
+Live Repos includes a read-only repository intelligence projection. `GET /api/v1/products/{id}/repository-intelligence`
+requires a visible product and filters linked repositories through the caller's repository access. Each repository
+reports availability (`admitted`, `running`, `failed`, or `not_modelled`), freshness (`current`, `stale`, or `unknown`),
+model details and architecture source URLs. Model collections are bounded and set `truncated` when values are omitted;
+repositories hidden by access policy are counted without exposing their identity. A current commit is known only when
+the worker reports an online checkout. Live Knowledge includes a separate read-only engineering projection.
+`GET /api/v1/products/{id}/engineering-knowledge` filters archived graphs, decisions and regression obligations to
+visible objectives and repositories. It returns explicit `complete` and per-collection `truncated` flags with record
+limits; incomplete archive indexing carries an `incomplete_reason`. Both panels preserve unknown freshness or
+incomplete coverage as such, link findings, decisions and obligations to their source objective/WorkGraph, and show
+unavailable notes in Mock without calling these endpoints. A 404 is presented as denied or unavailable because the
+control plane intentionally hides inaccessible products as not found.
+
 ## Feature diagram
 
 ```mermaid
@@ -59,6 +72,17 @@ flowchart LR
     Environment -->|"scoped product and organization knowledge"| KnowledgeUI["WorkspaceProductKnowledge · exact source links"]
     Page -->|"Knowledge tab"| KnowledgeUI
     Mock -->|"Knowledge tab · unavailable fixture note"| KnowledgeNote["No product knowledge in preview fixture"]
+    Page -->|"Repos tab"| RepositoryIntelligenceUI["RepositoryIntelligence · schema, freshness, architecture sources"]
+    RepositoryIntelligenceUI -->|"Live"| RepositoryEndpoint["GET /api/v1/products/{id}/repository-intelligence"]
+    RepositoryEndpoint --> RepositoryProjection["repository_intelligence.go · product/repo access"]
+    RepositoryProjection -->|"bounded model + truncation"| RepositoryModel["ProjectModel admissions + worker HEAD"]
+    RepositoryIntelligenceUI -->|"Mock · unavailable note; no request"| Mock
+    Page -->|"Knowledge tab"| EngineeringKnowledgeUI["EngineeringKnowledge · findings, decisions, obligations"]
+    EngineeringKnowledgeUI -->|"Live"| EngineeringKnowledgeEndpoint["GET /api/v1/products/{id}/engineering-knowledge"]
+    EngineeringKnowledgeEndpoint --> ArchiveProjection["engineering_knowledge.go · objective/repo access"]
+    ArchiveProjection -->|"complete + truncation limits"| ArchiveSources["graph / plan archive indexes + obligations"]
+    EngineeringKnowledgeUI -->|"source objective and WorkGraph links"| Objective
+    EngineeringKnowledgeUI -->|"Mock · unavailable note; no request"| Mock
     Execution -->|"finding + user-curated bounded text"| Capture["WorkspaceFindingKnowledge"]
     Capture -->|"POST product knowledge with exact graph and finding IDs"| Knowledge
     KnowledgeUI -->|"POST explicit organization promotion"| Knowledge
@@ -375,6 +399,13 @@ Live:
 ## Verification
 
 Focused Go tests cover product validation, create/update/list, default-workflow plan pinning, and restart persistence.
+`repository_intelligence_test.go` covers access, freshness and collection bounds; `engineering_knowledge_test.go` covers
+objective/repository filtering, archived graph completeness and collection limits:
+
+```sh
+go test ./cmd/zenchron -run 'TestRepositoryIntelligence|TestEngineeringKnowledge' -count=1
+```
+
 The E2E checks cover the Live layout with isolated API fixtures, the default workflow carried into objective creation,
 the create flow against the real control plane, and the Mock layout:
 
@@ -382,6 +413,8 @@ the create flow against the real control plane, and the Mock layout:
 go test ./cmd/zenchron -run 'TestProducts|TestProductDefaultWorkflow|TestPersistentMuxRestoresObjectivesAndWorkflows'
 # default workflow history list, Live and Mock: npm run test:e2e -- e2e/workspace.spec.ts --grep 'default workflow'
 cd dashboard
+npm run typecheck
+npm run test:e2e -- e2e/workspace-intelligence.spec.ts
 npm run test:e2e -- e2e/workspace.spec.ts e2e/workspace-preview.spec.ts
 npm run test:e2e -- e2e/workspace.spec.ts --grep 'Product Workspace links runs to Reviews|server denial for organization knowledge promotion'
 npm run test:e2e -- e2e/workspace.spec.ts --grep 'local Live product navigation stays Live when opening objective creation'
@@ -391,6 +424,10 @@ npm run test:e2e -- e2e/home.spec.ts --grep 'Product Workspace groups live repos
 `workspace.spec.ts` checks that an inline Product Workspace decision submits the selected graph ID, request ID, and
 resolution to the existing action endpoint. The multi-WorkUnit provider and publication journey remains partially
 verified; deterministic fake-CLI coverage lives in `orchestration.spec.ts`.
+
+`workspace-intelligence.spec.ts` intercepts both projection endpoints at 1672×941 and 390×844, covering source links,
+stale and unknown freshness, truncation, incomplete archive coverage, loading, empty, denied/404, error, and explicit
+Mock unavailability without fabricated records.
 
 Live Delivery Metrics uses a wrapping single-column layout when its source has no chart; chart-present Mock data keeps
 the reference chart layout. `workspace.spec.ts` checks metric row overlap and page overflow at 1672×941 and 390×844.
@@ -451,8 +488,9 @@ with the unit that asked, the question, and who resolved it.
 - Product and organization knowledge are appended to the existing `products.json` store; old files load with empty
   knowledge and no migration. Organization promotion uses the configured administrator role, or the existing
   authenticated unrestricted-local mode when no role policy is configured. This does not
-  add repository-intelligence, policy, or team/architecture owners. Architecture/team references and organization
-  policy promotion remain unsupported because their authoritative owners are not present in this runtime.
+  make the product environment the owner of repository intelligence, engineering policy, or team data. Repository
+  intelligence and engineering knowledge remain read-only projections owned by their existing model, graph, and
+  obligation stores; team and access-policy management remain unsupported here.
 
 Verified by `go test ./cmd/zenchron -run 'Test(ProductEnvironment|ProductConfigurationHistorySurvivesRestartWithoutInventingActors|ProductKnowledge|WorkUnitContextIncludesOnlyItsLinkedProduct|PlannerReceivesLinkedProductDescription)' -count=1`,
 including product isolation, configuration and knowledge history across restart, administrator-only auditable promotion, exact-source validation, and frozen knowledge delivery to WorkUnits. The Playwright E2E uses route fixtures to verify the Configuration view at desktop and mobile sizes, including unknown actors, empty product history, tab layout, and Mock/Live separation.
