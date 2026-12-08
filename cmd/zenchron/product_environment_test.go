@@ -49,7 +49,7 @@ func TestProductEnvironmentReferencesOnlyItsOwnObjectivesGraphsAndDecisions(t *t
 		len(own.Decisions) != 1 || own.Decisions[0].Unit != "api" || own.Decisions[0].ResolvedBy != "" ||
 		len(own.History) != 1 || own.History[0].ID != graph.ID || own.History[0].PlanHash != graph.PlanHash ||
 		own.History[0].ProductConfigurationRevision != 1 || own.History[0].ApprovedBy != localOperator ||
-		own.Decisions[0].GraphStatus != own.Objectives[0].GraphStatus || len(own.History[0].Assignments) != 2 ||
+		own.Decisions[0].GraphStatus != own.Objectives[0].GraphStatus || len(own.History[0].Assignments) != 3 ||
 		own.History[0].Assignments[0] != (environmentAssignment{Unit: "api", AgentID: harness.profile.ID,
 			ProfileVersion: harness.profile.Version, ProfileDigest: harness.profile.contentDigest()}) ||
 		own.History[0].Assignments[1] != (environmentAssignment{Unit: "ui", AgentID: harness.second.ID,
@@ -92,7 +92,7 @@ func TestProductEnvironmentReferencesOnlyItsOwnObjectivesGraphsAndDecisions(t *t
 	var restored productEnvironment
 	if err := json.NewDecoder(response.Body).Decode(&restored); err != nil || response.Code != http.StatusOK ||
 		len(restored.History) != 2 || restored.History[0].ID != graph.ID || restored.History[1].ID != previous.ID ||
-		restored.History[1].Status != graphCompleted || len(restored.History[0].Assignments) != 2 ||
+		restored.History[1].Status != graphCompleted || len(restored.History[0].Assignments) != 3 ||
 		// #560: the approver survives a restart, and a graph with no bound approval gets no inferred actor.
 		restored.History[0].ApprovedBy != localOperator || restored.History[1].ApprovedBy != "" ||
 		restored.History[0].Assignments[0].ProfileVersion != harness.profile.Version {

@@ -43,7 +43,7 @@ test('Live empty state creates, edits, and reloads a workflow through an empty c
   });
   const createdWorkflow = await created.json() as { id: string; name: string; nodes: { id: string }[] };
   expect(createdWorkflow).toMatchObject({ name: workflowName });
-  expect(createdWorkflow.nodes).toHaveLength(3);
+  expect(createdWorkflow.nodes.map((node) => node.id)).toEqual(['trigger', 'task', 'integrate', 'final-review']);
   await expect(page.getByRole('heading', { name: `Workflow Builder — ${workflowName}` })).toBeVisible();
 
   await page.locator('.workflow-canvas .workflow-node.trigger').click();

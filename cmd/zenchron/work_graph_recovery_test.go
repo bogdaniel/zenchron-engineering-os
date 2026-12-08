@@ -12,7 +12,8 @@ import (
 
 func (harness *graphHarness) twoProducerPlan() string {
 	return harness.planBody(unitJSON("api", unitProduce, harness.profile.ID), unitJSON("ui", unitProduce, harness.second.ID),
-		unitJSON("integrate", unitIntegrate, "", "api", "ui"))
+		unitJSON("integrate", unitIntegrate, "", "api", "ui"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate"))
 }
 
 // restart reopens the run store and the graph store from disk, as a restarted control plane does.
@@ -91,7 +92,8 @@ func TestDiamondGraphFansOutAfterItsRootAndJoinsAfterBothBranches(t *testing.T) 
 		unitJSON("design", unitProduce, harness.profile.ID),
 		unitJSON("api", unitProduce, harness.profile.ID, "design"),
 		unitJSON("ui", unitProduce, harness.second.ID, "design"),
-		unitJSON("integrate", unitIntegrate, "", "api", "ui")))
+		unitJSON("integrate", unitIntegrate, "", "api", "ui"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	if graph := harness.graph(); graph.unit("api").State != unitWaiting || graph.unit("ui").State != unitWaiting {
 		t.Fatalf("branches started before their root: %#v", graph.Units)
 	}
@@ -116,7 +118,8 @@ func TestIntegrationWaitsForRetriedTransitiveProducer(t *testing.T) {
 		unitJSON("api", unitProduce, harness.profile.ID),
 		unitJSON("ui", unitProduce, harness.second.ID, "api"),
 		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"),
-		unitJSON("integrate", unitIntegrate, "", "ui")))
+		unitJSON("integrate", unitIntegrate, "", "ui"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	api := harness.claimUnit("api")
 	harness.handOff(api, commit(1), "api")
 	ui, review := harness.claimUnit("ui"), harness.claimUnit("review-api")
@@ -478,7 +481,8 @@ func TestOnlyAnAuthorizedPersonCanResolveADecision(t *testing.T) {
 		t.Fatalf("create objective: HTTP %d, %v", response.Code, err)
 	}
 	plan := `{"project_id":"` + projectA + `","plan":{"summary":"","max_parallel":1,"units":[` +
-		unitJSON("api", unitProduce, harness.profile.ID) + `,` + unitJSON("integrate", unitIntegrate, "", "api") + `]}}`
+		unitJSON("api", unitProduce, harness.profile.ID) + `,` + unitJSON("integrate", unitIntegrate, "", "api") + `,` +
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate") + `]}}`
 	plans := "/api/v1/objectives/" + created.ID + "/plans"
 	if response := harness.user("bob", http.MethodPost, plans, plan); response.Code != http.StatusNotFound {
 		t.Fatalf("planning another user's objective returned HTTP %d", response.Code)

@@ -88,8 +88,10 @@ flowchart LR
   new version. "New workflow…" sends `POST /api/v1/workflows` and opens the result; a rejected create is reported in
   the dialog, a rejected save in the Execution Flow card or the section note.
 - Acceptance criteria keep line breaks while editing; blank lines are omitted on save and validation.
-- A new Live workflow starts with Trigger, Agent Task, and Integrate and publish nodes. Agent Task, Test Generator,
-  and Code Reviewer nodes compile to produce/review WorkUnits; Integrate is the existing deterministic WorkGraph
+- A new Live workflow starts with Trigger, Agent Task, Integrate and publish, and a Code Reviewer node that reviews
+  the integrated candidate; a workflow compiles only with such a review, because publication requires it, and a
+  workflow without one is told to add a Code Reviewer node after Integrate. Agent Task, Test Generator, and Code
+  Reviewer nodes compile to produce/review WorkUnits; Integrate is the existing deterministic WorkGraph
   integration unit. Agent and persona assignments, dependencies, acceptance criteria, workflow ID, and version flow
   into the proposed plan. The plan is inspected and approved in Objectives.
 - Planner, Agent Router, Coverage Analyzer, Human Approval, Merge Gate, Publish Report, Condition, and Loop are
@@ -150,7 +152,7 @@ flowchart LR
 ## Verification
 
 ```sh
-go test ./cmd/zenchron -run 'TestWorkflow|TestPersistentMuxRestoresObjectivesAndWorkflows' -count=1
+go test ./cmd/zenchron -run 'TestWorkflow|TestDefaultWorkflowCompilesToAPlanWithTheFinalReview|TestPersistentMuxRestoresObjectivesAndWorkflows' -count=1
 cd dashboard && npm run test:e2e -- e2e/workflows-live.spec.ts
 cd dashboard && npm run test:e2e -- e2e/workflow-builder-plan.spec.ts
 cd dashboard && npm run test:e2e -- e2e/workflows.spec.ts

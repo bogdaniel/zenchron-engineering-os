@@ -51,7 +51,8 @@ func (c *coordination) startChild(childID, prefix, agentID string) workGraph {
 	c.t.Helper()
 	c.objectiveID = childID
 	plan, response := c.propose(c.planBody(unitJSON(prefix+"-work", unitProduce, agentID),
-		unitJSON(prefix+"-integrate", unitIntegrate, "", prefix+"-work")))
+		unitJSON(prefix+"-integrate", unitIntegrate, "", prefix+"-work"),
+		unitJSON(prefix+"-review-integrated", unitReview, c.reviewer.ID, prefix+"-integrate")))
 	if response.StatusCode != http.StatusCreated {
 		c.t.Fatalf("propose %s plan = HTTP %d", prefix, response.StatusCode)
 	}
@@ -137,7 +138,9 @@ func (c *coordination) requireGammaBlocked() {
 	}
 	c.objectiveID = c.gamma.ID
 	if _, response := c.propose(c.planBody(unitJSON("gamma-work", unitProduce, c.profile.ID),
-		unitJSON("gamma-integrate", unitIntegrate, "", "gamma-work"))); response.StatusCode != http.StatusConflict {
+		unitJSON("gamma-integrate", unitIntegrate, "", "gamma-work"),
+		unitJSON("review-gamma-integrate", unitReview, c.reviewer.ID,
+			"gamma-integrate"))); response.StatusCode != http.StatusConflict {
 		c.t.Fatalf("proposing a plan for blocked Gamma = %d, want 409", response.StatusCode)
 	}
 }

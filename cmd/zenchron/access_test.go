@@ -51,6 +51,7 @@ type accessHarness struct {
 	config   *authConfig
 	path     string
 	profile  agentProfile
+	reviewer agentProfile
 	registry *workerRegistry
 }
 
@@ -78,6 +79,10 @@ func newAccessHarness(t *testing.T) *accessHarness {
 	harness.profile = agentProfile{ID: "abcdefabcdefabcdefabcdefabcdefab", Name: "Engineer", Provider: "codex-cli", Model: "default",
 		Status: "active", Version: 1, UpdatedAt: time.Now().UTC(), Tools: []string{"code.write"}}
 	agents.items[harness.profile.ID] = harness.profile
+	harness.reviewer = agentProfile{ID: "fedcbafedcbafedcbafedcbafedcbafe", Name: "Reviewer", Provider: "codex-cli",
+		Model:  "default",
+		Status: "active", Version: 1, UpdatedAt: time.Now().UTC(), Tools: []string{"git.diff"}}
+	agents.items[harness.reviewer.ID] = harness.reviewer
 	harness.server = authHandler(newMuxWithStores(newObjectiveStore(newProductStore()), newWorkflowStore(), agents,
 		newProductStore(), registry, newAgentRunStore(registry, agents)), harness.config)
 	return harness

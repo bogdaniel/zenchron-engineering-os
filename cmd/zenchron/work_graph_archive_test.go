@@ -53,7 +53,9 @@ func TestFinishedWorkGraphsAreArchivedAndStayResolvable(t *testing.T) {
 	graphs := harness.store.graphs
 	graphs.archiveDir = graphs.path + ".archive"
 	graph := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
-		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"), unitJSON("integrate", unitIntegrate, "", "review-api")))
+		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"), unitJSON("integrate", unitIntegrate, "",
+			"review-api"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	cost := 0.5
 	api := harness.claimUnit("api")
 	harness.report(api, workerapi.AgentRunResult{CommitSHA: commit(1), BaseCommit: commit(9), Output: "Done.",

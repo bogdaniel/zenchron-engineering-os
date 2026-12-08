@@ -228,9 +228,12 @@ func (store *workflowStore) create(w http.ResponseWriter, r *http.Request) {
 			{ID: "trigger", Type: "trigger", Data: workflowNodeData{Label: "Trigger", Description: "Start this workflow"}},
 			{ID: "task", Type: "agent-task", Data: workflowNodeData{Label: "Implement objective", Description: "Complete the assigned objective"}},
 			{ID: "integrate", Type: "integrate", Data: workflowNodeData{Label: "Integrate and publish", Description: "Integrate the reviewed candidates"}},
+			{ID: "final-review", Type: "code-reviewer", Data: workflowNodeData{Label: "Review integrated candidate",
+				Description: "Independently review the integrated candidate before it is published"}},
 		},
 		Edges: []workflowEdge{{ID: "e-trigger-task", Source: "trigger", Target: "task"},
-			{ID: "e-task-integrate", Source: "task", Target: "integrate"}},
+			{ID: "e-task-integrate", Source: "task", Target: "integrate"},
+			{ID: "e-integrate-final-review", Source: "integrate", Target: "final-review"}},
 	}
 	store.mu.Lock()
 	store.items[item.ID] = item

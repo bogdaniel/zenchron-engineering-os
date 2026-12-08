@@ -610,9 +610,10 @@ test('an objective plan approved in the dashboard runs through decision, review,
       node('api', 'agent-task', 'API producer', 'E2E: ask for a decision', first.body.id, persona.body.id),
       node('ui', 'test-generator', 'UI producer', 'Write the page.', second.body.id),
       node('review-ui', 'code-reviewer', 'Independent review', 'E2E: block this review', reviewer.body.id),
-      node('integrate', 'integrate', 'Integrate', 'Combine reviewed candidates')];
+      node('integrate', 'integrate', 'Integrate', 'Combine reviewed candidates'),
+      node('review-all', 'code-reviewer', 'Final review', 'Review the integrated candidate.', reviewer.body.id)];
     const edges = [['trigger', 'api'], ['trigger', 'ui'], ['ui', 'review-ui'], ['api', 'integrate'],
-      ['review-ui', 'integrate']].map(([source, target], index) => ({ id: `e${index}`, source, target, label: '' }));
+      ['review-ui', 'integrate'], ['integrate', 'review-all']].map(([source, target], index) => ({ id: `e${index}`, source, target, label: '' }));
     const saved = await fetch(`/api/v1/workflows/${workflow.body.id}`, { method: 'PUT',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
         name: workflow.body.name, description: workflow.body.description, status: workflow.body.status, nodes, edges,
@@ -675,16 +676,17 @@ test('an objective plan approved in the dashboard runs through decision, review,
     .toHaveValue(`E2E executable flow · v${created.workflowVersion}`);
   await proposeForm.getByRole('button', { name: 'Propose plan' }).click();
   const revision = panel.getByRole('list', { name: 'Units of revision 1' });
-  await expect(revision.locator(':scope > li')).toHaveCount(4);
+  await expect(revision.locator(':scope > li')).toHaveCount(5);
   const plannedUnits = revision.locator(':scope > li');
   await expect(plannedUnits.locator('.work-unit-title')).toHaveText([
-    'step-1API producer', 'step-2UI producer', 'step-3Independent review', 'step-4Integrate',
+    'step-1API producer', 'step-2UI producer', 'step-3Independent review', 'step-4Integrate', 'step-5Final review',
   ]);
   await expect(plannedUnits.nth(0)).toContainText('Orchestration writer one');
   await expect(plannedUnits.nth(1)).toContainText('Orchestration writer two');
   await expect(plannedUnits.nth(2)).toContainText('Orchestration reviewer');
   await expect(plannedUnits.nth(2)).toContainText('after step-2');
   await expect(plannedUnits.nth(3)).toContainText('after step-1, step-3');
+  await expect(plannedUnits.nth(4)).toContainText('after step-4');
   await expect(panel).toContainText(`Compiled from workflow ${created.workflowID} · version ${created.workflowVersion}`);
   await expect(panel).toContainText('Orchestration writer one');
   await expect(revision).toContainText(`Planned persona ${created.personaID} · v1`);
@@ -703,7 +705,7 @@ test('an objective plan approved in the dashboard runs through decision, review,
   await panel.getByRole('button', { name: 'Approve plan and start' }).click();
   const units = panel.getByRole('list', { name: 'Work units' });
   // Approval first waits for the worker to claim and finish the source check, on its own poll interval.
-  await expect(units.getByRole('listitem')).toHaveCount(4, { timeout: 90_000 });
+  await expect(units.getByRole('listitem')).toHaveCount(5, { timeout: 90_000 });
   await expect(units.getByRole('listitem').nth(3)).toContainText('waiting');
 
   // From here the worker must forward typed results: the producer asks, a person answers in the page.
@@ -732,7 +734,7 @@ test('an objective plan approved in the dashboard runs through decision, review,
   const messages = panel.getByRole('list', { name: 'Handoffs, findings, and decisions' });
   await expect(messages).toContainText('by local operator');
   await expect(messages).toContainText('E2E finding', { timeout: 120_000 });
-  await expect(panel.getByRole('region', { name: 'Work graph for Orchestrated export' })).toContainText('4 of 4 units done', { timeout: 180_000 });
+  await expect(panel.getByRole('region', { name: 'Work graph for Orchestrated export' })).toContainText('5 of 5 units done', { timeout: 180_000 });
   await expect(units.getByRole('listitem').nth(0)).toContainText('completed');
   await expect(units.getByRole('listitem').nth(1)).toContainText('completed');
   await expect(units.getByRole('listitem').nth(2)).toContainText('verdict: accept');

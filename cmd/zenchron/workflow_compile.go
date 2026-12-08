@@ -235,7 +235,12 @@ func compileWorkflow(definition workflow, agents map[string]agentProfile) (planP
 	if len(problems) > 0 {
 		return proposal, problems
 	}
-	problems = append(problems, proposal.problems(agents)...)
+	for _, problem := range proposal.problems(agents) {
+		if problem == missingIntegrationReview {
+			problem += "; add a Code Reviewer node after Integrate"
+		}
+		problems = append(problems, problem)
+	}
 	return proposal, problems
 }
 

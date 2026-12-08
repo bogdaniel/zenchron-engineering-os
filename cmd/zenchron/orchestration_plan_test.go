@@ -36,6 +36,9 @@ func TestPlanIsRejectedBeforeAnythingRuns(t *testing.T) {
 			"takes no agent"},
 		"bad kind":      {[]string{unitJSON("api", "deploy", writer), integrate}, "the kinds are produce, review, and integrate"},
 		"duplicate key": {[]string{unitJSON("api", unitProduce, writer), unitJSON("api", unitProduce, writer), integrate}, "used twice"},
+		"unreviewed integrated candidate": {[]string{unitJSON("api", unitProduce, writer),
+			unitJSON("check", unitReview, reviewer, "api"), unitJSON("integrate", unitIntegrate, "", "check")},
+			"a plan needs a review unit that depends on the integrate unit"},
 	}
 	for name, test := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -48,6 +51,12 @@ func TestPlanIsRejectedBeforeAnythingRuns(t *testing.T) {
 	}
 	if harness.runCount() != 0 {
 		t.Fatalf("rejected plans queued %d run(s)", harness.runCount())
+	}
+	// The same plan with a review of the integrated candidate is accepted.
+	if _, response := harness.propose(harness.planBody(unitJSON("api", unitProduce, writer),
+		unitJSON("check", unitReview, reviewer, "api"), unitJSON("integrate", unitIntegrate, "", "check"),
+		unitJSON("review-integrate", unitReview, reviewer, "integrate"))); response.StatusCode != http.StatusCreated {
+		t.Fatalf("a plan reviewing its integrated candidate returned HTTP %d", response.StatusCode)
 	}
 	// A reviewer whose own profile produced part of the integrated candidate is not independent.
 	harness.reviewer.Tools = []string{"code.write"}
@@ -86,7 +95,8 @@ func TestChangedPlanCannotReplaceAnExecutingOneAndAnUnchangedPlanNeedsNoNewAppro
 
 	// A different plan is recorded as a proposal but cannot be approved while the first one executes.
 	changed, response := harness.propose(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
-		unitJSON("integrate", unitIntegrate, "", "api")))
+		unitJSON("integrate", unitIntegrate, "", "api"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	if response.StatusCode != http.StatusCreated || changed.Revision != 2 || changed.Status != planProposed {
 		t.Fatalf("changed plan: HTTP %d %#v", response.StatusCode, changed)
 	}
@@ -100,7 +110,7 @@ func TestChangedPlanCannotReplaceAnExecutingOneAndAnUnchangedPlanNeedsNoNewAppro
 		t.Fatalf("cancel returned HTTP %d", response.Code)
 	}
 	replacement, status := harness.approve(2)
-	if status != http.StatusCreated || replacement.ID == graph.ID || len(replacement.Units) != 2 {
+	if status != http.StatusCreated || replacement.ID == graph.ID || len(replacement.Units) != 3 {
 		t.Fatalf("approval after cancelling: HTTP %d %#v", status, replacement)
 	}
 	plans := decodeList[objectivePlan](t, harness.call(http.MethodGet, "/api/v1/objectives/"+harness.objectiveID+"/plans", ""))
@@ -116,7 +126,8 @@ func TestFailedPlanApprovalRestoresPreviousPlanStatuses(t *testing.T) {
 		t.Fatalf("cancel returned HTTP %d", response.Code)
 	}
 	proposed, response := harness.propose(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
-		unitJSON("integrate", unitIntegrate, "", "api")))
+		unitJSON("integrate", unitIntegrate, "", "api"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
 	if response.StatusCode != http.StatusCreated || proposed.Revision != 2 {
 		t.Fatalf("propose replacement: HTTP %d, revision %d", response.StatusCode, proposed.Revision)
 	}
@@ -234,10 +245,11 @@ func TestPlannerRunOnlyProposesAndItsPlanIsValidatedLikeAnyOther(t *testing.T) {
 	}
 	command = harness.claim()
 	valid, _ := json.Marshal(map[string]any{"plan": json.RawMessage(`{"summary":"s","max_parallel":1,"units":[` +
-		unitJSON("api", unitProduce, harness.profile.ID) + `,` + unitJSON("integrate", unitIntegrate, "", "api") + `]}`)})
+		unitJSON("api", unitProduce, harness.profile.ID) + `,` + unitJSON("integrate", unitIntegrate, "", "api") + `,` +
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate") + `]}`)})
 	harness.report(command, workerapi.AgentRunResult{Output: "Planned.", BaseCommit: commit(9), Result: string(valid)})
 	plans = decodeList[objectivePlan](t, harness.call(http.MethodGet, "/api/v1/objectives/"+harness.objectiveID+"/plans", ""))
-	if plans[0].Revision != 2 || plans[0].Status != planProposed || len(plans[0].Units) != 2 || plans[0].Hash == "" {
+	if plans[0].Revision != 2 || plans[0].Status != planProposed || len(plans[0].Units) != 3 || plans[0].Hash == "" {
 		t.Fatalf("valid planner output = %#v", plans[0])
 	}
 	harness.nothingToClaim()
@@ -305,7 +317,8 @@ func TestPlannerReceivesVersionPinnedWorkflowGuidance(t *testing.T) {
 	}
 	valid, _ := json.Marshal(map[string]any{"plan": json.RawMessage(`{"summary":"guided plan","max_parallel":1,"units":[` +
 		unitJSON("api", unitProduce, harness.profile.ID) + `,` +
-		unitJSON("integrate", unitIntegrate, "", "api") + `]}`)})
+		unitJSON("integrate", unitIntegrate, "", "api") + `,` +
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate") + `]}`)})
 	harness.report(command, workerapi.AgentRunResult{Output: "Planned.", BaseCommit: commit(9), Result: string(valid)})
 	plans := decodeList[objectivePlan](t, harness.call(http.MethodGet, "/api/v1/objectives/"+harness.objectiveID+"/plans", ""))
 	if len(plans) != 1 || plans[0].Status != planProposed || plans[0].WorkflowID != saved.ID ||

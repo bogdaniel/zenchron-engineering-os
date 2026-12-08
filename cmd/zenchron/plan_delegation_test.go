@@ -41,12 +41,14 @@ func TestDelegatedApprovalApprovesOnlyPlansInsideTheDelegation(t *testing.T) {
 		t.Fatal("a plan was approved without a delegation")
 	}
 	delegation := func(agentID string, paused bool) string {
-		body, _ := json.Marshal(planDelegation{WorkflowIDs: []string{flow.ID}, AgentIDs: []string{agentID},
+		body, _ := json.Marshal(planDelegation{WorkflowIDs: []string{flow.ID}, AgentIDs: []string{agentID,
+			harness.reviewer.ID},
 			RepositoryIDs: []string{testProjectID}, MaxParallel: 4, MaxPlansPerItem: 2, MaxRunsPerMonth: 50, Paused: paused})
 		return string(body)
 	}
 	// A delegation that excludes the plan's agent, or a paused one, still approves nothing.
-	if code := harness.call(http.MethodPut, "/api/v1/products/"+productID+"/delegation", delegation(harness.reviewer.ID, false)).Code; code != http.StatusOK {
+	if code := harness.call(http.MethodPut, "/api/v1/products/"+productID+"/delegation", delegation(harness.second.ID,
+		false)).Code; code != http.StatusOK {
 		t.Fatalf("delegate = %d", code)
 	}
 	harness.nothingToClaim()

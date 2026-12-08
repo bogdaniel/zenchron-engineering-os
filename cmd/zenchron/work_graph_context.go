@@ -311,7 +311,8 @@ Rules, checked by Zenchron before anything runs:
 - kind "integrate": exactly one; no agent_id and an empty "capabilities" list. Zenchron merges every produced candidate, runs verification on
   the combined result, and opens the pull request. Every produce unit must be reachable through its
   dependencies; depend on a review to integrate only reviewed work. A pull request is published only for a
-  reviewed integrated candidate, so add one review unit whose only dependency is the integrate unit.
+  reviewed integrated candidate, so a plan must include a review unit whose only dependency is the integrate unit;
+  a plan without one is refused.
 - keys are lowercase letters, digits, and dashes; at most 8 units; "capabilities" lists tools the unit needs
   from: code.search, code.write, docs.search, git.diff, git.read, tests.run. Every listed capability must be
   among the tools of the unit's agent_id; choose an agent that offers them all.

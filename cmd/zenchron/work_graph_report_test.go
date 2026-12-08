@@ -371,7 +371,7 @@ func TestWorkGraphReportOmitsWhatWasNotRecorded(t *testing.T) {
 	counts := []int{measured.UnitCount, measured.RunCount, measured.AttemptCount, measured.FailedAttempts, measured.ReviewRounds,
 		measured.Findings, measured.RemediationPasses, measured.DecisionsRequested, measured.DecisionsResolved,
 		measured.HumanActions, measured.MaxConcurrency}
-	if want := []int{3, 2, 2, 1, 0, 0, 0, 1, 1, 2, 2}; !slices.Equal(counts, want) {
+	if want := []int{4, 2, 2, 1, 0, 0, 0, 1, 1, 2, 2}; !slices.Equal(counts, want) {
 		t.Fatalf("measurements = %v, want %v: %s", counts, want, body)
 	}
 	// A unit that never ran still reports arrays, not null.
@@ -458,7 +458,8 @@ func TestWorkGraphReportIsHiddenFromOtherCallers(t *testing.T) {
 		t.Fatalf("create objective: HTTP %d, %v", response.Code, err)
 	}
 	plan := `{"project_id":"` + projectA + `","plan":{"summary":"","max_parallel":1,"units":[` +
-		unitJSON("api", unitProduce, harness.profile.ID) + `,` + unitJSON("integrate", unitIntegrate, "", "api") + `]}}`
+		unitJSON("api", unitProduce, harness.profile.ID) + `,` + unitJSON("integrate", unitIntegrate, "", "api") + `,` +
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate") + `]}}`
 	plans := "/api/v1/objectives/" + created.ID + "/plans"
 	if response := harness.user("alice", http.MethodPost, plans, plan); response.Code != http.StatusCreated {
 		t.Fatalf("propose returned HTTP %d: %s", response.Code, response.Body.String())
@@ -471,7 +472,7 @@ func TestWorkGraphReportIsHiddenFromOtherCallers(t *testing.T) {
 
 	path := "/api/v1/work-graphs/" + graph.ID + "/report"
 	if report, body := decodeReport(t, harness.user("alice", http.MethodGet, path, "")); report.GraphID != graph.ID ||
-		report.ObjectiveID != created.ID || report.Measurements.UnitCount != 2 {
+		report.ObjectiveID != created.ID || report.Measurements.UnitCount != 3 {
 		t.Fatalf("the owner's report = %s", body)
 	}
 	// Another user gets exactly what an unknown id gets, and a worker credential is not a reader.
@@ -487,12 +488,19 @@ func TestWorkGraphReportIsHiddenFromOtherCallers(t *testing.T) {
 	}
 }
 
-// An integration that cannot be published is still outstanding work: the report must not show it as finished.
+// An integration that cannot be published is still outstanding work: the report must not show it as finished. Plans
+// now need a review of the integrated candidate, so the graph is reduced to one approved before that rule.
 func TestWorkGraphReportListsUnpublishableIntegrationAsOutstanding(t *testing.T) {
 	harness := newGraphHarness(t)
 	started := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
 		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"),
-		unitJSON("integrate", unitIntegrate, "", "review-api")))
+		unitJSON("integrate", unitIntegrate, "", "review-api"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
+	graphs := harness.store.graphs
+	graphs.mu.Lock()
+	legacy := graphs.graphs[started.ID]
+	legacy.Units = slices.DeleteFunc(legacy.Units, func(unit workUnit) bool { return unit.Key == "review-integrate" })
+	graphs.mu.Unlock()
 	harness.handOff(harness.claimUnit("api"), commit(1), "api")
 	harness.verdict(harness.claimUnit("review-api"), commit(1), `{"review":{"verdict":"accept"}}`)
 	integration := harness.claimUnit("integrate")
