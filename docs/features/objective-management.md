@@ -13,6 +13,10 @@ flowchart LR
     Page -->|"Objective sections are tabs; view switches are a separate button group"| ViewControls[Accessible objective views]
     User[Engineering user] --> Page["ObjectivesPage · objectives.tsx<br/>filters, views, create dialog"]
     Page --> Detail["ObjectiveDetail.tsx<br/>summary, tabs, editor, milestones"]
+    Page -->|"Live: selected item and descendants"| Evidence["useObjectiveEvidence · objectiveEvidence.ts"]
+    Evidence -->|"GET /api/v1/objectives/{id}/plans (each item); GET /api/v1/work-graphs/{id} and /report (each plan's graph); GET /api/v1/stories/{id} (each pinned story)"| API
+    Evidence -->|"Related PRs, Activity, Acceptance Criteria, Plans and WorkGraphs, child Task progress"| Detail
+    Live -->|"capacity from created_at and acceptance or governed-merge times"| Page
     Page -->|reads| Source{"ObjectivesSource · objectivesView.ts"}
     Detail -->|reads| Source
     Source -->|Mock| Mock["useMockObjectives · objective-preview.ts<br/>fixtures in useState, no requests"]
@@ -292,6 +296,29 @@ flowchart LR
   Checks: `go test ./cmd/zenchron -run 'TestObjectiveBlockedByAndParentCompletion|TestCompletedParentReopens|'`
   `'TestContributionReopensCompletedAncestor|TestDeliveryKeepsAnItemWithAnOpenDescendant' -count=1` and
   `npm run test:e2e -- e2e/objective-hierarchy.spec.ts --grep 'reparents'`.
+
+- Recorded delivery evidence (#630, Live): the selected item and every descendant are read through existing
+  endpoints only: each item's plans, each approved plan's WorkGraph (`GET /api/v1/work-graphs/{id}`, archived
+  included) and delivery report, and each Story a requirement ref names. **Related PRs** lists every pull request a
+  WorkGraph unit, report or governed merge recorded, linked, with its state: Merged (governed merge, with who and when),
+  else the state GitHub reported in the delivery report (Open, Draft, Closed, Merged), else "Published" with "GitHub
+  state not observed". **Activity** lists, newest first and at most 50, plan proposals and approvals, WorkGraph starts
+  and finishes, handoffs, findings, decision requests and resolutions, publication authorizations, governed merges and
+  acceptances, each with its actor and time. **Acceptance Criteria** shows each pinned requirement revision with its
+  statement, acceptance criteria, story, the items delivering it (own or inherited, accepted or not) and "changed since
+  approval: now revision N" when a later revision is in force. The Plan tab adds **Plans and WorkGraphs**: one line per
+  item with its latest plan revision, approver, WorkGraph status and start and finish dates. **Blockers** names the
+  open dependencies or says none block the item. While these load the cards say so; a failed read shows the server's
+  message with Retry. Milestones are not recorded for objectives, so the Milestones tab says "None recorded"; **Milestone
+  Progress** then shows the direct child Tasks with progress, status and WorkGraph finish date ("N of M Tasks
+  completed"). Mock keeps its fixtures and sends no request.
+- Objective Planning & Capacity (Live) plots, per week of the current quarter, cumulative items created and items whose
+  acceptance or governed merge was recorded; a note counts completed items with neither time, which are not plotted.
+- The detail panel scrolls when a tab is taller than the desktop frame, so the Structure tab's acceptance evidence,
+  attestation checkbox and **Accept** button are reachable with the wheel above the pinned Milestone Progress card.
+  Check: `cd dashboard && ZENCHRON_E2E_DASHBOARD_PORT=4199 npm run test:e2e -- e2e/objective-delivery-evidence.spec.ts`
+  (routed API, 1672×941 and 390×844: evidence in every tab, Accept fully in view and not covered after wheel scrolling,
+  load failure with Retry).
 
 ## Verification
 
