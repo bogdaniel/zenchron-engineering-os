@@ -39,7 +39,8 @@ export const workGraphSchema = z.object({
   project_name: z.string(), base_branch: z.string(), workflow_id: z.string().optional(), max_parallel: z.number(),
   workflow_version: z.number().optional(),
   workflow_mode: z.enum(['compiled', 'guidance']).optional(),
-  units: list(unitSchema), messages: list(messageSchema), created_by: z.string().optional(), created_at: z.string(), updated_at: z.string(),
+  units: list(unitSchema), messages: list(messageSchema), created_by: z.string().optional(), created_at: z.string(),
+  updated_at: z.string(),
 });
 const planSchema = z.object({
   objective_id: z.string(), revision: z.number(),
@@ -49,7 +50,8 @@ const planSchema = z.object({
   product_configuration_revision: z.number().int().nonnegative().optional(),
   workflow_mode: z.enum(['compiled', 'guidance']).optional(),
   max_parallel: z.number().optional().default(0), units: list(planUnitSchema), problems: list(z.string()),
-  graph_id: z.string().optional(), created_by: z.string().optional(), created_at: z.string(), approved_by: z.string().optional(),
+  graph_id: z.string().optional(), created_by: z.string().optional(), created_at: z.string(),
+  approved_by: z.string().optional(),
   approved_at: z.string().optional(), auto_approved_by: z.string().optional(),
 });
 const workersSchema = z.array(z.object({

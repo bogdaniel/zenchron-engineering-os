@@ -779,8 +779,6 @@ test('a late grid selection report does not replace the objective being edited',
 
 test('Objectives in Live uses the approved layout with honest unavailable parts', async ({ page }) => {
   await useLocalSession(page);
-  // No plans, WorkGraphs or stories are recorded for these objectives.
-  await page.route('**/api/v1/objectives/*/plans', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
   const writes: string[] = [];
   page.on('request', (request) => {
     if (request.method() !== 'GET') writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
@@ -817,7 +815,7 @@ test('Objectives in Live uses the approved layout with honest unavailable parts'
   await expect(shipRow.locator('.ag-cell[col-id="workflow_count"]')).toHaveText('—');
   await expect(page.locator('.objective-preview-pagination')).toContainText('Showing 1–4 of 4 objectives');
   await expect(page.getByRole('textbox', { name: 'Search objectives' })).toBeVisible();
-  await expect(page.locator('.objective-capacity')).toContainText('completed counts items accepted or merged through a governed merge');
+  await expect(page.locator('.objective-capacity')).toContainText('completed counts items accepted or merged');
   await expect(page.locator('.objective-capacity-chart')).toHaveCount(1);
 
   await expect(page.locator('.objective-detail-head .objective-preview-id')).toHaveText('11111111');
@@ -828,19 +826,14 @@ test('Objectives in Live uses the approved layout with honest unavailable parts'
   await expect(overview).toHaveCount(6);
   await expect(overview.nth(0)).toContainText('Finish the API launch.');
   await expect(overview.nth(1)).toContainText('No open dependency blocks this item.');
-  await expect(overview.nth(2)).toContainText('No story requirements are linked to this item or its descendants.');
-  await expect(overview.nth(3)).toContainText('No pull request has been published for this item or its descendants.');
   await expect(overview.nth(4)).toContainText('Target date: Nov 30, 2026');
   await expect(overview.nth(4)).toContainText('Created: Oct 1, 2026');
-  await expect(overview.nth(5)).toContainText('No plan, WorkGraph, merge or acceptance is recorded yet.');
-  await expect(page.locator('.objective-milestones-card')).toContainText('None recorded: the control plane has no milestone records');
+  await expect(page.locator('.objective-milestones-card'))
+    .toContainText('None recorded: the control plane has no milestone records');
   await expect(page.locator('.objective-milestones-list')).toHaveCount(0);
-  for (const [tab, text] of [['Milestones', 'None recorded: the control plane has no milestone records for objectives.'],
-    ['Related PRs', 'No pull request has been published for this item or its descendants.'],
-    ['Activity', 'No plan, WorkGraph, merge or acceptance is recorded yet.']]) {
-    await page.getByRole('tab', { name: tab, exact: true }).click();
-    await expect(page.getByRole('tabpanel')).toContainText(text);
-  }
+  // Evidence sections (requirements, pull requests, activity) are covered in objective-delivery-evidence.spec.ts.
+  await page.getByRole('tab', { name: 'Milestones', exact: true }).click();
+  await expect(page.getByRole('tabpanel')).toContainText('None recorded: the control plane has no milestone records');
   await expect(page.locator('.objectives-page')).not.toContainText(/OBJ-|Model training run|86\.7%/);
 
   await page.getByRole('button', { name: 'New Objective' }).click();
@@ -857,10 +850,8 @@ test('Objectives in Live uses the approved layout with honest unavailable parts'
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
-test('Live Objective detail copies its deep link and opens its empty related PRs', async ({ page }) => {
+test('Live Objective detail copies its deep link and opens related PRs', async ({ page }) => {
   await useLocalSession(page);
-  // No plans, WorkGraphs or stories are recorded for these objectives.
-  await page.route('**/api/v1/objectives/*/plans', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
   const writes: string[] = [];
   page.on('request', (request) => {
     if (request.method() !== 'GET') writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
@@ -874,7 +865,6 @@ test('Live Objective detail copies its deep link and opens its empty related PRs
   await expect(page.locator('.objective-detail-head .objective-preview-id')).toHaveText('11111111');
   await expect(page.getByRole('button', { name: 'Favorite objective' })).toBeDisabled();
   await page.getByRole('button', { name: 'Copy objective link' }).click();
-  // The capacity chart adds its own (empty) live region, so the notice is picked by its text.
   const copied = page.getByRole('status').filter({ hasText: 'Objective link copied' });
   await expect(copied).toHaveCount(1);
   await expect(copied).toHaveText('Objective link copied');
@@ -884,8 +874,6 @@ test('Live Objective detail copies its deep link and opens its empty related PRs
   await page.getByRole('menuitem', { name: 'View related PRs' }).click();
   const relatedPRsTab = page.getByRole('tab', { name: 'Related PRs', exact: true });
   await expect(relatedPRsTab).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tabpanel'))
-    .toContainText('No pull request has been published for this item or its descendants.');
   expect(writes).toEqual([]);
 });
 

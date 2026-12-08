@@ -183,7 +183,8 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     await expect(page.getByText('Could not load objectives.')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Retry/ })).toHaveCount(0);
     // The capacity card mirrors the refused list; it never plots zeros as if the list were empty.
-    await expect(page.locator('.objective-capacity')).toContainText("Unavailable: you don't have access to these objectives.");
+    await expect(page.locator('.objective-capacity'))
+      .toContainText("Unavailable: you don't have access to these objectives.");
     await expect(page.locator('.objective-capacity-chart')).toHaveCount(0);
     await expect(page.locator('.objective-detail-empty').getByRole('button', { name: 'Create objective' })).toHaveCount(0);
     if (viewport.width === 390) {
@@ -214,7 +215,8 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     await routeLive(page, { objectives: [workItem], graphs: [graphFor('blocked', messages)], plans: [planFor(1, 'approved')] });
     await page.setViewportSize(viewport);
     await page.goto(`/?mode=live&objective=${itemID}&tab=plan#objectives`);
-    // The single-graph read is not served here, so the evidence load fails; the Plan tab says so instead of omitting it.
+    // The single-graph read is not served here, so the evidence load fails; the Plan tab says so rather than
+    // omitting the section.
     const taskPlans = page.getByRole('region', { name: 'Plans and WorkGraphs' });
     await expect(taskPlans.getByRole('alert')).toContainText('Could not load recorded evidence');
     await expect(taskPlans.getByRole('button', { name: 'Retry' })).toBeVisible();

@@ -308,8 +308,12 @@ flowchart LR
   statement, acceptance criteria, story, the items delivering it (own or inherited, accepted or not) and "changed since
   approval: now revision N" when a later revision is in force. The Plan tab adds **Plans and WorkGraphs**: one line per
   item with its latest plan revision, approver, WorkGraph status and start and finish dates. **Blockers** names the
-  open dependencies or says none block the item. A plan, WorkGraph, report or Story answered 403 or 404 is treated as
-  absent and the rest still renders; only when no item's plans can be read, or a read fails otherwise, do the cards,
+  open dependencies or says none block the item. Each read keeps its outcome. A plan list answered 403 reads "plan not
+  visible to you" on the Plan tab and 404 or an empty list "no plan proposed"; a forbidden WorkGraph reads "WorkGraph not
+  visible to you"; a forbidden Story reads "Story not visible to you" with no revision, a missing one "Story no longer
+  exists", and "Revision no longer recorded in the story" only when the Story was read without it. Related PRs, Activity,
+  Plans and WorkGraphs and the Milestone finish dates add "N records not visible to you" whenever 403 answers were left
+  out, and say a section is empty only when nothing was. The rest still renders; only when no item's plans can be read, or a read fails otherwise, do the cards,
   tabs and the Plan tab's **Plans and WorkGraphs** show the error with Retry. While these load the cards say so. The
   latest plan of an item is its highest revision. **Blockers** says no open dependency blocks the item only when every
   dependency is in the list read; a dependency the reader cannot see makes it say Unavailable. Milestones are not recorded for objectives, so the Milestones tab says "None recorded"; **Milestone

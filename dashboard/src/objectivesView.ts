@@ -105,7 +105,11 @@ export function formatObjectiveDate(value: string) {
 }
 
 export type RequirementEvidence = {
-  key: string; story: string; revision: number; current: number; statement: string; criteria: string[];
+  key: string; story: string; revision: number; statement: string; criteria: string[];
+  /** False when the Story answered 403: nothing about the requirement is shown. */
+  visible: boolean;
+  /** The revision in force; undefined when it was not read. */
+  current: number | undefined;
   items: { title: string; accepted: boolean; inherited: boolean }[];
 };
 
@@ -125,6 +129,8 @@ export type ObjectiveDetails = {
   childProgressSummary?: string;
   /** Live evidence still loading or failed; absent where the source holds everything synchronously. */
   pending?: { loading: boolean; error: string; retry: () => void };
+  /** Plans, WorkGraphs and reports the reader may not see (403), left out of every evidence section. */
+  hiddenRecords?: number;
   milestones?: { title: string; progress: number; status: string; date: string }[];
   /** The headline beside Milestone Progress. */
   milestoneSummary?: string;
@@ -190,8 +196,11 @@ export function liveCapacity(items: Objective[], today: Date) {
       completed: completed.filter((time) => time < end).length });
   }
   const undated = items.filter((item) => item.status === 'completed' && !completionTime(item)).length;
-  return { capacity, capacityNote: 'Created counts work items created this quarter (plan times are not read here); completed counts items accepted or merged '
-    + `through a governed merge this quarter.${undated ? ` ${undated} completed item${undated === 1 ? ' has' : 's have'} no recorded acceptance or merge time and ${undated === 1 ? 'is' : 'are'} not counted.` : ''}` };
+  const undatedNote = undated
+    ? ` ${undated} completed item${undated === 1 ? ' has' : 's have'} no recorded acceptance or `
+    + `merge time and ${undated === 1 ? 'is' : 'are'} not counted.` : '';
+  return { capacity, capacityNote: 'Created counts work items created this quarter (plan times are not read here); '
+    + `completed counts items accepted or merged through a governed merge this quarter.${undatedNote}` };
 }
 
 async function loadObjectives(): Promise<Objective[]> {
@@ -249,7 +258,8 @@ export function useLiveObjectives(enabled: boolean): ObjectivesSource {
       referenceFrame: false,
       throughput: { value: figure(completed), detail: 'Completed objectives' },
       successRate: { value: figure(items.length ? `${Math.round(completed / items.length * 100)}%` : '—') },
-      // The chart is drawn only from a loaded list; every other list state says what happened instead of plotting zeros.
+      // The chart is drawn only from a loaded list; every other list state says what happened instead of
+      // plotting zeros.
       ...(loading ? { capacityNote: 'Loading objectives…' }
         : objectives.isError ? { capacityNote: (objectives.error as { status?: number } | null)?.status === 403
           ? "Unavailable: you don't have access to these objectives." : 'Unavailable: objectives could not be loaded.' }

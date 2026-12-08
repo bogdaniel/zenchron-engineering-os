@@ -433,20 +433,27 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
               title="Objective Planning & Capacity"
               description={sourceView.referenceFrame ? 'Planned vs. actual objective delivery (This Quarter)'
                 : 'Created vs. completed work items (This Quarter)'}
-              actions={sourceView.capacity && <div className="objective-capacity-legend"><span><i />{plannedLabel} (cumulative)</span><span><i />Completed (cumulative)</span></div>} />
+              actions={sourceView.capacity && <div className="objective-capacity-legend">
+                <span><i />{plannedLabel} (cumulative)</span><span><i />Completed (cumulative)</span></div>} />
             {sourceView.capacity ? <AreaChart className="objective-capacity-chart" h={111} data={sourceView.capacity} dataKey="week"
-              series={[{ name: 'planned', color: '#bd70f2', label: plannedLabel }, { name: 'completed', color: '#23d9a0', label: 'Completed' }]}
+              series={[{ name: 'planned', color: '#bd70f2', label: plannedLabel },
+                { name: 'completed', color: '#23d9a0', label: 'Completed' }]}
               withXAxis withYAxis withDots withTooltip gridAxis="xy" xAxisProps={{ tickLine: false, axisLine: false }}
-              yAxisProps={sourceView.referenceFrame ? { width: 25, domain: [0, 40], ticks: [0, 10, 20, 30, 40], interval: 0 }
+              yAxisProps={sourceView.referenceFrame
+                ? { width: 25, domain: [0, 40], ticks: [0, 10, 20, 30, 40], interval: 0 }
                 : { width: 25, allowDecimals: false }} />
               : <p className="objective-unavailable-note">
-                {sourceView.capacityNote ?? 'Unavailable: the control plane does not record when objectives were planned or completed.'}</p>}
-            {sourceView.capacity && sourceView.capacityNote && <p className="objective-capacity-note">{sourceView.capacityNote}</p>}
+                {sourceView.capacityNote
+                  ?? 'Unavailable: the control plane does not record when objectives were planned or completed.'}</p>}
+            {sourceView.capacity && sourceView.capacityNote
+              && <p className="objective-capacity-note">{sourceView.capacityNote}</p>}
           </PanelCard>
         </div>
         <div className="objective-detail-stack">
         <PanelCard className="objective-detail-panel" withBorder>
-          {selected ? <ObjectiveDetail item={selected} details={selectedDetails!} source={source} ownerOptions={ownerOptions} sampleData={sampleData} tab={detailTab} editing={editing} notice={actionNotice}
+          {selected ? <ObjectiveDetail item={selected}
+            details={selectedDetails!} source={source} ownerOptions={ownerOptions} sampleData={sampleData}
+            tab={detailTab} editing={editing} notice={actionNotice}
             onTab={setDetailTab} onEditing={setEditing} onNotice={setActionNotice} onSelect={selectObjective} /> : selectedID ? (
             <div className="objective-detail-empty" role={source.loading ? 'status' : 'alert'}>
               <span className="detail-objective-icon"><IconTarget size={19} /></span>
