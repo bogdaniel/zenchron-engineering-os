@@ -189,15 +189,23 @@ func TestRepositoryIntelligenceUnknownRepositoryUnlinkableSourcesAndProblemTrunc
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &result) != nil {
 		t.Fatalf("repository intelligence = HTTP %d: %s", response.Code, response.Body.String())
 	}
-	if result.HiddenRepositories != 0 || len(result.Repositories) != 2 || strings.Contains(response.Body.String(), "\"url\"") {
-		t.Fatalf("unknown repository or SSH source links = %s", response.Body.String())
+	if result.HiddenRepositories != 1 || len(result.Repositories) != 1 || strings.Contains(response.Body.String(), "\"url\"") ||
+		strings.Contains(response.Body.String(), unknownProjectID) {
+		t.Fatalf("restricted caller: unknown repository not hidden or SSH source linked = %s", response.Body.String())
 	}
-	modelled, unknown := result.Repositories[0], result.Repositories[1]
+	modelled := result.Repositories[0]
 	if len(modelled.ArchitectureReferences) != 1 || modelled.Truncated || !modelled.ProblemsTruncated ||
 		len(modelled.Problems) != maxIntelligenceProblems {
 		t.Fatalf("SSH repository projection = %#v", modelled)
 	}
-	if unknown.ProjectID != unknownProjectID || unknown.Repository != "" || unknown.Availability != "not_modelled" ||
+	response = callRepositoryIntelligence(products, registry, requestAccess{}, productID)
+	result = repositoryIntelligenceResponse{}
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &result) != nil ||
+		result.HiddenRepositories != 0 || len(result.Repositories) != 2 {
+		t.Fatalf("unrestricted repository intelligence = HTTP %d: %s", response.Code, response.Body.String())
+	}
+	unknown := result.Repositories[1]
+	if unknown.ProjectID != unknownProjectID || unknown.Repository != "" || unknown.Availability != "not_modelled" || unknown.ModelCommit != "" ||
 		unknown.Freshness != "unknown" {
 		t.Fatalf("unknown repository projection = %#v", unknown)
 	}

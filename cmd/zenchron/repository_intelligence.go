@@ -90,11 +90,8 @@ func (store *objectiveStore) repositoryIntelligence(w http.ResponseWriter, r *ht
 		if repository == "" && len(models) > 0 {
 			repository = models[len(models)-1].Repository
 		}
-		if repository == "" {
-			// The repository is not known yet, so nothing identifies or authorizes it: it is not modelled.
-			response.Repositories = append(response.Repositories, store.intelligenceForRepository(projectID, "", nil))
-			continue
-		}
+		// A repository whose name is not known yet cannot be authorized: restricted callers count it as hidden,
+		// unrestricted callers see it as not modelled.
 		if !access.allows(repository) {
 			response.HiddenRepositories++
 			continue
