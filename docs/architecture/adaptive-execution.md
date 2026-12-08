@@ -144,5 +144,5 @@ were integrated as 5d85b109 and published as #795: **9.03M input (12.1%)**. Atte
 - #57 (Repository Intelligence): Zenchron's own context is bounded (4 KiB); the measured cost is provider-side
   re-reading, which better repository context would only reduce if the provider consumed it instead of exploring.
 - #276 (optimization plane): owns cache classes and cache metrics; the missing cached-input figure belongs there.
-- Covered elsewhere: #783, #784 (fixed), #785, #787, #794.
+- Covered elsewhere: fixed in #783, #784 and #787 (pull requests); open issues #785 and #794 (fixes in review).
 - Opened by this audit: #798 (sandbox denies Git/npm in run worktrees), #797 (plan cannot declare file ownership).
