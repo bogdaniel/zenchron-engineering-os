@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode"
@@ -112,10 +113,10 @@ func run() error {
 	runner.slots = make(chan struct{}, concurrency)
 	// Runs stop with ctx; the worker exits only after each has released its worktree.
 	defer runner.running.Wait()
-	providersDetected := detectProvidersAsync(ctx, runner.providers)
+	providersDetected, sandboxesProved := detectProvidersAsync(ctx, runner.providers)
 	defer func() {
 		stop()
-		<-providersDetected
+		<-sandboxesProved
 	}()
 	ticker := time.NewTicker(workerHeartbeatInterval)
 	defer ticker.Stop()
@@ -188,15 +189,24 @@ func run() error {
 	}
 }
 
-func detectProvidersAsync(ctx context.Context, providers map[string]*cliProvider) <-chan struct{} {
-	done := make(chan struct{})
+// detectProvidersAsync detects every provider, then proves each one's command sandbox. The first channel
+// closes once detection is done and readiness can be reported; the second once the proofs are done too,
+// which can take a model call, while runs without a shell already proceed.
+func detectProvidersAsync(ctx context.Context, providers map[string]*cliProvider) (detected, proved <-chan struct{}) {
+	detectedDone, provedDone := make(chan struct{}), make(chan struct{})
 	go func() {
-		defer close(done)
+		defer close(provedDone)
 		for _, provider := range providers {
 			provider.detect(ctx)
 		}
+		close(detectedDone)
+		var proofs sync.WaitGroup
+		for _, provider := range providers {
+			proofs.Go(func() { provider.proveCommandSandbox(ctx) })
+		}
+		proofs.Wait()
 	}()
-	return done
+	return detectedDone, provedDone
 }
 
 const (

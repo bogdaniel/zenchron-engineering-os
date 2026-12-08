@@ -30,6 +30,7 @@ func liveProvider(t *testing.T, id string) *cliProvider {
 	t.Setenv("ZENCHRON_WORKTREES_ROOT", filepath.Join(t.TempDir(), "worktrees"))
 	provider := newCLIProviders()[id]
 	provider.detect(context.Background())
+	provider.proveCommandSandbox(context.Background())
 	if !provider.readyForRuns() {
 		t.Skipf("%s is not installed and ready on this machine: %s", id, provider.reason)
 	}

@@ -135,7 +135,6 @@ func (provider *cliProvider) detect(ctx context.Context) {
 		}
 	}
 	provider.setReadiness(true, true, "")
-	provider.proveCommandSandbox(ctx)
 }
 
 func (provider *cliProvider) probe(ctx context.Context, args []string) ([]byte, error) {
