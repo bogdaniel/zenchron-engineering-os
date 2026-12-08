@@ -283,8 +283,8 @@ func (store *agentRunStore) delegatedMergeCheck(access requestAccess, delegate, 
 	case plan.RequirementContext == "" && store.graphs.objectives.hasRequirements(plan.ObjectiveID):
 		return run, nil, "requirements assurance is missing: the approved plan did not carry the objective's confirmed requirements; re-plan it"
 	}
-	if stale := store.graphs.staleRequirementOf(plan); stale != "" {
-		return run, nil, staleCandidateProblem(stale)
+	if problem := store.staleCandidate(run); problem != "" {
+		return run, nil, problem
 	}
 	switch {
 	case requiresBrowserEvidence(integrate) && !hasPassedEvidence(run, evidenceBrowser, head):
@@ -299,7 +299,36 @@ func (store *agentRunStore) delegatedMergeCheck(access requestAccess, delegate, 
 	return run, grant, ""
 }
 
-// staleCandidateProblem refuses a delegated step on a candidate planned against a requirement revision no longer in force.
+// staleCandidate returns why a WorkGraph candidate whose plan was approved against a superseded requirement may be
+// neither published nor merged by anyone, or "" (#632). planOf takes the graph lock, so callers hold no store lock.
+func (store *agentRunStore) staleCandidate(run agentRun) string {
+	if run.GraphID == "" || store.graphs == nil {
+		return ""
+	}
+	plan, _, planned := store.graphs.planOf(run)
+	if !planned {
+		return ""
+	}
+	if stale := store.graphs.staleRequirementOf(plan); stale != "" {
+		return staleCandidateProblem(stale)
+	}
+	return ""
+}
+
+// staleMergeCandidate is staleCandidate for the run Zenchron published as pull request number of repository
+// ("owner/name"), or "" when Zenchron published none.
+func (registry *workerRegistry) staleMergeCandidate(repository string, number int) string {
+	if registry.runs == nil {
+		return ""
+	}
+	run, found := registry.runs.runForPullRequest("github.com/"+repository, number)
+	if !found {
+		return ""
+	}
+	return registry.runs.staleCandidate(run)
+}
+
+// staleCandidateProblem refuses a step on a candidate planned against a requirement revision no longer in force.
 func staleCandidateProblem(requirementID string) string {
 	return "requirement " + requirementID + " changed after this candidate's plan was approved; re-plan against the revision in force"
 }

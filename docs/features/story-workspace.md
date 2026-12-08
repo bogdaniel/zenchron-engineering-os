@@ -34,8 +34,9 @@ flowchart LR
   API -->|"plans (requirement_refs frozen), graphs, integrate candidate"| Graphs[(work-graphs.json)]
   API -->|"evidence on the integrate run"| Runs
   API -->|"obligations by origin graph"| Obligations[(regression-obligations.json)]
-  Delegate[Delivery delegate] -->|"POST /api/v1/agent-runs/{id}/publish as_delegate · POST .../pulls/{n}/merge as_delegate"| Gate{plan frozen at revision in force?}
-  Gate -->|"no: 409 requirement … changed after this candidate's plan was approved"| Delegate
+  Publisher[Person, local operator or delivery delegate] -->|"POST /api/v1/agent-runs/{id}/publish · POST /api/v1/projects/{id}/pull-requests/{n}/merge"| Gate{plan frozen at revision in force?}
+  Gate -->|"no: 409 requirement … changed after this candidate's plan was approved"| Publisher
+  Gate -->|"re-checked with no lock held as the last step before the GitHub pull request or merge call"| GitHub[GitHub API]
 ```
 
 ## Behavior
@@ -204,13 +205,17 @@ flowchart LR
 - A plan freezes the delivered refs it was proposed against as `requirement_refs`. A candidate is **stale** when one of
   them is no longer the revision in force. A plan proposed before this field is judged by its item's delivered refs and
   is also stale when one of them was confirmed after the plan was created, so approving the change into the item does
-  not make its old candidate current. A
-  delegate's publication (`POST /api/v1/agent-runs/{id}/publish` with `as_delegate`) and delegated merge answer 409
+  not make its old candidate current. Every
+  publication (`POST /api/v1/agent-runs/{id}/publish`, by a person, the local operator or with `as_delegate`) and
+  every merge of a pull request Zenchron published (`POST /api/v1/projects/{id}/pull-requests/{n}/merge`, approved
+  or delegated) answer 409
   `requirement <id> changed after this candidate's plan was approved; re-plan against the revision in force`. A
   pending (unconfirmed) revision changes nothing. After the owner approves the change into the work item (a proposal
   approved with `objective_id`), the old candidate stays stale and a new plan against the new revision may be
-  published and merged by the delegate, still subject to the existing regression obligations. Person-initiated
-  publication and merge keep their behaviour; they have no staleness check.
+  published and merged, still subject to the existing regression obligations. Staleness is re-checked with no lock
+  held as the last step before GitHub is asked to create the pull request or merge, so a change confirmed after a
+  publish was authorized leaves the run unpublished with that message as its pull request error; a change confirmed
+  during the GitHub request itself is not caught. A failed or missing push is still recorded as such.
 - **Change impact** (`GET /api/v1/stories/{id}/requirements/{rid}/impact`, read-only, story visibility) returns the
   effective revision (0 when none is confirmed), undecided pending revisions, and every visible item delivering the
   requirement (`inherited_from` names the ancestor) with the revision it was approved against, a stale flag, its
@@ -228,10 +233,14 @@ flowchart LR
 
 - `go test ./cmd/zenchron -run TestRequirementChangeMakesDecomposedWorkAndItsCandidateStale -count=1` (#632): a Task
   decomposed under an Objective inherits its requirement; a pending revision changes nothing; a confirmed one makes
-  the Task, its plan and its candidate stale (acceptance, delegated publication and delegated merge answer 409); the
+  the Task, its plan and its candidate stale (acceptance, delegated and local-operator publication, delegated merge
+  and an approved operator merge answer 409); the
   impact report lists the Task, its graph, candidate, evidence and obligation, and answers 404 to a caller outside the
   product; after the owner approves the change and the Task is re-planned, the new candidate needs the existing
   regression obligation re-verified and then passes the delegated merge check.
+- `go test ./cmd/zenchron -run TestStaleCandidateIsPublishedByNobody -count=1` (#632): the local operator authorizes
+  publication of a current candidate, the requirement change is confirmed before the worker reports the pushed
+  branch, and no pull request is created; the operator's retry answers the same 409.
 - `go test ./cmd/zenchron -run TestRequirementCoverage -count=1` and
   `npm run test:e2e -- e2e/requirement-coverage.spec.ts`: in delivery → accepted → delivered, then flagged after
   the requirement changes.

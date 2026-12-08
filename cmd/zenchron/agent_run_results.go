@@ -173,7 +173,9 @@ func (store *agentRunStore) applyResult(item *agentRun, workerID string, input w
 }
 
 // publishResult records what happened to a successful run's branch and creates or reuses its pull
-// request. GitHub is called without holding the store lock.
+// request. GitHub is called without holding the store lock. A non-zero status means nothing was recorded. A stale
+// candidate (#632) is recorded as refused with status 0 and the refusal as the message, so a worker reporting its result
+// is not told the report failed; the publish handler turns that message into 409.
 func (store *agentRunStore) publishResult(ctx context.Context, runID string, pushed, pushFailed bool) (agentRun, int, string) {
 	store.mu.Lock()
 	item, exists := store.items[runID]
@@ -186,6 +188,11 @@ func (store *agentRunStore) publishResult(ctx context.Context, runID string, pus
 	}
 	attempt := item.Attempts
 	publication, publishError, number, pullURL := "", "", 0, ""
+	// #632: re-checked with no lock held, after the push outcome is known and before the GitHub call, so a requirement
+	// revision confirmed after the publish request was admitted still stops the pull request. ponytail: a revision
+	// confirmed during the GitHub request itself is missed; hold a publication lease the requirement confirmation
+	// waits on if that window matters.
+	refusal := store.staleCandidate(item)
 	switch {
 	case item.CommitSHA == "":
 		publication, publishError = publicationNoChanges, "No committed changes to publish."
@@ -193,6 +200,9 @@ func (store *agentRunStore) publishResult(ctx context.Context, runID string, pus
 		publication, publishError = publicationPushFailed, "Git could not push the branch; the local diff is still available."
 	case !pushed:
 		publication, publishError = publicationPushFailed, "The worker did not publish the branch; the local diff is still available."
+	case refusal != "":
+		// The push outcome above is recorded first; the refusal only replaces the pull request creation.
+		publication, publishError = publicationAwaitingAuthority, refusal
 	default:
 		pull, err := store.createPullRequest(ctx, item)
 		if err != nil {
@@ -220,7 +230,7 @@ func (store *agentRunStore) publishResult(ctx context.Context, runID string, pus
 		if number > 0 {
 			item.PullRequestNumber, item.PullRequestURL = number, pullURL
 		}
-		return 0, ""
+		return 0, refusal
 	})
 	if status != 0 {
 		if status == http.StatusInternalServerError {
@@ -286,16 +296,11 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "no active delivery delegation lets "+input.AsDelegate+" publish from this repository", http.StatusForbidden)
 			return
 		}
-		// #632: a delegate never publishes a candidate planned against a superseded requirement. Checked before the run
-		// lock, since planOf locks the graph store. ponytail: a revision confirmed between this check and the write is
-		// missed; the delegated merge re-checks.
-		if plan, _, planned := store.graphs.planOf(before); planned && before.GraphID != "" {
-			if stale := store.graphs.staleRequirementOf(plan); stale != "" {
-				http.Error(w, staleCandidateProblem(stale), http.StatusConflict)
-				return
-			}
-		}
 	}
+	// #632: nobody (person, local operator or delegate) publishes a candidate planned against a superseded requirement.
+	// Computed before the locks, since planOf takes the graph lock, and reported only after the access checks;
+	// publishResult re-checks just before GitHub is called.
+	staleProblem := store.staleCandidate(before)
 	update := func(item *agentRun) (int, string) {
 		switch {
 		case !access.allows(item.Repository):
@@ -305,6 +310,8 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 		case item.GraphID != "" && (store.graphs == nil || store.graphs.graphs[item.GraphID] == nil ||
 			!store.graphs.mayRead(access, store.graphs.graphs[item.GraphID])):
 			return http.StatusNotFound, "agent run not found"
+		case staleProblem != "":
+			return http.StatusConflict, staleProblem
 		case item.Status != "succeeded" || item.CommitSHA != input.CandidateSHA:
 			return http.StatusConflict, "the candidate changed or the run has not completed"
 		case item.GraphID != "" && item.Verification != workerapi.VerificationPassed:
@@ -390,6 +397,9 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	item, status, message = store.publishResult(r.Context(), runID, true, false)
+	if status == 0 && item.Publication != publicationPublished && message != "" {
+		status = http.StatusConflict
+	}
 	if status != 0 {
 		http.Error(w, message, status)
 		return
