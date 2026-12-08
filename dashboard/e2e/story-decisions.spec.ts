@@ -68,7 +68,15 @@ test('Live proposals show their record and approve into an existing Objective', 
   await expect(card('Rate cache')).toHaveClass(/rejected/);
 
   const approveAs = proposals.getByRole('radiogroup', { name: 'Approve Courier rates as' });
-  await expect(approveAs.getByRole('radio', { name: 'Create new item' })).toBeChecked();
+  // #789: no target is preselected, so Approve cannot create a new Objective by accident.
+  await expect(approveAs.getByRole('radio', { name: 'Create new item' })).not.toBeChecked();
+  await expect(approveAs.getByRole('radio', { name: 'Add to existing Objective' })).not.toBeChecked();
+  const approveCourier = proposals.getByRole('button', { name: /^Approve proposal: Courier rates/ });
+  await expect(approveCourier).toBeDisabled();
+  await expect(approveCourier).toHaveText('Choose a target to approve');
+  await approveAs.getByRole('radio', { name: 'Create new item' }).check();
+  await expect(approveCourier).toBeEnabled();
+  await expect(approveCourier).toHaveText('Create new Objective');
   const revisions = proposals.getByRole('list', { name: 'Requirement revisions Courier rates will link' });
   await expect(revisions).toContainText('Quote courier rates per order · links revision 2');
   await approveAs.getByRole('radio', { name: 'Add to existing Objective' }).check();
@@ -76,6 +84,8 @@ test('Live proposals show their record and approve into an existing Objective', 
   await proposals.getByRole('combobox', { name: 'Existing Objective for Courier rates' }).click();
   await page.getByRole('option', { name: `Payments · ${seeded.payments.slice(0, 8)}` }).click();
   await expect(revisions).toContainText('links revision 2');
+  await expect(approveCourier).toHaveText('Add to Payments');
+  await expect(approveCourier).toHaveAccessibleName('Approve proposal: Courier rates (Add to Payments)');
   await page.screenshot({ path: testInfo.outputPath('story-decisions-desktop.png'), fullPage: true });
   await proposals.getByRole('button', { name: 'Approve proposal: Courier rates' }).click();
   await expect(card('Courier rates')).toContainText('Approved by local');
@@ -95,6 +105,7 @@ test('Live approval shows the server message when the proposal changed since it 
   const seeded = await seedStory(page);
   await openStories(page, seeded.productID);
   const proposals = page.getByRole('region', { name: 'Objective proposals of Checkout decisions' });
+  await proposals.getByRole('radiogroup', { name: 'Approve Courier rates as' }).getByRole('radio', { name: 'Create new item' }).check();
   await expect(proposals.getByRole('button', { name: 'Approve proposal: Courier rates' })).toBeEnabled();
   // Someone else edits the proposal after this page read it.
   await page.evaluate(async ({ storyID, couriers }) => {
