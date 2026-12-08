@@ -29,6 +29,13 @@ flowchart LR
   Tab -->|"POST/PATCH /api/v1/stories/{id}/proposals[/{pid}] · split, merge, reject; POST as_delegate?"| API
   Tab -->|"POST /api/v1/stories/{id}/proposals/{pid}/approve"| API
   API -->|"objectiveStore.insert · requirement_refs pinned"| Objectives[(objectives.json)]
+  Tab -.->|"GET /api/v1/stories/{id}/requirements/{rid}/impact · read-only"| API
+  API -->|"delivering items: own refs, else nearest ancestor's · story_requirement_impact.go"| Objectives
+  API -->|"plans (requirement_refs frozen), graphs, integrate candidate"| Graphs[(work-graphs.json)]
+  API -->|"evidence on the integrate run"| Runs
+  API -->|"obligations by origin graph"| Obligations[(regression-obligations.json)]
+  Delegate[Delivery delegate] -->|"POST /api/v1/agent-runs/{id}/publish as_delegate · POST .../pulls/{n}/merge as_delegate"| Gate{plan frozen at revision in force?}
+  Gate -->|"no: 409 requirement … changed after this candidate's plan was approved"| Delegate
 ```
 
 ## Behavior
@@ -189,6 +196,26 @@ flowchart LR
 - When a confirmed requirement is revised after approval, items approved at an older revision are listed as
   **changed since approval** with the revision they were approved at. Nothing is invalidated automatically. Unrelated
   requirements and their work are unaffected.
+- **Inherited requirements (#632).** A work item without `requirement_refs` of its own (a Task created by decomposition
+  or by hand under an Objective) delivers its nearest ancestor's refs. Staleness (acceptance refuses a stale item),
+  requirements assurance on delegated merge, the plan's requirement context and the specification and acceptance-check
+  prompts all use these delivered refs. Coverage still lists only items that cite the requirement directly; their
+  descendants are covered through them, and acceptance of a parent already waits for its open children.
+- A plan freezes the delivered refs it was proposed against as `requirement_refs`. A candidate is **stale** when one of
+  them is no longer the revision in force (plans proposed before this field are judged by their item's refs). A
+  delegate's publication (`POST /api/v1/agent-runs/{id}/publish` with `as_delegate`) and delegated merge answer 409
+  `requirement <id> changed after this candidate's plan was approved; re-plan against the revision in force`. A
+  pending (unconfirmed) revision changes nothing. After the owner approves the change into the work item (a proposal
+  approved with `objective_id`), the old candidate stays stale and a new plan against the new revision may be
+  published and merged by the delegate, still subject to the existing regression obligations. Person-initiated
+  publication and merge keep their behaviour; they have no staleness check.
+- **Change impact** (`GET /api/v1/stories/{id}/requirements/{rid}/impact`, read-only, story visibility) returns the
+  effective revision (0 when none is confirmed), undecided pending revisions, and every visible item delivering the
+  requirement (`inherited_from` names the ancestor) with the revision it was approved against, a stale flag, its
+  latest plans (frozen revision, status, stale), their WorkGraphs (status, queued or running units, integrated
+  candidate SHA, effective evidence on the integrate run) and the regression obligations each graph delivered. Plans
+  and graphs of repositories the caller may not read are omitted. Lists are bounded (100 items, 20 plans, 10 graphs,
+  50 obligations per graph) with `*_truncated` flags.
 
 ## Verification
 
@@ -197,6 +224,12 @@ flowchart LR
   (#631). `npm run test:e2e -- e2e/workspace-stories.spec.ts --grep "pending|Mock Stories"` checks the In force and
   pending blocks in Live (real control plane, pending revision appended to the response) and in Mock.
 
+- `go test ./cmd/zenchron -run TestRequirementChangeMakesDecomposedWorkAndItsCandidateStale -count=1` (#632): a Task
+  decomposed under an Objective inherits its requirement; a pending revision changes nothing; a confirmed one makes
+  the Task, its plan and its candidate stale (acceptance, delegated publication and delegated merge answer 409); the
+  impact report lists the Task, its graph, candidate, evidence and obligation, and answers 404 to a caller outside the
+  product; after the owner approves the change and the Task is re-planned, the new candidate needs the existing
+  regression obligation re-verified and then passes the delegated merge check.
 - `go test ./cmd/zenchron -run TestRequirementCoverage -count=1` and
   `npm run test:e2e -- e2e/requirement-coverage.spec.ts`: in delivery → accepted → delivered, then flagged after
   the requirement changes.
