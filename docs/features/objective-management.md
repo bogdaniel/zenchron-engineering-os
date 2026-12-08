@@ -14,7 +14,9 @@ flowchart LR
     User[Engineering user] --> Page["ObjectivesPage · objectives.tsx<br/>filters, views, create dialog"]
     Page --> Detail["ObjectiveDetail.tsx<br/>summary, tabs, editor, milestones"]
     Page -->|"Live: selected item and descendants"| Evidence["useObjectiveEvidence · objectiveEvidence.ts"]
-    Evidence -->|"GET /api/v1/objectives/{id}/plans (each item); GET /api/v1/work-graphs/{id} and /report (each plan's graph); GET /api/v1/stories/{id} (each pinned story)"| API
+    Evidence -->|"GET /api/v1/objectives/{id}/plans (each item, 4 at a time)"| API
+    Evidence -->|"GET /api/v1/work-graphs/{id} and /report (each plan's graph)"| API
+    Evidence -->|"GET /api/v1/stories/{id} (each pinned story)"| API
     Evidence -->|"Related PRs, Activity, Acceptance Criteria, Plans and WorkGraphs, child Task progress"| Detail
     Live -->|"capacity from created_at and acceptance or governed-merge times"| Page
     Page -->|reads| Source{"ObjectivesSource · objectivesView.ts"}
@@ -87,9 +89,9 @@ flowchart LR
 - The Live Plan tab keeps repository and workflow selection available while existing WorkGraph and plan history load;
   those recorded views show their own loading state.
 - Parts of the design the objective API does not hold say so in Live: Approval and Workflows read "Unavailable" in the
-  detail panel and "—" in the table; Blockers, Acceptance Criteria, Related PRs, Activity Feed, the Milestones,
-  Related PRs, and Activity tabs, Milestone Progress, and the capacity chart show "Unavailable" with the reason; the
-  favorite button is disabled with the reason. Plan Summary lists the target, created, and last-updated dates.
+  detail panel and "—" in the table; the Milestones tab says none are recorded; the favorite button is disabled with
+  the reason. Evidence the control plane does record is described under "Recorded delivery evidence" below. Plan
+  Summary lists the target, created, and last-updated dates.
 - A failed list request shows "Could not load objectives." with a retry and "—" in the KPI cards; fixtures are never
   shown in Live. Failed creates and edits show the server's message in the form.
 - A list request refused with 403 instead shows an alert, "You don't have access to these objectives.", with a hint
@@ -298,39 +300,45 @@ flowchart LR
   `npm run test:e2e -- e2e/objective-hierarchy.spec.ts --grep 'reparents'`.
 
 - Recorded delivery evidence (#630, Live): the selected item and every descendant are read through existing
-  endpoints only, at most four requests at a time: each item's plans, each approved plan's WorkGraph (`GET /api/v1/work-graphs/{id}`, archived
-  included) and delivery report, and each Story a requirement ref names. **Related PRs** lists every pull request a
-  WorkGraph unit, report or governed merge recorded, linked, with its state: Merged (governed merge, with who and when),
-  else the state GitHub reported in the delivery report (Open, Draft, Closed, Merged), else "Published" with "GitHub
-  state not observed". **Activity** lists, newest first and at most 50, plan proposals and approvals, WorkGraph starts
-  and finishes, handoffs, findings, decision requests and resolutions, publication authorizations, governed merges and
-  acceptances, each with its actor and time. **Acceptance Criteria** shows each pinned requirement revision with its
-  statement, acceptance criteria, story, the items delivering it (own or inherited, accepted or not) and "changed since
-  approval: now revision N" when a later revision is in force. The Plan tab adds **Plans and WorkGraphs**: one line per
-  item with its latest plan revision, approver, WorkGraph status and start and finish dates. **Blockers** names the
-  open dependencies or says none block the item. Each read keeps its outcome. A plan list answered 403 reads "plan not
-  visible to you" on the Plan tab and 404 or an empty list "no plan proposed"; a forbidden WorkGraph reads "WorkGraph not
-  visible to you" and a deleted one "WorkGraph no longer exists"; a forbidden Story reads "Story not visible to you" with no revision, a missing one "Story no longer
-  exists", and "Revision no longer recorded in the story" only when the Story was read without it. Related PRs, Activity,
-  Plans and WorkGraphs and the Milestone finish dates add "N records not visible to you" for 403 answers and "N records no
-  longer exist" for WorkGraphs or reports answered 404, and say a section is empty only when nothing was left out. The
-  Milestone finish-date notes count only the WorkGraphs left out, and the card says it is loading until the evidence
-  arrives. When no item's plans can be read the panel says "None of these items' plans could be read." with Retry. The rest still renders; only when no item's plans can be read, or a read fails otherwise, do the cards,
-  tabs and the Plan tab's **Plans and WorkGraphs** show the error with Retry. While these load the cards say so. The
-  latest plan of an item is its highest revision. **Blockers** says no open dependency blocks the item only when every
-  dependency is in the list read; a dependency the reader cannot see makes it say Unavailable. Milestones are not recorded for objectives, so the Milestones tab says "None recorded"; **Milestone
-  Progress** then shows the direct child Tasks with progress, status and WorkGraph finish date ("N of M Tasks
-  completed"). Mock keeps its fixtures and sends no request.
+  endpoints only, at most four requests at a time: each item's plans, each approved plan's WorkGraph
+  (`GET /api/v1/work-graphs/{id}`, archived included) and delivery report, and each Story a requirement ref names.
+  - **Related PRs** lists every pull request a WorkGraph unit, report or governed merge recorded, linked, with its
+    state: Merged (governed merge, with who and when), else the state GitHub reported in the delivery report (Open,
+    Draft, Closed, Merged), else "Published" with "GitHub state not observed".
+  - **Activity** lists, newest first and at most 50, plan proposals and approvals, WorkGraph starts and finishes,
+    handoffs, findings, decision requests and resolutions, publication authorizations, governed merges and
+    acceptances, each with its actor and time.
+  - **Acceptance Criteria** shows each pinned requirement revision with its statement, acceptance criteria, story, the
+    items delivering it (own or inherited, accepted or not) and "changed since approval: now revision N" when a later
+    revision is in force.
+  - The Plan tab adds **Plans and WorkGraphs**: one line per item with its highest plan revision, approver, WorkGraph
+    status and start and finish dates.
+  - **Blockers** names the open dependencies. It says none block the item only when every dependency is in the list
+    read; a dependency the reader cannot see makes it say Unavailable.
+  - Milestones are not recorded for objectives, so the Milestones tab says "None recorded"; **Milestone Progress**
+    shows the direct child Tasks with progress, status and WorkGraph finish date ("N of M Tasks completed").
+  - Each read keeps its outcome. A plan list answered 403 reads "plan not visible to you"; 404 or an empty list reads
+    "no plan proposed". A WorkGraph answered 403 reads "WorkGraph not visible to you", and 404 "WorkGraph no longer
+    exists". A Story answered 403 reads "Story not visible to you" with no revision, 404 "Story no longer exists", and
+    "Revision no longer recorded in the story" appears only when the Story was read without it.
+  - Related PRs, Activity and Plans and WorkGraphs add "N records not visible to you" for plans, WorkGraphs and reports
+    answered 403, and "N records no longer exist" for WorkGraphs and reports answered 404. They say a section is empty
+    only when nothing was left out. Milestone Progress has its own notes, which count only the WorkGraphs left out,
+    since only WorkGraphs give finish dates.
+  - While the evidence loads, the cards, tabs, Plans and WorkGraphs and Milestone Progress say so. When no item's plans
+    can be read ("None of these items' plans could be read.") or a read fails otherwise, all of them show the error
+    with Retry; Milestone Progress then shows no child rows.
+  - Mock keeps its fixtures and sends no request.
 - Objective Planning & Capacity (Live) plots, per week of the current quarter, cumulative items **Created** (creation
-  times, not plans; the series is named for that) and items whose
-  acceptance or governed merge was recorded; a note counts completed items with neither time, which are not plotted.
-  The card follows the list: while it loads it says so, a refused (403) or failed list shows that message, and an
-  empty list says there is nothing to plot; it never draws a chart of zeros for a list it could not read.
+  times, not plans; the series is named for that) and items whose acceptance or governed merge was recorded; a note
+  counts completed items with neither time, which are not plotted. The card follows the list: while it loads it says
+  so, a refused (403) or failed list shows that message, and an empty list says there is nothing to plot; it never
+  draws a chart of zeros for a list it could not read.
 - The detail panel scrolls when a tab is taller than the desktop frame, so the Structure tab's acceptance evidence,
   attestation checkbox and **Accept** button are reachable with the wheel above the pinned Milestone Progress card.
   Check: `cd dashboard && ZENCHRON_E2E_DASHBOARD_PORT=4199 npm run test:e2e -- e2e/objective-delivery-evidence.spec.ts`
-  (routed API, 1672×941 and 390×844: evidence in every tab, Accept fully in view and not covered after wheel scrolling,
-  load failure with Retry).
+  (routed API, 1672×941 and 390×844: evidence in every tab, 403 and 404 records, Accept fully in view and not covered
+  after wheel scrolling, load failure with Retry, Mock sends no evidence request).
 
 ## Verification
 

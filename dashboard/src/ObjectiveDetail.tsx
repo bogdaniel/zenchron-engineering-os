@@ -394,7 +394,6 @@ export function ObjectiveDetail({ item, details, source, ownerOptions, sampleDat
   </div>;
 }
 
-/** Sits under the detail panel whether or not an objective is selected. */
 /** Finish dates come from WorkGraphs; the ones left out are counted so a missing date is never unexplained. */
 function FinishDateNotes({ details }: { details: ObjectiveDetails }) {
   const hidden = details.finishDatesHidden ?? 0;
@@ -408,6 +407,7 @@ function FinishDateNotes({ details }: { details: ObjectiveDetails }) {
   </>;
 }
 
+/** Sits under the detail panel whether or not an objective is selected. */
 export function ObjectiveMilestones({ details }: { details: ObjectiveDetails | undefined }) {
   const milestones = details?.milestones ?? details?.childProgress;
   return <PanelCard className="objective-milestones-card" withBorder>
@@ -417,9 +417,12 @@ export function ObjectiveMilestones({ details }: { details: ObjectiveDetails | u
     {!details?.milestones && milestones && <p className="objective-milestones-note">
       No milestones are recorded for objectives;
       showing the progress of its direct child Tasks.</p>}
-    {details?.childProgress && <FinishDateNotes details={details} />}
-    {!details?.milestones && details?.pending?.loading ? <p className="objective-unavailable-note" role="status">
-      Loading recorded evidence…</p>
+    {details?.childProgress && !details.pending?.error && <FinishDateNotes details={details} />}
+    {!details?.milestones && details?.pending?.error ? <div className="objective-unavailable-note" role="alert">
+      <p>Could not load recorded evidence: {details.pending.error}</p>
+      <Button size="compact-xs" variant="light" onClick={details.pending.retry}>Retry</Button></div>
+      : !details?.milestones && details?.pending?.loading ? <p className="objective-unavailable-note" role="status">
+        Loading recorded evidence…</p>
       : milestones ? <div className="objective-milestones-list">{milestones.map((milestone, index) =>
       <div key={`${milestone.title}-${index}`}>
       <span className="objective-milestone-flag">⚑</span><span className="objective-milestone-name">{milestone.title}</span>

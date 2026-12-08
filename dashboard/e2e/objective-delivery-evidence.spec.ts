@@ -249,14 +249,21 @@ test('Live related PRs only says records are hidden when every PR-bearing record
 });
 
 test('Live evidence is an error with Retry when no item\'s plans can be read', async ({ page }) => {
-  await routeSession(page, [item(parentID, 'Ceramics shop', { kind: 'objective', parent_id: '' })]);
-  await page.route(`**/api/v1/objectives/${parentID}/plans`, (route) => route.fulfill(forbidden));
+  await routeSession(page, [item(parentID, 'Ceramics shop', { kind: 'objective', parent_id: '' }),
+    item(catalogID, 'Catalog', { due_date: '2026-12-20' })]);
+  await page.route('**/api/v1/objectives/*/plans', (route) => route.fulfill(forbidden));
   await page.setViewportSize({ width: 1672, height: 941 });
   await open(page);
   await showTab(page, 'Plan');
   const failure = page.getByRole('region', { name: 'Plans and WorkGraphs' }).getByRole('alert');
   await expect(failure).toContainText("None of these items' plans could be read.");
   await expect(failure.getByRole('button', { name: 'Retry' })).toBeVisible();
+  // Milestone Progress (hidden while the Plan tab shows its work panel) shows the same failure, not due dates.
+  await showTab(page, 'Overview');
+  const milestones = page.locator('.objective-milestones-card');
+  await expect(milestones.getByRole('alert')).toContainText("None of these items' plans could be read.");
+  await expect(milestones.getByRole('alert').getByRole('button', { name: 'Retry' })).toBeVisible();
+  await expect(milestones.locator('.objective-milestones-list')).toHaveCount(0);
 });
 
 test('Live milestone progress says it is loading until the evidence arrives', async ({ page }) => {
