@@ -69,6 +69,9 @@ export function EngineeringKnowledge({ productID, mock = false }: {
       ? 'Engineering knowledge is denied or unavailable for this product.'
       : query.error instanceof Error ? query.error.message : 'Engineering knowledge could not be loaded.'}</p>;
   const data = query.data;
+  if (!data) return <p className="workspace-intelligence-note" role="status">
+    Engineering knowledge is not available yet.
+  </p>;
   const empty = !data.findings.length && !data.decisions.length && !data.regression_obligations.length;
   if (empty && data.complete) return <p className="workspace-intelligence-note">
     No engineering findings, decisions, or regression obligations are recorded.

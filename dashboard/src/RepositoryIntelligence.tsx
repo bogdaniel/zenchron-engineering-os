@@ -48,12 +48,15 @@ export function RepositoryIntelligence({ productID, mock = false }: { productID:
       ? 'Repository intelligence is denied or unavailable for this product.'
       : query.error instanceof Error ? query.error.message : 'Repository intelligence could not be loaded.'}</p>;
   const data = query.data;
+  if (!data) return <p className="workspace-intelligence-note" role="status">
+    Repository intelligence is not available yet.
+  </p>;
   if (!data.repositories.length) return <p className="workspace-intelligence-note">
     No accessible repositories have repository intelligence.
     {data.hidden_repositories > 0 && ` ${data.hidden_repositories} hidden by access policy.`}</p>;
   return <section className="workspace-intelligence-list" aria-label="Repository intelligence">
     {data.hidden_repositories > 0 && <p role="status">
-      {data.hidden_repositories} repository{data.hidden_repositories === 1 ? '' : 'ies'} hidden by access policy.
+      {data.hidden_repositories} {data.hidden_repositories === 1 ? 'repository' : 'repositories'} hidden by access policy.
     </p>}
     {data.repositories.map((repository) => <article key={repository.project_id}>
       <h4>{repository.repository}</h4>

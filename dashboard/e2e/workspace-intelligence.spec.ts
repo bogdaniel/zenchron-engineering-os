@@ -46,6 +46,10 @@ async function routeWorkspace(page: Page, state:
   'populated' | 'empty' | 'denied' | 'error' | 'incomplete' | 'loading') {
   const pending: (() => void)[] = [];
   const waitForRelease = () => new Promise<void>((resolve) => pending.push(resolve));
+  let repositoryHeld!: () => void;
+  let knowledgeHeld!: () => void;
+  const repositoryWaiting = new Promise<void>((resolve) => { repositoryHeld = resolve; });
+  const knowledgeWaiting = new Promise<void>((resolve) => { knowledgeHeld = resolve; });
   await page.route('**/api/v1/**', (route) => route.fulfill(json([])));
   await page.route('**/api/v1/auth/session', (route) => route.fulfill(json({
     authenticated: true, local: true, login: 'Local workspace',
@@ -64,8 +68,11 @@ async function routeWorkspace(page: Page, state:
     worker_name: 'Worker', last_seen: timestamp, worker_status: 'online',
   }])));
   await page.route('**/api/v1/products/*/repository-intelligence', (route) => {
-    if (state === 'loading') return waitForRelease().then(() => route.fulfill(json({ product_id: productID,
-      generated_at: timestamp, repositories: [repository], hidden_repositories: 0 })));
+    if (state === 'loading') {
+      repositoryHeld();
+      return waitForRelease().then(() => route.fulfill(json({ product_id: productID,
+        generated_at: timestamp, repositories: [repository], hidden_repositories: 0 })));
+    }
     if (state === 'denied') return route.fulfill(json({ error: 'not found' }, 404));
     if (state === 'error') return route.fulfill(json({ error: 'unavailable' }, 503));
     return route.fulfill(json({ product_id: productID, generated_at: timestamp,
@@ -73,7 +80,10 @@ async function routeWorkspace(page: Page, state:
         ...(state === 'populated' ? [unknownFreshnessRepository] : [])], hidden_repositories: 0 }));
   });
   await page.route('**/api/v1/products/*/engineering-knowledge', (route) => {
-    if (state === 'loading') return waitForRelease().then(() => route.fulfill(json(knowledge)));
+    if (state === 'loading') {
+      knowledgeHeld();
+      return waitForRelease().then(() => route.fulfill(json(knowledge)));
+    }
     if (state === 'denied') return route.fulfill(json({ error: 'not found' }, 404));
     if (state === 'error') return route.fulfill(json({ error: 'unavailable' }, 503));
     if (state === 'empty') return route.fulfill(json({ ...knowledge, findings: [], decisions: [],
@@ -81,7 +91,10 @@ async function routeWorkspace(page: Page, state:
     return route.fulfill(json(state === 'incomplete' ? { ...knowledge, complete: false,
       incomplete_reason: 'some archived graphs are not indexed' } : knowledge));
   });
-  return () => pending.splice(0).forEach((release) => release());
+  return {
+    waitUntilBothRequestsAreHeld: () => Promise.all([repositoryWaiting, knowledgeWaiting]),
+    release: () => pending.splice(0).forEach((release) => release()),
+  };
 }
 
 for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 }]) {
@@ -142,13 +155,14 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
 
   test(`workspace intelligence exposes loading at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    const release = await routeWorkspace(page, 'loading');
+    const loading = await routeWorkspace(page, 'loading');
     await page.goto('/?mode=live#workspace');
+    await loading.waitUntilBothRequestsAreHeld();
     await page.getByRole('button', { name: 'Repos', exact: true }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Loading repository intelligence' })).toBeVisible();
     await page.getByRole('button', { name: 'Knowledge', exact: true }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Loading engineering knowledge' })).toBeVisible();
-    release();
+    loading.release();
     await page.getByRole('button', { name: 'Repos', exact: true }).click();
     await expect(page.getByText('Availability: admitted').first()).toBeVisible();
     await page.getByRole('button', { name: 'Knowledge', exact: true }).click();
