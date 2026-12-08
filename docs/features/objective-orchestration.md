@@ -26,7 +26,8 @@ flowchart LR
   DeliveryReport -->|"Export JSON"| ReportDownload[Report projection]
   Plans -->|workflow mode compiled| Compiler[workflow_compile.go]
   Plans -->|workflow mode guidance, version-pinned prompt| Planner[read-only planner run]
-  Compiler --> Validate["orchestration_plan.go<br/>problems: incl. a review unit of the integrate unit"]
+  Compiler --> Validate["orchestration_plan.go<br/>problems: incl. a review unit of the integrate unit<br/>and no path owned by two unordered producers"]
+  Plans -->|"approve only if each reviewer's provider is ready<br/>with sandboxed_commands on the graph's worker"| Readiness
   Validate -->|profile/persona versions and private prompt snapshots| Pins[Approved plan revision]
   Plans --> Graphs[(work-graphs.json<br/>plans, graphs, messages)]
   Graphs <--> Reconcile["work_graph_reconcile.go<br/>admit, frontier, project"]
@@ -158,6 +159,17 @@ flowchart LR
   `worker.json` entry to add. Workers report this per checkout in the heartbeat (`verification`: `configured` or
   `missing`); an older worker that does not report it is not refused. A missing GitHub permission refuses the same way
   ([GitHub capabilities](github-capabilities.md)).
+- A produce unit may list the repository paths it changes in `owns` (files, directories ending in `/`, or
+  `path.Match` patterns; at most 32 clean relative paths of 200 bytes). A proposal in which two produce units that no
+  `depends_on` path orders both own a path, or a path inside the other's directory or matching the other's pattern,
+  is invalid with a problem naming both units and the path (#797). Units without `owns` are not checked, and only a
+  produce unit may own paths. Two overlapping patterns are detected only when one matches the other.
+- Approval refuses with 409, before any run, when a review unit's profile provider is not reported ready with
+  `sandboxed_commands` on the graph's worker: the reviewer could not run Git or checks in the candidate's worktree
+  (#794). The refusal names the unit, profile, provider and worker.
+- Not checked mechanically: whether instructions ask for handoff content beyond the handoff limits, since that is not
+  decidable from the plan text, and whether every producer has its own review; the review of the integrated candidate
+  stays required.
 
 ### WorkGraph
 
@@ -302,6 +314,8 @@ Focused Go tests, through the HTTP API with a fake GitHub (`go test ./cmd/zenchr
 |---|---|
 | `TestConflictingFindingsAskAPersonInsteadOfSpendingAttempts`, `TestUnrelatedFindingsAreNotEscalated` | A second reviewer's finding after the producer addressed the first one raises a decision request instead of a remediation pass, spends no attempt, survives a restart, and after the resolution the producer and its reviewers work with the decision (#731) |
 | `TestPlanApprovalRefusesWithoutVerificationOnTheWorker`, `TestPlanWithoutIntegrationIsApprovedWithoutVerification` | A worker reporting no verify commands refuses approval of an integrating plan with no run queued; a configured, unreported or unknown setup, or a plan without integration, is not refused (#703). The worker's report: `go test ./cmd/zenchron-worker -run TestHeartbeatReportsVerificationSetup` |
+| `TestPlanRefusesUnorderedProducersOwningTheSamePath` | Unordered producers owning the same file, a file in the other's directory, or a file matching the other's pattern are refused at proposal with no run queued; ordered, disjoint or undeclared ownership is accepted; escaping paths and ownership on a review unit are refused (#797) |
+| `TestPlanApprovalRefusesReviewersWithoutSandboxedCommands` | A reviewer provider that is not ready or lacks sandboxed commands on the worker refuses approval with no run queued; a ready sandboxed provider is not refused (#794) |
 | `TestObjectiveRunsParallelProducersThroughReviewRemediationIntegrationAndOnePullRequest` | Two producers leased together, exact-commit review, routed finding, remediation on the same run, stale verdict discarded, fresh review, exact merge inputs, publication only after the final review, one PR |
 | `TestProducerIsNotCompleteWithoutAnAdmittedHandoff` | A successful exit is not completion; attempts bound the retries; dependents are blocked |
 | `TestWorkGraphRecoversAfterRestartWithoutQueueingWorkTwice` | Restart recovery and adoption of an unrecorded run |
