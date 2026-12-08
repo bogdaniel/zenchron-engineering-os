@@ -80,17 +80,21 @@ sequenceDiagram
   The sandbox lets the agent read it, not write it, so the agent cannot commit; the worker commits in the checkout as
   before and removes the copy after the provider stops.
 - **The worker's Git trusts only the checkout.** The worktree is agent-writable, including its `.git` link. Before
-  the worker's Git reads a reused worktree, and again after the provider stops, the worker rewrites `.git` from the
+  the worker's Git reads a reused worktree, after the provider stops, right before the commit, and after verification
+  (which runs repository code outside the sandbox) before checking and pushing a candidate, the worker rewrites `.git` from the
   checkout's own record (`<common dir>/worktrees/<run id>/gitdir`), removing a directory, symbolic link, or
   `gitdir:` file the agent put there; a worktree the checkout does not record is refused. So filter drivers,
   fsmonitor commands, and hooks the agent configured in a Git directory of its own never run in the worker's Git.
 - **Offline npm cache.** When the base commit has `package-lock.json` files (outside `node_modules`), the worker runs
   `npm ci --ignore-scripts` for each, from the base commit's `package.json` and lockfile only, in a scratch directory
-  with empty user and global npm configuration and no `npm_config_*` variables, into
+  inside the project's cache (not the shared temporary directory), with empty user and global npm configuration and no
+  `npm_config_*` variables, into
   `<root>-npm-caches/<project id>`. npm checks every package against the lockfile's integrity hash; a lockfile
   already cached is skipped. A lockfile that cannot be cached refuses the run with the npm error. The provider gets
   `npm_config_cache` pointing at the cache, `npm_config_offline=true`, and no user configuration; the sandbox lets it
-  read the cache, not write it, and denies other projects' caches. No network is opened for the agent. Node.js
+  read the cache, not write it, and denies other projects' caches.
+- **Temporary directory.** Each attempt gets `<root>/<run id>.tmp`, emptied at the start and removed at the end and by
+  cleanup; it is the only place outside the worktree the sandbox lets the run write. No network is opened for the agent. Node.js
   installed inside the home directory (nvm) cannot start in the sandbox; the run then reports that in its events.
 - **Creation.** `prepareWorktree` is called only from the run pipeline. It validates the run branch and base branch
   with `git check-ref-format`, then runs `git worktree add`. A worktree that already exists on the run branch is

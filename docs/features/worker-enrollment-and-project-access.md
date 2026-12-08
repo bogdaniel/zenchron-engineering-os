@@ -210,8 +210,11 @@ attempt fails instead of running beside it. Two attempts therefore never write t
 lists under `environment` in the worker configuration. Tokens in the developer's shell do not reach an agent.
 
 **Filesystem.** Both providers get the same rules from the worker: the worktree is writable (read-only without
-`code.write`), the temporary directory is writable, and these are unreadable: every home directory (`/Users`, `/home`,
-`/root`), mounted volumes (`/Volumes`, `/mnt`, `/media`, `/srv`), the CLIs' configuration directories, and every
+`code.write`), the run's own temporary directory `<root>/<run id>.tmp` is writable (the provider's `TMPDIR`, `TMP`,
+and `TEMP` point at it; the shared system temporary directory is not writable), and these are unreadable: every home
+directory (`/Users`, `/home`, `/root`), mounted volumes (`/Volumes`, `/mnt`, `/media`, `/srv`), the CLIs'
+configuration directories, the control plane's `ZENCHRON_DATA_DIR`, `ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH`, and
+`ZENCHRON_ACCESS_FILE` when set, the managed installation (`ZENCHRON_MANAGED_HOME` or its default), and every
 checkout the worker serves. Operator `read_paths` are re-allowed inside them. Network access is off for model-run
 commands.
 
@@ -241,14 +244,15 @@ are readable, not writable, even when the root is inside the temporary directory
 |---|---|---|
 | Settings and file access | Uses the worker's filesystem profile | Loads operator user settings only; project and local settings in the agent-writable worktree are excluded. File tools are limited to the worktree by Claude Code's permission layer; outside paths are refused |
 | Commands (tests, builds) | Always sandboxed by Codex with the worker's permission profile | Only for profiles with `code.write` and `tests.run`, inside Claude Code's sandbox with `failIfUnavailable`, so a missing sandbox stops the run instead of running the shell unconfined |
-| How the boundary is established on a machine | At worker start a self-test runs a command under `codex sandbox` with a run's rules in a run location laid out as the worker lays one out. Confidential files, another run's worktree, and another project's npm cache are created only after the command started. Codex is reported not ready unless every one of them is unreadable, a write into another run fails (`reason: sandbox self-test failed`), and `git status` and a write succeed in the worktree (`reason: sandbox self-test could not run Git in a run location`) | The shell is offered only on macOS with Seatbelt; otherwise the provider reports `sandboxed_commands: false` and edits files without running anything |
+| How the boundary is established on a machine | At worker start a self-test runs a command under `codex sandbox` with a run's rules in a run location laid out as the worker lays one out, in a directory of the worktrees root named like a run so no run can read it. It also tries the other run's files under the root's name in capitals and under `/var` for `/private/var`. Confidential files, another run's worktree, and another project's npm cache are created only after the command started. Codex is reported not ready unless every one of them is unreadable, a write into another run fails (`reason: sandbox self-test failed`), and `git status` and a write succeed in the worktree (`reason: sandbox self-test could not run Git in a run location`) | The shell is offered only on macOS with Seatbelt, and only after the same self-test passed at worker start: a short `haiku` model run is asked to run the probe script in Claude Code's sandbox with a run's settings. If the model does not run it, or anything leaks, the provider reports `sandboxed_commands: false` and edits files without running anything; the test is not retried until the worker restarts |
 | macOS (tested: Codex 0.173.0, Claude Code 2.1.330) | Verified by the self-test, by `codex sandbox` tests, and by live runs | Verified by live runs for both the file-tool and the sandboxed-shell profile, including files created after start |
 | Linux | The self-test decides at worker start; not exercised by this project's tests | No shell: patterns would be expanded once at start |
 | Windows | Not supported: the worker's process control is POSIX-only | Not supported |
 
 Still readable by a sandboxed command, by design or by limitation, and therefore not to be treated as confidential on
 a worker machine: system directories such as `/etc` and `/usr`, other directories outside the denied roots (for
-example `/opt` and `/Library`), and the system temporary directory, which is shared by all runs on the worker.
+example `/opt` and `/Library`), and the system temporary directory, which runs can read but no longer write; the
+worker keeps its own scratch files in the worktrees root or the project's npm cache instead.
 
 Verification commands are not sandboxed. They are the operator's own commands, run with the reduced environment under
 the guard, but they execute repository code, including code the agent just wrote, with the developer's filesystem
