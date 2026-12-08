@@ -555,6 +555,10 @@
 .workflow-router-variable span { color: #aaa5b9; font-size: 8px; }
 .workflow-preview-config { display: grid; gap: 7px; color: #aaa5b9; font-size: 9px; }
 .workflow-preview-config > header { display: flex; min-height: 22px; align-items: center; justify-content: space-between; color: #e2ddea; font-size: 10px; }
+/* Chromium's sub-pixel text smoothing paints the final glyph's coloured fringe 1px past the text box. When these rows
+   move during load, that pixel falls outside the repainted box and stale fringes stay behind, so CI screenshots
+   differed run to run. The extra pixel keeps the fringe inside the box Chromium repaints. */
+.workflow-unavailable-value { padding-right: 1px; }
 .workflow-preview-select,
 .workflow-preview-budget label > span,
 .workflow-preview-retry label > span,
