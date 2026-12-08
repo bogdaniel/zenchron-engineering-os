@@ -10,8 +10,10 @@
     --metric-label-size: 14px;
     --metric-value-size: 30px;
   }
-  /* The search shares the topbar flow; it shrinks before the greeting wraps or the top actions overlap it. */
+  /* The search shares the topbar flow next to the top actions, as in the mock; it shrinks before the greeting wraps
+     or the top actions overlap it. */
   .overview-shell .greeting { flex-shrink: 0; }
+  .overview-shell .topbar > .search-box { margin-right: 0; }
 }
 .overview-layout .greeting { margin-left: 3px; transform: translateY(-1px); }
 .overview-layout .search-box input:disabled { opacity: 1; border-color: #37304d; background: linear-gradient(135deg, #211e34, #171626); box-shadow: inset 0 1px #ffffff0a, 0 4px 18px #0004; }
