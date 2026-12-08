@@ -2,6 +2,11 @@ import { useState } from 'react';
 import { Button } from '@mantine/core';
 import type { OrchestrationSource, RecoveryProposal, WorkGraph } from './orchestration';
 
+/** Whether the plan that will be proposed admits the unit's candidate: the label follows the plan, not the summary. */
+function reused(proposal: RecoveryProposal, key: string) {
+  return Boolean(proposal.plan.units.find((unit) => unit.key === key)?.from_run);
+}
+
 /** Targeted recovery of a failed or cancelled graph (#279): reuse accepted candidates, re-run the rest. */
 export function GraphRecoveryProposal({ graph, source }: { graph: WorkGraph; source: OrchestrationSource }) {
   const [proposal, setProposal] = useState<RecoveryProposal>();
@@ -33,7 +38,7 @@ export function GraphRecoveryProposal({ graph, source }: { graph: WorkGraph; sou
         review checks the result. The proposal still needs approval.</p>
       <ul className="work-units" aria-label="Recovery of each unit">
         {proposal.units.map((unit) => <li className="work-unit" key={unit.key}>
-          <b>{unit.key} · {unit.reuse ? 'Reused' : 'Runs again'}</b>
+          <b>{unit.key} · {reused(proposal, unit.key) ? 'Reused' : 'Runs again'}</b>
           <span className="work-unit-reason">{unit.reason}</span>
         </li>)}
       </ul>

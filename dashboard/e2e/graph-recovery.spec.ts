@@ -39,7 +39,7 @@ const recovery = { graph_id: graphID, project_id: projectID,
     { key: 'integrate', kind: 'integrate', reuse: false, reason: 'combines the recovered candidates again' },
   ] };
 
-async function mockFailedGraph(page: Page, recoveryStatus = 200) {
+async function mockFailedGraph(page: Page, recoveryStatus = 200, answer: unknown = recovery) {
   const proposals: unknown[] = [];
   await page.route('**/api/v1/**', (route) => route.fulfill(json([])));
   await page.route('**/api/v1/auth/session', (route) => route.fulfill(json({ authenticated: true, local: true, login: 'E2E' })));
@@ -49,7 +49,7 @@ async function mockFailedGraph(page: Page, recoveryStatus = 200) {
     git_remote: 'github.com/acme/platform', worker_id: workerID, worker_name: 'dev-laptop', last_seen: now, worker_status: 'online' }])));
   await page.route('**/api/v1/work-graphs', (route) => route.fulfill(json([graph])));
   await page.route(`**/api/v1/work-graphs/${graphID}/recovery-plan`, (route) => recoveryStatus === 200
-    ? route.fulfill(json(recovery)) : route.fulfill({ status: recoveryStatus, body: 'only a failed or cancelled work graph can be recovered' }));
+    ? route.fulfill(json(answer)) : route.fulfill({ status: recoveryStatus, body: 'only a failed or cancelled work graph can be recovered' }));
   await page.route(`**/api/v1/objectives/${objectiveID}/plans`, (route) => {
     if (route.request().method() === 'GET') return route.fulfill(json([plan]));
     proposals.push(route.request().postDataJSON());
@@ -86,4 +86,13 @@ test('a refused recovery plan is reported and nothing is proposed', async ({ pag
   await recoveryPanel.getByRole('button', { name: 'Propose recovery plan' }).click();
   await expect(recoveryPanel.getByRole('alert')).toHaveText('Could not load the recovery plan (409)');
   expect(proposals).toEqual([]);
+});
+
+test('each unit is labelled by the plan that will be proposed, not by the summary', async ({ page }) => {
+  const disagreeing = { ...recovery, plan: { ...recovery.plan, units: units } };
+  await mockFailedGraph(page, 200, disagreeing);
+  const recoveryPanel = await openPlan(page);
+  await recoveryPanel.getByRole('button', { name: 'Propose recovery plan' }).click();
+  await expect(recoveryPanel.getByRole('list', { name: 'Recovery of each unit' }).getByRole('listitem').first())
+    .toHaveText(/api · Runs again/);
 });
