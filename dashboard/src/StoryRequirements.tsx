@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Badge, Button } from '@mantine/core';
+import { Badge, Button, Textarea } from '@mantine/core';
 import { authorName } from './authorName';
 import { PassDecision, passStatusLabel } from './PassDecision';
 import { ReadOnlyRunRequest } from './ReadOnlyRunRequest';
-import { confirmedRevision, pendingRevision, storyRequest, storySchema } from './storiesData';
+import { confirmedRevision, pendingRevision, shortID, storyRequest, storySchema } from './storiesData';
 import type { Requirement, Story } from './storiesData';
 
 type Revision = Requirement['revisions'][number];
@@ -37,9 +37,37 @@ function ConflictingRevisions({ inForce, pending }: { inForce: Revision; pending
   </div>;
 }
 
+/**
+ * A person's rewording of a requirement (#790). It is saved as a proposed revision, so a confirmed revision stays in
+ * force beside it until a person confirms the new wording.
+ */
+function ReviseRequirement({ revision, saving, onSave, onCancel }: { revision: Revision; saving: boolean;
+  onSave: (statement: string, criteria: string[]) => void; onCancel: () => void }) {
+  const [statement, setStatement] = useState(revision.statement);
+  const [criteria, setCriteria] = useState(revision.acceptance_criteria.join('\n'));
+  const lines = criteria.split('\n').map((line) => line.trim()).filter(Boolean);
+  const unchanged = statement.trim() === revision.statement
+    && lines.join('\n') === revision.acceptance_criteria.join('\n');
+  return <form className="story-requirement-revise" onSubmit={(event) => {
+    event.preventDefault();
+    onSave(statement.trim(), lines);
+  }}>
+    <Textarea size="xs" label="Revised wording" value={statement} required maxLength={2000} autosize minRows={2}
+      onChange={(event) => setStatement(event.currentTarget.value)} />
+    <Textarea size="xs" label="Acceptance criteria, one per line" value={criteria} autosize minRows={2}
+      description="Up to 10 criteria, 500 characters each." onChange={(event) => setCriteria(event.currentTarget.value)} />
+    <div className="story-requirement-actions">
+      <Button type="submit" size="compact-xs" loading={saving} disabled={!statement.trim() || unchanged}>
+        Propose revision</Button>
+      <Button size="compact-xs" variant="subtle" disabled={saving} onClick={onCancel}>Cancel</Button>
+    </div>
+  </form>;
+}
+
 function RequirementCard({ story, item, onSaved }: { story: Story; item: Requirement; onSaved: (story: Story) => void }) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState('');
+  const [revising, setRevising] = useState(false);
   const current = item.revisions[item.revisions.length - 1];
   const inForce = confirmedRevision(item);
   const pending = pendingRevision(item);
@@ -48,23 +76,26 @@ function RequirementCard({ story, item, onSaved }: { story: Story; item: Require
   const head = inForce ?? current;
   const entries = new Map(story.entries.map((entry) => [entry.id, entry]));
 
-  async function decide(status: 'confirmed' | 'rejected') {
-    setSaving(status);
+  async function save(label: string, change: Record<string, unknown>) {
+    setSaving(label);
     setError('');
     try {
       onSaved(await storyRequest(`/api/v1/stories/${encodeURIComponent(story.id)}/requirements/${encodeURIComponent(item.id)}`,
-        storySchema, { status, expected_revision: item.revisions.length }, 'PATCH'));
+        storySchema, { ...change, expected_revision: item.revisions.length }, 'PATCH'));
+      setRevising(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save the decision.');
+      setError(cause instanceof Error ? cause.message : 'Could not save the requirement.');
     } finally {
       setSaving('');
     }
   }
+  const decide = (status: 'confirmed' | 'rejected') => void save(status, { status });
 
   return <li className="story-requirement">
     <div className="story-requirement-head">
       <Badge color={statusTone[head.status]} variant="light" size="xs">{head.status}</Badge>
       <Badge variant="outline" size="xs">{item.kind === 'functional' ? 'Functional' : 'Non-functional'}</Badge>
+      <code title={item.id}>{shortID(item.id)}</code>
       <small>{authorLabel(item.revisions[0].by, 'Proposed by AI', 'Recorded by')}
         {head.revision > 1 && ` · ${head.status} by ${authorName(head.by)}`} · revision {head.revision}</small>
     </div>
@@ -76,11 +107,18 @@ function RequirementCard({ story, item, onSaved }: { story: Story; item: Require
         {revision.revision === item.effective_revision && ' · in force'}: <q>{revision.statement}</q></li>)}</ol>
     </details>
     {error && <p role="alert" className="work-unit-failure">{error}</p>}
-    {(current.status === 'proposed' || current.status === 'conflicting') && <div className="story-requirement-actions">
-      <Button size="compact-xs" variant="light" color="teal" loading={saving === 'confirmed'} disabled={Boolean(saving)}
-        aria-label={`Confirm requirement: ${current.statement}`} onClick={() => void decide('confirmed')}>Confirm</Button>
-      <Button size="compact-xs" variant="subtle" color="red" loading={saving === 'rejected'} disabled={Boolean(saving)}
-        aria-label={`Reject requirement: ${current.statement}`} onClick={() => void decide('rejected')}>Reject</Button>
+    {revising && <ReviseRequirement revision={pending ?? head} saving={saving === 'revise'} onCancel={() => setRevising(false)}
+      onSave={(statement, criteria) => void save('revise',
+        { statement, acceptance_criteria: criteria, status: 'proposed' })} />}
+    {!revising && <div className="story-requirement-actions">
+      {(current.status === 'proposed' || current.status === 'conflicting') && <>
+        <Button size="compact-xs" variant="light" color="teal" loading={saving === 'confirmed'} disabled={Boolean(saving)}
+          aria-label={`Confirm requirement: ${current.statement}`} onClick={() => decide('confirmed')}>Confirm</Button>
+        <Button size="compact-xs" variant="subtle" color="red" loading={saving === 'rejected'} disabled={Boolean(saving)}
+          aria-label={`Reject requirement: ${current.statement}`} onClick={() => decide('rejected')}>Reject</Button>
+      </>}
+      <Button size="compact-xs" variant="subtle" disabled={Boolean(saving)}
+        aria-label={`Revise requirement: ${current.statement}`} onClick={() => setRevising(true)}>Revise</Button>
     </div>}
   </li>;
 }

@@ -37,8 +37,10 @@ type objectiveProposal struct {
 	RequirementRevisions map[string]int `json:"requirement_revisions,omitempty"`
 	Status               string         `json:"status"`
 	// Revision increments on every change; approve and edit require the revision the person reviewed.
-	Revision    int       `json:"revision"`
-	ProposedBy  string    `json:"proposed_by"`
+	Revision   int    `json:"revision"`
+	ProposedBy string `json:"proposed_by"`
+	// CreatedAt is when the proposal was made; zero for proposals stored before it was recorded.
+	CreatedAt   time.Time `json:"created_at,omitzero"`
 	DecidedBy   string    `json:"decided_by,omitempty"`
 	MergedInto  string    `json:"merged_into,omitempty"`
 	ObjectiveID string    `json:"objective_id,omitempty"`
@@ -104,7 +106,8 @@ func (item *story) addProposal(proposal objectiveProposal) error {
 	if err != nil {
 		return err
 	}
-	proposal.ID, proposal.Status, proposal.Revision, proposal.UpdatedAt = id, proposalProposed, 1, time.Now().UTC()
+	now := time.Now().UTC()
+	proposal.ID, proposal.Status, proposal.Revision, proposal.CreatedAt, proposal.UpdatedAt = id, proposalProposed, 1, now, now
 	proposal.Title = strings.TrimSpace(proposal.Title)
 	item.pinRevisions(&proposal)
 	item.Proposals = append(item.Proposals, proposal)
