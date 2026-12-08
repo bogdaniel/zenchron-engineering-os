@@ -1,4 +1,4 @@
-import { Button, Menu, Modal, TextInput } from '@mantine/core';
+import { ActionIcon, Button, Menu, Modal, TextInput } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
@@ -178,16 +178,16 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
       </div>
       <nav className="reviews-tabs" aria-label="Review sections">
         {queueTabs.filter(([key]) => source.sections.includes(key)).map(([key, label, Icon]) => <button type="button" key={key}
-          aria-pressed={activeTab === key} className={activeTab === key ? 'selected' : ''} onClick={() => openQueue(key)}>
+          aria-pressed={activeTab === key} className={activeTab === key ? 'reviews-tab selected' : 'reviews-tab'} onClick={() => openQueue(key)}>
           <Icon size={13} aria-hidden="true" />{label}{tabCounts[key] && <small>{tabCounts[key]}</small>}
         </button>)}
         {shortcutTabs.map(([key, label, target, Icon]) => <button type="button" key={key} aria-pressed={activeTab === key}
-          className={activeTab === key ? 'selected' : ''} onClick={() => { setActiveTab(key); setDetailTab(target); }}>
+          className={activeTab === key ? 'reviews-tab selected' : 'reviews-tab'} onClick={() => { setActiveTab(key); setDetailTab(target); }}>
           <Icon size={13} aria-hidden="true" />{label}
         </button>)}
         <span className="reviews-tab-spacer" />
         <Menu withinPortal position="bottom-end">
-          <Menu.Target><Button className="reviews-filter reviews-preview-filter" variant="default" aria-label="Review date range"
+          <Menu.Target><Button className="reviews-filter reviews-preview-filter" variant="surface" aria-label="Review date range"
             disabled={!source.dateRange} title={source.dateRange ? undefined : 'Open items are listed without a date filter'}>
             {source.dateRange ? <>Last {source.dateRange.days} Days</> : 'All Dates'} <IconChevronDown size={13} />
           </Button></Menu.Target>
@@ -195,7 +195,7 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
             onClick={() => source.dateRange?.choose(days)}>Last {days} Days</Menu.Item>)}</Menu.Dropdown>
         </Menu>
         <Menu withinPortal position="bottom-end">
-          <Menu.Target><Button className="reviews-filter reviews-preview-filter" variant="default" aria-label="Review repository"
+          <Menu.Target><Button className="reviews-filter reviews-preview-filter" variant="surface" aria-label="Review repository"
             disabled={source.repositories.length < 2}
             title={source.repositories.length < 2 ? 'No other GitHub repository is connected' : undefined}>
             {source.repositoryLabel} <IconChevronDown size={13} />
@@ -208,7 +208,8 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
             }}>{repository.label}</Menu.Item>)}</Menu.Dropdown>
         </Menu>
         <Menu withinPortal position="bottom-end">
-          <Menu.Target><Button className="reviews-filter reviews-preview-filter" variant="default" aria-label="More review filters"><IconDots size={15} /></Button></Menu.Target>
+          <Menu.Target><ActionIcon className="reviews-filter reviews-preview-filter" variant="surface" size={27} aria-label="More review filters">
+            <IconDots size={15} /></ActionIcon></Menu.Target>
           <Menu.Dropdown><Menu.Item onClick={resetFilters}>Reset queue filters</Menu.Item></Menu.Dropdown>
         </Menu>
       </nav>

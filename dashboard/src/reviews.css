@@ -77,8 +77,10 @@
   font-weight: 650;
 }
 .reviews-metric strong.metric-unavailable { color: #a19bad; }
+/* Tabs and filters wrap onto a second line between phone and wide desktop widths instead of overflowing the page. */
 .reviews-tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 3px;
   margin: 5px 0 1px;
@@ -87,7 +89,7 @@
   border-radius: 9px;
   background: #14131f;
 }
-.reviews-tabs button {
+.reviews-tab {
   min-height: 28px;
   padding: 0 10px;
   border: 0;
@@ -98,27 +100,18 @@
   font-size: 12px;
   white-space: nowrap;
 }
-.reviews-tabs button.selected {
+.reviews-tab.selected {
   color: #f0eaff;
   background: linear-gradient(135deg, #7644b8, #512e8b);
   box-shadow: 0 0 12px #8f48d944;
 }
-.reviews-tabs button:disabled {
+.reviews-tab:disabled {
   opacity: 1;
 }
 .reviews-tab-spacer {
   flex: 1;
 }
-.reviews-filter.mantine-Button-root {
-  min-height: 27px;
-  height: 27px;
-  padding: 0 8px;
-  border-color: #353149;
-  color: #b8b2c6;
-  background: #1b1a28;
-  font-size: 12px;
-}
-.reviews-filter.mantine-Button-root[aria-label="More review filters"] { width: 27px; padding: 0; }
+.reviews-filter { --button-height: 27px; --button-padding-x: 8px; --button-fz: 12px; --button-color: #b8b2c6; }
 .reviews-filter svg {
   margin: 0 3px;
 }
@@ -172,6 +165,10 @@
 }
 .reviews-resize-handle:hover::before,
 .reviews-resize-handle:focus-visible::before { background: #9258da; }
+/* The panels stack below 1151px (useMediaQuery in reviews.tsx), so the handles turn horizontal at the same width.
+   Tying them to a 760px query left 1090px-tall handles that squeezed every stacked panel to zero height. */
+.is-stacked > .reviews-resize-handle { width: 100%; height: 8px; cursor: row-resize; }
+.is-stacked > .reviews-resize-handle::before { inset: 3px 0 auto; width: 100%; height: 2px; }
 .reviews-panel-heading {
   display: flex;
   justify-content: space-between;
@@ -207,15 +204,15 @@
   padding: 8px;
   color: #928ba0;
 }
-.reviews-queue-tools .mantine-InputWrapper-root { min-width: 0; flex: 1; }
-.reviews-queue-tools .mantine-Input-input {
+.reviews-queue-search { min-width: 0; flex: 1; }
+.reviews-queue-search-input {
   min-height: 29px;
   border-color: #353149;
   color: #c9c4d2;
   background: #1b1a28;
   font-size: 12px;
 }
-.reviews-queue-tools .mantine-Input-input::placeholder {
+.reviews-queue-search-input::placeholder {
   color: #827d93;
 }
 .reviews-queue-states {
@@ -367,6 +364,7 @@
   }
   .reviews-metric { height: auto; }
   .reviews-tabs {
+    flex-wrap: nowrap;
     overflow-x: auto;
   }
   .reviews-tabs > * { flex-shrink: 0; }
@@ -375,10 +373,4 @@
     display: none;
   }
   .reviews-tabs .reviews-preview-filter { display: inline-flex; }
-  .reviews-resize-handle {
-    width: 100%;
-    height: 8px;
-    cursor: row-resize;
-  }
-  .reviews-resize-handle::before { inset: 3px 0 auto; width: 100%; height: 2px; }
 }
