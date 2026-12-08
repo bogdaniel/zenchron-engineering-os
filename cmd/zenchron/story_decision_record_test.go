@@ -46,3 +46,27 @@ func TestPersonRewordingWaitsBesideConfirmedRevision(t *testing.T) {
 		t.Fatalf("reopening must take effect at once: %#v", got)
 	}
 }
+
+// #790: rejecting a person's rewording leaves the confirmed revision in force.
+func TestRejectedPersonRewordingKeepsConfirmedRevision(t *testing.T) {
+	harness := newGraphHarness(t)
+	item, confirmed, _ := proposalStory(t, harness)
+	path := "/api/v1/stories/" + item.ID + "/requirements/" + confirmed
+	decodeStory(t, harness.call(http.MethodPatch, path, `{"statement":"Eleven payment methods","status":"proposed","expected_revision":2}`))
+	rejected := decodeStory(t, harness.call(http.MethodPatch, path, `{"status":"rejected","expected_revision":3}`))
+	if got := rejected.Requirements[0].effective(); got.Revision != 2 || got.Statement != "Ten payment methods" {
+		t.Fatalf("rejecting the rewording must keep revision 2 in force: %#v", got)
+	}
+}
+
+// A person's wording edit without a status stays confirmed, as before #790.
+func TestPersonWordingEditWithoutStatusStaysConfirmed(t *testing.T) {
+	harness := newGraphHarness(t)
+	item, confirmed, _ := proposalStory(t, harness)
+	path := "/api/v1/stories/" + item.ID + "/requirements/" + confirmed
+	edited := decodeStory(t, harness.call(http.MethodPatch, path, `{"statement":"Eleven payment methods","expected_revision":2}`))
+	if got := edited.Requirements[0].effective(); got.Revision != 3 || got.Status != requirementConfirmed ||
+		got.Statement != "Eleven payment methods" {
+		t.Fatalf("an edit without status must stay confirmed and in force: %#v", got)
+	}
+}
