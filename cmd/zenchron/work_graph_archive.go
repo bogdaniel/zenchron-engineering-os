@@ -162,13 +162,23 @@ func (store *workGraphStore) graphLocked(id string) (graph *workGraph, archived 
 		}
 		return item, true, nil
 	}
-	var item workGraph
-	exists, err := loadStateFileWithLimit(filepath.Join(store.archiveDir, id+".json"), &item, maxGraphStateFileSize)
+	item, exists, err := readArchivedGraphRecord(store.archiveDir, id)
 	if err == nil && !exists {
 		err = fmt.Errorf("its record is missing")
 	}
 	if err != nil {
 		return nil, true, fmt.Errorf("read archived work graph %s: %w", id, err)
+	}
+	return item, true, nil
+}
+
+// readArchivedGraphRecord reads one archived graph's record from archiveDir; exists is false when it has none. It
+// touches no store state, so a reader can call it after releasing store.mu.
+func readArchivedGraphRecord(archiveDir, id string) (*workGraph, bool, error) {
+	var item workGraph
+	exists, err := loadStateFileWithLimit(filepath.Join(archiveDir, id+".json"), &item, maxGraphStateFileSize)
+	if err != nil || !exists {
+		return nil, exists, err
 	}
 	return &item, true, nil
 }
