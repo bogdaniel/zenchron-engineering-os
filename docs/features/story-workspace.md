@@ -36,7 +36,7 @@ flowchart LR
   API -->|"obligations by origin graph"| Obligations[(regression-obligations.json)]
   Publisher[Person, local operator or delivery delegate] -->|"POST /api/v1/agent-runs/{id}/publish · POST /api/v1/projects/{id}/pull-requests/{n}/merge"| Gate{plan frozen at revision in force?}
   Gate -->|"no: 409 requirement … changed after this candidate's plan was approved"| Publisher
-  Gate -->|"re-checked with no lock held just before the GitHub pull request or merge call"| GitHub[GitHub API]
+  Gate -->|"re-checked with no lock held as the last step before the GitHub pull request or merge call"| GitHub[GitHub API]
 ```
 
 ## Behavior
@@ -213,8 +213,9 @@ flowchart LR
   pending (unconfirmed) revision changes nothing. After the owner approves the change into the work item (a proposal
   approved with `objective_id`), the old candidate stays stale and a new plan against the new revision may be
   published and merged, still subject to the existing regression obligations. Staleness is re-checked with no lock
-  held immediately before GitHub is asked to create the pull request or merge, so a change confirmed after a publish
-  was authorized leaves the run unpublished with that message as its pull request error.
+  held as the last step before GitHub is asked to create the pull request or merge, so a change confirmed after a
+  publish was authorized leaves the run unpublished with that message as its pull request error; a change confirmed
+  during the GitHub request itself is not caught. A failed or missing push is still recorded as such.
 - **Change impact** (`GET /api/v1/stories/{id}/requirements/{rid}/impact`, read-only, story visibility) returns the
   effective revision (0 when none is confirmed), undecided pending revisions, and every visible item delivering the
   requirement (`inherited_from` names the ancestor) with the revision it was approved against, a stale flag, its

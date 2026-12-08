@@ -232,48 +232,59 @@ func TestRequirementChangeMakesDecomposedWorkAndItsCandidateStale(t *testing.T) 
 // published it 1.4 s later. Staleness binds every publisher, and a requirement change confirmed after publication was
 // authorized still stops the pull request before GitHub is called.
 func TestStaleCandidateIsPublishedByNobody(t *testing.T) {
-	harness, item, confirmed, _, _ := inheritingTask(t)
-	harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
-		unitJSON("integrate", unitIntegrate, "", "api"), unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
-	harness.handOff(harness.claimUnit("api"), commit(1), "api")
-	integration := harness.claimUnit("integrate")
-	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Output: "Merged.",
-		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
-	harness.verdict(harness.claimUnit("check"), commit(4), `{"review":{"verdict":"accept"}}`)
-	publish := func() *httptest.ResponseRecorder {
-		return harness.call(http.MethodPost, "/api/v1/agent-runs/"+integration.ID+"/publish", `{"candidate_sha":"`+commit(4)+`"}`)
-	}
-	// The local operator authorizes publication while the plan is current; the worker is asked to push the branch.
-	if response := publish(); response.Code != http.StatusAccepted {
-		t.Fatalf("authorize publication of the current candidate = %d %s", response.Code, response.Body.String())
-	}
-	// Before the worker reports the pushed branch, the owner confirms a change to the inherited requirement.
-	stories := harness.store.stories
-	stories.mu.Lock()
-	stored := stories.items[item.ID]
-	if problems := stored.admitDiscovery(discoveryResult{Requirements: []proposedRequirement{{Statement: "Ten payment methods; unpaid orders expire after 30 minutes",
-		Kind: "functional", Sources: stored.Requirements[0].Sources, Revises: confirmed}}}, agentRun{AgentName: "Analyst"},
-		storyDiscovery{RequirementRevisions: stored.requirementRevisions()}, stored.Entries); len(problems) != 0 {
-		t.Fatalf("revision refused: %v", problems)
-	}
-	stories.items[item.ID] = stored
-	stories.mu.Unlock()
-	if response := harness.call(http.MethodPatch, "/api/v1/stories/"+item.ID+"/requirements/"+confirmed,
-		`{"status":"confirmed","expected_revision":3}`); response.Code != http.StatusOK {
-		t.Fatalf("confirm the revision = %d %s", response.Code, response.Body.String())
-	}
-	want := "requirement " + confirmed[:8] + " changed after"
-	harness.report(harness.claimUnit("integrate"), workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9),
-		Output: "Merged.", Verification: workerapi.VerificationPassed, BranchPushed: true, Result: `{"integration":{}}`})
-	run, _ := harness.store.get(integration.ID)
-	if run.Publication == publicationPublished || run.PullRequestURL != "" || !strings.Contains(run.PullRequestError, want) {
-		t.Fatalf("the stale candidate was published once its branch was pushed: %s %q %q", run.Publication, run.PullRequestURL, run.PullRequestError)
-	}
-	// Retrying as the local operator is refused with the delegate's message.
-	if response := publish(); response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), want) {
-		t.Fatalf("local operator publish of the stale candidate = %d %s", response.Code, response.Body.String())
-	}
-	if run, _ = harness.store.get(integration.ID); run.Publication == publicationPublished || run.PullRequestURL != "" {
-		t.Fatalf("the stale candidate was published: %#v", run)
+	for _, pushFailed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("push failed %t", pushFailed), func(t *testing.T) {
+			harness, item, confirmed, _, _ := inheritingTask(t)
+			harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+				unitJSON("integrate", unitIntegrate, "", "api"), unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+			harness.handOff(harness.claimUnit("api"), commit(1), "api")
+			integration := harness.claimUnit("integrate")
+			harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Output: "Merged.",
+				Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
+			harness.verdict(harness.claimUnit("check"), commit(4), `{"review":{"verdict":"accept"}}`)
+			publish := func() *httptest.ResponseRecorder {
+				return harness.call(http.MethodPost, "/api/v1/agent-runs/"+integration.ID+"/publish", `{"candidate_sha":"`+commit(4)+`"}`)
+			}
+			// The local operator authorizes publication while the plan is current; the worker is asked to push the branch.
+			if response := publish(); response.Code != http.StatusAccepted {
+				t.Fatalf("authorize publication of the current candidate = %d %s", response.Code, response.Body.String())
+			}
+			// Before the worker reports the pushed branch, the owner confirms a change to the inherited requirement.
+			stories := harness.store.stories
+			stories.mu.Lock()
+			stored := stories.items[item.ID]
+			if problems := stored.admitDiscovery(discoveryResult{Requirements: []proposedRequirement{{Statement: "Ten payment methods; unpaid orders expire after 30 minutes",
+				Kind: "functional", Sources: stored.Requirements[0].Sources, Revises: confirmed}}}, agentRun{AgentName: "Analyst"},
+				storyDiscovery{RequirementRevisions: stored.requirementRevisions()}, stored.Entries); len(problems) != 0 {
+				t.Fatalf("revision refused: %v", problems)
+			}
+			stories.items[item.ID] = stored
+			stories.mu.Unlock()
+			if response := harness.call(http.MethodPatch, "/api/v1/stories/"+item.ID+"/requirements/"+confirmed,
+				`{"status":"confirmed","expected_revision":3}`); response.Code != http.StatusOK {
+				t.Fatalf("confirm the revision = %d %s", response.Code, response.Body.String())
+			}
+			want := "requirement " + confirmed[:8] + " changed after"
+			harness.report(harness.claimUnit("integrate"), workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9),
+				Output: "Merged.", Verification: workerapi.VerificationPassed, BranchPushed: !pushFailed, BranchPushFailed: pushFailed, Result: `{"integration":{}}`})
+			run, _ := harness.store.get(integration.ID)
+			// A failed push is still reported as one (graph reconciliation then retries the push); only a pushed branch
+			// shows the refusal in its place.
+			wantPublication, wantError := publicationAwaitingAuthority, want
+			if pushFailed {
+				wantPublication, wantError = run.Publication, "Git could not push the branch"
+			}
+			if run.Publication != wantPublication || run.Publication == publicationPublished || run.PullRequestURL != "" ||
+				!strings.Contains(run.PullRequestError, wantError) {
+				t.Fatalf("the stale candidate after the worker's report = %s %q %q", run.Publication, run.PullRequestURL, run.PullRequestError)
+			}
+			// Retrying as the local operator is refused with the delegate's message.
+			if response := publish(); response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), want) {
+				t.Fatalf("local operator publish of the stale candidate = %d %s", response.Code, response.Body.String())
+			}
+			if run, _ = harness.store.get(integration.ID); run.Publication == publicationPublished || run.PullRequestURL != "" {
+				t.Fatalf("the stale candidate was published: %#v", run)
+			}
+		})
 	}
 }

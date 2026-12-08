@@ -299,7 +299,6 @@ func (store *agentRunStore) delegatedMergeCheck(access requestAccess, delegate, 
 	return run, grant, ""
 }
 
-// staleCandidateProblem refuses a delegated step on a candidate planned against a requirement revision no longer in force.
 // staleCandidate returns why a WorkGraph candidate whose plan was approved against a superseded requirement may be
 // neither published nor merged by anyone, or "" (#632). planOf takes the graph lock, so callers hold no store lock.
 func (store *agentRunStore) staleCandidate(run agentRun) string {
@@ -329,6 +328,7 @@ func (registry *workerRegistry) staleMergeCandidate(repository string, number in
 	return registry.runs.staleCandidate(run)
 }
 
+// staleCandidateProblem refuses a step on a candidate planned against a requirement revision no longer in force.
 func staleCandidateProblem(requirementID string) string {
 	return "requirement " + requirementID + " changed after this candidate's plan was approved; re-plan against the revision in force"
 }

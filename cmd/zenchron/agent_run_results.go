@@ -173,7 +173,9 @@ func (store *agentRunStore) applyResult(item *agentRun, workerID string, input w
 }
 
 // publishResult records what happened to a successful run's branch and creates or reuses its pull
-// request. GitHub is called without holding the store lock.
+// request. GitHub is called without holding the store lock. A non-zero status means nothing was recorded. A stale
+// candidate (#632) is recorded as refused with status 0 and the refusal as the message, so a worker reporting its result
+// is not told the report failed; the publish handler turns that message into 409.
 func (store *agentRunStore) publishResult(ctx context.Context, runID string, pushed, pushFailed bool) (agentRun, int, string) {
 	store.mu.Lock()
 	item, exists := store.items[runID]
@@ -186,18 +188,21 @@ func (store *agentRunStore) publishResult(ctx context.Context, runID string, pus
 	}
 	attempt := item.Attempts
 	publication, publishError, number, pullURL := "", "", 0, ""
-	// #632: re-checked with no lock held, immediately before the GitHub side effect, so a requirement revision confirmed
-	// after the publish request was admitted still stops the pull request.
-	stale := store.staleCandidate(item)
+	// #632: re-checked with no lock held, after the push outcome is known and before the GitHub call, so a requirement
+	// revision confirmed after the publish request was admitted still stops the pull request. ponytail: a revision
+	// confirmed during the GitHub request itself is missed; hold a publication lease the requirement confirmation
+	// waits on if that window matters.
+	refusal := store.staleCandidate(item)
 	switch {
-	case stale != "":
-		publication, publishError = publicationAwaitingAuthority, stale
 	case item.CommitSHA == "":
 		publication, publishError = publicationNoChanges, "No committed changes to publish."
 	case pushFailed:
 		publication, publishError = publicationPushFailed, "Git could not push the branch; the local diff is still available."
 	case !pushed:
 		publication, publishError = publicationPushFailed, "The worker did not publish the branch; the local diff is still available."
+	case refusal != "":
+		// The push outcome above is recorded first; the refusal only replaces the pull request creation.
+		publication, publishError = publicationAwaitingAuthority, refusal
 	default:
 		pull, err := store.createPullRequest(ctx, item)
 		if err != nil {
@@ -225,7 +230,7 @@ func (store *agentRunStore) publishResult(ctx context.Context, runID string, pus
 		if number > 0 {
 			item.PullRequestNumber, item.PullRequestURL = number, pullURL
 		}
-		return 0, stale
+		return 0, refusal
 	})
 	if status != 0 {
 		if status == http.StatusInternalServerError {

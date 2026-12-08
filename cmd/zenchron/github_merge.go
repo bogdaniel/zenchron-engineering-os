@@ -185,7 +185,9 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 		return
 	}
 	// #632: no one merges a Zenchron-published candidate planned against a superseded requirement. Checked last, with
-	// no lock held, so a revision confirmed while GitHub was being read still stops the merge.
+	// no lock held, so a revision confirmed while GitHub was being read still stops the merge. ponytail: a revision
+	// confirmed during the merge-method read or the merge request itself is missed; reconcile the merged delivery
+	// against staleness, or lease the merge against confirmation, if that window matters.
 	if problem := registry.staleMergeCandidate(owner+"/"+repository, number); problem != "" {
 		http.Error(w, "merge refused: "+problem, http.StatusConflict)
 		return
