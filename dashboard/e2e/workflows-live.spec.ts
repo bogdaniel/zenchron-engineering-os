@@ -133,8 +133,8 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   ]);
   await page.locator('.workflow-canvas .workflow-node.agent-router').click();
   await expect(page.getByRole('textbox', { name: 'Node Name' })).toHaveValue('Agent Router');
-  // Linux CI alternates between two rasterizations of the right-aligned "Unavailable" values in the inspector (a
-  // one-pixel fringe on the last "e"); 4 pixels is that known noise and nothing more (approved by Bogdan).
+  // The right-aligned "Unavailable" values used to leave stale one-pixel text fringes (fixed with
+  // .workflow-unavailable-value); 4 pixels of anti-aliasing noise stay allowed (approved by Bogdan).
   await expect(page).toHaveScreenshot('workflow-live-populated-desktop.png', { animations: 'disabled', maxDiffPixels: 4 });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.workflow-mobile-overview')).toBeVisible();
