@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -17,6 +19,13 @@ func (harness *graphHarness) recoveryPlan(graphID string) (recoveryProposal, *ht
 	if response.Code == http.StatusOK {
 		if err := json.NewDecoder(strings.NewReader(response.Body.String())).Decode(&proposal); err != nil {
 			harness.t.Fatal(err)
+		}
+		// The decisions shown to a person must describe exactly the plan that would be proposed.
+		for index, unit := range proposal.Plan.Units {
+			if decision := proposal.Units[index]; decision.Key != unit.Key || decision.Reuse != (unit.FromRun != "") ||
+				decision.FromRun != unit.FromRun {
+				harness.t.Fatalf("decision %#v disagrees with proposed unit %s from_run %q", decision, unit.Key, unit.FromRun)
+			}
 		}
 	}
 	return proposal, response
@@ -198,5 +207,116 @@ func TestPlanRefusesAProducerThatDependsOnIntegration(t *testing.T) {
 		unitJSON("late", unitProduce, harness.second.ID, "integrate")))
 	if response.StatusCode != http.StatusBadRequest {
 		t.Fatalf("producer depending on integrate = HTTP %d, want 400", response.StatusCode)
+	}
+}
+
+func (harness *graphHarness) proposeRecovery(proposal recoveryProposal) (objectivePlan, *http.Response) {
+	harness.t.Helper()
+	body, err := json.Marshal(map[string]any{"project_id": proposal.ProjectID, "plan": proposal.Plan})
+	if err != nil {
+		harness.t.Fatal(err)
+	}
+	return harness.propose(string(body))
+}
+
+func (harness *graphHarness) cancelGraph(graphID string) {
+	harness.t.Helper()
+	if response := harness.call(http.MethodPost, "/api/v1/work-graphs/"+graphID+"/cancel", ""); response.Code != http.StatusOK {
+		harness.t.Fatalf("cancel = %d %s", response.Code, response.Body.String())
+	}
+}
+
+// A recovered graph that stops again is recovered from its own state: a unit admitted last time that has not handed
+// off again loses its from_run instead of keeping the earlier candidate.
+func TestRecoveryOfARecoveredGraphClearsARefusedFromRun(t *testing.T) {
+	harness := newGraphHarness(t)
+	first := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"),
+		unitJSON("integrate", unitIntegrate, "", "review-api"), unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+	api := harness.claimUnit("api")
+	harness.handOff(api, commit(1), "api")
+	harness.verdict(harness.claimUnit("review-api"), commit(1), `{"review":{"verdict":"accept"}}`)
+	harness.cancelGraph(first.ID)
+	proposal, _ := harness.recoveryPlan(first.ID)
+	plan, response := harness.proposeRecovery(proposal)
+	if response.StatusCode != http.StatusCreated {
+		t.Fatalf("propose recovery = %d", response.StatusCode)
+	}
+	second, status := harness.approve(plan.Revision)
+	if status != http.StatusCreated || second.unit("api").FromRun != api.ID {
+		t.Fatalf("approve recovery = %d, api %#v", status, second.unit("api"))
+	}
+	// The recovered graph is cancelled before the admitted unit hands off, so it has no candidate to reuse.
+	harness.cancelGraph(second.ID)
+
+	again, response2 := harness.recoveryPlan(second.ID)
+	if response2.Code != http.StatusOK {
+		t.Fatalf("second recovery = %d %s", response2.Code, response2.Body.String())
+	}
+	if decision := recoveryDecision(t, again, "api"); decision.Reuse || again.Plan.Units[0].FromRun != "" {
+		t.Fatalf("refused reuse kept from_run: %#v, unit %#v", decision, again.Plan.Units[0])
+	}
+}
+
+// An upstream candidate that started from a base other than the graph's is rejected, so it and everything built on it
+// run again.
+func TestRecoveryPlanRerunsAnInvalidatedUpstreamAndItsDependents(t *testing.T) {
+	harness := newGraphHarness(t)
+	graph := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"),
+		unitJSON("ui", unitProduce, harness.second.ID, "review-api"),
+		unitJSON("review-ui", unitReview, harness.reviewer.ID, "ui"),
+		unitJSON("integrate", unitIntegrate, "", "review-ui"), unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+	api := harness.claimUnit("api")
+	harness.handOff(api, commit(1), "api")
+	harness.verdict(harness.claimUnit("review-api"), commit(1), `{"review":{"verdict":"accept"}}`)
+	harness.handOff(harness.claimUnit("ui"), commit(2), "ui")
+	harness.verdict(harness.claimUnit("review-ui"), commit(2), `{"review":{"verdict":"accept"}}`)
+	harness.cancelGraph(graph.ID)
+	if proposal, _ := harness.recoveryPlan(graph.ID); !recoveryDecision(t, proposal, "ui").Reuse {
+		t.Fatalf("accepted chain was not reused: %#v", proposal.Units)
+	}
+	harness.store.mu.Lock()
+	moved := harness.store.items[api.ID]
+	moved.BaseCommit = commit(7)
+	harness.store.items[api.ID] = moved
+	harness.store.mu.Unlock()
+
+	proposal, _ := harness.recoveryPlan(graph.ID)
+	if decision := recoveryDecision(t, proposal, "api"); decision.Reuse || !strings.Contains(decision.Reason, "base other than") {
+		t.Fatalf("api on a rejected base = %#v", decision)
+	}
+	if decision := recoveryDecision(t, proposal, "ui"); decision.Reuse || !strings.Contains(decision.Reason, "builds on api") {
+		t.Fatalf("ui on a re-run upstream = %#v", decision)
+	}
+}
+
+// A recovery plan gets no authority of its own: propose refuses a from_run that is no longer admissible, and approval
+// on someone's behalf needs their delegation.
+func TestRecoveryPlanKeepsProposeAndApproveChecks(t *testing.T) {
+	harness := newGraphHarness(t)
+	graph := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"), unitJSON("ui", unitProduce, harness.second.ID),
+		unitJSON("integrate", unitIntegrate, "", "review-api", "ui"), unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+	harness.handOff(harness.claimUnit("api"), commit(1), "api")
+	ui := harness.claimUnit("ui")
+	harness.verdict(harness.claimUnit("review-api"), commit(1), `{"review":{"verdict":"accept"}}`)
+	harness.report(ui, workerapi.AgentRunResult{Status: "failed", Error: "provider crashed"})
+	proposal, _ := harness.recoveryPlan(graph.ID)
+
+	tampered := proposal
+	tampered.Plan.Units = append([]planUnit(nil), proposal.Plan.Units...)
+	tampered.Plan.Units[2].FromRun = ui.ID
+	if _, response := harness.proposeRecovery(tampered); response.StatusCode != http.StatusBadRequest {
+		t.Fatalf("recovery admitting a failed run = %d, want 400", response.StatusCode)
+	}
+
+	plan, response := harness.proposeRecovery(proposal)
+	if response.StatusCode != http.StatusCreated {
+		t.Fatalf("propose recovery = %d", response.StatusCode)
+	}
+	path := fmt.Sprintf("/api/v1/objectives/%s/plans/%d/approve?as_delegate=%s", harness.objectiveID, plan.Revision, url.QueryEscape(delegate))
+	if refused := harness.call(http.MethodPost, path, ""); refused.Code != http.StatusForbidden {
+		t.Fatalf("approval as an ungranted delegate = %d, want 403", refused.Code)
 	}
 }

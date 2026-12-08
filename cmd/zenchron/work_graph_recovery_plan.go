@@ -77,6 +77,8 @@ func (store *workGraphStore) recoveryPlan(w http.ResponseWriter, r *http.Request
 		case unitProduce:
 			decision.Reuse, decision.FromRun, decision.Reason = reused[unit.Key].Reuse, reused[unit.Key].FromRun, reused[unit.Key].Reason
 		}
+		// A unit admitted by an earlier recovery keeps no from_run unless its candidate is reused again now.
+		unit.FromRun = ""
 		if decision.Reuse {
 			unit.FromRun = decision.FromRun
 		}
