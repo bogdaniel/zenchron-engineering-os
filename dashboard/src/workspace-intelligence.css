@@ -18,4 +18,4 @@
 }
 .workspace-intelligence-badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .workspace-intelligence-list a { color: var(--mantine-color-violet-3); }
-.workspace-mock-bottom > .workspace-mock-card.engineering-knowledge { grid-column: 1 / -1; height: auto; }
+.workspace-mock-bottom.knowledge > .workspace-mock-card.engineering-knowledge { grid-column: 1 / -1; height: auto; }

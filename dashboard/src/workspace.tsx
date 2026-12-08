@@ -308,7 +308,8 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
               <RowTitle title={repository.name} detail={repository.detail} /><span className="workspace-mock-repo-branch">{repository.branch}</span></div>)}
             {repositories.more && (!showAll || repositories.allRows.length === repositories.rows.length) && <small>{repositories.more}</small>}</div>}
         </Card>
-        {selected && <Card className="repository-intelligence" title="Repository Intelligence"
+        {selected && (!designPreview || !cardIsHidden('repository-intelligence', ['Repos'])) && <Card
+          className="repository-intelligence" title="Repository Intelligence"
           description="Repository model, availability, freshness, and linked sources" icon={<IconCode size={15} />}
           hidden={cardIsHidden('repository-intelligence', ['Repos'])}>
           <RepositoryIntelligence productID={selected.id} mock={designPreview} />
@@ -399,7 +400,8 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
           rows={showAll ? knowledge.rows : knowledge.rows.slice(0, 5)} productRevision={knowledge.productRevision}
           organizationRevision={knowledge.organizationRevision} />}
       </Card>}
-      {selected && <Card className="engineering-knowledge" title="Engineering Knowledge"
+      {selected && (!designPreview || !cardIsHidden('engineering-knowledge', ['Knowledge'])) && <Card
+        className="engineering-knowledge" title="Engineering Knowledge"
         description="Recorded findings, decisions, and regression obligations" icon={<IconBook size={15} />}
         hidden={cardIsHidden('engineering-knowledge', ['Knowledge'])}>
         <EngineeringKnowledge productID={selected.id} mock={designPreview} />
