@@ -111,7 +111,7 @@ func (store *storyStore) requirementImpact(w http.ResponseWriter, r *http.Reques
 			Status: delivering.item.Status, ApprovedRevision: delivering.ref.Revision, InheritedFrom: delivering.inheritedFrom,
 			Stale: delivering.ref.Revision != agreed.Revision, Plans: []impactedPlan{}, Graphs: []impactedGraph{}}
 		if store.objectives.runs != nil && store.objectives.runs.graphs != nil {
-			store.objectives.runs.graphs.describeDelivery(access, &impacted, current.ID, agreed.Revision)
+			store.objectives.runs.graphs.describeDelivery(access, &impacted, current)
 		}
 		report.Items = append(report.Items, impacted)
 	}
@@ -121,8 +121,12 @@ func (store *storyStore) requirementImpact(w http.ResponseWriter, r *http.Reques
 // pendingRevisions are the revisions after the one in force that a person has not yet decided.
 func pendingRevisions(item requirement) []requirementRevision {
 	agreed := item.effective()
+	start := agreed.Revision
+	if agreed.Status != requirementConfirmed {
+		start = 0
+	}
 	pending := []requirementRevision{}
-	for _, revision := range item.Revisions[agreed.Revision:] {
+	for _, revision := range item.Revisions[start:] {
 		if revision.Status == requirementProposed || revision.Status == requirementConflicting {
 			pending = append(pending, revision)
 		}
@@ -165,13 +169,18 @@ func (store *objectiveStore) delivering(storyID, requirementID string) []deliver
 // deliveringAncestor is the ID of the nearest ancestor that carries the refs deliveredRefs returned for item.
 func deliveringAncestor(items map[string]objective, item objective) string {
 	for depth := 0; len(item.RequirementRefs) == 0 && item.ParentID != "" && depth < maxHierarchyDepth; depth++ {
-		item = items[item.ParentID]
+		parent, exists := items[item.ParentID]
+		if !exists {
+			return ""
+		}
+		item = parent
 	}
 	return item.ID
 }
 
 // describeDelivery fills the item's latest plans and their WorkGraphs, hiding those of repositories access may not read.
-func (store *workGraphStore) describeDelivery(access requestAccess, impacted *impactedItem, requirementID string, inForce int) {
+func (store *workGraphStore) describeDelivery(access requestAccess, impacted *impactedItem, current requirement) {
+	inForce := current.effective().Revision
 	store.mu.Lock()
 	plans := slices.Clone(store.plans[impacted.ID])
 	slices.Reverse(plans)
@@ -184,12 +193,14 @@ func (store *workGraphStore) describeDelivery(access requestAccess, impacted *im
 			impacted.PlansTruncated = true
 			break
 		}
-		frozen := impacted.ApprovedRevision
-		if index := slices.IndexFunc(plan.RequirementRefs, func(ref requirementRef) bool { return ref.RequirementID == requirementID }); index >= 0 {
+		// A plan proposed before plans froze revisions is judged as staleRequirementOf judges it.
+		frozen, stale := impacted.ApprovedRevision, impacted.Stale || confirmedAfter(current, plan.CreatedAt)
+		if index := slices.IndexFunc(plan.RequirementRefs, func(ref requirementRef) bool { return ref.RequirementID == current.ID }); index >= 0 {
 			frozen = plan.RequirementRefs[index].Revision
+			stale = frozen != inForce
 		}
 		impacted.Plans = append(impacted.Plans, impactedPlan{Revision: plan.Revision, Status: plan.Status,
-			RequirementRevision: frozen, Stale: frozen != inForce})
+			RequirementRevision: frozen, Stale: stale})
 		if plan.GraphID == "" {
 			continue
 		}

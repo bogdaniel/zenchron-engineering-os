@@ -397,15 +397,20 @@ func (store *objectiveStore) hasRequirements(id string) bool {
 }
 
 // staleRequirementOf returns the short ID of a requirement the plan was frozen at that is no longer the revision in
-// force, or "" (#632). A plan frozen before plans pinned revisions is judged by its item's delivered revisions.
+// force, or "" (#632). A plan proposed before plans froze revisions is judged by its item's delivered revisions, and is
+// also stale when one of them was confirmed after the plan was made: approving the change into the item must not make
+// the old candidate current.
 func (store *workGraphStore) staleRequirementOf(plan objectivePlan) string {
-	refs := plan.RequirementRefs
-	if len(refs) == 0 {
-		item, exists := store.objectives.get(plan.ObjectiveID)
-		if !exists {
-			return ""
-		}
-		refs = store.objectives.deliveredRefs(item)
+	if len(plan.RequirementRefs) > 0 {
+		return store.objectives.staleRefsUnlocked(plan.RequirementRefs)
 	}
-	return store.objectives.staleRefsUnlocked(refs)
+	item, exists := store.objectives.get(plan.ObjectiveID)
+	if !exists {
+		return ""
+	}
+	refs := store.objectives.deliveredRefs(item)
+	if stale := store.objectives.staleRefsUnlocked(refs); stale != "" {
+		return stale
+	}
+	return store.objectives.confirmedAfterUnlocked(refs, plan.CreatedAt)
 }

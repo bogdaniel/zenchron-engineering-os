@@ -145,6 +145,12 @@ func TestRequirementChangeMakesDecomposedWorkAndItsCandidateStale(t *testing.T) 
 	if publish.Code != http.StatusConflict || !strings.Contains(publish.Body.String(), want) {
 		t.Fatalf("delegated publish of the stale candidate = %d %s", publish.Code, publish.Body.String())
 	}
+	// A person's publication keeps its earlier rules: no staleness check, the existing pull request answers.
+	personal := harness.call(http.MethodPost, "/api/v1/agent-runs/"+old.ID+"/publish", `{"candidate_sha":"`+commit(4)+`"}`)
+	if personal.Code != http.StatusConflict || strings.Contains(personal.Body.String(), want) ||
+		!strings.Contains(personal.Body.String(), "already has a pull request") {
+		t.Fatalf("a person's publish of the stale candidate = %d %s", personal.Code, personal.Body.String())
+	}
 
 	// A person without access to the product sees no impact at all; one who sees the product but not the repository
 	// sees the item without its plans and graphs.
@@ -170,6 +176,19 @@ func TestRequirementChangeMakesDecomposedWorkAndItsCandidateStale(t *testing.T) 
 	}
 	if problem := mergeProblem(old); !strings.Contains(problem, want) {
 		t.Fatalf("the candidate planned before the change became mergeable: %q", problem)
+	}
+	// A plan saved before plans froze revisions is judged by when the revision in force was confirmed.
+	graphs := harness.store.graphs
+	graphs.mu.Lock()
+	for index := range graphs.plans[child.ID] {
+		graphs.plans[child.ID][index].RequirementRefs = nil
+	}
+	graphs.mu.Unlock()
+	if problem := mergeProblem(old); !strings.Contains(problem, want) {
+		t.Fatalf("a legacy plan's candidate became mergeable after the change was approved: %q", problem)
+	}
+	if _, report = impact(requestAccess{}); !childOf(report).Plans[0].Stale {
+		t.Fatalf("impact shows the legacy plan current: %#v", childOf(report).Plans)
 	}
 	harness.pullNumber, harness.pullHead = 24, commit(6)
 	current, _ := deliverChildCandidate(t, harness, commit(6), delegate)

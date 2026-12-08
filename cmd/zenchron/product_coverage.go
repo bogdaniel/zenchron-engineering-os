@@ -358,6 +358,30 @@ func (store *objectiveStore) staleRequirementUnlocked(item objective) string {
 	return store.staleRefsUnlocked(store.deliveredRefs(item))
 }
 
+// confirmedAfterUnlocked returns the short ID of the first ref whose revision in force was confirmed after at, or "".
+// It takes the story lock.
+func (store *objectiveStore) confirmedAfterUnlocked(refs []requirementRef, at time.Time) string {
+	stories := store.products.stories
+	if stories == nil {
+		return ""
+	}
+	stories.mu.Lock()
+	defer stories.mu.Unlock()
+	for _, ref := range refs {
+		requirement, found := stories.items[ref.StoryID].requirementByID(ref.RequirementID)
+		if found && confirmedAfter(requirement, at) {
+			return requirement.ID[:8]
+		}
+	}
+	return ""
+}
+
+// confirmedAfter reports whether the requirement's revision in force was confirmed after at.
+func confirmedAfter(item requirement, at time.Time) bool {
+	agreed := item.effective()
+	return agreed.Status == requirementConfirmed && agreed.At.After(at)
+}
+
 // staleRefsUnlocked takes the story lock for staleRefLocked.
 func (store *objectiveStore) staleRefsUnlocked(refs []requirementRef) string {
 	if stories := store.products.stories; stories != nil {

@@ -202,7 +202,9 @@ flowchart LR
   prompts all use these delivered refs. Coverage still lists only items that cite the requirement directly; their
   descendants are covered through them, and acceptance of a parent already waits for its open children.
 - A plan freezes the delivered refs it was proposed against as `requirement_refs`. A candidate is **stale** when one of
-  them is no longer the revision in force (plans proposed before this field are judged by their item's refs). A
+  them is no longer the revision in force. A plan proposed before this field is judged by its item's delivered refs and
+  is also stale when one of them was confirmed after the plan was created, so approving the change into the item does
+  not make its old candidate current. A
   delegate's publication (`POST /api/v1/agent-runs/{id}/publish` with `as_delegate`) and delegated merge answer 409
   `requirement <id> changed after this candidate's plan was approved; re-plan against the revision in force`. A
   pending (unconfirmed) revision changes nothing. After the owner approves the change into the work item (a proposal
