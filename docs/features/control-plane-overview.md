@@ -14,7 +14,9 @@ dark-gradient finish in both modes, with the icon about 16px and the placeholder
 hint 13px from its right edge. The field is a button that opens a Mantine Spotlight page search; ⌘K or Ctrl+K opens
 the same search from any page and any width, including phones where the header field is hidden. Typing filters the ten
 pages, Enter or a click goes to the selected page through the same navigation as the sidebar (so unsaved Settings
-still ask first), and a query with no match shows “No pages match your search.”. On Overview the search stays in the header flow and shrinks before it can overlap the
+still ask first), and a query with no match shows “No pages match your search.”. The shell is a Mantine `AppShell`: its navbar is the sidebar,
+whose links are Mantine `NavLink`s marked `aria-current="page"` when active, and AppShell offsets the main area by the
+sidebar width. Below 761px the same navbar becomes the phone brand row and fixed bottom tab bar from the mock. On Overview the search stays in the header flow and shrinks before it can overlap the
 top actions, including the signed-in **Sign out** button. Its notification menu identifies the missing preview data in Mock and the
 unavailable notification source in Live; the control plane has no notification feed or event store.
 
@@ -22,7 +24,7 @@ unavailable notification source in Live; the control plane has no notification f
 
 ```mermaid
 flowchart LR
-    Browser[Desktop or mobile browser] --> Shell[Shared React app shell<br/>Navigation + type scale]
+    Browser[Desktop or mobile browser] --> Shell[Mantine AppShell<br/>Navbar of NavLinks · phone bottom tab bar]
     Shell --> PageSearch[Header search field<br/>button · ⌘K / Ctrl+K]
     PageSearch -->|opens| Spotlight[Mantine Spotlight<br/>ten pages · filter · Enter]
     Spotlight -->|goToPage #page| Shell

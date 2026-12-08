@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MantineProvider, Menu, SegmentedControl, Text } from '@mantine/core';
+import { AppShell, MantineProvider, Menu, SegmentedControl, Text } from '@mantine/core';
 import { dashboardTheme } from './theme';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
@@ -41,6 +41,8 @@ const pageIDs = [
   'settings', 'login',
 ];
 type DashboardMode = 'mock' | 'live';
+/** Below this width (px) the sidebar becomes the phone layout's brand row and bottom tab bar (style.css, max-width 760px). */
+const sidebarBreakpoint = 761;
 const localDevelopment = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
 /**
  * Mock exists for local development only: a local address starts in Mock and honours `?mode=mock|live`.
@@ -340,7 +342,7 @@ function App() {
     window.scrollTo(0, 0);
     setActivePage(page);
   };
-  const navigatePage = (event: React.MouseEvent<HTMLAnchorElement>, href: string) => {
+  const navigatePage = (event: React.MouseEvent<HTMLElement>, href: string) => {
     if (!pageIDs.includes(href.slice(1))) return;
     event.preventDefault();
     goToPage(href);
@@ -418,10 +420,12 @@ function App() {
   </div>;
   return (
     <MantineProvider defaultColorScheme="dark" theme={dashboardTheme}>
-      <div className={`app-shell ${activePage}-shell${activePage === 'overview' ? ' overview-layout' : ''}${loginRoute ? '' : ' sample-data'}`} id="overview">
+      <AppShell className={`app-shell ${activePage}-shell${activePage === 'overview' ? ' overview-layout' : ''}${loginRoute ? '' : ' sample-data'}`} id="overview"
+        navbar={{ width: 'var(--sidebar-width)', breakpoint: sidebarBreakpoint, collapsed: { mobile: false } }}
+        transitionDuration={0}>
         <Sidebar activePage={activePage} showSignIn={mode === 'mock'} modeSwitch={modeSwitch('mode-switch')} onNavigate={navigatePage} />
 
-        <main className="main-content">
+        <AppShell.Main><div className="main-content">
           <header className="topbar">
             {activePage === 'reports' ? <div className="greeting reports-greeting">
                 <IconChartBar size={22} aria-hidden="true" />
@@ -544,8 +548,8 @@ function App() {
             />
           ) : null}
           </PageErrorBoundary>
-        </main>
-      </div>
+        </div></AppShell.Main>
+      </AppShell>
     </MantineProvider>
   );
 }
