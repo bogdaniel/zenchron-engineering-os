@@ -93,7 +93,7 @@ func TestPlanApprovalFailsClosedWhenTheSourceCheckFails(t *testing.T) {
 func TestPlanApprovalRefusesAPlanWithoutASourceBaseline(t *testing.T) {
 	harness := newGraphHarness(t)
 	// An older worker reports no checkout commit, so the plan cannot be bound to the code it was prepared against.
-	body := `{"name":"worker","providers":[{"id":"codex-cli","version":"1.2.3","ready":true}],"projects":[{"id":"` +
+	body := `{"name":"worker","providers":[{"id":"codex-cli","version":"1.2.3","ready":true,"sandboxed_commands":true}],"projects":[{"id":"` +
 		testProjectID + `","name":"platform","branch":"main","git_remote":"github.com/acme/platform"}]}`
 	if response := harness.call(http.MethodPut, "/api/v1/workers/"+testWorkerID+"/heartbeat", body); response.Code != http.StatusOK {
 		t.Fatalf("heartbeat = HTTP %d", response.Code)

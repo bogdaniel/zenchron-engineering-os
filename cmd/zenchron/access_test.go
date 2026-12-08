@@ -114,7 +114,7 @@ func (harness *accessHarness) user(login, method, path, body string) *httptest.R
 }
 
 func (harness *accessHarness) heartbeat(workerID, token, projects string) int {
-	body := `{"name":"worker-` + workerID[:4] + `","providers":[{"id":"codex-cli","version":"1","ready":true}],"projects":[` + projects + `]}`
+	body := `{"name":"worker-` + workerID[:4] + `","providers":[{"id":"codex-cli","version":"1","ready":true,"sandboxed_commands":true}],"projects":[` + projects + `]}`
 	return harness.worker(http.MethodPut, "/api/v1/workers/"+workerID+"/heartbeat", token, body).Code
 }
 

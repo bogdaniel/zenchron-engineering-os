@@ -66,6 +66,8 @@ type planUnit struct {
 	// FromRun admits an existing candidate (#723): a produce unit continues that run's branch and commit instead of
 	// starting over, and the plan's reviews and integration judge the result like any other candidate.
 	FromRun string `json:"from_run,omitempty"`
+	// Owns lists the repository paths a produce unit changes (#797); unordered producers may not share one.
+	Owns []string `json:"owns,omitempty"`
 }
 
 // planProposal is the part of a plan a planner model or an operator writes. Nothing in it executes
@@ -181,6 +183,9 @@ func (proposal *planProposal) problems(agents map[string]agentProfile) []string 
 		if unit.FromRun != "" && (unit.Kind != unitProduce || !validHexID(unit.FromRun)) {
 			add("unit %q: from_run admits an existing candidate into a produce unit and must be a run id", unit.Key)
 		}
+		if problem := ownsProblem(*unit); problem != "" {
+			add("%s", problem)
+		}
 	}
 	if len(problems) > 0 {
 		return problems
@@ -200,7 +205,7 @@ func (proposal *planProposal) problems(agents map[string]agentProfile) []string 
 	if cycle := dependencyCycle(proposal.Units); len(cycle) > 0 {
 		return append(problems, "dependencies form a cycle through "+strings.Join(cycle, ", "))
 	}
-	return proposal.assignmentProblems(units, agents)
+	return append(proposal.ownershipProblems(units), proposal.assignmentProblems(units, agents)...)
 }
 
 // assignmentProblems checks what each kind of unit may depend on and who may execute it. The
