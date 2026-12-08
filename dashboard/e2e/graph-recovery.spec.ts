@@ -72,7 +72,7 @@ for (const viewport of [{ name: 'desktop', width: 1672, height: 941 }, { name: '
     await recoveryPanel.getByRole('button', { name: 'Propose recovery plan' }).click();
     const decisions = recoveryPanel.getByRole('list', { name: 'Recovery of each unit' });
     await expect(decisions.getByRole('listitem')).toHaveText([/api · Reused/, /review-api · Runs again/,
-      /ui · Runs again — has no handed-off candidate/, /integrate · Runs again/]);
+      /ui · Runs again.*has no handed-off candidate/, /integrate · Runs again/]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await recoveryPanel.getByRole('button', { name: 'Propose this recovery plan' }).click();
     await expect(recoveryPanel.getByRole('button', { name: 'Propose recovery plan' })).toBeVisible();

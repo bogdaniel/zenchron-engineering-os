@@ -33,8 +33,8 @@ export function GraphRecoveryProposal({ graph, source }: { graph: WorkGraph; sou
         review checks the result. The proposal still needs approval.</p>
       <ul className="work-units" aria-label="Recovery of each unit">
         {proposal.units.map((unit) => <li className="work-unit" key={unit.key}>
-          <b>{unit.key}</b> · {unit.reuse ? 'Reused' : 'Runs again'}
-          <span className="work-unit-reason"> — {unit.reason}</span>
+          <b>{unit.key} · {unit.reuse ? 'Reused' : 'Runs again'}</b>
+          <span className="work-unit-reason">{unit.reason}</span>
         </li>)}
       </ul>
       <Button size="xs" color="violet" loading={busy} onClick={() => void propose()}>Propose this recovery plan</Button>
