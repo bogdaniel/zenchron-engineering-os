@@ -251,16 +251,21 @@ button:disabled, input:disabled {
 @media (min-width: 1201px) and (max-width: 1600px) {
   .reports-greeting + .search-box { width: 180px; flex-basis: 180px; }
 }
-.search-box input {
-  color: #eee;
-  font-size: 12px;
+.search-box-input {
   border-color: #37304d;
   border-radius: 21px;
   background: linear-gradient(135deg, #211e34, #171626);
   box-shadow: inset 0 1px #ffffff0a, 0 4px 18px #0004;
+  text-align: start;
 }
-.search-box input::placeholder {
+.search-box-input:hover { border-color: #4a4166; }
+.search-box-input:focus-visible { outline: 2px solid #c491ff; outline-offset: 2px; }
+.search-box-placeholder {
+  overflow: hidden;
   color: #77738d;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .search-box kbd {
   display: inline-flex;

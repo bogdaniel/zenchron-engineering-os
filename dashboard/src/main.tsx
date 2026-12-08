@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MantineProvider, Menu, SegmentedControl, Text, TextInput } from '@mantine/core';
-import { useMediaQuery } from '@mantine/hooks';
+import { MantineProvider, Menu, SegmentedControl, Text } from '@mantine/core';
 import { dashboardTheme } from './theme';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
@@ -28,6 +27,7 @@ import { ReportsPage } from './reports';
 import { WorkspacePage } from './workspace';
 import { OverviewPage } from './OverviewPage';
 import { Sidebar } from './Sidebar';
+import { PageSearch } from './PageSearch';
 import { PageHeading } from './PageHeading';
 import { PanelCard } from './PanelCard';
 import { PageErrorBoundary } from './PageErrorBoundary';
@@ -40,11 +40,6 @@ const pageIDs = [
   'overview', 'objectives', 'workflows', 'agents', 'projects', 'workspace', 'reviews', 'integrations', 'reports',
   'settings', 'login',
 ];
-const searchablePages = [
-  ['Overview', 'overview'], ['Objectives', 'objectives'], ['Workflows', 'workflows'], ['Agents', 'agents'],
-  ['Projects', 'projects'], ['Product Workspace', 'workspace'], ['Reviews', 'reviews'], ['Integrations', 'integrations'],
-  ['Reports', 'reports'], ['Settings', 'settings'],
-] as const;
 type DashboardMode = 'mock' | 'live';
 const localDevelopment = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
 /**
@@ -130,10 +125,6 @@ function App() {
     refetchInterval: (query) => ['checking', 'building', 'verifying', 'waiting_for_runs', 'activating']
       .includes(query.state.data?.state ?? '') ? 2000 : 30_000,
   });
-  const [searchTerm, setSearchTerm] = useState('');
-  const [searchOpen, setSearchOpen] = useState(false);
-  // Matches the compact header breakpoint in style.css, where the search is too narrow for the mock's insets.
-  const isCompactHeader = useMediaQuery('(max-width: 1150px)');
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const [settingsHasPendingChanges, setSettingsHasPendingChanges] = useState(false);
   const settingsPendingRef = useRef(settingsHasPendingChanges);
@@ -153,7 +144,6 @@ function App() {
     settingsSavePendingRef.current = saving;
     setSettingsSaveInProgress(saving);
   }, []);
-  const searchInput = useRef<HTMLInputElement>(null);
   const loginRoute = activePage === 'login';
   const signInReturnTo = loginRoute ? undefined : dashboardOAuthReturnPath(new URL(window.location.href));
   const signInHref = signInReturnTo ? `/auth/github?return=${encodeURIComponent(signInReturnTo)}` : '/auth/github';
@@ -251,16 +241,6 @@ function App() {
     window.sessionStorage.setItem(storageKey, revision);
     if (previous && previous !== revision) window.location.reload();
   }, [activeRelease.data?.running_revision]);
-  useEffect(() => {
-    const focusSearch = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        searchInput.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', focusSearch);
-    return () => window.removeEventListener('keydown', focusSearch);
-  }, []);
   const auth = useQuery({
     queryKey: ['auth-session'],
     queryFn: async ({ signal }) => {
@@ -359,15 +339,12 @@ function App() {
     pushDashboardHistory(href);
     window.scrollTo(0, 0);
     setActivePage(page);
-    setSearchTerm('');
-    setSearchOpen(false);
   };
   const navigatePage = (event: React.MouseEvent<HTMLAnchorElement>, href: string) => {
     if (!pageIDs.includes(href.slice(1))) return;
     event.preventDefault();
     goToPage(href);
   };
-  const searchResults = searchablePages.filter(([label]) => label.toLowerCase().includes(searchTerm.trim().toLowerCase()));
   const health = useQuery({
     queryKey: ['control-plane-health'],
     enabled: !previewPage,
@@ -460,20 +437,7 @@ function App() {
                   <span className="greeting-desktop-copy">Your AI-native engineering operating system for objectives, agents, code, and delivery.</span>
                   <span className="greeting-mobile-copy">Your engineering mission at a glance.</span>
                 </> : 'Your engineering control center for objectives, agents, code, and delivery.'} />}
-            <Menu opened={searchOpen && Boolean(searchTerm.trim())} onChange={setSearchOpen} position="bottom-start" withinPortal>
-              <Menu.Target><TextInput ref={searchInput} className="search-box"
-                leftSection={<IconSearch size={17} aria-hidden="true" />} leftSectionWidth={isCompactHeader ? undefined : 46}
-                placeholder="Search Zenchron…" value={searchTerm} onChange={(event) => {
-                  setSearchTerm(event.currentTarget.value);
-                  setSearchOpen(true);
-                }} onKeyDown={(event) => {
-                  if (event.key === 'Enter' && searchResults[0]) goToPage(`#${searchResults[0][1]}`);
-                  if (event.key === 'Escape') setSearchOpen(false);
-                }} rightSection={isCompactHeader ? undefined : <kbd>⌘ K</kbd>} rightSectionWidth={64}
-                aria-label="Search pages" /></Menu.Target>
-              <Menu.Dropdown>{searchResults.length ? searchResults.map(([label, page]) => <Menu.Item key={page}
-                onClick={() => goToPage(`#${page}`)}>{label}</Menu.Item>) : <Menu.Item disabled>No pages match your search.</Menu.Item>}</Menu.Dropdown>
-            </Menu>
+            <PageSearch onNavigate={goToPage} />
             <div className="top-actions">
               {modeSwitch('mode-switch mode-switch-phone')}
               <Menu position="bottom-end" withinPortal>

@@ -11,7 +11,10 @@ local addresses only) or **Live** (`useLiveOverview`, the control plane); see
 [One dashboard, two data modes](../architecture/dashboard-modes.md). Mock does not fetch protected dashboard records or
 perform writes. The **Sign in** link opens `/#login`. The shared header page search keeps the mock’s rounded,
 dark-gradient finish in both modes, with the icon about 16px and the placeholder 46px inside the field and the `⌘ K`
-hint 13px from its right edge. On Overview the search stays in the header flow and shrinks before it can overlap the
+hint 13px from its right edge. The field is a button that opens a Mantine Spotlight page search; ⌘K or Ctrl+K opens
+the same search from any page and any width, including phones where the header field is hidden. Typing filters the ten
+pages, Enter or a click goes to the selected page through the same navigation as the sidebar (so unsaved Settings
+still ask first), and a query with no match shows “No pages match your search.”. On Overview the search stays in the header flow and shrinks before it can overlap the
 top actions, including the signed-in **Sign out** button. Its notification menu identifies the missing preview data in Mock and the
 unavailable notification source in Live; the control plane has no notification feed or event store.
 
@@ -20,6 +23,9 @@ unavailable notification source in Live; the control plane has no notification f
 ```mermaid
 flowchart LR
     Browser[Desktop or mobile browser] --> Shell[Shared React app shell<br/>Navigation + type scale]
+    Shell --> PageSearch[Header search field<br/>button · ⌘K / Ctrl+K]
+    PageSearch -->|opens| Spotlight[Mantine Spotlight<br/>ten pages · filter · Enter]
+    Spotlight -->|goToPage #page| Shell
     Shell --> NotificationMenu[Notifications<br/>Mock: preview data absent<br/>Live: unavailable]
     Shell -->|sampleData = mode is mock| Dashboard[Single OverviewPage layout<br/>Mantine + Tabler]
     Dashboard -->|reads| Source{OverviewSource}
@@ -145,6 +151,6 @@ write requests, and the phone summary.
 
 `cd dashboard && npm run test:e2e -- e2e/shell.spec.ts` checks shared page and panel title sizes across desktop and mobile routes. `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'overview lists only agent runs'` verifies that the Code
 Review frame features only a run with a captured diff and shows its numbered diff excerpt.
-`cd dashboard && npm run test:e2e -- e2e/shell.spec.ts e2e/overview-live.spec.ts --grep 'header search and menus navigate within the local preview|Live notifications explain that notification data is unavailable|Live header search and menus preserve the selected mode|Live Overview shortcuts reach Objectives and Recent Activity on mobile'` checks Shell search keys, Live navigation, mobile shortcuts, honest Mock/Live notification states, and no writes.
+`cd dashboard && npm run test:e2e -- e2e/shell.spec.ts e2e/overview-live.spec.ts --grep 'header search and menus navigate within the local preview|Live notifications explain that notification data is unavailable|Live header search and menus preserve the selected mode|Live Overview shortcuts reach Objectives and Recent Activity on mobile'` checks the Spotlight page search (⌘K, no-match message, Enter and click navigation), Live navigation, mobile shortcuts, honest Mock/Live notification states, and no writes.
 `cd dashboard && npm run test:e2e -- e2e/shell.spec.ts --grep 'reference insets'` checks the search insets and that the
 search clears the signed-in top actions at 1672px and 1440px.
