@@ -94,3 +94,45 @@ func TestNoChangeAnswersMustMatchTheCommit(t *testing.T) {
 		t.Fatalf("unbacked handoffs were admitted: %s", bodies)
 	}
 }
+
+// #794: a remediation pass on the same run reports the existing branch head; with no_change that is no change.
+func TestNoChangeAnswerOnTheExistingHeadKeepsTheCandidate(t *testing.T) {
+	harness, _, review := reviewerRecoveryHarness(t)
+	harness.verdict(review, commit(1), blockWith("Checks remain unverified"))
+	harness.report(harness.claimUnit("api"), workerapi.AgentRunResult{CommitSHA: commit(1), BaseCommit: commit(9),
+		Output: "Nothing to change.", Result: `{"handoff":{"summary":"The checks pass; the finding is environmental.","no_change":true}}`})
+	graph := harness.graph()
+	handoffs := messagesOf(graph, messageHandoff)
+	last := handoffs[len(handoffs)-1]
+	if unit := harness.unit("api"); unit.Candidate != commit(1) || last.Commit != commit(1) || !strings.HasPrefix(last.Body, "No change:") {
+		t.Fatalf("no-change on the existing head was not admitted as no change: %#v, %#v", unit, last)
+	}
+	harness.verdict(harness.claimUnit("review-api"), commit(1), `{"review":{"verdict":"accept"}}`)
+	if unit := harness.unit("review-api"); unit.Verdict != "accept" {
+		t.Fatalf("review after no-change = %#v", unit)
+	}
+}
+
+// #794: the final review reporting twice that it cannot inspect the integrated candidate fails that unit, and the
+// candidate is never published.
+func TestUnableFinalReviewFailsItsUnitAndBlocksPublication(t *testing.T) {
+	harness, _, review := reviewerRecoveryHarness(t)
+	harness.verdict(review, commit(1), `{"review":{"verdict":"accept"}}`)
+	integration := harness.claimUnit("integrate")
+	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9),
+		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
+	unable := `{"review":{"verdict":"unable","reason":"The diff was truncated."}}`
+	harness.verdict(harness.claimUnit("review-integrate"), commit(4), unable)
+	harness.verdict(harness.claimUnit("review-integrate"), commit(4), unable)
+	unit := harness.unit("review-integrate")
+	if unit.State != unitFailed || unit.Verdict != "" || !strings.Contains(unit.Failure, "diff was truncated") {
+		t.Fatalf("final review state = %#v", unit)
+	}
+	if findings := messagesOf(harness.graph(), messageFinding); len(findings) != 0 {
+		t.Fatalf("an unable final review filed findings: %#v", findings)
+	}
+	harness.nothingToClaim()
+	if harness.graph().Status != graphFailed || harness.pullCreates != 0 {
+		t.Fatalf("graph %s, %d pull requests", harness.graph().Status, harness.pullCreates)
+	}
+}
