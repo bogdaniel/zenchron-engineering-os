@@ -905,8 +905,13 @@ func TestRunLimitsRejectInvalidDurations(t *testing.T) {
 
 func TestProviderEventParsersNormalizeRecordedOutput(t *testing.T) {
 	codex := parseCodexEvent([]byte(`{"type":"turn.completed","usage":{"input_tokens":37846,"cached_input_tokens":31488,"output_tokens":94}}`))
-	if codex.usage == nil || codex.usage.InputTokens != 37846 || codex.usage.OutputTokens != 94 || codex.usage.CostUSD != nil {
+	if codex.usage == nil || codex.usage.InputTokens != 37846 || codex.usage.OutputTokens != 94 || codex.usage.CostUSD != nil ||
+		codex.usage.CachedInputTokens == nil || *codex.usage.CachedInputTokens != 31488 {
 		t.Fatalf("codex usage = %#v", codex.usage)
+	}
+	// An older Codex that reports no cached input leaves it unknown, not zero (#276).
+	if older := parseCodexEvent([]byte(`{"type":"turn.completed","usage":{"input_tokens":5,"output_tokens":1}}`)); older.usage.CachedInputTokens != nil {
+		t.Fatalf("unreported cached input = %d", *older.usage.CachedInputTokens)
 	}
 	if event := parseCodexEvent([]byte(`not json`)); event != (cliEvent{}) {
 		t.Fatalf("unparseable line produced %#v", event)
@@ -914,7 +919,8 @@ func TestProviderEventParsersNormalizeRecordedOutput(t *testing.T) {
 	claude := parseClaudeEvent([]byte(`{"type":"result","subtype":"success","is_error":false,"result":"ok","total_cost_usd":0.01325,` +
 		`"usage":{"input_tokens":2,"cache_creation_input_tokens":730,"cache_read_input_tokens":6970,"output_tokens":4}}`))[0]
 	if claude.output != "ok" || claude.failure != "" || claude.usage.InputTokens != 7702 || claude.usage.OutputTokens != 4 ||
-		claude.usage.CostUSD == nil || *claude.usage.CostUSD != 0.01325 {
+		claude.usage.CostUSD == nil || *claude.usage.CostUSD != 0.01325 ||
+		claude.usage.CachedInputTokens == nil || *claude.usage.CachedInputTokens != 6970 {
 		t.Fatalf("claude result = %#v, usage %#v", claude, claude.usage)
 	}
 	failed := parseClaudeEvent([]byte(`{"type":"result","subtype":"error_max_turns","is_error":true,"usage":{}}`))[0]

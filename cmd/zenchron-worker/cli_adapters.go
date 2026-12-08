@@ -86,8 +86,9 @@ func parseCodexEvent(line []byte) cliEvent {
 			Message string `json:"message"`
 		} `json:"error"`
 		Usage *struct {
-			InputTokens  int64 `json:"input_tokens"`
-			OutputTokens int64 `json:"output_tokens"`
+			InputTokens       int64  `json:"input_tokens"`
+			CachedInputTokens *int64 `json:"cached_input_tokens"`
+			OutputTokens      int64  `json:"output_tokens"`
 		} `json:"usage"`
 		Item struct {
 			ID       string `json:"id"`
@@ -109,7 +110,9 @@ func parseCodexEvent(line []byte) cliEvent {
 		if event.Usage == nil {
 			return cliEvent{}
 		}
-		usage := &workerapi.Usage{InputTokens: event.Usage.InputTokens, OutputTokens: event.Usage.OutputTokens}
+		// Codex counts cached input inside input_tokens.
+		usage := &workerapi.Usage{InputTokens: event.Usage.InputTokens, OutputTokens: event.Usage.OutputTokens,
+			CachedInputTokens: event.Usage.CachedInputTokens}
 		return cliEvent{usage: usage, kind: "usage",
 			message: fmt.Sprintf("%d input tokens, %d output tokens", usage.InputTokens, usage.OutputTokens)}
 	case "turn.failed":
@@ -256,8 +259,9 @@ func parseClaudeEvent(line []byte) []cliEvent {
 			return []cliEvent{{kind: "status", message: "session started with model " + event.Model}}
 		}
 	case "result":
+		// Claude Code reports cache reads apart from input; cache writes are new input, not reuse.
 		usage := &workerapi.Usage{InputTokens: event.Usage.Input + event.Usage.CacheCreation + event.Usage.CacheRead,
-			OutputTokens: event.Usage.Output, CostUSD: event.Cost}
+			OutputTokens: event.Usage.Output, CostUSD: event.Cost, CachedInputTokens: &event.Usage.CacheRead}
 		result := cliEvent{usage: usage, kind: "usage",
 			message: fmt.Sprintf("%d input tokens, %d output tokens", usage.InputTokens, usage.OutputTokens)}
 		if event.IsError || event.Subtype != "success" {

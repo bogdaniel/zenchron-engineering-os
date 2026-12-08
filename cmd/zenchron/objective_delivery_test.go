@@ -123,11 +123,11 @@ func TestDeliveryUsageCountsEachRunOnceAndKeepsUnknownsExplicit(t *testing.T) {
 		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"), unitJSON("integrate", unitIntegrate, "",
 			"review-api"),
 		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
-	cost := 0.5
+	cost, cached := 0.5, int64(600)
 	api := harness.claimUnit("api")
 	harness.report(api, workerapi.AgentRunResult{CommitSHA: commit(1), BaseCommit: commit(9), Output: "Done.",
 		Verification: workerapi.VerificationPassed, Result: `{"handoff":{"summary":"api"}}`,
-		Usage: &workerapi.Usage{InputTokens: 1000, OutputTokens: 100, CostUSD: &cost}})
+		Usage: &workerapi.Usage{InputTokens: 1000, OutputTokens: 100, CostUSD: &cost, CachedInputTokens: &cached}})
 	review := harness.claimUnit("review-api")
 	harness.report(review, workerapi.AgentRunResult{BaseCommit: commit(1), Output: "Reviewed.", Result: `{"review":{"verdict":"accept"}}`})
 	// A second plan revision naming the same graph must not double-count its runs.
@@ -142,7 +142,24 @@ func TestDeliveryUsageCountsEachRunOnceAndKeepsUnknownsExplicit(t *testing.T) {
 	harness.store.graphs.mu.Unlock()
 	if row.InputTokens != 1000 || row.OutputTokens != 100 || row.CostUSD != cost || row.CostKnownRuns != 1 ||
 		// The review reported no usage and the queued integration has none yet: two unknown, never zero.
-		row.UsageUnknownRuns != 2 || row.CostUnknownRuns != 2 || len(row.GraphIDs) != 2 || row.GraphIDs[0] != graph.ID {
+		row.UsageUnknownRuns != 2 || row.CostUnknownRuns != 2 || len(row.GraphIDs) != 2 || row.GraphIDs[0] != graph.ID ||
+		row.CachedInputTokens != 600 || row.CacheUnknownRuns != 2 {
 		t.Fatalf("delivery evidence = %+v", row)
+	}
+}
+
+// #276: a worker cannot report more cached input than input, or a negative amount.
+func TestRunResultRefusesImpossibleCachedInput(t *testing.T) {
+	for _, cached := range []int64{-1, 11} {
+		result := workerapi.AgentRunResult{Status: "succeeded", Attempts: 1,
+			Usage: &workerapi.Usage{InputTokens: 10, OutputTokens: 1, CachedInputTokens: &cached}}
+		if validAgentRunResult(result) {
+			t.Errorf("cached input %d of 10 was accepted", cached)
+		}
+	}
+	cached := int64(10)
+	if !validAgentRunResult(workerapi.AgentRunResult{Status: "succeeded", Attempts: 1,
+		Usage: &workerapi.Usage{InputTokens: 10, OutputTokens: 1, CachedInputTokens: &cached}}) {
+		t.Error("fully cached input was refused")
 	}
 }
