@@ -177,6 +177,11 @@ async function expectStableCapture(page: Page, target: Locator, name: string) {
     requestAnimationFrame(() => requestAnimationFrame(() =>
       resolve(before === [window.scrollY, document.documentElement.scrollHeight].join())));
   }))).toBe(true);
+  // Start every capture from the same scroll origin so scrollIntoViewIfNeeded lands deterministically.
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    for (const element of document.querySelectorAll<HTMLElement>('*')) if (element.scrollTop) element.scrollTop = 0;
+  });
   await target.scrollIntoViewIfNeeded();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await expect(page).toHaveScreenshot(name, { animations: 'disabled' });
