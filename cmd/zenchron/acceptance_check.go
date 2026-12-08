@@ -94,7 +94,7 @@ func (store *objectiveStore) requestAcceptanceCheck(w http.ResponseWriter, r *ht
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	spec, err := store.specification(item, store.deliveredRefs(item))
+	spec, err := store.specification(item, store.deliveredRefsUnlocked(item))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return

@@ -107,6 +107,11 @@ func (store *storyStore) requirementImpact(w http.ResponseWriter, r *http.Reques
 			report.ItemsTruncated = true
 			break
 		}
+		// Completed inherited work keeps the revision it was delivered against when its ancestor adopts a newer one (#793).
+		pinned := pinnedInheritedRefs(delivering.item, store.objectives.completedPlanRefs(delivering.item))
+		if index := slices.IndexFunc(pinned, func(ref requirementRef) bool { return ref.RequirementID == current.ID }); index >= 0 {
+			delivering.ref = pinned[index]
+		}
 		impacted := impactedItem{ID: delivering.item.ID, Kind: delivering.item.Kind, Title: delivering.item.Title,
 			Status: delivering.item.Status, ApprovedRevision: delivering.ref.Revision, InheritedFrom: delivering.inheritedFrom,
 			Stale: delivering.ref.Revision != agreed.Revision, Plans: []impactedPlan{}, Graphs: []impactedGraph{}}
