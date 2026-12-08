@@ -61,14 +61,35 @@ func TestPlanRefusesUnorderedProducersOwningTheSamePath(t *testing.T) {
 	if harness.runCount() != 0 {
 		t.Fatalf("refused plans queued %d run(s)", harness.runCount())
 	}
-	for name, body := range map[string]string{
-		"ordered producers":  plan([]string{doc}, []string{doc}, "api"),
-		"disjoint paths":     plan([]string{"cmd/", "docs/features/api.md"}, []string{"dashboard/", "docs/features/ui.md"}),
-		"ordered undeclared": plan(nil, nil, "api"),
+	for name, test := range map[string]struct {
+		body     string
+		strategy string
+	}{
+		"ordered producers":  {plan([]string{doc}, []string{doc}, "api"), strategySequential},
+		"disjoint paths":     {plan([]string{"cmd/", "docs/features/api.md"}, []string{"dashboard/", "docs/features/ui.md"}), strategyParallel},
+		"ordered undeclared": {plan(nil, nil, "api"), strategySequential},
 	} {
-		if _, response := harness.propose(body); response.StatusCode != http.StatusCreated {
-			t.Fatalf("%s: HTTP %d, want the plan accepted", name, response.StatusCode)
+		// The proposed plan records the shape that will run (#54).
+		if proposed, response := harness.propose(test.body); response.StatusCode != http.StatusCreated ||
+			proposed.Strategy != test.strategy || proposed.StrategyReason == "" {
+			t.Fatalf("%s: HTTP %d, strategy %q (%q), want the plan accepted as %s", name, response.StatusCode,
+				proposed.Strategy, proposed.StrategyReason, test.strategy)
 		}
+	}
+}
+
+// #54: undeclared concurrent ownership is refused for planner and operator plans when proposed, but is not part of
+// problems(), which approval re-runs, so plans compiled from saved workflows without owns keep compiling.
+func TestUndeclaredOwnershipIsAProposalCheckOnly(t *testing.T) {
+	proposal := planProposal{Units: []planUnit{{Key: "api", Kind: unitProduce}, {Key: "ui", Kind: unitProduce}}}
+	if problems := proposal.undeclaredOwnershipProblems(); len(problems) != 1 || !strings.Contains(problems[0], "do not both declare owns") {
+		t.Fatalf("undeclared ownership problems = %v", problems)
+	}
+	if problems := proposal.ownershipProblems(map[string]planUnit{"api": proposal.Units[0], "ui": proposal.Units[1]}); len(problems) != 0 {
+		t.Fatalf("approval-time ownership problems = %v, want none for undeclared ownership", problems)
+	}
+	if !strings.Contains(plannerContract, `must both declare disjoint "owns"`) {
+		t.Fatal("the planner is not told that concurrent producers must declare owns")
 	}
 }
 

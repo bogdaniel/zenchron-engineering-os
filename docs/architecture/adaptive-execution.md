@@ -36,8 +36,10 @@ plan must also hold, checked by the approver today and by `problems` or worker r
 2. **Upstream dependencies.** A unit that consumes another unit's output depends on that unit's review, so it starts
    from the accepted candidate (#783).
 3. **Shared-file ownership.** No two producers unordered by `depends_on` own the same path, docs included. Checked by
-   `problems` (#797, #803): concurrent producers must both declare `owns` (workflow producer nodes via `data.owns`),
-   and their paths must be disjoint; otherwise the plan is refused and the planner orders them with `depends_on`.
+   `problems` (#797, #803): declared `owns` of concurrent producers must be disjoint. When a planner or operator
+   proposes a plan, concurrent producers must also both declare `owns`, or the plan is refused and the planner
+   orders them with `depends_on`. Plans compiled from a workflow are exempt from that second rule until the
+   workflow builder can edit a node's `owns` (the API already accepts `data.owns`).
 4. **Reviewer workspace accessibility.** Every assigned worker can run Git and the declared checks inside a run
    worktree under its confinement. Today this fails at run time (#798, consequence #794).
 5. **Handoff size limits.** No instruction asks for content in a handoff that does not fit 2000 bytes plus 8 notes of

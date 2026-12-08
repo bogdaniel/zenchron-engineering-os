@@ -39,8 +39,7 @@ func (proposal planProposal) strategy() (string, string) {
 	case concurrent == 0:
 		return strategySequential, fmt.Sprintf("%d produce units, each pair ordered by depends_on", len(producers))
 	case ordered == 0:
-		return strategyParallel, fmt.Sprintf("%d produce units with disjoint declared owns, none depending on another",
-			len(producers))
+		return strategyParallel, fmt.Sprintf("%d produce units, none depending on another", len(producers))
 	}
 	return strategyMultiStage, fmt.Sprintf("%d produce units: %d ordered and %d concurrent pairs", len(producers),
 		ordered, concurrent)

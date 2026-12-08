@@ -604,11 +604,9 @@ test('an objective plan approved in the dashboard runs through decision, review,
     const product = await post('/api/v1/products', { name: 'E2E product', description: '',
       repository_ids: projects.map((project: { id: string }) => project.id) });
     const workflow = await post('/api/v1/workflows', { name: 'E2E executable flow', description: 'Two producers with review and integration.' });
-    // Concurrent producers declare disjoint owned paths, or the plan is refused (#54).
     const node = (id: string, type: string, label: string, description: string, agentID = '', personaID = '') => ({
       id, type, position: { x: 0, y: 0 }, data: { label, description, agent_id: agentID, persona_id: personaID,
-        acceptance: type === 'integrate' ? [] : [`${label} is done`],
-        owns: type === 'agent-task' || type === 'test-generator' ? [`${id}/`] : undefined },
+        acceptance: type === 'integrate' ? [] : [`${label} is done`] },
     });
     const nodes = [node('trigger', 'trigger', 'Start', 'Start the objective'),
       node('api', 'agent-task', 'API producer', 'E2E: ask for a decision', first.body.id, persona.body.id),
