@@ -1,4 +1,4 @@
-import { ActionIcon, Button, createTheme, type MantineColorsTuple } from '@mantine/core';
+import { ActionIcon, Badge, Button, createTheme, type MantineColorsTuple } from '@mantine/core';
 import controls from './controls.module.css';
 
 // Surfaces and text of the dashboard mocks, lightest (text) to darkest (page background), in Mantine's dark-scheme
@@ -16,6 +16,7 @@ export const dashboardTheme = createTheme({
   radius: { xs: '4px', sm: '6px', md: '8px', lg: '10px', xl: '12px' },
   components: {
     ActionIcon: ActionIcon.extend({ classNames: { root: controls.root } }),
+    Badge: Badge.extend({ classNames: { root: controls.root } }),
     Button: Button.extend({ classNames: { root: controls.root } }),
   },
 });

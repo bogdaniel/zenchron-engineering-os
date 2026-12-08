@@ -21,3 +21,19 @@
   --ai-hover-color: #e5e0ee;
   --ai-bd: 1px solid transparent;
 }
+
+/* "status": the mocks' tinted status pill (On Track, Approved, Pending, Healthy, KPI deltas). The tone picks the
+   palette; size and spacing stay with the component that places the badge. */
+.root[data-variant='status'] {
+  --badge-bd: 1px solid var(--status-border);
+  --badge-color: var(--status-text);
+  --badge-bg: var(--status-fill);
+  --status-border: #276a50;
+  --status-text: #54e0a9;
+  --status-fill: #12392e;
+  font-weight: 600;
+  text-transform: none;
+}
+.root[data-variant='status'][data-tone='warning'] { --status-border: #73551f; --status-text: #f1c75f; --status-fill: #3b2d12; }
+.root[data-variant='status'][data-tone='teal'] { --status-border: #18685d; --status-text: #51e5cd; --status-fill: #103b37; }
+.root[data-variant='status'][data-tone='violet'] { --status-border: #53367a; --status-text: #d2a3ff; --status-fill: #2d1d43; }

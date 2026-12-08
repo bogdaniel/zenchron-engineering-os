@@ -296,18 +296,7 @@
 .mock-bars { display: flex; width: 58px; height: 30px; align-items: end; justify-content: end; gap: 5px; }
 .pr-queue-metric .mock-bars { margin-right: 10px; }
 .mock-bars i { width: 8px; background: linear-gradient(180deg, #b25cff, #722bea); box-shadow: 0 0 9px #9e4bff42; }
-.pr-queue-metric .mock-trend .mantine-Badge-root { border-color: #53367a; color: #d2a3ff; background: #2d1d43; }
-.mock-trend .mantine-Badge-root, .mock-healthy-badge, .mock-approved-badge, .mock-health-tag,
-.preview-approval-list .mantine-Badge-root, .preview-agent-list .mantine-Badge-root {
-  border: 1px solid #276a50;
-  color: #54e0a9;
-  background: #12392e;
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: none;
-}
-.mock-trend .mantine-Badge-root[data-teal="true"] { border-color: #18685d; color: #51e5cd; background: #103b37; }
-.mock-trend .mantine-Badge-root { padding: 2px 8px; font-size: 12px; }
+.kpi-delta-badge { padding: 2px 8px; font-size: 12px; }
 .mock-healthy-badge { padding: 5px 17px; border-radius: 20px; font-size: 12px; }
 .mock-budget-summary { display: grid; justify-items: end; gap: 4px; width: 124px; margin-right: 13px; }
 .mock-budget-summary small { font-size: 12px; }
@@ -328,35 +317,32 @@
 .preview-approval-list > div, .preview-agent-list > div { display: flex; min-width: 0; min-height: 35px; align-items: center; gap: 7px; border-bottom: 1px solid #292737; color: #e4dfef; }
 .preview-approval-list > div > svg, .preview-agent-list > div > svg { width: 15px; flex: 0 0 15px; color: #c49aff; }
 .preview-agent-list > div > svg { width: 18px; flex-basis: 18px; }
-.preview-approval-list > div > span:not(.mantine-Badge-root), .preview-agent-list > div > span:not(.mantine-Badge-root) { min-width: 0; flex: 1; overflow: hidden; font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.preview-approval-list > div > span:not(.overview-list-badge), .preview-agent-list > div > span:not(.overview-list-badge) { min-width: 0; flex: 1; overflow: hidden; font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .overview-layout .overview-middle-grid .text-link { font-size: 11px; }
 .preview-agent-list time { color: #a19ab0; font-size: 10px; white-space: nowrap; }
-.preview-approval-list .mantine-Badge-label svg { width: 10px; height: 10px; margin-right: 2px; vertical-align: -2px; }
+.preview-approval-list .overview-list-badge svg { width: 10px; height: 10px; margin-right: 2px; vertical-align: -2px; }
 .preview-chip-dot { display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: #39dda0; box-shadow: 0 0 6px #39dda088; vertical-align: 1px; }
 .preview-approval-list small, .preview-agent-list small { display: block; margin-top: 1px; overflow: hidden; color: #9791a7; font-size: 10px; line-height: 1.1; text-overflow: ellipsis; }
 .preview-agent-list > div > span:has(small) { line-height: 1.15; }
-.preview-approval-list .mantine-Badge-root[data-pending="true"], .preview-agent-list .mantine-Badge-root[data-pending="true"],
-.preview-review-meta .mock-approved-badge[data-pending="true"] { border-color: #73551f; color: #f1c75f; background: #3b2d12; }
 .preview-agent-list [data-pending="true"] .preview-chip-dot { background: #f1bd47; box-shadow: 0 0 6px #f1bd4788; }
-.preview-approval-list .mantine-Badge-root, .preview-agent-list .mantine-Badge-root { padding: 4px 6px; font-size: 10px; }
-.preview-approval-list .mantine-Badge-root { padding-right: 2px; padding-left: 2px; }
-.preview-approval-list .mantine-Badge-root, .preview-agent-list .mantine-Badge-root { flex: 0 0 auto; }
+.overview-list-badge { flex: 0 0 auto; padding: 4px 6px; font-size: 10px; }
+.preview-approval-list .overview-list-badge { padding-right: 2px; padding-left: 2px; }
 .overview-layout .evidence-health-list > div { padding: 6px; }
 .overview-layout .evidence-health-list > div > svg { width: 20px; height: 20px; }
 .overview-layout .evidence-health-list > div > span { font-size: 13px; }
 .overview-layout .evidence-health-list small { font-size: 11px; }
 .overview-layout .mock-health-tag, .overview-layout .evidence-health-list .muted-tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; font-size: 11px; text-transform: none; }
-.overview-layout .mock-health-tag .mantine-Badge-label, .overview-layout .muted-tag .mantine-Badge-label { display: flex; align-items: center; gap: 5px; }
+.overview-layout .health-tag-label { display: flex; align-items: center; gap: 5px; }
 .health-status-dot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: currentColor; }
 .mock-analytics-filter { display: flex; align-items: center; gap: 5px; padding: 4px 8px; border: 1px solid #3a3453; border-radius: 9px; color: #d9d3e5; background: #171625; font-size: 12px; font-weight: 500; text-decoration: none; text-transform: none; white-space: nowrap; }
 .mock-analytics-filter:hover { border-color: #6b4b93; color: #eee4fc; }
 .preview-running-badge { border: 1px solid #276a50; color: #5be0ad; background: #12392e; font-size: 10px; text-transform: none; }
 .preview-review-panel h4 { margin: 13px 0 5px; overflow: hidden; color: #f1edf7; font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .preview-review-meta { display: flex; align-items: center; gap: 5px; margin-top: 6px; }
-.preview-review-meta > * { padding: 3px 8px; border: 1px solid #3d3558; border-radius: 7px; color: #d8d1e5; background: #1c1928; font-size: 12px; }
+.preview-review-meta > * { padding: 3px 8px; border-radius: 7px; font-size: 12px; }
+.preview-review-meta > :where(:not(.mock-approved-badge)) { border: 1px solid #3d3558; color: #d8d1e5; background: #1c1928; }
 .preview-review-meta a { display: grid; width: 16px; height: 16px; flex: 0 0 16px; padding: 0; border: 0; border-radius: 0; color: #d8d1e5; background: transparent; place-items: center; }
 .preview-review-meta > b { color: #e3c6ff; background: #432661; }
-.preview-review-meta .mock-approved-badge { border-color: #276a50; color: #54e0a9; background: #12392e; }
 .preview-review-meta .mock-approved-badge { margin-left: auto; }
 .preview-branches { display: flex; margin-top: 2px; min-width: 0; align-items: center; gap: 5px; overflow: hidden; color: #a8a1b6; font-size: 12px; white-space: nowrap; }
 .preview-branches span { overflow: hidden; padding: 3px 5px; border-radius: 8px; background: #242034; text-overflow: ellipsis; }
@@ -448,7 +434,7 @@
   .metric-card { min-height: 100px; padding: 11px; }
   .overview-shell.overview-layout .metric-card .metric-top { gap: 8px; }
   .overview-shell.overview-layout .metric-card .metric-top > span { font-size: 13px; white-space: nowrap; }
-  .overview-shell.overview-layout .metric-value-row > .mock-trend .mantine-Badge-root { flex: 0 0 auto; padding: 1px 3px; font-size: 10px; }
+  .overview-shell.overview-layout .metric-value-row > .mock-trend .kpi-delta-badge { flex: 0 0 auto; padding: 1px 3px; font-size: 10px; }
   .overview-shell.overview-layout .mock-healthy-badge { flex: 0 0 auto; padding: 2px 8px; font-size: 10px; white-space: nowrap; }
   .overview-shell.overview-layout.sample-data .activity-panel .activity-list { margin-left: 0; }
   .overview-shell.overview-layout.sample-data .activity-panel .activity-list > div { gap: 6px; font-size: 12px; }
