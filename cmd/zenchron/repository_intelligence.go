@@ -9,8 +9,11 @@ import (
 )
 
 const (
-	maxArchitectureReferences = 20
-	maxIntelligenceProblems   = 10
+	maxArchitectureReferences   = 20
+	maxIntelligenceProblems     = 10
+	maxIntelligenceModules      = 60
+	maxIntelligenceDependencies = 200
+	maxIntelligenceHistory      = 60
 )
 
 type repositoryIntelligenceResponse struct {
@@ -134,13 +137,15 @@ func (store *objectiveStore) intelligenceForRepository(projectID, repository str
 		entry.Problems, entry.Truncated = boundedModelProblems(admitted.Problems)
 	}
 	model := admitted.Model
-	for _, module := range model.Modules {
+	entry.Truncated = entry.Truncated || len(model.Modules) > maxIntelligenceModules ||
+		len(model.Dependencies) > maxIntelligenceDependencies || len(model.History) > maxIntelligenceHistory
+	for _, module := range model.Modules[:min(len(model.Modules), maxIntelligenceModules)] {
 		entry.Modules = append(entry.Modules, repositoryModelModule{Path: module.Path, Purpose: module.Purpose, Language: module.Language})
 	}
-	for _, dependency := range model.Dependencies {
+	for _, dependency := range model.Dependencies[:min(len(model.Dependencies), maxIntelligenceDependencies)] {
 		entry.Dependencies = append(entry.Dependencies, repositoryModelDependency{From: dependency.From, To: dependency.To})
 	}
-	for _, change := range model.History {
+	for _, change := range model.History[:min(len(model.History), maxIntelligenceHistory)] {
 		entry.History = append(entry.History, repositoryModelHistory{Module: change.Module, Ref: change.Ref, Note: change.Note})
 	}
 	for _, module := range model.Modules {

@@ -123,3 +123,44 @@ func TestRepositoryIntelligenceBoundsArchitectureReferences(t *testing.T) {
 		t.Fatalf("architecture references = %d, truncated %t", len(entry.ArchitectureReferences), entry.Truncated)
 	}
 }
+
+func TestRepositoryIntelligenceBoundsModelCollections(t *testing.T) {
+	products, registry := newProductStore(), newWorkerRegistry()
+	productID := strings.Repeat("f", 32)
+	model := &repositoryModelResult{}
+	for index := 0; index < maxIntelligenceModules+1; index++ {
+		model.Modules = append(model.Modules, struct {
+			Path     string `json:"path"`
+			Purpose  string `json:"purpose"`
+			Language string `json:"language"`
+		}{Path: "module", Purpose: "purpose", Language: "Go"})
+	}
+	for index := 0; index < maxIntelligenceDependencies+1; index++ {
+		model.Dependencies = append(model.Dependencies, struct {
+			From string `json:"from"`
+			To   string `json:"to"`
+		}{From: "module", To: "module"})
+	}
+	for index := 0; index < maxIntelligenceHistory+1; index++ {
+		model.History = append(model.History, struct {
+			Module string `json:"module"`
+			Ref    string `json:"ref"`
+			Note   string `json:"note"`
+		}{Module: "module", Ref: "#1", Note: "change"})
+	}
+	products.items[productID] = product{ID: productID, RepositoryIDs: []string{testProjectID},
+		AccessRepositories: map[string]string{testProjectID: "github.com/acme/platform"},
+		RepositoryModels: []repositoryModel{{ProjectID: testProjectID, Repository: "github.com/acme/platform", Status: "admitted",
+			Commit: testCommit, Model: model}}}
+	response := callRepositoryIntelligence(products, registry, requestAccess{}, productID)
+	var result repositoryIntelligenceResponse
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &result) != nil {
+		t.Fatalf("repository intelligence = HTTP %d: %s", response.Code, response.Body.String())
+	}
+	entry := result.Repositories[0]
+	if len(entry.Modules) != maxIntelligenceModules || len(entry.Dependencies) != maxIntelligenceDependencies ||
+		len(entry.History) != maxIntelligenceHistory || !entry.Truncated {
+		t.Fatalf("model collections = modules %d, dependencies %d, history %d, truncated %t", len(entry.Modules),
+			len(entry.Dependencies), len(entry.History), entry.Truncated)
+	}
+}
