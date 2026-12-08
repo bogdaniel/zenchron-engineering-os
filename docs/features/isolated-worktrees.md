@@ -81,7 +81,8 @@ sequenceDiagram
   before and removes the copy after the provider stops.
 - **The worker's Git trusts only the checkout.** The worktree is agent-writable, including its `.git` link. Before
   the worker's Git reads a reused worktree, after the provider stops, right before the commit, and after verification
-  (which runs repository code outside the sandbox) before checking and pushing a candidate, the worker rewrites `.git` from the
+  (which runs repository code outside the sandbox) before checking, restoring the run branch after, or pushing a
+  candidate, the worker rewrites `.git` from the
   checkout's own record (`<common dir>/worktrees/<run id>/gitdir`), removing a directory, symbolic link, or
   `gitdir:` file the agent put there; a worktree the checkout does not record is refused. So filter drivers,
   fsmonitor commands, and hooks the agent configured in a Git directory of its own never run in the worker's Git.
@@ -94,7 +95,9 @@ sequenceDiagram
   `npm_config_cache` pointing at the cache, `npm_config_offline=true`, and no user configuration; the sandbox lets it
   read the cache, not write it, and denies other projects' caches.
 - **Temporary directory.** Each attempt gets `<root>/<run id>.tmp`, emptied at the start and removed at the end and by
-  cleanup; it is the only place outside the worktree the sandbox lets the run write. No network is opened for the agent. Node.js
+  cleanup; it is the only place outside the worktree the sandbox lets the run write, and verification commands get it
+  as `TMPDIR`, `TMP`, and `TEMP` too. Cleanup also removes sandbox self-test directories a stopped worker left in
+  the root (marked with `.zenchron-sandbox-self-test`). No network is opened for the agent. Node.js
   installed inside the home directory (nvm) cannot start in the sandbox; the run then reports that in its events.
 - **Creation.** `prepareWorktree` is called only from the run pipeline. It validates the run branch and base branch
   with `git check-ref-format`, then runs `git worktree add`. A worktree that already exists on the run branch is
