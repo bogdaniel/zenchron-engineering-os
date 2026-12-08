@@ -56,7 +56,8 @@ func (item requirement) current() requirementRevision { return item.Revisions[le
 // effective is the revision that is agreed. Once a revision is confirmed it stays in force while a later revision is
 // pending: an agent's proposed or conflicting wording, or a person's edit of that pending wording. A person confirming
 // the pending wording makes it effective; a person rejecting it leaves the confirmed revision in force. Any other
-// person decision on the confirmed revision (rejecting or reopening it) takes effect at once.
+// person decision on the confirmed revision (rejecting or reopening it) takes effect at once; a person's proposed
+// rewording of it waits beside it like an agent's (#790).
 func (item requirement) effective() requirementRevision {
 	effective, pending := 0, false
 	for index, revision := range item.Revisions {
@@ -66,13 +67,20 @@ func (item requirement) effective() requirementRevision {
 			effective, pending = index, false
 		case pending && revision.Status == requirementRejected:
 			pending = false
-		case pending || strings.HasPrefix(revision.By, "agent:"):
+		case pending || strings.HasPrefix(revision.By, "agent:") || revision.rewords(item.Revisions[effective]):
 			pending = true
 		default:
 			effective, pending = index, false
 		}
 	}
 	return item.Revisions[effective]
+}
+
+// rewords reports whether this unconfirmed revision changes the wording or criteria of the confirmed one: a proposed
+// change to agreed intent rather than a reopening of it.
+func (revision requirementRevision) rewords(confirmed requirementRevision) bool {
+	return revision.Status != requirementRejected && (revision.Statement != confirmed.Statement ||
+		!slices.Equal(revision.AcceptanceCriteria, confirmed.AcceptanceCriteria))
 }
 
 // MarshalJSON adds effective_revision, the revision number in force (0 when no confirmed revision is), so clients
