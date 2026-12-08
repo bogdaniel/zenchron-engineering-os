@@ -76,12 +76,18 @@ type runWorkspace struct {
 	// whatever the operator listed, such as a dependency cache.
 	readPaths []string
 	// denyPaths are locations a sandboxed provider must not read. The worktree and the read paths lie
-	// inside them and stay readable because the more specific rule wins in both provider sandboxes.
+	// inside them and stay readable: their ancestors are opened (denyAroundAllowed) and the more specific
+	// rule wins in both provider sandboxes.
 	denyPaths []string
 	// owner holds the attempt's exclusive claim on the worktree and starts every process in it.
 	owner *worktreeOwner
 	// commandSandbox is set by the provider: its sandbox for repository commands exists on this machine.
 	commandSandbox bool
+}
+
+// allowedPaths are the worktree and the read paths, which a sandboxed provider may read.
+func (workspace runWorkspace) allowedPaths() []string {
+	return append([]string{workspace.path}, workspace.readPaths...)
 }
 
 type executionResult struct {

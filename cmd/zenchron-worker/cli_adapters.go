@@ -68,7 +68,7 @@ func codexFilesystemProfile(workspace runWorkspace, writable bool) string {
 		access = "write"
 	}
 	entries := []string{`"/"="read"`, strconv.Quote(os.TempDir()) + `="write"`}
-	for _, path := range workspace.denyPaths {
+	for _, path := range denyAroundAllowed(workspace.denyPaths, workspace.allowedPaths()) {
 		entries = append(entries, strconv.Quote(path)+`="none"`)
 	}
 	entries = append(entries, strconv.Quote(workspace.path)+"="+strconv.Quote(access))
@@ -194,14 +194,14 @@ func claudeSettings(workspace runWorkspace, sandboxed bool) string {
 		AllowUnsandboxedCommands bool       `json:"allowUnsandboxedCommands"`
 		Filesystem               filesystem `json:"filesystem"`
 	}
-	rules := filesystem{DenyRead: workspace.denyPaths, AllowRead: append([]string{workspace.path}, workspace.readPaths...),
-		AllowWrite: []string{os.TempDir()}}
+	denied := denyAroundAllowed(workspace.denyPaths, workspace.allowedPaths())
+	rules := filesystem{DenyRead: denied, AllowRead: workspace.allowedPaths(), AllowWrite: []string{os.TempDir()}}
 	// A denied location inside the writable temporary directory would otherwise stay writable. Claude
 	// Code lets a write denial win over the worktree nested in it, so locations that contain the
 	// worktree cannot be listed.
 	// ponytail: with ZENCHRON_WORKTREES_ROOT inside the temporary directory, a Claude Code shell can write
 	// (not read) other runs' worktrees; keep the root elsewhere, as the default is.
-	for _, path := range workspace.denyPaths {
+	for _, path := range denied {
 		if !strings.HasPrefix(workspace.path+string(filepath.Separator), path+string(filepath.Separator)) {
 			rules.DenyWrite = append(rules.DenyWrite, path)
 		}

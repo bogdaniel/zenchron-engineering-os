@@ -458,6 +458,27 @@ func TestInstalledCodexSandboxCannotReadOtherCheckoutsOrTheHomeDirectory(t *test
 	}
 }
 
+func TestInstalledCodexSandboxRunsGitInAWorktreeUnderADeniedRoot(t *testing.T) {
+	codex := installedCodex(t)
+	denied := t.TempDir()
+	repository, worktree := filepath.Join(denied, "checkout"), filepath.Join(denied, "worktrees", "run")
+	for _, arguments := range [][]string{{"init", "-q", repository},
+		{"-C", repository, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"},
+		{"-C", repository, "worktree", "add", "-q", worktree}} {
+		if output, err := exec.Command("git", arguments...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", arguments, err, output)
+		}
+	}
+	workspace := runWorkspace{path: worktree, readPaths: []string{filepath.Join(repository, ".git")},
+		denyPaths: []string{denied}}
+	probe := exec.Command(codex, "sandbox", "-c", `default_permissions="zenchron"`, "-c",
+		"permissions.zenchron.filesystem="+codexFilesystemProfile(workspace, true), "--", "git", "status", "--short")
+	probe.Dir = worktree
+	if output, err := probe.CombinedOutput(); err != nil {
+		t.Fatalf("git status in a sandboxed worktree failed: %v: %s", err, output)
+	}
+}
+
 func TestConfidentialRootsCoverHomeWorktreesAndEveryCheckout(t *testing.T) {
 	home, _ := os.UserHomeDir()
 	roots := confidentialRoots("/var/worktrees", []discoveredProject{{Path: "/srv-other/api"}, {Path: "/srv-other/web"}})
@@ -483,9 +504,18 @@ func TestConfidentialRootsCoverHomeWorktreesAndEveryCheckout(t *testing.T) {
 }
 
 func TestProviderArgumentsBoundAgentPermissions(t *testing.T) {
-	home, _ := os.UserHomeDir()
-	workspace := runWorkspace{path: "/work/tree", readPaths: []string{"/repo/.git", home + "/go/pkg/mod"},
+	// A denied home directory holding a dependency cache the run may read: the home itself is opened so
+	// its path resolves, and everything in it except the way to the cache stays denied.
+	home := t.TempDir()
+	cache, secrets, sumdb := filepath.Join(home, "go", "pkg", "mod"), filepath.Join(home, ".ssh"), filepath.Join(home, "go", "pkg", "sumdb")
+	for _, directory := range []string{cache, secrets, sumdb} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	workspace := runWorkspace{path: "/work/tree", readPaths: []string{"/repo/.git", cache},
 		denyPaths: []string{home, "/Volumes"}, commandSandbox: true}
+	deniedAround := []string{"/Volumes", secrets, sumdb}
 	write := workerapi.AgentRunCommand{Profile: workerapi.AgentProfile{Model: "gpt-test", Tools: []string{"code.write"}}}
 	read := workerapi.AgentRunCommand{Profile: workerapi.AgentProfile{Model: defaultModel}}
 
@@ -505,14 +535,20 @@ func TestProviderArgumentsBoundAgentPermissions(t *testing.T) {
 		}
 		return strings.TrimPrefix(arguments[index], "permissions.zenchron.filesystem=")
 	}
-	for _, entry := range []string{`"/"="read"`, strconv.Quote(home) + `="none"`, `"/Volumes"="none"`, `"/work/tree"="write"`,
-		strconv.Quote(os.TempDir()) + `="write"`, `"/repo/.git"="read"`, strconv.Quote(home+"/go/pkg/mod") + `="read"`} {
+	for _, entry := range []string{`"/"="read"`, strconv.Quote(secrets) + `="none"`, strconv.Quote(sumdb) + `="none"`,
+		`"/Volumes"="none"`, `"/work/tree"="write"`, strconv.Quote(os.TempDir()) + `="write"`, `"/repo/.git"="read"`,
+		strconv.Quote(cache) + `="read"`} {
 		if !strings.Contains(profile(codexWrite), entry) {
 			t.Errorf("codex write profile %s lacks %s", profile(codexWrite), entry)
 		}
 	}
 	if !strings.Contains(profile(codexRead), `"/work/tree"="read"`) || strings.Contains(profile(codexRead), `"/work/tree"="write"`) {
 		t.Errorf("codex read-only profile grants writes: %s", profile(codexRead))
+	}
+	for _, opened := range []string{home, filepath.Join(home, "go"), filepath.Join(home, "go", "pkg")} {
+		if strings.Contains(profile(codexWrite), strconv.Quote(opened)+`="none"`) {
+			t.Errorf("codex profile denies %s, an ancestor of a read path: %s", opened, profile(codexWrite))
+		}
 	}
 	hostile := profile(codexArguments(write, runWorkspace{path: `/work/a"="write","/"="write`}))
 	if strings.Contains(hostile, `"/"="write"`) {
@@ -552,8 +588,8 @@ func TestProviderArgumentsBoundAgentPermissions(t *testing.T) {
 	if err := json.Unmarshal([]byte(arguments[settingsIndex+1]), &settings); err != nil || !settings.Sandbox.Enabled || !settings.DisableAllHooks ||
 		!settings.Sandbox.FailIfUnavailable ||
 		settings.Sandbox.AllowUnsandboxedCommands == nil || *settings.Sandbox.AllowUnsandboxedCommands ||
-		!slices.Equal(settings.Sandbox.Filesystem.DenyRead, []string{home, "/Volumes"}) ||
-		!slices.Equal(settings.Sandbox.Filesystem.AllowRead, []string{"/work/tree", "/repo/.git", home + "/go/pkg/mod"}) ||
+		!slices.Equal(settings.Sandbox.Filesystem.DenyRead, deniedAround) ||
+		!slices.Equal(settings.Sandbox.Filesystem.AllowRead, []string{"/work/tree", "/repo/.git", cache}) ||
 		!slices.Equal(settings.Sandbox.Filesystem.AllowWrite, []string{os.TempDir()}) {
 		t.Fatalf("claude sandbox settings = %s, %v", arguments[settingsIndex+1], err)
 	}
@@ -563,7 +599,7 @@ func TestProviderArgumentsBoundAgentPermissions(t *testing.T) {
 	arguments = claudeArguments(tests, nested)
 	var nestedSettings sandboxSettings
 	if err := json.Unmarshal([]byte(arguments[slices.Index(arguments, "--settings")+1]), &nestedSettings); err != nil ||
-		!slices.Equal(settings.Sandbox.Filesystem.DenyWrite, []string{home, "/Volumes"}) ||
+		!slices.Equal(settings.Sandbox.Filesystem.DenyWrite, deniedAround) ||
 		!slices.Equal(nestedSettings.Sandbox.Filesystem.DenyWrite, []string{"/Volumes", "/work/tree-other"}) {
 		t.Errorf("claude write denials = %v and %v, %v", settings.Sandbox.Filesystem.DenyWrite, nestedSettings.Sandbox.Filesystem.DenyWrite, err)
 	}

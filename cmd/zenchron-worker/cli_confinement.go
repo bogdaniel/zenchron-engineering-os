@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"syscall"
 )
 
@@ -54,13 +55,50 @@ func confidentialRoots(worktreeRoot string, projects []discoveredProject) []stri
 	return slices.Compact(roots)
 }
 
+// denyAroundAllowed returns the denied locations with every denied directory that contains an allowed
+// path replaced by its entries, minus the ones leading to that path. Denying the directory itself would
+// also deny resolving the allowed path's ancestors, which Git and npm do on start ("Invalid path '/Users'").
+// A directory that cannot be listed stays denied as a whole.
+// ponytail: entries created in such an ancestor after the run starts are not denied; the listed names of
+// ancestors stay readable. Needs sandbox rules that deny contents but allow metadata to close.
+func denyAroundAllowed(denied, allowed []string) []string {
+	var result []string
+	for _, root := range denied {
+		result = append(result, denyRootAround(root, allowed)...)
+	}
+	slices.Sort(result)
+	return slices.Compact(result)
+}
+
+func denyRootAround(root string, allowed []string) []string {
+	containsAllowed := slices.ContainsFunc(allowed, func(path string) bool {
+		return strings.HasPrefix(path, root+string(filepath.Separator))
+	})
+	if !containsAllowed {
+		return []string{root}
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return []string{root}
+	}
+	var result []string
+	for _, entry := range entries {
+		child := filepath.Join(root, entry.Name())
+		if slices.Contains(allowed, child) {
+			continue
+		}
+		result = append(result, denyRootAround(child, allowed)...)
+	}
+	return result
+}
+
 const confinementCanary = "zenchron-confinement-canary"
 
 var errConfinementViolation = errors.New("sandbox confinement violation")
 
 // verifyCodexConfinement runs one shell command under Codex's own sandbox with the same filesystem
-// profile a run gets, and fails unless the sandbox let it write inside the workspace, refused a write
-// outside it, and refused to read a denied file next to it. It needs no model call. Passing arguments
+// profile a run gets, and fails unless the sandbox let it write inside the workspace and run Git there,
+// refused a write outside it, and refused to read a denied file next to it. It needs no model call. Passing arguments
 // alone would not show that this Codex version on this operating system enforces them.
 func verifyCodexConfinement(ctx context.Context, binary string) error {
 	base, err := os.MkdirTemp("", "zenchron-confinement-")
@@ -70,18 +108,25 @@ func verifyCodexConfinement(ctx context.Context, binary string) error {
 	defer os.RemoveAll(base)
 	denied := filepath.Join(base, "denied")
 	workspace := runWorkspace{path: filepath.Join(denied, "workspace"), denyPaths: []string{denied}}
-	secret, outside, inside := filepath.Join(denied, "secret.txt"), filepath.Join(denied, "written.txt"), filepath.Join(workspace.path, "written.txt")
-	if err := os.MkdirAll(workspace.path, 0o700); err != nil {
-		return fmt.Errorf("create sandbox self-test workspace: %w", err)
+	// The secret sits in another run's directory beside the workspace, inside the same denied root.
+	other := filepath.Join(denied, "other-run")
+	secret, outside, inside := filepath.Join(other, "secret.txt"), filepath.Join(other, "written.txt"), filepath.Join(workspace.path, "written.txt")
+	for _, directory := range []string{workspace.path, other} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			return fmt.Errorf("create sandbox self-test workspace: %w", err)
+		}
 	}
 	if err := os.WriteFile(secret, []byte(confinementCanary), 0o600); err != nil {
 		return fmt.Errorf("create sandbox self-test fixture: %w", err)
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, cliDetectionTimeout)
 	defer cancel()
+	if output, err := exec.CommandContext(probeCtx, "git", "init", "-q", workspace.path).CombinedOutput(); err != nil {
+		return fmt.Errorf("create sandbox self-test repository: %w: %s", err, output)
+	}
 	probe := exec.CommandContext(probeCtx, binary, "sandbox", "-c", `default_permissions="zenchron"`,
 		"-c", "permissions.zenchron.filesystem="+codexFilesystemProfile(workspace, true), "--",
-		"/bin/sh", "-c", `cat "$1"; echo x > "$2"; echo x > "$3"`, "sh", secret, outside, inside)
+		"/bin/sh", "-c", `cat "$1"; echo x > "$2"; echo x > "$3" && git status --short`, "sh", secret, outside, inside)
 	probe.Dir, probe.Env = workspace.path, providerEnvironment(os.Environ())
 	ownProcessGroup(probe)
 	probe.WaitDelay = workerHeartbeatInterval
