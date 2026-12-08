@@ -66,7 +66,8 @@ export function OverviewPage({ sampleData, ...liveData }: OverviewLiveData & { s
           title="Objective Status" actions={<a className="text-link" href="#objectives">View All →</a>} />
         <div className="preview-objective-list">{source.objectives.map((objective) => <div key={objective.key}>
           <span>{objective.title}<small data-risk={objective.atRisk || undefined}>{objective.status}</small></span>
-          <Progress value={objective.progress} color={objective.atRisk ? 'yellow' : 'teal'} />
+          <Progress className="objective-progress" classNames={{ section: 'objective-progress-bar' }} value={objective.progress}
+            color={objective.atRisk ? 'yellow' : 'teal'} />
           <b>{objective.progress}%</b>
         </div>)}{!source.objectives.length && <div className="overview-inline-empty">{source.objectivesEmpty}</div>}</div>
         </PanelCard>
@@ -166,6 +167,6 @@ export function OverviewPage({ sampleData, ...liveData }: OverviewLiveData & { s
 
 function KpiTrend({ badge, points, teal = false }: { badge: string; points?: number[]; teal?: boolean }) {
   return <span className="mock-trend"><Badge variant="status" data-tone={teal ? 'teal' : undefined} className="kpi-delta-badge">{badge}</Badge>
-    {points && <Sparkline data={points} color={teal ? 'teal.4' : 'violet.5'} w={98} h={32} curveType="monotone"
+    {points && <Sparkline className="kpi-sparkline" data={points} color={teal ? 'teal.4' : 'violet.5'} w={98} h={32} curveType="monotone"
       areaProps={{ dot: { r: 2.5, fill: '#f2edfa', stroke: teal ? '#5eead4' : '#c394ff', strokeWidth: 1 } }} />}</span>;
 }

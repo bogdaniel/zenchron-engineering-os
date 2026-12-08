@@ -306,9 +306,9 @@
 .preview-objective-list > div { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 1px 8px; color: #e7e2ef; font-size: 14px; font-weight: 500; line-height: 1; }
 .preview-objective-list > div > span { display: flex; width: calc(100% - 58px); grid-column: 1 / -1; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; }
 .preview-objective-list b { grid-column: 2; grid-row: 2; color: #f4effb; font-size: 13px; }
-.preview-objective-list .mantine-Progress-root { grid-column: 1; grid-row: 2; height: 6px; margin-right: 5px; }
-.preview-objective-list .mantine-Progress-section { background: linear-gradient(90deg, #08c58a, #35dda5); }
-.preview-objective-list > div:has(small[data-risk]) .mantine-Progress-section { background: linear-gradient(90deg, #e8a719, #f5c34a); }
+.preview-objective-list .objective-progress { grid-column: 1; grid-row: 2; height: 6px; margin-right: 5px; }
+.preview-objective-list .objective-progress-bar { background: linear-gradient(90deg, #08c58a, #35dda5); }
+.preview-objective-list > div:has(small[data-risk]) .objective-progress-bar { background: linear-gradient(90deg, #e8a719, #f5c34a); }
 .preview-objective-list small { padding: 3px 7px; border: 1px solid #276a50; border-radius: 10px; color: #5de0ac; background: #12392e; font-size: 11px; line-height: 1; white-space: nowrap; }
 .preview-objective-list small::before { margin-right: 4px; color: #39dda0; content: '●'; font-size: 7px; }
 .preview-objective-list small[data-risk='true'] { border-color: #73551f; color: #f1c75f; background: #3b2d12; }
@@ -445,7 +445,7 @@
      instead of overflowing the card. */
   .overview-shell.overview-layout .live-metric-grid .metric-value-row { flex-wrap: wrap; row-gap: 4px; }
   .overview-shell.overview-layout .metric-value-row > .mock-trend { gap: 4px; margin-left: 4px; }
-  .overview-shell.overview-layout .mock-trend > .mantine-Sparkline-root { width: 58px; flex: 0 0 58px; }
+  .overview-shell.overview-layout .mock-trend > .kpi-sparkline { width: 58px; flex: 0 0 58px; }
   .overview-shell.overview-layout .mock-trend svg { transform: none; }
   .overview-shell.overview-layout .mock-budget-summary { width: 95px; margin-right: 0; }
   .overview-shell.overview-layout .mock-budget-summary small { font-size: 10px; white-space: nowrap; }
