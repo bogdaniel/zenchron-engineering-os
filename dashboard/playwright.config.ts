@@ -1,12 +1,12 @@
 import { defineConfig } from '@playwright/test';
+import { e2eWorktreesRoot } from './e2e/worktrees-root.mjs';
 
 const environment = (
   globalThis as typeof globalThis & { process?: { env?: Record<string, string | undefined> } }
 ).process?.env ?? {};
 const dashboardPort = Number(environment.ZENCHRON_E2E_DASHBOARD_PORT) || 4173;
 if (dashboardPort === 8080) throw new Error('E2E dashboard port conflicts with the managed installation');
-// Run worktrees may not live inside the home directory, which holds this repository (#798).
-const worktreesRoot = `${environment.TMPDIR ?? '/tmp'}/zenchron-playwright-worktrees-${dashboardPort}`;
+const worktreesRoot = e2eWorktreesRoot(environment, dashboardPort);
 // The worker finds `codex` here first: a deterministic fake CLI, so runs use the real CLI process path.
 const fakeCLIDirectory = decodeURIComponent(new URL('./e2e/fake-cli', import.meta.url).pathname);
 
