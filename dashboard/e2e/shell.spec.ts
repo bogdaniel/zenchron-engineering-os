@@ -353,3 +353,13 @@ test('header search keeps the reference insets and never overlaps the signed-in 
     expect(layout.shortcutInset, 'mock insets the shortcut hint 13px from the right').toBeCloseTo(13, 0);
   }
 });
+
+test('dashboard loads its self-hosted Inter font instead of relying on a system install', async ({ page }) => {
+  const fontResponse = page.waitForResponse((response) => response.url().endsWith('/fonts/InterVariable-latin.woff2'));
+  await page.goto('/#overview');
+  expect((await fontResponse).status()).toBe(200);
+  await expect.poll(() => page.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].some((face) => face.family === 'Inter' && face.status === 'loaded');
+  })).toBe(true);
+});
