@@ -615,3 +615,23 @@ test('Overview activity and delivery analytics actions open their details', asyn
   await expect(page.locator('.preview-analytics-summary')).toContainText('Average Cycle Time (7d)');
   await expect(page.locator('.preview-analytics-summary strong')).toHaveText('21.0h');
 });
+
+test('Overview desktop grid fits laptop widths between the tablet and reference layouts', async ({ page }) => {
+  for (const width of [1261, 1280, 1366, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${localDashboardURL}/#overview`);
+    await expect(page.locator('.overview-top-grid')).toBeVisible();
+    const layout = await page.evaluate(() => ({
+      documentWidth: document.documentElement.scrollWidth,
+      gridRight: Math.max(...[...document.querySelectorAll('.overview-top-grid, .overview-middle-grid, .overview-bottom-grid')]
+        .map((grid) => grid.getBoundingClientRect().right)),
+      budgetOverflow: (() => {
+        const card = document.querySelector('.metric-card:has(.mock-budget-summary)')!.getBoundingClientRect();
+        return document.querySelector('.mock-budget-summary')!.getBoundingClientRect().right - card.right;
+      })(),
+    }));
+    expect(layout.documentWidth, `Overview overflows at ${width}px`).toBeLessThanOrEqual(width);
+    expect(layout.gridRight, `Overview panels overflow at ${width}px`).toBeLessThanOrEqual(width);
+    expect(layout.budgetOverflow, `Budget summary leaves its card at ${width}px`).toBeLessThanOrEqual(0);
+  }
+});
