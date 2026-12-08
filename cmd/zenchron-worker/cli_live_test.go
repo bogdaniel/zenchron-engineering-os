@@ -31,6 +31,10 @@ func liveProvider(t *testing.T, id string) *cliProvider {
 	provider := newCLIProviders()[id]
 	provider.detect(context.Background())
 	provider.proveCommandSandbox(context.Background())
+	// A sandbox that exists but fails its proof is a regression, not a missing backend.
+	if provider.readyForRuns() && provider.commandSandbox != nil && provider.commandSandbox() && !provider.sandboxesCommands() {
+		t.Fatalf("%s has a command sandbox, but its self-test did not pass; see the worker log line above", id)
+	}
 	if !provider.readyForRuns() {
 		t.Skipf("%s is not installed and ready on this machine: %s", id, provider.reason)
 	}

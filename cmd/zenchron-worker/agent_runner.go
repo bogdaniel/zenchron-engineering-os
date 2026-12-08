@@ -365,13 +365,20 @@ func (runner *agentRunner) attempt(
 	}
 	defer os.RemoveAll(agentGitDirectory(worktree))
 	npmCache := filepath.Join(npmCacheRoot(root), project.ID)
+	// The cache root sits beside the worktrees root, which may be in a directory other users can write.
+	for _, directory := range []string{npmCacheRoot(root), npmCache} {
+		if err := ensurePrivateDirectory(directory); err != nil {
+			log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
+			return failed(result, workerapi.TerminationWorkerError, "Refused to start: "+reporter.redactor.clean(err.Error())+".")
+		}
+	}
 	if err := prepareOfflineNpmCache(ctx, project.Path, cmp.Or(result.BaseCommit, command.BaseBranch), npmCache); err != nil {
 		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
 		return failed(result, workerapi.TerminationWorkerError, "Refused to start: "+reporter.redactor.clean(err.Error())+".")
 	}
 	workspace.agentEnvironment = agentEnvironment(worktree, npmCache)
 	workspace.readPaths = append(workspace.readPaths, agentGitDirectory(worktree), npmCache)
-	if _, err := os.Stat(npmCache); err == nil && nodeInsideConfidentialLocation(workspace.denyPaths) {
+	if cached, _ := filepath.Glob(filepath.Join(npmCache, ".zenchron-cached-*")); len(cached) > 0 && nodeInsideConfidentialLocation(workspace.denyPaths) {
 		reporter.emit("status", "Node.js is installed inside a confidential location such as the home directory; "+
 			"sandboxed commands cannot run npm until it is installed elsewhere.")
 	}

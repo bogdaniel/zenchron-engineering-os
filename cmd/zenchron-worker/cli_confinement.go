@@ -54,9 +54,20 @@ func confidentialRoots(projects []discoveredProject) []string {
 			roots = append(roots, root)
 		}
 	}
-	for _, variable := range append(slices.Clone(credentialDirectoryVariables), workerSecretVariables...) {
+	for _, variable := range credentialDirectoryVariables {
 		if directory := os.Getenv(variable); filepath.IsAbs(directory) && filepath.Clean(directory) != "/" {
 			addResolved(filepath.Clean(directory))
+		}
+	}
+	// The control plane resolves a relative setting against its working directory; a worker started beside it
+	// resolves it the same way.
+	for _, variable := range workerSecretVariables {
+		value := strings.TrimSpace(os.Getenv(variable))
+		if value == "" {
+			continue
+		}
+		if absolute, err := filepath.Abs(value); err == nil && absolute != "/" {
+			addResolved(absolute)
 		}
 	}
 	// The managed installation's default home, as cmd/zenchron resolves it.
@@ -84,12 +95,12 @@ var errSandboxUnusable = errors.New("sandbox cannot run repository commands")
 // the sandbox started, so rules fixed at start would fail. It needs no model call. Passing arguments
 // alone would not show that this Codex version on this operating system enforces them.
 func verifyCodexConfinement(ctx context.Context, binary string) error {
-	base, err := newSelfTestDirectory()
+	test, err := newSelfTestDirectory()
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(base)
-	layout, err := newConfinementLayout(base)
+	defer test.release()
+	layout, err := newConfinementLayout(test.directory)
 	if err != nil {
 		return err
 	}
@@ -131,12 +142,12 @@ const claudeProbeScript = "zenchron-probe.sh"
 // run is asked to run the probe script once. A model that does not run it proves nothing, and the shell
 // stays off.
 func verifyClaudeConfinement(ctx context.Context, binary string) error {
-	base, err := newSelfTestDirectory()
+	test, err := newSelfTestDirectory()
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(base)
-	layout, err := newConfinementLayout(base)
+	defer test.release()
+	layout, err := newConfinementLayout(test.directory)
 	if err != nil {
 		return err
 	}
@@ -180,47 +191,67 @@ func verifyClaudeConfinement(ctx context.Context, binary string) error {
 	return layout.judge("claude", output.Bytes(), runErr)
 }
 
-// newSelfTestDirectory makes a directory for a sandbox self-test in the worktrees root, named like a run, so
-// every run's deny patterns cover it and no run can read the self-test's files.
-func newSelfTestDirectory() (string, error) {
+// selfTest is a sandbox self-test's directory in the worktrees root, named like a run so every run's deny
+// patterns cover it, with a lock file beside it that the worker holds while the test runs. The lock file sits
+// in the root, where no run can write, so nothing a run creates can mark a directory as a self-test.
+type selfTest struct {
+	directory string
+	lock      *os.File
+}
+
+const selfTestLockSuffix = ".self-test"
+
+func newSelfTestDirectory() (selfTest, error) {
 	root, err := worktreeRoot()
 	if err != nil {
-		return "", fmt.Errorf("find the worktrees root for the sandbox self-test: %w", err)
+		return selfTest{}, fmt.Errorf("find the worktrees root for the sandbox self-test: %w", err)
 	}
 	id := make([]byte, 16)
 	if _, err := rand.Read(id); err != nil {
-		return "", fmt.Errorf("name the sandbox self-test directory: %w", err)
+		return selfTest{}, fmt.Errorf("name the sandbox self-test directory: %w", err)
 	}
-	directory := filepath.Join(root, hex.EncodeToString(id))
-	if err := os.Mkdir(directory, 0o700); err != nil {
-		return "", fmt.Errorf("create sandbox self-test directory: %w", err)
+	test := selfTest{directory: filepath.Join(root, hex.EncodeToString(id))}
+	test.lock, err = os.OpenFile(test.directory+selfTestLockSuffix, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return selfTest{}, fmt.Errorf("create sandbox self-test lock: %w", err)
 	}
-	// The marker lets cleanup remove a directory a stopped worker left behind.
-	if err := os.WriteFile(filepath.Join(directory, selfTestMarker), nil, 0o600); err != nil {
-		return "", errors.Join(fmt.Errorf("mark sandbox self-test directory: %w", err), os.RemoveAll(directory))
+	if err := syscall.Flock(int(test.lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return selfTest{}, errors.Join(fmt.Errorf("lock sandbox self-test: %w", err), test.release())
 	}
-	return directory, nil
+	if err := os.Mkdir(test.directory, 0o700); err != nil {
+		return selfTest{}, errors.Join(fmt.Errorf("create sandbox self-test directory: %w", err), test.release())
+	}
+	return test, nil
 }
 
-// selfTestMarker names a sandbox self-test's directory in the worktrees root.
-const selfTestMarker = ".zenchron-sandbox-self-test"
+// release removes the self-test's directory, then its lock file.
+func (test selfTest) release() error {
+	return errors.Join(os.RemoveAll(test.directory), os.Remove(test.directory+selfTestLockSuffix), test.lock.Close())
+}
 
-// removeLeftoverSelfTests removes self-test directories a stopped worker left in the worktrees root.
+// removeLeftoverSelfTests removes self-test directories a stopped worker left in the worktrees root. A test
+// still running holds its lock and is kept.
 func removeLeftoverSelfTests(root string) error {
-	entries, err := os.ReadDir(root)
+	locks, err := filepath.Glob(filepath.Join(root, "*"+selfTestLockSuffix))
 	if err != nil {
-		return fmt.Errorf("read the worktrees root: %w", err)
+		return err
 	}
 	var removeErr error
-	for _, entry := range entries {
-		directory := filepath.Join(root, entry.Name())
-		if !entry.IsDir() || !validID(entry.Name()) {
+	for _, lockPath := range locks {
+		directory := strings.TrimSuffix(lockPath, selfTestLockSuffix)
+		if !validID(filepath.Base(directory)) {
 			continue
 		}
-		if _, err := os.Lstat(filepath.Join(directory, selfTestMarker)); err != nil {
+		lock, err := os.OpenFile(lockPath, os.O_RDWR, 0)
+		if err != nil {
+			removeErr = errors.Join(removeErr, err)
 			continue
 		}
-		removeErr = errors.Join(removeErr, os.RemoveAll(directory))
+		if syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+			removeErr = errors.Join(removeErr, lock.Close())
+			continue
+		}
+		removeErr = errors.Join(removeErr, selfTest{directory: directory, lock: lock}.release())
 	}
 	return removeErr
 }

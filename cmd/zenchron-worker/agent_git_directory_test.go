@@ -43,6 +43,12 @@ func newRunCheckout(t *testing.T) (checkout, worktree, otherCommit string) {
 
 func TestAgentGitDirectoryHoldsOnlyTheNamedBranchesAndServesStatus(t *testing.T) {
 	checkout, worktree, otherCommit := newRunCheckout(t)
+	// A split index refers to a shared index file, which the copy must carry too.
+	runGit(t, checkout, "config", "core.splitIndex", "true")
+	runGit(t, worktree, "update-index", "--split-index")
+	if shared, _ := filepath.Glob(filepath.Join(checkout, ".git", "worktrees", "*", "sharedindex.*")); len(shared) == 0 {
+		t.Fatal("the worktree index is not split")
+	}
 	if err := os.WriteFile(filepath.Join(worktree, "README.md"), []byte("changed\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

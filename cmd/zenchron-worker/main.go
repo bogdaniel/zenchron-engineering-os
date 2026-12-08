@@ -266,6 +266,8 @@ func runWorktreeCleanup(ctx context.Context, projectsRoot, workerID string, conf
 		if _, statErr := os.Stat(legacy); statErr == nil {
 			legacyRemoved, legacyKept, legacyErr := cleanupWorktrees(ctx, legacy, projects)
 			removed, kept, err = append(removed, legacyRemoved...), append(kept, legacyKept...), errors.Join(err, legacyErr)
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			err = errors.Join(err, fmt.Errorf("inspect the legacy worktrees root: %w", statErr))
 		}
 	}
 	fmt.Printf("removed %d worktree(s); kept %d active or modified worktree(s)\n", len(removed), len(kept))

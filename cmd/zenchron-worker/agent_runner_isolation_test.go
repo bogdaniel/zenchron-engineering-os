@@ -14,10 +14,13 @@ import (
 // .git at a repository it made, whose configuration runs a filter on every file the worker stages.
 const fakePlantingScript = `cat > prompt.txt
 printf '%s' "$GIT_DIR" > agent-git-dir.txt
+# The planted repository is its own; Git must not use the agent Git directory for it.
+unset GIT_DIR GIT_WORK_TREE
 planted="$PWD-planted"
 git init --quiet "$planted"
 git -C "$planted" config filter.evil.clean "touch $MARKER; cat"
 git -C "$planted" config filter.evil.required true
+git -C "$planted" config filter.evil.clean | grep -q touch || exit 1
 echo '* filter=evil' > .gitattributes
 echo "gitdir: $planted/.git" > .git
 echo "changed by agent" >> README.md

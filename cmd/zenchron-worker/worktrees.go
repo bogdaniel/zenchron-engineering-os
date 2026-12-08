@@ -21,9 +21,16 @@ import (
 // sandbox rules compare resolved paths. The default lies outside the home directory, which is confidential:
 // a run must be able to resolve its own path without the sandbox opening any confidential directory.
 func worktreeRoot() (string, error) {
-	root := strings.TrimSpace(os.Getenv("ZENCHRON_WORKTREES_ROOT"))
-	if root == "" {
-		root = defaultWorktreeRoot()
+	return resolveWorktreeRoot(os.Getenv("ZENCHRON_WORKTREES_ROOT"), defaultWorktreeRoot())
+}
+
+// resolveWorktreeRoot uses the configured root, or the default when the configuration is empty or blank.
+// The decision is made once, so a blank setting gets the default's checks too.
+func resolveWorktreeRoot(configured, defaultRoot string) (string, error) {
+	root := strings.TrimSpace(configured)
+	usesDefault := root == ""
+	if usesDefault {
+		root = defaultRoot
 	}
 	root, err := filepath.Abs(root)
 	if err != nil {
@@ -38,7 +45,7 @@ func worktreeRoot() (string, error) {
 	}
 	// The default's parent is in a directory every user can write, so another user could have made it first.
 	private := []string{resolved}
-	if os.Getenv("ZENCHRON_WORKTREES_ROOT") == "" {
+	if usesDefault {
 		private = append(private, filepath.Dir(resolved))
 	}
 	for _, directory := range private {
@@ -168,47 +175,6 @@ func prepareWorktree(ctx context.Context, root string, project discoveredProject
 		return fmt.Errorf("create isolated worktree: %w", err)
 	}
 	return nil
-}
-
-// moveLegacyWorktree moves a run's worktree from where earlier versions kept it, <root>/<project id>/<run id>
-// in the old default root inside the home directory or in the current root, to <root>/<run id> on its next
-// attempt. Processes an earlier attempt left there are stopped first.
-func moveLegacyWorktree(ctx context.Context, legacyRoot, root string, project discoveredProject, runID string, guard []string) error {
-	if !validID(project.ID) || !validID(runID) {
-		return nil
-	}
-	target, legacy := filepath.Join(root, runID), ""
-	for _, candidateRoot := range []string{root, legacyRoot} {
-		candidate := filepath.Join(candidateRoot, project.ID, runID)
-		if candidateRoot == "" || candidate == target {
-			continue
-		}
-		if _, err := os.Lstat(candidate); err == nil {
-			legacy = candidate
-			break
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("inspect the legacy worktree: %w", err)
-		}
-	}
-	if legacy == "" {
-		return nil
-	}
-	if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
-		return errors.New("the run has a worktree in both the legacy and the current root")
-	}
-	owner, err := acquireWorktree(ctx, legacy, guard)
-	if err != nil {
-		return fmt.Errorf("claim the legacy worktree: %w", err)
-	}
-	owner.release()
-	if err := restoreWorktreeGitLink(ctx, project.Path, legacy); err != nil {
-		return err
-	}
-	// A crashed attempt leaves the worktree locked; the doubled force moves a locked worktree.
-	if _, err := gitOutput(ctx, "-C", project.Path, "worktree", "move", "--force", "--force", legacy, target); err != nil {
-		return fmt.Errorf("move the legacy worktree: %w", err)
-	}
-	return removeWorktreeOwnershipFiles(legacy)
 }
 
 // staleBaseError refuses a run whose local base is ahead of or diverged from GitHub's default branch: the run would
@@ -463,7 +429,7 @@ func cleanupWorktrees(ctx context.Context, root string, projects []discoveredPro
 			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("close worktree lifecycle lock for %s: %w", project.Name, closeErr))
 		}
 	}
-	if err := removeLeftoverSelfTests(root); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := removeLeftoverSelfTests(root); err != nil {
 		cleanupErr = errors.Join(cleanupErr, fmt.Errorf("remove leftover sandbox self-tests: %w", err))
 	}
 	return removed, kept, cleanupErr

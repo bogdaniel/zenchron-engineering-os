@@ -57,22 +57,10 @@ func liveRunLocation(t *testing.T) (runWorkspace, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
-	}
-	if node, err = filepath.EvalSymlinks(node); err != nil {
-		t.Fatal(err)
-	}
-	// Node resolves its own path, so it cannot start from inside a denied home directory (nvm); an operator
-	// installs it elsewhere, as this copy stands in for.
-	toolchain := filepath.Join(base, "toolchain")
-	if output, err := exec.Command("cp", "-R", filepath.Dir(filepath.Dir(node)), toolchain).CombinedOutput(); err != nil {
-		t.Fatalf("copy the Node toolchain: %v: %s", err, output)
-	}
+	nodePath := sandboxReachableNode(t, base)
 	// What an operator's worker configuration gives this repository: Go's module cache to read, offline,
 	// and a build cache in the temporary directory.
-	environment := append(providerEnvironment(os.Environ()), "PATH="+filepath.Join(toolchain, "bin")+":"+os.Getenv("PATH"),
+	environment := append(providerEnvironment(os.Environ()), "PATH="+nodePath+os.Getenv("PATH"),
 		"GIT_CONFIG_GLOBAL="+os.DevNull, "GOPROXY=off",
 		"GOFLAGS=-mod=readonly", "GOTOOLCHAIN=local", "GOCACHE="+filepath.Join(runTempDirectory(worktree), "gocache"))
 	if err := os.MkdirAll(runTempDirectory(worktree), 0o700); err != nil {
@@ -141,4 +129,42 @@ func TestLiveClaudeCodeSandboxedShellRunsTheRepositoryChecksInItsRunLocation(t *
 	if err != nil || !strings.Contains(execution.output, "ZENCHRON-CHECKS-PASSED") {
 		t.Fatalf("the repository's checks did not pass in Claude Code's sandboxed shell: %v", err)
 	}
+}
+
+// sandboxReachableNode returns a PATH prefix under which node and npm can start in the sandbox. Node resolves
+// its own path on start, so a Node installed inside a confidential location, such as nvm's in the home
+// directory, cannot; then only the node binary and npm are copied outside it, as an operator would install
+// them elsewhere. A Node already outside needs nothing.
+func sandboxReachableNode(t *testing.T, base string) string {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	if !nodeInsideConfidentialLocation(confidentialRoots(nil)) {
+		return ""
+	}
+	if node, err = filepath.EvalSymlinks(node); err != nil {
+		t.Fatal(err)
+	}
+	npm := filepath.Join(filepath.Dir(filepath.Dir(node)), "lib", "node_modules", "npm")
+	if _, err := os.Stat(filepath.Join(npm, "bin", "npm-cli.js")); err != nil {
+		t.Fatalf("npm is not beside the Node in the home directory: %v", err)
+	}
+	toolchain := filepath.Join(base, "toolchain")
+	for _, directory := range []string{filepath.Join(toolchain, "bin"), filepath.Join(toolchain, "lib", "node_modules")} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for source, target := range map[string]string{node: filepath.Join(toolchain, "bin", "node"), npm: filepath.Join(toolchain, "lib", "node_modules", "npm")} {
+		if output, err := exec.Command("cp", "-pR", source, target).CombinedOutput(); err != nil {
+			t.Fatalf("copy %s: %v: %s", source, err, output)
+		}
+	}
+	wrapper := "#!/bin/sh\nexec \"$(dirname \"$0\")/node\" \"$(dirname \"$0\")/../lib/node_modules/npm/bin/npm-cli.js\" \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(toolchain, "bin", "npm"), []byte(wrapper), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(toolchain, "bin") + string(os.PathListSeparator)
 }

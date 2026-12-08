@@ -48,6 +48,20 @@ func prepareAgentGitDirectory(ctx context.Context, checkout, worktree, branch, b
 	if err := os.WriteFile(filepath.Join(directory, "index"), data, 0o600); err != nil {
 		return fmt.Errorf("copy the worktree index: %w", err)
 	}
+	// With core.splitIndex the index refers to a shared index file beside it.
+	shared, err := filepath.Glob(filepath.Join(filepath.Dir(strings.TrimSpace(index)), "sharedindex.*"))
+	if err != nil {
+		return fmt.Errorf("find the shared index: %w", err)
+	}
+	for _, path := range shared {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("read the shared index: %w", err)
+		}
+		if err := os.WriteFile(filepath.Join(directory, filepath.Base(path)), data, 0o600); err != nil {
+			return fmt.Errorf("copy the shared index: %w", err)
+		}
+	}
 	return nil
 }
 

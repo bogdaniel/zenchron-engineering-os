@@ -88,6 +88,27 @@ func TestRunRootMustBeOutsideConfidentialLocationsAndPrivate(t *testing.T) {
 	if err := os.Mkdir(shared, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// The npm cache root sits beside the root; another user's directory or link there is refused.
+	elsewhere := filepath.Join(base, "elsewhere")
+	if err := os.Mkdir(elsewhere, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cacheLink := filepath.Join(base, "cache-link")
+	if err := os.Symlink(elsewhere, cacheLink); err != nil {
+		t.Fatal(err)
+	}
+	for _, unsafe := range []string{shared, cacheLink} {
+		if err := ensurePrivateDirectory(unsafe); err == nil {
+			t.Errorf("ensurePrivateDirectory accepted %s", unsafe)
+		}
+	}
+	if err := ensurePrivateDirectory(filepath.Join(outside, "cache", "project")); err != nil {
+		t.Errorf("a new private cache directory was refused: %v", err)
+	}
+	// A blank setting selects the default, and with it the check of the default's shared parent.
+	if _, err := resolveWorktreeRoot("   ", filepath.Join(shared, "worktrees")); err == nil || !strings.Contains(err.Error(), shared) {
+		t.Errorf("a blank setting skipped the default parent's check: %v", err)
+	}
 	t.Setenv("ZENCHRON_WORKTREES_ROOT", shared)
 	if _, err := worktreeRoot(); err == nil || !strings.Contains(err.Error(), "mode 0700") {
 		t.Errorf("a root other users may enter was accepted: %v", err)

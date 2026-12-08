@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -22,6 +23,15 @@ func agentEnvironment(worktree, npmCache string) []string {
 	temporary := runTempDirectory(worktree)
 	environment := append(agentGitEnvironment(worktree), "TMPDIR="+temporary, "TMP="+temporary, "TEMP="+temporary)
 	return append(environment, npmOfflineEnvironment(npmCache)...)
+}
+
+// ensurePrivateDirectory creates a directory the worker writes and grants to the sandbox, and refuses it
+// when another user owns it, may enter it, or replaced it with a symbolic link.
+func ensurePrivateDirectory(directory string) error {
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return fmt.Errorf("create %s: %w", directory, err)
+	}
+	return requirePrivateDirectory(directory)
 }
 
 // errUnsafeRunLocation refuses a run whose location the sandbox rules cannot isolate.

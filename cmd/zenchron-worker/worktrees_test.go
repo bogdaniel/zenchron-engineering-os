@@ -315,25 +315,40 @@ func TestCleanupRemovesLeftoverSandboxSelfTestsOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(leftover, "worktrees", "secret"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(leftover.directory, "worktrees", "secret"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// A run's location without the marker, and other entries of the root, stay.
-	kept := []string{filepath.Join(root, workerTestID), filepath.Join(root, workerTestID+".tmp")}
+	// The worker that ran it stopped: its lock is released, the directory stays.
+	if err := leftover.lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	active, err := newSelfTestDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer active.release()
+	// A run's location, even one whose agent planted the old marker name, is not a self-test.
+	run := filepath.Join(root, workerTestID)
+	kept := []string{active.directory, run, filepath.Join(root, workerTestID+".tmp")}
 	for _, directory := range kept {
 		if err := os.MkdirAll(directory, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if err := os.WriteFile(filepath.Join(run, ".zenchron-sandbox-self-test"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err := cleanupWorktrees(context.Background(), root, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(leftover); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("a leftover sandbox self-test remains: %v", err)
+	for _, path := range []string{leftover.directory, leftover.directory + selfTestLockSuffix} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("leftover sandbox self-test %s remains: %v", path, err)
+		}
 	}
 	for _, directory := range kept {
 		if _, err := os.Stat(directory); err != nil {
-			t.Errorf("cleanup removed %s, which is not a self-test: %v", directory, err)
+			t.Errorf("cleanup removed %s, which is not a leftover self-test: %v", directory, err)
 		}
 	}
 }
