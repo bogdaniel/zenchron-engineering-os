@@ -71,19 +71,20 @@ type engineeringKnowledgeDecision struct {
 }
 
 type engineeringKnowledgeObligation struct {
-	ID                string    `json:"id"`
-	Repository        string    `json:"repository"`
-	Criterion         string    `json:"criterion"`
-	Method            string    `json:"method"`
-	Status            string    `json:"status"`
-	ObjectiveID       string    `json:"objective_id"`
-	ObjectiveRevision int       `json:"objective_revision"`
-	OriginGraph       string    `json:"origin_graph"`
-	OriginRun         string    `json:"origin_run"`
-	OriginCandidate   string    `json:"origin_candidate"`
-	OriginEvidence    string    `json:"origin_evidence"`
-	Files             []string  `json:"files"`
-	Since             time.Time `json:"since"`
+	ID                string   `json:"id"`
+	Repository        string   `json:"repository"`
+	Criterion         string   `json:"criterion"`
+	Method            string   `json:"method"`
+	Status            string   `json:"status"`
+	ObjectiveID       string   `json:"objective_id"`
+	ObjectiveRevision int      `json:"objective_revision"`
+	OriginGraph       string   `json:"origin_graph"`
+	OriginRun         string   `json:"origin_run"`
+	OriginCandidate   string   `json:"origin_candidate"`
+	OriginEvidence    string   `json:"origin_evidence"`
+	Files             []string `json:"files"`
+	// Since is when the obligation was first recorded, omitted when it has no history.
+	Since *time.Time `json:"since,omitempty"`
 }
 
 type engineeringKnowledgeLimits struct {
@@ -129,6 +130,8 @@ func (store *workGraphStore) engineeringKnowledge(w http.ResponseWriter, r *http
 			RegressionObligations: maxKnowledgeRegressionObligations, ArchivedGraphReads: maxKnowledgeArchiveReads}}
 
 	store.mu.Lock()
+	// ponytail: scans every live graph's messages under store.mu; live graphs are bounded by admission room. Index
+	// live graphs by product if that scan shows up in lock contention.
 	for _, graph := range store.graphs {
 		if visible(graph.ObjectiveID, graph.Repository) && finishedGraph(graph.Status) {
 			response.addGraph(graph)
@@ -250,9 +253,9 @@ func (response *engineeringKnowledge) addObligations(obligations *regressionStor
 		if item.ProductID != productID || !visible(item.ObjectiveID, item.Repository) {
 			continue
 		}
-		var since time.Time
+		var since *time.Time
 		if len(item.History) > 0 {
-			since = item.History[0].At
+			since = &item.History[0].At
 		}
 		response.RegressionObligations = append(response.RegressionObligations, engineeringKnowledgeObligation{
 			ID: item.ID, Repository: item.Repository, Criterion: item.Criterion, Method: item.Method, Status: item.Status,
@@ -263,11 +266,18 @@ func (response *engineeringKnowledge) addObligations(obligations *regressionStor
 	obligations.mu.Unlock()
 	slices.SortFunc(response.RegressionObligations, func(a, b engineeringKnowledgeObligation) int {
 		activeFirst := cmp.Compare(boolRank(b.Status == obligationActive), boolRank(a.Status == obligationActive))
-		return cmp.Or(activeFirst, a.Since.Compare(b.Since), strings.Compare(a.ID, b.ID))
+		return cmp.Or(activeFirst, knowledgeSince(a.Since).Compare(knowledgeSince(b.Since)), strings.Compare(a.ID, b.ID))
 	})
 	items := response.RegressionObligations
 	response.Truncated.RegressionObligations = len(items) > maxKnowledgeRegressionObligations
 	response.RegressionObligations = items[:min(len(items), maxKnowledgeRegressionObligations)]
+}
+
+func knowledgeSince(value *time.Time) time.Time {
+	if value == nil {
+		return time.Time{}
+	}
+	return *value
 }
 
 func boolRank(value bool) int {

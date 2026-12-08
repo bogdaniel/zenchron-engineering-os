@@ -295,3 +295,38 @@ func TestEngineeringKnowledgeCapsCollectionsAndHidesInvisibleProduct(t *testing.
 		t.Fatalf("invisible product engineering knowledge = HTTP %d, want 404", status)
 	}
 }
+
+func TestEngineeringKnowledgeOmitsUnrecordedObligationSince(t *testing.T) {
+	store, productID, objectiveID, access := engineeringKnowledgeHarness(t)
+	addKnowledgeObligation(store, "obligation-no-history", productID, objectiveID, knowledgeRepository, "Criterion")
+	store.objectives.obligations.mu.Lock()
+	item := store.objectives.obligations.items["obligation-no-history"]
+	item.History = nil
+	store.objectives.obligations.items["obligation-no-history"] = item
+	store.objectives.obligations.mu.Unlock()
+
+	status, result, body := getEngineeringKnowledge(t, store, productID, access)
+	if status != http.StatusOK || len(result.RegressionObligations) != 1 || result.RegressionObligations[0].Since != nil ||
+		strings.Contains(body, "since") {
+		t.Fatalf("obligation without history = HTTP %d %s", status, body)
+	}
+}
+
+func TestEngineeringKnowledgeUnindexedArchivedGraphPastReadLimit(t *testing.T) {
+	store, productID, objectiveID, access := engineeringKnowledgeHarness(t)
+	for index := range maxKnowledgeArchiveReads {
+		graph := archivedKnowledgeGraph(objectiveID, index)
+		graph.Messages = graph.Messages[1:]
+		store.archived[graph.ID] = graph.archiveEntry()
+		store.archive[graph.ID+".json"] = graph
+	}
+	legacy := archivedKnowledgeGraph(objectiveID, -1)
+	store.archived[legacy.ID] = legacy.summary()
+	store.archive[legacy.ID+".json"] = legacy
+
+	status, result, body := getEngineeringKnowledge(t, store, productID, access)
+	if status != http.StatusOK || len(result.Findings) != 0 || result.Complete || result.History.NotRead != 1 ||
+		strings.Contains(body, legacy.ID) {
+		t.Fatalf("unindexed archived graph past the read limit = HTTP %d %s, history %#v", status, body, result.History)
+	}
+}

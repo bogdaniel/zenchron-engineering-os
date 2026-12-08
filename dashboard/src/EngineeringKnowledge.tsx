@@ -24,7 +24,7 @@ const engineeringKnowledgeSchema = z.object({
     id: z.string(), repository: z.string(), criterion: z.string(), method: z.string(),
     status: z.string(), objective_id: z.string(), objective_revision: z.number().int(), origin_graph: z.string(),
     origin_run: z.string(), origin_candidate: z.string(), origin_evidence: z.string(),
-    files: z.array(z.string()), since: z.string().datetime(),
+    files: z.array(z.string()), since: z.string().datetime().optional(),
   })),
   limits: z.object({
     findings: z.number().int(), decisions: z.number().int(), regression_obligations: z.number().int(),
@@ -118,7 +118,7 @@ export function EngineeringKnowledge({ productID, mock = false }: {
       {data.regression_obligations.map((item, index) => <li key={`${item.id}-${index}`}>
         <SourceLink objectiveID={item.objective_id} graphID={item.origin_graph}>{item.criterion}</SourceLink>
         <small>{item.repository} · {item.method} · {item.status}</small>
-        <small>Since {formatTime(item.since)} · run {item.origin_run || 'unrecorded'} · candidate {
+        <small>Since {item.since ? formatTime(item.since) : 'unrecorded'} · run {item.origin_run || 'unrecorded'} · candidate {
           shortCommit(item.origin_candidate)} · evidence {item.origin_evidence || 'unrecorded'}</small>
         {item.files.map((file, fileIndex) => <small key={`${file}-${fileIndex}`}>{file}</small>)}</li>)}</ul>
       {data.truncated.regression_obligations && <p role="status">
