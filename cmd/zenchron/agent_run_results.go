@@ -186,7 +186,12 @@ func (store *agentRunStore) publishResult(ctx context.Context, runID string, pus
 	}
 	attempt := item.Attempts
 	publication, publishError, number, pullURL := "", "", 0, ""
+	// #632: re-checked with no lock held, immediately before the GitHub side effect, so a requirement revision confirmed
+	// after the publish request was admitted still stops the pull request.
+	stale := store.staleCandidate(item)
 	switch {
+	case stale != "":
+		publication, publishError = publicationAwaitingAuthority, stale
 	case item.CommitSHA == "":
 		publication, publishError = publicationNoChanges, "No committed changes to publish."
 	case pushFailed:
@@ -220,7 +225,7 @@ func (store *agentRunStore) publishResult(ctx context.Context, runID string, pus
 		if number > 0 {
 			item.PullRequestNumber, item.PullRequestURL = number, pullURL
 		}
-		return 0, ""
+		return 0, stale
 	})
 	if status != 0 {
 		if status == http.StatusInternalServerError {
@@ -286,16 +291,11 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "no active delivery delegation lets "+input.AsDelegate+" publish from this repository", http.StatusForbidden)
 			return
 		}
-		// #632: a delegate never publishes a candidate planned against a superseded requirement. Checked before the run
-		// lock, since planOf locks the graph store. ponytail: a revision confirmed between this check and the write is
-		// missed; the delegated merge re-checks.
-		if plan, _, planned := store.graphs.planOf(before); planned && before.GraphID != "" {
-			if stale := store.graphs.staleRequirementOf(plan); stale != "" {
-				http.Error(w, staleCandidateProblem(stale), http.StatusConflict)
-				return
-			}
-		}
 	}
+	// #632: nobody (person, local operator or delegate) publishes a candidate planned against a superseded requirement.
+	// Computed before the locks, since planOf takes the graph lock, and reported only after the access checks;
+	// publishResult re-checks just before GitHub is called.
+	staleProblem := store.staleCandidate(before)
 	update := func(item *agentRun) (int, string) {
 		switch {
 		case !access.allows(item.Repository):
@@ -305,6 +305,8 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 		case item.GraphID != "" && (store.graphs == nil || store.graphs.graphs[item.GraphID] == nil ||
 			!store.graphs.mayRead(access, store.graphs.graphs[item.GraphID])):
 			return http.StatusNotFound, "agent run not found"
+		case staleProblem != "":
+			return http.StatusConflict, staleProblem
 		case item.Status != "succeeded" || item.CommitSHA != input.CandidateSHA:
 			return http.StatusConflict, "the candidate changed or the run has not completed"
 		case item.GraphID != "" && item.Verification != workerapi.VerificationPassed:
@@ -390,6 +392,9 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	item, status, message = store.publishResult(r.Context(), runID, true, false)
+	if status == 0 && item.Publication != publicationPublished && message != "" {
+		status = http.StatusConflict
+	}
 	if status != 0 {
 		http.Error(w, message, status)
 		return

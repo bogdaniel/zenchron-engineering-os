@@ -184,6 +184,12 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 		http.Error(w, "GitHub repository merge settings are unavailable; nothing was merged", http.StatusBadGateway)
 		return
 	}
+	// #632: no one merges a Zenchron-published candidate planned against a superseded requirement. Checked last, with
+	// no lock held, so a revision confirmed while GitHub was being read still stops the merge.
+	if problem := registry.staleMergeCandidate(owner+"/"+repository, number); problem != "" {
+		http.Error(w, "merge refused: "+problem, http.StatusConflict)
+		return
+	}
 	result, err := registry.github.mergePullRequest(r.Context(), owner, repository, number, input.HeadSHA, method)
 	if err != nil {
 		http.Error(w, githubMergeFailure(err), mergeFailureStatus(err))
