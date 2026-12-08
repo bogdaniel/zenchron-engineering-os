@@ -139,7 +139,8 @@ func (store *objectiveStore) accept(w http.ResponseWriter, r *http.Request) {
 	id := strings.ToLower(r.PathValue("id"))
 	// Completed graphs are read before any lock here: graph code reads objectives under its own lock.
 	graphIDs := store.completedGraphsOf(id)
-	planRefs := store.completedPlanRefs(id)
+	scoped, _ := store.get(id)
+	planRefs := store.completedPlanRefs(scoped)
 	basis := acceptanceVerified
 	if len(graphIDs) == 0 {
 		basis = acceptanceAttested
@@ -322,18 +323,22 @@ func (store *objectiveStore) deliveredRefs(item objective) []requirementRef {
 	return deliveredRefs(store.items, item)
 }
 
-// completedPlanRefs returns the requirement revisions frozen in the plan of the item's latest completed WorkGraph, or
-// nil when it has none or that plan predates frozen revisions. It takes the graph lock: call it holding no objective
-// or story lock.
-func (store *objectiveStore) completedPlanRefs(id string) []requirementRef {
+// completedPlanRefs returns the requirement revisions frozen in the plan of the item's latest completed WorkGraph for its
+// current scope, or nil when it has none or that plan predates frozen revisions. It takes the graph lock: call it
+// holding no objective or story lock.
+func (store *objectiveStore) completedPlanRefs(item objective) []requirementRef {
 	if store.runs == nil || store.runs.graphs == nil {
 		return nil
 	}
 	graphs := store.runs.graphs
 	graphs.mu.Lock()
 	defer graphs.mu.Unlock()
-	plans := graphs.plans[id]
+	plans := graphs.plans[item.ID]
 	for index := len(plans) - 1; index >= 0; index-- {
+		// A graph planned before the item's last scope change delivered a different scope.
+		if plans[index].ObjectiveRevision < item.ScopeRevision {
+			continue
+		}
 		if graph, exists := graphs.summaryLocked(plans[index].GraphID); exists && graph.Status == graphCompleted {
 			return plans[index].RequirementRefs
 		}
@@ -349,6 +354,15 @@ func pinnedInheritedRefs(item objective, planRefs []requirementRef) []requiremen
 		return nil
 	}
 	return planRefs
+}
+
+// deliveredRefsUnlocked returns the revisions item delivers, pinned to its delivery when it is completed inherited
+// work (#793). Call it holding no graph, story or objective lock.
+func (store *objectiveStore) deliveredRefsUnlocked(item objective) []requirementRef {
+	if pinned := pinnedInheritedRefs(item, store.completedPlanRefs(item)); len(pinned) > 0 {
+		return pinned
+	}
+	return store.deliveredRefs(item)
 }
 
 // staleRequirementLocked returns the short ID of a requirement the item delivers that has a newer revision than the one

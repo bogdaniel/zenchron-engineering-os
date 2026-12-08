@@ -224,7 +224,9 @@ flowchart LR
   prompts all use these delivered refs. Coverage still lists only items that cite the requirement directly; their
   descendants are covered through them, and acceptance of a parent already waits for its open children.
 - **Completed inherited work keeps its delivered revision (#793).** A completed item without refs of its own is
-  judged by the `requirement_refs` of the plan of its latest completed WorkGraph, not by what its ancestor holds now.
+  judged by the `requirement_refs` of the plan of its latest completed WorkGraph for its current scope (plans before
+  its last scope change are skipped), not by what its ancestor holds now; acceptance, the specification and the
+  acceptance-check prompts use the same pinned refs.
   When the parent adopts a newer revision, the completed Task stays stale in the impact report (approved revision is
   the delivered one) and acceptance refuses it, until a new plan frozen at the revision in force completes. Items
   completed before this change are derived from their stored plans the same way; one whose latest completed plan
@@ -267,7 +269,9 @@ flowchart LR
   regression obligation re-verified and then passes the delegated merge check.
 - `go test ./cmd/zenchron -run TestCompletedInheritedWorkKeepsTheRevisionItWasDeliveredAgainst -count=1` (#793): a
   merged, completed Task stays stale at revision 2 in the impact report and cannot be accepted after its parent adopts
-  revision 4; delivering a new plan frozen at revision 4 makes it current.
+  revision 4, beside an open sibling that follows the parent; a sibling completed without a graph, a legacy plan
+  without frozen revisions and a scope change fall back to the parent; own refs win; delivering a new plan frozen at
+  revision 4 makes it current.
 - `go test ./cmd/zenchron -run TestStaleCandidateIsPublishedByNobody -count=1` (#632): the local operator authorizes
   publication of a current candidate, the requirement change is confirmed before the worker reports the pushed
   branch, and no pull request is created; the operator's retry answers the same 409.

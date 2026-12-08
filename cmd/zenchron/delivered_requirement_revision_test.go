@@ -25,7 +25,9 @@ func TestCompletedInheritedWorkKeepsTheRevisionItWasDeliveredAgainst(t *testing.
 	if delivered, _ := objectives.get(child.ID); delivered.Status != "completed" {
 		t.Fatalf("the merged task was not completed: %#v", delivered)
 	}
-	impact := func() impactedItem {
+	var impactOf func(id string) impactedItem
+	impact := func() impactedItem { return impactOf(child.ID) }
+	impactOf = func(id string) impactedItem {
 		t.Helper()
 		request := httptest.NewRequest(http.MethodGet, "/api/v1/stories/"+item.ID+"/requirements/"+confirmed+"/impact", nil)
 		request.SetPathValue("id", item.ID)
@@ -37,7 +39,7 @@ func TestCompletedInheritedWorkKeepsTheRevisionItWasDeliveredAgainst(t *testing.
 			t.Fatalf("impact = %d: %v", recorder.Code, err)
 		}
 		for _, impacted := range report.Items {
-			if impacted.ID == child.ID {
+			if impacted.ID == id {
 				return impacted
 			}
 		}
@@ -75,6 +77,57 @@ func TestCompletedInheritedWorkKeepsTheRevisionItWasDeliveredAgainst(t *testing.
 		fmt.Sprint(completed.Revision)+`,"evidence":"Checked"}`)
 	if accept.Code != http.StatusConflict || !strings.Contains(accept.Body.String(), "changed after") {
 		t.Fatalf("accepting the task delivered against the old revision = %d %s", accept.Code, accept.Body.String())
+	}
+
+	// An open sibling still follows the ancestor beside the pinned completed task.
+	var sibling objective
+	created := harness.call(http.MethodPost, "/api/v1/objectives", `{"title":"Receipt","kind":"task","product_id":"`+
+		item.ProductID+`","parent_id":"`+parentID+`"}`)
+	if err := json.NewDecoder(created.Body).Decode(&sibling); err != nil || created.Code != http.StatusCreated {
+		t.Fatalf("create sibling = %d: %v", created.Code, err)
+	}
+	if impacted := impactOf(sibling.ID); impacted.Stale || impacted.ApprovedRevision != 4 || impacted.InheritedFrom != parentID {
+		t.Fatalf("impact of the open sibling = %#v", impacted)
+	}
+	// Completed without any completed graph, it has no delivered plan and follows the ancestor.
+	harness.call(http.MethodPatch, "/api/v1/objectives/"+sibling.ID, `{"status":"completed"}`)
+	if impacted := impactOf(sibling.ID); impacted.Status != "completed" || impacted.Stale || impacted.ApprovedRevision != 4 {
+		t.Fatalf("impact of the sibling completed without a graph = %#v", impacted)
+	}
+	// A legacy plan without frozen revisions falls back to the ancestor too.
+	graphs := harness.store.graphs
+	graphs.mu.Lock()
+	saved := graphs.plans[child.ID][0].RequirementRefs
+	graphs.plans[child.ID][0].RequirementRefs = nil
+	graphs.mu.Unlock()
+	if impacted := impact(); impacted.Stale || impacted.ApprovedRevision != 4 {
+		t.Fatalf("impact of the task with a legacy plan = %#v", impacted)
+	}
+	graphs.mu.Lock()
+	graphs.plans[child.ID][0].RequirementRefs = saved
+	graphs.mu.Unlock()
+	// A completed task with refs of its own is judged by them, not by its plan.
+	parent, _ := objectives.get(parentID)
+	objectives.mu.Lock()
+	owned := objectives.items[child.ID]
+	owned.RequirementRefs = parent.RequirementRefs
+	objectives.items[child.ID] = owned
+	objectives.mu.Unlock()
+	if impacted := impact(); impacted.Stale || impacted.ApprovedRevision != 4 || impacted.InheritedFrom != "" {
+		t.Fatalf("impact of the completed task with its own refs = %#v", impacted)
+	}
+	objectives.mu.Lock()
+	owned.RequirementRefs = nil
+	objectives.items[child.ID] = owned
+	objectives.mu.Unlock()
+	if impacted := impact(); !impacted.Stale {
+		t.Fatalf("restored task is not stale: %#v", impacted)
+	}
+
+	// A scope change leaves the earlier delivery behind: the task follows the ancestor until delivered again.
+	harness.call(http.MethodPatch, "/api/v1/objectives/"+child.ID, `{"description":"Scope changed"}`)
+	if impacted := impact(); impacted.Status != "completed" || impacted.Stale || impacted.ApprovedRevision != 4 {
+		t.Fatalf("impact after a scope change = %#v", impacted)
 	}
 
 	// Re-verified: a new plan, frozen at revision 4, is delivered; the task is current again.

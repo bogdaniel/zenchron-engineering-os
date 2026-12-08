@@ -108,7 +108,7 @@ func (store *storyStore) requirementImpact(w http.ResponseWriter, r *http.Reques
 			break
 		}
 		// Completed inherited work keeps the revision it was delivered against when its ancestor adopts a newer one (#793).
-		pinned := pinnedInheritedRefs(delivering.item, store.objectives.completedPlanRefs(delivering.item.ID))
+		pinned := pinnedInheritedRefs(delivering.item, store.objectives.completedPlanRefs(delivering.item))
 		if index := slices.IndexFunc(pinned, func(ref requirementRef) bool { return ref.RequirementID == current.ID }); index >= 0 {
 			delivering.ref = pinned[index]
 		}
