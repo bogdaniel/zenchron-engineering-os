@@ -457,14 +457,15 @@ function App() {
                   <span className="greeting-mobile-copy">Your engineering mission at a glance.</span>
                 </> : 'Your engineering control center for objectives, agents, code, and delivery.'} />}
             <Menu opened={searchOpen && Boolean(searchTerm.trim())} onChange={setSearchOpen} position="bottom-start" withinPortal>
-              <Menu.Target><TextInput ref={searchInput} className="search-box" leftSection={<IconSearch size={17} />}
+              <Menu.Target><TextInput ref={searchInput} className="search-box"
+                leftSection={<IconSearch size={17} aria-hidden="true" />} leftSectionWidth={46}
                 placeholder="Search Zenchron…" value={searchTerm} onChange={(event) => {
                   setSearchTerm(event.currentTarget.value);
                   setSearchOpen(true);
                 }} onKeyDown={(event) => {
                   if (event.key === 'Enter' && searchResults[0]) goToPage(`#${searchResults[0][1]}`);
                   if (event.key === 'Escape') setSearchOpen(false);
-                }} rightSection={<kbd>⌘ K</kbd>} aria-label="Search pages" /></Menu.Target>
+                }} rightSection={<kbd>⌘ K</kbd>} rightSectionWidth={64} aria-label="Search pages" /></Menu.Target>
               <Menu.Dropdown>{searchResults.length ? searchResults.map(([label, page]) => <Menu.Item key={page}
                 onClick={() => goToPage(`#${page}`)}>{label}</Menu.Item>) : <Menu.Item disabled>No pages match your search.</Menu.Item>}</Menu.Dropdown>
             </Menu>

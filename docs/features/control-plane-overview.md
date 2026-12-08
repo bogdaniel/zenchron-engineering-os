@@ -10,7 +10,9 @@ Required panel. The page has one layout fed by one `OverviewSource`: **Mock** (`
 local addresses only) or **Live** (`useLiveOverview`, the control plane); see
 [One dashboard, two data modes](../architecture/dashboard-modes.md). Mock does not fetch protected dashboard records or
 perform writes. The **Sign in** link opens `/#login`. The shared header page search keeps the mock’s rounded,
-dark-gradient finish in both modes. Its notification menu identifies the missing preview data in Mock and the
+dark-gradient finish in both modes, with the icon about 16px and the placeholder 46px inside the field and the `⌘ K`
+hint 13px from its right edge. On Overview the search stays in the header flow and shrinks before it can overlap the
+top actions, including the signed-in **Sign out** button. Its notification menu identifies the missing preview data in Mock and the
 unavailable notification source in Live; the control plane has no notification feed or event store.
 
 ## Feature diagram
@@ -144,3 +146,5 @@ write requests, and the phone summary.
 `cd dashboard && npm run test:e2e -- e2e/shell.spec.ts` checks shared page and panel title sizes across desktop and mobile routes. `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'overview lists only agent runs'` verifies that the Code
 Review frame features only a run with a captured diff and shows its numbered diff excerpt.
 `cd dashboard && npm run test:e2e -- e2e/shell.spec.ts e2e/overview-live.spec.ts --grep 'header search and menus navigate within the local preview|Live notifications explain that notification data is unavailable|Live header search and menus preserve the selected mode|Live Overview shortcuts reach Objectives and Recent Activity on mobile'` checks Shell search keys, Live navigation, mobile shortcuts, honest Mock/Live notification states, and no writes.
+`cd dashboard && npm run test:e2e -- e2e/shell.spec.ts --grep 'reference insets'` checks the search insets and that the
+search clears the signed-in top actions at 1672px and 1440px.
