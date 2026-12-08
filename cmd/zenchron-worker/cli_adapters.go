@@ -230,10 +230,10 @@ func parseClaudeEvent(line []byte) []cliEvent {
 		Result  string   `json:"result"`
 		Cost    *float64 `json:"total_cost_usd"`
 		Usage   struct {
-			Input         int64 `json:"input_tokens"`
-			CacheCreation int64 `json:"cache_creation_input_tokens"`
+			Input         int64  `json:"input_tokens"`
+			CacheCreation int64  `json:"cache_creation_input_tokens"`
 			CacheRead     *int64 `json:"cache_read_input_tokens"`
-			Output        int64 `json:"output_tokens"`
+			Output        int64  `json:"output_tokens"`
 		} `json:"usage"`
 		Message struct {
 			Content []struct {
