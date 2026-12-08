@@ -365,6 +365,8 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 	}
 	plan := &plans[revision-1]
 	project, online := store.runs.registry.onlineProject(plan.ProjectID)
+	worker, _ := store.runs.registry.onlineWorker(project.WorkerID)
+	reviewerProblems := reviewerWorkspaceProblems(worker, plan.planProposal, profiles)
 	_, executing := store.executingPlanLocked(item.ID)
 	problem := ""
 	approved := store.findGraphLocked(plan.GraphID)
@@ -394,6 +396,8 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 			"that worker's worker.json, restart the worker, then approve again"
 	case len(plan.planProposal.problems(profiles)) > 0:
 		problem = "the plan is no longer valid: " + strings.Join(plan.planProposal.problems(profiles), "; ")
+	case len(reviewerProblems) > 0:
+		problem = "the plan's reviewers cannot work on this worker: " + strings.Join(reviewerProblems, "; ")
 	case len(store.agents.policyProblems(item.ProductID, plan.planProposal, profiles)) > 0:
 		// The current policy version decides: a policy tightened after the proposal fails the plan closed.
 		problem = "the plan does not meet the engineering policy: " +

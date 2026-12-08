@@ -66,7 +66,7 @@ func newDeliveryHarness(t *testing.T, provider string) *deliveryHarness {
 	harness.store = store
 	harness.server = newMuxWithStores(newObjectiveStore(newProductStore()), newWorkflowStore(), agents,
 		newProductStore(), registry, store)
-	harness.heartbeat(testWorkerID, `[{"id":"`+provider+`","version":"1.2.3","ready":true}]`)
+	harness.heartbeat(testWorkerID, `[{"id":"`+provider+`","version":"1.2.3","ready":true,"sandboxed_commands":true}]`)
 	return harness
 }
 
