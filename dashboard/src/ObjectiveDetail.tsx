@@ -60,18 +60,27 @@ function UnavailablePanel({ title, what }: { title: string; what: string }) {
   return <section className="objective-detail-unavailable" role="tabpanel"><b>{title}</b><p>{notRecorded(what)}</p></section>;
 }
 
-function hiddenNote(hidden: number) {
-  return <p className="objective-hidden-note">{hidden} {hidden === 1 ? 'record' : 'records'} not visible to you</p>;
+function droppedNotes(hidden: number, missing: number) {
+  const records = (count: number) => `${count} ${count === 1 ? 'record' : 'records'}`;
+  return <>
+    {hidden > 0 && <p className="objective-hidden-note">{records(hidden)} not visible to you</p>}
+    {missing > 0 && <p className="objective-hidden-note">
+      {records(missing)} no longer {missing === 1 ? 'exists' : 'exist'}</p>}
+  </>;
 }
 
+const droppedCounts = (details: ObjectiveDetails) =>
+  ({ hidden: details.hiddenRecords, missing: details.missingRecords });
+
 /** A Live evidence list: its rows, an explicit empty sentence, or the load state. Mock leaves pending absent. */
-function Evidence<T>({ value, pending, hidden = 0, empty, what, children }: {
-  value: T[] | undefined; pending: ObjectiveDetails['pending']; hidden?: number; empty: string; what: string;
-  children: (rows: T[]) => React.ReactNode;
+function Evidence<T>({ value, pending, hidden = 0, missing = 0, empty, what, children }: {
+  value: T[] | undefined; pending: ObjectiveDetails['pending']; hidden?: number; missing?: number; empty: string;
+  what: string; children: (rows: T[]) => React.ReactNode;
 }) {
-  // Rows left out because the reader may not see them are counted, so an empty list is never claimed as empty.
-  if (value?.length) return <>{children(value)}{hidden > 0 && hiddenNote(hidden)}</>;
-  if (value) return hidden > 0 ? hiddenNote(hidden) : <p>{empty}</p>;
+  // Rows left out as forbidden (403) or gone (404) are counted, so a list is never claimed as empty when it is not.
+  const dropped = hidden + missing > 0;
+  if (value?.length) return <>{children(value)}{droppedNotes(hidden, missing)}</>;
+  if (value) return dropped ? droppedNotes(hidden, missing) : <p>{empty}</p>;
   if (pending?.error) return <div role="alert"><p>Could not load recorded evidence: {pending.error}</p>
     <Button size="compact-xs" variant="light" onClick={pending.retry}>Retry</Button></div>;
   if (pending) return <p role="status">Loading recorded evidence…</p>;
@@ -197,7 +206,7 @@ function ObjectiveOverview({ item, items, live, details, onTab, onSelect, onChan
       <ObjectivePreviewHeading icon={IconGitPullRequest} action={relatedPullRequests && <button type="button"
         aria-label="View all related pull requests" onClick={() => onTab('pull-requests')}>View All ↗</button>}>
         Related PRs{relatedPullRequests && ` (${relatedPullRequests.length})`}</ObjectivePreviewHeading>
-      <Evidence value={relatedPullRequests} pending={details.pending} hidden={details.hiddenRecords}
+      <Evidence value={relatedPullRequests} pending={details.pending} {...droppedCounts(details)}
         what="linked pull requests"
         empty="No pull request has been published for this item or its descendants.">{(rows) =>
         <ul className="objective-preview-related-prs">{rows.map((pullRequest) =>
@@ -216,7 +225,7 @@ function ObjectiveOverview({ item, items, live, details, onTab, onSelect, onChan
       <ObjectivePreviewHeading icon={IconActivity} action={activity && <button type="button"
         aria-label="View all objective activity" onClick={() => onTab('activity')}>View All ↗</button>}>
         Activity Feed</ObjectivePreviewHeading>
-      <Evidence value={activity} pending={details.pending} hidden={details.hiddenRecords} what="activity"
+      <Evidence value={activity} pending={details.pending} {...droppedCounts(details)} what="activity"
         empty="No plan, WorkGraph, merge or acceptance is recorded yet.">{(rows) =>
         <ul>{rows.slice(0, 4).map((entry, index) => <li key={`${entry.at ?? entry.time}-${index}`}>
           <span>{entry.text}</span><em>{entry.time}</em></li>)}</ul>}</Evidence>
@@ -249,7 +258,7 @@ function ObjectiveTabPanel({ tab, details }: { tab: Exclude<ObjectiveDetailTab, 
       return <UnavailablePanel title="Related pull requests" what="linked pull requests" />;
     }
     return <div className="objective-detail-prs" role="tabpanel" aria-label="Related pull requests">
-      <Evidence value={details.relatedPullRequests} pending={details.pending} hidden={details.hiddenRecords}
+      <Evidence value={details.relatedPullRequests} pending={details.pending} {...droppedCounts(details)}
         what="linked pull requests" empty="No pull request has been published for this item or its descendants.">
         {(rows) => rows.map((pullRequest) => <div key={pullRequest.url ?? pullRequest.id}>
           <span><PullRequestLink pullRequest={pullRequest} /></span><b>{pullRequest.title}</b>
@@ -257,7 +266,7 @@ function ObjectiveTabPanel({ tab, details }: { tab: Exclude<ObjectiveDetailTab, 
   }
   if (!details.activity && !details.pending) return <UnavailablePanel title="Activity" what="activity" />;
   return <div className="objective-detail-activity" role="tabpanel" aria-label="Activity">
-    <Evidence value={details.activity} pending={details.pending} hidden={details.hiddenRecords} what="activity"
+    <Evidence value={details.activity} pending={details.pending} {...droppedCounts(details)} what="activity"
       empty="No plan, WorkGraph, merge or acceptance is recorded yet.">{(rows) => rows.map((entry, index) =>
         <div key={`${entry.at ?? entry.time}-${index}`}>
           <span>{entry.text}</span><time dateTime={entry.at}>{entry.time}</time></div>)}</Evidence>
@@ -369,7 +378,7 @@ export function ObjectiveDetail({ item, details, source, ownerOptions, sampleDat
         {details.pending && <section className="objective-overview-card objective-task-plans"
           aria-label="Plans and WorkGraphs">
           <ObjectivePreviewHeading icon={IconListCheck}>Plans and WorkGraphs</ObjectivePreviewHeading>
-          <Evidence value={details.taskPlans} pending={details.pending} hidden={details.hiddenRecords} what="plans"
+          <Evidence value={details.taskPlans} pending={details.pending} {...droppedCounts(details)} what="plans"
             empty="No plan has been proposed for this item.">
             {(lines) => <ul>{lines.map((line) => <li key={line}>{line}</li>)}</ul>}</Evidence></section>}
         {!sampleData && source.items.some((other) => other.parent_id === item.id)
@@ -386,6 +395,19 @@ export function ObjectiveDetail({ item, details, source, ownerOptions, sampleDat
 }
 
 /** Sits under the detail panel whether or not an objective is selected. */
+/** Finish dates come from WorkGraphs; the ones left out are counted so a missing date is never unexplained. */
+function FinishDateNotes({ details }: { details: ObjectiveDetails }) {
+  const hidden = details.finishDatesHidden ?? 0;
+  const missing = details.finishDatesMissing ?? 0;
+  const workGraphs = (count: number) => `${count} ${count === 1 ? 'WorkGraph' : 'WorkGraphs'}`;
+  return <>
+    {hidden > 0 && <p className="objective-milestones-note">
+      Finish dates leave out {workGraphs(hidden)} not visible to you.</p>}
+    {missing > 0 && <p className="objective-milestones-note">
+      Finish dates leave out {workGraphs(missing)} that no longer {missing === 1 ? 'exists' : 'exist'}.</p>}
+  </>;
+}
+
 export function ObjectiveMilestones({ details }: { details: ObjectiveDetails | undefined }) {
   const milestones = details?.milestones ?? details?.childProgress;
   return <PanelCard className="objective-milestones-card" withBorder>
@@ -395,10 +417,10 @@ export function ObjectiveMilestones({ details }: { details: ObjectiveDetails | u
     {!details?.milestones && milestones && <p className="objective-milestones-note">
       No milestones are recorded for objectives;
       showing the progress of its direct child Tasks.</p>}
-    {details?.childProgress && (details.hiddenRecords ?? 0) > 0 && <p className="objective-milestones-note">
-      Finish dates leave out {details.hiddenRecords} {details.hiddenRecords === 1 ? 'record' : 'records'} not visible
-      to you.</p>}
-    {milestones ? <div className="objective-milestones-list">{milestones.map((milestone, index) =>
+    {details?.childProgress && <FinishDateNotes details={details} />}
+    {!details?.milestones && details?.pending?.loading ? <p className="objective-unavailable-note" role="status">
+      Loading recorded evidence…</p>
+      : milestones ? <div className="objective-milestones-list">{milestones.map((milestone, index) =>
       <div key={`${milestone.title}-${index}`}>
       <span className="objective-milestone-flag">⚑</span><span className="objective-milestone-name">{milestone.title}</span>
       <span className="objective-milestone-progress">

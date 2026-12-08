@@ -310,10 +310,12 @@ flowchart LR
   item with its latest plan revision, approver, WorkGraph status and start and finish dates. **Blockers** names the
   open dependencies or says none block the item. Each read keeps its outcome. A plan list answered 403 reads "plan not
   visible to you" on the Plan tab and 404 or an empty list "no plan proposed"; a forbidden WorkGraph reads "WorkGraph not
-  visible to you"; a forbidden Story reads "Story not visible to you" with no revision, a missing one "Story no longer
+  visible to you" and a deleted one "WorkGraph no longer exists"; a forbidden Story reads "Story not visible to you" with no revision, a missing one "Story no longer
   exists", and "Revision no longer recorded in the story" only when the Story was read without it. Related PRs, Activity,
-  Plans and WorkGraphs and the Milestone finish dates add "N records not visible to you" whenever 403 answers were left
-  out, and say a section is empty only when nothing was. The rest still renders; only when no item's plans can be read, or a read fails otherwise, do the cards,
+  Plans and WorkGraphs and the Milestone finish dates add "N records not visible to you" for 403 answers and "N records no
+  longer exist" for WorkGraphs or reports answered 404, and say a section is empty only when nothing was left out. The
+  Milestone finish-date notes count only the WorkGraphs left out, and the card says it is loading until the evidence
+  arrives. When no item's plans can be read the panel says "None of these items' plans could be read." with Retry. The rest still renders; only when no item's plans can be read, or a read fails otherwise, do the cards,
   tabs and the Plan tab's **Plans and WorkGraphs** show the error with Retry. While these load the cards say so. The
   latest plan of an item is its highest revision. **Blockers** says no open dependency blocks the item only when every
   dependency is in the list read; a dependency the reader cannot see makes it say Unavailable. Milestones are not recorded for objectives, so the Milestones tab says "None recorded"; **Milestone

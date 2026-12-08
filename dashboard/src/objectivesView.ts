@@ -131,6 +131,11 @@ export type ObjectiveDetails = {
   pending?: { loading: boolean; error: string; retry: () => void };
   /** Plans, WorkGraphs and reports the reader may not see (403), left out of every evidence section. */
   hiddenRecords?: number;
+  /** WorkGraphs and reports that no longer exist (404), left out of every evidence section. */
+  missingRecords?: number;
+  /** WorkGraphs left out of the child Tasks' finish dates: forbidden, and no longer existing. */
+  finishDatesHidden?: number;
+  finishDatesMissing?: number;
   milestones?: { title: string; progress: number; status: string; date: string }[];
   /** The headline beside Milestone Progress. */
   milestoneSummary?: string;

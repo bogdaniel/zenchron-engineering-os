@@ -12,7 +12,7 @@ const storyID = 'e'.repeat(32);
 const missingStoryID = 'f'.repeat(32);
 const forbiddenStoryID = '8'.repeat(32);
 const hiddenID = '9'.repeat(32);
-const [shippingID, callbackID, specsID] = ['1', '2', '3'].map((digit) => digit.repeat(32));
+const [shippingID, callbackID, specsID, gatewayID] = ['1', '2', '3', '4'].map((digit) => digit.repeat(32));
 // Mock is the signed-out view on a local address, so the Mock check opens the dashboard on 127.0.0.1.
 const dashboardPort = Number((globalThis as typeof globalThis & {
   process?: { env?: Record<string, string | undefined> };
@@ -36,12 +36,13 @@ const objectives = [
   // Payments depends on an item this reader cannot see and names a story that no longer exists (404).
   item(paymentsID, 'Payments', { depends_on: [hiddenID], requirement_refs: [ref(1, missingStoryID, 'req-9')] }),
   // Four long-titled Tasks make the Structure tab taller than the desktop frame, as on a real decomposed Objective.
-  // Shipping's WorkGraph and Callback's plans are forbidden (403); Specs names a forbidden Story.
+  // Shipping's WorkGraph and Callback's plans are forbidden (403); Specs names a forbidden Story; the gateway Task's
+  // WorkGraph no longer exists (404).
   item(shippingID, 'Reject checkout when the shipping quote fails for any courier', {}),
   item(callbackID, 'Make payment callback and inventory update recoverable', {}),
   item(specsID, 'Mark payments, shipping, inventory, reports and branding specs as accepted',
     { requirement_refs: [ref(1, forbiddenStoryID, 'req-7')] }),
-  item('4'.repeat(32), 'Take the gateway lock before reserving stock for an order', {}),
+  item(gatewayID, 'Take the gateway lock before reserving stock for an order', {}),
 ];
 const plan = (objectiveID: string, graphID: string) => ({ objective_id: objectiveID, revision: 1, status: 'approved',
   project_id: 'p1', summary: 'Build, integrate, review.', units: [], problems: [], graph_id: graphID,
@@ -92,6 +93,7 @@ async function routeLive(page: Page, storyStatus = 200) {
     [`objectives/${catalogID}/plans`, [plan(catalogID, 'g1')]],
     [`objectives/${paymentsID}/plans`, [plan(paymentsID, 'g2')]],
     [`objectives/${shippingID}/plans`, [plan(shippingID, 'g3')]],
+    [`objectives/${gatewayID}/plans`, [plan(gatewayID, 'g4')]],
     ['work-graphs/g1', graph('g1', catalogID, 'Catalog', 50)],
     ['work-graphs/g2', graph('g2', paymentsID, 'Payments', 51)],
     ['work-graphs/g1/report', report('g1', catalogID, 'Catalog', 50, true)],
@@ -100,7 +102,9 @@ async function routeLive(page: Page, storyStatus = 200) {
   for (const path of [`objectives/${callbackID}/plans`, 'work-graphs/g3', `stories/${forbiddenStoryID}`]) {
     await page.route(`**/api/v1/${path}`, (route) => route.fulfill(forbidden));
   }
-  await page.route(`**/api/v1/stories/${missingStoryID}`, (route) => route.fulfill({ status: 404, body: 'not found' }));
+  for (const path of [`stories/${missingStoryID}`, 'work-graphs/g4']) {
+    await page.route(`**/api/v1/${path}`, (route) => route.fulfill({ status: 404, body: 'not found' }));
+  }
   await page.route(`**/api/v1/stories/${storyID}`, (route) => storyStatus === 200 ? route.fulfill(json(story))
     : route.fulfill({ status: storyStatus, body: 'story store unavailable' }));
 }
@@ -108,8 +112,9 @@ async function routeLive(page: Page, storyStatus = 200) {
 const open = (page: Page, id = parentID) => page.goto(`/?mode=live&objective=${id}#objectives`);
 const showTab = (page: Page, name: string) =>
   page.getByRole('tablist', { name: 'Objective details' }).getByRole('tab', { name, exact: true }).click();
-// The forbidden Task plans and the forbidden descendant WorkGraph.
+// The forbidden Task plans and the forbidden descendant WorkGraph; the WorkGraph that no longer exists.
 const hiddenNote = '2 records not visible to you';
+const missingNote = '1 record no longer exists';
 
 for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 }]) {
   test(`Live objective shows recorded delivery evidence at ${viewport.width}`, async ({ page }, testInfo) => {
@@ -134,7 +139,8 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     const milestones = page.locator('.objective-milestones-card');
     await expect(milestones).toContainText('6 of 6 Tasks completed');
     await expect(milestones).toContainText('Finished Nov 18, 2026');
-    await expect(milestones).toContainText(`Finish dates leave out ${hiddenNote}.`);
+    await expect(milestones).toContainText('Finish dates leave out 1 WorkGraph not visible to you.');
+    await expect(milestones).toContainText('Finish dates leave out 1 WorkGraph that no longer exists.');
     await expect(page.locator('.objective-capacity')).toContainText('completed counts items accepted or merged');
     await expect(page.locator('.objective-capacity .recharts-surface').first()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('overview.png'), fullPage: true });
@@ -147,6 +153,7 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
       .toHaveAttribute('href', 'https://github.com/acme/shop/pull/51');
     await expect(pullRequests).toContainText('Open · observed on GitHub');
     await expect(pullRequests).toContainText(hiddenNote);
+    await expect(pullRequests).toContainText(missingNote);
 
     await showTab(page, 'Activity');
     const activity = page.getByRole('tabpanel', { name: 'Activity' });
@@ -157,6 +164,7 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     await expect(activity).toContainText('alex approved plan revision 1 for Catalog');
     await expect(activity.locator('time').first()).toHaveAttribute('datetime', '2026-11-20T10:00:00Z');
     await expect(activity).toContainText(hiddenNote);
+    await expect(activity).toContainText(missingNote);
 
     await showTab(page, 'Plan');
     const plans = page.getByRole('region', { name: 'Plans and WorkGraphs' });
@@ -166,8 +174,10 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
       .toContainText('Make payment callback and inventory update recoverable: plan not visible to you');
     await expect(plans).toContainText('Reject checkout when the shipping quote fails for any courier: plan revision 1 '
       + 'approved by alex · WorkGraph not visible to you');
-    await expect(plans).toContainText('Take the gateway lock before reserving stock for an order: no plan proposed');
+    await expect(plans).toContainText('Take the gateway lock before reserving stock for an order: plan revision 1 '
+      + 'approved by alex · WorkGraph no longer exists');
     await expect(plans).toContainText(hiddenNote);
+    await expect(plans).toContainText(missingNote);
 
     await showTab(page, 'Milestones');
     await expect(page.getByRole('tabpanel'))
@@ -223,6 +233,40 @@ test('Live objective with nothing recorded says each evidence section is empty',
   await showTab(page, 'Plan');
   await expect(page.getByRole('region', { name: 'Plans and WorkGraphs' }))
     .toContainText('Ceramics shop: no plan proposed');
+});
+
+test('Live related PRs only says records are hidden when every PR-bearing record is forbidden', async ({ page }) => {
+  await routeSession(page, [item(parentID, 'Ceramics shop', { kind: 'objective', parent_id: '' }),
+    item(catalogID, 'Catalog', {})]);
+  await page.route(`**/api/v1/objectives/${catalogID}/plans`, (route) => route.fulfill(json([plan(catalogID, 'g1')])));
+  await page.route('**/api/v1/work-graphs/g1', (route) => route.fulfill(forbidden));
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await open(page);
+  await showTab(page, 'Related PRs');
+  const pullRequests = page.getByRole('tabpanel', { name: 'Related pull requests' });
+  await expect(pullRequests).toContainText('1 record not visible to you');
+  await expect(pullRequests).not.toContainText('No pull request has been published');
+});
+
+test('Live evidence is an error with Retry when no item\'s plans can be read', async ({ page }) => {
+  await routeSession(page, [item(parentID, 'Ceramics shop', { kind: 'objective', parent_id: '' })]);
+  await page.route(`**/api/v1/objectives/${parentID}/plans`, (route) => route.fulfill(forbidden));
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await open(page);
+  await showTab(page, 'Plan');
+  const failure = page.getByRole('region', { name: 'Plans and WorkGraphs' }).getByRole('alert');
+  await expect(failure).toContainText("None of these items' plans could be read.");
+  await expect(failure.getByRole('button', { name: 'Retry' })).toBeVisible();
+});
+
+test('Live milestone progress says it is loading until the evidence arrives', async ({ page }) => {
+  await routeSession(page, objectives);
+  // Plans never answer, so the evidence stays loading.
+  await page.route('**/api/v1/objectives/*/plans', () => undefined);
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await open(page);
+  await expect(page.locator('.objective-milestones-card').getByRole('status'))
+    .toHaveText('Loading recorded evidence…');
 });
 
 test('Live blocker card says unavailable when a dependency is not visible', async ({ page }) => {

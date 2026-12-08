@@ -62,8 +62,8 @@ function readable<T>(reads: Map<string, Read<T>>) {
   return [...reads.values()].flatMap((outcome) => outcome.status === 'ok' ? [outcome.data] : []);
 }
 
-const forbiddenCount = (reads: Map<string, Read<unknown>>) =>
-  [...reads.values()].filter((outcome) => outcome.status === 'forbidden').length;
+const count = (reads: Map<string, Read<unknown>>, status: 'forbidden' | 'missing') =>
+  [...reads.values()].filter((outcome) => outcome.status === status).length;
 
 // ponytail: up to 4 requests at a time, one per item, WorkGraph, report and Story of the subtree; add a server-side
 // aggregate endpoint when Objectives routinely hold hundreds of Tasks.
@@ -180,6 +180,7 @@ function activity(subtree: Objective[], loaded: LoadedEvidence): NonNullable<Obj
 
 function graphLine(outcome: Read<WorkGraph> | undefined) {
   if (outcome?.status === 'forbidden') return ' · WorkGraph not visible to you';
+  if (outcome?.status === 'missing') return ' · WorkGraph no longer exists';
   if (outcome?.status !== 'ok') return '';
   const graph = outcome.data;
   const finished = finishedGraphStates.has(graph.status) ? ` · finished ${day(graph.updated_at)}` : '';
@@ -269,7 +270,15 @@ export function useObjectiveEvidence(item: Objective | undefined, items: Objecti
   return {
     pending,
     // Records the reader may not see: plans, WorkGraphs and reports answered 403.
-    hiddenRecords: forbiddenCount(loaded.plans) + forbiddenCount(loaded.graphs) + forbiddenCount(loaded.reports),
+    hiddenRecords: count(loaded.plans, 'forbidden') + count(loaded.graphs, 'forbidden')
+      + count(loaded.reports, 'forbidden'),
+    // A plan list answered 404 is an item with no plans and is said on its own line. A report is read only for a
+    // WorkGraph that was just read, and the server builds it from that graph, so its 404 means the graph went away:
+    // counted like a missing WorkGraph.
+    missingRecords: count(loaded.graphs, 'missing') + count(loaded.reports, 'missing'),
+    // Only WorkGraphs give finish dates.
+    finishDatesHidden: count(loaded.graphs, 'forbidden'),
+    finishDatesMissing: count(loaded.graphs, 'missing'),
     relatedPullRequests: pullRequests(subtree, loaded),
     activity: activity(subtree, loaded),
     taskPlans: planLines(subtree, loaded),
