@@ -21,7 +21,9 @@ const repository = {
 };
 const unknownFreshnessRepository = { ...repository, project_id: 'e'.repeat(32), repository: 'acme/cli',
   freshness: 'unknown',
-  availability: 'not_modelled', modules: [], architecture_references: [], truncated: false };
+  availability: 'not_modelled', modules: [], architecture_references: [], truncated: false,
+  model_commit: undefined, current_commit: undefined, model_run_id: undefined, agent_name: undefined,
+  created_at: undefined, provenance: undefined, latest_status: undefined };
 const unidentifiedRepository = { ...unknownFreshnessRepository, project_id: 'f'.repeat(32), repository: '',
   model_commit: undefined, current_commit: undefined };
 const sshRepository = { ...repository, project_id: '9'.repeat(32), repository: 'git@github.com:acme/ssh.git',
@@ -114,6 +116,9 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     await expect(page.getByText('Stale: checkout moved on')).toBeVisible();
     await expect(page.getByText('Freshness unknown').first()).toBeVisible();
     await expect(page.getByText('Not modelled').first()).toBeVisible();
+    const cliCard = page.locator('article').filter({ has: page.getByRole('heading', { name: 'acme/cli' }) });
+    await expect(cliCard.getByText(/Model commit|Current checkout commit/)).toHaveCount(0);
+    await expect(page.getByText(`Current checkout commit: ${'2'.repeat(40)}`).first()).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Repository not yet identified' })).toBeVisible();
     await expect(page.getByText('docs/adr/0001-ssh.md')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Open source docs/adr/0001-ssh.md' })).toHaveCount(0);

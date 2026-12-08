@@ -80,10 +80,9 @@ export function RepositoryIntelligence({ productID, mock = false }: { productID:
         <StatusBadge labels={freshnessLabels} value={repository.freshness} />
       </div>
       {repository.provenance && <p>Source: {repository.provenance}</p>}
-      {(repository.model_commit || repository.current_commit) && <p>
-        Model commit: {repository.model_commit || 'Unknown'} ·
-        Current commit: {repository.current_commit || 'Unknown'}
-      </p>}
+      {repository.availability !== 'not_modelled' && repository.model_commit && <p>
+        Model commit: {repository.model_commit}</p>}
+      {repository.current_commit && <p>Current checkout commit: {repository.current_commit}</p>}
       {repository.problems.length > 0 && <ul aria-label={`${repository.repository} modeling status`}>
         {repository.problems.map((problem, index) => <li key={index}>{problem}</li>)}
       </ul>}
