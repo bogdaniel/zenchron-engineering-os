@@ -336,6 +336,8 @@ for (const viewport of viewports) {
     await mockOrchestration(page, { graphs: [graph], plans: [plan] });
     const posted: { url: string; body: unknown }[] = [];
     await page.route('**/api/v1/work-graphs/**', (route) => {
+      // Reads (the detail panel's recorded-evidence fetches) go to the shared mock; only writes are asserted below.
+      if (route.request().method() === 'GET') return route.fallback();
       posted.push({ url: new URL(route.request().url()).pathname, body: route.request().postDataJSON() });
       return route.fulfill(json(graph));
     });

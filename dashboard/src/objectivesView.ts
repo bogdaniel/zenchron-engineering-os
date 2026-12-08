@@ -104,13 +104,38 @@ export function formatObjectiveDate(value: string) {
   return Number.isNaN(date.getTime()) ? value : objectiveDateFormat.format(date);
 }
 
+export type RequirementEvidence = {
+  key: string; story: string; revision: number; statement: string; criteria: string[];
+  /** False when the Story answered 403: nothing about the requirement is shown. */
+  visible: boolean;
+  /** The revision in force; undefined when it was not read. */
+  current: number | undefined;
+  items: { title: string; accepted: boolean; inherited: boolean }[];
+};
+
 /** The parts of the detail panel that only some data sources hold. An absent part is shown as Unavailable. */
 export type ObjectiveDetails = {
   blocker?: string;
   acceptanceCriteria?: string[];
-  relatedPullRequests?: { id: string; title: string; status: string }[];
+  relatedPullRequests?: { id: string; title: string; status: string; url?: string; detail?: string }[];
   planSummary?: string[];
-  activity?: { text: string; time: string }[];
+  activity?: { text: string; time: string; at?: string }[];
+  /** Requirement revisions pinned by the item and its descendants, with their acceptance criteria. */
+  requirements?: RequirementEvidence[];
+  /** One line per item of the subtree: its latest plan and WorkGraph. */
+  taskPlans?: string[];
+  /** Direct child items, shown where no milestones are recorded. */
+  childProgress?: { title: string; progress: number; status: string; date: string }[];
+  childProgressSummary?: string;
+  /** Live evidence still loading or failed; absent where the source holds everything synchronously. */
+  pending?: { loading: boolean; error: string; retry: () => void };
+  /** Plans, WorkGraphs and reports the reader may not see (403), left out of every evidence section. */
+  hiddenRecords?: number;
+  /** WorkGraphs and reports that no longer exist (404), left out of every evidence section. */
+  missingRecords?: number;
+  /** WorkGraphs left out of the child Tasks' finish dates: forbidden, and no longer existing. */
+  finishDatesHidden?: number;
+  finishDatesMissing?: number;
   milestones?: { title: string; progress: number; status: string; date: string }[];
   /** The headline beside Milestone Progress. */
   milestoneSummary?: string;
@@ -141,6 +166,8 @@ export type ObjectivesSource = {
     successRate: { value: string | number; change?: string; points?: number[] };
     /** Cumulative planned and completed objectives per week. Absent where delivery dates are not recorded. */
     capacity?: { week: string; planned: number; completed: number }[];
+    /** What the capacity series count, where that differs from the reference. */
+    capacityNote?: string;
     details: (item: Objective) => ObjectiveDetails;
   };
   create: (input: ObjectiveInput) => Promise<Objective>;
@@ -152,6 +179,34 @@ export type ObjectivesSource = {
   /** Appended to confirmations so a local-only change is never presented as saved. */
   savedSuffix: string;
 };
+
+const weekMs = 7 * 24 * 60 * 60 * 1000;
+const weekLabel = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+
+/** When an item's completion was recorded: its acceptance, else its governed merge. Status changes carry no time. */
+function completionTime(item: Objective) {
+  return item.acceptance?.accepted_at ?? item.delivery?.merged_at;
+}
+
+/** Cumulative items created and completed per week of the current quarter, from the times the control plane records. */
+export function liveCapacity(items: Objective[], today: Date) {
+  const quarterStart = new Date(today.getFullYear(), Math.floor(today.getMonth() / 3) * 3, 1).getTime();
+  const inQuarter = (value: string | undefined) => value !== undefined && Date.parse(value) >= quarterStart;
+  const created = items.filter((item) => inQuarter(item.created_at)).map((item) => Date.parse(item.created_at));
+  const completed = items.map(completionTime).filter(inQuarter).map((value) => Date.parse(value!));
+  const capacity = [];
+  for (let start = quarterStart; start <= today.getTime(); start += weekMs) {
+    const end = start + weekMs;
+    capacity.push({ week: weekLabel.format(start), planned: created.filter((time) => time < end).length,
+      completed: completed.filter((time) => time < end).length });
+  }
+  const undated = items.filter((item) => item.status === 'completed' && !completionTime(item)).length;
+  const undatedNote = undated
+    ? ` ${undated} completed item${undated === 1 ? ' has' : 's have'} no recorded acceptance or `
+    + `merge time and ${undated === 1 ? 'is' : 'are'} not counted.` : '';
+  return { capacity, capacityNote: 'Created counts work items created this quarter (plan times are not read here); '
+    + `completed counts items accepted or merged through a governed merge this quarter.${undatedNote}` };
+}
 
 async function loadObjectives(): Promise<Objective[]> {
   const response = await fetch('/api/v1/objectives');
@@ -208,6 +263,13 @@ export function useLiveObjectives(enabled: boolean): ObjectivesSource {
       referenceFrame: false,
       throughput: { value: figure(completed), detail: 'Completed objectives' },
       successRate: { value: figure(items.length ? `${Math.round(completed / items.length * 100)}%` : '—') },
+      // The chart is drawn only from a loaded list; every other list state says what happened instead of
+      // plotting zeros.
+      ...(loading ? { capacityNote: 'Loading objectives…' }
+        : objectives.isError ? { capacityNote: (objectives.error as { status?: number } | null)?.status === 403
+          ? "Unavailable: you don't have access to these objectives." : 'Unavailable: objectives could not be loaded.' }
+          : !items.length ? { capacityNote: 'No objectives yet, so there is nothing to plot.' }
+            : liveCapacity(items, new Date())),
       details: (item) => ({
         planSummary: [
           item.due_date ? `Target date: ${formatObjectiveDate(item.due_date)}` : 'Target date: not set',
