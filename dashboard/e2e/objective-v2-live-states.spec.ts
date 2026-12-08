@@ -171,6 +171,13 @@ async function expectStableCapture(page: Page, target: Locator, name: string) {
   // The detail panel's recorded-evidence cards settle asynchronously and change height; scroll only after they have.
   await expect(page.getByText('Loading recorded evidence…')).toHaveCount(0);
   await target.scrollIntoViewIfNeeded();
+  // Capture only once layout and scroll position hold still across consecutive frames.
+  await expect.poll(() => page.evaluate(() => new Promise<boolean>((resolve) => {
+    const before = [window.scrollY, document.documentElement.scrollHeight].join();
+    requestAnimationFrame(() => requestAnimationFrame(() =>
+      resolve(before === [window.scrollY, document.documentElement.scrollHeight].join())));
+  }))).toBe(true);
+  await target.scrollIntoViewIfNeeded();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await expect(page).toHaveScreenshot(name, { animations: 'disabled' });
 }
