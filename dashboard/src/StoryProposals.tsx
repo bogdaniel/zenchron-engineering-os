@@ -3,12 +3,13 @@ import type { FormEvent } from 'react';
 import { Badge, Button, MultiSelect, Select, TextInput } from '@mantine/core';
 import { livePageHref } from './livePageHref';
 import { authorName } from './authorName';
-import { confirmedRevision, pendingRevision, requirementStatement, storyRequest, storySchema } from './storiesData';
+import { ProposalApproval } from './ProposalApproval';
+import type { WorkItem } from './ProposalApproval';
+import { confirmedRevision, pendingRevision, requirementStatement, shortID, storyRequest, storySchema } from './storiesData';
 import type { Proposal, Story } from './storiesData';
 
 const statusTone: Record<string, string> = { proposed: 'violet', approved: 'teal', rejected: 'red', merged: 'gray' };
-
-type WorkItem = { id: string; title: string; kind: string };
+const decisionLabel: Record<string, string> = { approved: 'Approved', rejected: 'Rejected', merged: 'Merged (superseded)' };
 
 function ProposalCard({ story, proposal, onSaved, workItems }:
   { story: Story; proposal: Proposal; onSaved: (story: Story) => void; workItems: WorkItem[] }) {
@@ -16,8 +17,6 @@ function ProposalCard({ story, proposal, onSaved, workItems }:
   const [saving, setSaving] = useState('');
   const [mergeInto, setMergeInto] = useState('');
   const [splitIDs, setSplitIDs] = useState<string[]>([]);
-  const [addTo, setAddTo] = useState('');
-  const targets = workItems.filter((item) => item.kind === proposal.kind);
   const requirements = new Map(story.requirements.map((item) => [item.id, item]));
   const statement = (id: string) => {
     const requirement = requirements.get(id);
@@ -67,14 +66,22 @@ function ProposalCard({ story, proposal, onSaved, workItems }:
     return result;
   };
 
-  return <li className="story-proposal">
+  const mergedInto = story.proposals.find((other) => other.id === proposal.merged_into);
+
+  return <li className={`story-proposal ${proposal.status}`}>
     <div className="story-requirement-head">
       <Badge color={statusTone[proposal.status]} variant="light" size="xs">{proposal.status}</Badge>
       <Badge variant="outline" size="xs">{proposal.kind === 'task' ? 'Task' : 'Objective'}</Badge>
-      <small>{authorName(proposal.proposed_by)} · revision {proposal.revision}
-        {proposal.decided_by && ` · ${proposal.status} by ${authorName(proposal.decided_by)}`}</small>
+      <code title={proposal.id}>{shortID(proposal.id)}</code>
+      <small>proposed by {authorName(proposal.proposed_by)}
+        {proposal.created_at && ` · created ${new Date(proposal.created_at).toLocaleString()}`}
+        {' · '}updated {new Date(proposal.updated_at).toLocaleString()} · revision {proposal.revision}</small>
     </div>
     <b>{proposal.title}</b>
+    {proposal.status !== 'proposed' && <p className="story-proposal-decision">
+      <b>{decisionLabel[proposal.status]}</b> by {authorName(proposal.decided_by || 'unknown')}
+      {' · '}{new Date(proposal.updated_at).toLocaleString()}
+      {proposal.status === 'merged' && ` · into ${mergedInto ? `${mergedInto.title} (${shortID(mergedInto.id)})` : shortID(proposal.merged_into)}`}</p>}
     {proposal.description && <p>{proposal.description}</p>}
     {proposal.rationale && <p className="story-proposal-rationale">Why: {proposal.rationale}</p>}
     <ul aria-label={`Requirements delivered by ${proposal.title}`}>
@@ -89,21 +96,11 @@ function ProposalCard({ story, proposal, onSaved, workItems }:
     {error && <p role="alert" className="work-unit-failure">{error}</p>}
     {proposal.status === 'proposed' && approvalBlocked && <p id={blockedNoteID} role="status"
       className="story-requirement-pending-note">{approvalBlocked}</p>}
+    {proposal.status === 'proposed' && <ProposalApproval story={story} proposal={proposal} workItems={workItems}
+      blocked={Boolean(approvalBlocked)} blockedDescription={blockedDescription} saving={saving}
+      onApprove={(objectiveID) => void act('approve', () => storyRequest(`${base}/${proposal.id}/approve`, storySchema,
+        { expected_revision: proposal.revision, ...(objectiveID ? { objective_id: objectiveID } : {}) }))} />}
     {proposal.status === 'proposed' && <div className="story-proposal-actions">
-      <Button size="compact-xs" color="teal" variant="light" loading={saving === 'approve'} disabled={Boolean(saving || approvalBlocked)}
-        aria-describedby={blockedDescription}
-        aria-label={`Approve proposal: ${proposal.title}`} onClick={() => void act('approve', () => storyRequest(
-          `${base}/${proposal.id}/approve`, storySchema, { expected_revision: proposal.revision }))}>Approve</Button>
-      {targets.length > 0 && <>
-        <Select size="xs" aria-label={`Add ${proposal.title} to an existing work item`} placeholder="Or add to existing…"
-          value={addTo || null} searchable clearable onChange={(value) => setAddTo(value ?? '')}
-          data={targets.map((item) => ({ value: item.id, label: `${item.title} (${item.kind})` }))} />
-        <Button size="compact-xs" color="teal" variant="subtle" disabled={!addTo || Boolean(saving || approvalBlocked)} loading={saving === 'add'}
-          aria-describedby={blockedDescription}
-          aria-label={`Add proposal ${proposal.title} to the chosen work item`} onClick={() => void act('add', () => storyRequest(
-            `${base}/${proposal.id}/approve`, storySchema, { expected_revision: proposal.revision, objective_id: addTo }))}>
-          Approve into it</Button>
-      </>}
       <Button size="compact-xs" color="red" variant="subtle" loading={saving === 'reject'} disabled={Boolean(saving)}
         aria-label={`Reject proposal: ${proposal.title}`} onClick={() => void act('reject', () => patch({ status: 'rejected' }))}>
         Reject</Button>

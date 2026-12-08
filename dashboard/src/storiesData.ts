@@ -30,6 +30,10 @@ const proposalSchema = z.object({
   status: z.enum(['proposed', 'approved', 'rejected', 'merged']), revision: z.number().int(),
   proposed_by: z.string(), decided_by: z.string().default(''), merged_into: z.string().default(''),
   objective_id: z.string().default(''), updated_at: z.string(),
+  // Absent on proposals stored before it was recorded (#788).
+  created_at: z.string().default(''),
+  // The requirement revision each delivered requirement was pinned at when this proposal revision was made.
+  requirement_revisions: z.record(z.string(), z.number().int()).default({}),
 });
 export const storySchema = z.object({
   id: z.string(), product_id: z.string(), title: z.string(), created_by: z.string().default(''),
@@ -41,6 +45,11 @@ export type Proposal = Story['proposals'][number];
 export type Story = z.infer<typeof storySchema>;
 export type Requirement = Story['requirements'][number];
 export type Discovery = Story['discoveries'][number];
+
+/** The first 8 characters of an ID, enough to tell records apart on screen; show the full ID in its title (#788). */
+export function shortID(id: string) {
+  return id.slice(0, 8);
+}
 
 /** The confirmed revision in force, which proposals deliver; undefined when none is. */
 export function confirmedRevision(item: Requirement) {

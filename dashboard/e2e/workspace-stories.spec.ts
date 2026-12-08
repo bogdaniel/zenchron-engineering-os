@@ -359,7 +359,7 @@ test('a delegated proposal names the agent and the delegation', async ({ page })
   await page.goto(`/?mode=live&product=${productID}#workspace`);
   await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
   const proposals = page.getByRole('region', { name: 'Objective proposals of Delegated scope' });
-  await expect(proposals).toContainText('Claude Code (agent) (agent, delegated) · revision 1');
+  await expect(proposals).toContainText('Claude Code (agent) (agent, delegated) · created');
 });
 
 test('a second Story adds its requirements to an existing Objective', async ({ page }) => {
@@ -390,9 +390,10 @@ test('a second Story adds its requirements to an existing Objective', async ({ p
   await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Stories' }).click();
   await page.getByRole('button', { name: /Follow-up call/ }).click();
   const proposals = page.getByRole('region', { name: 'Objective proposals of Follow-up call' });
-  await proposals.getByRole('combobox', { name: 'Add Payments to an existing work item' }).click();
-  await page.getByRole('option', { name: 'Payments (objective)' }).click();
-  await proposals.getByRole('button', { name: 'Add proposal Payments to the chosen work item' }).click();
+  await proposals.getByRole('radio', { name: 'Add to existing Objective' }).check();
+  await proposals.getByRole('combobox', { name: 'Existing Objective for Payments' }).click();
+  await page.getByRole('option', { name: /^Payments · / }).click();
+  await proposals.getByRole('button', { name: 'Approve proposal: Payments' }).click();
   await expect(proposals.getByText('approved', { exact: true })).toBeVisible();
   await proposals.getByRole('link', { name: 'Open the work item it was added to' }).click();
   await page.getByRole('tab', { name: 'Structure', exact: true }).click();

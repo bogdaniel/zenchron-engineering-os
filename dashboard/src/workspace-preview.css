@@ -369,6 +369,12 @@
 .story-proposal-rationale { color: var(--text-muted); }
 .story-proposal ul { margin: 0; padding-left: 16px; }
 .story-proposal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.story-requirement-head code, .story-proposal code { color: var(--text-muted); font-size: 11px; }
+/* Decided proposals stay listed for the record but read as closed (#788). */
+.story-proposal.rejected, .story-proposal.merged { border-style: dashed; color: var(--text-muted); }
+.story-proposal-decision { font-size: 12px; }
+.story-proposal-approval, .story-requirement-revise { display: grid; gap: 6px; padding: 6px 8px; border: 1px solid var(--border-subtle); border-radius: 6px; }
+.story-proposal-approval .mantine-Button-root { justify-self: start; }
 .story-proposal-actions .mantine-Select-root, .story-proposal-actions .mantine-MultiSelect-root { min-width: 160px; }
 .story-proposal-new { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr) auto; align-items: end; gap: 6px; }
 .story-proposal-new [role="alert"] { grid-column: 1 / -1; }
