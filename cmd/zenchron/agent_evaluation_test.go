@@ -47,14 +47,18 @@ func TestAgentEvaluationKeepsTaskClassesAndVersionsApart(t *testing.T) {
 	add(evaluationRun("acme/api", "0.172.0", "gpt-5", write, "failed", 3), 2)
 	add(evaluationRun("acme/web", "0.172.0", "gpt-5", read, "succeeded", 1), 6)
 	add(evaluationRun("acme/api", "0.173.0", "gpt-5", write, "succeeded", 1), 1)
+	// A run whose only attempt lost its lease has no measured time and stays out of the median.
+	lost := evaluationRun("acme/api", "0.172.0", "gpt-5", write, "failed", 1)
+	lost.AttemptLog[0].FinishedAt = nil
+	add(lost, 1)
 	queued := evaluationRun("acme/api", "0.172.0", "gpt-5", write, "queued", 0)
 	if _, settled := outcomeOf(queued); settled {
 		t.Fatal("a queued run was evaluated")
 	}
 	evaluation := evaluateAgents(outcomes)
 	producer := cohortOf(t, evaluation, "0.172.0", roleProducer, "acme/api")
-	if producer.Runs != 20 || producer.Evidence != evidenceModerate || producer.FirstAttemptSucceeded != 18 ||
-		producer.Failed != 2 || producer.MedianActiveSeconds != 60 {
+	if producer.Runs != 21 || producer.Evidence != evidenceModerate || producer.FirstAttemptSucceeded != 18 ||
+		producer.Failed != 3 || producer.MedianActiveSeconds != 60 {
 		t.Fatalf("producer cohort = %+v", producer)
 	}
 	if reviewer := cohortOf(t, evaluation, "0.172.0", roleReviewer, "acme/web"); reviewer.Runs != 6 || reviewer.Evidence != evidenceLimited {

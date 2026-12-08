@@ -31,17 +31,20 @@ const (
 // runOutcome is what an evaluation needs from a settled run. It is kept in the archive index, so archived runs are
 // evaluated without reading their records (#744); runs archived before it existed carry none and are not evaluated.
 type runOutcome struct {
-	Repository        string           `json:"repository,omitempty"`
-	Provider          string           `json:"provider,omitempty"`
-	ProviderVersion   string           `json:"provider_version,omitempty"`
-	Model             string           `json:"model,omitempty"`
-	Role              string           `json:"role"`
-	Status            string           `json:"status"`
-	TerminationReason string           `json:"termination_reason,omitempty"`
-	Verification      string           `json:"verification,omitempty"`
-	Attempts          int              `json:"attempts"`
-	ActiveSeconds     float64          `json:"active_seconds"`
-	Usage             *workerapi.Usage `json:"usage,omitempty"`
+	Repository        string `json:"repository,omitempty"`
+	Provider          string `json:"provider,omitempty"`
+	ProviderVersion   string `json:"provider_version,omitempty"`
+	Model             string `json:"model,omitempty"`
+	Role              string `json:"role"`
+	Status            string `json:"status"`
+	TerminationReason string `json:"termination_reason,omitempty"`
+	Verification      string `json:"verification,omitempty"`
+	Attempts          int    `json:"attempts"`
+	// ActiveSeconds sums finished attempts; TimedAttempts counts them, so a run whose attempts never finished (a lost
+	// lease) is not read as zero seconds.
+	ActiveSeconds float64          `json:"active_seconds"`
+	TimedAttempts int              `json:"timed_attempts"`
+	Usage         *workerapi.Usage `json:"usage,omitempty"`
 }
 
 // outcomeOf reports a settled agent run's outcome; source checks and unsettled runs are not agent work to evaluate.
@@ -59,6 +62,7 @@ func outcomeOf(run agentRun) (runOutcome, bool) {
 	for _, attempt := range run.AttemptLog {
 		if attempt.FinishedAt != nil {
 			outcome.ActiveSeconds += attempt.FinishedAt.Sub(attempt.StartedAt).Seconds()
+			outcome.TimedAttempts++
 		}
 	}
 	return outcome, true
@@ -137,8 +141,9 @@ func evaluateAgents(outcomes []runOutcome) agentEvaluation {
 		evaluation.Cohorts = append(evaluation.Cohorts, *cohort)
 	}
 	slices.SortFunc(evaluation.Cohorts, func(a, b agentCohort) int {
-		return cmp.Or(cmp.Compare(b.Runs, a.Runs), cmp.Compare(a.Provider+a.ProviderVersion+a.Model+a.Role+a.Repository,
-			b.Provider+b.ProviderVersion+b.Model+b.Role+b.Repository))
+		return cmp.Or(cmp.Compare(b.Runs, a.Runs), cmp.Compare(a.Provider, b.Provider),
+			cmp.Compare(a.ProviderVersion, b.ProviderVersion), cmp.Compare(a.Model, b.Model), cmp.Compare(a.Role, b.Role),
+			cmp.Compare(a.Repository, b.Repository))
 	})
 	return evaluation
 }
@@ -165,7 +170,9 @@ func (cohort *agentCohort) add(outcome runOutcome) {
 	case workerapi.VerificationFailed:
 		cohort.VerificationFailed++
 	}
-	cohort.active = append(cohort.active, outcome.ActiveSeconds)
+	if outcome.TimedAttempts > 0 {
+		cohort.active = append(cohort.active, outcome.ActiveSeconds)
+	}
 	if usage := outcome.Usage; usage != nil {
 		cohort.RunsWithUsage++
 		cohort.InputTokens += usage.InputTokens

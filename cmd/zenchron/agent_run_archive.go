@@ -148,10 +148,11 @@ func (store *agentRunStore) archiveSettled(finishedGraphs, deliveredRuns map[str
 				return 0, fmt.Errorf("archive agent run %s: %w", id, err)
 			}
 		}
-		entries[id] = archivedRun{GraphID: item.GraphID, CreatedAt: item.CreatedAt, Usage: item.Usage}
+		entry := archivedRun{GraphID: item.GraphID, CreatedAt: item.CreatedAt, Usage: item.Usage}
 		if outcome, settled := outcomeOf(item); settled {
-			entries[id] = archivedRun{GraphID: item.GraphID, CreatedAt: item.CreatedAt, Usage: item.Usage, Outcome: &outcome}
+			entry.Outcome = &outcome
 		}
+		entries[id] = entry
 	}
 	if store.archiveDir != "" {
 		if err := appendIndexLog(store.archiveIndexPath(), entries); err != nil {
