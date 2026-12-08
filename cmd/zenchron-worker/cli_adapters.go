@@ -232,7 +232,7 @@ func parseClaudeEvent(line []byte) []cliEvent {
 		Usage   struct {
 			Input         int64 `json:"input_tokens"`
 			CacheCreation int64 `json:"cache_creation_input_tokens"`
-			CacheRead     int64 `json:"cache_read_input_tokens"`
+			CacheRead     *int64 `json:"cache_read_input_tokens"`
 			Output        int64 `json:"output_tokens"`
 		} `json:"usage"`
 		Message struct {
@@ -259,9 +259,13 @@ func parseClaudeEvent(line []byte) []cliEvent {
 			return []cliEvent{{kind: "status", message: "session started with model " + event.Model}}
 		}
 	case "result":
-		// Claude Code reports cache reads apart from input; cache writes are new input, not reuse.
-		usage := &workerapi.Usage{InputTokens: event.Usage.Input + event.Usage.CacheCreation + event.Usage.CacheRead,
-			OutputTokens: event.Usage.Output, CostUSD: event.Cost, CachedInputTokens: &event.Usage.CacheRead}
+		// Claude Code reports cache reads apart from input; cache writes are new input, not reuse. A missing count
+		// stays unknown (#276).
+		usage := &workerapi.Usage{InputTokens: event.Usage.Input + event.Usage.CacheCreation,
+			OutputTokens: event.Usage.Output, CostUSD: event.Cost, CachedInputTokens: event.Usage.CacheRead}
+		if event.Usage.CacheRead != nil {
+			usage.InputTokens += *event.Usage.CacheRead
+		}
 		result := cliEvent{usage: usage, kind: "usage",
 			message: fmt.Sprintf("%d input tokens, %d output tokens", usage.InputTokens, usage.OutputTokens)}
 		if event.IsError || event.Subtype != "success" {

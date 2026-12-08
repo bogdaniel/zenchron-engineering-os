@@ -924,7 +924,8 @@ func TestProviderEventParsersNormalizeRecordedOutput(t *testing.T) {
 		t.Fatalf("claude result = %#v, usage %#v", claude, claude.usage)
 	}
 	failed := parseClaudeEvent([]byte(`{"type":"result","subtype":"error_max_turns","is_error":true,"usage":{}}`))[0]
-	if failed.failure != "error_max_turns" || failed.output != "" {
+	// Usage without a cache-read count leaves cached input unknown, not zero (#276).
+	if failed.failure != "error_max_turns" || failed.output != "" || failed.usage.CachedInputTokens != nil {
 		t.Fatalf("claude failure = %#v", failed)
 	}
 	tool := parseClaudeEvent([]byte(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/work/tree/a.txt"}}]}}`))[0]
