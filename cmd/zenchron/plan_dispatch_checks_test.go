@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -24,14 +25,23 @@ func TestPlanRefusesUnorderedProducersOwningTheSamePath(t *testing.T) {
 			unitJSON("integrate", unitIntegrate, "", "api", "ui"), unitJSON("review-integrate", unitReview, reviewer, "integrate"))
 	}
 	doc := "docs/features/product-workspace.md"
+	var manyPaths []string
+	for index := range 33 {
+		manyPaths = append(manyPaths, fmt.Sprintf("docs/%d.md", index))
+	}
 	refused := map[string]struct {
 		body    string
 		problem string
 	}{
-		"same file":         {plan([]string{doc}, []string{"dashboard/", doc}), `\"api\" and \"ui\" may run concurrently and both own \"docs/features/product-workspace.md\"`},
-		"file in directory": {plan([]string{"docs/"}, []string{doc}), `both own \"docs/\"`},
-		"pattern":           {plan([]string{"docs/features/*.md"}, []string{doc}), `both own \"docs/features/*.md\"`},
-		"escaping path":     {plan([]string{"../secrets"}, nil), `owns \"../secrets\", which is not a clean repository-relative path`},
+		"same file":              {plan([]string{doc}, []string{"dashboard/", doc}), `\"api\" and \"ui\" may run concurrently and both own \"docs/features/product-workspace.md\"`},
+		"file in directory":      {plan([]string{"docs/"}, []string{doc}), `both own \"docs/\"`},
+		"pattern":                {plan([]string{"docs/features/*.md"}, []string{doc}), `both own \"docs/features/*.md\"`},
+		"escaping path":          {plan([]string{"../secrets"}, nil), `owns \"../secrets\", which is not a clean repository-relative path`},
+		"absolute path":          {plan([]string{"/etc/passwd"}, nil), `owns \"/etc/passwd\", which is not a clean repository-relative path`},
+		"long path":              {plan([]string{strings.Repeat("a", 201)}, nil), "which is not a clean repository-relative path or pattern of at most 200 bytes"},
+		"too many paths":         {plan(manyPaths, nil), "may own at most 32 paths"},
+		"whole repository":       {plan([]string{"."}, []string{"cmd/main.go"}), `both own \".\"`},
+		"whole repository slash": {plan([]string{"cmd/"}, []string{"./"}), `both own \"cmd/\"`},
 		"review owns": {harness.planBody(unitJSON("api", unitProduce, writer), unitJSON("integrate", unitIntegrate, "", "api"),
 			ownedUnitJSON([]string{doc}, "review-integrate", unitReview, reviewer, "integrate")), "only a produce unit owns paths"},
 	}
@@ -78,5 +88,19 @@ func TestPlanApprovalRefusesReviewersWithoutSandboxedCommands(t *testing.T) {
 		if refused && harness.runCount() != 0 {
 			t.Fatal("a run was queued for a plan whose reviewers cannot work")
 		}
+	}
+}
+
+// A reviewer profile deleted after proposal is reported as an invalid plan, not as a reviewer readiness problem.
+func TestPlanApprovalReportsADeletedReviewerAsAnInvalidPlan(t *testing.T) {
+	harness := newGraphHarness(t)
+	plan, _ := harness.propose(harness.reviewedPlan())
+	harness.store.agents.mu.Lock()
+	delete(harness.store.agents.items, harness.reviewer.ID)
+	harness.store.agents.mu.Unlock()
+	response := harness.call(http.MethodPost, harness.approvePath(plan.Revision), "")
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "the plan is no longer valid") ||
+		strings.Contains(response.Body.String(), "sandboxed commands") {
+		t.Fatalf("approval with a deleted reviewer = %d %s", response.Code, response.Body.String())
 	}
 }

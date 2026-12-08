@@ -72,6 +72,10 @@ func sharedOwnedPath(first, second []string) (string, bool) {
 }
 
 func ownedPathsOverlap(a, b string) bool {
+	// "." owns the whole repository.
+	if a == "." || b == "." {
+		return true
+	}
 	matches := func(pattern, name string) bool {
 		// A pattern that is not a prefix of name's directories can still match one of them.
 		for candidate := name; candidate != "."; candidate = path.Dir(candidate) {
