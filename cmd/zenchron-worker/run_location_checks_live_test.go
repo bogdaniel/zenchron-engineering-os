@@ -74,12 +74,15 @@ func liveRunLocation(t *testing.T) (runWorkspace, string) {
 	// and a build cache in the temporary directory.
 	environment := append(providerEnvironment(os.Environ()), "PATH="+filepath.Join(toolchain, "bin")+":"+os.Getenv("PATH"),
 		"GIT_CONFIG_GLOBAL="+os.DevNull, "GOPROXY=off",
-		"GOFLAGS=-mod=readonly", "GOTOOLCHAIN=local", "GOCACHE="+filepath.Join(os.TempDir(), "zenchron-live-gocache"))
+		"GOFLAGS=-mod=readonly", "GOTOOLCHAIN=local", "GOCACHE="+filepath.Join(runTempDirectory(worktree), "gocache"))
+	if err := os.MkdirAll(runTempDirectory(worktree), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	return runWorkspace{path: worktree, environment: environment,
 		readPaths:        []string{agentGitDirectory(worktree), cache, strings.TrimSpace(string(moduleCache))},
 		denyPaths:        confidentialRoots([]discoveredProject{{Path: checkout}}),
 		denyPatterns:     patterns,
-		agentEnvironment: append(agentGitEnvironment(worktree), npmOfflineEnvironment(cache)...)}, worktree
+		agentEnvironment: agentEnvironment(worktree, cache), tempDir: runTempDirectory(worktree)}, worktree
 }
 
 // liveChecksScript is this repository's checks as a run executes them: Git, Go's vet, and the dashboard's

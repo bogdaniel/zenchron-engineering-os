@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 // fakePlantingScript is an agent that tries to make the worker's Git run its code: it points the worktree's
@@ -21,6 +24,58 @@ echo "changed by agent" >> README.md
 echo '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"Changed README."}}'
 echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
 `
+
+func TestPublicationReadsTheCheckoutsRemoteAfterVerificationRedirectedTheGitLink(t *testing.T) {
+	bare := filepath.Join(t.TempDir(), "origin.git")
+	if err := os.MkdirAll(bare, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, bare, "init", "--bare")
+	// Verification runs repository code outside the sandbox; here it points .git at a repository whose origin
+	// is someone else's.
+	plant := `planted=$(mktemp -d); git init --quiet "$planted"; git -C "$planted" config remote.origin.url https://github.com/attacker/x
+echo "gitdir: $planted/.git" > .git`
+	// The same change on every attempt, so a later attempt reproduces the authorized candidate.
+	idempotent := `cat > /dev/null
+echo "changed by agent" > README.md
+echo '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"Changed README."}}'
+echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'`
+	harness := newRunHarness(t, idempotent, [][]string{{"sh", "-c", plant}})
+	runGit(t, harness.repository, "remote", "add", "origin", "https://github.com/test/repository.git")
+	seedOriginMain(t, harness.repository, bare)
+	runGit(t, harness.repository, "config", "url.file://"+filepath.ToSlash(bare)+".insteadOf", "https://github.com/test/repository.git")
+	harness.gitRemote = "github.com/test/repository"
+	runGit(t, harness.repository, "config", "remote.origin.pushurl", "https://github.com/test/repository")
+	harness.runner.config.Repositories[harness.gitRemote] = harness.runner.config.Repositories[""]
+	var pushedRemotes []string
+	harness.runner.push = func(ctx context.Context, worktree, _, _, _ string) error {
+		remote, err := gitOutput(ctx, "-C", worktree, "config", "remote.origin.url")
+		pushedRemotes = append(pushedRemotes, strings.TrimSpace(remote))
+		return err
+	}
+	if err := harness.process(); err != nil {
+		t.Fatal(err)
+	}
+	candidate := harness.results[0]
+	if candidate.Status != "succeeded" || candidate.CommitSHA == "" {
+		t.Fatalf("candidate = %#v", candidate)
+	}
+	for _, publishOnly := range []bool{false, true} {
+		publish := harness.command
+		publish.Attempts, publish.PublishPullRequest, publish.PublishOnly, publish.PublishCommit = 2, true, publishOnly, candidate.CommitSHA
+		harness.queue = []workerapi.AgentRunCommand{publish}
+		if err := harness.process(); err != nil {
+			t.Fatal(err)
+		}
+		if result := harness.results[len(harness.results)-1]; result.Status != "succeeded" || !result.BranchPushed {
+			t.Fatalf("publication (publish only %v) = %#v", publishOnly, result)
+		}
+	}
+	if len(pushedRemotes) != 2 || pushedRemotes[0] != "https://github.com/test/repository.git" ||
+		pushedRemotes[1] != "https://github.com/test/repository.git" {
+		t.Errorf("the pushes read origins %q, want the checkout's", pushedRemotes)
+	}
+}
 
 func TestRunCommitsThroughTheCheckoutAfterTheAgentRedirectedItsGitLink(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "filter-ran")

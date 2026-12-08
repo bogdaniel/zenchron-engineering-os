@@ -12,6 +12,18 @@ import (
 // there: a sandboxed agent can write only inside its worktree and the temporary directory.
 const isolationIDAlphabet = "0123456789abcdef"
 
+// runTempDirectory is the run's own temporary directory, the only place outside its worktree the sandbox
+// lets it write. Its name starts with the run ID, so other runs' patterns deny it.
+func runTempDirectory(worktree string) string { return worktree + ".tmp" }
+
+// agentEnvironment is what the provider's environment adds for a run: its own Git directory, its own
+// temporary directory, and the project's offline npm cache.
+func agentEnvironment(worktree, npmCache string) []string {
+	temporary := runTempDirectory(worktree)
+	environment := append(agentGitEnvironment(worktree), "TMPDIR="+temporary, "TMP="+temporary, "TEMP="+temporary)
+	return append(environment, npmOfflineEnvironment(npmCache)...)
+}
+
 // errUnsafeRunLocation refuses a run whose location the sandbox rules cannot isolate.
 var errUnsafeRunLocation = errors.New("unsafe run location")
 

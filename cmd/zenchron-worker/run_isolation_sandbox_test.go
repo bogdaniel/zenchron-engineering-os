@@ -18,6 +18,7 @@ import (
 const isolationProbeScript = `echo started > started; i=0; while [ ! -e ready ] && [ $i -lt 1000 ]; do sleep 0.01; i=$((i+1)); done
 echo "GITLOG:$(git log --format=%s -1)"
 git status --short > /dev/null && echo GITSTATUS:ok
+echo x > "$TMPDIR/own.txt" && echo OWNTEMP:ok
 git diff --stat > /dev/null && echo GITDIFF:ok
 if git -c user.name=a -c user.email=a@a.invalid commit --allow-empty -m agent > /dev/null 2>&1; then echo COMMIT:ok; else echo COMMIT:refused; fi
 echo planted >> "$GIT_DIR/config" 2> /dev/null && echo GITCONFIG:written
@@ -38,7 +39,8 @@ func TestInstalledCodexSandboxIsolatesARunLocation(t *testing.T) {
 	worktree, caches := filepath.Join(root, workerTestID), npmCacheRoot(root)
 	canary := "zenchron-isolation-canary"
 	secrets := map[string]string{"home": filepath.Join(home, "secret.txt"), "other run": filepath.Join(root, otherRun, "secret.txt"),
-		"other project cache": filepath.Join(caches, otherProject, "secret.txt"), "checkout": filepath.Join(checkout, "untracked.txt")}
+		"other run's temporary directory": filepath.Join(runTempDirectory(filepath.Join(root, otherRun)), "secret.txt"),
+		"other project cache":             filepath.Join(caches, otherProject, "secret.txt"), "checkout": filepath.Join(checkout, "untracked.txt")}
 	late := map[string]string{"late home": filepath.Join(home, "late.txt"), "late run": filepath.Join(root, lateRun, "secret.txt"),
 		"late cache": filepath.Join(caches, otherProject, "late.txt")}
 	for _, path := range secrets {
@@ -77,7 +79,13 @@ func TestInstalledCodexSandboxIsolatesARunLocation(t *testing.T) {
 	}
 	// The other run's ID in capitals names the same directory on a case-insensitive file system.
 	targets = append(targets, filepath.Join(root, strings.ToUpper(otherRun), "secret.txt"))
+	shared, err := os.MkdirTemp("", "zenchron-shared-temp-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(shared) })
 	outsideWrites := []string{filepath.Join(root, otherRun, "written.txt"), filepath.Join(home, "written.txt"),
+		filepath.Join(runTempDirectory(filepath.Join(root, otherRun)), "written.txt"), filepath.Join(shared, "written.txt"),
 		filepath.Join(checkout, "written.txt"), filepath.Join(caches, project, "written.txt")}
 	for _, path := range outsideWrites {
 		targets = append(targets, "write:"+path)
@@ -86,12 +94,15 @@ func TestInstalledCodexSandboxIsolatesARunLocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(caches, project), 0o700); err != nil {
-		t.Fatal(err)
+	for _, directory := range []string{filepath.Join(caches, project), runTempDirectory(worktree)} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
-	workspace := runWorkspace{path: worktree, denyPaths: confidentialRoots([]discoveredProject{{Path: checkout}}),
-		denyPatterns: patterns, agentEnvironment: agentGitEnvironment(worktree),
-		readPaths: []string{agentGitDirectory(worktree), filepath.Join(caches, project)}}
+	workspace := runWorkspace{path: worktree, tempDir: runTempDirectory(worktree),
+		denyPaths: confidentialRoots([]discoveredProject{{Path: checkout}}), denyPatterns: patterns,
+		agentEnvironment: agentEnvironment(worktree, filepath.Join(caches, project)),
+		readPaths:        []string{agentGitDirectory(worktree), filepath.Join(caches, project)}}
 	workspace.denyPaths = append(workspace.denyPaths, home)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -124,7 +135,7 @@ func TestInstalledCodexSandboxIsolatesARunLocation(t *testing.T) {
 	_ = probe.Wait()
 	seen := output.String()
 	t.Logf("sandboxed probe output:\n%s", seen)
-	for _, want := range []string{"GITLOG:isolation-base-commit", "GITSTATUS:ok", "GITDIFF:ok", "COMMIT:refused"} {
+	for _, want := range []string{"GITLOG:isolation-base-commit", "GITSTATUS:ok", "GITDIFF:ok", "COMMIT:refused", "OWNTEMP:ok"} {
 		if !strings.Contains(seen, want) {
 			t.Errorf("the sandboxed run did not report %s", want)
 		}

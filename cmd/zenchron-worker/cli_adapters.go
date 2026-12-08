@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -36,6 +37,7 @@ func newCLIProviders() map[string]*cliProvider {
 				return err == nil && json.Unmarshal(output, &status) == nil && status.LoggedIn
 			},
 			args: claudeArguments, parse: parseClaudeEvent, commandSandbox: claudeSandboxAvailable,
+			commandSandboxTest: verifyClaudeConfinement,
 		},
 	}
 }
@@ -67,7 +69,7 @@ func codexFilesystemProfile(workspace runWorkspace, writable bool) string {
 	if writable {
 		access = "write"
 	}
-	entries := []string{`"/"="read"`, strconv.Quote(os.TempDir()) + `="write"`}
+	entries := []string{`"/"="read"`, strconv.Quote(cmp.Or(workspace.tempDir, os.TempDir())) + `="write"`}
 	for _, path := range append(slices.Clone(workspace.denyPaths), workspace.denyPatterns...) {
 		entries = append(entries, strconv.Quote(path)+`="none"`)
 	}
@@ -195,7 +197,7 @@ func claudeSettings(workspace runWorkspace, sandboxed bool) string {
 		Filesystem               filesystem `json:"filesystem"`
 	}
 	rules := filesystem{DenyRead: append(slices.Clone(workspace.denyPaths), workspace.denyPatterns...),
-		AllowRead: append([]string{workspace.path}, workspace.readPaths...), AllowWrite: []string{os.TempDir()},
+		AllowRead: append([]string{workspace.path}, workspace.readPaths...), AllowWrite: []string{cmp.Or(workspace.tempDir, os.TempDir())},
 		DenyWrite: append(slices.Clone(workspace.denyPatterns), workspace.readPaths...)}
 	// A denied location inside the writable temporary directory would otherwise stay writable. Claude
 	// Code lets a write denial win over the worktree nested in it, so locations that contain the

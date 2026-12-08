@@ -486,7 +486,8 @@ func removeRunWorktree(ctx context.Context, project discoveredProject, path stri
 	if _, err := gitOutput(ctx, "-C", project.Path, "worktree", "remove", path); err != nil {
 		return false, nil
 	}
-	if err := errors.Join(removeWorktreeOwnershipFiles(path), os.RemoveAll(agentGitDirectory(path))); err != nil {
+	if err := errors.Join(removeWorktreeOwnershipFiles(path), os.RemoveAll(agentGitDirectory(path)),
+		os.RemoveAll(runTempDirectory(path))); err != nil {
 		return true, fmt.Errorf("remove ownership files: %w", err)
 	}
 	return true, nil

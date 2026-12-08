@@ -58,7 +58,8 @@ func cacheNpmLockfile(ctx context.Context, checkout, baseCommit, directory, cach
 	if err := os.MkdirAll(cache, 0o700); err != nil {
 		return fmt.Errorf("create the cache: %w", err)
 	}
-	scratch, err := os.MkdirTemp("", "zenchron-npm-cache-")
+	// Inside the project's cache, which only this project's runs may read, not the shared temporary directory.
+	scratch, err := os.MkdirTemp(cache, ".provision-")
 	if err != nil {
 		return fmt.Errorf("create a scratch directory: %w", err)
 	}

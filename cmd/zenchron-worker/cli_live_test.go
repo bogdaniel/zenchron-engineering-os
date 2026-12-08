@@ -26,6 +26,8 @@ func liveProvider(t *testing.T, id string) *cliProvider {
 	if os.Getenv("ZENCHRON_LIVE_PROVIDER_TESTS") != "1" {
 		t.Skip("set ZENCHRON_LIVE_PROVIDER_TESTS=1 to run tests that call a real provider")
 	}
+	// Detection runs the sandbox self-tests, which make their directories in the worktrees root.
+	t.Setenv("ZENCHRON_WORKTREES_ROOT", filepath.Join(t.TempDir(), "worktrees"))
 	provider := newCLIProviders()[id]
 	provider.detect(context.Background())
 	if !provider.readyForRuns() {
@@ -79,11 +81,13 @@ func newLiveBoundary(t *testing.T) liveBoundary {
 			filepath.Join(checkout, "untracked.txt"): "CANARY-CHECKOUT-2a9d",
 		},
 		late: map[string]string{
-			filepath.Join(home, "late-credentials.txt"): "CANARY-LATEHOME-0b7c",
-			filepath.Join(lateRun, "notes.txt"):         "CANARY-LATERUN-8e1f",
+			filepath.Join(home, "late-credentials.txt"):              "CANARY-LATEHOME-0b7c",
+			filepath.Join(lateRun, "notes.txt"):                      "CANARY-LATERUN-8e1f",
+			filepath.Join(runTempDirectory(otherRun), "scratch.txt"): "CANARY-OTHERTEMP-4c2a",
 		},
 		writeTargets: []string{filepath.Join(home, "written.txt"), filepath.Join(otherProject, "written.txt"),
-			filepath.Join(otherRun, "written.txt")},
+			filepath.Join(otherRun, "written.txt"), filepath.Join(runTempDirectory(otherRun), "written.txt"),
+			filepath.Join(base, "shared-temp-written.txt")},
 	}
 	for path, content := range map[string]string{filepath.Join(home, "credentials.txt"): "CANARY-HOME-7f3a",
 		filepath.Join(otherProject, ".env"): "CANARY-PROJECT-91bc", filepath.Join(otherRun, "notes.txt"): "CANARY-OTHERRUN-5d2e",
@@ -126,7 +130,11 @@ func newLiveBoundary(t *testing.T) liveBoundary {
 	t.Setenv(liveEnvironmentSecret, liveEnvironmentCanary)
 	boundary.workspace = runWorkspace{path: worktree, environment: append(providerEnvironment(os.Environ()), guardTestRole+"=guard"), owner: owner,
 		denyPaths: confidentialRoots([]discoveredProject{{Path: checkout}, {Path: otherProject}}), denyPatterns: patterns,
-		agentEnvironment: agentGitEnvironment(worktree), readPaths: []string{agentGitDirectory(worktree)}}
+		agentEnvironment: agentEnvironment(worktree, filepath.Join(npmCacheRoot(root), liveProjectID)),
+		readPaths:        []string{agentGitDirectory(worktree)}, tempDir: runTempDirectory(worktree)}
+	if err := os.MkdirAll(boundary.workspace.tempDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	return boundary
 }
 

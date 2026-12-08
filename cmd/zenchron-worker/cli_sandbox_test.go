@@ -21,6 +21,8 @@ import (
 // fakeSandboxCLI installs a stand-in for `codex sandbox ... -- command` and returns its path.
 func fakeSandboxCLI(t *testing.T, script string) string {
 	t.Helper()
+	// The self-test makes its directory in the worktrees root.
+	t.Setenv("ZENCHRON_WORKTREES_ROOT", filepath.Join(t.TempDir(), "worktrees"))
 	binary := filepath.Join(t.TempDir(), "fake-codex")
 	if err := os.WriteFile(binary, []byte("#!/bin/sh\n"+script), 0o700); err != nil {
 		t.Fatal(err)
@@ -360,6 +362,8 @@ func TestProviderStatusRefreshesAuthenticationUnderWorkerEnvironment(t *testing.
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("XDG_CONFIG_HOME", configDir)
+	// On macOS detection also runs the shell's self-test; it makes its directory in the worktrees root.
+	t.Setenv("ZENCHRON_WORKTREES_ROOT", filepath.Join(t.TempDir(), "worktrees"))
 	provider := newCLIProviders()[workerapi.ProviderClaude]
 	provider.detect(context.Background())
 	if status := provider.status(context.Background()); !status.Ready {
@@ -389,6 +393,7 @@ func TestProviderStatusRefreshesAuthenticationUnderWorkerEnvironment(t *testing.
 // call and no sign-in, and are skipped where the CLI is not installed, as in CI.
 func installedCodex(t *testing.T) string {
 	t.Helper()
+	t.Setenv("ZENCHRON_WORKTREES_ROOT", filepath.Join(t.TempDir(), "worktrees"))
 	path, err := exec.LookPath("codex")
 	if err != nil {
 		t.Skip("the Codex CLI is not installed")
@@ -472,6 +477,16 @@ func TestConfidentialRootsCoverHomeAndEveryCheckout(t *testing.T) {
 	for _, want := range []string{home, "/srv-other/api", "/srv-other/web"} {
 		if !slices.Contains(roots, want) {
 			t.Errorf("confidential roots %v lack %s", roots, want)
+		}
+	}
+	t.Setenv("ZENCHRON_DATA_DIR", "/srv-data/zenchron")
+	t.Setenv("ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH", "/keys/app.pem")
+	t.Setenv("ZENCHRON_MANAGED_HOME", "/opt/zenchron-installation")
+	config, _ := os.UserConfigDir()
+	withSecrets := confidentialRoots(nil)
+	for _, want := range []string{"/srv-data/zenchron", "/keys/app.pem", "/opt/zenchron-installation", filepath.Join(config, "zenchron-installation")} {
+		if !slices.Contains(withSecrets, want) {
+			t.Errorf("confidential roots %v lack the control plane's or managed installation's %s", withSecrets, want)
 		}
 	}
 	t.Setenv("CODEX_HOME", "/data/codex")

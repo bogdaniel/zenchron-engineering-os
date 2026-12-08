@@ -47,14 +47,18 @@ type cliProvider struct {
 	// commandSandbox reports whether the provider's sandbox for repository commands exists on this
 	// machine. Nil means the provider sandboxes every command and is ready only when that is proven.
 	commandSandbox func() bool
+	// commandSandboxTest, when set, proves at detection time that the sandbox for repository commands
+	// confines them; until it has passed, the provider gets no shell.
+	commandSandboxTest func(ctx context.Context, binary string) error
 
 	path        string
 	version     string
 	readinessMu sync.RWMutex
 	ready       bool
 	// reason says why an installed provider is not ready.
-	reason          string
-	sandboxVerified bool
+	reason               string
+	sandboxVerified      bool
+	commandSandboxProven bool
 }
 
 // cliEvent is one provider output line normalized to what the run lifecycle understands.
@@ -82,9 +86,12 @@ type runWorkspace struct {
 	// denyPatterns cover everything in the worktrees root except the run's own location. Unlike denyPaths,
 	// a pattern wins over every allow rule, so none may match the worktree or its ancestors.
 	denyPatterns []string
-	// agentEnvironment is added to the provider's environment only: the agent's own Git directory and
-	// the offline npm cache. The worker's Git and verification do not use it.
+	// agentEnvironment is added to the provider's environment only: the agent's own Git directory, its
+	// temporary directory, and the offline npm cache. The worker's Git and verification do not use it.
 	agentEnvironment []string
+	// tempDir is the run's own temporary directory, writable in the sandbox; the shared temporary
+	// directory is not. Empty means the shared one.
+	tempDir string
 	// owner holds the attempt's exclusive claim on the worktree and starts every process in it.
 	owner *worktreeOwner
 	// commandSandbox is set by the provider: its sandbox for repository commands exists on this machine.
@@ -128,6 +135,7 @@ func (provider *cliProvider) detect(ctx context.Context) {
 		}
 	}
 	provider.setReadiness(true, true, "")
+	provider.proveCommandSandbox(ctx)
 }
 
 func (provider *cliProvider) probe(ctx context.Context, args []string) ([]byte, error) {
@@ -248,7 +256,30 @@ func (provider *cliProvider) status(ctx context.Context) workerapi.ProviderStatu
 }
 
 func (provider *cliProvider) sandboxesCommands() bool {
-	return provider.commandSandbox == nil || provider.commandSandbox()
+	if provider.commandSandbox == nil {
+		return true
+	}
+	if !provider.commandSandbox() {
+		return false
+	}
+	provider.readinessMu.RLock()
+	defer provider.readinessMu.RUnlock()
+	return provider.commandSandboxTest == nil || provider.commandSandboxProven
+}
+
+// proveCommandSandbox runs the command sandbox's self-test once; the shell is offered only if it passed.
+// ponytail: not retried until the worker restarts, because the test costs a model call.
+func (provider *cliProvider) proveCommandSandbox(ctx context.Context) {
+	if provider.commandSandboxTest == nil || provider.commandSandbox == nil || !provider.commandSandbox() {
+		return
+	}
+	err := provider.commandSandboxTest(ctx, provider.path)
+	if err != nil {
+		log.Printf("%s gets no shell: its sandbox self-test did not pass: %v", provider.id, err)
+	}
+	provider.readinessMu.Lock()
+	provider.commandSandboxProven = err == nil
+	provider.readinessMu.Unlock()
 }
 
 // inheritedEnvironment names the only worker variables that provider and verification processes
