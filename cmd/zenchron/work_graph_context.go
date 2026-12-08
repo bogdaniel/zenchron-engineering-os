@@ -23,7 +23,9 @@ const producerContract = resultContract + "```" + workerapi.ResultFence + `
 If you cannot continue without a product or authority decision that only a person can make, change nothing
 further and report {"decision_request":{"question":"...","options":["..."]}} instead of a handoff. Keep the question
 to at most 1000 bytes and give at most 6 options of at most 200 bytes each; a longer request is rejected and uses
-up this attempt. The handoff summary is at most 2000 bytes with at most 8 notes of 500 bytes. Do not ask
+up this attempt. The handoff summary is at most 2000 bytes with at most 8 notes of 500 bytes. When a finding needs
+no change, commit nothing and hand off with "no_change":true and the reasoning as the summary; the reviewer judges
+it. Never claim a change you did not commit. Do not ask
 for decisions you can make within your task. Optional members: "collaboration_requests":[{"to":"<unit key>",
 "request":"..."}] and "state_updates":["..."].`
 
@@ -39,7 +41,10 @@ or, when the candidate must not be integrated as it is:
 ` + "```" + workerapi.ResultFence + `
 {"review":{"verdict":"block","findings":[{"title":"...","detail":"...","file":"path/in/repo","line":1,"severity":"high"}]}}
 ` + "```" + `
-Severity is high, medium, or low. Report only defects in this candidate that must be fixed; do not change files.`
+Severity is high, medium, or low. Report only defects in this candidate that must be fixed; do not change files.
+If you cannot inspect the candidate (the workspace is unreadable, the diff is truncated, or required checks cannot
+run), do not file a finding against the authors; report {"review":{"verdict":"unable","reason":"..."}} with a reason
+of at most 1000 bytes instead.`
 
 // runContext is everything a unit's run needs beyond its stored task, rebuilt from durable state each
 // time the run is claimed: the objective, admitted handoffs, unanswered findings and decisions, and the
