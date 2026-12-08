@@ -349,7 +349,7 @@ export function ObjectiveDetail({ item, details, source, ownerOptions, sampleDat
       </div>} />
     {notice && <Text className="objective-action-notice" role="status">{notice}</Text>}
     <div className="detail-summary">{objectiveStatusBadge(item.status)}<span>{item.progress}% complete</span>
-      <Progress value={item.progress} size="sm" />
+      <Progress className="detail-summary-progress" value={item.progress} size="sm" />
       {item.due_date ? <time className="objective-detail-due-date" dateTime={item.due_date}>
         <IconCalendar size={13} aria-hidden="true" />Due {formatObjectiveDate(item.due_date)}</time>
         : <span className="objective-detail-due-date"><IconCalendar size={13} aria-hidden="true" />No due date</span>}
@@ -427,7 +427,7 @@ export function ObjectiveMilestones({ details }: { details: ObjectiveDetails | u
       <div key={`${milestone.title}-${index}`}>
       <span className="objective-milestone-flag">⚑</span><span className="objective-milestone-name">{milestone.title}</span>
       <span className="objective-milestone-progress">
-        <Progress value={milestone.progress} color={milestone.progress === 100 ? 'teal' : 'violet'} />
+        <Progress className="objective-milestone-bar" value={milestone.progress} color={milestone.progress === 100 ? 'teal' : 'violet'} />
         <b>{milestone.progress}%</b></span>
       <Badge className={`objective-milestone-status ${milestone.status.toLowerCase().replace(' ', '-')}`}>{milestone.status}</Badge>
       <time>{milestone.date}</time>
