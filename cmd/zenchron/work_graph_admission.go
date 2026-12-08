@@ -17,10 +17,14 @@ type unitResult struct {
 	Handoff *struct {
 		Summary string   `json:"summary"`
 		Notes   []string `json:"notes"`
+		// NoChange answers a finding with reasoning instead of a commit (#794); the reviewer judges it.
+		NoChange bool `json:"no_change"`
 	} `json:"handoff"`
 	Review *struct {
 		Verdict  string          `json:"verdict"`
 		Findings []reviewFinding `json:"findings"`
+		// Reason explains the verdict "unable": the reviewer could not inspect the candidate (#794).
+		Reason string `json:"reason"`
 	} `json:"review"`
 	DecisionRequest *struct {
 		Question string   `json:"question"`
@@ -87,9 +91,11 @@ func parseUnitResult(raw string) (unitResult, error) {
 	if result.Review == nil {
 		return result, nil
 	}
-	blocked := result.Review.Verdict == "block"
-	if (result.Review.Verdict != "accept" && !blocked) || blocked != (len(result.Review.Findings) > 0) || len(result.Review.Findings) > 10 {
-		return unitResult{}, fmt.Errorf("review needs the verdict accept without findings, or block with 1 to 10 findings")
+	blocked, unable := result.Review.Verdict == "block", result.Review.Verdict == reviewUnable
+	if (result.Review.Verdict != "accept" && !blocked && !unable) || blocked != (len(result.Review.Findings) > 0) ||
+		len(result.Review.Findings) > 10 || unable != (strings.TrimSpace(result.Review.Reason) != "") || len(result.Review.Reason) > 1000 {
+		return unitResult{}, fmt.Errorf("review needs the verdict accept without findings, block with 1 to 10 findings, " +
+			"or unable with a reason of at most 1000 bytes")
 	}
 	for _, finding := range result.Review.Findings {
 		if strings.TrimSpace(finding.Title) == "" || len(finding.Title) > 200 || len(finding.Detail) > 2000 ||
@@ -216,6 +222,16 @@ func (graph *workGraph) admitProduction(unit *workUnit, run agentRun, result uni
 		graph.add(message)
 	case result.Handoff == nil:
 		missing("The result carried neither a handoff nor a decision request.")
+	case result.Handoff.NoChange && unit.Candidate == "":
+		missing("The handoff says no change was needed, but this unit has no earlier candidate to keep.")
+	case result.Handoff.NoChange && run.CommitSHA != "" && run.CommitSHA != unit.Candidate:
+		missing("The handoff says no change was needed, but the attempt committed one.")
+	case result.Handoff.NoChange:
+		// The candidate stays; the new handoff carries the reasoning and starts a fresh review round on it.
+		message := origin
+		message.Type, message.Commit, message.Notes = messageHandoff, unit.Candidate, result.Handoff.Notes
+		message.Body = "No change: " + result.Handoff.Summary
+		unit.HandoffAt = graph.add(message)
 	case run.CommitSHA == "":
 		missing("The handoff describes work, but the attempt committed no change.")
 	default:
@@ -243,8 +259,13 @@ func (graph *workGraph) admitReview(
 		unit.Failure = "The reviewer changed files; a review must not modify its subject."
 	case run.BaseCommit != target.Candidate:
 		note("Discarded a review of a candidate that is no longer current.")
-	case err != nil || result.Review == nil:
+	case err != nil || result.Review == nil || result.Review.Verdict == reviewUnable:
+		// A reviewer that could not inspect the candidate reports on its own unit, never as a finding against the
+		// producers (#794): the same retry as an invocation failure, then a unit failure naming the reason.
 		failure := "Reviewer invocation did not produce an admissible verdict: " + cmp.Or(errorText(err), "no review was reported") + "."
+		if err == nil && result.Review != nil {
+			failure = "Reviewer could not inspect the candidate: " + result.Review.Reason
+		}
 		if !recoveryUsed && len(unit.RunIDs) < maxUnitRuns {
 			unit.RecoveryUsed = true
 			note(failure + " Retrying once with the assigned reviewer against the same candidate.")
@@ -283,6 +304,9 @@ func (graph *workGraph) admitReview(
 		}
 	}
 }
+
+// reviewUnable is the verdict of a reviewer whose environment kept it from judging the candidate.
+const reviewUnable = "unable"
 
 func reviewInvocationRecoverable(run agentRun) bool {
 	switch run.TerminationReason {

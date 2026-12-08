@@ -171,7 +171,10 @@ flowchart LR
   waiting and blocked units and a failure for failed ones. Graph status is `active`, `blocked`, `completed`, `failed`,
   or `cancelled`.
 - A produce unit starts when everything it depends on is settled. It is completed only by an admitted handoff with a
-  commit; a successful exit without one produces a finding against the unit and another attempt.
+  commit; a successful exit without one produces a finding against the unit and another attempt. A producer that
+  already has a candidate may answer a finding with `"no_change":true` and its reasoning as the summary (#794): the
+  candidate stays, the handoff starts a fresh review round, and the reviewer accepts or blocks again. A `no_change`
+  handoff with a new commit, or without an earlier candidate, is rejected like a handoff that committed nothing.
 - A produce unit that depends on produce units, directly or through their review units, builds on their accepted
   candidates: its run carries them as `build_on` (plan order, exact commits) and starts from the first one's branch;
   the worker merges the rest with the integrate unit's merge code before the provider starts, refuses a moved branch,
@@ -210,7 +213,8 @@ flowchart LR
 ### Typed results and messages
 
 - An agent ends its final message with one fenced `zenchron-result` block holding one JSON object: `handoff`
-  (summary, notes), `review` (verdict `accept`, or `block` with 1 to 10 findings), `decision_request` (question,
+  (summary, notes, `no_change`), `review` (verdict `accept`, `block` with 1 to 10 findings, or `unable` with a
+  reason), `decision_request` (question,
   options), and optionally `collaboration_requests` and `state_updates`. The limits are 48 KiB for the block and
   bounded lengths per field; an unknown member rejects the result.
 - Messages are `handoff`, `collaboration_request`, `finding`, `decision_request`, `decision_resolution`, and
