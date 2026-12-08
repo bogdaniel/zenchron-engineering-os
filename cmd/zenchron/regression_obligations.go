@@ -103,6 +103,21 @@ func (store *regressionStore) active(productID, repository string) []regressionO
 	return items
 }
 
+// originatingFrom returns the obligations, active or not, that graphID delivered, oldest first.
+// ponytail: linear scan of every obligation; index by origin graph if impact reads become frequent on large products.
+func (store *regressionStore) originatingFrom(graphID string) []regressionObligation {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	var items []regressionObligation
+	for _, item := range store.items {
+		if item.OriginGraph == graphID {
+			items = append(items, item)
+		}
+	}
+	slices.SortFunc(items, func(a, b regressionObligation) int { return a.History[0].At.Compare(b.History[0].At) })
+	return items
+}
+
 func (store *regressionStore) get(id string) (regressionObligation, bool) {
 	store.mu.Lock()
 	defer store.mu.Unlock()

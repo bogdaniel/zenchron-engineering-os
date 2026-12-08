@@ -286,6 +286,15 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "no active delivery delegation lets "+input.AsDelegate+" publish from this repository", http.StatusForbidden)
 			return
 		}
+		// #632: a delegate never publishes a candidate planned against a superseded requirement. Checked before the run
+		// lock, since planOf locks the graph store. ponytail: a revision confirmed between this check and the write is
+		// missed; the delegated merge re-checks.
+		if plan, _, planned := store.graphs.planOf(before); planned && before.GraphID != "" {
+			if stale := store.graphs.staleRequirementOf(plan); stale != "" {
+				http.Error(w, staleCandidateProblem(stale), http.StatusConflict)
+				return
+			}
+		}
 	}
 	update := func(item *agentRun) (int, string) {
 		switch {

@@ -12,22 +12,22 @@ import (
 func specificationPath(id string) string { return "docs/specs/" + id + ".md" }
 
 // specification renders the publishable specification of an Objective: its title and description, and the confirmed
-// requirement statements and acceptance criteria at the revisions the Objective was approved against. Conversations,
-// attachments and other discovery material are never included.
-func (store *objectiveStore) specification(item objective) (string, error) {
+// requirement statements and acceptance criteria at the revisions refs pin: those the Objective, or the ancestor it
+// delivers for, was approved against. Conversations, attachments and other discovery material are never included.
+func (store *objectiveStore) specification(item objective, refs []requirementRef) (string, error) {
 	var spec strings.Builder
 	fmt.Fprintf(&spec, "# %s\n\n<!-- zenchron:objective %s revision %d -->\n\n%s\n", item.Title, item.ID, item.Revision,
 		cmp.Or(strings.TrimSpace(item.Description), "_No description._"))
 	stories := store.products.stories
-	if len(item.RequirementRefs) > 0 && stories == nil {
+	if len(refs) > 0 && stories == nil {
 		return "", fmt.Errorf("requirements are unavailable")
 	}
-	if len(item.RequirementRefs) > 0 {
+	if len(refs) > 0 {
 		spec.WriteString("\n## Requirements\n")
 		stories.mu.Lock()
 		defer stories.mu.Unlock()
 	}
-	for _, ref := range item.RequirementRefs {
+	for _, ref := range refs {
 		source, exists := stories.items[ref.StoryID]
 		if !exists {
 			return "", fmt.Errorf("a delivered requirement's story is missing")
@@ -50,7 +50,7 @@ func (store *objectiveStore) specification(item objective) (string, error) {
 // newer confirmed revision now in force, a pending revision that is not in force and must not be planned, or approved
 // wording that is no longer agreed because a person rejected or reopened it (#631).
 // It is empty when nothing changed. specification has already checked every ref.
-func (store *objectiveStore) requirementChanges(item objective) string {
+func (store *objectiveStore) requirementChanges(refs []requirementRef) string {
 	stories := store.products.stories
 	if stories == nil {
 		return ""
@@ -58,7 +58,7 @@ func (store *objectiveStore) requirementChanges(item objective) string {
 	stories.mu.Lock()
 	defer stories.mu.Unlock()
 	var notes strings.Builder
-	for _, ref := range item.RequirementRefs {
+	for _, ref := range refs {
 		requirement, found := stories.items[ref.StoryID].requirementByID(ref.RequirementID)
 		if !found {
 			continue
@@ -119,7 +119,7 @@ func (store *objectiveStore) publishSpecification(w http.ResponseWriter, r *http
 		http.Error(w, "agent_id must name an active profile that may write files", http.StatusConflict)
 		return
 	}
-	spec, err := store.specification(item)
+	spec, err := store.specification(item, store.deliveredRefs(item))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return

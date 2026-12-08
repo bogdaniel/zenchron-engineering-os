@@ -300,14 +300,41 @@ func (store *objectiveStore) mayAcceptLocked(access requestAccess, item objectiv
 	return true
 }
 
+// deliveredRefs returns the requirement revisions item delivers: its own, else its nearest ancestor's. A Task
+// decomposed from an Objective carries no refs of its own yet delivers its parent's requirements (#632). items is the
+// objective map the caller read under the objective lock; hierarchyProblem keeps it acyclic and bounded in depth.
+func deliveredRefs(items map[string]objective, item objective) []requirementRef {
+	for depth := 0; len(item.RequirementRefs) == 0 && item.ParentID != "" && depth < maxHierarchyDepth; depth++ {
+		parent, exists := items[item.ParentID]
+		if !exists {
+			return nil
+		}
+		item = parent
+	}
+	return item.RequirementRefs
+}
+
+// deliveredRefs takes the objective lock for the package function; call it without the story lock held.
+func (store *objectiveStore) deliveredRefs(item objective) []requirementRef {
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+	return deliveredRefs(store.items, item)
+}
+
 // staleRequirementLocked returns the short ID of a requirement the item delivers that has a newer revision than the one
-// the item was approved against, or "". The caller holds the story lock.
+// the item was approved against, or "". The caller holds the story lock and the objective lock.
 func (store *objectiveStore) staleRequirementLocked(item objective) string {
+	return store.staleRefLocked(deliveredRefs(store.items, item))
+}
+
+// staleRefLocked returns the short ID of the first ref whose requirement is no longer in force at the pinned
+// revision, or "". The caller holds the story lock.
+func (store *objectiveStore) staleRefLocked(refs []requirementRef) string {
 	stories := store.products.stories
-	if stories == nil || len(item.RequirementRefs) == 0 {
+	if stories == nil {
 		return ""
 	}
-	for _, ref := range item.RequirementRefs {
+	for _, ref := range refs {
 		requirement, found := stories.items[ref.StoryID].requirementByID(ref.RequirementID)
 		// Only a change to the agreed (effective) revision makes approved work stale; a pending or rejected
 		// rewording leaves the confirmed revision in force (#622).
@@ -326,11 +353,16 @@ func (acceptance *objectiveAcceptance) basis() string {
 	return acceptance.Basis
 }
 
-// staleRequirementUnlocked takes the story lock for staleRequirementLocked; call it without the objective lock.
+// staleRequirementUnlocked is staleRequirementLocked for a caller holding neither the story nor the objective lock.
 func (store *objectiveStore) staleRequirementUnlocked(item objective) string {
+	return store.staleRefsUnlocked(store.deliveredRefs(item))
+}
+
+// staleRefsUnlocked takes the story lock for staleRefLocked.
+func (store *objectiveStore) staleRefsUnlocked(refs []requirementRef) string {
 	if stories := store.products.stories; stories != nil {
 		stories.mu.Lock()
 		defer stories.mu.Unlock()
 	}
-	return store.staleRequirementLocked(item)
+	return store.staleRefLocked(refs)
 }
