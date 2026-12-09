@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json/v2"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -271,12 +272,16 @@ func (graph *workGraph) admitReview(
 		unit.Failure = "The reviewer changed files; a review must not modify its subject."
 	case run.BaseCommit != target.Candidate:
 		note("Discarded a review of a candidate that is no longer current.")
-	case err != nil || result.Review == nil || result.Review.Verdict == reviewUnable:
+	case err != nil || result.Review == nil || result.Review.Verdict == reviewUnable || blockedOnSandboxListeners(result):
 		// A reviewer that could not inspect the candidate reports on its own unit, never as a finding against the
 		// producers (#794): the same retry as an invocation failure, then a unit failure naming the reason.
 		failure := "Reviewer invocation did not produce an admissible verdict: " + cmp.Or(errorText(err), "no review was reported") + "."
-		if err == nil && result.Review != nil {
+		switch {
+		case err == nil && result.Review != nil && result.Review.Verdict == reviewUnable:
 			failure = "Reviewer could not inspect the candidate: " + result.Review.Reason
+		case err == nil && result.Review != nil:
+			failure = "Reviewer could not inspect the candidate: its sandbox refused loopback listeners, an environment " +
+				"limitation the worker's verification does not have (" + truncateUTF8(result.Review.Findings[0].Title, 200) + ")."
 		}
 		if !recoveryUsed && len(unit.RunIDs) < maxUnitRuns {
 			unit.RecoveryUsed = true
@@ -319,6 +324,21 @@ func (graph *workGraph) admitReview(
 
 // reviewUnable is the verdict of a reviewer whose environment kept it from judging the candidate.
 const reviewUnable = "unable"
+
+// sandboxListenerRefusal is how a test that opens a listener fails inside an agent sandbox, which denies loopback
+// listeners (docs/architecture/run-loopback-networking.md).
+var sandboxListenerRefusal = regexp.MustCompile(`(?i)\b(bind|listen)\b[^\n]{0,40}operation not permitted`)
+
+// blockedOnSandboxListeners reports a block whose every finding is the reviewer's own sandbox refusing a listener:
+// an environment limitation, not a defect in the candidate, so it never reaches the producers.
+func blockedOnSandboxListeners(result unitResult) bool {
+	if result.Review == nil || result.Review.Verdict != "block" || len(result.Review.Findings) == 0 {
+		return false
+	}
+	return !slices.ContainsFunc(result.Review.Findings, func(finding reviewFinding) bool {
+		return !sandboxListenerRefusal.MatchString(finding.Title + "\n" + finding.Detail)
+	})
+}
 
 func reviewInvocationRecoverable(run agentRun) bool {
 	switch run.TerminationReason {
