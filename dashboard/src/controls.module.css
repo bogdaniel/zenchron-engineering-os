@@ -86,3 +86,6 @@
 .root[data-variant='status'][data-tone='info'] { --status-border: #37619a; --status-text: #8fc3ff; --status-fill: #172b45; }
 .root[data-variant='status'][data-tone='neutral'] { --status-border: #3b3451; --status-text: #c5bfd2; --status-fill: #1a1927; }
 .root[data-variant='status'][data-tone='danger'] { --status-border: #7a2e3a; --status-text: #ff8b9a; --status-fill: #3a1820; }
+
+/* The theme's size middleware caps a menu at the space left in the window; the menu scrolls within that height. */
+.menuDropdown { overflow-y: auto; overscroll-behavior: contain; }
