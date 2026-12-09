@@ -2,12 +2,12 @@ import { Fragment, useState } from 'react';
 import { ArchivedProducts } from './ArchivedProducts';
 import { RepositoryRequests } from './RepositoryRequests';
 import type { CSSProperties, ReactNode } from 'react';
-import { Badge, Button, Menu, Modal, Progress, Text, TextInput } from '@mantine/core';
+import { ActionIcon, Badge, Button, Menu, Modal, Progress, Text, TextInput } from '@mantine/core';
 import {
   IconActivity, IconAffiliate, IconApps, IconBook, IconBrandFigma, IconBrandGithub, IconCalendarTime, IconChartBar,
   IconChevronDown, IconChevronRight, IconCode, IconCube, IconDots, IconFileText, IconFilter, IconFolder,
   IconGitBranch, IconHierarchy, IconHistory, IconHome, IconLink, IconMap2, IconMessages,
-  IconPlayerPlay, IconRocket, IconSearch, IconShare, IconStack2, IconStar, IconTarget, IconUsers,
+  IconPlayerPlay, IconPlus, IconRocket, IconSearch, IconShare, IconStack2, IconStar, IconTarget, IconUsers,
 } from '@tabler/icons-react';
 import { MetricCard } from './MetricCard';
 import { PanelCard } from './PanelCard';
@@ -47,7 +47,24 @@ const workspaceFoci = {
 } as const;
 type WorkspaceFocus = keyof typeof workspaceFoci;
 const noFavoritesReason = 'Favorites are not stored by the control plane';
-const stateClass = (state: string) => state.toLowerCase().replaceAll(' ', '-');
+const stateKey = (state: string) => state.toLowerCase().replaceAll(' ', '-');
+const waitingStates = new Set(['scheduled', 'pending', 'draft', 'loading', 'unavailable', 'no-online-worker',
+  'persona-unavailable', 'persona-data-unavailable', 'profile-disabled', 'cannot-run', 'codex-cli-not-ready',
+  'claude-code-not-ready', 'checking-worker', 'checking-persona']);
+const activeStates = new Set(['in-progress', 'agent-profile']);
+const stateTone = (state: string) => {
+  const key = stateKey(state);
+  if (waitingStates.has(key)) return 'warning';
+  if (key === 'planned') return 'neutral';
+  return activeStates.has(key) ? 'info' : 'success';
+};
+
+function StateBadge({ state, title }: { state: string; title?: string }) {
+  return <Badge className="workspace-mock-state" variant="status" data-tone={stateTone(state)} title={title}>{state}</Badge>;
+}
+
+const progressClasses = { root: 'workspace-progress' };
+const searchClasses = { input: 'workspace-search-input', section: 'workspace-search-section' };
 
 function Card({ title, description, icon, action, onAction, hidden, className, children }: {
   title: string; description?: string; icon: ReactNode; action?: ReactNode; onAction?: () => void;
@@ -78,7 +95,7 @@ function ObjectiveRows({ rows }: { rows: WorkspaceObjectiveRow[] }) {
       aria-label={row.done ? 'Completed objective' : 'Open objective'}>{row.done ? '✓' : ''}</span>
     {row.href ? <a href={row.href}><RowTitle title={row.title} detail={row.detail} /></a>
       : <RowTitle title={row.title} detail={row.detail} />}
-    <Progress value={row.progress} size="xs" color="teal.5" /><small>{`${row.progress}%`}</small>
+    <Progress classNames={progressClasses} value={row.progress} color="#20ce91" /><small>{`${row.progress}%`}</small>
   </div>)}</div>;
 }
 
@@ -86,7 +103,7 @@ function StatusRows({ rows }: { rows: WorkspaceStatusRow[] }) {
   return <div className="workspace-mock-list status-list">{rows.map(({ name, state, detail, href, note }) => <div key={`${name}-${href ?? state}`}>
     <span className="workspace-mock-run"><IconPlayerPlay size={12} fill="currentColor" /></span>
     <b>{href ? <a href={href}>{name}</a> : name}{detail && <small>{detail}</small>}</b>
-    <Badge className={`workspace-mock-state ${stateClass(state)}`} variant="light" title={note}>{state}</Badge>
+    <StateBadge state={state} title={note} />
   </div>)}</div>;
 }
 
@@ -161,12 +178,14 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
   return <section className="workspace-mock" aria-label="Product Workspace">
     <aside className="workspace-mock-directory" aria-label="Product workspaces">
       <PanelHeading title="Product Workspace" description="Organize engineering work by product, roadmap, and delivery." />
-      <button className="workspace-mock-new" onClick={() => openEditor()} type="button">＋ New Workspace</button>
+      <Button className="workspace-mock-new" variant="glow" fullWidth leftSection={<IconPlus size={13} aria-hidden="true" />}
+        onClick={() => openEditor()}>New Workspace</Button>
       <div className="workspace-mock-search-row">
-        <TextInput aria-label="Search products" placeholder="Search products…" leftSection={<IconSearch size={14} />}
+        <TextInput classNames={searchClasses} aria-label="Search products" placeholder="Search products…" leftSection={<IconSearch size={14} />}
           value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
         <Menu position="bottom-end" withinPortal>
-          <Menu.Target><button className="workspace-mock-filter" type="button" aria-label={`Filter products: ${statusFilter}`}><IconFilter size={13} /></button></Menu.Target>
+          <Menu.Target><ActionIcon className="workspace-mock-filter" variant="surface"
+            aria-label={`Filter products: ${statusFilter}`}><IconFilter size={13} aria-hidden="true" /></ActionIcon></Menu.Target>
           <Menu.Dropdown>{source.statuses.map((filter) => <Menu.Item key={filter}
             onClick={() => setStatusFilter(filter)}>{filter}</Menu.Item>)}</Menu.Dropdown>
         </Menu>
@@ -178,7 +197,7 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
             : product.icon === 'agents' ? <IconAffiliate size={17} /> : product.icon === 'workspace' ? <IconHierarchy size={17} />
               : product.icon === 'link' ? <IconLink size={17} /> : <IconStack2 size={17} />}</span>
           <span className="workspace-mock-product-copy"><b>{product.name}</b><small>{product.summary}</small></span>
-          <Badge className={product.healthy ? 'workspace-mock-active' : 'workspace-mock-planning'} variant="light">{product.state}</Badge>
+          <Badge className="workspace-mock-product-state" variant="status" data-tone={product.healthy ? 'success' : 'warning'}>{product.state}</Badge>
           <IconChevronRight className="workspace-mock-chevron" size={13} />
         </button>)}
         {source.directoryNote ? <Note note={source.directoryNote} />
@@ -199,9 +218,11 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
           <p>{view.description}</p>
           <span className="workspace-mock-meta"><b className={view.status.healthy ? undefined : 'attention'}>● {view.status.label}</b>
             {view.facts.map((fact) => <Fragment key={fact}><i /> {fact} </Fragment>)}</span></div>
-        <button onClick={() => setShareOpen(true)} type="button"><IconShare size={13} /> Share</button>
+        <Button className="workspace-mock-header-action" variant="surface" leftSection={<IconShare size={13} aria-hidden="true" />}
+          onClick={() => setShareOpen(true)}>Share</Button>
         <Menu position="bottom-end" withinPortal>
-          <Menu.Target><button className="workspace-mock-menu" aria-label="Product actions" type="button"><IconDots size={16} /></button></Menu.Target>
+          <Menu.Target><ActionIcon className="workspace-mock-menu" variant="surface" aria-label="Product actions">
+            <IconDots size={16} aria-hidden="true" /></ActionIcon></Menu.Target>
           <Menu.Dropdown><Menu.Item onClick={() => setActiveTab('Overview')}>Open overview</Menu.Item>
             <Menu.Item disabled={!selected} onClick={() => openEditor(selected?.id)}>Edit product</Menu.Item>
             <Menu.Item onClick={() => openEditor()}>Add another product</Menu.Item>
@@ -216,7 +237,8 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
             {products.map((product) => <Menu.Item key={product.id} onClick={() => selectProduct(product.id)}>{product.name}</Menu.Item>)}
           </Menu.Dropdown>
         </Menu>
-        <button className="workspace-mock-add" onClick={() => openEditor()} type="button">＋ Add Product</button>
+        <Button className="workspace-mock-add" variant="glow" leftSection={<IconPlus size={13} aria-hidden="true" />}
+          onClick={() => openEditor()}>Add Product</Button>
       </header>
 
       <div className="workspace-mock-metrics">
@@ -336,15 +358,15 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
         onAction={() => setActiveTab('Templates')}
         hidden={cardIsHidden('release', ['Overview', 'Templates'])}>
         {releases.note ? <Note note={releases.note} /> : <div className="workspace-mock-list release-list">{releases.rows.map(({ name, state, version, progress, tone }) => <div key={name}>
-          <IconCube className={`workspace-mock-release-icon ${tone}`} size={16} /><b>{name}</b><Badge className={`workspace-mock-state ${stateClass(state)}`} variant="light">{state}</Badge><small>{version}</small>
-          <Progress value={progress} size="xs" color={tone === 'green' ? 'teal.5' : tone === 'blue' ? 'blue.5' : 'violet.5'} /><small className="release-progress-label">{`${progress}%`}</small></div>)}</div>}
+          <IconCube className={`workspace-mock-release-icon ${tone}`} size={16} /><b>{name}</b><StateBadge state={state} /><small>{version}</small>
+          <Progress classNames={progressClasses} value={progress} color={tone === 'green' ? '#2ecb92' : tone === 'blue' ? 'blue.5' : 'violet.5'} /><small className="release-progress-label">{`${progress}%`}</small></div>)}</div>}
       </Card>
         <Card className="decisions" title={designPreview ? 'Recent Decisions' : 'Objective Decisions'} icon={<IconHistory size={15} />} action="View All"
         onAction={() => setActiveTab('Decisions')}
         hidden={cardIsHidden('decisions', ['Overview', 'Decisions'])}>
         {decisions.note ? <Note note={decisions.note} /> : <div className="workspace-mock-list decision-list">{decisions.rows.map(({ name, state, time, href }) => <div key={name}>
           <IconFileText size={13} /><b>{href ? <a href={href}>{name}</a> : name}</b>
-          <Badge className={`workspace-mock-state ${stateClass(state)}`} variant="light">{state}</Badge>{time && <small>{time}</small>}</div>)}</div>}
+          <StateBadge state={state} />{time && <small>{time}</small>}</div>)}</div>}
       </Card>
       {!designPreview && <Card className="history" title={`WorkGraph History (${history.rows.length})`} icon={<IconHistory size={15} />} action="View All"
         onAction={() => setActiveTab('History')} hidden={activeTab !== 'Overview' && activeTab !== 'History'}>
@@ -353,7 +375,7 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
           {(showAll ? history.rows : history.rows.slice(0, 5)).map((item) => <div key={item.id}>
             <IconHistory size={13} aria-hidden="true" />
             <b><a href={item.href}>{item.title}</a><small>{item.id}</small><small>{item.detail}</small></b>
-            <Badge className={`workspace-mock-state ${stateClass(item.state)}`} variant="light">{item.state}</Badge>
+            <StateBadge state={item.state} />
           </div>)}
         </div>}
       </Card>}
@@ -367,9 +389,7 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
             <b>Revision {item.revision}<small>{item.name} · {item.description || 'No description'}</small>
               <small>{item.repositories} repositories · {item.workflow}</small>
               <small>Changed {item.changedAt} · {item.changedBy}</small></b>
-            <Badge className={`workspace-mock-state ${item.current ? 'completed' : 'unknown'}`} variant="light">
-              {item.current ? 'Current' : 'Recorded'}
-            </Badge>
+            <StateBadge state={item.current ? 'Current' : 'Recorded'} />
           </div>)}
         </div>}
       </Card>}

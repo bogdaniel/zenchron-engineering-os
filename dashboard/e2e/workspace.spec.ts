@@ -240,7 +240,7 @@ test('Product Workspace matches its desktop frame and filters products', async (
   await expect(page.locator('.workspace-mock-product')).toHaveText(/Orion Analytics.*0 linked repositories.*No repos/);
 
   await page.setViewportSize({ width: 1672, height: 749 });
-  await expect(page.getByRole('button', { name: '＋ Add Product', exact: true })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Add Product', exact: true })).toHaveCount(1);
   expect(await page.locator('.sidebar').evaluate((element) => element.getBoundingClientRect().width)).toBe(247);
   expect(await page.locator('.workspace-mock-directory').evaluate((element) => element.getBoundingClientRect().x)).toBe(263);
 });

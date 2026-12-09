@@ -659,7 +659,7 @@ test('Product Workspace groups live repositories into persisted products', async
   await page.getByRole('link', { name: 'Product Workspace' }).click();
   await expect(page.locator('.workspace-mock-directory h3')).toHaveText('Product Workspace');
   await expect(page.getByText('No products yet. Add a product to group repositories.')).toBeVisible();
-  await page.getByRole('button', { name: '＋ Add Product' }).click();
+  await page.getByRole('button', { name: 'Add Product' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Product name').fill('Core Product');
   await dialog.getByLabel('Description').fill('Shared platform and APIs');
