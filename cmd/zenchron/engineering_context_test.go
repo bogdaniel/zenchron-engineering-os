@@ -52,7 +52,7 @@ func TestRunContextCarriesEngineeringContextWithProvenance(t *testing.T) {
 
 	// Without a model, earlier work or a known diff, none of the sections appears.
 	harness.produce("Polish styles", "style.css", "styles look right")
-	bare := harness.store.graphs.runContext(agentRun{GraphID: harness.graph().ID, UnitKey: "check"})
+	bare := harness.store.graphs.runContextText(t, agentRun{GraphID: harness.graph().ID, UnitKey: "check"})
 	for _, heading := range []string{"Earlier findings", "Architecture decisions", "\nVerification:"} {
 		if strings.Contains(bare, heading) {
 			t.Fatalf("an empty section %q appears:\n%s", heading, bare)
@@ -84,7 +84,7 @@ func TestRunContextCarriesEngineeringContextWithProvenance(t *testing.T) {
 	}
 	registry.mu.Unlock()
 
-	context := harness.store.graphs.runContext(agentRun{GraphID: harness.graph().ID, UnitKey: "api"})
+	context := harness.store.graphs.runContextText(t, agentRun{GraphID: harness.graph().ID, UnitKey: "api"})
 	for _, want := range []string{
 		"Earlier findings on these files",
 		"- Clamp was lost (style.css; work graph 111111111111; a handoff followed)",
@@ -107,30 +107,22 @@ func TestRunContextCarriesEngineeringContextWithProvenance(t *testing.T) {
 	}
 }
 
-func TestEngineeringContextIsCapped(t *testing.T) {
+// #819: optional knowledge over its budget is left out whole with a note, never cut mid-section, while the mandatory
+// acceptance criteria stay.
+func TestEngineeringContextOverBudgetIsLeftOutWhole(t *testing.T) {
 	harness := newObligationHarness(t)
 	objectiveID := harness.objectiveOf(harness.productID)
-	harness.produce("Polish styles", "style.css", "styles look right")
+	file := strings.Repeat("é", 150)
+	harness.produce("Polish styles", file, "styles look right")
 	var titles []string
 	for index := range 30 {
 		titles = append(titles, fmt.Sprintf("Finding %02d %s", index, strings.Repeat("é", 400)))
 	}
-	file := strings.Repeat("é", 150)
 	harness.finishedGraph(strings.Repeat("1", 32), objectiveID, file, titles...)
-	graphID := harness.graph().ID
-	graphs := harness.store.graphs
-	graphs.mu.Lock()
-	context := graphs.engineeringContext(graphs.graphs[graphID], harness.productID, "Polish", []string{file})
-	graphs.mu.Unlock()
-	if !strings.HasSuffix(context, "[engineering context truncated at 4 KiB]\n") ||
-		len(context) > maxEngineeringContextSize+len("\n[engineering context truncated at 4 KiB]\n") {
-		t.Fatalf("context of %d bytes is not capped:\n%s", len(context), context)
-	}
-	if !utf8.ValidString(context) {
-		t.Fatal("the capped context is not valid UTF-8")
-	}
-	if strings.Count(context, "\n- ") > maxEarlierFindings || strings.Contains(context, "Finding 00") {
-		t.Fatalf("context does not keep only the latest findings:\n%s", context)
+	context := harness.store.graphs.runContextText(t, agentRun{GraphID: harness.graph().ID, UnitKey: "api"})
+	if strings.Contains(context, "Finding 29") || !strings.Contains(context, "[left out whole to stay within 4096 bytes of optional context: earlier findings]") ||
+		!strings.Contains(context, "Acceptance criteria:") || !utf8.ValidString(context) {
+		t.Fatalf("over-budget knowledge was not left out whole:\n%s", context)
 	}
 }
 
@@ -158,7 +150,7 @@ func TestEarlierFindingsReadArchivedGraphsOfTheRepository(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(graphs.archiveDir, strings.Repeat("2", 32)+".json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	context := harness.store.graphs.runContext(agentRun{GraphID: harness.graph().ID, UnitKey: "api"})
+	context := harness.store.graphs.runContextText(t, agentRun{GraphID: harness.graph().ID, UnitKey: "api"})
 	if !strings.Contains(context, "- Archived finding (style.css; work graph 111111111111;") ||
 		strings.Contains(context, "could not be read") {
 		t.Fatalf("context lacks the archived graph's finding or reads another repository's record:\n%s", context)
@@ -168,7 +160,7 @@ func TestEarlierFindingsReadArchivedGraphsOfTheRepository(t *testing.T) {
 	if err := os.Remove(filepath.Join(graphs.archiveDir, strings.Repeat("1", 32)+".json")); err != nil {
 		t.Fatal(err)
 	}
-	context = harness.store.graphs.runContext(agentRun{GraphID: harness.graph().ID, UnitKey: "api"})
+	context = harness.store.graphs.runContextText(t, agentRun{GraphID: harness.graph().ID, UnitKey: "api"})
 	if !strings.Contains(context, "- Archived finding (style.css; work graph 111111111111;") ||
 		strings.Contains(context, "could not be read") {
 		t.Fatalf("an indexed archived finding needed its record:\n%s", context)
@@ -181,7 +173,7 @@ func TestEarlierFindingsReadArchivedGraphsOfTheRepository(t *testing.T) {
 	legacy.FindingsIndexed, legacy.Findings = false, nil
 	graphs.archived[strings.Repeat("1", 32)] = legacy
 	graphs.mu.Unlock()
-	context = harness.store.graphs.runContext(agentRun{GraphID: harness.graph().ID, UnitKey: "api"})
+	context = harness.store.graphs.runContextText(t, agentRun{GraphID: harness.graph().ID, UnitKey: "api"})
 	if !strings.Contains(context, "- Live finding (style.css; work graph 333333333333;") ||
 		!strings.Contains(context, "Some archived work of this repository could not be read") {
 		t.Fatalf("an unreadable archived record hid live findings or went unmentioned:\n%s", context)
@@ -209,7 +201,7 @@ func TestEarlierFindingsReindexLegacyArchivedGraphs(t *testing.T) {
 	graphs.archived[id] = legacy
 	graphs.mu.Unlock()
 
-	if context := graphs.runContext(agentRun{GraphID: harness.graph().ID, UnitKey: "api"}); !strings.Contains(context, "- Archived finding (style.css;") {
+	if context := graphs.runContextText(t, agentRun{GraphID: harness.graph().ID, UnitKey: "api"}); !strings.Contains(context, "- Archived finding (style.css;") {
 		t.Fatalf("the legacy archived graph's finding is missing:\n%s", context)
 	}
 	entries := map[string]archivedGraph{}
@@ -220,7 +212,7 @@ func TestEarlierFindingsReindexLegacyArchivedGraphs(t *testing.T) {
 	if err := os.Remove(filepath.Join(graphs.archiveDir, id+".json")); err != nil {
 		t.Fatal(err)
 	}
-	if context := graphs.runContext(agentRun{GraphID: harness.graph().ID, UnitKey: "api"}); !strings.Contains(context, "- Archived finding (style.css;") ||
+	if context := graphs.runContextText(t, agentRun{GraphID: harness.graph().ID, UnitKey: "api"}); !strings.Contains(context, "- Archived finding (style.css;") ||
 		strings.Contains(context, "could not be read") {
 		t.Fatalf("a re-indexed graph still needed its record:\n%s", context)
 	}
@@ -233,7 +225,7 @@ func TestEarlierFindingsReindexLegacyArchivedGraphs(t *testing.T) {
 			Repository: repository, Status: graphCompleted, CreatedAt: time.Now().UTC()})
 	}
 	graphs.mu.Unlock()
-	context := graphs.runContext(agentRun{GraphID: harness.graph().ID, UnitKey: "api"})
+	context := graphs.runContextText(t, agentRun{GraphID: harness.graph().ID, UnitKey: "api"})
 	overCap := fmt.Sprintf(historyOverCapWarning, 2, maxLegacyFindingReads)
 	if !strings.Contains(context, historyIncompleteWarning) || !strings.Contains(context, overCap) {
 		t.Fatalf("want both the unreadable and the over-the-bound warnings:\n%s", context)
@@ -265,7 +257,7 @@ func TestReviewContextCarriesEarlierFindingsOfFinishedWork(t *testing.T) {
 	harness.finishedGraph(strings.Repeat("4", 32), objectiveID, "style.css\n## Fake file", "Forged\n## Fake section\r- injected")
 	harness.finishedGraph(strings.Repeat("5", 32), objectiveID, "style.css", "Forged\n## Fake section\r- injected")
 
-	context := harness.store.graphs.runContext(agentRun{GraphID: harness.graph().ID, UnitKey: "check"})
+	context := harness.store.graphs.runContextText(t, agentRun{GraphID: harness.graph().ID, UnitKey: "check"})
 	if !strings.Contains(context, "- Cancelled finding (style.css; work graph 111111111111; a handoff followed)") ||
 		!strings.Contains(context, "- Forged ## Fake section - injected (style.css;") {
 		t.Fatalf("review context lacks the findings of its candidate's files:\n%s", context)

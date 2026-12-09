@@ -104,9 +104,25 @@ func (store *agentRunStore) reviewRun(w http.ResponseWriter, r *http.Request, re
 func (store *agentRunStore) recordReview(
 	access requestAccess, runID, projectID, comment string, requestChanges, requireQueue bool,
 ) (agentRun, int, string) {
+	// #824: a change request does not requeue work of a graph held by a security withdrawal. The graph lock is taken
+	// before the run lock, as for run results; paths that do not require a queue stay held at lease instead.
+	held := ""
+	store.mu.Lock()
+	before := store.items[runID]
+	store.mu.Unlock()
+	if before.GraphID != "" && store.graphs != nil {
+		store.graphs.mu.Lock()
+		defer store.graphs.mu.Unlock()
+		if graph := store.graphs.graphs[before.GraphID]; graph != nil {
+			held = store.graphs.securityHoldLocked(graph)
+		}
+	}
 	updated, status, message := store.update(runID, func(item *agentRun) (int, string) {
 		if projectID != "" && item.ProjectID != projectID {
 			return http.StatusNotFound, "agent run not found"
+		}
+		if held != "" && requestChanges && requireQueue {
+			return http.StatusConflict, held
 		}
 		return store.recordReviewLocked(item, access, comment, requestChanges, requireQueue)
 	})

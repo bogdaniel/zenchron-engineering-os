@@ -263,7 +263,8 @@ flowchart LR
 - A run's context is rebuilt when it is claimed: the objective, the unit's acceptance criteria, the latest handoff of
   each dependency, requests addressed to the unit, findings and decisions since its own latest handoff, and for a
   review the candidate commit and its diff (up to 60 KiB).
-- The context also carries engineering context (#57, `engineering_context.go`), at most 4 KiB with a truncation note.
+- The context also carries engineering context (#57, `engineering_context.go`): optional sections of the run's
+  ContextPack (below) that share a 4 KiB budget and are left out whole, with a note, when they do not fit.
   Each section opens with why it is included and is left out when empty:
   - *Earlier findings on these files*: up to 10 most recent findings from other completed or cancelled WorkGraphs of
     the same product and repository on a file the unit touches, each with title, file, short graph id, and whether
@@ -277,6 +278,59 @@ flowchart LR
     plane reads no repository files; documents the model does not list are not found.
   - *Verification*: whether the worker reports verification commands configured or missing (the commands themselves
     stay in the worker's `worker.json`), and the build and test commands of the repository model, marked advisory.
+
+### ContextPacks (#819)
+
+A unit's context is compiled as a ContextPack (`context_pack.go`, `runContext` in `work_graph_context.go`):
+named sections, each with its source, revision identity and reason for inclusion, listed in a manifest after the
+sections (`Context pack <digest>: - requirements: approved plan at plan revision 2 (<hash>); ...`).
+
+```mermaid
+sequenceDiagram
+  participant Worker
+  participant Claim as agent_runs.go claim
+  participant Pack as runContext / context_pack.go
+  participant Cache as workGraphStore.knowledgePacks (memory)
+  participant Runs as agent-runs.json
+  Worker->>Claim: POST /api/v1/workers/{id}/agent-runs/claim
+  Claim->>Pack: runContext(run)
+  Pack->>Pack: mandatory sections from graph, plan, obligations, inbox, candidate
+  Pack->>Cache: knowledge key (product, repository, title, files, base, model revision, verification, finished graphs)
+  alt key cached
+    Cache-->>Pack: earlier findings, decision documents, verification (reused)
+  else
+    Pack->>Pack: compile knowledge sections, cache them
+  end
+  alt mandatory over 160 KiB
+    Pack-->>Claim: error
+    Claim->>Runs: attempt and run failed, termination_reason context_overflow
+    Claim-->>Worker: 204
+  else
+    Pack-->>Claim: prompt, context_pack_digest, context_pack_reused
+    Claim->>Runs: attempt_log context_digest, context_pack_digest, context_pack_reused
+    Claim-->>Worker: 200 command
+  end
+```
+
+- Mandatory sections are never shortened: the assignment (objective), findings to resolve, product context,
+  requirements, acceptance criteria, regression obligations, builds-on, the inbox (handoffs, requests, decisions) and,
+  for a review, the candidate with its diff. The run's task prompt and discovery context count toward the same limit.
+  When the total exceeds 160 KiB the claim fails the attempt and the run with `termination_reason`
+  `context_overflow` and an error asking to split the responsibility or re-plan; the run never starts with less, and
+  the unit fails at once with that error instead of retrying (the overflow is deterministic).
+- Optional sections (earlier findings, decision documents, verification) share 4 KiB and are left out whole, named in
+  a `[left out whole ...]` note, never cut mid-section.
+- Role selection: a producer's remediation pass reads `findings to resolve` (each finding with its number, sender,
+  commit and file:line) right after the assignment, before requirements and acceptance; a reviewer receives the exact
+  candidate diff, requirements, decisions in force and earlier findings on the touched files as risk context, and no
+  findings-to-resolve section. Planner runs keep `plannerContext`; integration runs have no agent context.
+- Knowledge sections are content-addressed by every input they are compiled from; a later claim with the same inputs
+  is served them from memory (`context_pack_reused`), and a new base commit, repository-model revision, verification
+  setup, repository-model identity (run, status, provenance, time) or finished graph of the repository compiles them
+  again. A history read that failed is not cached. The cache
+  holds at most 256 entries, is cleared at that bound, and is empty after a restart. `context_pack_digest` addresses
+  the compiled sections, so a requirement, obligation or finding change changes it.
+- Verified by `go test ./cmd/zenchron -run 'TestContextPack|TestClaimFailsRunWhoseMandatoryContextIsTooLarge|TestClaimCountsTheTaskPromptTowardTheMandatoryLimit|TestEngineeringContextOverBudgetIsLeftOutWhole|TestClaimRecordsContextIdentityAndFindingsChangeIt' -count=1`.
 
 ### Delivery report
 

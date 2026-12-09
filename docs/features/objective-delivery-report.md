@@ -16,6 +16,7 @@ flowchart LR
   ResultAPI -->|Validated result and attempt evidence| Runs
   Graphs --> Compute[work_graph_report.go<br/>pure computation]
   Runs --> Compute
+  Claim["agent_runs.go claim<br/>runContext ContextPack"] -->|"attempt_log context_pack_digest, context_pack_reused"| Runs
   Compute --> Authority{Exact candidate has durable human authorization?}
   Authority -->|Yes| Recorded[Record actor, time, attempt, plan and graph revision, candidate SHA]
   Authority -->|No| UnknownAuthority[Publication authority remains unknown]
@@ -129,6 +130,9 @@ flowchart LR
     `context_digest` (SHA-256) and `context_bytes`; any change to what the worker receives (a new finding, handoff,
     base, instruction pack or persona) changes the digest. Attempts claimed before this was recorded make it
     `context_bytes` or `context_bytes_for_some_attempts` in `unknown`.
+  - `reused_context_packs`: attempts whose ContextPack knowledge sections were served from a pack compiled earlier
+    for identical inputs (actual reuse, #819), apart from `repeated_contexts`, which only compares digests;
+    `attempts_with_context_pack` is coverage. Attempts carry `context_pack_digest` and `context_pack_reused`.
   - `cached_input_tokens`: the part of `input_tokens` the provider served from its prompt cache, as reported by Codex
     (`cached_input_tokens`) and Claude Code (`cache_read_input_tokens`); `runs_with_cached_input` shows coverage.
     Unreported cache use is `cached_input_tokens` or `cached_input_tokens_for_some_runs` in `unknown`, never zero.

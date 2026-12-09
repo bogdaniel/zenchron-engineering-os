@@ -295,10 +295,14 @@ type deliveryMeasurements struct {
 	RunsWithCost        int    `json:"runs_with_cost"`
 	// ContextBytes sums the prompts Zenchron compiled over AttemptsWithContext; RepeatedContexts counts attempts that
 	// received byte-identical context to an earlier attempt of the same unit (#276).
-	ContextBytes        *int64   `json:"context_bytes,omitempty"`
-	AttemptsWithContext int      `json:"attempts_with_context"`
-	RepeatedContexts    int      `json:"repeated_contexts"`
-	Unknown             []string `json:"unknown"`
+	ContextBytes        *int64 `json:"context_bytes,omitempty"`
+	AttemptsWithContext int    `json:"attempts_with_context"`
+	RepeatedContexts    int    `json:"repeated_contexts"`
+	// AttemptsWithContextPack counts attempts that received a compiled ContextPack; ReusedContextPacks those whose
+	// knowledge sections were served from a pack compiled earlier for identical inputs, which is actual reuse (#819).
+	AttemptsWithContextPack int      `json:"attempts_with_context_pack"`
+	ReusedContextPacks      int      `json:"reused_context_packs"`
+	Unknown                 []string `json:"unknown"`
 }
 
 // buildDeliveryReport computes the report from durable graph and run records. Missing run records retain their graph

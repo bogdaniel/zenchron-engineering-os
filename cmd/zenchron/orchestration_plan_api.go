@@ -431,7 +431,7 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 		problem = "the plan does not meet the engineering policy: " +
 			strings.Join(store.agents.policyProblems(item.ProductID, plan.planProposal, profiles), "; ")
 	default:
-		problem = store.staleSubjectLocked(item.ID, *plan)
+		problem = cmp.Or(store.staleSubjectLocked(item.ID, *plan), store.objectives.products.withdrawnPlanKnowledge(*plan))
 	}
 	if problem != "" {
 		store.mu.Unlock()
