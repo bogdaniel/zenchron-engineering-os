@@ -13,6 +13,25 @@
   --button-bd: 1px solid #302d49;
 }
 
+/* "glow": the mocks' primary call to action, a violet gradient with a bright border. Mantine paints --button-bg with
+   the background shorthand, so the gradient is valid there; hover keeps the gradient. */
+.root[data-variant='glow'] {
+  --button-bg: linear-gradient(135deg, #7c43bd, #542d8d);
+  --button-hover: #6a3aa6;
+  --button-color: #fff;
+  --button-hover-color: #fff;
+  --button-bd: 1px solid #9258da;
+}
+
+/* "success": the mocks' green run/approve action. */
+.root[data-variant='success'] {
+  --button-bg: #123a2e;
+  --button-hover: #164536;
+  --button-color: #50deb0;
+  --button-hover-color: #50deb0;
+  --button-bd: 1px solid #138b68;
+}
+
 /* "quiet": the mocks' borderless header icon (the bell); it shows the surface fill only on hover. */
 .root[data-variant='quiet'] {
   --ai-bg: transparent;
@@ -40,3 +59,4 @@
 .root[data-variant='status'][data-tone='violet'] { --status-border: #53367a; --status-text: #d2a3ff; --status-fill: #2d1d43; }
 .root[data-variant='status'][data-tone='info'] { --status-border: #37619a; --status-text: #8fc3ff; --status-fill: #172b45; }
 .root[data-variant='status'][data-tone='neutral'] { --status-border: #3b3451; --status-text: #c5bfd2; --status-fill: #1a1927; }
+.root[data-variant='status'][data-tone='danger'] { --status-border: #7a2e3a; --status-text: #ff8b9a; --status-fill: #3a1820; }

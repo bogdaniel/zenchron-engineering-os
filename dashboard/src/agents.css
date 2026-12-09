@@ -3,24 +3,22 @@
 }
 .agents-title-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 18px;
   margin-bottom: 4px;
 }
 .agents-title-heading { display: flex; align-items: center; gap: 10px; }
-.agents-preview-actions { display: flex; align-items: center; gap: 8px; }
+/* The actions drop below the heading when both no longer fit, instead of truncating button labels. */
+.agents-preview-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; }
+.agents-preview-actions > * { flex: 0 0 auto; }
 .agents-preview-feedback { width: 100%; color: #bda6d7; font-size: 10px; text-align: right; }
 .agents-library-list { display: grid; gap: 8px; max-height: 60vh; overflow: auto; }
-.agents-preview-actions .mantine-Button-root { min-height: 34px; border-color: #37324a; color: #e4deed; background: #191724; font-size: 10px; }
+.agents-header-action { --button-height: 34px; --button-padding-x: 12px; --button-fz: 11px; --button-color: #e4deed; }
 .agents-title-icon { display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; border: 1px solid #594079; border-radius: 10px; color: #d09aff; background: #291d39; }
-.agents-create-button.mantine-Button-root,
-.agents-save-button.mantine-Button-root {
-  border: 1px solid #9258da;
-  color: white;
-  background: linear-gradient(135deg, #7c43bd, #542d8d);
-  font-size: 11px;
-}
+.agents-create-button,
+.agents-save-button { --button-fz: 11px; }
 .agents-metrics {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -110,19 +108,7 @@
 .agents-run-copy b { color: #e6e0ee; font-size: 11px; }
 .agents-run-copy span { color: #b5afc1; font-size: 10px; }
 .agents-run-copy small { color: #858094; font-size: 9px; }
-.agents-run-badge {
-  flex: 0 0 auto;
-  border: 1px solid #4a435c;
-  color: #c1b9d1;
-  background: #211e2d;
-  font-size: 9px;
-  text-transform: capitalize;
-}
-.agents-run-badge.queued { border-color: #68502c; color: #e6c273; background: #2c2419; }
-.agents-run-badge.running { border-color: #31577a; color: #84c8ff; background: #172737; }
-.agents-run-badge.succeeded { border-color: #28684d; color: #68e3ad; background: #14291f; }
-.agents-run-badge.failed { border-color: #743846; color: #ff95a8; background: #2e1920; }
-.agents-run-badge.cancelled { border-color: #514d5d; color: #b7b1c3; background: #22212b; }
+.agents-run-badge { --badge-fz: 9px; flex: 0 0 auto; }
 .agents-run-empty {
   padding: 28px 16px;
   color: #958ea2;
@@ -139,21 +125,11 @@
 }
 .agents-profile-search { width: 145px; }
 .agents-design-preview .agents-profile-search { width: 160px; }
-.agents-design-preview .agents-list-tool.mantine-Button-root { width: 26px; min-width: 26px; min-height: 27px; padding: 0; border-color: #353149; color: #c7bfd5; background: #171622; }
+.agents-design-preview .agents-list-tool { --ai-size: 27px; --ai-color: #c7bfd5; }
 .agents-profile-search input { min-height: 28px; border-color: #353149; color: #e1dcea; background: #171622; font-size: 10px; }
-.agent-status {
-  border: 1px solid #504064;
-  color: #c3a0ff;
-  background: #292035;
-  font-size: 9px;
-  text-transform: capitalize;
-}
-.agent-status.disabled {
-  border-color: #57432c;
-  color: #edbd69;
-  background: #30251a;
-}
-.agents-design-preview .agent-status.idle { border-color: #354d75; color: #9ab8ed; background: #1c2940; }
+.agent-status { --badge-height: 18px; --badge-padding-x: 7px; --badge-fz: 9px; flex: 0 0 auto; }
+.agent-status-label { text-transform: capitalize; }
+.agent-status-dot { display: block; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .agents-list {
   display: flex;
   flex-direction: column;
@@ -280,20 +256,30 @@
 .agents-detail-panel > form {
   padding: 11px;
 }
-.agents-detail-tabs .mantine-Tabs-list {
+/* The mock's pill tab strip, in Mock and Live alike; Mantine's default variant draws an underline instead. */
+.agents-detail-tab-list {
   flex-wrap: nowrap;
+  gap: 3px;
+  padding: 3px;
   overflow-x: auto;
-  border-bottom-color: #302d42;
+  border: 1px solid #302d42;
+  border-radius: 9px;
+  background: #15141f;
 }
-.agents-detail-tabs .mantine-Tabs-tab {
+.agents-detail-tab-list::before { display: none; }
+.agents-detail-tab {
   flex: 0 0 auto;
-  padding: 8px 9px;
-  color: #a9a2b7;
-  font-size: 10px;
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  color: #aaa4b7;
+  font-size: 11px;
 }
-.agents-detail-tabs .mantine-Tabs-tab[data-active] {
-  border-color: #8a50c7;
-  color: #ead9ff;
+.agents-detail-tab[data-active] {
+  color: #f0eaff;
+  background: linear-gradient(135deg, #7644b8, #512e8b);
+  box-shadow: 0 0 10px #8f48d933;
 }
 .agents-profile-metrics {
   display: grid;
@@ -321,8 +307,6 @@
 .agents-overview-previews { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 2px; }
 .agents-overview-card { min-width: 0; padding: 9px; border-color: #302d42; background: #171622; }
 .agents-prompt-preview { display: -webkit-box; overflow: hidden; margin: 7px 0 0; color: #b5afc1; font-size: 9px; line-height: 1.4; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
-.agents-permission-enabled { flex: 0 0 auto; border: 1px solid #383448; color: #8f899f; background: #211f2c; font-size: 8px; }
-.agents-permission-enabled { border-color: #285343; color: #63dba8; background: #17352b; }
 .agents-detail-heading {
   display: flex;
   align-items: center;
@@ -331,8 +315,9 @@
   padding: 10px 11px;
   border-bottom: 1px solid #302d42;
 }
-.agents-preview-link { padding: 0; border: 0; color: #c7a1ff; background: transparent; font: inherit; cursor: pointer; }
-.agents-preview-period.mantine-Button-root { min-height: 24px; height: 24px; padding: 2px 7px; border-color: #38324c; color: #e4deed; background: #191724; font-size: 9px; }
+.agents-preview-link { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; color: #c7a1ff; background: transparent;
+  font: inherit; font-size: 10px; font-weight: 500; cursor: pointer; }
+.agents-preview-period { --button-height: 24px; --button-padding-x: 7px; --button-fz: 9px; --button-color: #e4deed; }
 .agents-detail-actions {
   flex: 0 0 auto;
   display: flex;
@@ -341,14 +326,7 @@
   justify-content: flex-end;
   gap: 7px;
 }
-.agents-detail-actions .agent-status,
-.agents-detail-actions .mantine-Button-root { flex: 0 0 auto; }
-.agents-run-button.mantine-Button-root {
-  border: 1px solid #315e87;
-  color: #d9efff;
-  background: #183047;
-  font-size: 10px;
-}
+.agents-detail-actions > * { flex: 0 0 auto; }
 .agents-issue-draft {
   display: grid;
   gap: 8px;
@@ -393,30 +371,9 @@
   font-size: 10px;
 }
 .agent-prompt-editor { height: 260px; overflow: hidden; border: 1px solid #353149; border-radius: 5px; }
-.agents-detail-panel .mantine-InputWrapper-root {
-  min-width: 0;
-  margin-bottom: 10px;
-}
-.agents-detail-panel .mantine-InputWrapper-label,
-.agents-page .mantine-InputWrapper-label {
-  margin-bottom: 4px;
-  color: #b4aec3;
-  font-size: 10px;
-}
-.agents-detail-panel .mantine-Input-input,
-.agents-detail-panel .mantine-Textarea-input,
-.agents-page .mantine-Input-input,
-.agents-page .mantine-Textarea-input {
-  min-height: 30px;
-  border-color: #353149;
-  color: #e1dcea;
-  background: #171622;
-  font-size: 10px;
-}
-.agents-detail-panel .mantine-Textarea-input,
-.agents-page .mantine-Textarea-input {
-  line-height: 1.5;
-}
+.agents-field { min-width: 0; margin-bottom: 10px; }
+.agents-field-label { margin-bottom: 4px; color: #b4aec3; font-size: 10px; }
+.agents-field-input { min-height: 30px; border-color: #353149; color: #e1dcea; background: #171622; font-size: 10px; }
 .agents-tools-block {
   padding: 10px;
   border: 1px solid #302d42;
@@ -438,11 +395,11 @@
   flex-wrap: wrap;
   gap: 8px 14px;
 }
-.agents-tool-options .mantine-Checkbox-label {
+.agents-tool-label {
   color: #c0bacb;
   font-size: 10px;
 }
-.agents-tool-options .mantine-Checkbox-input {
+.agents-tool-input {
   border-color: #605276;
   background: #201b2b;
 }
@@ -464,14 +421,6 @@
   justify-content: flex-end;
   gap: 7px;
   margin-top: 12px;
-}
-.agents-page .mantine-Modal-content {
-  border: 1px solid #39334d;
-  background: #171622;
-}
-.agents-page .mantine-Modal-title {
-  color: #eee9f6;
-  font-size: 12px;
 }
 .agents-design-preview .agents-metric { min-height: 70px; padding: 8px 11px; }
 .agents-preview-notice { border: 1px solid #55416e; color: #c9a4eb; background: #241b31; font-size: 8px; letter-spacing: .04em; }
@@ -509,13 +458,8 @@
 .agents-design-preview .agent-tool-badge { text-transform: none; }
 .agents-design-preview .agents-detail-heading { min-height: 54px; padding: 5px 11px; }
 .agents-design-preview .agents-detail-actions { gap: 5px; }
-.agents-design-preview .agents-detail-actions .mantine-Button-root { min-height: 30px; height: 30px; padding-inline: 8px; font-size: 10px; }
-.agents-design-preview .agents-detail-actions .agents-run-button { border-color: #138b68; color: #50deb0; background: #123a2e; }
-.agents-design-preview .mantine-Button-root:disabled { opacity: 1; }
+.agents-detail-action { --button-height: 30px; --button-padding-x: 12px; --button-fz: 10px; }
 .agents-design-preview .agents-detail-panel > form { min-height: 0; flex: 1; overflow-y: auto; padding: 8px 10px; }
-.agents-design-preview .agents-detail-tabs .mantine-Tabs-list { gap: 3px; padding: 3px; overflow-x: auto; border: 1px solid #302d42; border-radius: 9px; background: #15141f; }
-.agents-design-preview .agents-detail-tabs .mantine-Tabs-tab { min-height: 24px; padding: 4px 8px; border: 0; border-radius: 6px; color: #aaa4b7; font-size: 9px; }
-.agents-design-preview .agents-detail-tabs .mantine-Tabs-tab[data-active] { border-color: transparent; color: #f0eaff; background: linear-gradient(135deg, #7644b8, #512e8b); box-shadow: 0 0 10px #8f48d933; }
 .agents-design-preview .agents-overview-top { gap: 7px; margin-bottom: 7px; }
 .agents-design-preview .agents-overview-previews { gap: 7px; margin-top: 0; }
 .agents-design-preview .agents-overview-card { padding: 8px; }
@@ -523,9 +467,7 @@
 .agents-design-preview .agents-overview-card > .shared-panel-heading { min-height: 18px; margin: 0; }
 .agents-design-preview .agents-overview-card > .shared-panel-heading h3 { margin: 0; font-size: 12px; line-height: 1.2; }
 .agents-design-preview .agents-preview-prompt-actions { display: flex; align-items: center; gap: 4px; }
-.agents-design-preview .agents-preview-card-action.mantine-Button-root,
-.agents-design-preview .agents-preview-prompt-more.mantine-Button-root { min-height: 22px; height: 22px; padding-inline: 5px; border: 1px solid #38344c; color: #d7c6f4; background: #171622; font-size: 9px; }
-.agents-design-preview .agents-preview-prompt-more.mantine-Button-root { width: 22px; padding: 0; }
+.agents-preview-card-action { --button-height: 22px; --button-padding-x: 8px; --button-fz: 9px; --button-color: #d7c6f4; }
 .agents-design-preview .agents-profile-metrics { gap: 5px; margin-top: 5px; }
 .agents-design-preview .agents-profile-metrics > div { position: relative; gap: 3px; padding: 3px 4px; border: 0; background: transparent; }
 .agents-design-preview .agents-profile-metrics small { font-size: 8px; }
@@ -540,8 +482,8 @@
 .agents-design-preview .agents-preview-profile-fields > div:first-child { grid-template-columns: 80px minmax(0, 1fr); }
 .agents-design-preview .agents-profile-summary small { font-size: 8px; }
 .agents-design-preview .agents-profile-summary b { font-size: 9px; text-align: right; }
-.agents-design-preview .agents-preview-profile-fields .mantine-Select-root { min-width: 0; }
-.agents-design-preview .agents-preview-profile-fields .mantine-Select-input { min-height: 23px; height: 23px; padding-inline: 6px 22px; font-size: 8px; }
+.agents-profile-choice { min-width: 0; }
+.agents-design-preview .agents-profile-choice-input { min-height: 23px; height: 23px; padding-inline: 6px 22px; font-size: 8px; }
 .agents-design-preview .agents-prompt-preview { min-height: 82px; margin-top: 5px; overflow: hidden; border: 1px solid #272638; border-radius: 5px; }
 .agents-design-preview .agents-numbered-prompt { display: grid; align-content: start; gap: 0; padding: 4px 7px; border-color: #273b37; color: #72ddb2; background: #101d1a; font-family: var(--font-mono, monospace); font-size: 10px; line-height: 12px; }
 .agents-design-preview .agents-goal-prompt { padding: 7px 9px; color: #c5becd; background: #10101a; font-size: 10px; line-height: 1.5; white-space: pre-line; }
@@ -559,7 +501,7 @@
 .agents-preview-permissions i { width: 25px; height: 13px; flex: 0 0 auto; border: 1px solid #4a4658; border-radius: 10px; background: #292634; }
 .agents-preview-permissions i.enabled { border-color: #20c98c; background: #13805f; }
 .agents-preview-safety > div > span { display: flex; min-width: 0; align-items: center; gap: 5px; }
-.agents-preview-safety .mantine-Badge-root { font-size: 7px; }
+.agents-safety-badge { --badge-height: 16px; --badge-padding-x: 6px; --badge-fz: 8px; }
 .agents-preview-bottom { display: grid; grid-template-columns: 1.2fr 1fr; gap: 7px; margin-top: 7px; }
 .agents-preview-bottom .shared-panel-heading { min-height: 26px; margin-bottom: 2px; }
 .agents-preview-bottom .shared-panel-heading a { color: #c49bff; font-size: 8px; }
@@ -574,7 +516,7 @@
 .agents-preview-run-table th, .agents-preview-run-table td { padding: 3px; border-top: 1px solid #292638; text-align: left; }
 .agents-preview-run-table th { color: #9c95ab; font-weight: 500; }
 .agents-preview-run-table td { color: #ddd7e6; }
-.agents-preview-run-table b { color: #4adea6; font-size: 8px; }
+.agents-run-status { --badge-height: 15px; --badge-padding-x: 6px; --badge-fz: 8px; }
 .agents-preview-variable-panel { display: grid; gap: 9px; max-width: 620px; padding: 14px; border: 1px solid #302d42; border-radius: 8px; background: #171622; }
 .agents-preview-variable-panel h4, .agents-preview-variable-panel p { margin: 0; }
 .agents-preview-variable-panel h4 { color: #e6e0ee; font-size: 12px; }
@@ -608,7 +550,6 @@
   }
   .agents-design-preview .agents-content-grid { height: auto; min-height: 0; grid-template-rows: auto; }
   .agents-design-preview .agents-list-panel, .agents-design-preview .agents-detail-panel { grid-column: 1; grid-row: auto; min-height: 0; }
-  .agents-design-preview .agents-preview-actions { flex-wrap: wrap; }
   .agents-design-preview .agents-detail-actions { flex-wrap: wrap; justify-content: flex-end; }
   .agents-preview-overview-grid { grid-template-columns: 1fr; }
   .agents-preview-bottom { grid-template-columns: 1fr; }
