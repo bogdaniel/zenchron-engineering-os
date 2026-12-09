@@ -53,6 +53,9 @@ const planSchema = z.object({
   graph_id: z.string().optional(), created_by: z.string().optional(), created_at: z.string(),
   approved_by: z.string().optional(),
   approved_at: z.string().optional(), auto_approved_by: z.string().optional(),
+  // #817, #841: the strategy the plan's shape implies, the one Zenchron recommends, and why a larger shape was kept.
+  strategy: z.string().optional(), strategy_reason: z.string().optional(), recommended_strategy: z.string().optional(),
+  recommended_strategy_reason: z.string().optional(), shape_reason: z.string().optional(),
 });
 const workersSchema = z.array(z.object({
   id: z.string(), name: z.string(), status: z.enum(['online', 'offline']), providers: workerProvidersSchema,

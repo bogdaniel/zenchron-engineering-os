@@ -74,6 +74,8 @@ async function mockOrchestration(page: Page, state: { graphs?: unknown[]; plans?
     ? route.fulfill({ status: state.graphsStatus, body: 'unavailable' }) : route.fulfill(json(state.graphs ?? [])));
   await page.route(`**/api/v1/objectives/${objectiveID}/plans`, (route) => route.request().method() === 'GET'
     ? route.fulfill(json(state.plans ?? [])) : route.fallback());
+  await page.route('**/api/v1/projects/*/agent-routing?**', (route) =>
+    route.fulfill(json({ project_id: projectID, role: 'producer', candidates: [] })));
 }
 
 test('plan tab shows the work graph of the latest plan revision when older graphs exist', async ({ page }) => {
@@ -890,4 +892,65 @@ test('an objective plan approved in the dashboard runs through decision, review,
   await page.reload();
   await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Knowledge' }).click();
   await expect(page.locator('.workspace-mock-card.knowledge')).toContainText('Keep CSV headers stable for product imports.');
+});
+
+const routingFixture = { project_id: projectID, repository: 'github.com/acme/platform', role: 'producer',
+  budget: { product_id: objective.product_id, monthly_budget_usd: 100, spent_known_usd: 20, unknown_cost_runs: 2,
+    remaining_usd: 80, runs_this_month: 7 },
+  candidates: [
+    { agent_id: reviewerID, name: 'Claude reviewer', provider: 'claude-code', eligible: false,
+      exclusions: ['profile cannot write code (code.write)'], rank: 0, evidence: 'insufficient', runs: 0, cost_state: 'unknown' },
+    { agent_id: writerID, name: 'Codex engineer', provider: 'codex-cli', provider_version: '0.173.0', eligible: true,
+      exclusions: null, rank: 1, evidence: 'insufficient', runs: 2, cost_state: 'unknown', reason: 'only eligible profile' },
+  ] };
+
+for (const viewport of viewports) {
+  test(`plan shows its execution strategy and an explained routing recommendation (${viewport.name})`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    const strategic = { ...plan, strategy: 'parallel', strategy_reason: 'two producers own disjoint paths',
+      recommended_strategy: 'single', recommended_strategy_reason: '1 confirmed requirement(s): one producer with independent review',
+      shape_reason: 'The API and the UI are independent changes.' };
+    await mockOrchestration(page, { graphs: [graph], plans: [strategic] });
+    const roles: string[] = [];
+    await page.route(`**/api/v1/projects/${projectID}/agent-routing?**`, (route) => {
+      const role = new URL(route.request().url()).searchParams.get('role') ?? '';
+      roles.push(role);
+      return role === 'reviewer' ? route.fulfill({ status: 404, body: 'project not found or worker offline' })
+        : route.fulfill(json(routingFixture));
+    });
+    const panel = await openPlan(page);
+    const strategy = panel.getByLabel('Execution strategy of revision 1');
+    await expect(strategy).toContainText('parallel · two producers own disjoint paths');
+    await expect(strategy).toContainText('single producer · 1 confirmed requirement(s)');
+    await expect(strategy).toContainText('The API and the UI are independent changes.');
+    const routing = panel.getByRole('region', { name: 'Routing recommendation' });
+    const list = routing.getByRole('list', { name: 'Routing for the producer role' });
+    await expect(list.getByRole('listitem').first()).toContainText('#1 Codex engineer · codex-cli 0.173.0 · model unknown');
+    await expect(list.getByRole('listitem').first()).toContainText('insufficient evidence (2 runs) · cost unknown');
+    await expect(list.getByRole('listitem').nth(1)).toContainText('not eligible: profile cannot write code (code.write)');
+    await expect(routing.getByLabel('Routing budget')).toContainText('$20.00 known spend this month plus 2 runs with unknown cost');
+    await expect(routing.getByLabel('Routing budget')).toContainText('$80.00 remaining at most');
+    await expect(routing).not.toContainText('$0.00');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await routing.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`plan-routing-${viewport.name}.png`) });
+    await routing.getByText('Reviewer', { exact: true }).click();
+    await expect(routing.getByRole('alert')).toHaveText('Could not load routing: 404: project not found or worker offline');
+    expect(roles).toEqual(['producer', 'reviewer']);
+  });
+}
+
+test('Mock plan shows sample strategy and routing without calling the routing API', async ({ page }) => {
+  const calls: string[] = [];
+  page.on('request', (request) => { if (request.url().includes('agent-routing')) calls.push(request.url()); });
+  await page.goto(`http://127.0.0.1:${dashboardPort}/?mode=mock&objective=OBJ-1510#objectives`);
+  await page.getByRole('tab', { name: 'Plan', exact: true }).click();
+  const mock = page.getByRole('tabpanel').first();
+  await expect(mock.getByLabel('Execution strategy of revision 1')).toContainText('Why a different shape');
+  const routing = mock.getByRole('region', { name: 'Routing recommendation' });
+  await expect(routing).toContainText('#1 Claude engineer');
+  await expect(routing).toContainText('Codex engineer');
+  await expect(routing).toContainText('cost unknown');
+  await expect(routing).toContainText('not eligible: profile cannot write code');
+  expect(calls).toEqual([]);
 });

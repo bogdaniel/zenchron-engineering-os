@@ -8,6 +8,24 @@ import { StateBadge, UnitFacts, WorkGraphView } from './WorkGraphView';
 import { ObjectiveDeliveryReport } from './ObjectiveDeliveryReport';
 import { GraphRecoveryProposal } from './GraphRecoveryProposal';
 import { livePageHref } from './livePageHref';
+import { AgentRouting } from './AgentRouting';
+import { sampleRouting } from './orchestration-preview-data';
+
+const strategyLabels: Record<string, string> = { single: 'single producer', sequential: 'sequential',
+  parallel: 'parallel', multi_stage: 'multi-stage' };
+const strategyLabel = (value: string) => strategyLabels[value] ?? value;
+
+function PlanStrategy({ plan }: { plan: ObjectivePlan }) {
+  if (!plan.strategy && !plan.recommended_strategy) return null;
+  const differs = plan.recommended_strategy && plan.strategy && plan.recommended_strategy !== plan.strategy;
+  return <dl className="plan-strategy" aria-label={`Execution strategy of revision ${plan.revision}`}>
+    <dt>Execution strategy</dt><dd>{plan.strategy ? strategyLabel(plan.strategy) : 'unknown'}
+      {plan.strategy_reason && ` · ${plan.strategy_reason}`}</dd>
+    <dt>Recommended</dt><dd>{plan.recommended_strategy ? strategyLabel(plan.recommended_strategy) : 'unknown'}
+      {plan.recommended_strategy_reason && ` · ${plan.recommended_strategy_reason}`}</dd>
+    {differs && <><dt>Why a different shape</dt><dd>{plan.shape_reason || 'No reason recorded.'}</dd></>}
+  </dl>;
+}
 
 function profileReadiness(profile: OrchestrationSource['options']['agents'][number], source: OrchestrationSource,
   projectID: string) {
@@ -99,6 +117,7 @@ function PlanRevision({ plan, latest, source, live, requested }: {
         {unit.acceptance.length > 0 && <ul className="plan-acceptance" aria-label={`Acceptance of ${unit.key}`}>
           {unit.acceptance.map((criterion) => <li key={criterion}>{criterion}</li>)}</ul>}
       </li>)}</ul>}
+    <PlanStrategy plan={plan} />
   </li>;
 }
 
@@ -208,6 +227,8 @@ export function ObjectivePlanPanel({ objectiveID, productID, sampleData }: {
         <PlanRevision key={plan.revision} plan={plan} latest={index === 0} source={source} live={!sampleData}
           requested={!sampleData && plan.revision === requestedPlanRevision} />)}</ul>
       : <p className="work-empty">No plan yet. Propose one to turn this objective into reviewed, integrated work.</p>}
+    {source.plans[0]?.project_id && <AgentRouting projectID={source.plans[0].project_id} productID={productID}
+      sample={sampleData ? sampleRouting : undefined} />}
     <h4>{source.plans.length ? 'Propose a new revision' : 'Propose a plan'}</h4>
     <ProposeForm source={source} />
   </div>;
