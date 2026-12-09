@@ -46,7 +46,7 @@ sequenceDiagram
     W->>R: npm ci --ignore-scripts from the base commit's lockfiles into <root>-npm-caches/<project id>
     W->>T: Run the coding CLI with GIT_DIR=<run id>.git and the offline npm cache, under deny patterns for other runs
     W->>T: Rewrite .git from the checkout's record, then diff and commit in the checkout's worktree
-    W->>T: Remove <run id>.git; run verification
+    W->>T: Remove <run id>.git; run verification (macOS: under a Seatbelt filesystem profile)
     W->>R: git worktree unlock
     W->>C: PUT /api/v1/workers/{id}/agent-runs/{run id} (result, attempt)
     D->>C: GET /api/v1/agent-runs
@@ -107,6 +107,13 @@ sequenceDiagram
   the root: a self-test holds a lock file `<root>/<id>.self-test` beside its directory while it runs, and cleanup
   removes only directories whose lock file it can take. Nothing inside a run's location can mark it as a self-test. No network is opened for the agent. Node.js
   installed inside the home directory (nvm) cannot start in the sandbox; the run then reports that in its events.
+- **Verification filesystem.** On macOS the worker runs each verification command as `sandbox-exec -p <profile>`
+  (`cmd/zenchron-worker/verification_sandbox.go`). The profile denies reads of confidential roots and other runs'
+  locations, allows writes only to the worktree, the run's temporary directory and `/dev`, and denies writes to the
+  trusted read paths and the checkout's Git metadata, so verification cannot amend the candidate, write a ref, or plant
+  a hook. `GOCACHE` points into the run's temporary directory. The profile has no network rules: verification
+  networking is unchanged. A profile that cannot be built ends the run as `worker_error`, not as a failed
+  verification. Outstanding: on Linux verification still runs unconfined (#815).
 - **Creation.** `prepareWorktree` is called only from the run pipeline. It validates the run branch and base branch
   with `git check-ref-format`, then runs `git worktree add`. A worktree that already exists on the run branch is
   reused, so a follow-up attempt (retry, or request-changes) continues in the same checkout. If cleanup removed the
@@ -178,6 +185,11 @@ sequenceDiagram
   on the run branch in the checkout), the same after a worker restart, the move from the old layout, the npm cache
   prepared from the base commit only without registry settings, and the root placement rules. Sandbox isolation is
   verified in [Worker enrollment and project access](worker-enrollment-and-project-access.md).
+- `go test ./cmd/zenchron-worker -run 'TestVerificationProfile|TestIsolatedVerification|TestVerificationCannotModifyTrustedGitMetadata|TestPublishOnlyRunPushesAuthorizedCandidateWhenWorktreeHeadMoves' -count=1`
+  covers the verification profile (no network rules), confidential and other-run files refused under real Seatbelt,
+  a verify command's `commit --amend`, ref write, and hook write denied with the checkout's Git metadata byte-for-byte
+  unchanged (on Linux the test records that verification is not yet confined), and publication pushing exactly the
+  authorized candidate after the harness moves the worktree HEAD during verification.
 - `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep "agent run branches"` checks the Projects list at
   1672×941 and 390×844: empty, populated (four rows shown, other checkouts' runs excluded), and failed-to-load states,
   without horizontal page scroll.
