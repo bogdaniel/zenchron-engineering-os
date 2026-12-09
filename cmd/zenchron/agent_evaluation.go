@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
@@ -45,6 +46,11 @@ type runOutcome struct {
 	ActiveSeconds float64          `json:"active_seconds"`
 	TimedAttempts int              `json:"timed_attempts"`
 	Usage         *workerapi.Usage `json:"usage,omitempty"`
+	// SettledAt is the run's last change; lessons use it for freshness. Zero for outcomes recorded before it existed.
+	SettledAt time.Time `json:"settled_at,omitzero"`
+	// Review is what the run's finished WorkGraph recorded about its unit (#820); absent for direct runs, for runs
+	// archived before it was recorded, and while the graph is unfinished.
+	Review *unitEvidence `json:"review,omitempty"`
 }
 
 // outcomeOf reports a settled agent run's outcome; source checks and unsettled runs are not agent work to evaluate.
@@ -54,7 +60,7 @@ func outcomeOf(run agentRun) (runOutcome, bool) {
 	}
 	outcome := runOutcome{Repository: run.Repository, Provider: run.Provider, ProviderVersion: run.ProviderVersion,
 		Role: runRole(run), Status: run.Status, TerminationReason: run.TerminationReason, Verification: run.Verification,
-		Attempts: run.Attempts, Usage: run.Usage}
+		Attempts: run.Attempts, Usage: run.Usage, SettledAt: run.UpdatedAt}
 	if run.Profile != nil {
 		outcome.Model = run.Profile.Model
 		outcome.Provider = cmp.Or(outcome.Provider, run.Profile.Provider)
@@ -108,7 +114,21 @@ type agentCohort struct {
 	RunsWithUsage       int            `json:"runs_with_usage"`
 	CostUSD             float64        `json:"cost_usd"`
 	RunsWithCost        int            `json:"runs_with_cost"`
-	active              []float64
+	// Engineering outcomes beyond execution (#820), from runs whose WorkGraph finished. ReviewedUnits is the
+	// denominator for produce units with reviewers: accepted by every reviewer, accepted without a review finding,
+	// findings from reviewers and from later stages, remediation passes. ReviewVerdicts is the denominator for
+	// reviewers: their final verdicts, and findings later stages reported on work they had accepted.
+	ReviewedUnits         int `json:"reviewed_units"`
+	IndependentlyAccepted int `json:"independently_accepted"`
+	AcceptedFirstReview   int `json:"accepted_first_review"`
+	ReviewFindings        int `json:"review_findings"`
+	LaterFindings         int `json:"later_findings"`
+	RemediationPasses     int `json:"remediation_passes"`
+	ReviewVerdicts        int `json:"review_verdicts"`
+	ReviewAccepts         int `json:"review_accepts"`
+	ReviewsWithEscapes    int `json:"reviews_with_escaped_findings"`
+	EscapedFindings       int `json:"escaped_findings"`
+	active                []float64
 }
 
 // agentEvaluation is the response of GET /api/v1/agent-evaluations.
@@ -118,7 +138,8 @@ type agentEvaluation struct {
 	Unknown []string `json:"unknown"`
 }
 
-var evaluationUnknowns = []string{"escaped_defects", "human_supervision_minutes", "independent_review_acceptance",
+var evaluationUnknowns = []string{"escaped_defects_after_merge", "human_supervision_minutes",
+	"review_evidence_of_runs_archived_before_it_was_recorded", "review_evidence_of_unfinished_work_graphs",
 	"runs_archived_before_outcomes_were_recorded", "task_class_beyond_role_and_repository"}
 
 // evaluateAgents aggregates outcomes into cohorts. Pure, so the API and tests share it.
@@ -173,6 +194,7 @@ func (cohort *agentCohort) add(outcome runOutcome) {
 	if outcome.TimedAttempts > 0 {
 		cohort.active = append(cohort.active, outcome.ActiveSeconds)
 	}
+	cohort.addReview(outcome.Review)
 	if usage := outcome.Usage; usage != nil {
 		cohort.RunsWithUsage++
 		cohort.InputTokens += usage.InputTokens
@@ -182,6 +204,33 @@ func (cohort *agentCohort) add(outcome runOutcome) {
 			cohort.CostUSD += *usage.CostUSD
 		}
 	}
+}
+
+func (cohort *agentCohort) addReview(evidence *unitEvidence) {
+	switch {
+	case evidence == nil:
+		return
+	case evidence.Kind == unitReview:
+		cohort.ReviewVerdicts++
+		if evidence.Verdict == "accept" {
+			cohort.ReviewAccepts++
+		}
+		if evidence.EscapedFindings > 0 {
+			cohort.ReviewsWithEscapes++
+		}
+		cohort.EscapedFindings += evidence.EscapedFindings
+		return
+	}
+	cohort.ReviewedUnits++
+	if evidence.Accepted {
+		cohort.IndependentlyAccepted++
+	}
+	if evidence.AcceptedFirstReview {
+		cohort.AcceptedFirstReview++
+	}
+	cohort.ReviewFindings += evidence.ReviewFindings
+	cohort.LaterFindings += evidence.LaterFindings
+	cohort.RemediationPasses += evidence.RemediationPasses
 }
 
 func (cohort *agentCohort) finish() {

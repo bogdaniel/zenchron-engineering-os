@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -76,13 +77,17 @@ func (store *workGraphStore) reconcileAll() bool {
 		}
 	}
 	// Runs of finished graphs leave live state, so admitted work always has room to finish (#743, #744).
-	finished := map[string]bool{}
+	finished, evidence := map[string]bool{}, map[string]unitEvidence{}
 	for _, graph := range graphs {
-		if graph.Status == graphCompleted || graph.Status == graphCancelled {
-			finished[graph.ID] = true
+		if graph.Status != graphCompleted && graph.Status != graphCancelled {
+			continue
+		}
+		finished[graph.ID] = true
+		if store.runs.hasLiveRuns(graph.ID) {
+			maps.Copy(evidence, graph.unitEvidence(store.runs.unitRuns(graph.ID)))
 		}
 	}
-	if archived, err := store.runs.archiveSettled(finished, store.objectives.deliveredRunIDs()); err != nil {
+	if archived, err := store.runs.archiveSettled(finished, store.objectives.deliveredRunIDs(), evidence); err != nil {
 		log.Printf("could not archive settled agent runs: %v", err)
 	} else if archived > 0 {
 		log.Printf("archived %d settled agent runs", archived)
