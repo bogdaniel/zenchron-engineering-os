@@ -40,6 +40,7 @@
     "the second task repeated the same defect on its first pass: its review filed the same two findings and the integrated review a third (caller-controlled role header); earlier product findings did not prevent the repeat on this binary",
     "whether the earlier findings were in the second producer context is not observable from outside on this binary (context sections are only recorded from #839 on)",
     "tokens partially reported; left unknown",
-    "an earlier hidden test assumed the X-Role header convention not stated in this task and was replaced by a mechanism-neutral refusal check before recording"
+    "an earlier hidden test assumed the X-Role header convention not stated in this task and was replaced by a mechanism-neutral refusal check before recording",
+    "final review severities: 0 high, 0 medium, 3 low"
   ]
 }

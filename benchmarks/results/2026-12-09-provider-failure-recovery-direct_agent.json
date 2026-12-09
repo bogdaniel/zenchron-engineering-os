@@ -35,6 +35,7 @@
     "no review inside the arm; final_review_findings from the same independent review applied after the run",
     "cost not reported by Codex CLI",
     "controlled interruption: the worker (governed) or codex exec (direct) was killed mid-run and restarted after 57s; wall clock includes the outage",
-    "token usage of the killed first session was never reported; the rerun used 168788 input (139520 cached) / 1605 output, so totals are left unknown"
+    "token usage of the killed first session was never reported; the rerun used 168788 input (139520 cached) / 1605 output, so totals are left unknown",
+    "final review severities: 0 high, 0 medium, 2 low"
   ]
 }

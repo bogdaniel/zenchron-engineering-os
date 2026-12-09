@@ -63,7 +63,8 @@ Reading, without overclaiming:
   fixture. Cost is unknown for both arms (Codex CLI reports none).
 - Quality: both arms passed hidden acceptance in seven of eight cases. In the knowledge-reuse case the direct agent
   shipped a handler with no administrator check (2 high findings in the independent review); the governed arm's own
-  reviews caught the same defect before acceptance. Final-review findings were otherwise low severity on both sides.
+  reviews caught the same defect before acceptance. Every other final-review finding on either arm was low severity
+  (each record lists its final-review severities in its notes).
 - Recovery cases behaved as designed: an interrupted worker resumed the run without a full restart and kept the
   accepted upstream candidate; a mid-delivery requirement change was absorbed by a recovery plan that admitted the
   accepted candidate (`from_run`) and redid only the changed responsibility.

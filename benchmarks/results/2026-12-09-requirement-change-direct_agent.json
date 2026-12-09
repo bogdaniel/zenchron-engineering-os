@@ -35,6 +35,7 @@
   },
   "notes": [
     "the change arrived after the first session completed (the governed change arrived mid-review); the timing differs between arms",
-    "cost not reported by Codex CLI"
+    "cost not reported by Codex CLI",
+    "final review severities: 0 high, 0 medium, 1 low"
   ]
 }

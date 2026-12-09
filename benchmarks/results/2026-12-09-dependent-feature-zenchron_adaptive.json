@@ -43,6 +43,7 @@
     "run costs reported by 3 of 6 runs (Codex CLI reports none), so cost is unknown",
     "human actions: none during execution; plan proposal and approval were issued by the benchmark driver through the local API",
     "final_review_findings: same independent Claude review prompt on both arms",
-    "governed plan: sequential producers, the second building on the accepted first candidate"
+    "governed plan: sequential producers, the second building on the accepted first candidate",
+    "final review severities: 0 high, 0 medium, 2 low"
   ]
 }

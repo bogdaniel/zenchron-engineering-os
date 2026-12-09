@@ -36,6 +36,7 @@
   "notes": [
     "measures the second task only; a direct agent has no knowledge from the first task by design",
     "two earlier direct attempts hung for 30 minutes because the benchmark driver left stdin open (codex exec waits for stdin); they were killed and rerun with stdin closed — a harness defect, not an agent result",
-    "the direct candidate shipped ReopenHandler without any administrator check (hidden acceptance failed; independent review: 2 high, 3 medium, 1 low); escaped_defects counts the high findings of the independent review after the arm finished"
+    "the direct candidate shipped ReopenHandler without any administrator check (hidden acceptance failed; independent review: 2 high, 3 medium, 1 low); escaped_defects counts the high findings of the independent review after the arm finished",
+    "final review severities: 2 high, 3 medium, 1 low"
   ]
 }

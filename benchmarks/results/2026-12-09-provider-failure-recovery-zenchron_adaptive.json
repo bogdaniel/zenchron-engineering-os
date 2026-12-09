@@ -46,6 +46,7 @@
     "human actions: none during execution; plan proposal and approval were issued by the benchmark driver through the local API",
     "final_review_findings: same independent Claude review prompt on both arms",
     "controlled interruption: the worker (governed) or codex exec (direct) was killed mid-run and restarted after 57s; wall clock includes the outage",
-    "the accepted pricing candidate (subtotal) was kept: 1 run for that unit; the interrupted orders run resumed as attempt 2 of the same run after lease loss"
+    "the accepted pricing candidate (subtotal) was kept: 1 run for that unit; the interrupted orders run resumed as attempt 2 of the same run after lease loss",
+    "final review severities: 0 high, 0 medium, 2 low"
   ]
 }

@@ -35,6 +35,7 @@
   },
   "notes": [
     "no review inside the arm; final_review_findings from the same independent review applied after the run",
-    "cost not reported by Codex CLI"
+    "cost not reported by Codex CLI",
+    "final review severities: 0 high, 0 medium, 2 low"
   ]
 }

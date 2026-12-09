@@ -44,6 +44,7 @@
     "full_graph_restarts 0: only the affected responsibility was re-produced; reviews and integration re-ran by design",
     "tokens over model runs: 972708 input (816250 cached) / 10043 output",
     "cost unknown (Codex CLI reports none)",
-    "the requirement change and recovery were issued by the benchmark driver through the local API"
+    "the requirement change and recovery were issued by the benchmark driver through the local API",
+    "final review severities: 0 high, 0 medium, 0 low"
   ]
 }

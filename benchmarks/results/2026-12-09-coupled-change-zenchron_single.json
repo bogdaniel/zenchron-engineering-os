@@ -42,6 +42,7 @@
     "tokens summed over model runs; the integrate run uses no model",
     "run costs reported by 2 of 4 runs (Codex CLI reports none), so cost is unknown",
     "human actions: none during execution; plan proposal and approval were issued by the benchmark driver through the local API",
-    "final_review_findings: same independent Claude review prompt on both arms"
+    "final_review_findings: same independent Claude review prompt on both arms",
+    "final review severities: 0 high, 0 medium, 3 low"
   ]
 }

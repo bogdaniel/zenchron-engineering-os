@@ -40,6 +40,7 @@
     "run costs reported by 2 of 7 runs (Codex CLI reports none), so cost is unknown",
     "human actions: none during execution; plan proposal and approval were issued by the benchmark driver through the local API",
     "final_review_findings: same independent Claude review prompt on both arms",
-    "governed: the security review filed 1 finding; the producer remediated it before acceptance"
+    "governed: the security review filed 1 finding; the producer remediated it before acceptance",
+    "final review severities: 0 high, 0 medium, 0 low"
   ]
 }
