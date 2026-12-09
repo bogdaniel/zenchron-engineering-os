@@ -1,85 +1,179 @@
-# Verification-only VM on macOS: investigation and decision record
+# Verification-only VM on macOS
 
-Status: investigated, not built. Part of #815; follows the owner's decision on #862.
+Status: built for verification commands that a repository sends to a VM (#815, after the owner's decision on #862).
+Seatbelt stays the default; a repository chooses the VM in `worker.json`.
 
-## Question
+## Why
 
-Can the worker run verification commands (which execute candidate code) inside a lightweight, verification-only VM on
-macOS, using Apple Virtualization.framework through a tool that is already installed, and does that meet the
-isolation requirements below? #862 showed that Seatbelt cannot give a run its own loopback: it has no filter for the
-socket's owning process, and allowing loopback allows every local listener. A VM has its own kernel and network
-stack, so it is the obvious candidate for that requirement.
+#862 showed that Seatbelt cannot give a run its own loopback: allowing loopback allows every local listener. A guest
+with its own kernel and no network device has its own IPv4 and IPv6 loopback and nothing else, so listener tests such
+as the shop scenario's `TestShopperJourney` can run without reaching the host, the LAN or another run.
 
-## What is installed on the evaluation machine
+## Shape
 
-Checked on 2026-12-09 on a Mac15,13 (Apple silicon), macOS 27.2 (26B123):
+- **Hypervisor.** vfkit 0.6.4 over Apple Virtualization.framework, one guest per verification session, never reused.
+  No Lima, Tart, Colima, QEMU or Docker. The worker starts vfkit through the run's worktree owner, so cancellation,
+  the worker's death (the guard) and the next attempt's takeover stop it like any other run process.
+- **Devices.** Exactly: `virtio-blk` run disk (read-write), `virtio-blk` input disk (read-only), and two
+  `virtio-serial` ports written to per-run files (console, results). No network device, no NAT, bridge, SSH, port
+  forwarding, file sharing, vsock or vfkit REST endpoint (`TestVerificationVMHasNoNetworkShareOrHostChannel`).
+- **Base image.** `<images>/zenchron-verify-<version>/`: the Ubuntu kernel (`Image`), an initramfs holding only the
+  guest init (`initrd.cpio`, `cmd/zenchron-verify-guest`), a 4 GiB ext4 root disk (`root.img`: Ubuntu 24.04 root,
+  Go 1.27.4 in `/usr/local/go`, Node.js 24.15.0 in `/usr/local/node`, user `verify` uid 1000), `go-version` and
+  `provenance.txt`. Files are read-only; the script refuses to overwrite an existing version.
+- **Per-run disk.** `cp -c` (APFS clone) of `root.img` into `<run>.tmp/vm/disk.img`; removed with the directory
+  when the session ends. The base image is never attached writable.
+- **Inputs.** A tar on the read-only input disk, written by the worker and capped at 1 GiB: `manifest.json`
+  (commands, run, commit, nonce, host time; written first), `candidate/` (`git archive` of the exact commit
+  verification's Git copy names as HEAD: the committed candidate, or the authorized publication commit),
+  `gomodcache/` and `npm-cache/` (the project's existing offline npm cache, when there is one). Nothing else: no home
+  directory, checkout, `.git`, credentials, sockets, keychain or Docker socket.
+- **Go module download (host).** The candidate's committed `go.mod` is untrusted, and the download it drives runs on
+  the host, so it is confined. It runs `go mod download` on `go.mod`/`go.sum` read from Git, under the same
+  Seatbelt profile as host verification (home and confidential roots unreadable, writes only to the run's locations;
+  the profile leaves networking as it is, so the proxy is reached without widening anything). Its environment is
+  fixed and nothing is inherited from the worker:
+  - `GOPROXY=https://proxy.golang.org` (no `direct`), `GOSUMDB=sum.golang.org`, `GOVCS=*:off`;
+  - `GONOSUMDB`, `GONOSUMCHECK`, `GOPRIVATE`, `GONOPROXY`, `GOINSECURE` empty;
+  - `GOAUTH=off`, `NETRC=/dev/null`, `GOENV=off`;
+  - `HOME=/var/empty` (nobody can write it, so Go's telemetry child cannot outlive the download and write files),
+    `TMPDIR` and `GOCACHE` in the run's directory, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`;
+  - `GOFLAGS=-mod=mod -modcacherw`, `GOTOOLCHAIN=local`, `GOWORK=off`.
 
-| Tool | Present | Notes |
-|------|---------|-------|
-| `lima` / `limactl` | no | |
-| `tart` | no | |
-| `vfkit` | no | |
-| `colima` | no | |
-| `qemu-system-aarch64` | no | |
-| `podman` | no | |
-| Docker Desktop (`/usr/local/bin/docker`, `Docker.app`) | yes, daemon not running | Runs its own Linux VM; no images present |
-| `Virtualization.framework` | yes (system framework) | Usable from `swift`/`swiftc` (present) with the `com.apple.security.virtualization` entitlement and an ad-hoc `codesign` (present) |
-| `/usr/bin/sandbox-exec` | yes | What the worker uses today |
+  Before anything is downloaded, `go.mod` is checked. A `go` directive that does not match go.mod's version syntax
+  fails the candidate, and so does a `replace` whose target is a local path (absolute, `.`, `..`, `./…`, `../…`).
+  A valid directive newer than the image's Go, or newer than the worker's own `go` (which reads the go.mod to
+  download), is reported unavailable: that is the machine's limit, not the candidate's. The download is bounded by the session
+  deadline and stopped when the module cache passes 1 GiB.
 
-## What was measured
+  Errors are classified from the worker's own observation, never from the download's output. The proxy relays the
+  module origin's errors (for example `dial tcp: lookup nonexistent.invalid: no such host`), and the candidate
+  chooses that origin.
+  - **Environment errors:** the deadline or a cancellation, the download process failing to start, or, after a
+    failed download, the worker's own probe of the proxy root and `https://sum.golang.org/latest` failing (a
+    transport error or a 5xx answer, 15 s limit).
+  - **Candidate failures (`failed`):** every other non-zero exit, such as a malformed `go.mod`, a module the proxy
+    does not serve (whatever error it relays), or a checksum that does not verify.
+- **Guest.** The init mounts the clone, extracts the input through an `os.Root` (no entry escapes `/work`), keeps the
+  manifest in memory, brings up `lo` (the kernel then assigns 127.0.0.1 and ::1), and runs each command chrooted into
+  the clone as uid 1000 in `/work/candidate`, with `GOPROXY=off`, `GOTOOLCHAIN=local`, `npm_config_offline=true`.
+  The candidate's `/dev` is a tmpfs with null, zero, full, random, urandom, tty, ptmx and shm only: no block device,
+  no serial port. After every command the init kills the command's process group; after the last it powers off.
+- **Unpacking failures.** When the guest cannot unpack the candidate's files or dependencies, for example because they
+  fill the run disk or its inodes, it reports a `rejected` line with the session's nonce. That is the candidate's
+  failure, not a retried environment error. Errors before the manifest is read (mounting the disk, a missing manifest)
+  stay environment errors.
+- **Results.** One JSON line per command on `/dev/hvc1` (root only, absent from the candidate's `/dev`), then a
+  done line, each echoing the nonce, run and commit. The worker treats them as untrusted: it requires the session's
+  nonce, run and commit on every line, commands in order and a done line, keeps at most 1500 bytes of output per
+  command, and stops the guest when the result file passes 64 KiB or the console 1 MiB. A result channel it cannot
+  read (an over-long or unparseable line) is an environment error.
+- **Deadline.** The verification timeout covers the whole session: archive, module download, input packing, clone,
+  boot, commands and power-off.
+- **Failure meaning.** A command exits non-zero, the session times out, a log goes over its limit, the input is
+  rejected, or the guest stops before its done line: `failed`. A missing vfkit or image, a host that is not Apple silicon macOS, a candidate `go` directive newer than
+  the image's Go, a clone or vfkit start failure, or results for another session: the environment's error
+  (`worker_error`). Verification never falls back to the host.
 
-Only what needs no download or new install:
+## Configuration
 
-- Seatbelt launch overhead, median of 30 runs: `/usr/bin/true` 1.6 ms; `sandbox-exec -p '(version 1)(allow default)'
-  /usr/bin/true` 7.9 ms. So today's verification sandbox costs about 6 ms per command.
+```json
+{"repositories": {"github.com/acme/shop": {
+  "verify": [["go", "test", "./..."]],
+  "verification_vm": {"image": "/Library/Caches/zenchron-501/verification-images/zenchron-verify-2", "cpus": 2, "memory_mib": 2048}
+}}}
+```
 
-Not measured, and why:
+`cpus` 1–8 (default 2), `memory_mib` 1024–8192 (default 2048). `vfkit` is found on the worker's `PATH`. Build an
+image with `scripts/build-verification-image.sh <images directory>` from the repository root; the images directory must
+be on the same APFS volume as the worktree root, or the per-run clone fails (reported, never a full copy).
 
-- **VM boot and per-command overhead.** No VM tool with a guest image is available. Docker Desktop's daemon was not
-  running and has no images; starting it and pulling an image downloads software, and a direct Virtualization.framework
-  prototype needs a Linux kernel and root filesystem to be downloaded. Both need owner approval. No figure is claimed.
-- **Any isolation property of a VM.** No adversarial test ran inside a VM, so no isolation is claimed below. Each
-  "VM can" statement is what the design allows, not what was verified.
+## Provenance (evaluation machine, 2026-12-09)
 
-## Requirements against the options
+Mac15,13, macOS 27.2 (26B123), Apple silicon, 8 CPUs, 24 GiB.
 
-"Seatbelt" is the current verification sandbox (since this PR: filesystem rules, denied connections to the launchd
-listener and `SSH_AUTH_SOCK` sockets, and denied keychain Mach services). "VM" is a verification-only Linux
-guest under Virtualization.framework, whatever tool drives it.
+| Component | Source | Checksum (SHA-256) |
+|-----------|--------|--------------------|
+| vfkit 0.6.4 | Homebrew bottle `vfkit--0.6.4.arm64_golden_gate.bottle.tar.gz` (formula source: crc-org/vfkit v0.6.4) | bottle `da8421ecca099c02afdabb99abfb8713f0d6f7053a503ccbc37b5efa9c6f84e5` (matches the formula); binary `c91adc670f1bca39396060d447a2cc0516f4291400d03102bad83f7e957afd34`; entitlements: virtualization, network client/server |
+| Ubuntu 24.04 kernel 6.8.0-147-generic | `cloud-images.ubuntu.com/releases/noble/release-20261017/unpacked/ubuntu-24.04-server-cloudimg-arm64-vmlinuz-generic` | `353bab8eeaad9caf931dd85fd7a7bf8800d2669d759c0369ffaba7abc03a7aff` |
+| Ubuntu 24.04 root filesystem | `.../release-20261017/ubuntu-24.04-server-cloudimg-arm64.squashfs` | `04aa61036e4da8d35f23435ceaaa15de4e2cf313057a382818c8718b1e1e2b00` |
+| Go 1.27.4 linux/arm64 | `go.dev/dl/go1.27.4.linux-arm64.tar.gz` | `3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92` (go.dev JSON) |
+| Node.js 24.15.0 linux-arm64 | `nodejs.org/dist/v24.15.0/node-v24.15.0-linux-arm64.tar.xz` | `f3d5a797b5d210ce8e2cb265544c8e482eaedcb8aa409a8b46da7e8595d0dda0` (SHASUMS256.txt) |
 
-| Requirement | Seatbelt today | VM (unverified design) | What a VM would still need |
-|-------------|----------------|------------------------|----------------------------|
-| Independent IPv4 and IPv6 loopback | No: loopback is the host's, shared with every local listener | Yes by construction: the guest kernel has its own `lo` | Adversarial test: a host listener on 127.0.0.1/::1 is unreachable from the guest |
-| No host-service or LAN exposure | No, if loopback is allowed; verification networking is unrestricted on main | Possible with no network device, or a NAT device behind a host firewall rule | Choose "no network device"; test that host and LAN addresses are unreachable |
-| No unrestricted external network | Not enforced (unchanged from main by owner decision) | Possible: no network device at all | Dependencies must then arrive offline (below) |
-| No host credentials or privileged sockets | Confidential roots (home included) denied for reads; the launchd listener sockets and `SSH_AUTH_SOCK` paths denied, and keychain Mach services denied (adversarial tests in `verification_sandbox_test.go`). Other Unix sockets and Mach services outside those rules are not denied | Yes if only the candidate is shared in: no host home, no sockets forwarded | Do not use Docker Desktop's default home-directory sharing; test from inside the guest |
-| Disposable, candidate-bound filesystem | Worktree and run tmp dir only, but they are the host's | Fresh guest disk per run (APFS clone of a base image), candidate copied or shared read-only | Image lifecycle and per-run clone/delete |
-| Read-only trusted Git metadata | Yes (this PR; `TestVerificationCannotModifyTrustedGitMetadata`) | Yes if the checkout's Git directory is not shared, or shared read-only via virtiofs | Test that a guest `commit --amend` cannot change host metadata |
-| Offline dependency preparation | npm offline cache exists for agents; Go modules come from the host cache | Required: pre-built Go module cache and npm cache shared read-only into the guest | Cache build step on the host, outside the guest |
-| Concurrent isolation | Per-run deny patterns; shared loopback | One guest per run: separate kernels | Bound on concurrent guests (memory) |
-| Cancellation and cleanup | Process-group kill by the worker | Stop the VM, delete its disk clone | Worker-owned VM handle; cleanup on worker restart |
-| Bounded resources | Wall-clock timeout only | vCPU and memory set per guest; disk size fixed | Pick limits per repository |
-| Candidate-bound results | Worker verifies the pinned candidate commit and tree outside verification | Same; results must come back over a channel the guest cannot forge into another run's result | Result channel design (e.g. virtio-vsock or a per-run shared directory) |
-| Toolchain compatibility | Host toolchain; macOS without `sandbox-exec` reports the environment unavailable (`worker_error`), never runs unconfined | Guest must carry a matching Linux toolchain (Go version, Node version); macOS-only builds cannot run | Report "unavailable" when the guest lacks the required toolchain; never fall back to running unconfined |
-| Startup and execution overhead | ~6 ms per command (measured) | Unknown on this machine | Measure boot-to-command and a `go test` run once a tool is approved |
+The Ubuntu checksums come from `SHA256SUMS` fetched over HTTPS; its GPG signature (`SHA256SUMS.gpg`) was not checked
+because `gpg` is not installed and installing it was out of scope. The script pins all four checksums and the image's
+`provenance.txt` records the source and output hashes.
 
-## What would be needed (owner approval required)
+## Measurements (same machine, image zenchron-verify-1; version 2 differs only in the guest's unpacking report)
 
-One of, smallest first:
+| What | Result |
+|------|--------|
+| Base image | `root.img` 4 GiB logical, 1.7 GiB allocated; kernel 56 MiB; initramfs 4.2 MiB |
+| Image preparation (script, downloads cached) | 38 s (the preparation guest itself ~25 s) |
+| Per-run disk clone / removal | 2.8 ms / 0.1 ms |
+| Cold boot to first command (guest uptime) | 0.09–0.10 s (7 runs) |
+| Whole trivial session (input, clone, boot, one command, power-off, cleanup) | median 480 ms (465–486 ms, 7 runs) |
+| `TestShopperJourney` in the VM (cold Go build cache) | 11.1 s; VM process peak RSS 1.15 GiB; ~20 s guest CPU (2 vCPUs) |
+| Same on the host under the Seatbelt profile (cold run `GOCACHE`) | 6.4 s |
+| 2 / 4 concurrent shopper journeys | 13.2 s / 18.6 s; peak RSS 2.3 / 4.6 GiB total |
+| Cancellation to guest gone | 5.0 s (vfkit gets SIGTERM, then SIGKILL after the 5 s termination grace) |
 
-1. **vfkit** (Homebrew, a single binary over Virtualization.framework) plus a Linux kernel, initrd and root disk image
-   with the Go and Node toolchains. Fewest moving parts; the worker would own the image and the per-run disk clone.
-2. **Lima** (`limactl`), which drives Virtualization.framework (`vmType: vz`) and manages images, but defaults to
-   sharing the home directory and forwarding ports; every such default must be turned off and tested.
-3. **Docker Desktop**, already installed: needs the daemon started and an image pulled. Its VM is shared by all
-   containers and it shares host paths by default, so a container is not a verification-only VM; container isolation
-   on top of one shared VM would need its own adversarial tests.
-4. A worker-owned Swift helper over Virtualization.framework (no third-party tool), signed ad-hoc with the
-   virtualization entitlement. Most control, most code to own.
+The VM costs about 0.5 s per session plus slower compilation on 2 vCPUs. Memory is about the guest's configured size per
+concurrent session, so the number of parallel runs bounds it.
 
-## Decision
+## Requirements and evidence
 
-Keep Seatbelt confinement for verification (this PR: filesystem, SSH agent sockets, keychain) and leave verification networking as on main. Do not
-claim run-level loopback isolation on macOS. A verification VM is the only option seen that can give independent
-loopback, but nothing here proves it: building it needs an approved tool, a guest image, and adversarial tests for
-every row above before any isolation claim. Linux verification remains unconfined; that is outstanding.
+All with `ZENCHRON_TEST_VERIFICATION_IMAGE` set to the image, against real guests:
+
+| Requirement | Test |
+|-------------|------|
+| IPv4 and IPv6 guest listeners; only `lo` exists | `TestVerificationVMIsolatesConcurrentRunsFromTheHostAndEachOther` (probe listens on 127.0.0.1 and ::1), `TestVerificationVMRunsTheCandidate` (Node on ::1) |
+| Original `TestShopperJourney` passes | `TestVerificationVMPassesTheShopperJourney` with `ZENCHRON_TEST_SHOP_REPOSITORY` = the zenchron-test checkout (commit fa6a681) |
+| Host unreachable: real listeners on host 127.0.0.1, ::1 and the LAN IPv4 | same isolation test: no connection accepted; the guests bind the very port the host holds |
+| Other runs' listeners unreachable; concurrent guests isolated | two guests listen on the same port at once and each gets only its own answer |
+| LAN and external networks unreachable | dials to the LAN listener, 1.1.1.1:443, [2606:4700:4700::1111]:443, 8.8.8.8:53 and a DNS lookup all fail |
+| Host credentials and sockets absent | no `SSH_AUTH_SOCK` or `/Users` in the environment, no `/Users`, `.git`, Docker socket, `/dev/vd*`, `/dev/hvc*`; no virtiofs, 9p, NFS, FUSE or SMB mount; only disks vda and vdb |
+| Trusted Git cannot be modified | the checkout's `.git` hashes identically before and after; the candidate has no `.git` |
+| Exact candidate | the guest sees the committed `candidate.txt`, not the uncommitted change in the checkout; `TestVerifyCandidateUsesTheVMTheRepositoryChose` goes through `verifyCandidate` |
+| The probe proves something | the same probe run on the host fails (the port is taken there) |
+| Cancellation kills the guest | `TestVerificationVMCancellationStopsTheGuest` (vfkit and the Virtualization.framework process gone, run files removed) |
+| Restart recovery | `TestVerificationVMOrphanIsStoppedByTheNextAttempt`: a worker process (the test binary as a helper) is SIGKILLed mid-verification and its guest keeps running. The next attempt's worktree takeover stops vfkit and the Virtualization.framework process, the attempt's fresh temporary directory removes the run's files, and verification then passes. A worker that dies with no retry is covered by the existing guard (the guest is a guarded run process) |
+| CPU, memory, disk bounded | probe: 2 CPUs; `MemTotal` at most 2 GiB; run disk at most 4 GiB and an 8 GiB allocation fails with ENOSPC |
+| Output bounded | `TestVerificationVMBoundsCandidateOutput` (20 MB of output becomes at most 1500 bytes in run events) |
+| Time bounded | `TestVerificationVMTimeoutStopsTheGuestAndFailsTheCandidate` |
+| Results bound to run and candidate | `TestVerificationVMResultsAreBoundToTheSession` (other nonce, run or commit, order, early done) |
+| Offline dependencies | `TestVerificationVMBuildsWithOfflineGoModules` (golang.org/x/text from the host-downloaded cache, `GOPROXY=off` in the guest) |
+| Module download stays on the proxy | `TestVerificationVMModuleNotOnTheProxyFailsWithoutDirectFetch` (a missing module fails the candidate with the proxy's 404; no local VCS cache or go-get lookup) |
+| Host Go settings and credentials unused | `TestVerificationVMModuleDownloadIgnoresHostSettingsAndCredentials` (the worker's `GOPROXY`, `GOPRIVATE=*`, `GOINSECURE`, `GOAUTH=netrc` and a netrc in its `HOME` are ignored; a trap proxy gets no connection); `TestVMModuleDownloadEnvironmentIsFixed` |
+| Session deadline covers packing | `TestVerificationVMModuleDownloadIsBoundedByTheSessionTimeout` (a stalled proxy, 3 s session) |
+| Relayed origin errors do not make it the worker's fault | `TestVerificationVMRelayedOriginNetworkErrorFailsTheCandidate` (a proxy relaying "no such host" for nonexistent.invalid: `failed`); `TestVerificationVMUnreachableProxyIsAWorkerError` (the worker's probe fails: worker error) |
+| Bad go.mod fails the candidate, not the worker | `TestVerificationVMRejectsBadGoModsAsCandidateFailures` (malformed go.mod, local replace, bogus go version: `failed` with no worker error); `TestCheckGoModRejectsLocalReplacementsAndBogusVersions` |
+| Input size capped | `TestVMInputIsCapped`; guest `rejected` and malformed-channel cases in `TestVerificationVMResultsAreBoundToTheSession` |
+| Unavailable, never replaced | `TestVerificationVMIsUnavailableRatherThanReplaced` (Linux, Intel macOS, no vfkit, no image) |
+
+Without the image variable the VM tests skip, so CI (no vfkit, no image) runs only the unit tests.
+
+## Limits and unsupported environments
+
+- Only Apple silicon macOS runs the VM. Linux and Intel macOS workers report it unavailable; Linux verification still
+  runs unconfined (outstanding, #815). Windows is not supported.
+- Only Go and Node.js for Linux arm64. A candidate whose `go` directive is newer than the image's Go is reported
+  unavailable; Node `engines` are not checked. macOS-only builds and tests cannot run in the guest.
+- The guest gets no Git metadata: verification commands that run `git` fail in the VM. The host Seatbelt profile still
+  provides verification's Git copy.
+- Repository `environment` settings are not passed into the guest (they name host paths).
+- Only the root `go.mod` is prepared offline; nested modules need their dependencies vendored. The npm cache is the
+  one the worker prepared from the base commit's lockfiles.
+- The result's integrity is the guest kernel's: a candidate that escalates to root inside the guest could forge its own
+  run's result (never another run's: results are per-run files checked against a per-session nonce).
+- The Ubuntu `SHA256SUMS` signature is unverified (see Provenance).
+- The module cache size is polled every 200 ms (a `ponytail:` corner on `runWithSizeCap`). It can overshoot by one
+  interval of download throughput, at most one module zip (the proxy's 500 MB module limit). The upgrade path is a
+  size-limited volume for the cache. A full guest disk is shown only by the `rejected` report's unit case; no live test fills the disk.
+- `scripts/build-verification-image.sh` requires vfkit v0.6.4, checks four pinned SHA-256 sums before use, gives the
+  assembly guest no network device, refuses an existing version, and records the guest init's source commit and the
+  `go version` that built it in `provenance.txt`.
+- Images are immutable: never rebuild a version in place while a worker or test may use it. Building
+  `zenchron-verify-1` again in place during this work is the likely cause of one isolation-test failure seen in
+  review.
+- Cancellation takes up to the 5 s termination grace because vfkit does not stop on SIGTERM with this guest.

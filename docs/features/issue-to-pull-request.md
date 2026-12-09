@@ -273,7 +273,9 @@ execution implementation.
    An optional `"environment": {"GOCACHE": "/tmp/zenchron-gocache"}` beside `verify` is added to the provider and
    verification processes. Use it for tool caches a sandboxed agent must be able to write; it cannot set worker,
    GitHub, or provider API-key variables. An optional `"read_paths": ["/Users/dev/go/pkg/mod"]` lists absolute paths
-   both provider sandboxes may read in addition to the worktree, for dependency caches in the home directory.
+   both provider sandboxes may read in addition to the worktree, for dependency caches in the home directory. An
+   optional `"verification_vm": {"image": "<image directory>"}` runs the `verify` commands in a network-less VM on
+   Apple silicon instead of the host (see [Verification-only VM](../architecture/verification-vm.md)).
 
    Commands are argument lists run in the worktree without a shell. Without this file the worker serves every checkout
    under `ZENCHRON_PROJECTS_ROOT` and reports verification as `not_configured`.

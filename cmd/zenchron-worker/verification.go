@@ -46,6 +46,8 @@ type repositoryConfig struct {
 	// ReadPaths are absolute paths a sandboxed provider may read in addition to the worktree, for
 	// example a dependency cache in the home directory.
 	ReadPaths []string `json:"read_paths"`
+	// VerificationVM chooses verification in a VM instead of the host Seatbelt profile.
+	VerificationVM *verificationVM `json:"verification_vm"`
 }
 
 var environmentNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -105,6 +107,11 @@ func loadWorkerConfig() (*workerConfig, error) {
 		for _, path := range settings.ReadPaths {
 			if !filepath.IsAbs(path) || filepath.Clean(path) != path || path == "/" {
 				return nil, fmt.Errorf("ZENCHRON_WORKER_CONFIG repository %q lists read path %q, which must be absolute and clean", repository, path)
+			}
+		}
+		if settings.VerificationVM != nil {
+			if err := settings.VerificationVM.validate(); err != nil {
+				return nil, fmt.Errorf("ZENCHRON_WORKER_CONFIG repository %q: %w", repository, err)
 			}
 		}
 		for _, command := range settings.Verify {
@@ -187,6 +194,15 @@ func (config *workerConfig) verificationCommands(repository string) [][]string {
 	return settings.Verify
 }
 
+// verificationVM is the repository's VM verification settings, or nil for host verification.
+func (config *workerConfig) verificationVM(repository string) *verificationVM {
+	if config == nil {
+		return nil
+	}
+	settings, _ := config.settings(repository)
+	return settings.VerificationVM
+}
+
 // processEnvironment is what provider and verification processes for a repository run with.
 func (config *workerConfig) processEnvironment(repository string) []string {
 	environment := providerEnvironment(os.Environ())
@@ -233,7 +249,7 @@ func loadRunLimits() (runLimits, error) {
 // may read it, not write it, and the checkout's own Git directory stays unreadable (#865).
 func verifyCandidate(
 	ctx context.Context, checkout string, command workerapi.AgentRunCommand, workspace runWorkspace, commands [][]string,
-	timeout time.Duration, emit func(kind, message string),
+	vm *verificationVM, timeout time.Duration, emit func(kind, message string),
 ) (string, error) {
 	if len(commands) == 0 {
 		return runVerification(ctx, workspace, commands, timeout, emit)
@@ -259,6 +275,9 @@ func verifyCandidate(
 			command.PublishCommit); err != nil {
 			return "", fmt.Errorf("point verification's Git directory at the candidate: %w", err)
 		}
+	}
+	if vm != nil {
+		return runVMVerification(ctx, workspace, vm, agentGitDirectory(workspace.path), commands, timeout, emit)
 	}
 	workspace.environment = append(slices.Clone(workspace.environment), agentGitEnvironment(workspace.path)...)
 	workspace.readPaths = append(slices.Clone(workspace.readPaths), agentGitDirectory(workspace.path))
