@@ -75,6 +75,7 @@ Feature docs:
 - [Workflow Builder](docs/features/workflow-builder.md)
 - [Review workspace](docs/features/review-workspace.md)
 - [Agent profiles](docs/features/agent-profiles.md)
+- [Leverage benchmark](docs/features/leverage-benchmark.md)
 - [Agent evaluation](docs/features/agent-evaluation.md)
 - [Agent run queue](docs/features/agent-run-queue.md)
 - [Issue to pull request with Codex and Claude Code](docs/features/issue-to-pull-request.md)
