@@ -48,9 +48,10 @@ or, when the candidate must not be integrated as it is:
 Severity is high, medium, or low. Report only defects in this candidate that must be fixed; do not change files.
 If you cannot inspect the candidate (the workspace is unreadable, the diff is truncated, or required checks cannot
 run), do not file a finding against the authors; report {"review":{"verdict":"unable","reason":"..."}} with a reason
-of at most 1000 bytes instead. Your sandbox refuses network listeners: a test that fails only with "bind: operation
-not permitted" or a refused listener is your environment, not a defect; the worker's verification runs it.
-Never ask the authors to rewrite a test to avoid a listener.`
+of at most 1000 bytes instead. Your sandbox refuses network listeners: a test that fails with "bind: operation not
+permitted" or a refused listener is your environment, not a defect; the worker's verification runs it. If that is
+your only obstacle, report "unable" with that reason; never "block" for it, and never ask the authors to rewrite a
+test to avoid a listener.`
 
 // runContext is everything a unit's run needs beyond its stored task, rebuilt from durable state each
 // time the run is claimed: the objective, admitted handoffs, unanswered findings and decisions, and the
