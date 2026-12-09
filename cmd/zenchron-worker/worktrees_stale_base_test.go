@@ -59,7 +59,7 @@ func TestPrepareWorktreeRequiresTheBaseToEqualOrigin(t *testing.T) {
 	if err := prepareFixtureRun(t, root, checkout); err != nil {
 		t.Fatalf("behind checkout: error = %v, want the run to start from origin", err)
 	}
-	runPath := filepath.Join(root, projectAt(checkout, workerTestID).ID, workerTestID)
+	runPath := filepath.Join(root, workerTestID)
 	head, remote := runGit(t, runPath, "rev-parse", "HEAD"), runGit(t, checkout, "rev-parse", "origin/main")
 	if head != remote {
 		t.Fatalf("run started at %s, want origin %s", head, remote)
@@ -114,7 +114,7 @@ func TestPrepareWorktreeStartsFromTheVerifiedCommit(t *testing.T) {
 	if err := prepareFixtureRun(t, root, checkout); err != nil {
 		t.Fatal(err)
 	}
-	worktree := filepath.Join(root, projectAt(checkout, workerTestID).ID, workerTestID)
+	worktree := filepath.Join(root, workerTestID)
 	if got, want := runGit(t, worktree, "rev-parse", "HEAD"), runGit(t, checkout, "rev-parse", "origin/main"); got != want {
 		t.Fatalf("run started at %s, want the verified origin commit %s", got, want)
 	}
@@ -165,7 +165,7 @@ func TestPrepareWorktreeStartsAtThePinnedGraphBaseEvenAfterOriginAdvances(t *tes
 	if err := prepareWorktree(ctx, root, project, workerTestID, "zenchron/agent-run/"+workerTestID, "main", pinned, ""); err != nil {
 		t.Fatalf("pinned run: error = %v", err)
 	}
-	worktree := filepath.Join(root, project.ID, workerTestID)
+	worktree := filepath.Join(root, workerTestID)
 	if got := strings.TrimSpace(runGit(t, worktree, "rev-parse", "HEAD")); got != pinned {
 		t.Fatalf("pinned run started at %s, want %s", got, pinned)
 	}

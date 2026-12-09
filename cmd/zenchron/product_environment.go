@@ -48,6 +48,9 @@ type productKnowledgeView struct {
 	PromotedBy        string    `json:"promoted_by,omitempty"`
 	PromotedAt        time.Time `json:"promoted_at,omitzero"`
 	SourceUnavailable bool      `json:"source_unavailable,omitempty"`
+	// Withdrawal says the entry no longer reaches agent context, and why (#815); for an organization copy it is the
+	// withdrawal of its source entry.
+	Withdrawal *knowledgeWithdrawal `json:"withdrawal,omitempty"`
 }
 
 type productConfigurationRevisionView struct {
@@ -145,6 +148,7 @@ func (store *workGraphStore) environment(w http.ResponseWriter, r *http.Request)
 	productKnowledge := slices.Clone(item.Knowledge)
 	organizationKnowledge := slices.Clone(products.organizationKnowledge)
 	knowledgeRevision, organizationKnowledgeRevision := item.KnowledgeRevision, products.organizationKnowledgeRevision
+	withdrawals := products.withdrawalsLocked()
 	products.mu.RUnlock()
 	for _, entry := range organizationKnowledge {
 		productKnowledge = append(productKnowledge, entry)
@@ -164,6 +168,17 @@ func (store *workGraphStore) environment(w http.ResponseWriter, r *http.Request)
 			view.MessageID, view.RunID, view.Unit, view.Candidate, view.CreatedBy = "", "", "", "", ""
 			view.PromotedFromID = ""
 			view.SourceUnavailable = true
+		}
+		key := entry.ProductID + ":" + entry.ID
+		if entry.Scope == productKnowledgeOrganization {
+			key = entry.ProductID + ":" + entry.PromotedFromID
+		}
+		if withdrawal, withdrawn := withdrawals[key]; withdrawn {
+			if view.SourceUnavailable {
+				// The reason and time are shown; who withdrew a source the caller may not read is not.
+				withdrawal.By = ""
+			}
+			view.Withdrawal = &withdrawal
 		}
 		knowledgeViews = append(knowledgeViews, view)
 	}
