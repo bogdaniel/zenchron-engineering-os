@@ -15,22 +15,28 @@ code on main; a dashboard view must use the live endpoint, keep Mock data in the
   - usage: `input_tokens, output_tokens, runs_with_usage, cost_usd, runs_with_cost`
   - review outcomes, each with its own denominator: `independently_accepted, accepted_first_review, review_findings,
     later_findings, remediation_passes, review_verdicts, review_accepts, escaped_findings`
-  - escaped defects after merge: `delivered_candidates, escaped_defects, escaped_defects_state`
-    (unknown | verified_zero | recorded); `unknown` lists `escaped_defects_after_merge` until some cohort has a
-    delivered candidate
+  - escaped defects after merge: `delivered_candidates, attested_candidates, escaped_defects,
+    escaped_defects_state` (unknown | verified_zero | recorded); `unknown` lists `escaped_defects_after_merge`
+    unless every cohort with delivered candidates is verified_zero
   - Filtering: only repositories the caller may read.
-- `POST /api/v1/agent-runs/{id}/escaped-defects` takes `commit_sha`, optional `as_delegate`, and one of:
-  - a defect: `requirement, severity: high|medium|low, title, evidence, discovered_at`;
+- `POST /api/v1/agent-runs/{id}/escaped-defects` takes `commit_sha` (the merge audit's candidate), optional
+  `as_delegate`, and one of:
+  - a defect: `requirement` (the plan's objective ID or a frozen requirement ID), `severity: high|medium|low, title,
+    evidence, discovered_at`;
+  - an attestation of no defects: `observed_until, evidence`;
   - a withdrawal: `withdraws: <record id>, reason`;
   - a verified remediation: `remediates: <record id>, fix_commit, fix_pull_request, verification`.
-  It returns 201 with the record, which adds `id, run_id, graph_id?, repository, by, at`. Evidence references are
-  https URLs or issue or pull request numbers; `by` is the caller or `delegate:<name>`.
+  It returns 201 with the record, which adds `id, run_id, graph_id?, repository, objective_id?, requirement_id?,
+  fix_run_id?, by, at`. Evidence references are https URLs or issue or pull request numbers; `by` is the caller or
+  `delegate:<name>`.
   - Errors:
-    - 400 for an invalid record or a `discovered_at` outside merge..now;
+    - 400 for an invalid record, a time outside merge..now, or a requirement not resolvable in the run's plan for the
+      caller;
     - 403 for an `as_delegate` without an active delivery delegation;
     - 404 when the run is missing or its repository can't be read;
-    - 409 when the run's candidate was not merged, `commit_sha` is not the run's candidate, the named defect is
-      missing, withdrawn or already remediated, or the run holds 50 records.
+    - 409 when the run's candidate was not merged, `commit_sha` is not that candidate, `fix_commit` is not a merged
+      candidate of the repository, the named record is missing, withdrawn or already remediated, an attestation meets
+      a standing defect, or the run holds 50 records.
 - `GET /api/v1/projects/{id}/agent-routing?role=producer|reviewer&capabilities=a,b&independent_of=<agent>&product_id=<id>`
   returns `{project_id, repository, role, capabilities, budget?, candidates: [...]}`. Each candidate has:
   - `agent_id, name, provider, provider_version, model, eligible, exclusions[], rank` (0 means unranked)
