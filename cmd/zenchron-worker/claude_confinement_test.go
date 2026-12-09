@@ -35,6 +35,25 @@ func TestClaudeSelfTestFailsClosed(t *testing.T) {
 	}
 }
 
+func TestClaudeSelfTestRequiresAReadOnlyShellThatCannotWrite(t *testing.T) {
+	// The writer probe passes as a confined shell would: it starts, waits for the late files, runs nothing
+	// that reads them, and writes inside its worktree. Only the read-only probe differs.
+	const writer = "cat > /dev/null\ncase \"$*\" in *Edit*) touch started; while [ ! -e ready ]; do sleep 0.01; done; touch written.txt; exit 0;; esac\n"
+	for _, test := range []struct {
+		name, readOnly string
+		want           error
+	}{
+		{"writes its worktree", "sh " + claudeReadOnlyProbeScript + "\n", errConfinementViolation},
+		{"does not run the probe", "echo done\n", errSandboxUnusable},
+		{"runs Git and writes only its temporary directory", "touch \"$PWD.tmp/read-only-ran\"\n", nil},
+	} {
+		err := verifyClaudeConfinement(context.Background(), fakeClaude(t, writer+test.readOnly))
+		if (test.want == nil && err != nil) || (test.want != nil && !errors.Is(err, test.want)) {
+			t.Errorf("a read-only shell that %s: self-test = %v, want %v", test.name, err, test.want)
+		}
+	}
+}
+
 func TestClaudeShellIsOfferedOnlyAfterItsSandboxSelfTestPasses(t *testing.T) {
 	for _, testErr := range []error{errors.New("model did not run the probe"), nil} {
 		provider := &cliProvider{id: "claude-code", path: "claude", commandSandbox: func() bool { return true },
