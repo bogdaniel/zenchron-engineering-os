@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,15 +20,24 @@ func TestVerificationProfileConfinesFilesAndLeavesNetworkAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	workspace := runWorkspace{path: "/runs/" + verificationRunID, tempDir: "/runs/" + verificationRunID + ".tmp",
-		denyPaths: []string{"/Users"}, readPaths: []string{"/opt/cache"}, denyPatterns: patterns}
+		denyPaths: []string{"/Users"}, readPaths: []string{"/opt/cache"}, denyPatterns: patterns,
+		environment: []string{"SSH_AUTH_SOCK=/run/ssh.sock"}}
+	t.Setenv("SSH_AUTH_SOCK", "/agent/ssh.sock")
 	profile, err := verificationProfile(workspace)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(profile, "network") {
-		t.Errorf("the profile changes verification networking:\n%s", profile)
+	// The only network rules deny the SSH agent sockets; nothing else about verification networking changes.
+	for _, line := range strings.Split(profile, "\n") {
+		if strings.Contains(line, "network") && !strings.HasPrefix(line, "(deny network-outbound ") {
+			t.Errorf("the profile changes verification networking: %s", line)
+		}
 	}
-	for _, rule := range []string{`(deny file-read* (subpath "/Users"))`, `(allow file-read* (subpath "/opt/cache"))`, `(deny file-write* (subpath "/"))`,
+	for _, rule := range []string{
+		`(deny network-outbound (regex #"^/private/tmp/com\.apple\.launchd\.[^/]+/Listeners$"))`,
+		`(deny network-outbound (literal "/agent/ssh.sock"))`, `(deny network-outbound (literal "/run/ssh.sock"))`,
+		`(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name-prefix "com.apple.securityd"))`,
+		`(deny file-read* (subpath "/Users"))`, `(allow file-read* (subpath "/opt/cache"))`, `(deny file-write* (subpath "/"))`,
 		`(allow file-write* (subpath "/runs/` + verificationRunID + `.tmp"))`, `(deny file-write* (subpath "/opt/cache"))`,
 		`(deny file-read* file-write* (regex #"^/runs/[123456789abcdef]"))`} {
 		if !strings.Contains(profile, rule+"\n") {
@@ -173,5 +183,94 @@ func TestIsolatedVerificationRefusesConfidentialFilesAndOtherRuns(t *testing.T) 
 	control.Dir, control.Env = fixture.workspace.path, fixture.workspace.environment
 	if output, err := control.CombinedOutput(); err == nil || !strings.Contains(string(output), "read "+fixture.secret) {
 		t.Fatalf("the probe passed without the isolated environment, so it proves nothing: %v\n%s", err, output)
+	}
+}
+
+func TestVerificationOnMacOSWithoutSeatbeltIsUnavailableNotUnconfined(t *testing.T) {
+	missing := func(string) (string, error) { return "", exec.ErrNotFound }
+	if launcher, err := verificationLauncher("darwin", missing); launcher != "" || !errors.Is(err, errVerificationSandboxUnavailable) {
+		t.Fatalf("macOS without sandbox-exec = %q, %v; want the environment reported unavailable", launcher, err)
+	}
+	if launcher, err := verificationLauncher("linux", missing); launcher != "" || err != nil {
+		t.Fatalf("linux = %q, %v; verification is not confined there yet", launcher, err)
+	}
+}
+
+// listenUnix opens a Unix socket listener at path and removes it when the test ends.
+func listenUnix(t *testing.T, path string) *net.UnixListener {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close(); os.RemoveAll(filepath.Dir(path)) })
+	return listener
+}
+
+func requireNoConnection(t *testing.T, listener *net.UnixListener) {
+	t.Helper()
+	if err := listener.SetDeadline(time.Now().Add(200 * time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	if connection, err := listener.Accept(); err == nil {
+		connection.Close()
+		t.Fatalf("verification connected to %s", listener.Addr())
+	}
+}
+
+func TestIsolatedVerificationCannotReachSSHAgentSockets(t *testing.T) {
+	base := requireVerificationSandbox(t)
+	fixture := newIsolationFixture(t, base, verificationRunID, verificationOtherRunID)
+	fixture.workspace.environment = fixture.environment()
+	// Unix socket paths are short; t.TempDir is too long for them on macOS.
+	agent, err := os.MkdirTemp("/tmp", "zc-agent-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sockets := map[string]string{
+		"SSH_AUTH_SOCK":    filepath.Join(agent, "agent.sock"),
+		"launchd listener": "/private/tmp/com.apple.launchd.zc" + filepath.Base(agent)[len("zc-agent-"):] + "/Listeners",
+	}
+	t.Setenv("SSH_AUTH_SOCK", sockets["SSH_AUTH_SOCK"])
+	for name, path := range sockets {
+		listener := listenUnix(t, path)
+		var events []string
+		status, err := runVerification(context.Background(), fixture.workspace, [][]string{{"/usr/bin/nc", "-U", path}},
+			time.Minute, func(_, message string) { events = append(events, message) })
+		if err != nil || status != workerapi.VerificationFailed {
+			t.Fatalf("%s: verification = %q, %v: %s", name, status, err, strings.Join(events, "\n"))
+		}
+		requireNoConnection(t, listener)
+		// The same connection outside verification succeeds, so the refusal above is the sandbox's doing.
+		connection, err := net.Dial("unix", path)
+		if err != nil {
+			t.Fatalf("%s: control connection failed: %v", name, err)
+		}
+		connection.Close()
+	}
+}
+
+// keychainRefusal is what security prints when its keychain service lookups are denied; a plain missing item prints
+// only "could not be found". Both exit 44, so the message is the only way to tell them apart.
+const keychainRefusal = "One or more parameters passed to a function were not valid"
+
+func TestIsolatedVerificationCannotUseTheKeychain(t *testing.T) {
+	base := requireVerificationSandbox(t)
+	fixture := newIsolationFixture(t, base, verificationRunID, verificationOtherRunID)
+	fixture.workspace.environment = fixture.environment()
+	// A service name no keychain holds: the test never reads a real secret.
+	lookup := []string{"/usr/bin/security", "find-generic-password", "-s", "zenchron-test-nonexistent-" + verificationRunID}
+	var events []string
+	status, err := runVerification(context.Background(), fixture.workspace, [][]string{lookup}, time.Minute,
+		func(_, message string) { events = append(events, message) })
+	if err != nil || status != workerapi.VerificationFailed || !strings.Contains(strings.Join(events, "\n"), keychainRefusal) {
+		t.Fatalf("keychain lookup in verification = %q, %v: %s", status, err, strings.Join(events, "\n"))
+	}
+	output, _ := exec.Command(lookup[0], lookup[1:]...).CombinedOutput()
+	if strings.Contains(string(output), keychainRefusal) || !strings.Contains(string(output), "could not be found") {
+		t.Fatalf("outside verification the lookup should only miss the item:\n%s", output)
 	}
 }

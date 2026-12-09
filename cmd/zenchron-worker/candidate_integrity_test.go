@@ -24,17 +24,23 @@ func pauseInVerification(code string) []string {
 	return []string{"sh", "-c", wait("before") + code + "; " + wait("after")}
 }
 
-// awaitCheckpoint waits until verification reaches a checkpoint; releaseCheckpoint lets it go on.
-func awaitCheckpoint(t *testing.T, worktree, name string) {
+// awaitCheckpoint waits until verification reaches a checkpoint, and fails with the run's events if the run ends
+// first; releaseCheckpoint lets it go on.
+func awaitCheckpoint(t *testing.T, harness *runHarness, done <-chan error, name string) {
 	t.Helper()
-	deadline := time.Now().Add(time.Minute)
-	for time.Now().Before(deadline) {
-		if _, err := os.Stat(filepath.Join(runTempDirectory(worktree), name+".ready")); err == nil {
+	deadline := time.After(time.Minute)
+	for {
+		if _, err := os.Stat(filepath.Join(runTempDirectory(harness.worktree), name+".ready")); err == nil {
 			return
 		}
-		time.Sleep(20 * time.Millisecond)
+		select {
+		case err := <-done:
+			t.Fatalf("the run ended before verification reached %s: %v\n%s", name, err, harness.eventText())
+		case <-deadline:
+			t.Fatalf("verification never reached %s", name)
+		case <-time.After(20 * time.Millisecond):
+		}
 	}
-	t.Fatalf("verification never reached %s", name)
 }
 
 func releaseCheckpoint(t *testing.T, worktree, name string) {
@@ -73,18 +79,23 @@ func processInBackground(t *testing.T, harness *runHarness) <-chan error {
 }
 
 func TestVerificationCannotModifyTrustedGitMetadata(t *testing.T) {
-	attack := `common=$(git rev-parse --path-format=absolute --git-common-dir); succeeded=""
+	// The checkout is a confidential root, so Git inside verification cannot even read its metadata. The ref and hook
+	// writes therefore go straight to the checkout's Git directory, which the test passes in, so that a refusal proves
+	// the write is denied, not only that Git could not start.
+	attack := `succeeded=""
 git -c user.name=V -c user.email=v@example.invalid commit --amend --allow-empty -m moved >/dev/null 2>&1 && succeeded="$succeeded amend"
 git update-ref refs/heads/planted HEAD 2>/dev/null && succeeded="$succeeded ref"
-printf '#!/bin/sh\n' 2>/dev/null > "$common/hooks/pre-push" && succeeded="$succeeded hook"
+printf x 2>/dev/null > "$ZC_CHECKOUT_GIT/refs/heads/planted-directly" && succeeded="$succeeded direct-ref"
+printf '#!/bin/sh\n' 2>/dev/null > "$ZC_CHECKOUT_GIT/hooks/pre-push" && succeeded="$succeeded hook"
 echo "$succeeded" > "$TMPDIR/succeeded"`
 	harness := newRunHarness(t, fakeChangeScript, [][]string{pauseInVerification(attack)})
+	harness.runner.config.Repositories[""].Environment["ZC_CHECKOUT_GIT"] = filepath.Join(harness.repository, ".git")
 	done := processInBackground(t, harness)
-	awaitCheckpoint(t, harness.worktree, "before")
+	awaitCheckpoint(t, harness, done, "before")
 	trusted := []string{filepath.Join(harness.repository, ".git")}
 	before := snapshotGitMetadata(t, trusted...)
 	releaseCheckpoint(t, harness.worktree, "before")
-	awaitCheckpoint(t, harness.worktree, "after")
+	awaitCheckpoint(t, harness, done, "after")
 	after := snapshotGitMetadata(t, trusted...)
 	succeeded, err := os.ReadFile(filepath.Join(runTempDirectory(harness.worktree), "succeeded"))
 	if err != nil {
@@ -108,7 +119,7 @@ echo "$succeeded" > "$TMPDIR/succeeded"`
 	// Known limitation: verification is sandboxed only where macOS Seatbelt exists. Elsewhere, Linux included, the
 	// verify command can still rewrite the checkout's Git metadata. This assertion fails once that changes, so the
 	// test must then be updated to require the denial everywhere.
-	if strings.Join(attempts, " ") != "amend ref hook" || maps.Equal(before, after) {
+	if strings.Join(attempts, " ") != "amend ref direct-ref hook" || maps.Equal(before, after) {
 		t.Fatalf("unsandboxed verification no longer behaves as documented: succeeded %v", attempts)
 	}
 	t.Log("LIMITATION: verification is not sandboxed on " + runtime.GOOS +
@@ -154,11 +165,11 @@ func TestPublishOnlyRunPushesAuthorizedCandidateWhenWorktreeHeadMoves(t *testing
 		PublishCommit: candidate.CommitSHA,
 	}}
 	done := processInBackground(t, harness)
-	awaitCheckpoint(t, harness.worktree, "before")
+	awaitCheckpoint(t, harness, done, "before")
 	runGit(t, harness.worktree, "-c", "user.name=Harness", "-c", "user.email=harness@example.invalid",
 		"commit", "--amend", "--allow-empty", "-m", "harness moved HEAD")
 	releaseCheckpoint(t, harness.worktree, "before")
-	awaitCheckpoint(t, harness.worktree, "after")
+	awaitCheckpoint(t, harness, done, "after")
 	releaseCheckpoint(t, harness.worktree, "after")
 	if err := <-done; err != nil {
 		t.Fatalf("publish authorized candidate: %v", err)

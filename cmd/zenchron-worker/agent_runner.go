@@ -475,7 +475,7 @@ func (runner *agentRunner) publishCandidate(
 		runner.limits.verification, reporter.emit)
 	if err != nil {
 		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
-		return failed(result, workerapi.TerminationWorkerError, "Could not prepare the isolated verification environment.")
+		return failed(result, workerapi.TerminationWorkerError, "The isolated verification environment is unavailable or could not be prepared.")
 	}
 	if result.Verification == workerapi.VerificationFailed {
 		return failed(result, workerapi.TerminationVerification, "Verification failed; the authorized candidate was not pushed.")
@@ -552,7 +552,7 @@ func (runner *agentRunner) deliver(
 		runner.limits.verification, reporter.emit)
 	if err != nil {
 		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
-		return failed(result, workerapi.TerminationWorkerError, "Could not prepare the isolated verification environment.")
+		return failed(result, workerapi.TerminationWorkerError, "The isolated verification environment is unavailable or could not be prepared.")
 	}
 	if cancelled, _ := reporter.state(); cancelled {
 		return cancelledRun(result)
