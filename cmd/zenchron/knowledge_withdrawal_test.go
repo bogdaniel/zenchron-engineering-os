@@ -61,7 +61,9 @@ func TestKnowledgeWithdrawalGatesApprovalAndSecurityHoldsDispatch(t *testing.T) 
 	corrected, revised, revoked := record("Corrected note."), record("Revised note."), record("Revoked note.")
 
 	// A proposal that froze knowledge withdrawn since cannot be approved; it stays in history as proposed.
-	stale, response := harness.propose(harness.reviewedPlan())
+	flow := saveCompilableWorkflow(t, harness, "Delegated flow")
+	products.workflows = harness.store.graphs.workflows
+	stale, response := harness.propose(`{"project_id":"` + testProjectID + `","workflow_id":"` + flow.ID + `"}`)
 	if response.StatusCode != http.StatusCreated {
 		t.Fatalf("propose: HTTP %d", response.StatusCode)
 	}
@@ -82,6 +84,23 @@ func TestKnowledgeWithdrawalGatesApprovalAndSecurityHoldsDispatch(t *testing.T) 
 	if kept.Status != planProposed || !strings.Contains(kept.ProductContext, "Corrected note.") {
 		t.Fatalf("refused approval rewrote the proposal: %#v", kept)
 	}
+	// The delegated approval path goes through the same handler and refuses it too.
+	delegation, _ := json.Marshal(planDelegation{WorkflowIDs: []string{flow.ID},
+		AgentIDs: []string{harness.profile.ID, harness.second.ID, harness.reviewer.ID}, RepositoryIDs: []string{testProjectID},
+		MaxParallel: 4, MaxPlansPerItem: 5, MaxRunsPerMonth: 50})
+	if code := harness.call(http.MethodPut, "/api/v1/products/"+productID+"/delegation", string(delegation)).Code; code != http.StatusOK {
+		t.Fatalf("delegate: HTTP %d", code)
+	}
+	// Without the refusal the first delegated pass queues the plan's source check; nothing may be queued.
+	harness.store.graphs.approveDelegated(requestAccess{})
+	harness.nothingToClaim()
+	harness.store.graphs.mu.Lock()
+	delegated := harness.store.graphs.plans[item.ID][stale.Revision-1]
+	harness.store.graphs.mu.Unlock()
+	if delegated.Status != planProposed || delegated.AutoApprovedBy != "" {
+		t.Fatalf("delegated approval of a plan with withdrawn knowledge: %#v", delegated)
+	}
+	harness.call(http.MethodDelete, "/api/v1/products/"+productID+"/delegation", "")
 
 	// A chain of three producers, so each withdrawal is followed by a dispatch decision.
 	chain := harness.planBody(unitJSON("first", unitProduce, harness.profile.ID),
@@ -99,21 +118,29 @@ func TestKnowledgeWithdrawalGatesApprovalAndSecurityHoldsDispatch(t *testing.T) 
 		t.Fatalf("correction of running knowledge: HTTP %d", response.Code)
 	}
 	harness.handOff(first, commit(5), "first")
-	second := harness.claimUnit("second")
+	// After a correction the graph goes on dispatching.
+	if second := harness.unit("second"); second.State != unitQueued {
+		t.Fatalf("correction stopped dispatch: %#v", second)
+	}
 	if response := withdraw(revoked, `{"reason":"Leaked a credential.","kind":"security"}`, "engineer", false); response.Code != http.StatusForbidden {
 		t.Fatalf("security withdrawal by a non-administrator: HTTP %d", response.Code)
 	}
 	if response := withdraw(revoked, `{"reason":"Leaked a credential.","kind":"security"}`, "admin", true); response.Code != http.StatusCreated {
 		t.Fatalf("security withdrawal: HTTP %d", response.Code)
 	}
-	harness.handOff(second, commit(6), "second")
+	// The run queued before the security withdrawal is not leased, and a change request cannot requeue held work.
+	harness.nothingToClaim()
+	changes := harness.call(http.MethodPost, "/api/v1/agent-runs/"+first.ID+"/request-changes", `{"comment":"Again."}`)
+	if changes.Code != http.StatusConflict || !strings.Contains(changes.Body.String(), "security") {
+		t.Fatalf("change request on a held graph: HTTP %d %s", changes.Code, changes.Body.String())
+	}
 	harness.nothingToClaim()
 	if third := harness.unit("third"); third.State != unitWaiting || !strings.Contains(third.Reason, revoked.ID) ||
 		!strings.Contains(third.Reason, "security") {
 		t.Fatalf("held unit: %#v", third)
 	}
-	if second := harness.unit("second"); second.State != unitCompleted {
-		t.Fatalf("recorded work was rewritten: %#v", second)
+	if first, second := harness.unit("first"), harness.unit("second"); first.State != unitCompleted || second.State != unitQueued {
+		t.Fatalf("recorded work was rewritten: %#v %#v", first, second)
 	}
 	view := request(http.MethodGet, "/api/v1/products/"+productID+"/environment", "", "engineer", false).Body.String()
 	if !strings.Contains(view, `"kind":"correction"`) || !strings.Contains(view, `"kind":"security"`) ||
