@@ -99,7 +99,9 @@ func (store *workGraphStore) visibleRepositoryOutcomesLocked(access requestAcces
 	for id, entry := range store.runs.archived {
 		if _, live := store.runs.items[id]; !live && graphIDs[entry.GraphID] && entry.Outcome != nil &&
 			sameRepository(entry.Outcome.Repository, repository) {
-			outcomes = append(outcomes, *entry.Outcome)
+			outcome := *entry.Outcome
+			outcome.SettledAt = entry.CreatedAt
+			outcomes = append(outcomes, outcome)
 		}
 	}
 	return outcomes

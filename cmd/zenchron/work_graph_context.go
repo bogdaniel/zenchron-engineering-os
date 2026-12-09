@@ -6,6 +6,7 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
@@ -324,7 +325,7 @@ func (store *workGraphStore) plannerContext(runID, repository string) string {
 				context.WriteString("\n\n" + plan.WorkflowGuidance + "\n")
 			}
 			// Graph lock, then run lock: the existing order.
-			writeFailureLessons(&context, failureLessons(store.runs.repositoryOutcomes(repository)))
+			writePlanningLessons(&context, store.repositoryLessonsLocked(proposerAccess(plan), repository, time.Now().UTC()))
 			if plan.RecommendedStrategy != "" {
 				fmt.Fprintf(&context, "\nRecommended team shape: %s (%s). A larger shape needs \"shape_reason\" stating which "+
 					"responsibilities are independent and why; without it the plan is refused.\n", plan.RecommendedStrategy,
