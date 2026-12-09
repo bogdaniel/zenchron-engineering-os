@@ -15,7 +15,20 @@ code on main; a dashboard view must use the live endpoint, keep Mock data in the
   - usage: `input_tokens, output_tokens, runs_with_usage, cost_usd, runs_with_cost`
   - review outcomes, each with its own denominator: `independently_accepted, accepted_first_review, review_findings,
     later_findings, remediation_passes, review_verdicts, review_accepts, escaped_findings`
+  - escaped defects after merge: `delivered_candidates, escaped_defects, escaped_defects_state` (known | unknown);
+    `unknown` lists `escaped_defects_after_merge` until some cohort has a delivered candidate
   - Filtering: only repositories the caller may read.
+- `POST /api/v1/agent-runs/{id}/escaped-defects` takes `{commit_sha, severity: high|medium|low, title, evidence,
+  as_delegate?}` or a withdrawal `{commit_sha, withdraws: <record id>, reason, as_delegate?}` and returns 201 with the
+  record `{id, run_id, repository, commit_sha, severity?, title?, evidence?, withdraws?, reason?, by, at}`.
+  - `evidence` is an https URL or an issue or pull request number (`#412` or `412`); `by` is the caller or
+    `delegate:<name>`.
+  - Errors:
+    - 400 for an invalid record;
+    - 403 for an `as_delegate` without an active delivery delegation;
+    - 404 when the run is missing or its repository can't be read;
+    - 409 when the run's candidate was not merged, `commit_sha` is not the run's candidate, the withdrawn record is
+      missing or already withdrawn, or the run holds 50 records.
 - `GET /api/v1/projects/{id}/agent-routing?role=producer|reviewer&capabilities=a,b&independent_of=<agent>&product_id=<id>`
   returns `{project_id, repository, role, capabilities, budget?, candidates: [...]}`. Each candidate has:
   - `agent_id, name, provider, provider_version, model, eligible, exclusions[], rank` (0 means unranked)
