@@ -49,7 +49,7 @@ export function ProposalApproval({ story, proposal, workItems, blocked, blockedD
         return <li key={id}><code title={id}>{shortID(id)}</code> {requirement ? requirementStatement(requirement) : id}
           {' · '}{revisionChange(story, proposal, id, target)}</li>;
       })}</ul>
-    <Button size="compact-xs" color="teal" variant="light" loading={saving === 'approve'} aria-describedby={blockedDescription}
+    <Button className="story-proposal-approve" size="compact-xs" color="teal" variant="light" loading={saving === 'approve'} aria-describedby={blockedDescription}
       disabled={Boolean(saving) || blocked || !effect}
       aria-label={`Approve proposal: ${proposal.title}${effect ? ` (${effect})` : ''}`}
       onClick={() => onApprove(target?.id ?? '')}>

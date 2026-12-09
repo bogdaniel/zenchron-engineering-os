@@ -105,14 +105,14 @@ function ProposalCard({ story, proposal, onSaved, workItems }:
         aria-label={`Reject proposal: ${proposal.title}`} onClick={() => void act('reject', () => patch({ status: 'rejected' }))}>
         Reject</Button>
       {others.length > 0 && <>
-        <Select size="xs" aria-label={`Merge ${proposal.title} into`} placeholder="Merge into…" value={mergeInto || null}
+        <Select className="story-proposal-choice" size="xs" aria-label={`Merge ${proposal.title} into`} placeholder="Merge into…" value={mergeInto || null}
           data={others.map((other) => ({ value: other.id, label: other.title }))} onChange={(value) => setMergeInto(value ?? '')} />
         <Button size="compact-xs" variant="subtle" disabled={!mergeInto || Boolean(saving)} loading={saving === 'merge'}
           aria-label={`Merge proposal: ${proposal.title}`}
           onClick={() => void act('merge', () => patch({ status: 'merged', merged_into: mergeInto }))}>Merge</Button>
       </>}
       {proposal.requirement_ids.length > 1 && <>
-        <MultiSelect size="xs" aria-label={`Requirements to split from ${proposal.title}`} placeholder={splitIDs.length ? undefined : 'Split requirements…'}
+        <MultiSelect className="story-proposal-choice" size="xs" aria-label={`Requirements to split from ${proposal.title}`} placeholder={splitIDs.length ? undefined : 'Split requirements…'}
           value={splitIDs} data={proposal.requirement_ids.map((id) => ({ value: id, label: statement(id) }))}
           onChange={setSplitIDs} />
         <Button size="compact-xs" variant="subtle" loading={saving === 'split'} onClick={() => void act('split', split)}
