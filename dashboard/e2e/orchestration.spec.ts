@@ -254,8 +254,8 @@ for (const viewport of viewports) {
         remediation_passes: 0, decisions_requested: 0, decisions_resolved: 0, human_actions: 1,
         human_actions_complete: false, max_concurrency: 1, input_tokens: 5000, output_tokens: 300, cost_usd: 0.25,
         runs_with_usage: 2, runs_with_cost: 1, model_runs: 2, cached_input_tokens: 4000, runs_with_cached_input: 2,
-        context_bytes: 9000, attempts_with_context: 2, repeated_contexts: 0, attempts_with_context_pack: 2,
-        reused_context_packs: 1, unknown: ['cost_usd_for_some_runs'] },
+        context_bytes: 9000, attempts_with_context: 2, repeated_contexts: 0, attempts_with_context_pack: 0,
+        reused_context_packs: 0, unknown: ['cost_usd_for_some_runs'] },
       publication_authority: { source_run_id: 'publish-run', graph_id: graphID, graph_revision: 3, plan_revision: 1,
         plan_hash: 'h', commit_sha: 'c'.repeat(40), by: 'delegate:Claude Code (agent)', at: now, attempt: 2 },
     })));
@@ -269,7 +269,7 @@ for (const viewport of viewports) {
     await expect(report).toContainText('4000 of the input tokens · reported on 2 of 2 model runs');
     await expect(report).toContainText('$0.2500 (partial: not every model run reported a cost) · cost reported on 1 of 2 model runs');
     await expect(report).toContainText('9000 bytes over 2 attempts · 0 repeated byte-identical');
-    await expect(report).toContainText('1 reused of 2 attempts with a pack');
+    await expect(report).toContainText('No attempt received a ContextPack');
     await expect(report).toContainText('cost for some runs');
     const authority = report.getByLabel('Recorded publication authorization');
     await expect(authority).toContainText('authorized for candidate');
@@ -898,8 +898,9 @@ const routingFixture = { project_id: projectID, repository: 'github.com/acme/pla
   budget: { product_id: objective.product_id, monthly_budget_usd: 100, spent_known_usd: 20, unknown_cost_runs: 2,
     remaining_usd: 80, runs_this_month: 7 },
   candidates: [
-    { agent_id: reviewerID, name: 'Claude reviewer', provider: 'claude-code', eligible: false,
-      exclusions: ['profile cannot write code (code.write)'], rank: 0, evidence: 'insufficient', runs: 0, cost_state: 'unknown' },
+    // The control plane omits rank for unranked candidates (omitempty).
+    { agent_id: reviewerID, name: 'Claude reviewer', provider: 'claude-code', model: '', eligible: false,
+      exclusions: ['profile cannot write code (code.write)'], evidence: 'insufficient', runs: 0, cost_state: 'unknown', reason: '' },
     { agent_id: writerID, name: 'Codex engineer', provider: 'codex-cli', provider_version: '0.173.0', eligible: true,
       exclusions: null, rank: 1, evidence: 'insufficient', runs: 2, cost_state: 'unknown', reason: 'only eligible profile' },
   ] };
@@ -952,6 +953,10 @@ test('Mock plan shows sample strategy and routing without calling the routing AP
   await expect(routing).toContainText('Codex engineer');
   await expect(routing).toContainText('cost unknown');
   await expect(routing).toContainText('not eligible: profile cannot write code');
+  await routing.getByText('Reviewer', { exact: true }).click();
+  await expect(routing.getByRole('list', { name: 'Routing for the reviewer role' }).getByRole('listitem').first())
+    .toContainText('#1 Read-only reviewer');
+  await expect(routing).toContainText('not eligible: profile may write code');
   expect(calls).toEqual([]);
 });
 
@@ -969,9 +974,9 @@ for (const viewport of viewports) {
     if (viewport.width < 700) {
       await panel.getByRole('tablist', { name: 'Work graph sections' }).getByRole('tab', { name: 'Units' }).click();
     }
-    const reviewHold = panel.getByRole('status', { name: 'review-api is held' });
+    const reviewHold = panel.getByRole('status', { name: /^review-api is held: knowledge kn-7/ });
     await expect(reviewHold).toHaveText('Held knowledge kn-7 this plan froze was withdrawn for security; propose and approve a new plan.');
-    await expect(panel.getByRole('status', { name: 'integrate is held' })).toBeVisible();
+    await expect(panel.getByRole('status', { name: /^integrate is held/ })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await reviewHold.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`security-hold-${viewport.name}.png`) });

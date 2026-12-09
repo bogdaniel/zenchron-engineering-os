@@ -58,7 +58,7 @@ const samplePlan: ObjectivePlan = { objective_id: sampleObjectiveID, revision: 1
   shape_reason: 'The API and UI changes are owned by different paths and were verified independent.' };
 
 /** Sample routing for Mock: one ranked profile, one with insufficient evidence and unknown cost, one excluded. */
-export const sampleRouting: Routing = { project_id: 'preview-project', role: 'producer',
+const sampleProducers: Routing = { project_id: 'preview-project', role: 'producer',
   budget: { product_id: 'preview-product', monthly_budget_usd: 200, spent_known_usd: 42.5, unknown_cost_runs: 3,
     remaining_usd: 157.5, runs_this_month: 18, max_runs_per_month: 100 },
   candidates: [
@@ -72,6 +72,14 @@ export const sampleRouting: Routing = { project_id: 'preview-project', role: 'pr
       exclusions: ['profile cannot write code (code.write)'], rank: 0, evidence: 'insufficient', runs: 0, cost_state: 'unknown',
       reason: '' },
   ] };
+
+/** Sample routing for both roles: a reviewer must not write code and must be independent of the producer. */
+export const sampleRouting = { producer: sampleProducers, reviewer: { ...sampleProducers, role: 'reviewer',
+  candidates: [
+    { ...sampleProducers.candidates[2], eligible: true, exclusions: [], rank: 1, evidence: 'limited', runs: 9,
+      first_attempt_success_rate: 0.89, reason: 'read-only profile independent of the producer' },
+    { ...sampleProducers.candidates[0], eligible: false, exclusions: ['profile may write code'], rank: 0, reason: '' },
+  ] } } satisfies Record<'producer' | 'reviewer', Routing>;
 
 /** Sample plans and one sample work graph. Mock performs no operations, so every control is off with the reason. */
 export function useMockOrchestration(objectiveID?: string): OrchestrationSource {

@@ -26,7 +26,9 @@ type Cohort = Evaluation['cohorts'][number];
 async function loadEvaluation(): Promise<Evaluation> {
   const response = await fetch('/api/v1/agent-evaluations');
   if (!response.ok) throw new Error(`${response.status}: ${(await response.text()).trim() || 'evaluation request failed'}`);
-  return evaluationSchema.parse(await response.json());
+  const parsed = evaluationSchema.safeParse(await response.json());
+  if (!parsed.success) throw new Error('the control plane answered with an unexpected shape');
+  return parsed.data;
 }
 
 const ratio = (count: number, of: number) => of === 0 ? 'none recorded' : `${count} of ${of}`;
@@ -56,7 +58,8 @@ function CohortCard({ cohort }: { cohort: Cohort }) {
         {terminations && ` · ${terminations}`}</dd>
       <dt>First-attempt success</dt><dd>{ratio(cohort.first_attempt_succeeded, cohort.runs)}</dd>
       <dt>Verification</dt><dd>{cohort.verification_passed} passed · {cohort.verification_failed} failed</dd>
-      <dt>Median active time</dt><dd>{cohort.runs === 0 ? 'unknown' : `${Math.round(cohort.median_active_seconds)} s`}</dd>
+      {/* The median is over timed runs only and is 0 when none was timed; the response has no timed-run count. */}
+      <dt>Median active time</dt><dd>{cohort.median_active_seconds > 0 ? `${Math.round(cohort.median_active_seconds)} s` : 'unknown'}</dd>
       <dt>Independent review</dt><dd>{ratio(cohort.independently_accepted, cohort.reviewed_units)} units accepted ·{' '}
         {ratio(cohort.accepted_first_review, cohort.reviewed_units)} on first review · {cohort.review_findings} findings ·{' '}
         {cohort.remediation_passes} remediation passes · {cohort.later_findings} found later</dd>

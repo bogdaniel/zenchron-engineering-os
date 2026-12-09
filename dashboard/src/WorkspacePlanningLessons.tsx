@@ -22,7 +22,9 @@ type Action = 'suppress' | 'correct' | 'restore';
 async function loadLessons(repository: string): Promise<PlanningLessons> {
   const response = await fetch(`/api/v1/planning-lessons?${new URLSearchParams({ repository })}`);
   if (!response.ok) throw new Error(`${response.status}: ${(await response.text()).trim() || 'lessons request failed'}`);
-  return lessonsSchema.parse(await response.json());
+  const parsed = lessonsSchema.safeParse(await response.json());
+  if (!parsed.success) throw new Error('the control plane answered with an unexpected shape');
+  return parsed.data;
 }
 
 function LessonOverride({ repository, lesson }: { repository: string; lesson: Lesson }) {
@@ -71,14 +73,15 @@ function LessonOverride({ repository, lesson }: { repository: string; lesson: Le
 
 export function LessonList({ lessons, editable }: { lessons: PlanningLessons; editable: boolean }) {
   if (lessons.lessons.length === 0) return <p>No recurring failures or review lessons are recorded for this repository yet.</p>;
-  return <ul className="planning-lessons" aria-label={`Planning lessons for ${lessons.repository}`}>{lessons.lessons.map((lesson) =>
+  return <>{editable && <small className="planning-lessons-note">Suppress, correct and restore need an administrator
+    where access is enforced; others see the refusal.</small>}<ul className="planning-lessons" aria-label={`Planning lessons for ${lessons.repository}`}>{lessons.lessons.map((lesson) =>
     <li key={lesson.id}>
       <div><Badge variant="light" size="sm">{lesson.status}</Badge> <span>{lesson.line}</span></div>
       <small>{lesson.latest_at ? `Latest occurrence ${new Date(lesson.latest_at).toLocaleString()}` : 'Occurrence time not recorded'}</small>
       {lesson.override && <small>{lesson.override.action} by {authorName(lesson.override.by)} · {new Date(lesson.override.at).toLocaleString()}
         {' · '}{lesson.override.reason}{lesson.override.advice ? ` · advice: ${lesson.override.advice}` : ''}</small>}
       {editable && <LessonOverride repository={lessons.repository} lesson={lesson} />}
-    </li>)}</ul>;
+    </li>)}</ul></>;
 }
 
 /** Lessons Zenchron gives planners for one of the product's repositories, with administrator overrides. */

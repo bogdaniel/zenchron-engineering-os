@@ -7,7 +7,7 @@ import { z } from 'zod';
 const candidateSchema = z.object({
   agent_id: z.string(), name: z.string(), provider: z.string(), provider_version: z.string().optional(),
   model: z.string().optional(), eligible: z.boolean(), exclusions: z.array(z.string()).nullish().transform((v) => v ?? []),
-  rank: z.number(), evidence: z.string(), runs: z.number(), first_attempt_success_rate: z.number().optional(),
+  rank: z.number().optional().default(0), evidence: z.string(), runs: z.number(), first_attempt_success_rate: z.number().optional(),
   cost_state: z.enum(['known', 'partial', 'unknown']), mean_known_cost_usd: z.number().optional(),
   median_active_seconds: z.number().optional(), reason: z.string().optional().default(''),
 });
@@ -23,9 +23,11 @@ type Role = 'producer' | 'reviewer';
 
 async function loadRouting(projectID: string, role: Role, productID?: string): Promise<Routing> {
   const query = new URLSearchParams({ role, ...(productID ? { product_id: productID } : {}) });
-  const response = await fetch(`/api/v1/projects/${projectID}/agent-routing?${query}`);
+  const response = await fetch(`/api/v1/projects/${encodeURIComponent(projectID)}/agent-routing?${query}`);
   if (!response.ok) throw new Error(`${response.status}: ${(await response.text()).trim() || 'routing request failed'}`);
-  return routingSchema.parse(await response.json());
+  const parsed = routingSchema.safeParse(await response.json());
+  if (!parsed.success) throw new Error('the control plane answered with an unexpected shape');
+  return parsed.data;
 }
 
 const money = (value: number) => `$${value.toFixed(2)}`;
@@ -71,7 +73,9 @@ export function RoutingTable({ routing }: { routing: Routing }) {
 }
 
 /** Explains which profiles Zenchron would route a role to in a repository, and why the others are excluded. */
-export function AgentRouting({ projectID, productID, sample }: { projectID: string; productID?: string; sample?: Routing }) {
+export function AgentRouting({ projectID, productID, sample }: {
+  projectID: string; productID?: string; sample?: Record<Role, Routing>;
+}) {
   const [role, setRole] = useState<Role>('producer');
   const query = useQuery({ queryKey: ['agent-routing', projectID, role, productID],
     queryFn: () => loadRouting(projectID, role, productID), enabled: !sample && Boolean(projectID), retry: false });
@@ -82,7 +86,7 @@ export function AgentRouting({ projectID, productID, sample }: { projectID: stri
     </div>
     <p className="work-unit-reason">Capability, independence, readiness and budget decide eligibility first; only eligible
       profiles are ranked by recorded outcomes. This is a recommendation; the approved plan's assignment governs.</p>
-    {sample ? <RoutingTable routing={{ ...sample, role }} />
+    {sample ? <RoutingTable routing={sample[role]} />
       : query.isLoading ? <p role="status">Loading routing recommendation…</p>
         : query.isError ? <p role="alert">Could not load routing: {query.error.message}</p>
           : query.data && <RoutingTable routing={query.data} />}

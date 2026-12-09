@@ -272,7 +272,8 @@ function ReportDetails({ loaded }: { loaded: LoadedReport }) {
         : `${metrics.context_bytes} bytes over ${metrics.attempts_with_context ?? 'unknown'} attempts`}
         {metrics.repeated_contexts === undefined ? '' : ` · ${metrics.repeated_contexts} repeated byte-identical`}</dd>
       <dt>ContextPack reuse</dt><dd>{metrics.attempts_with_context_pack === undefined ? 'Unknown'
-        : `${metrics.reused_context_packs ?? 'unknown'} reused of ${metrics.attempts_with_context_pack} attempts with a pack`}</dd>
+        : metrics.attempts_with_context_pack === 0 ? 'No attempt received a ContextPack'
+          : `${metrics.reused_context_packs ?? 'unknown'} reused of ${metrics.attempts_with_context_pack} attempts with a pack`}</dd>
       <dt>Pull request</dt><dd>{report.pull_request_url ? <a href={report.pull_request_url} target="_blank" rel="noreferrer">{report.pull_request_url}</a> : 'Not observed'}</dd>
     </dl>
     {unknown.size > 0 && <p className="objective-delivery-unknown">Unknown or incomplete: {Array.from(unknown)
