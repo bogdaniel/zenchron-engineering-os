@@ -75,3 +75,19 @@ func TestUnfinishedAcceptanceIsNotAcceptance(t *testing.T) {
 		t.Fatal("a produce unit without reviewers carries review evidence")
 	}
 }
+
+// A peer reviewer's finding on the same candidate is that reviewer's judgement, not a defect escaping to a later stage.
+func TestPeerReviewFindingIsNotAnEscape(t *testing.T) {
+	graph := &workGraph{Status: graphCompleted, Units: []workUnit{
+		{planUnit: planUnit{Key: "api", Kind: unitProduce}, RunIDs: []string{"p1"}},
+		{planUnit: planUnit{Key: "first", Kind: unitReview, DependsOn: []string{"api"}}, RunIDs: []string{"r1"}, Verdict: "accept"},
+		{planUnit: planUnit{Key: "second", Kind: unitReview, DependsOn: []string{"api"}}, RunIDs: []string{"r2"}, Verdict: "block"},
+	}, Messages: []graphMessage{
+		{Type: messageStateUpdate, From: "first", Body: acceptedCandidateNote + "abc."},
+		{Type: messageFinding, From: "second", To: []string{"api"}},
+		{Type: messageFinding, From: "operator", To: []string{"api"}},
+	}}
+	if escaped := graph.unitEvidence(map[string]agentRun{})["r1"].EscapedFindings; escaped != 1 {
+		t.Fatalf("escaped findings = %d, want only the operator's", escaped)
+	}
+}

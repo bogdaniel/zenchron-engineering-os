@@ -82,8 +82,9 @@ func (store *workGraphStore) planningLessons(w http.ResponseWriter, r *http.Requ
 }
 
 // overrideLesson answers POST /api/v1/planning-lessons/overrides with {"repository", "lesson", "action", "advice",
-// "reason"}. Anyone who may read the repository may suppress, correct or restore one of its current lessons; the
-// decision is recorded with who made it and why.
+// "reason"}. Overrides change what every planner of the repository reads, so when access is enforced only an
+// administrator who may read the repository may suppress, correct or restore one of its current lessons; the decision
+// is recorded with who made it and why.
 func (store *workGraphStore) overrideLesson(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Repository string `json:"repository"`
@@ -101,6 +102,9 @@ func (store *workGraphStore) overrideLesson(w http.ResponseWriter, r *http.Reque
 	switch {
 	case input.Repository == "" || !access.allows(input.Repository):
 		http.NotFound(w, r)
+		return
+	case access.enforced && !access.admin:
+		http.Error(w, "only an administrator may override planning lessons", http.StatusForbidden)
 		return
 	case !slices.Contains([]string{lessonSuppress, lessonCorrect, lessonRestore}, input.Action):
 		http.Error(w, "action must be suppress, correct or restore", http.StatusBadRequest)

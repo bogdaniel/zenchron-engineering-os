@@ -67,8 +67,8 @@ func (graph *workGraph) producerEvidence(unit *workUnit, runs map[string]agentRu
 	return evidence
 }
 
-// escapedFindings counts findings on the reviewed work, from any other source, that arrived while the reviewer's
-// acceptance stood. A new handoff of the reviewed work, or the reviewer's own block, ends the acceptance. A reviewer of
+// escapedFindings counts findings on the reviewed work that a later stage reported while the reviewer's acceptance
+// stood; a peer reviewer of the same target judges the same candidate and is not a later stage. A new handoff of the reviewed work, or the reviewer's own block, ends the acceptance. A reviewer of
 // the integrated candidate covers every produce unit, since findings on it go to them.
 func (graph *workGraph) escapedFindings(reviewer *workUnit) int {
 	covered := []string{reviewer.DependsOn[0]}
@@ -79,7 +79,10 @@ func (graph *workGraph) escapedFindings(reviewer *workUnit) int {
 	}
 	accepted, escaped := false, 0
 	for _, message := range graph.Messages {
+		peer := graph.unit(message.From)
 		switch {
+		case peer != nil && peer.Kind == unitReview && peer.DependsOn[0] == reviewer.DependsOn[0] && peer.Key != reviewer.Key:
+			continue
 		case message.From == reviewer.Key && message.Type == messageStateUpdate &&
 			strings.HasPrefix(message.Body, acceptedCandidateNote):
 			accepted = true

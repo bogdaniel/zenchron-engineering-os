@@ -120,10 +120,14 @@ func TestPlanningLessonOverrides(t *testing.T) {
 		}
 	}
 	outsider := requestAccess{enforced: true, user: "dev", repositories: []string{"github.com/acme/other"}}
+	reader := requestAccess{enforced: true, user: "dev", repositories: []string{"github.com/acme/platform"}}
 	suppress := `{"repository":"github.com/acme/platform","lesson":"failure:integration_conflict","action":"suppress",` +
 		`"reason":"the conflicts came from a one-off migration"}`
 	if response := override(outsider, suppress); response.Code != http.StatusNotFound {
 		t.Fatalf("another repository's caller: HTTP %d", response.Code)
+	}
+	if response := override(reader, suppress); response.Code != http.StatusForbidden {
+		t.Fatalf("a non-administrator reader: HTTP %d", response.Code)
 	}
 	if response := override(open, suppress); response.Code != http.StatusCreated {
 		t.Fatalf("suppress: HTTP %d %s", response.Code, response.Body)
@@ -136,7 +140,7 @@ func TestPlanningLessonOverrides(t *testing.T) {
 	if response := override(open, correct); response.Code != http.StatusCreated {
 		t.Fatalf("correct: HTTP %d %s", response.Code, response.Body)
 	}
-	if !strings.Contains(prompt(), "failure:integration_conflict: keep schema migrations in their own unit (corrected by") {
+	if !strings.Contains(prompt(), "failure:integration_conflict: keep schema migrations in their own unit (corrected by an operator)") {
 		t.Fatalf("the correction did not supersede the suppression:\n%s", prompt())
 	}
 	request := withRequestAccess(httptest.NewRequest(http.MethodGet,

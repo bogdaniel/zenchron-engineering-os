@@ -46,8 +46,9 @@ type runOutcome struct {
 	ActiveSeconds float64          `json:"active_seconds"`
 	TimedAttempts int              `json:"timed_attempts"`
 	Usage         *workerapi.Usage `json:"usage,omitempty"`
-	// SettledAt is the run's last change; lessons use it for freshness. Zero for outcomes recorded before it existed.
-	SettledAt time.Time `json:"settled_at,omitzero"`
+	// SettledAt dates the outcome for lesson freshness: a live run's last change, or an archived run's creation as
+	// recorded in its index entry. Not stored, so the index format gains no field for it.
+	SettledAt time.Time `json:"-"`
 	// Review is what the run's finished WorkGraph recorded about its unit (#820); absent for direct runs, for runs
 	// archived before it was recorded, and while the graph is unfinished.
 	Review *unitEvidence `json:"review,omitempty"`

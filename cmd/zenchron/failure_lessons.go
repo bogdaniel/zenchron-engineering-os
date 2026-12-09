@@ -223,7 +223,8 @@ func judgeLessons(lessons []planningLesson, overrides []lessonOverride, now time
 			lesson.Status = lessonSuppressed
 		case lesson.Override.Action == lessonCorrect && lesson.Status == lessonActive:
 			lesson.Status = lessonCorrected
-			lesson.Line = fmt.Sprintf("- %s: %s (corrected by %s)", lesson.ID, lesson.Override.Advice, lesson.Override.By)
+			// Who corrected it stays in the record; the planner reads only the advice.
+			lesson.Line = fmt.Sprintf("- %s: %s (corrected by an operator)", lesson.ID, lesson.Override.Advice)
 		}
 	}
 	slices.SortFunc(lessons, func(a, b planningLesson) int { return cmp.Compare(a.ID, b.ID) })
@@ -258,8 +259,8 @@ func (store *workGraphStore) repositoryLessonsLocked(repository string, now time
 	return judgeLessons(lessons, overrides, now)
 }
 
-// repositoryOutcomes returns the recorded outcomes of live and archived runs of repository. An archived outcome
-// recorded before settle times were kept is dated by its run's creation.
+// repositoryOutcomes returns the recorded outcomes of live and archived runs of repository. An archived outcome is
+// dated by its run's creation, the time its index entry records.
 func (store *agentRunStore) repositoryOutcomes(repository string) []runOutcome {
 	store.mu.Lock()
 	defer store.mu.Unlock()
@@ -272,7 +273,7 @@ func (store *agentRunStore) repositoryOutcomes(repository string) []runOutcome {
 	for id, entry := range store.archived {
 		if _, live := store.items[id]; !live && entry.Outcome != nil && sameRepository(entry.Outcome.Repository, repository) {
 			outcome := *entry.Outcome
-			outcome.SettledAt = cmp.Or(outcome.SettledAt, entry.CreatedAt)
+			outcome.SettledAt = entry.CreatedAt
 			outcomes = append(outcomes, outcome)
 		}
 	}

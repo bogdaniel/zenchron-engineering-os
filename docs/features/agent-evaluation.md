@@ -53,7 +53,8 @@ flowchart LR
     person) and `remediation_passes` (attempts that followed a finding);
   - review units with a verdict: `review_verdicts` (denominator), `review_accepts`, and `escaped_findings` with
     `reviews_with_escaped_findings`: findings another source reported on the reviewed work while the reviewer's
-    acceptance stood (until a new handoff or the reviewer's own block). A reviewer of the integrated candidate covers
+    acceptance stood (until a new handoff or the reviewer's own block); a peer reviewer of the same target is not a later
+    stage, so its findings are not counted. A reviewer of the integrated candidate covers
     every produce unit.
 - `unknown` names what is not measured: escaped defects after merge (no recorded source), human supervision minutes,
   review evidence of unfinished graphs and of runs archived before it was recorded, and task classes finer than role
@@ -93,7 +94,8 @@ only `active` and `corrected` lessons reach planners:
 - `suppressed` / `corrected`: `POST /api/v1/planning-lessons/overrides` with `repository`, `lesson`, `action`
   (`suppress`, `correct` with `advice`, or `restore`) and a `reason` records who decided what and why. Overrides
   are append-only and repository-scoped; the latest per lesson holds. A correction replaces the line of a lesson that
-  would otherwise reach planners. The caller must be able to read the repository, and the lesson must currently exist.
+  would otherwise reach planners. The caller must be able to read the repository and, when access is enforced, be an administrator (403 otherwise); the
+  lesson must currently exist. Planners see the corrected advice, not who corrected it.
 - `GET /api/v1/planning-lessons?repository=<remote>` lists every lesson with its status and latest override.
 
 ## Routing recommendations
