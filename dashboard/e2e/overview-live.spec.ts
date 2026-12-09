@@ -205,7 +205,7 @@ test('dashboard displays the connected control plane and local worker', async ({
   await expect(page.locator('.workflow-overview-canvas .react-flow__edge')).toHaveCount(6);
   await expect(page.locator('.workflow-overview-canvas .react-flow__attribution')).toBeHidden();
   await expect(page.locator('.workflow-overview-canvas.stages-complete')).toHaveCount(0);
-  await expect(page.locator('.workflow-node.trigger .workflow-node-icon svg')).toHaveCSS('width', '28px');
+  await expect(page.locator('.workflow-node.trigger .workflow-node-icon svg')).toHaveCSS('width', '16px');
   await expect(page.locator('.workflow-overview-canvas .react-flow__edge-path').first()).toHaveAttribute('marker-end', /url/);
   const workflowSummary = page.locator('.workflow-overview-canvas');
   await expect(workflowSummary).toHaveAttribute('aria-label', /6 stages summarize 9 components/);
@@ -445,4 +445,34 @@ test('Live Overview health details end in an ellipsis and keep their full text i
   await expect(details.first()).toHaveText('Branch protection is not connected');
   await expect(details.first()).toHaveAttribute('title', 'Branch protection is not connected');
   for (const detail of await details.all()) await expect(detail).toHaveCSS('text-overflow', 'ellipsis');
+});
+
+test('Live Code Review and Sprint Timeline headings share a line and the PR title stays whole on short screens', async ({ page }) => {
+  // 841-899px tall laptops get the 220px bottom row, where a long diff used to squeeze the PR title.
+  await page.setViewportSize({ width: 1536, height: 864 });
+  await useLiveSession(page);
+  const runID = 'd'.repeat(32);
+  await page.route('**/api/v1/agent-runs', (route) => route.fulfill(json([{
+    id: runID, agent_id: 'a'.repeat(32), agent_name: 'Zenchron integrator', project_id: 'b'.repeat(32), project_name: 'Nova',
+    worker_id: 'c'.repeat(32), worker_name: 'Mac', branch: `zenchron/agent-run/${runID}`, base_branch: 'main',
+    prompt: 'Product Workspace Engineering Intelligence with a title long enough to truncate', status: 'succeeded',
+    pull_request_number: 795, attempts: 1, created_at: ago(5), updated_at: ago(1), review_comments: [], diff_available: true,
+  }])));
+  const added = Array.from({ length: 40 }, (_, index) => `+const line${index} = ${index};`).join('\n');
+  await page.route(`**/api/v1/agent-runs/${runID}/diff`, (route) => route.fulfill(json({
+    run_id: runID, diff: `diff --git a/x.ts b/x.ts\n--- a/x.ts\n+++ b/x.ts\n@@ -1,0 +1,40 @@\n${added}\n`, truncated: false,
+  })));
+  await page.goto('/');
+
+  const title = page.locator('.review-panel h4');
+  await expect(title).toHaveText(/^Zenchron integrator · Product Workspace/);
+  const clipping = await title.evaluate((element) => element.scrollHeight - element.clientHeight);
+  expect(clipping, 'the PR title keeps its full line height').toBeLessThanOrEqual(0);
+
+  const top = (selector: string) => page.locator(selector).evaluate((element) => element.getBoundingClientRect().top);
+  const reviewIcon = await top('.review-panel .shared-panel-heading .section-icon');
+  expect(await top('.timeline-panel .shared-panel-heading .section-icon')).toBeCloseTo(reviewIcon, 0);
+  const reviewTitle = await top('.review-panel .shared-panel-heading h3');
+  expect(await top('.timeline-panel .shared-panel-heading h3')).toBeCloseTo(reviewTitle, 0);
+  expect(await top('.timeline-panel .shared-panel-heading .text-link')).toBeCloseTo(reviewTitle, 0);
 });

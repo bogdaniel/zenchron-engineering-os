@@ -79,15 +79,14 @@
 .timeline-panel { grid-column: span 5; min-height: 230px; }
 .analytics-panel { grid-column: span 3; min-height: 230px; }
 .overview-layout .panel-heading { min-height: 36px; }
-.overview-layout .timeline-panel .panel-heading > div:first-child { align-items: flex-start; }
+/* Code Review and Sprint Timeline headings share one top line, as in the mock: the icon is centred on the title and
+   the link sits on the title row, whether or not the panel has a description. The heading takes the title's font size
+   so that 1lh is the title's line box. */
+.overview-layout :is(.review-panel, .timeline-panel) .shared-panel-heading { align-items: flex-start; font-size: var(--panel-heading-size); }
+.overview-layout :is(.review-panel, .timeline-panel) .shared-panel-heading > div:first-child { align-items: flex-start; }
+.overview-layout :is(.review-panel, .timeline-panel) .shared-panel-heading .section-icon { margin-block: calc((1lh - 26px) / 2); }
+.overview-layout :is(.review-panel, .timeline-panel) .shared-panel-heading .text-link { line-height: 1lh; }
 .overview-layout .timeline-panel .shared-panel-heading p { margin-top: 2px; }
-.overview-layout .timeline-panel .section-icon { transform: translateY(-1px); }
-@media (min-height: 850px) {
-  .overview-layout .timeline-panel .section-icon { transform: translateY(-4px); }
-}
-@media (min-height: 850px) and (max-width: 1600px) {
-  .overview-layout .timeline-panel .section-icon { transform: translateY(-1px); }
-}
 .violet-icon { color: #c099ff; }
 .muted-tag {
   padding: 4px 7px;
@@ -151,8 +150,11 @@
 .overview-layout .workflow-overview-canvas .workflow-node { min-height: 58px; padding: 8px 12px; column-gap: 24px; }
 .overview-layout .workflow-overview-canvas .workflow-node-icon { width: 24px; height: 24px; background: transparent; border-radius: 0; }
 .overview-layout .workflow-overview-canvas .workflow-node-icon svg { width: 28px; height: 28px; }
-.overview-layout .workflow-node.trigger .workflow-node-icon { border: 1px solid #52729b; border-radius: 50%; background: #183451; }
-.overview-layout .workflow-node.trigger .workflow-node-icon svg { transform: translate(-4.75px, -3px); }
+/* The mock's Trigger badge: a green play triangle centred in a round, softly outlined dark badge. */
+.overview-layout .workflow-overview-canvas .workflow-node.trigger .workflow-node-icon {
+  width: 30px; height: 30px; border: 1px solid #3b4560; border-radius: 50%; color: #2ee6a6; background: #1a2133;
+}
+.overview-layout .workflow-overview-canvas .workflow-node.trigger .workflow-node-icon svg { width: 16px; height: 16px; }
 .overview-layout .workflow-overview-canvas .workflow-node b { font-size: 15px; }
 .overview-layout .workflow-overview-canvas .workflow-node small { font-size: 12px; }
 .overview-layout .workflow-node.trigger { width: 195px; }
@@ -225,7 +227,6 @@
 @media (min-width: 1622px) {
   .overview-layout .metric-card { min-height: 100px; }
   .overview-layout .metric-grid { grid-template-columns: 270fr 266fr 266fr 270fr 259fr; }
-  .overview-layout .review-panel .panel-heading > div { transform: translateY(-2px); }
   .overview-layout .analytics-panel .panel-heading > div { transform: translate(-4px, -4px); }
 }
 .overview-layout .metric-card { min-height: 90px; padding-right: 14px; padding-left: 21px; border-radius: 16px; }
@@ -337,6 +338,9 @@
 .mock-analytics-filter { display: flex; align-items: center; gap: 5px; padding: 4px 8px; border: 1px solid #3a3453; border-radius: 9px; color: #d9d3e5; background: #171625; font-size: 12px; font-weight: 500; text-decoration: none; text-transform: none; white-space: nowrap; }
 .mock-analytics-filter:hover { border-color: #6b4b93; color: #eee4fc; }
 .preview-running-badge { border: 1px solid #276a50; color: #5be0ad; background: #12392e; font-size: 10px; text-transform: none; }
+/* Only the diff gives way when the panel is short; the chips, title and branches keep their height. */
+.preview-review-panel > :is(.preview-review-meta, h4, .preview-branches) { flex-shrink: 0; }
+.preview-review-panel .preview-diff { min-height: 0; }
 .preview-review-panel h4 { margin: 13px 0 5px; overflow: hidden; color: #f1edf7; font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .preview-review-meta { display: flex; align-items: center; gap: 5px; margin-top: 6px; }
 .preview-review-meta > * { padding: 3px 8px; border-radius: 7px; font-size: 12px; }
