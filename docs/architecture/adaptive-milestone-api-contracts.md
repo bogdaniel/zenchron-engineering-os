@@ -1,6 +1,7 @@
 # Adaptive milestone: API contracts for the dashboard (#815)
 
-The control plane exposes these milestone surfaces. They are live API only: no dashboard view exists for them yet.
+The control plane exposes these milestone surfaces (the planning-lessons endpoints and the cohort review outcomes
+arrive with #840; this doc merges after it). They are live API only: no dashboard view exists for them yet.
 This file is the shared contract with the dashboard work, which is owned separately. Every field below is in the
 code on main; a dashboard view must use the live endpoint, keep Mock data in the preview fixtures, and show
 `unknown` values as unknown, never as zero.
@@ -22,8 +23,9 @@ code on main; a dashboard view must use the live endpoint, keep Mock data in the
   - `mean_known_cost_usd?, median_active_seconds?, reason`
   - `budget`: `product_id, monthly_budget_usd?, spent_known_usd, unknown_cost_runs, remaining_usd?, runs_this_month,
     max_runs_per_month?`
-  - Errors: 404 when the project can't be read or its worker is offline; 400 when the product doesn't include the
-    project.
+  - Errors:
+    - 400 for an unknown `role`, unknown or repeated `capabilities`, or a product that doesn't include the project;
+    - 404 when the project can't be read or its worker is offline, or the product is not found.
 - Plans carry `strategy`, `strategy_reason`, `recommended_strategy`, `recommended_strategy_reason` and `shape_reason`.
   Units carry `assignment_reason`; an empty or `"auto"` `agent_id` is filled by routing. The product engineering
   policy has `deterministic_routing`.
@@ -41,7 +43,9 @@ code on main; a dashboard view must use the live endpoint, keep Mock data in the
   - `security` needs an administrator.
   - A repeat withdrawal returns 409; a caller who can't read the source gets 404.
 - `GET /api/v1/products/{id}/environment`: each `knowledge[]` entry may carry
-  `withdrawal {knowledge_id, reason, kind, by?, at}`. `by` is empty when the caller can't read the source.
+  `withdrawal {knowledge_id, reason, kind, by, at}`.
+  - `by` is always present, and empty when the caller can't read the source.
+  - `kind` may be absent on withdrawals recorded before kinds existed; absent means `correction`.
 - Plan approval returns 409 when the plan froze withdrawn knowledge. A graph held by a security withdrawal shows units
   as held, with the reason.
 
