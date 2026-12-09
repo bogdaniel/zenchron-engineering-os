@@ -21,7 +21,10 @@ func runTempDirectory(worktree string) string { return worktree + ".tmp" }
 // temporary directory, and the project's offline npm cache.
 func agentEnvironment(worktree, npmCache string) []string {
 	temporary := runTempDirectory(worktree)
-	environment := append(agentGitEnvironment(worktree), "TMPDIR="+temporary, "TMP="+temporary, "TEMP="+temporary)
+	// Go's build cache defaults to the home directory, which the sandbox denies; inside the run's own temporary directory
+	// it is writable, private to the run and removed with it, so agents can run go build and go test (#815).
+	environment := append(agentGitEnvironment(worktree), "TMPDIR="+temporary, "TMP="+temporary, "TEMP="+temporary,
+		"GOCACHE="+filepath.Join(temporary, "gocache"))
 	return append(environment, npmOfflineEnvironment(npmCache)...)
 }
 

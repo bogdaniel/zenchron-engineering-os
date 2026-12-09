@@ -211,7 +211,8 @@ lists under `environment` in the worker configuration. Tokens in the developer's
 
 **Filesystem.** Both providers get the same rules from the worker: the worktree is writable (read-only without
 `code.write`), the run's own temporary directory `<root>/<run id>.tmp` is writable (the provider's `TMPDIR`, `TMP`,
-and `TEMP` point at it; the shared system temporary directory is not writable), and these are unreadable: every home
+`TEMP` and Go's `GOCACHE`, as `<root>/<run id>.tmp/gocache`, point at it, so agents can run `go build` and `go test`
+without the home directory's default cache; the shared system temporary directory is not writable), and these are unreadable: every home
 directory (`/Users`, `/home`, `/root`), mounted volumes (`/Volumes`, `/mnt`, `/media`, `/srv`), the CLIs'
 configuration directories, the control plane's `ZENCHRON_DATA_DIR`, `ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH`, and
 `ZENCHRON_ACCESS_FILE` when set (a relative value resolved against the worker's working directory), the managed installation (`ZENCHRON_MANAGED_HOME` or its default), and every
