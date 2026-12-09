@@ -145,7 +145,7 @@ func TestContextPackSelectsByRole(t *testing.T) {
 	}
 	harness.verdict(review, commit(1), `{"review":{"verdict":"block","findings":[{"title":"Tax is lost","detail":"keep tax","file":"cart.go","line":3,"severity":"high"}]}}`)
 	remediation := harness.claimUnit("api").Prompt
-	finding := strings.Index(remediation, "from \"review-api\" on commit")
+	finding := strings.Index(remediation, "Finding from \"review-api\" (message ")
 	if finding < 0 || !strings.Contains(remediation, "Tax is lost (cart.go:3)") || finding > strings.Index(remediation, "Acceptance criteria:") ||
 		!strings.Contains(remediation, "- findings to resolve: work graph") || strings.Contains(remediation, "--- candidate diff begins ---") {
 		t.Fatalf("remediation context:\n%s", remediation)

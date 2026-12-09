@@ -232,7 +232,9 @@ func (graph *workGraph) openFindings(unit *workUnit) string {
 }
 
 func findingLine(index int, message graphMessage) string {
-	line := fmt.Sprintf("\nFinding %d from %q on commit %s to fix in this pass: %s", index+1, message.From, shortCommit(message.Commit), message.Title)
+	// "Finding from" is the wording earlier prompts used; workers and fixtures recognize findings by it.
+	line := fmt.Sprintf("\nFinding from %q (message %d) on commit %s to fix in this pass: %s", message.From, index+1,
+		shortCommit(message.Commit), message.Title)
 	if message.File != "" {
 		line += fmt.Sprintf(" (%s:%d)", message.File, message.Line)
 	}
