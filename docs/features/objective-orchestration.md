@@ -21,6 +21,9 @@ flowchart LR
   Plans -->|"approval: reserve and enqueue verify_source run<br/>bound to plan revision, hash, project, worker, branch"| Runs
   Plans -->|"approve only if check is fresh and origin == plan source_commit;<br/>create graph with base_commit pinned"| Graphs
   Plan -->|"POST /api/v1/work-graphs/{id}/cancel<br/>.../units/{key}/retry<br/>.../decisions/{message}"| Plans
+  Plan -->|"GET /api/v1/work-graphs/{id}/recovery-plan<br/>failed or cancelled graph, read-only"| Recovery["work_graph_recovery_plan.go<br/>accepted producer: from_run = its run;<br/>stale requirement, failed or unreviewed: re-run"]
+  Recovery -->|"approved plan + graph units + runs"| Graphs
+  Plan -->|"recovery proposal sent as POST .../plans {plan}<br/>normal validation and approval"| Plans
   Views -->|"GET /api/v1/work-graphs"| Plans
   Views -->|"GET /api/v1/work-graphs/{id}/report"| DeliveryReport[ObjectiveDeliveryReport<br/>recorded provenance + unknown evidence]
   DeliveryReport -->|"Export JSON"| ReportDownload[Report projection]
@@ -272,6 +275,21 @@ flowchart LR
 - Remediation is the next attempt of the producer's run; the three-attempt limit of a run applies. A review or
   integrate unit may start six runs.
 
+### Targeted recovery (#279)
+
+- `GET /api/v1/work-graphs/{id}/recovery-plan` answers only for a failed or cancelled graph (409 otherwise) and only to
+  a caller who may read the graph (404 otherwise). It changes nothing.
+- The answer is the graph's approved plan with one change: a produce unit whose latest run handed off a candidate that
+  every review of that unit accepted (verdict `accept` on the latest handoff, no unanswered finding or open decision,
+  started from the graph's pinned base, still an admissible `from_run` source) carries `from_run` = that run (#723).
+- Everything else runs again: a failed or unreviewed producer, a producer that builds on one that runs again, every
+  review unit and the integrate unit, so mandatory reviews judge the recovered result. Each unit has a reason.
+- When a requirement revision the plan was frozen at is no longer in force (#632, #786, #799), no candidate is reused.
+- The proposal is submitted through `POST /api/v1/objectives/{id}/plans` like an operator plan, with the same
+  validation and admission checks, and still needs approval by a person or a delegated plan approval. An admitted
+  producer still starts one run: the worker applies the candidate on the pinned base and the agent changes only what
+  findings or acceptance require.
+
 ### Integration and publication
 
 - The integrate unit starts when its dependencies are settled, with every produce unit's branch and admitted commit as
@@ -307,6 +325,8 @@ flowchart LR
 - Workflow Builder validates saved definitions and Objective Workspace compiles them into the same WorkGraph plan.
   It does not run a second workflow engine.
 - Mock mode shows one sample graph with every operation disabled and sends nothing.
+- On a failed or cancelled graph the Plan tab offers Propose recovery plan: it lists each unit as Reused or Runs again
+  with the reason, and Propose this recovery plan sends it as a new plan revision for normal approval.
 
 ## Configuration
 
@@ -341,6 +361,7 @@ Focused Go tests, through the HTTP API with a fake GitHub (`go test ./cmd/zenchr
 | `TestPublicationPassIsBoundToTheReviewedCommitAndAFailedPushIsRetried` | Only the reviewed commit is published; a failed push is retried |
 | `TestAdoptedReviewRunDoesNotInheritTheVerdictOfTheRoundBeforeIt` | A verdict from before a crash cannot approve a newer candidate |
 | `TestPlanHistoryIsBoundedAndAPlanNeedsAProducer`, `TestPlansAndGraphsNeedTheRepositoryGrantNotOnlyTheObjective` | Bounded plan history; repository grant on every plan and graph read |
+| `TestRecoveryPlanReusesAcceptedProducersAndRerunsTheRest`, `TestRecoveryPlanDoesNotReuseCandidatesOfAStaleRequirement` | A failed graph's recovery plan admits the accepted producer by `from_run` and re-runs the failed producer, reviews and integration; an active graph gets 409, a caller without the repository grant 404; the proposal is accepted by the normal propose path; a changed requirement revision reuses nothing (#279) |
 | `TestPlanIsRejectedBeforeAnythingRuns`, `TestChangedPlanCannotReplaceAnExecutingOneAndAnUnchangedPlanNeedsNoNewApproval`, `TestPlannerRunOnlyProposesAndItsPlanIsValidatedLikeAnyOther` | Plan validation, safe plan changes, planner output as a proposal |
 
 Worker tests with a real Git repository and a fake CLI (`go test ./cmd/zenchron-worker -run '<name>' -count=1`):
@@ -358,6 +379,8 @@ Browser, real control plane and worker with the fake Codex CLI
 without horizontal scroll, decision resolution, retry and cancel requests, plan revisions with problems and a refused
 approval, empty and failed loads, Mock without writes, the projections in Workspace, Agents, and Reviews, and one plan
 approved in the page that runs through a decision, a blocking review, remediation, and integration.
+`e2e/graph-recovery.spec.ts` (mocked API) proposes a recovery plan from a failed graph at both sizes and reports a
+refused recovery read without proposing anything.
 
 ## Live record
 

@@ -265,6 +265,12 @@ func (store *workGraphStore) markAutoApproved(itemID string, revision int, by st
 
 // monthRunsOfProduct counts agent runs of the product's WorkGraphs created in the current UTC month.
 func (store *workGraphStore) monthRunsOfProduct(productID string) int {
+	return len(store.productRunsThisMonth(productID))
+}
+
+// productRunsThisMonth returns the usage records of the product's WorkGraph runs created in the current UTC month, live
+// and archived (#744), each once.
+func (store *workGraphStore) productRunsThisMonth(productID string) []archivedRun {
 	now := time.Now().UTC()
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	graphIDs := map[string]bool{}
@@ -281,21 +287,21 @@ func (store *workGraphStore) monthRunsOfProduct(productID string) int {
 		}
 	}
 	store.mu.Unlock()
-	count := 0
+	var runs []archivedRun
 	store.runs.mu.Lock()
 	defer store.runs.mu.Unlock()
 	for _, run := range store.runs.items {
 		if graphIDs[run.GraphID] && !run.CreatedAt.Before(monthStart) {
-			count++
+			runs = append(runs, archivedRun{GraphID: run.GraphID, CreatedAt: run.CreatedAt, Usage: run.Usage})
 		}
 	}
 	// Archived runs still count against the delegation's monthly budget (#744).
 	for id, entry := range store.runs.archived {
 		if _, live := store.runs.items[id]; !live && graphIDs[entry.GraphID] && !entry.CreatedAt.Before(monthStart) {
-			count++
+			runs = append(runs, entry)
 		}
 	}
-	return count
+	return runs
 }
 
 // statusRecorder keeps the status of an internally called handler; the body is not needed.

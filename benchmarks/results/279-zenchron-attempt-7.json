@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "corpus_version": "2026-12-09.1",
+  "case_id": "dependent-feature",
+  "mode": "zenchron_parallel",
+  "stage": "candidate",
+  "base_commit": "0fb9e6f9",
+  "providers": [
+    {
+      "id": "codex",
+      "version": "0.173.0"
+    }
+  ],
+  "outcome": "PR #795 published by delegate; independent review verdict: changes; later merged with owner authorization",
+  "source": "docs/architecture/adaptive-execution.md audit, attempt 7 (graph d979c325); #279 measured comparison comment",
+  "measurements": {
+    "wall_clock_seconds": 2576,
+    "input_tokens": 9030416,
+    "output_tokens": 62210,
+    "agent_runs": 9,
+    "attempts": 12,
+    "review_rounds": 5,
+    "findings": 2,
+    "final_review_findings": 14
+  },
+  "notes": [
+    "successful attempt only; the six earlier attempts are recorded separately",
+    "final review findings: 2 high, 5 medium, 7 low",
+    "Codex input tokens count repeated context; cached input was not recorded",
+    "cost recorded for 1 of 8 runs only, so cost is unknown"
+  ]
+}
