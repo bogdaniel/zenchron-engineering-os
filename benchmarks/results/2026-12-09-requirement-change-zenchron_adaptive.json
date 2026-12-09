@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "corpus_version": "2026-12-09.1",
+  "case_id": "requirement-change",
+  "mode": "zenchron_adaptive",
+  "stage": "candidate",
+  "base_commit": "6ad97afe3e0266ce14d2af7b2b5343e65bad39a3",
+  "providers": [
+    {
+      "id": "codex-cli",
+      "version": "0.173.0",
+      "model": "default"
+    },
+    {
+      "id": "claude-code",
+      "version": "2.1.330",
+      "model": "default"
+    }
+  ],
+  "outcome": "completed after targeted recovery; integrated candidate 1dc4a641; independent assurance accept, hidden acceptance pass",
+  "source": "isolated local instance (main be2e355a), work graphs 23229efa0546ea76b5f1962b4c80d11c (cancelled at the requirement change) and 6efa552a2ad8d2a43f08f46ca5f270c1 (recovery plan)",
+  "measurements": {
+    "wall_clock_seconds": 197.662,
+    "agent_runs": 10,
+    "attempts": 10,
+    "max_concurrency": 2,
+    "review_rounds": 5,
+    "findings": 0,
+    "remediation_passes": 0,
+    "full_graph_restarts": 0,
+    "reused_candidates": 1,
+    "final_review_findings": 0,
+    "human_actions": 0,
+    "worker_relays": 0,
+    "acceptance_criteria": 1,
+    "acceptance_met": 1,
+    "input_tokens": 972708,
+    "cached_input_tokens": 816250,
+    "output_tokens": 10043,
+    "escaped_defects": 0
+  },
+  "notes": [
+    "requirement changed after catalog was accepted and while shipping was in review; the first graph was cancelled and the recovery plan (GET /recovery-plan) admitted the accepted catalog candidate via from_run and redid shipping",
+    "full_graph_restarts 0: only the affected responsibility was re-produced; reviews and integration re-ran by design",
+    "tokens over model runs: 972708 input (816250 cached) / 10043 output",
+    "cost unknown (Codex CLI reports none)",
+    "the requirement change and recovery were issued by the benchmark driver through the local API",
+    "final review severities: 0 high, 0 medium, 0 low"
+  ]
+}

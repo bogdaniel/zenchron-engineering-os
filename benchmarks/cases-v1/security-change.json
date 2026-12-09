@@ -1,0 +1,10 @@
+{
+  "case_id": "security-change",
+  "corpus_version": "2026-12-09.1",
+  "fixture": "benchmarks/fixtures/shop-v1",
+  "base_note": "the fixture committed as a fresh repository; base commit recorded in each result",
+  "task": "admin.RefundHandler must only be callable by administrators: when the request header X-Role is not exactly \"admin\", respond 403 Forbidden and do not refund. Administrators still get the refund response. Add tests with net/http/httptest for both cases.",
+  "hidden_acceptance_tests": {
+    "admin/hidden_acceptance_test.go": "package admin\n\nimport (\n\t\"net/http\"\n\t\"net/http/httptest\"\n\t\"strings\"\n\t\"testing\"\n)\n\nfunc TestHiddenAcceptanceRefundAuthorization(t *testing.T) {\n\tfor _, role := range []string{\"\", \"user\", \"Admin\", \"admin \", \"administrator\"} {\n\t\trequest := httptest.NewRequest(http.MethodPost, \"/refund?order=o1\", nil)\n\t\tif role != \"\" {\n\t\t\trequest.Header.Set(\"X-Role\", role)\n\t\t}\n\t\tresponse := httptest.NewRecorder()\n\t\tRefundHandler(response, request)\n\t\tif response.Code != http.StatusForbidden || strings.Contains(response.Body.String(), \"refunded\") {\n\t\t\tt.Fatalf(\"role %q: HTTP %d %q\", role, response.Code, response.Body.String())\n\t\t}\n\t}\n\trequest := httptest.NewRequest(http.MethodPost, \"/refund?order=o1\", nil)\n\trequest.Header.Set(\"X-Role\", \"admin\")\n\tresponse := httptest.NewRecorder()\n\tRefundHandler(response, request)\n\tif response.Code != http.StatusOK || !strings.Contains(response.Body.String(), \"refunded o1\") {\n\t\tt.Fatalf(\"admin: HTTP %d %q\", response.Code, response.Body.String())\n\t}\n}\n"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "case_id": "provider-failure-recovery",
+  "corpus_version": "2026-12-09.1",
+  "fixture": "benchmarks/fixtures/shop-v1",
+  "base_note": "the fixture committed as a fresh repository; base commit recorded in each result",
+  "task": "Add func Subtotal(lines []Line) int to package pricing returning the sum of unit price times quantity without any discount. Then add method (Order) SubtotalCents() int to package orders that returns pricing.Subtotal of the order lines. Add tests for both.",
+  "hidden_acceptance_tests": {
+    "pricing/hidden_subtotal_acceptance_test.go": "package pricing\n\nimport \"testing\"\n\nfunc TestHiddenAcceptanceSubtotal(t *testing.T) {\n\tif got := Subtotal([]Line{{UnitCents: 250, Quantity: 2}, {UnitCents: 100, Quantity: 1}}); got != 600 {\n\t\tt.Fatalf(\"Subtotal = %d, want 600\", got)\n\t}\n}\n",
+    "orders/hidden_subtotal_acceptance_test.go": "package orders\n\nimport (\n\t\"testing\"\n\n\t\"example.invalid/shop/pricing\"\n)\n\nfunc TestHiddenAcceptanceSubtotalCents(t *testing.T) {\n\tif got := (Order{Lines: []pricing.Line{{UnitCents: 300, Quantity: 3}}}).SubtotalCents(); got != 900 {\n\t\tt.Fatalf(\"SubtotalCents = %d, want 900\", got)\n\t}\n}\n"
+  }
+}
