@@ -289,7 +289,10 @@ type deliveryMeasurements struct {
 	OutputTokens              *int64   `json:"output_tokens,omitempty"`
 	CostUSD                   *float64 `json:"cost_usd,omitempty"`
 	RunsWithUsage             int      `json:"runs_with_usage"`
-	RunsWithCost              int      `json:"runs_with_cost"`
+	// CachedInputTokens is the part of InputTokens served from provider prompt caches, over RunsWithCachedInput (#276).
+	CachedInputTokens   *int64 `json:"cached_input_tokens,omitempty"`
+	RunsWithCachedInput int    `json:"runs_with_cached_input"`
+	RunsWithCost        int    `json:"runs_with_cost"`
 	// ContextBytes sums the prompts Zenchron compiled over AttemptsWithContext; RepeatedContexts counts attempts that
 	// received byte-identical context to an earlier attempt of the same unit (#276).
 	ContextBytes        *int64   `json:"context_bytes,omitempty"`
@@ -544,6 +547,13 @@ func (measured *deliveryMeasurements) sumUsage(graph workGraph, runs map[string]
 			}
 			*measured.InputTokens += usage.InputTokens
 			*measured.OutputTokens += usage.OutputTokens
+			if usage.CachedInputTokens != nil {
+				measured.RunsWithCachedInput++
+				if measured.CachedInputTokens == nil {
+					measured.CachedInputTokens = new(int64)
+				}
+				*measured.CachedInputTokens += *usage.CachedInputTokens
+			}
 			if usage.CostUSD == nil {
 				missingCost++
 				continue
@@ -565,6 +575,11 @@ func (measured *deliveryMeasurements) sumUsage(graph workGraph, runs map[string]
 	}
 	if measured.InputTokens != nil && missingUsage > 0 {
 		measured.Unknown = append(measured.Unknown, "input_tokens_for_some_runs", "output_tokens_for_some_runs")
+	}
+	if measured.CachedInputTokens == nil {
+		measured.Unknown = append(measured.Unknown, "cached_input_tokens")
+	} else if measured.RunsWithCachedInput < measured.RunsWithUsage || missingUsage > 0 {
+		measured.Unknown = append(measured.Unknown, "cached_input_tokens_for_some_runs")
 	}
 }
 

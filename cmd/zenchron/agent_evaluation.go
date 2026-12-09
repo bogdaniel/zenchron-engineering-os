@@ -1,0 +1,220 @@
+package main
+
+import (
+	"cmp"
+	"net/http"
+	"slices"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
+)
+
+// Evaluation roles follow what a run was allowed to do, read from its frozen profile, not what it was asked to do.
+const (
+	roleProducer   = "producer"
+	roleReviewer   = "reviewer"
+	roleIntegrator = "integrator"
+	rolePlanner    = "planner"
+	roleUnknown    = "unknown"
+)
+
+// Evidence strength of a cohort by sample size: a new provider version or model starts insufficient and never
+// inherits another version's results.
+const (
+	evidenceInsufficient = "insufficient"
+	evidenceLimited      = "limited"
+	evidenceModerate     = "moderate"
+
+	minLimitedSample  = 5
+	minModerateSample = 20
+)
+
+// runOutcome is what an evaluation needs from a settled run. It is kept in the archive index, so archived runs are
+// evaluated without reading their records (#744); runs archived before it existed carry none and are not evaluated.
+type runOutcome struct {
+	Repository        string `json:"repository,omitempty"`
+	Provider          string `json:"provider,omitempty"`
+	ProviderVersion   string `json:"provider_version,omitempty"`
+	Model             string `json:"model,omitempty"`
+	Role              string `json:"role"`
+	Status            string `json:"status"`
+	TerminationReason string `json:"termination_reason,omitempty"`
+	Verification      string `json:"verification,omitempty"`
+	Attempts          int    `json:"attempts"`
+	// ActiveSeconds sums finished attempts; TimedAttempts counts them, so a run whose attempts never finished (a lost
+	// lease) is not read as zero seconds.
+	ActiveSeconds float64          `json:"active_seconds"`
+	TimedAttempts int              `json:"timed_attempts"`
+	Usage         *workerapi.Usage `json:"usage,omitempty"`
+}
+
+// outcomeOf reports a settled agent run's outcome; source checks and unsettled runs are not agent work to evaluate.
+func outcomeOf(run agentRun) (runOutcome, bool) {
+	if run.VerifySource || run.Status == "queued" || run.Status == "running" {
+		return runOutcome{}, false
+	}
+	outcome := runOutcome{Repository: run.Repository, Provider: run.Provider, ProviderVersion: run.ProviderVersion,
+		Role: runRole(run), Status: run.Status, TerminationReason: run.TerminationReason, Verification: run.Verification,
+		Attempts: run.Attempts, Usage: run.Usage}
+	if run.Profile != nil {
+		outcome.Model = run.Profile.Model
+		outcome.Provider = cmp.Or(outcome.Provider, run.Profile.Provider)
+	}
+	for _, attempt := range run.AttemptLog {
+		if attempt.FinishedAt != nil {
+			outcome.ActiveSeconds += attempt.FinishedAt.Sub(attempt.StartedAt).Seconds()
+			outcome.TimedAttempts++
+		}
+	}
+	return outcome, true
+}
+
+func runRole(run agentRun) string {
+	switch {
+	case run.ObjectivePlanner:
+		return rolePlanner
+	case len(run.Merge) > 0:
+		return roleIntegrator
+	case run.Profile == nil:
+		return roleUnknown
+	case slices.Contains(run.Profile.Tools, "code.write"):
+		return roleProducer
+	}
+	return roleReviewer
+}
+
+// agentCohort aggregates outcomes of one provider version, model, role and repository. Rates are left to the reader
+// with their denominators; nothing is reported as a single score.
+type agentCohort struct {
+	Provider        string `json:"provider"`
+	ProviderVersion string `json:"provider_version"`
+	Model           string `json:"model"`
+	Role            string `json:"role"`
+	Repository      string `json:"repository"`
+	Runs            int    `json:"runs"`
+	Evidence        string `json:"evidence"`
+	Succeeded       int    `json:"succeeded"`
+	Failed          int    `json:"failed"`
+	Cancelled       int    `json:"cancelled"`
+	// FirstAttemptSucceeded counts runs that succeeded on their first claim.
+	FirstAttemptSucceeded int `json:"first_attempt_succeeded"`
+	// Terminations counts each recorded termination reason, so provider, sandbox, timeout and verification failures
+	// stay apart.
+	Terminations        map[string]int `json:"terminations"`
+	VerificationPassed  int            `json:"verification_passed"`
+	VerificationFailed  int            `json:"verification_failed"`
+	MedianActiveSeconds float64        `json:"median_active_seconds"`
+	InputTokens         int64          `json:"input_tokens"`
+	OutputTokens        int64          `json:"output_tokens"`
+	RunsWithUsage       int            `json:"runs_with_usage"`
+	CostUSD             float64        `json:"cost_usd"`
+	RunsWithCost        int            `json:"runs_with_cost"`
+	active              []float64
+}
+
+// agentEvaluation is the response of GET /api/v1/agent-evaluations.
+type agentEvaluation struct {
+	Cohorts []agentCohort `json:"cohorts"`
+	// Unknown names what the evaluation does not measure yet, so absent figures are not read as zero.
+	Unknown []string `json:"unknown"`
+}
+
+var evaluationUnknowns = []string{"escaped_defects", "human_supervision_minutes", "independent_review_acceptance",
+	"runs_archived_before_outcomes_were_recorded", "task_class_beyond_role_and_repository"}
+
+// evaluateAgents aggregates outcomes into cohorts. Pure, so the API and tests share it.
+func evaluateAgents(outcomes []runOutcome) agentEvaluation {
+	cohorts := map[[5]string]*agentCohort{}
+	for _, outcome := range outcomes {
+		key := [5]string{outcome.Provider, outcome.ProviderVersion, cmp.Or(outcome.Model, "provider default"), outcome.Role,
+			outcome.Repository}
+		cohort := cohorts[key]
+		if cohort == nil {
+			cohort = &agentCohort{Provider: key[0], ProviderVersion: key[1], Model: key[2], Role: key[3], Repository: key[4],
+				Terminations: map[string]int{}}
+			cohorts[key] = cohort
+		}
+		cohort.add(outcome)
+	}
+	evaluation := agentEvaluation{Cohorts: []agentCohort{}, Unknown: evaluationUnknowns}
+	for _, cohort := range cohorts {
+		cohort.finish()
+		evaluation.Cohorts = append(evaluation.Cohorts, *cohort)
+	}
+	slices.SortFunc(evaluation.Cohorts, func(a, b agentCohort) int {
+		return cmp.Or(cmp.Compare(b.Runs, a.Runs), cmp.Compare(a.Provider, b.Provider),
+			cmp.Compare(a.ProviderVersion, b.ProviderVersion), cmp.Compare(a.Model, b.Model), cmp.Compare(a.Role, b.Role),
+			cmp.Compare(a.Repository, b.Repository))
+	})
+	return evaluation
+}
+
+func (cohort *agentCohort) add(outcome runOutcome) {
+	cohort.Runs++
+	switch outcome.Status {
+	case "succeeded":
+		cohort.Succeeded++
+		if outcome.Attempts == 1 {
+			cohort.FirstAttemptSucceeded++
+		}
+	case "failed":
+		cohort.Failed++
+	case "cancelled":
+		cohort.Cancelled++
+	}
+	if outcome.TerminationReason != "" {
+		cohort.Terminations[outcome.TerminationReason]++
+	}
+	switch outcome.Verification {
+	case workerapi.VerificationPassed:
+		cohort.VerificationPassed++
+	case workerapi.VerificationFailed:
+		cohort.VerificationFailed++
+	}
+	if outcome.TimedAttempts > 0 {
+		cohort.active = append(cohort.active, outcome.ActiveSeconds)
+	}
+	if usage := outcome.Usage; usage != nil {
+		cohort.RunsWithUsage++
+		cohort.InputTokens += usage.InputTokens
+		cohort.OutputTokens += usage.OutputTokens
+		if usage.CostUSD != nil {
+			cohort.RunsWithCost++
+			cohort.CostUSD += *usage.CostUSD
+		}
+	}
+}
+
+func (cohort *agentCohort) finish() {
+	switch {
+	case cohort.Runs >= minModerateSample:
+		cohort.Evidence = evidenceModerate
+	case cohort.Runs >= minLimitedSample:
+		cohort.Evidence = evidenceLimited
+	default:
+		cohort.Evidence = evidenceInsufficient
+	}
+	slices.Sort(cohort.active)
+	if count := len(cohort.active); count > 0 {
+		cohort.MedianActiveSeconds = (cohort.active[(count-1)/2] + cohort.active[count/2]) / 2
+	}
+}
+
+// agentEvaluations answers GET /api/v1/agent-evaluations over live and archived runs of repositories the caller may
+// read; runs of other repositories influence no cohort or count.
+func (store *agentRunStore) agentEvaluations(w http.ResponseWriter, r *http.Request) {
+	access := accessFor(r)
+	store.mu.Lock()
+	var outcomes []runOutcome
+	for _, item := range store.items {
+		if outcome, settled := outcomeOf(item); settled && access.allows(item.Repository) {
+			outcomes = append(outcomes, outcome)
+		}
+	}
+	for id, entry := range store.archived {
+		if _, live := store.items[id]; !live && entry.Outcome != nil && access.allows(entry.Outcome.Repository) {
+			outcomes = append(outcomes, *entry.Outcome)
+		}
+	}
+	store.mu.Unlock()
+	writeJSON(w, http.StatusOK, evaluateAgents(outcomes))
+}
