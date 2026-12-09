@@ -1,7 +1,6 @@
 package main
 
 import (
-	"archive/tar"
 	"bufio"
 	"bytes"
 	"context"
@@ -10,14 +9,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"go/version"
-	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
 
@@ -44,19 +39,31 @@ const (
 	vmResultLimit  = 64 << 10
 	vmConsoleLimit = 1 << 20
 	vmPollInterval = 200 * time.Millisecond
+	// The run disk has about 2.3 GiB free; the input is extracted onto it.
+	vmInputLimit       = 1 << 30
+	vmModuleCacheLimit = 1 << 30
 )
 
-var errVerificationVMUnavailable = errors.New("the verification VM is unavailable")
+var (
+	errVerificationVMUnavailable = errors.New("the verification VM is unavailable")
+	// errVMInputRejected is the candidate's doing: its files or dependencies exceed what a session may carry, or it
+	// requires Go modules the proxy does not serve or whose checksums do not verify.
+	errVMInputRejected = errors.New("the candidate's verification input was rejected")
+)
+
+// goModuleProxy is the only source of the candidate's Go modules. Tests point it at a local listener.
+var goModuleProxy = "https://proxy.golang.org"
 
 func (vm *verificationVM) validate() error {
 	if !filepath.IsAbs(vm.Image) || filepath.Clean(vm.Image) != vm.Image {
 		return fmt.Errorf("verification_vm image %q must be an absolute, clean path", vm.Image)
 	}
 	if vm.CPUs < 0 || vm.CPUs > maxVMCPUs {
-		return fmt.Errorf("verification_vm cpus must be between 1 and %d", maxVMCPUs)
+		return fmt.Errorf("verification_vm cpus must be between 1 and %d, or 0 for the default %d", maxVMCPUs, defaultVMCPUs)
 	}
 	if vm.MemoryMiB != 0 && (vm.MemoryMiB < minVMMemoryMiB || vm.MemoryMiB > maxVMMemoryMiB) {
-		return fmt.Errorf("verification_vm memory_mib must be between %d and %d", minVMMemoryMiB, maxVMMemoryMiB)
+		return fmt.Errorf("verification_vm memory_mib must be between %d and %d, or 0 for the default %d",
+			minVMMemoryMiB, maxVMMemoryMiB, defaultVMMemoryMiB)
 	}
 	return nil
 }
@@ -115,10 +122,13 @@ type vmResult struct {
 	Output  string `json:"output"`
 	Done    bool   `json:"done"`
 	Error   string `json:"error"`
+	// Rejected says the candidate's input could not be unpacked in the guest, for example on a full disk.
+	Rejected string `json:"rejected"`
 }
 
-// runVMVerification verifies the commit gitDir's HEAD names in a fresh guest and removes everything it made. An
-// error is the environment's failure, never the candidate's.
+// runVMVerification verifies the commit gitDir's HEAD names in a fresh guest and removes everything it made. The
+// timeout covers the whole session, from packing the input to the guest's power-off. An error is the environment's
+// failure, never the candidate's.
 func runVMVerification(
 	ctx context.Context, workspace runWorkspace, vm *verificationVM, gitDir string, commands [][]string,
 	timeout time.Duration, emit func(kind, message string),
@@ -127,6 +137,26 @@ func runVMVerification(
 	if err != nil {
 		return "", err
 	}
+	verifyCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	status, err := runVMSession(verifyCtx, workspace, vm, vfkit, gitDir, commands, emit)
+	switch {
+	case ctx.Err() != nil:
+		return "", ctx.Err()
+	case errors.Is(verifyCtx.Err(), context.DeadlineExceeded):
+		emit("verification", fmt.Sprintf("timed out after %s in the verification VM session", timeout))
+		return workerapi.VerificationFailed, nil
+	case errors.Is(err, errVMInputRejected):
+		emit("verification", "failed: "+err.Error())
+		return workerapi.VerificationFailed, nil
+	}
+	return status, err
+}
+
+func runVMSession(
+	ctx context.Context, workspace runWorkspace, vm *verificationVM, vfkit, gitDir string, commands [][]string,
+	emit func(kind, message string),
+) (string, error) {
 	directory := filepath.Join(workspace.tempDir, "vm")
 	if err := os.Mkdir(directory, 0o700); err != nil {
 		return "", fmt.Errorf("create the verification VM directory: %w", err)
@@ -153,18 +183,9 @@ func runVMVerification(
 		return "", err
 	}
 	console, results := filepath.Join(directory, "console.log"), filepath.Join(directory, "results.log")
-	verifyCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	stopReason, exitErr, err := runGuest(verifyCtx, workspace, vm.vfkitArguments(vfkit, disk, input, console, results), console, results)
-	if err != nil {
-		return "", err
-	}
-	if errors.Is(verifyCtx.Err(), context.DeadlineExceeded) {
-		emit("verification", fmt.Sprintf("timed out after %s in the verification VM", timeout))
-		return workerapi.VerificationFailed, nil
-	}
-	if ctx.Err() != nil {
-		return "", ctx.Err()
+	stopReason, exitErr, err := runGuest(ctx, workspace, vm.vfkitArguments(vfkit, disk, input, console, results), console, results)
+	if err != nil || ctx.Err() != nil {
+		return "", errors.Join(err, ctx.Err())
 	}
 	if stopReason != "" {
 		emit("verification", "failed: the verification VM was stopped because "+stopReason)
@@ -239,6 +260,11 @@ func judgeVMResults(data []byte, manifest vmManifest, exitErr error, emit func(k
 		if line.Nonce != manifest.Nonce || line.Run != manifest.Run || line.Commit != manifest.Commit {
 			return "", errors.New("the verification VM reported a result for another session")
 		}
+		if line.Rejected != "" {
+			emit("verification", "failed: the candidate's input could not be unpacked in the verification VM: "+
+				truncateText(line.Rejected, verificationOutputTail))
+			return workerapi.VerificationFailed, nil
+		}
 		if line.Done {
 			if next == len(manifest.Commands) {
 				return workerapi.VerificationPassed, nil
@@ -256,212 +282,12 @@ func judgeVMResults(data []byte, manifest vmManifest, exitErr error, emit func(k
 		emit("verification", "passed: "+label)
 		next++
 	}
+	if err := scanner.Err(); err != nil {
+		return "", fmt.Errorf("the verification VM's result channel is malformed: %w", err)
+	}
 	if exitErr != nil {
 		return "", fmt.Errorf("vfkit: %w", exitErr)
 	}
 	emit("verification", "failed: the verification VM stopped before reporting every command")
 	return workerapi.VerificationFailed, nil
-}
-
-// writeVMInput writes the guest's read-only input disk: the manifest, the candidate as `git archive` produces it,
-// and offline dependencies: a Go module cache downloaded on the host from the candidate's go.mod and go.sum, and
-// the project's npm cache. Nothing else from the host is in it.
-func writeVMInput(
-	ctx context.Context, path, directory, gitDir string, vm *verificationVM, manifest vmManifest, workspace runWorkspace,
-) error {
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	writer := tar.NewWriter(file)
-	encoded, err := json.Marshal(manifest)
-	if err != nil {
-		return err
-	}
-	if err := writeTarFile(writer, "manifest.json", encoded); err != nil {
-		return err
-	}
-	if err := writeCandidateArchive(ctx, writer, gitDir, manifest.Commit); err != nil {
-		return fmt.Errorf("archive the candidate: %w", err)
-	}
-	modules, err := downloadGoModules(ctx, directory, gitDir, vm, manifest.Commit, workspace.environment)
-	if err != nil {
-		return err
-	}
-	if modules != "" {
-		if err := writeTarTree(writer, "gomodcache", modules); err != nil {
-			return fmt.Errorf("pack the Go module cache: %w", err)
-		}
-	}
-	if cache := npmCache(workspace.agentEnvironment); cache != "" {
-		if err := writeTarTree(writer, "npm-cache", cache); err != nil {
-			return fmt.Errorf("pack the npm cache: %w", err)
-		}
-	}
-	if err := writer.Close(); err != nil {
-		return err
-	}
-	return file.Close()
-}
-
-func writeTarFile(writer *tar.Writer, name string, content []byte) error {
-	if err := writer.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(content)), Typeflag: tar.TypeReg}); err != nil {
-		return err
-	}
-	_, err := writer.Write(content)
-	return err
-}
-
-// writeCandidateArchive copies `git archive` of the commit under candidate/.
-func writeCandidateArchive(ctx context.Context, writer *tar.Writer, gitDir, commit string) error {
-	archive := gitCommand(ctx, "--git-dir="+gitDir, "archive", "--format=tar", commit)
-	stdout, err := archive.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	if err := archive.Start(); err != nil {
-		return err
-	}
-	reader := tar.NewReader(stdout)
-	for {
-		header, err := reader.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			_ = archive.Process.Kill()
-			_ = archive.Wait()
-			return err
-		}
-		if header.Typeflag == tar.TypeXGlobalHeader {
-			continue
-		}
-		header.Name = "candidate/" + header.Name
-		if err := writer.WriteHeader(header); err != nil {
-			return err
-		}
-		if _, err := io.Copy(writer, reader); err != nil {
-			return err
-		}
-	}
-	return archive.Wait()
-}
-
-// writeTarTree adds a host directory under prefix: directories, regular files and symbolic links only.
-func writeTarTree(writer *tar.Writer, prefix, root string) error {
-	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		link := ""
-		if entry.Type()&fs.ModeSymlink != 0 {
-			if link, err = os.Readlink(path); err != nil {
-				return err
-			}
-		} else if !entry.IsDir() && !entry.Type().IsRegular() {
-			return nil
-		}
-		header, err := tar.FileInfoHeader(info, link)
-		if err != nil {
-			return err
-		}
-		relative, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		header.Name = filepath.ToSlash(filepath.Join(prefix, relative))
-		header.Uid, header.Gid, header.Uname, header.Gname = 0, 0, "", ""
-		if err := writer.WriteHeader(header); err != nil {
-			return err
-		}
-		if !entry.Type().IsRegular() {
-			return nil
-		}
-		file, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		defer file.Close()
-		_, err = io.Copy(writer, file)
-		return err
-	})
-}
-
-// downloadGoModules fills a module cache from the candidate's root go.mod and go.sum, read from Git rather than the
-// worktree, and returns it; "" when the candidate has no go.mod. A go directive newer than the image's Go is the
-// environment's limit, so it is reported unavailable rather than failing the candidate.
-func downloadGoModules(
-	ctx context.Context, directory, gitDir string, vm *verificationVM, commit string, environment []string,
-) (string, error) {
-	listed, err := gitOutput(ctx, "--git-dir="+gitDir, "ls-tree", "--name-only", commit, "--", "go.mod", "go.sum")
-	if err != nil {
-		return "", fmt.Errorf("list the candidate's Go module files: %w", err)
-	}
-	files := strings.Fields(listed)
-	if !slices.Contains(files, "go.mod") {
-		return "", nil
-	}
-	goMod, err := gitOutput(ctx, "--git-dir="+gitDir, "show", commit+":go.mod")
-	if err != nil {
-		return "", fmt.Errorf("read the candidate's go.mod: %w", err)
-	}
-	imageGo, err := os.ReadFile(filepath.Join(vm.Image, "go-version"))
-	if err != nil {
-		return "", fmt.Errorf("%w: %v", errVerificationVMUnavailable, err)
-	}
-	if required := goDirective(goMod); required != "" && version.Compare("go"+required, strings.TrimSpace(string(imageGo))) > 0 {
-		return "", fmt.Errorf("%w: the candidate needs go %s and the image has %s", errVerificationVMUnavailable,
-			required, strings.TrimSpace(string(imageGo)))
-	}
-	module := filepath.Join(directory, "gomod")
-	if err := os.Mkdir(module, 0o700); err != nil {
-		return "", err
-	}
-	if err := os.WriteFile(filepath.Join(module, "go.mod"), []byte(goMod), 0o600); err != nil {
-		return "", err
-	}
-	if slices.Contains(files, "go.sum") {
-		goSum, err := gitOutput(ctx, "--git-dir="+gitDir, "show", commit+":go.sum")
-		if err != nil {
-			return "", fmt.Errorf("read the candidate's go.sum: %w", err)
-		}
-		if err := os.WriteFile(filepath.Join(module, "go.sum"), []byte(goSum), 0o600); err != nil {
-			return "", err
-		}
-	}
-	cache := filepath.Join(directory, "gomodcache")
-	download := exec.CommandContext(ctx, "go", "mod", "download")
-	download.Dir = module
-	download.Env = append(slices.Clone(environment), "GOMODCACHE="+cache, "GOFLAGS=-modcacherw", "GOTOOLCHAIN=local")
-	if output, err := download.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("download the candidate's Go modules: %v: %s", err, truncateText(string(output), verificationOutputTail))
-	}
-	if _, err := os.Stat(cache); errors.Is(err, fs.ErrNotExist) {
-		return "", nil
-	}
-	return cache, nil
-}
-
-func goDirective(goMod string) string {
-	for _, line := range strings.Split(goMod, "\n") {
-		if fields := strings.Fields(line); len(fields) == 2 && fields[0] == "go" {
-			return fields[1]
-		}
-	}
-	return ""
-}
-
-// npmCache is the project's offline npm cache the worker prepared for the agent, if any.
-func npmCache(agentEnvironment []string) string {
-	for _, entry := range agentEnvironment {
-		if cache, found := strings.CutPrefix(entry, "npm_config_cache="); found {
-			return cache
-		}
-	}
-	return ""
 }

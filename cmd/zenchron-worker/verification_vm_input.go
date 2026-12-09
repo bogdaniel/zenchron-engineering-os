@@ -1,0 +1,315 @@
+package main
+
+import (
+	"archive/tar"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"go/version"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+// writeVMInput writes the guest's read-only input disk: the manifest, the candidate as `git archive` produces it,
+// and offline dependencies: a Go module cache downloaded on the host from the candidate's go.mod and go.sum, and
+// the project's npm cache. Nothing else from the host is in it.
+func writeVMInput(
+	ctx context.Context, path, directory, gitDir string, vm *verificationVM, manifest vmManifest, workspace runWorkspace,
+) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	writer := tar.NewWriter(&cappedWriter{writer: file, remaining: vmInputLimit})
+	encoded, err := json.Marshal(manifest)
+	if err != nil {
+		return err
+	}
+	if err := writeTarFile(writer, "manifest.json", encoded); err != nil {
+		return err
+	}
+	if err := writeCandidateArchive(ctx, writer, gitDir, manifest.Commit); err != nil {
+		return fmt.Errorf("archive the candidate: %w", err)
+	}
+	modules, err := downloadGoModules(ctx, workspace, directory, gitDir, vm, manifest.Commit)
+	if err != nil {
+		return err
+	}
+	if modules != "" {
+		if err := writeTarTree(writer, "gomodcache", modules); err != nil {
+			return fmt.Errorf("pack the Go module cache: %w", err)
+		}
+	}
+	if cache := npmCache(workspace.agentEnvironment); cache != "" {
+		if err := writeTarTree(writer, "npm-cache", cache); err != nil {
+			return fmt.Errorf("pack the npm cache: %w", err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return err
+	}
+	return file.Close()
+}
+
+// cappedWriter fails once more than remaining bytes are written.
+type cappedWriter struct {
+	writer    io.Writer
+	remaining int64
+}
+
+func (capped *cappedWriter) Write(data []byte) (int, error) {
+	if int64(len(data)) > capped.remaining {
+		return 0, fmt.Errorf("%w: it exceeds %d MiB", errVMInputRejected, vmInputLimit>>20)
+	}
+	capped.remaining -= int64(len(data))
+	return capped.writer.Write(data)
+}
+
+func writeTarFile(writer *tar.Writer, name string, content []byte) error {
+	if err := writer.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(content)), Typeflag: tar.TypeReg}); err != nil {
+		return err
+	}
+	_, err := writer.Write(content)
+	return err
+}
+
+// writeCandidateArchive copies `git archive` of the commit under candidate/.
+func writeCandidateArchive(ctx context.Context, writer *tar.Writer, gitDir, commit string) error {
+	archive := gitCommand(ctx, "--git-dir="+gitDir, "archive", "--format=tar", commit)
+	stdout, err := archive.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := archive.Start(); err != nil {
+		return err
+	}
+	reader := tar.NewReader(stdout)
+	for {
+		header, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			_ = archive.Process.Kill()
+			_ = archive.Wait()
+			return err
+		}
+		if header.Typeflag == tar.TypeXGlobalHeader {
+			continue
+		}
+		header.Name = "candidate/" + header.Name
+		if err := writer.WriteHeader(header); err != nil {
+			return err
+		}
+		if _, err := io.Copy(writer, reader); err != nil {
+			return err
+		}
+	}
+	return archive.Wait()
+}
+
+// writeTarTree adds a host directory under prefix: directories, regular files and symbolic links only.
+func writeTarTree(writer *tar.Writer, prefix, root string) error {
+	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		link := ""
+		if entry.Type()&fs.ModeSymlink != 0 {
+			if link, err = os.Readlink(path); err != nil {
+				return err
+			}
+		} else if !entry.IsDir() && !entry.Type().IsRegular() {
+			return nil
+		}
+		header, err := tar.FileInfoHeader(info, link)
+		if err != nil {
+			return err
+		}
+		relative, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		header.Name = filepath.ToSlash(filepath.Join(prefix, relative))
+		header.Uid, header.Gid, header.Uname, header.Gname = 0, 0, "", ""
+		if err := writer.WriteHeader(header); err != nil {
+			return err
+		}
+		if !entry.Type().IsRegular() {
+			return nil
+		}
+		file, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		_, err = io.Copy(writer, file)
+		return err
+	})
+}
+
+// downloadGoModules fills a module cache from the candidate's root go.mod and go.sum, read from Git rather than the
+// worktree, and returns it; "" when the candidate has no go.mod. The go.mod is untrusted, so the download runs under
+// the verification Seatbelt profile with a fixed environment: only the public module proxy, checksums always checked
+// against the public checksum database, no VCS, no credentials (empty HOME, no netrc, no Git configuration, GOAUTH
+// off) and none of the worker's Go settings. The session deadline bounds it, and the cache size is capped. A go
+// directive newer than the image's Go is the environment's limit, so it is reported unavailable.
+func downloadGoModules(
+	ctx context.Context, workspace runWorkspace, directory, gitDir string, vm *verificationVM, commit string,
+) (string, error) {
+	listed, err := gitOutput(ctx, "--git-dir="+gitDir, "ls-tree", "--name-only", commit, "--", "go.mod", "go.sum")
+	if err != nil {
+		return "", fmt.Errorf("list the candidate's Go module files: %w", err)
+	}
+	files := strings.Fields(listed)
+	if !slices.Contains(files, "go.mod") {
+		return "", nil
+	}
+	imageGo, err := os.ReadFile(filepath.Join(vm.Image, "go-version"))
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", errVerificationVMUnavailable, err)
+	}
+	module := filepath.Join(directory, "gomod")
+	if err := os.Mkdir(module, 0o700); err != nil {
+		return "", err
+	}
+	for _, name := range files {
+		content, err := gitOutput(ctx, "--git-dir="+gitDir, "show", commit+":"+name)
+		if err != nil {
+			return "", fmt.Errorf("read the candidate's %s: %w", name, err)
+		}
+		if err := os.WriteFile(filepath.Join(module, name), []byte(content), 0o600); err != nil {
+			return "", err
+		}
+		if required := goDirective(content); name == "go.mod" && required != "" &&
+			version.Compare("go"+required, strings.TrimSpace(string(imageGo))) > 0 {
+			return "", fmt.Errorf("%w: the candidate needs go %s and the image has %s", errVerificationVMUnavailable,
+				required, strings.TrimSpace(string(imageGo)))
+		}
+	}
+	goBinary, err := exec.LookPath("go")
+	if err != nil {
+		return "", fmt.Errorf("find the host Go toolchain for the module download: %w", err)
+	}
+	sandbox, err := isolatedVerificationPrefix(workspace)
+	if err != nil {
+		return "", fmt.Errorf("prepare the module download's sandbox: %w", err)
+	}
+	cache := filepath.Join(directory, "gomodcache")
+	environment, err := goModuleDownloadEnvironment(directory, goBinary, cache)
+	if err != nil {
+		return "", err
+	}
+	output := &tailBuffer{limit: verificationOutputTail}
+	download := workspace.owner.command(ctx, append(slices.Clone(sandbox), goBinary, "mod", "download"))
+	download.Dir, download.Env, download.Stdout, download.Stderr = module, environment, output, output
+	if err := runWithSizeCap(workspace.owner, download, cache, vmModuleCacheLimit); err != nil {
+		if errors.Is(err, errVMInputRejected) || ctx.Err() != nil {
+			return "", errors.Join(err, ctx.Err())
+		}
+		if candidateModuleFailure(output.String()) {
+			return "", fmt.Errorf("%w: %s", errVMInputRejected, output.String())
+		}
+		return "", fmt.Errorf("download the candidate's Go modules: %v: %s", err, output.String())
+	}
+	if _, err := os.Stat(cache); errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	return cache, nil
+}
+
+// candidateModuleFailure reports the proxy refusing a module the candidate requires, or a checksum that does not
+// verify. Anything else, such as an unreachable proxy, is the environment's failure.
+func candidateModuleFailure(output string) bool {
+	for _, refusal := range []string{"404 Not Found", "410 Gone", "SECURITY ERROR", "checksum mismatch", "invalid version"} {
+		if strings.Contains(output, refusal) {
+			return true
+		}
+	}
+	return false
+}
+
+// goModuleDownloadEnvironment is the whole environment of the host-side module download; nothing is inherited.
+func goModuleDownloadEnvironment(directory, goBinary, cache string) ([]string, error) {
+	home := filepath.Join(directory, "download-home")
+	if err := os.Mkdir(home, 0o700); err != nil {
+		return nil, err
+	}
+	return []string{
+		"PATH=" + filepath.Dir(goBinary) + ":/usr/bin:/bin", "HOME=" + home, "TMPDIR=" + home,
+		"GOMODCACHE=" + cache, "GOCACHE=" + filepath.Join(home, "gocache"), "GOENV=off", "GOTOOLCHAIN=local",
+		"GOFLAGS=-mod=mod -modcacherw", "GOPROXY=" + goModuleProxy, "GOSUMDB=sum.golang.org",
+		"GONOSUMDB=", "GONOSUMCHECK=", "GOPRIVATE=", "GONOPROXY=", "GOINSECURE=", "GOVCS=*:off",
+		"GOAUTH=off", "NETRC=/dev/null", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+	}, nil
+}
+
+// runWithSizeCap runs a process built by owner.command and stops it when directory grows past limit.
+func runWithSizeCap(owner *worktreeOwner, command *exec.Cmd, directory string, limit int64) error {
+	sweep, err := owner.start(command)
+	if err != nil {
+		return err
+	}
+	defer sweep()
+	exited := make(chan error, 1)
+	go func() { exited <- command.Wait() }()
+	ticker := time.NewTicker(vmPollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case err := <-exited:
+			return err
+		case <-ticker.C:
+			if directorySize(directory) > limit {
+				_ = command.Cancel()
+				<-exited
+				return fmt.Errorf("%w: its Go modules exceed %d MiB", errVMInputRejected, limit>>20)
+			}
+		}
+	}
+}
+
+// directorySize is the total size of the regular files under root; unreadable entries count as nothing.
+func directorySize(root string) int64 {
+	var total int64
+	_ = filepath.WalkDir(root, func(_ string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.Type().IsRegular() {
+			if info, err := entry.Info(); err == nil {
+				total += info.Size()
+			}
+		}
+		return nil
+	})
+	return total
+}
+
+func goDirective(goMod string) string {
+	for _, line := range strings.Split(goMod, "\n") {
+		if fields := strings.Fields(line); len(fields) == 2 && fields[0] == "go" {
+			return fields[1]
+		}
+	}
+	return ""
+}
+
+// npmCache is the project's offline npm cache the worker prepared for the agent, if any.
+func npmCache(agentEnvironment []string) string {
+	for _, entry := range agentEnvironment {
+		if cache, found := strings.CutPrefix(entry, "npm_config_cache="); found {
+			return cache
+		}
+	}
+	return ""
+}

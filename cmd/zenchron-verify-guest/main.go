@@ -48,6 +48,8 @@ type result struct {
 	Output  string `json:"output,omitempty"`
 	Done    bool   `json:"done,omitempty"`
 	Error   string `json:"error,omitempty"`
+	// Rejected is an input the guest could not unpack, such as one that fills the run disk: the candidate's doing.
+	Rejected string `json:"rejected,omitempty"`
 }
 
 func main() {
@@ -112,6 +114,10 @@ func verify(encoder *json.Encoder) error {
 	}
 	defer input.Close()
 	plan, err := extractInput(input, newRoot+workDirectory)
+	if err != nil && plan.Nonce != "" {
+		// The manifest comes first, so everything after it is the candidate's files and dependencies.
+		return encoder.Encode(result{Nonce: plan.Nonce, Run: plan.Run, Commit: plan.Commit, Rejected: err.Error()})
+	}
 	if err != nil {
 		return fmt.Errorf("extract the input: %w", err)
 	}
@@ -307,7 +313,7 @@ func extractInput(input io.Reader, directory string) (manifest, error) {
 		}
 	}
 	if plan.Nonce == "" || len(plan.Commands) == 0 {
-		return plan, errors.New("the input has no manifest")
+		return manifest{}, errors.New("the input has no manifest")
 	}
 	return plan, nil
 }

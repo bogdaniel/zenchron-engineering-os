@@ -5,7 +5,7 @@
 # Usage, from the repository root: scripts/build-verification-image.sh <images directory>
 set -eu
 
-VERSION=1
+VERSION=2
 DISK_SIZE=4g
 IMAGES=${1:?usage: scripts/build-verification-image.sh <images directory>}
 DOWNLOADS=$IMAGES/downloads

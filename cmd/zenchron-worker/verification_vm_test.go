@@ -127,7 +127,8 @@ func TestVerifyCandidateUsesTheVMTheRepositoryChose(t *testing.T) {
 	fixture.requireGuestGone(t)
 }
 
-// A dependency arrives through the Go module cache the worker downloads on the host; the guest has no network.
+// A dependency arrives through the Go module cache the worker downloads on the host from the public proxy; the guest
+// has no network.
 func TestVerificationVMBuildsWithOfflineGoModules(t *testing.T) {
 	requireVerificationVM(t)
 	cache, err := exec.Command("go", "env", "GOMODCACHE").Output()
@@ -150,7 +151,6 @@ func TestVerificationVMBuildsWithOfflineGoModules(t *testing.T) {
 	}
 	runGit(t, fixture.checkout, "add", ".")
 	runGit(t, fixture.checkout, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "go.sum")
-	fixture.workspace.environment = append(fixture.workspace.environment, offline[:2]...)
 	status, err := fixture.verify(context.Background(), 5*time.Minute, []string{"go", "test", "-count=1", "."})
 	if err != nil || status != workerapi.VerificationPassed {
 		t.Fatalf("verification = %q, %v: %s", status, err, strings.Join(fixture.events, "\n"))
@@ -169,16 +169,16 @@ func (fixture *vmFixture) waitForGuest(t *testing.T) {
 	t.Fatal("vfkit never started")
 }
 
-// virtualMachineServices counts Virtualization.framework's per-VM processes, which hold a guest's memory and CPUs.
-func virtualMachineServices(t *testing.T) int {
+// guestHolders are the processes holding this run's disk open: the Virtualization.framework process that runs the
+// guest. Other test processes' guests have other disks, so they never count.
+func (fixture *vmFixture) guestHolders(t *testing.T) []string {
 	t.Helper()
-	output, _ := exec.Command("pgrep", "-f", "com.apple.Virtualization.VirtualMachine").Output()
-	return len(strings.Fields(string(output)))
+	output, _ := exec.Command("lsof", "-t", filepath.Join(fixture.workspace.tempDir, "vm", "disk.img")).Output()
+	return strings.Fields(string(output))
 }
 
 func TestVerificationVMCancellationStopsTheGuest(t *testing.T) {
 	fixture := newVMFixture(t, verificationRunID, map[string]string{"candidate.txt": "x\n"})
-	services := virtualMachineServices(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
@@ -186,9 +186,15 @@ func TestVerificationVMCancellationStopsTheGuest(t *testing.T) {
 		done <- err
 	}()
 	fixture.waitForGuest(t)
-	if running := virtualMachineServices(t); running <= services {
-		t.Fatalf("no Virtualization.framework process runs the guest (%d before, %d now)", services, running)
+	var holders []string
+	for deadline := time.Now().Add(10 * time.Second); len(holders) == 0 && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		holders = fixture.guestHolders(t)
 	}
+	if len(holders) == 0 {
+		t.Fatal("no process holds the guest's disk")
+	}
+	names, _ := exec.Command("ps", append([]string{"-o", "comm=", "-p"}, strings.Join(holders, ","))...).Output()
+	t.Logf("guest disk held by %s", strings.Join(strings.Fields(string(names)), ", "))
 	started := time.Now()
 	cancel()
 	select {
@@ -201,9 +207,11 @@ func TestVerificationVMCancellationStopsTheGuest(t *testing.T) {
 	}
 	t.Logf("guest stopped %s after cancellation", time.Since(started))
 	fixture.requireGuestGone(t)
-	for deadline := time.Now().Add(10 * time.Second); virtualMachineServices(t) > services; time.Sleep(100 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("Virtualization.framework processes: %d before, %d after cancellation", services, virtualMachineServices(t))
+	for _, pid := range holders {
+		for deadline := time.Now().Add(10 * time.Second); exec.Command("kill", "-0", pid).Run() == nil; time.Sleep(100 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("process %s that held the guest's disk still runs after cancellation", pid)
+			}
 		}
 	}
 }
@@ -370,6 +378,10 @@ func TestVerificationVMResultsAreBoundToTheSession(t *testing.T) {
 		{"done too early", ok0 + done, "", true},
 		{"unreadable", "passed\n", "", true},
 		{"guest error", `{"error":"mount the run disk"}` + "\n", "", true},
+		{"input did not fit", `{"nonce":"n1","run":"r1","commit":"c1","rejected":"no space left on device"}` + "\n",
+			workerapi.VerificationFailed, false},
+		{"rejected for another session", `{"nonce":"n2","run":"r1","commit":"c1","rejected":"x"}` + "\n", "", true},
+		{"malformed channel", ok0 + strings.Repeat("x", vmResultLimit+1), "", true},
 	}
 	for _, c := range cases {
 		status, err := judgeVMResults([]byte(c.results), manifest, nil, func(string, string) {})
