@@ -49,6 +49,10 @@ type childDelivery struct {
 	InputTokens      int64 `json:"input_tokens"`
 	OutputTokens     int64 `json:"output_tokens"`
 	UsageUnknownRuns int   `json:"usage_unknown_runs"`
+	// CachedInputTokens sums the cached part of InputTokens over runs that reported it; CacheUnknownRuns counts the
+	// rest, including runs without usage, so the cached share is never read as complete when it is not (#276).
+	CachedInputTokens int64 `json:"cached_input_tokens"`
+	CacheUnknownRuns  int   `json:"cache_unknown_runs"`
 }
 
 // objectiveDelivery reports, for each direct child of an Objective, whether it is ready to plan, waiting for a
@@ -180,6 +184,11 @@ func (store *workGraphStore) addEvidenceLocked(row *childDelivery) {
 			} else {
 				row.InputTokens += run.Usage.InputTokens
 				row.OutputTokens += run.Usage.OutputTokens
+			}
+			if run.Usage == nil || run.Usage.CachedInputTokens == nil {
+				row.CacheUnknownRuns++
+			} else {
+				row.CachedInputTokens += *run.Usage.CachedInputTokens
 			}
 			if run.Usage == nil || run.Usage.CostUSD == nil {
 				row.CostUnknownRuns++
