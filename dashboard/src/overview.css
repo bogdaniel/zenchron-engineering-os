@@ -10,27 +10,12 @@
     --metric-label-size: 14px;
     --metric-value-size: 30px;
   }
-  .overview-shell .topbar { position: relative; }
-  .overview-shell .top-actions { margin-left: auto; }
-  .overview-shell .search-box {
-    position: absolute;
-    top: 50%;
-    left: calc(50% + 23px);
-    margin: 0;
-    transform: translate(-50%, -50%);
-  }
+  /* The search shares the topbar flow next to the top actions, as in the mock; it shrinks before the greeting wraps
+     or the top actions overlap it. */
+  .overview-shell .greeting { flex-shrink: 0; }
+  .overview-shell .topbar > .search-box { margin-right: 0; }
 }
 .overview-layout .greeting { margin-left: 3px; transform: translateY(-1px); }
-.overview-layout .search-box input:disabled { opacity: 1; border-color: #37304d; background: linear-gradient(135deg, #211e34, #171626); box-shadow: inset 0 1px #ffffff0a, 0 4px 18px #0004; }
-.overview-layout .search-box input:disabled::placeholder { color: #d0c8df; opacity: 1; }
-.overview-layout .notification-button { position: relative; }
-.overview-layout.sample-data .notification-button { border-color: transparent; background: transparent; }
-.overview-layout .notification-indicator { position: absolute; top: -4px; right: -2px; width: 7px; height: 7px; border: 1px solid #151523; border-radius: 50%; background: #ed83ff; box-shadow: 0 0 7px #ed83ff; }
-.overview-layout.sample-data .user-profile-chevron { flex: 0 0 auto; color: #b7b2c7; }
-.overview-layout.sample-data .workspace-glyph { background: transparent; }
-.overview-layout.sample-data .user-chip { font-size: 13px; font-weight: 600; }
-.overview-layout.sample-data .user-chip .avatar { width: 38px; height: 38px; }
-.overview-layout.sample-data .user-chip small { font-size: 11px; font-weight: 450; }
 .overview-layout .overview-heading-with-info { display: inline-flex; align-items: center; gap: 6px; }
 .overview-layout .overview-heading-info { flex: 0 0 auto; color: #a7a0b5; }
 @media (min-width: 1260px) and (max-width: 1621px) {
@@ -94,15 +79,14 @@
 .timeline-panel { grid-column: span 5; min-height: 230px; }
 .analytics-panel { grid-column: span 3; min-height: 230px; }
 .overview-layout .panel-heading { min-height: 36px; }
-.overview-layout .timeline-panel .panel-heading > div:first-child { align-items: flex-start; }
+/* Code Review and Sprint Timeline headings share one top line, as in the mock: the icon is centred on the title and
+   the link sits on the title row, whether or not the panel has a description. The heading takes the title's font size
+   so that 1lh is the title's line box. */
+.overview-layout :is(.review-panel, .timeline-panel) .shared-panel-heading { align-items: flex-start; font-size: var(--panel-heading-size); }
+.overview-layout :is(.review-panel, .timeline-panel) .shared-panel-heading > div:first-child { align-items: flex-start; }
+.overview-layout :is(.review-panel, .timeline-panel) .shared-panel-heading .section-icon { margin-block: calc((1lh - 26px) / 2); }
+.overview-layout :is(.review-panel, .timeline-panel) .shared-panel-heading .text-link { line-height: 1lh; }
 .overview-layout .timeline-panel .shared-panel-heading p { margin-top: 2px; }
-.overview-layout .timeline-panel .section-icon { transform: translateY(-1px); }
-@media (min-height: 850px) {
-  .overview-layout .timeline-panel .section-icon { transform: translateY(-4px); }
-}
-@media (min-height: 850px) and (max-width: 1600px) {
-  .overview-layout .timeline-panel .section-icon { transform: translateY(-1px); }
-}
 .violet-icon { color: #c099ff; }
 .muted-tag {
   padding: 4px 7px;
@@ -166,8 +150,11 @@
 .overview-layout .workflow-overview-canvas .workflow-node { min-height: 58px; padding: 8px 12px; column-gap: 24px; }
 .overview-layout .workflow-overview-canvas .workflow-node-icon { width: 24px; height: 24px; background: transparent; border-radius: 0; }
 .overview-layout .workflow-overview-canvas .workflow-node-icon svg { width: 28px; height: 28px; }
-.overview-layout .workflow-node.trigger .workflow-node-icon { border: 1px solid #52729b; border-radius: 50%; background: #183451; }
-.overview-layout .workflow-node.trigger .workflow-node-icon svg { transform: translate(-4.75px, -3px); }
+/* The mock's Trigger badge: a green play triangle centred in a round, softly outlined dark badge. */
+.overview-layout .workflow-overview-canvas .workflow-node.trigger .workflow-node-icon {
+  width: 30px; height: 30px; border: 1px solid #3b4560; border-radius: 50%; color: #2ee6a6; background: #1a2133;
+}
+.overview-layout .workflow-overview-canvas .workflow-node.trigger .workflow-node-icon svg { width: 16px; height: 16px; }
 .overview-layout .workflow-overview-canvas .workflow-node b { font-size: 15px; }
 .overview-layout .workflow-overview-canvas .workflow-node small { font-size: 12px; }
 .overview-layout .workflow-node.trigger { width: 195px; }
@@ -218,7 +205,8 @@
 .evidence-health-list > div { display: flex; min-width: 0; align-items: center; gap: 8px; padding: 4px; border: 1px solid #302b42; border-radius: 8px; background: #14131e; }
 .evidence-health-list > div > svg { flex: 0 0 auto; color: #9e92b5; }
 .evidence-health-list > div > span { display: block; min-width: 0; flex: 1; overflow: hidden; color: #e4dfef; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
-.evidence-health-list small { display: block; margin-top: 2px; color: #9690a8; font-size: 8px; line-height: 1.1; }
+/* The panel has a fixed height, so a detail longer than the row ends in an ellipsis (full text in its title). */
+.evidence-health-list small { display: block; overflow: hidden; margin-top: 2px; color: #9690a8; font-size: 8px; line-height: 1.1; text-overflow: ellipsis; }
 .wide-empty { display: flex; min-height: 128px; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #9a93ad; text-align: center; }
 .wide-empty svg { color: #ac89d8; }
 .wide-empty b { color: #e6e1ef; font-size: 11px; font-weight: 600; }
@@ -238,13 +226,7 @@
 .overview-layout .workflow-overview-canvas { height: 124px; }
 @media (min-width: 1622px) {
   .overview-layout .metric-card { min-height: 100px; }
-  .overview-layout .top-actions { gap: 28px; }
-  .overview-layout .workspace-button { min-width: 170px; justify-content: space-between; padding: 0 12px; }
-  .overview-layout .user-chip { min-width: 180px; margin-left: 0; }
   .overview-layout .metric-grid { grid-template-columns: 270fr 266fr 266fr 270fr 259fr; }
-  .overview-layout .search-box { width: 410px; }
-  .overview-layout .search-box input { height: 42px; }
-  .overview-layout .review-panel .panel-heading > div { transform: translateY(-2px); }
   .overview-layout .analytics-panel .panel-heading > div { transform: translate(-4px, -4px); }
 }
 .overview-layout .metric-card { min-height: 90px; padding-right: 14px; padding-left: 21px; border-radius: 16px; }
@@ -315,30 +297,19 @@
 .mock-bars { display: flex; width: 58px; height: 30px; align-items: end; justify-content: end; gap: 5px; }
 .pr-queue-metric .mock-bars { margin-right: 10px; }
 .mock-bars i { width: 8px; background: linear-gradient(180deg, #b25cff, #722bea); box-shadow: 0 0 9px #9e4bff42; }
-.pr-queue-metric .mock-trend .mantine-Badge-root { border-color: #53367a; color: #d2a3ff; background: #2d1d43; }
-.mock-trend .mantine-Badge-root, .mock-healthy-badge, .mock-approved-badge, .mock-health-tag,
-.preview-approval-list .mantine-Badge-root, .preview-agent-list .mantine-Badge-root {
-  border: 1px solid #276a50;
-  color: #54e0a9;
-  background: #12392e;
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: none;
-}
-.mock-trend .mantine-Badge-root[data-teal="true"] { border-color: #18685d; color: #51e5cd; background: #103b37; }
-.mock-trend .mantine-Badge-root { padding: 2px 8px; font-size: 12px; }
+.kpi-delta-badge { padding: 2px 8px; font-size: 12px; }
 .mock-healthy-badge { padding: 5px 17px; border-radius: 20px; font-size: 12px; }
-.mock-budget-summary { display: grid; justify-items: end; gap: 4px; width: 124px; margin-right: 13px; }
+.mock-budget-summary { display: grid; min-width: 0; flex: 0 1 124px; justify-items: end; gap: 4px; margin-right: 13px; }
 .mock-budget-summary small { font-size: 12px; }
-.mock-budget-progress { width: 124px; }
+.mock-budget-progress { width: 100%; }
 .preview-objective-list { display: grid; gap: 6px; margin-top: 8px; margin-left: 8px; }
 .overview-inline-empty { min-height: 32px; align-content: center; color: #9993aa; font-size: 11px; }
 .preview-objective-list > div { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 1px 8px; color: #e7e2ef; font-size: 14px; font-weight: 500; line-height: 1; }
 .preview-objective-list > div > span { display: flex; width: calc(100% - 58px); grid-column: 1 / -1; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; }
 .preview-objective-list b { grid-column: 2; grid-row: 2; color: #f4effb; font-size: 13px; }
-.preview-objective-list .mantine-Progress-root { grid-column: 1; grid-row: 2; height: 6px; margin-right: 5px; }
-.preview-objective-list .mantine-Progress-section { background: linear-gradient(90deg, #08c58a, #35dda5); }
-.preview-objective-list > div:has(small[data-risk]) .mantine-Progress-section { background: linear-gradient(90deg, #e8a719, #f5c34a); }
+.preview-objective-list .objective-progress { grid-column: 1; grid-row: 2; height: 6px; margin-right: 5px; }
+.preview-objective-list .objective-progress-bar { background: linear-gradient(90deg, #08c58a, #35dda5); }
+.preview-objective-list > div:has(small[data-risk]) .objective-progress-bar { background: linear-gradient(90deg, #e8a719, #f5c34a); }
 .preview-objective-list small { padding: 3px 7px; border: 1px solid #276a50; border-radius: 10px; color: #5de0ac; background: #12392e; font-size: 11px; line-height: 1; white-space: nowrap; }
 .preview-objective-list small::before { margin-right: 4px; color: #39dda0; content: '●'; font-size: 7px; }
 .preview-objective-list small[data-risk='true'] { border-color: #73551f; color: #f1c75f; background: #3b2d12; }
@@ -347,35 +318,35 @@
 .preview-approval-list > div, .preview-agent-list > div { display: flex; min-width: 0; min-height: 35px; align-items: center; gap: 7px; border-bottom: 1px solid #292737; color: #e4dfef; }
 .preview-approval-list > div > svg, .preview-agent-list > div > svg { width: 15px; flex: 0 0 15px; color: #c49aff; }
 .preview-agent-list > div > svg { width: 18px; flex-basis: 18px; }
-.preview-approval-list > div > span:not(.mantine-Badge-root), .preview-agent-list > div > span:not(.mantine-Badge-root) { min-width: 0; flex: 1; overflow: hidden; font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.preview-approval-list > div > span:not(.overview-list-badge), .preview-agent-list > div > span:not(.overview-list-badge) { min-width: 0; flex: 1; overflow: hidden; font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .overview-layout .overview-middle-grid .text-link { font-size: 11px; }
 .preview-agent-list time { color: #a19ab0; font-size: 10px; white-space: nowrap; }
-.preview-approval-list .mantine-Badge-label svg { width: 10px; height: 10px; margin-right: 2px; vertical-align: -2px; }
+.preview-approval-list .overview-list-badge svg { width: 10px; height: 10px; margin-right: 2px; vertical-align: -2px; }
 .preview-chip-dot { display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: #39dda0; box-shadow: 0 0 6px #39dda088; vertical-align: 1px; }
 .preview-approval-list small, .preview-agent-list small { display: block; margin-top: 1px; overflow: hidden; color: #9791a7; font-size: 10px; line-height: 1.1; text-overflow: ellipsis; }
 .preview-agent-list > div > span:has(small) { line-height: 1.15; }
-.preview-approval-list .mantine-Badge-root[data-pending="true"], .preview-agent-list .mantine-Badge-root[data-pending="true"],
-.preview-review-meta .mock-approved-badge[data-pending="true"] { border-color: #73551f; color: #f1c75f; background: #3b2d12; }
 .preview-agent-list [data-pending="true"] .preview-chip-dot { background: #f1bd47; box-shadow: 0 0 6px #f1bd4788; }
-.preview-approval-list .mantine-Badge-root, .preview-agent-list .mantine-Badge-root { padding: 4px 6px; font-size: 10px; }
-.preview-approval-list .mantine-Badge-root { padding-right: 2px; padding-left: 2px; }
-.preview-approval-list .mantine-Badge-root, .preview-agent-list .mantine-Badge-root { flex: 0 0 auto; }
+.overview-list-badge { flex: 0 0 auto; padding: 4px 6px; font-size: 10px; }
+.preview-approval-list .overview-list-badge { padding-right: 2px; padding-left: 2px; }
 .overview-layout .evidence-health-list > div { padding: 6px; }
 .overview-layout .evidence-health-list > div > svg { width: 20px; height: 20px; }
 .overview-layout .evidence-health-list > div > span { font-size: 13px; }
 .overview-layout .evidence-health-list small { font-size: 11px; }
 .overview-layout .mock-health-tag, .overview-layout .evidence-health-list .muted-tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; font-size: 11px; text-transform: none; }
-.overview-layout .mock-health-tag .mantine-Badge-label, .overview-layout .muted-tag .mantine-Badge-label { display: flex; align-items: center; gap: 5px; }
+.overview-layout .health-tag-label { display: flex; align-items: center; gap: 5px; }
 .health-status-dot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: currentColor; }
 .mock-analytics-filter { display: flex; align-items: center; gap: 5px; padding: 4px 8px; border: 1px solid #3a3453; border-radius: 9px; color: #d9d3e5; background: #171625; font-size: 12px; font-weight: 500; text-decoration: none; text-transform: none; white-space: nowrap; }
 .mock-analytics-filter:hover { border-color: #6b4b93; color: #eee4fc; }
 .preview-running-badge { border: 1px solid #276a50; color: #5be0ad; background: #12392e; font-size: 10px; text-transform: none; }
+/* Only the diff gives way when the panel is short; the chips, title and branches keep their height. */
+.preview-review-panel > :is(.preview-review-meta, h4, .preview-branches) { flex-shrink: 0; }
+.preview-review-panel .preview-diff { min-height: 0; }
 .preview-review-panel h4 { margin: 13px 0 5px; overflow: hidden; color: #f1edf7; font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .preview-review-meta { display: flex; align-items: center; gap: 5px; margin-top: 6px; }
-.preview-review-meta > * { padding: 3px 8px; border: 1px solid #3d3558; border-radius: 7px; color: #d8d1e5; background: #1c1928; font-size: 12px; }
+.preview-review-meta > * { padding: 3px 8px; border-radius: 7px; font-size: 12px; }
+.preview-review-meta > :where(:not(.mock-approved-badge)) { border: 1px solid #3d3558; color: #d8d1e5; background: #1c1928; }
 .preview-review-meta a { display: grid; width: 16px; height: 16px; flex: 0 0 16px; padding: 0; border: 0; border-radius: 0; color: #d8d1e5; background: transparent; place-items: center; }
 .preview-review-meta > b { color: #e3c6ff; background: #432661; }
-.preview-review-meta .mock-approved-badge { border-color: #276a50; color: #54e0a9; background: #12392e; }
 .preview-review-meta .mock-approved-badge { margin-left: auto; }
 .preview-branches { display: flex; margin-top: 2px; min-width: 0; align-items: center; gap: 5px; overflow: hidden; color: #a8a1b6; font-size: 12px; white-space: nowrap; }
 .preview-branches span { overflow: hidden; padding: 3px 5px; border-radius: 8px; background: #242034; text-overflow: ellipsis; }
@@ -384,10 +355,21 @@
 .preview-diff > span { color: #8e9b94; }
 .preview-diff i { color: #a4f0c2; font-style: normal; }
 .preview-timeline { position: relative; width: calc(100% + 8px); margin-top: 27px; }
-.preview-timeline-dates { display: grid; grid-template-columns: repeat(8, 1fr); margin: 0 0 8.8px 150px; color: #a19ab0; font-size: 12px; }
+/* 10.5px keeps a visible gap between the eight dates on Linux CI, where hinted glyphs run wider and a classic
+   scrollbar narrows each column by about 2px; the 17px line keeps the 11px row height the timeline aligns to. */
+.preview-timeline-dates {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  margin: 0 0 11px 150px;
+  color: #a19ab0;
+  font-size: 10.5px;
+  line-height: 17px;
+}
 .overview-layout.sample-data .preview-timeline-dates { color: #e4dfed; }
-.preview-timeline-row { display: grid; grid-template-columns: 180px minmax(0, 1fr); min-height: 31px; align-items: center; gap: 0; color: #dcd7e5; font-size: 12.5px; letter-spacing: -.4px; }
-.preview-timeline-row > span { display: flex; align-items: center; gap: 6px; }
+.preview-timeline-row { display: grid; grid-template-columns: 180px minmax(0, 1fr); min-height: 31px; align-items: center; gap: 0; color: #dcd7e5; font-size: 11.5px; letter-spacing: -.4px; }
+/* The bar grid is shifted 30px into this column; the padding keeps a label clear of it, wrapping if it must. 11.5px
+   keeps "Merge to Trusted-main" on one line with Linux CI's wider hinted glyphs. */
+.preview-timeline-row > span { display: flex; min-width: 0; align-items: center; gap: 6px; padding-right: 30px; }
 .preview-timeline-row svg { width: 22px; height: 22px; flex: 0 0 22px; margin-left: -5px; }
 .preview-timeline-done { color: #39dda0; }
 .preview-timeline-pending { color: #88839a; }
@@ -466,16 +448,20 @@
   .metric-card { min-height: 100px; padding: 11px; }
   .overview-shell.overview-layout .metric-card .metric-top { gap: 8px; }
   .overview-shell.overview-layout .metric-card .metric-top > span { font-size: 13px; white-space: nowrap; }
-  .overview-shell.overview-layout .metric-value-row > .mock-trend .mantine-Badge-root { flex: 0 0 auto; padding: 1px 3px; font-size: 10px; }
+  .overview-shell.overview-layout .metric-value-row > .mock-trend .kpi-delta-badge { flex: 0 0 auto; padding: 1px 3px; font-size: 10px; }
   .overview-shell.overview-layout .mock-healthy-badge { flex: 0 0 auto; padding: 2px 8px; font-size: 10px; white-space: nowrap; }
   .overview-shell.overview-layout.sample-data .activity-panel .activity-list { margin-left: 0; }
   .overview-shell.overview-layout.sample-data .activity-panel .activity-list > div { gap: 6px; font-size: 12px; }
   .overview-shell.overview-layout.sample-data .activity-panel .activity-list > div > svg { margin-right: 6px; }
-  .overview-shell.overview-layout.sample-data .activity-panel .activity-list span { font-size: 11.5px; letter-spacing: -.25px; }
+  /* On a phone a long activity wraps rather than clips; the panel grows with it. */
+  .overview-shell.overview-layout.sample-data .activity-panel .activity-list span { font-size: 11.5px; letter-spacing: -.25px; white-space: normal; }
+  /* Live values such as "Unavailable" are longer than the mock's numbers: their badge or budget moves to a second line
+     instead of overflowing the card. */
+  .overview-shell.overview-layout .live-metric-grid .metric-value-row { flex-wrap: wrap; row-gap: 4px; }
   .overview-shell.overview-layout .metric-value-row > .mock-trend { gap: 4px; margin-left: 4px; }
-  .overview-shell.overview-layout .mock-trend > .mantine-Sparkline-root { width: 58px; flex: 0 0 58px; }
+  .overview-shell.overview-layout .mock-trend > .kpi-sparkline { width: 58px; flex: 0 0 58px; }
   .overview-shell.overview-layout .mock-trend svg { transform: none; }
-  .overview-shell.overview-layout .mock-budget-summary { width: 95px; margin-right: 0; }
+  .overview-shell.overview-layout .mock-budget-summary { flex-basis: 95px; margin-right: 0; }
   .overview-shell.overview-layout .mock-budget-summary small { font-size: 10px; white-space: nowrap; }
   .overview-shell.overview-layout .mock-budget-progress { width: 95px; }
   /* "Unavailable" is wider than a percentage, so the bar gives up the difference. */
@@ -535,25 +521,27 @@
 }
 @media (min-width: 1260px) {
   .overview-layout .workflow-overview-canvas { height: 137px; }
-  .overview-layout .content-grid { grid-template-columns: repeat(100, minmax(0, 1fr)); margin-top: 14px; row-gap: 14px; }
+  /* Each row is its own grid spanning all 100 tracks, so the outer grid needs no column gap: 99 gaps of 12px made it
+     1188px wide and pushed the page past the viewport below 1450px. */
+  .overview-layout .content-grid { grid-template-columns: repeat(100, minmax(0, 1fr)); margin-top: 14px; gap: 14px 0; }
   .overview-layout .overview-top-grid {
     display: grid;
     grid-column: span 100;
-    grid-template-columns: 967fr 414fr;
+    grid-template-columns: minmax(0, 967fr) minmax(0, 414fr);
     gap: 14px;
   }
   .overview-layout .overview-top-grid > .panel { grid-column: auto; height: 204px; overflow: hidden; }
   .overview-layout .overview-middle-grid {
     display: grid;
     grid-column: span 100;
-    grid-template-columns: 342fr 312fr 328fr 371fr;
+    grid-template-columns: minmax(0, 342fr) minmax(0, 312fr) minmax(0, 328fr) minmax(0, 371fr);
     gap: 14px;
   }
   .overview-layout .overview-middle-grid > .panel { grid-column: auto; height: 158px; min-height: 158px; overflow: hidden; }
   .overview-layout .overview-bottom-grid {
     display: grid;
     grid-column: span 100;
-    grid-template-columns: 495fr 498fr 374fr;
+    grid-template-columns: minmax(0, 495fr) minmax(0, 498fr) minmax(0, 374fr);
     gap: 14px;
   }
   .overview-layout .overview-bottom-grid > .panel { grid-column: auto; height: 280px; min-height: 280px; margin-top: 2px; overflow: hidden; }
@@ -566,5 +554,5 @@
   .overview-layout .overview-bottom-grid > .panel { height: 220px; min-height: 220px; margin-top: 0; }
 }
 @media (min-width: 1260px) and (max-width: 1621px) {
-  .overview-layout .overview-top-grid { grid-template-columns: 982fr 414fr; }
+  .overview-layout .overview-top-grid { grid-template-columns: minmax(0, 982fr) minmax(0, 414fr); }
 }

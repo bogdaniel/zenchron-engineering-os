@@ -3,6 +3,9 @@ import { Button, Checkbox, Text, Textarea } from '@mantine/core';
 import { ReadOnlyRunRequest } from './ReadOnlyRunRequest';
 import type { Objective } from './objectivesView';
 
+// The check result can be long; its toggle wraps instead of overflowing the narrow Structure value column.
+const acceptanceToggleClasses = { root: 'objective-acceptance-toggle', label: 'objective-acceptance-toggle-label' };
+
 /** The latest advisory AI acceptance check, and in Live a way to run one. A check never accepts by itself. */
 function AcceptanceCheck({ item, live, onChanged }: { item: Objective; live: boolean; onChanged: () => void }) {
   const [open, setOpen] = useState(false);
@@ -13,7 +16,7 @@ function AcceptanceCheck({ item, live, onChanged }: { item: Objective; live: boo
       ? `${met} of ${latest.verdicts.length} criteria met` : latest.status === 'running' ? 'running…' : latest.problems.join(' ')}</small>}
     {latest?.verdicts.filter((verdict) => !verdict.met).map((verdict) => <small key={verdict.criterion}>Not met: {verdict.criterion}
       {verdict.evidence && ` (${verdict.evidence})`}</small>)}
-    {live && !item.acceptance && <Button size="compact-xs" variant="light" onClick={() => setOpen(!open)}>{open ? 'Hide AI check' : 'Run AI acceptance check'}</Button>}
+    {live && !item.acceptance && <Button size="compact-xs" variant="light" classNames={acceptanceToggleClasses} onClick={() => setOpen(!open)}>{open ? 'Hide AI check' : 'Run AI acceptance check'}</Button>}
     {live && !item.acceptance && open && <ReadOnlyRunRequest productID={item.product_id} label="Check acceptance" agentLabel="Checking agent (read-only)"
       scope="acceptance" running={latest?.status === 'running'} onStart={async (input) => {
         const response = await fetch(`/api/v1/objectives/${encodeURIComponent(item.id)}/acceptance-check`, { method: 'POST',
@@ -59,7 +62,7 @@ function AcceptanceDecision({ item, live, onChanged }: { item: Objective; live: 
     }
   }
   return <span className="objective-github-issue objective-acceptance-form">Completed, not yet accepted
-    <Textarea size="xs" autosize minRows={1} maxRows={6} aria-label={`Acceptance evidence for ${item.title}`} placeholder="What did you verify, and how?"
+    <Textarea className="objective-acceptance-evidence" size="xs" autosize minRows={1} maxRows={6} aria-label={`Acceptance evidence for ${item.title}`} placeholder="What did you verify, and how?"
       value={evidence} maxLength={2000} onChange={(event) => setEvidence(event.currentTarget.value)} />
     <Checkbox size="xs" checked={attest} onChange={(event) => setAttest(event.currentTarget.checked)}
       label="No WorkGraph delivered this; I attest to the manual evidence" />

@@ -9,13 +9,13 @@
 .objective-metrics { display: grid; grid-template-columns: 2.2fr 2.2fr repeat(4, .75fr); gap: 9px; }
 .objective-metric { position: relative; min-height: 91px; padding: 11px 12px; }
 .objective-metric .metric-top { display: flex; align-items: center; gap: 6px; color: #b2aec1; font-size: 12px; }
-.objective-metric .metric-top > span { min-width: 0; white-space: nowrap; }
+/* Wraps rather than clips when the font renders wider than on the reference machine. */
+.objective-metric .metric-top > span { min-width: 0; }
 .objective-metric .metric-top > svg { position: static; order: -1; flex: 0 0 auto; color: #ba8cff; }
 .objective-metric .metric-value-row { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
 .objective-metric .metric-value-row > strong { flex: 0 0 auto; margin-top: 0; }
 .objective-metrics-preview .metric-top > span { text-transform: capitalize; }
 .app-shell .main-content .objective-metrics-preview .objective-metric:not(:first-child) > small { display: none; }
-.objective-metrics-preview .objective-metric-trend .mantine-Badge-root { text-transform: none; }
 .objective-metric.teal { border-color: #28515a; background: linear-gradient(145deg, #14272d, #12131d 80%); }
 .objective-metric.teal .metric-top > svg { color: #66d4ce; }
 .objective-metric.green { border-color: #285343; }
@@ -34,12 +34,17 @@
 .objective-table-panel, .objective-detail-panel, .objective-capacity { min-width: 0; }
 .objective-table-stack .objective-table-panel { min-height: 0; }
 .objective-table-panel { padding: 0; overflow: hidden; }
-.objectives-tabs { display: flex; height: 38px; align-items: center; gap: 8px; padding: 0 8px; border: 1px solid #302d42; border-radius: 10px; color: #a7a1b8; background: #14131f; font-size: 11px; }
-.objective-section-tabs, .objective-view-buttons { display: flex; align-items: center; gap: 8px; }
+/* The two groups share a row when they fit and wrap, views to the right, when they don't. */
+.objectives-tabs { display: flex; min-height: 38px; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: #a7a1b8; font-size: 12px; }
+/* The mock draws the sections and the views as two separate boxed groups. */
+.objective-section-tabs, .objective-view-buttons { display: flex; height: 38px; align-items: center; gap: 4px; padding: 3px; border: 1px solid #302d42; border-radius: 10px; background: #14131f; }
 .objectives-tabs b { align-self: stretch; display: flex; align-items: center; padding: 0 6px; border-bottom: 2px solid #a263ff; color: #ebddff; }
-.objectives-tabs button { padding: 5px 7px; border: 0; border-radius: 6px; color: #a7a1b8; background: transparent; font: inherit; white-space: nowrap; }
+.objectives-tabs button { display: inline-flex; height: 100%; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid transparent; border-radius: 7px; color: #a7a1b8; background: transparent; font: inherit; white-space: nowrap; }
 .objectives-tabs button:disabled { opacity: .52; }
-.objectives-tabs span { flex: 1; }
+.objective-section-tabs button { color: #dcd7e6; font-weight: 500; }
+.objective-view-buttons button { padding: 0 8px; font-size: 11px; }
+.objectives-tabs > span { flex: 1; }
+.objective-view-buttons { margin-left: auto; }
 .objectives-tabs .view-active { border: 1px solid #594079; color: #e8d7ff; background: #2d2140; }
 .objectives-tabs button[aria-pressed="true"] { border: 1px solid #594079; color: #e8d7ff; background: #2d2140; }
 .objectives-tabs button[aria-selected="true"] { border: 1px solid #594079; color: #f2e8ff; background: #4e2581; box-shadow: 0 0 10px #7d3fca66; }
@@ -62,7 +67,7 @@
 .objective-item-card-meta { display: flex; justify-content: space-between; gap: 6px; color: #9d97aa; font-size: 9px; }
 .objective-item-card-meta span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .objective-item-card-progress { display: flex; align-items: center; gap: 7px; color: #c4bed1; font-size: 9px; }
-.objective-item-card-progress .mantine-Progress-root { flex: 1; }
+.objective-card-progress-bar { flex: 1; }
 .objective-item-card small { color: #8f899f; font-size: 9px; }
 .objective-view-empty { display: grid; min-height: 70px; place-items: center; color: #858096; font-size: 9px; }
 .objective-grid-toolbar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; color: #88839a; font-size: 10px; }
@@ -101,11 +106,11 @@
 .objective-approval-status.changes-req { padding-right: 2px; padding-left: 2px; font-size: 8px; }
 .objective-workflow-count { display: flex; align-items: center; gap: 3px; color: #bda1ee; }
 .grid-progress { display: grid; width: 100%; gap: 3px; }
-.grid-progress .mantine-Progress-root { width: 100%; height: 4px; }
+.grid-progress-bar { width: 100%; height: 4px; }
 .grid-progress span { color: #c4bed1; font-size: 10px; line-height: 1; }
 .objective-load-error { display: flex; height: 100%; align-items: center; justify-content: center; gap: 12px; color: #ed8096; font-size: 12px; }
 .objective-load-error.pending { color: #aaa5b9; }
-.objective-load-error .mantine-Button-root { min-height: 32px; color: #e5d3ff; }
+.objective-retry-button { min-height: 32px; color: #e5d3ff; }
 .objective-detail-panel { padding: 13px; }
 .objective-preview-layout .objective-detail-panel { display: flex; min-height: 0; flex-direction: column; overflow: hidden; }
 .objective-preview-layout .objective-grid-wrap .ag-cell { font-size: 11.5px; }
@@ -170,18 +175,15 @@
   max-height: 78px; overflow-y: auto;
 }
 .objective-milestones-card .panel-heading { min-height: 25px; }
-.objective-milestones-card .panel-heading > div:last-child { color: #c5bfd2; font-size: 9px; }
+.objective-milestones-summary { color: #c5bfd2; font-size: 12px; }
 .objective-milestones-list { display: grid; gap: 4px; margin-top: 4px; }
 .objective-milestones-list > div { display: grid; grid-template-columns: 13px minmax(100px, 1.2fr) minmax(95px, 1fr) 90px 70px; align-items: center; gap: 6px; min-height: 18px; color: #c5bfd2; font-size: 10px; }
 .objective-milestone-flag { color: #b783f5; }
 .objective-milestone-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .objective-milestone-progress { display: flex; min-width: 0; align-items: center; gap: 5px; }
-.objective-milestone-progress .mantine-Progress-root { min-width: 0; flex: 1; }
+.objective-milestone-bar { min-width: 0; flex: 1; height: 7px; }
 .objective-milestone-progress b { color: #c5bfd2; font-size: 9px; font-weight: 500; }
-.objective-milestones-list .mantine-Progress-root { height: 7px; }
-.objective-milestone-status { justify-self: start; border: 1px solid #3b3451; color: #c5bfd2; background: #1a1927; font-size: 9px; }
-.objective-milestone-status.complete { border-color: #276a50; color: #54e0a9; background: #12392e; }
-.objective-milestone-status.in-progress { border-color: #37619a; color: #8fc3ff; background: #172b45; }
+.objective-milestone-status { justify-self: start; font-size: 9px; }
 .objective-milestones-list time { color: #9d97aa; text-align: right; white-space: nowrap; }
 .objective-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .objective-detail-head > div { display: flex; min-width: 0; align-items: center; gap: 9px; }
@@ -189,10 +191,10 @@
 .objective-detail-head .objective-preview-id { display: inline-block; margin-left: 8px; padding: 2px 7px; border: 1px solid #39344e; border-radius: 9px; color: #b9b2c8; background: #1a1927; font-size: 9px; font-weight: 500; line-height: 1.3; vertical-align: middle; }
 .detail-summary { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 8px; margin: 13px 0; }
 .detail-summary > span { color: #aaa5b9; font-size: 9px; text-align: right; }
-.detail-summary .mantine-Progress-root { min-width: 64px; }
+.detail-summary-progress { min-width: 64px; }
 .objective-preview-layout .detail-summary { grid-template-columns: auto auto minmax(24px, 220px) minmax(0, 1fr) auto; }
 .detail-summary .objective-status { min-width: max-content; }
-.objective-preview-layout .detail-summary .mantine-Progress-root { grid-column: 3; }
+.objective-preview-layout .detail-summary-progress { grid-column: 3; }
 .objective-detail-due-date { grid-column: 5; display: inline-flex; align-items: center; gap: 4px; color: #d5d0df; font-size: 10px; white-space: nowrap; }
 .objective-detail-due-date svg { color: #c5bfd2; }
 .detail-meta-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 12px; padding: 10px 0; border-top: 1px solid #2a2839; border-bottom: 1px solid #2a2839; }
@@ -235,7 +237,7 @@
 .objective-capacity-chart .recharts-area-area { opacity: .2; }
 .objective-metric-trend { display: flex; min-width: 0; flex: 1; align-items: center; justify-content: space-between; gap: 5px; }
 .objective-metric-trend > span { color: #3fd9a2; font-size: 10px; font-weight: 600; }
-.objective-metric-trend .mantine-Badge-root { border: 0; color: #3ee1a2; background: #123b30; font-size: 9px; }
+.objective-trend-badge { border: 0; color: #3ee1a2; background: #123b30; font-size: 9px; text-transform: none; }
 .objective-throughput-bars { display: flex; width: 68px; height: 28px; align-items: flex-end; justify-content: space-between; }
 .objective-throughput-bars i { width: 6px; border-radius: 2px 2px 0 0; background: #a65cf4; }
 .objective-table-stack .objective-capacity { min-height: 0; margin-top: 0; overflow: hidden; }
@@ -266,8 +268,8 @@
 .objective-task-plans { flex: none; margin-bottom: 8px; }
 .objective-task-plans ul { margin: 6px 0 0; padding-left: 14px; color: #aaa5b9; font-size: 9.5px; line-height: 1.5; }
 .objective-unavailable-note { display: grid; min-height: 72px; place-items: center; margin: 0; color: #908a9d; font-size: 10px; text-align: center; }
-.objective-modal .mantine-Modal-content, .objective-modal .mantine-Modal-header { border: 1px solid #373149; color: #f1ecfa; background: #171622; }
-.objective-modal .mantine-Modal-title { color: #f1ecfa; font-size: 14px; font-weight: 600; }
+.objective-modal-surface { border: 1px solid #373149; color: #f1ecfa; background: #171622; }
+.objective-modal-title { color: #f1ecfa; font-size: 14px; font-weight: 600; }
 .objective-modal form { display: grid; gap: 11px; }
 .objective-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
 .objective-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 5px; }
@@ -296,7 +298,8 @@
   .objective-reference-frame .objective-grid-toolbar { display: none; }
   .objective-preview-layout .objective-grid-wrap { height: 100%; }
   .objective-table-stack { grid-template-rows: auto minmax(0, 1fr) 167px; gap: 12px; }
-  .objective-preview-layout .objectives-tabs { height: 36px; margin-top: 10px; }
+  .objective-preview-layout .objectives-tabs { min-height: 36px; margin-top: 10px; }
+  .objective-preview-layout :is(.objective-section-tabs, .objective-view-buttons) { height: 36px; }
   .objective-preview-layout .objective-table-stack { grid-template-rows: auto minmax(0, 1fr) 164px; gap: 16px; }
   .objective-grid-wrap { height: calc(100% - 93px); min-height: 0; }
   .objective-detail-panel { min-height: 0; }
@@ -353,9 +356,7 @@
   .objective-metric { min-height: 82px; padding: 9px; }
   .objective-filters { grid-template-columns: 1fr 1fr; }
   .objective-filters > :first-child { grid-column: span 2; }
-  .objectives-tabs { height: auto; min-height: 42px; flex-wrap: wrap; gap: 4px; padding: 6px 7px; }
   .objectives-tabs > span { display: none; }
-  .objective-view-buttons { flex-basis: 100%; justify-content: flex-end; order: 2; }
   .objective-grid-toolbar span:last-child { display: none; }
   .objective-grid-wrap { height: 340px; }
   .objective-capacity .shared-panel-heading { flex-wrap: wrap; }

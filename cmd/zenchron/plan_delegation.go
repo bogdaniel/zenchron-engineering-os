@@ -271,10 +271,16 @@ func (store *workGraphStore) monthRunsOfProduct(productID string) int {
 // productRunsThisMonth returns the usage records of the product's WorkGraph runs created in the current UTC month, live
 // and archived (#744), each once.
 func (store *workGraphStore) productRunsThisMonth(productID string) []archivedRun {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	return store.productRunsThisMonthLocked(productID)
+}
+
+// productRunsThisMonthLocked is productRunsThisMonth for a caller holding store.mu; it takes the run lock after it.
+func (store *workGraphStore) productRunsThisMonthLocked(productID string) []archivedRun {
 	now := time.Now().UTC()
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	graphIDs := map[string]bool{}
-	store.mu.Lock()
 	for itemID, plans := range store.plans {
 		item, _ := store.objectives.get(itemID)
 		if item.ProductID != productID {
@@ -286,7 +292,6 @@ func (store *workGraphStore) productRunsThisMonth(productID string) []archivedRu
 			}
 		}
 	}
-	store.mu.Unlock()
 	var runs []archivedRun
 	store.runs.mu.Lock()
 	defer store.runs.mu.Unlock()

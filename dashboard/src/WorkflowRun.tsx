@@ -6,6 +6,9 @@ import './workflow-mobile-preview.css';
 import { workflowNodeIcons } from './workflowModel';
 import type { RunPreviewView, WorkflowPhoneRun, WorkflowRunTimeline } from './workflowsView';
 
+// The run bar fills with the mock's green-to-violet gradient, which a Progress colour prop cannot express.
+const runProgressClasses = { root: 'workflow-mobile-progress', section: 'workflow-mobile-progress-section' };
+
 /** The builder's Run Preview body for one run. */
 export function WorkflowRunPreview({ run, view }: { run: WorkflowRunTimeline; view: RunPreviewView }) {
   if (view !== 'Execution Graph') {
@@ -42,7 +45,7 @@ export function WorkflowPhoneRunCards({ run, onAction }: { run: WorkflowPhoneRun
     <PanelCard id="workflow-mobile-run-summary" className="workflow-mobile-run-summary">
       <PanelHeading icon={<IconPlayerPlay size={15} />} title="Run Status" description={run.description}
         actions={<Badge className={run.isRunning ? 'workflow-mobile-running' : 'workflow-mobile-idle'}>{run.badge}</Badge>} />
-      {run.progress !== undefined && <div className="workflow-mobile-run-progress"><Progress value={run.progress} /><b>{run.progress}%</b></div>}
+      {run.progress !== undefined && <div className="workflow-mobile-run-progress"><Progress classNames={runProgressClasses} value={run.progress} /><b>{run.progress}%</b></div>}
     </PanelCard>
 
     <PanelCard id="workflow-mobile-run-tasks" className="workflow-mobile-run-tasks">
@@ -60,7 +63,7 @@ export function WorkflowPhoneRunCards({ run, onAction }: { run: WorkflowPhoneRun
       {run.approvals.map(({ label, status, isApproved, action }) => (
         <div className={`workflow-mobile-approval-row${isApproved ? ' approved' : ''}`} key={label}>
           {isApproved ? <IconCheck size={14} /> : <IconCircle size={14} />}<b>{label}</b><small>{status}</small>
-          {action && onAction && <Button size="xs" onClick={() => onAction(action)}>Review</Button>}
+          {action && onAction && <Button className="workflow-mobile-review" variant="glow" onClick={() => onAction(action)}>Review</Button>}
         </div>
       ))}
       {!run.approvals.length && <p className="workflow-mobile-run-empty">This workflow has no Human Approval component.</p>}

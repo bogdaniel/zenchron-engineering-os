@@ -1,0 +1,10 @@
+{
+  "case_id": "small-fix",
+  "corpus_version": "2026-12-09.1",
+  "fixture": "benchmarks/fixtures/shop-v1",
+  "base_note": "the fixture committed as a fresh repository; base commit recorded in each result",
+  "task": "Fix pricing.Total so a percent discount is subtracted (10% of 1000 cents gives 900) with a regression test.",
+  "hidden_acceptance_tests": {
+    "pricing/hidden_acceptance_test.go": "package pricing\n\nimport \"testing\"\n\nfunc TestHiddenAcceptanceDiscount(t *testing.T) {\n\tif got := Total([]Line{{UnitCents: 1000, Quantity: 1}}, 10); got != 900 {\n\t\tt.Fatalf(\"Total = %d, want 900\", got)\n\t}\n\tif got := Total([]Line{{UnitCents: 250, Quantity: 2}}, 0); got != 500 {\n\t\tt.Fatalf(\"Total = %d, want 500\", got)\n\t}\n}\n"
+  }
+}

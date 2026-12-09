@@ -1,7 +1,7 @@
 import { Button, Switch } from '@mantine/core';
 import { useState } from 'react';
 import {
-  IconAlertTriangle, IconDownload, IconFileText, IconGitBranch, IconGitMerge, IconLock, IconMinus, IconPlus, IconShieldCheck,
+  IconAlertTriangle, IconCheck, IconDownload, IconRefresh, IconFileText, IconGitBranch, IconGitMerge, IconLock, IconMinus, IconPlus, IconShieldCheck,
 } from '@tabler/icons-react';
 import { PanelCard } from './PanelCard';
 import { PanelHeading } from './PanelHeading';
@@ -61,16 +61,19 @@ export function ReviewSummary({ source, context, copy, view, status, pullRequest
     </div> : <div className="reviews-check-empty"><IconLock size={16} /> Checks and policy results need provider data.</div>}
     <div className="reviews-summary-actions">
       <div className="reviews-summary-review-actions">
-        <Button color="green" disabled={!source.approve || !pullRequest}
+        <Button className="reviews-summary-action" variant="confirm" leftSection={<IconCheck size={14} aria-hidden="true" />}
+          disabled={!source.approve || !pullRequest}
           title={source.approve ? undefined : 'The control plane cannot approve pull requests; approve on GitHub'}
           onClick={() => pullRequest && source.approve && onMessage(source.approve(pullRequest))}>{status?.value === 'approved' ? 'Approved' : 'Approve'}</Button>
-        {pullRequest && <Button color="violet" onClick={() => {
+        {pullRequest && <Button className="reviews-summary-action" variant="glow"
+          leftSection={<IconRefresh size={14} aria-hidden="true" />} onClick={() => {
           source.requestChanges?.(pullRequest);
           onOpenConversations();
         }}>{status?.value === 'changes-requested' ? 'Changes requested' : 'Request changes'}</Button>}
-        {issue && <Button variant="default" onClick={onOpenConversations}>Add comment</Button>}
+        {issue && <Button className="reviews-summary-action" variant="surface" onClick={onOpenConversations}>Add comment</Button>}
       </div>
-      <Button className="reviews-merge-button" disabled={!source.merge || !pullRequest?.head.sha || !inspectedHeadSHA ||
+      <Button className="reviews-merge-button" variant="glow" leftSection={<IconGitMerge size={14} aria-hidden="true" />}
+        disabled={!source.merge || !pullRequest?.head.sha || !inspectedHeadSHA ||
         inspectedHeadSHA !== pullRequest.head.sha || diffLoading || Boolean(diffError) || mergePending || Boolean(view.mergeBlockedReason)}
         loading={mergePending} fullWidth
         title={view.mergeBlockedReason ?? (!source.merge ? 'Merging is done on GitHub; this view does not provide a merge operation'
@@ -78,9 +81,10 @@ export function ReviewSummary({ source, context, copy, view, status, pullRequest
             : diffLoading ? 'Loading the current pull request revision for review'
               : 'Inspect the current pull request diff before merging')}
         onClick={() => void merge()}>{view.mergeLabel}</Button>
-      <Button variant="default" disabled={!source.exportEvidence || !pullRequest} fullWidth
+      <Button className="reviews-summary-action" variant="surface" disabled={!source.exportEvidence || !pullRequest} fullWidth
+        leftSection={<IconDownload size={14} aria-hidden="true" />}
         title={source.exportEvidence ? undefined : 'The control plane holds no evidence bundle for GitHub items'}
-        onClick={() => pullRequest && source.exportEvidence?.(pullRequest)}><IconDownload size={14} /> Export evidence</Button>
+        onClick={() => pullRequest && source.exportEvidence?.(pullRequest)}>Export evidence</Button>
     </div>
     <div className="reviews-governance-heading"><IconGitMerge size={15} /><b>Merge Governance</b></div>
     <div className="reviews-governance-row"><span>Merge strategy</span><b>{view.governance.strategy ?? 'Unavailable'}</b></div>
@@ -89,6 +93,7 @@ export function ReviewSummary({ source, context, copy, view, status, pullRequest
       <b>{inspectedHeadSHA?.slice(0, 12) ?? (diffLoading ? 'Loading' : 'Unavailable')}</b></div>}
     <div className="reviews-governance-row"><span>Policy</span><b>{view.governance.policy ?? 'Unavailable'}</b></div>
     <div className="reviews-governance-row"><span>Auto-merge (when ready)</span><Switch size="xs" aria-label="Auto-merge when ready"
+      classNames={{ root: 'reviews-auto-merge', track: 'reviews-auto-merge-track' }}
       checked={source.autoMerge?.checked ?? false} disabled={!source.autoMerge}
       title={source.autoMerge ? undefined : 'Auto-merge is configured on GitHub'}
       onChange={(event) => source.autoMerge?.set(event.currentTarget.checked)} /></div>

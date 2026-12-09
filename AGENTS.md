@@ -375,6 +375,51 @@ Do not disable, skip, lower thresholds, expand exclusions, or edit the checker t
 deliberate policy change must be explicit in the task and reviewed as such. A draft PR may report checks still pending;
 merging must satisfy configured repository gates.
 
+
+### 13.1 Concurrent PR integration and merge policy
+
+Apply this policy to human and agent review of repository pull requests. It does not grant merge authority, replace
+independent review, change GitHub branch protection, relax §13 checks, or override Zenchron's governed candidate,
+delegation, and trusted-revision requirements.
+
+| Condition | Decision |
+|---|---|
+| Reviewed exact PR head and all applicable required checks passed | Eligible, subject to all remaining gates. |
+| Base advances with demonstrably unrelated changes | Do not require a branch update or wait for unrelated main CI solely for that reason. |
+| Base changes affected interfaces, dependencies, shared invariants, or the impact is unknown | Revalidate the actual integration candidate; renew affected review and evidence. |
+| Unresolved blocking review findings, draft, conflict, failed or missing required checks, or unknown mergeability | Block. Resolve the cause and verify again. |
+| Head changes after review, including conflict resolution or rebase | Review the new head and obtain its required evidence. |
+| Predecessor PR has not merged | Keep the dependent PR blocked until its prerequisites are integrated. |
+| Post-merge validation fails | Record the failure, investigate promptly, and fix forward or revert with appropriate authority. |
+
+Before each merge:
+
+- Confirm the actor has authority to merge this PR, the intended target branch, the reviewed full head SHA, and
+  successful required CI for that exact revision. Inspect open review findings, including blocking findings
+  recorded as conversation comments. Do not equate an absence of formal change requests with approval.
+- Compare the current target with the base used for review and verification. Inspect both changed files and
+  semantic dependencies: APIs, schemas, migrations, authorization, shared components, build/test configuration,
+  dependencies, generated artifacts and cross-component assumptions. Disjoint paths alone are not proof of
+  independence. Record the evidence and rationale; uncertainty requires fresh integration evidence, not a guess.
+- For stacked PRs, merge prerequisites first, preserve ancestry where supported (normally merge commits), or
+  explicitly prove equivalent integrated content before retargeting. Retarget the next PR only after its
+  predecessor is integrated; check the resulting diff, evidence applicability and mergeability again.
+- Re-read the current head, base and mergeability just before merging. If relevant base changes or the reviewed
+  head moves, re-evaluate; use the expected full head SHA in the merge request. Honor all GitHub-required
+  up-to-date, review and status rules. Never force-push, bypass protection, or disable checks to make progress.
+- Record PR number, reviewed head, evaluated base, checks and review evidence, impact decision and resulting
+  merge commit. If the merge result is uncertain, reconcile with GitHub before retrying.
+
+A pending unrelated push workflow on main is not by itself a merge blocker. A known relevant failure, unknown
+impact, or a required integration check that has not passed is a blocker. Exact-head PR evidence does not prove
+that the combined tree passed. Monitor post-merge results against their exact merged revision; a failed result
+must be visible and have an owner/remediation path. Do not advance trusted main, adopt or release an unverified
+revision. Keep the prior accepted revision until the applicable trust gates pass.
+
+This is reviewer operating policy. Automated impact-directed verification, evidence invalidation and
+trusted-main advancement are tracked in #292; until implemented, use conservative manual evaluation and the
+existing required checks. Do not represent this text as runtime enforcement.
+
 ## 14. Working discipline for AI agents
 
 These rules target failure modes seen in agent sessions on this repository: stopping before the work is finished,

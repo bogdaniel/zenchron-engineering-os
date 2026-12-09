@@ -10,8 +10,8 @@
   .workflow-mobile-run-preview .shared-panel-heading > span { color: #bdb5cc; font-size: 10px; white-space: nowrap; }
   .workflow-mobile-running { min-height: 20px; padding: 0 7px; border: 1px solid #1b7456; border-radius: 10px; color: #40dfa5; background: #103b2c; font-size: 9px; }
   .workflow-mobile-run-progress { display: grid; grid-template-columns: minmax(0, 1fr) 30px; align-items: center; gap: 8px; }
-  .workflow-mobile-run-progress .mantine-Progress-root { height: 9px; border-radius: 8px; background: #332944; }
-  .workflow-mobile-run-progress .mantine-Progress-section { border-radius: 8px; background: linear-gradient(90deg, #16c999, #a744f1); }
+  .workflow-mobile-progress { --progress-size: 9px; --progress-radius: 8px; background: #332944; }
+  .workflow-mobile-progress-section { background: linear-gradient(90deg, #16c999, #a744f1); }
   .workflow-mobile-run-progress b { color: #e5deee; font-size: 10px; text-align: right; }
   .workflow-mobile-run-task-list { display: grid; gap: 3px; }
   .workflow-mobile-run-task { display: grid; grid-template-columns: 17px minmax(0, 1fr) auto; min-height: 20px; align-items: center; gap: 5px; color: #d9d3e1; }
@@ -25,7 +25,7 @@
   .workflow-mobile-approval-row.approved > svg { color: #35d99e; }
   .workflow-mobile-approval-row b { overflow: hidden; font-size: 10px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
   .workflow-mobile-approval-row small { color: #aaa3b7; font-size: 10px; white-space: nowrap; }
-  .workflow-mobile-approval-row .mantine-Button-root { min-height: 23px; height: 23px; padding: 0 7px; border: 1px solid #9c50e4; border-radius: 6px; color: #fff; background: #602b98; font-size: 9px; }
+  .workflow-mobile-review { --button-height: 23px; --button-padding-x: 7px; --button-radius: 6px; --button-fz: 9px; }
   .workflow-mobile-idle { flex: 0 0 auto; min-height: 20px; padding: 0 7px; border: 1px solid #4c455c; border-radius: 10px; color: #c2bccd; background: #282434; font-size: 9px; }
   .workflow-mobile-run-empty { margin: 0; color: #aaa3b7; font-size: 10px; }
 }

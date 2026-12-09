@@ -71,7 +71,8 @@ test('shared shell, headings, and metric cards keep their visual scale across ro
     expect(styles.bodyFont).toContain('Inter');
     expect(styles.navigationFontFamily).toBe(styles.bodyFont);
     expect(panelFontFamily).toBe(styles.bodyFont);
-    expect(styles.navigationFont).toBe('16px');
+    // 15px matches the mocks' sidebar labels in Inter ("Product Workspace" spans ~138px in overview-image-gen-1(4)).
+    expect(styles.navigationFont).toBe('15px');
     expect(styles.navigationWeight).toBe('500');
     await expect(page.locator('.nav-link:not(.active)').first()).toHaveCSS('min-height', '46px');
     const activeLink = page.locator('.nav-link.active');
@@ -297,24 +298,27 @@ test('mobile overview matches the phone shell and keeps workflow/reviews accessi
 test('header search and menus navigate within the local preview', async ({ page }) => {
   await page.setViewportSize({ width: 1672, height: 941 });
   await page.goto('/#overview');
-  const search = page.getByRole('textbox', { name: 'Search pages' });
-  await expect(search).toBeVisible();
+  const trigger = page.getByRole('button', { name: 'Search pages' });
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
   await page.keyboard.press('Control+k');
+  const search = page.getByRole('textbox', { name: 'Search pages' });
   await expect(search).toBeFocused();
   await search.fill('no matching page');
-  await expect(page.getByRole('menuitem', { name: 'No pages match your search.' })).toBeVisible();
+  await expect(page.getByText('No pages match your search.')).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#overview$/);
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('menuitem', { name: 'No pages match your search.' })).toBeHidden();
-  await page.keyboard.press('Control+k');
+  await expect(search).toBeHidden();
+  await trigger.click();
+  await expect(search).toBeFocused();
   await search.fill('reports');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#reports$/);
+  await expect(search).toBeHidden();
   await page.keyboard.press('Control+k');
   await search.fill('agent');
-  await expect(page.getByRole('menuitem', { name: 'Agents' })).toBeVisible();
-  await page.getByRole('menuitem', { name: 'Agents' }).click();
+  await page.getByRole('button', { name: 'Agents' }).click();
   await expect(page).toHaveURL(/#agents$/);
   await page.getByRole('button', { name: 'Notifications' }).click();
   await expect(page.getByText('Notification data is not included in this preview.')).toBeVisible();
@@ -322,4 +326,51 @@ test('header search and menus navigate within the local preview', async ({ page 
   await page.getByRole('menuitem', { name: 'Open Product Workspace' }).click();
   await expect(page).toHaveURL(/#workspace$/);
   await expect(page.locator('.workspace-mock')).toBeVisible();
+});
+
+test('header search keeps the reference insets and never overlaps the signed-in top actions', async ({ page }) => {
+  await page.route('**/api/v1/**', (route) => {
+    if (new URL(route.request().url()).pathname === '/api/v1/auth/session') {
+      return route.fulfill({ json: { authenticated: true, local: false, login: 'Engineer' } });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto('/?mode=live#overview');
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  // Live uses the same mock header as Mock: borderless bell and sign-out, plain workspace glyph, 13px profile name.
+  for (const name of ['Notifications', 'Sign out']) {
+    await expect(page.getByRole('button', { name, exact: true })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  }
+  await expect(page.locator('.workspace-glyph')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(page.getByRole('button', { name: 'Choose workspace' })).toHaveCSS('font-size', '13px');
+  await expect(page.locator('.user-chip')).toHaveCSS('font-size', '13px');
+  const measure = () => page.evaluate(() => {
+    const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+    const box = rect('.search-box-input');
+    return {
+      searchRight: rect('.search-box').right, actionsLeft: rect('.top-actions').left,
+      iconInset: rect('.search-box svg').left - box.left, textInset: parseFloat(getComputedStyle(
+        document.querySelector('.search-box-input')!).paddingLeft),
+      shortcutInset: box.right - rect('.search-box kbd').right,
+    };
+  });
+  for (const width of [1672, 1440]) {
+    await page.setViewportSize({ width, height: 941 });
+    const layout = await measure();
+    expect(layout.searchRight, `search clears the top actions at ${width}px`).toBeLessThanOrEqual(layout.actionsLeft);
+    expect(layout.iconInset, 'mock places the search icon about 16px inside the field').toBeCloseTo(15.5, 0);
+    expect(layout.textInset, 'mock starts the placeholder 46px inside the field').toBe(46);
+    expect(layout.shortcutInset, 'mock insets the shortcut hint 13px from the right').toBeCloseTo(13, 0);
+  }
+});
+
+test('dashboard loads its self-hosted Inter font instead of relying on a system install', async ({ page }) => {
+  const fontResponse = page.waitForResponse((response) => response.url().endsWith('/fonts/InterVariable-latin.woff2'));
+  await page.goto('/#overview');
+  expect((await fontResponse).status()).toBe(200);
+  await expect.poll(() => page.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].some((face) => face.family === 'Inter' && face.status === 'loaded');
+  })).toBe(true);
 });

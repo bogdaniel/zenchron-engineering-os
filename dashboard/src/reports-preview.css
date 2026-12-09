@@ -17,7 +17,7 @@
 .reports-design-preview .work-outcomes-panel .reports-panel-heading h3 { font-size: 14px; }
 .reports-design-preview .work-outcomes-panel .reports-panel-heading h3 small { color: #9d97ae; font-size: 10px; font-weight: 500; }
 .reports-design-preview .downloadable-report-copy span { font-size: 8px; line-height: 9px; text-overflow: clip; white-space: normal; }
-.reports-design-preview .reports-insight-filter.mantine-Select-root { width: 126px; }
+.reports-design-preview .reports-insight-filter { width: 126px; }
 .reports-design-preview .reports-insights { gap: 0; }
 .reports-design-preview .reports-insight { padding: 4px 0; border-bottom: 1px solid #302c3e; }
 .reports-design-preview .reports-insight:first-child { margin-bottom: 2px; padding: 5px 6px; border: 1px solid #285343; border-radius: 7px; background: #14241f; }

@@ -3,12 +3,13 @@ import { useForm } from '@mantine/form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CompositeChart, Sparkline } from '@mantine/charts';
 import { YAxis } from 'recharts';
-import { Badge, Button, Checkbox, Menu, Modal, Select, Tabs, Text, Textarea, TextInput } from '@mantine/core';
+import { ActionIcon, Badge, Button, Checkbox, Menu, Modal, Select, Tabs, Text, Textarea, TextInput } from '@mantine/core';
 import {
   IconActivity, IconChartBar, IconCode, IconCpu, IconFlask, IconHierarchy,
   IconPlus, IconRobot, IconRocket, IconSearch, IconShieldCheck, IconSparkles, IconChevronDown, IconDots,
   IconEye, IconPlayerPlay, IconFilter, IconArrowsSort, IconCalendar, IconCurrencyDollar, IconCircleCheck,
-  IconCopy, IconBan, IconGitCompare,
+  IconCopy, IconBan, IconGitCompare, IconArrowRight, IconLayoutGrid, IconFileExport, IconLayoutDashboard, IconBraces,
+  IconStack2, IconTool, IconShield, IconHistory, IconVersions,
 } from '@tabler/icons-react';
 import type { Project } from './projects';
 import { MetricCard } from './MetricCard';
@@ -67,8 +68,23 @@ function AgentProfileIcon({ name, size }: { name: string; size: number }) {
   if (name === 'Coverage Analyzer') return <IconChartBar size={size} />;
   return <IconRobot size={size} />;
 }
+const fieldClasses = { root: 'agents-field', label: 'agents-field-label', input: 'agents-field-input' };
+const statusTones: Record<string, string> = { active: 'success', idle: 'info', disabled: 'warning' };
+const runTones: Record<string, string> = {
+  success: 'success', succeeded: 'success', failed: 'danger', running: 'info', queued: 'warning', cancelled: 'neutral',
+};
+function AgentStatusBadge({ status }: { status: string }) {
+  return <Badge className="agent-status" classNames={{ label: 'agent-status-label' }} variant="status"
+    data-tone={statusTones[status] ?? 'neutral'} radius="xl"
+    leftSection={<span className="agent-status-dot" aria-hidden="true" />}>{status}</Badge>;
+}
+function PanelLink({ label, onClick }: { label: string; onClick: () => void }) {
+  return <button type="button" className="agents-preview-link" onClick={onClick}>
+    {label}<IconArrowRight size={12} aria-hidden="true" /></button>;
+}
 function ProfileChoice({ label, choice }: { label: string; choice: Choice }) {
   return <Select aria-label={label} data={choice.options} value={choice.value} placeholder="Unavailable"
+    classNames={{ root: 'agents-profile-choice', input: 'agents-profile-choice-input' }}
     readOnly={!choice.onChange} allowDeselect={false} onChange={(value) => { if (value) choice.onChange?.(value); }} />;
 }
 function PerformanceFigure({ label, figure }: { label: string; figure: Figure }) {
@@ -77,6 +93,15 @@ function PerformanceFigure({ label, figure }: { label: string; figure: Figure })
 const axisTick = { fill: '#9691a8', fontSize: 7 };
 const evenTicks = ([low, high]: [number, number], count: number) =>
   Array.from({ length: count }, (_, index) => Number((low + (high - low) * index / (count - 1)).toFixed(2)));
+const detailTabs = [
+  { value: 'overview', label: 'Overview', Icon: IconLayoutDashboard },
+  { value: 'prompts', label: 'Prompts', Icon: IconBraces },
+  { value: 'variables', label: 'Variables & Templates', Icon: IconStack2 },
+  { value: 'tools', label: 'Tools & Permissions', Icon: IconTool },
+  { value: 'safety', label: 'Safety & Governance', Icon: IconShield },
+  { value: 'history', label: 'Run History', Icon: IconHistory },
+  { value: 'versions', label: 'Versions', Icon: IconVersions },
+];
 const kpiColors = { total: undefined, active: '#16cfcb', runs: undefined, success: '#10dba0', cost: undefined };
 
 type Worker = RunWorker;
@@ -286,7 +311,7 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
       onOpenRunHistory={() => { setMobileManagerOpen(true); setDetailTab('history'); }}
       onOpenReviews={() => onNavigate('#reviews')}
       onManageProfiles={() => { setMobileManagerOpen(true); setDetailTab('overview'); }} />
-    <Button className="agents-mobile-back agents-mobile-return" variant="default"
+    <Button className="agents-mobile-back agents-mobile-return" variant="surface"
       onClick={() => setMobileManagerOpen(false)}>← Agents &amp; Reviews</Button>
     <div className="agents-preview-main">
     <div className="agents-title-row">
@@ -295,12 +320,14 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
           description="Manage AI agents, profiles, prompts, tools, and governance. Define specialized agents for your engineering workflows." /></div>
       <div className="agents-preview-actions">
         {view.dataLabel && <Badge className="agents-preview-notice" variant="light">{view.dataLabel}</Badge>}
-        <Button className="agents-create-button" leftSection={<IconPlus size={15} />}
+        <Button className="agents-header-action" variant="surface" leftSection={<IconPlus size={15} />}
           rightSection={<IconChevronDown size={13} />} onClick={() => { createForm.reset(); setSubmitError(''); setCreateOpen(true); }}>Create Agent</Button>
-        <Button variant="default" onClick={() => setLibraryOpen(true)}>Agent Library</Button>
-        {!designPreview && <Button variant="default" onClick={() => setPersonasOpen(true)}>Personas</Button>}
+        <Button className="agents-header-action" variant="surface" leftSection={<IconLayoutGrid size={15} />}
+          onClick={() => setLibraryOpen(true)}>Agent Library</Button>
+        {!designPreview && <Button className="agents-header-action" variant="surface" onClick={() => setPersonasOpen(true)}>Personas</Button>}
         <Menu position="bottom-end" withinPortal>
-          <Menu.Target><Button variant="default" rightSection={<IconChevronDown size={13} />}>Import / Export</Button></Menu.Target>
+          <Menu.Target><Button className="agents-header-action" variant="surface" leftSection={<IconFileExport size={15} />}
+            rightSection={<IconChevronDown size={13} />}>Import / Export</Button></Menu.Target>
           <Menu.Dropdown>
             <Menu.Item onClick={() => {
               const url = URL.createObjectURL(new Blob([JSON.stringify(items, null, 2)], { type: 'application/json' }));
@@ -342,7 +369,7 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
           actions={<><TextInput className="agents-profile-search" aria-label="Search agents" leftSection={<IconSearch size={13} />}
             placeholder="Search agents…" value={agentSearch} onChange={(event) => setAgentSearch(event.currentTarget.value)} />
             <Menu position="bottom-end" withinPortal>
-              <Menu.Target><Button className="agents-list-tool" variant="default" aria-label="Filter agents"><IconFilter size={13} /></Button></Menu.Target>
+              <Menu.Target><ActionIcon className="agents-list-tool" variant="surface" aria-label="Filter agents"><IconFilter size={13} /></ActionIcon></Menu.Target>
               <Menu.Dropdown aria-label="Filter agents">
                 <Menu.Item onClick={() => setAgentStatusFilter('all')}>All profiles</Menu.Item>
                 <Menu.Item onClick={() => setAgentStatusFilter('active')}>Active only</Menu.Item>
@@ -350,7 +377,7 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
               </Menu.Dropdown>
             </Menu>
             <Menu position="bottom-end" withinPortal>
-              <Menu.Target><Button className="agents-list-tool" variant="default" aria-label="Sort agents"><IconArrowsSort size={13} /></Button></Menu.Target>
+              <Menu.Target><ActionIcon className="agents-list-tool" variant="surface" aria-label="Sort agents"><IconArrowsSort size={13} /></ActionIcon></Menu.Target>
               <Menu.Dropdown aria-label="Sort agents">
                 <Menu.Item onClick={() => setAgentSort('default')}>Default order</Menu.Item>
                 <Menu.Item onClick={() => setAgentSort('ascending')}>Name A–Z</Menu.Item>
@@ -378,7 +405,7 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
                     <AgentToolBadges tools={row.tags} limit={3} />
                   </span>
                 </button>
-                <Badge className={`agent-status ${row.status}`} variant="light">{row.status}</Badge>
+                <AgentStatusBadge status={row.status} />
                 <Menu position="bottom-end" withinPortal>
                   <Menu.Target><button className="agent-row-options" type="button" aria-label={`${agent.name} options`}>
                     <IconDots size={15} />
@@ -394,25 +421,26 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
         ) : items.length ? <div className="agents-empty"><b>No profiles match this search.</b></div>
           : <div className="agents-empty"><IconRobot size={25} /><b>No agent profiles yet</b>
           <span>Create a profile to define its prompts and approved tools.</span>
-          <Button className="agents-create-button" onClick={() => setCreateOpen(true)}>Create first agent</Button></div>}
+          <Button className="agents-create-button" variant="glow" onClick={() => setCreateOpen(true)}>Create first agent</Button></div>}
       </PanelCard>
       <PanelCard className="agents-detail-panel" withBorder>
         {selected && fields && performance && trend ? <>
           <PanelHeading className="agents-detail-heading entity-detail-heading" title={selected.name}
             description={selected.description || 'Agent profile'}
             icon={<span className="agent-detail-icon"><AgentProfileIcon name={selected.name} size={20} /></span>}
-            actions={<div className="agents-detail-actions"><Badge className={`agent-status ${selected.status}`} variant="light">{selected.status}</Badge>
-              <Button className="agents-run-button" disabled={selected.status !== 'active' || Boolean(selected.persona_id &&
+            actions={<div className="agents-detail-actions"><AgentStatusBadge status={selected.status} />
+              <Button className="agents-run-button agents-detail-action" variant="success" disabled={selected.status !== 'active' || Boolean(selected.persona_id &&
                 personas.find((item) => item.id === selected.persona_id)?.status !== 'active')} leftSection={<IconPlayerPlay size={13} />}
                 onClick={() => runAgent(selected)}>Run Agent</Button>
-              <Button variant="default" leftSection={<IconCopy size={13} />} onClick={() => duplicateProfile(selected)}>Duplicate Profile</Button>
-              <Button variant="default" disabled={source.saving} onClick={() => toggleStatus(selected)}>
-                {selected.status === 'active' ? <IconBan size={13} /> : <IconCircleCheck size={13} />}
+              <Button className="agents-detail-action" variant="surface" leftSection={<IconCopy size={13} />} onClick={() => duplicateProfile(selected)}>Duplicate Profile</Button>
+              <Button className="agents-detail-action" variant="surface" disabled={source.saving} onClick={() => toggleStatus(selected)}
+                leftSection={selected.status === 'active' ? <IconBan size={13} /> : <IconCircleCheck size={13} />}>
                 {selected.status === 'active' ? 'Disable' : 'Enable'}
               </Button>
-              <Button variant="default" leftSection={<IconGitCompare size={13} />} onClick={() => setDetailTab('versions')}>Compare Versions</Button>
+              <Button className="agents-detail-action" variant="surface" leftSection={<IconGitCompare size={13} />} onClick={() => setDetailTab('versions')}>Compare Versions</Button>
               <Menu position="bottom-end" withinPortal>
-                <Menu.Target><Button variant="default" aria-label="More agent actions"><IconDots size={15} /></Button></Menu.Target>
+                <Menu.Target><ActionIcon className="agents-detail-more" variant="surface" size={30} aria-label="More agent actions">
+                  <IconDots size={15} /></ActionIcon></Menu.Target>
                 <Menu.Dropdown>
                   <Menu.Item onClick={() => editSection('overview')}>Edit profile</Menu.Item>
                   <Menu.Item onClick={() => setDetailTab('history')}>Open run history</Menu.Item>
@@ -425,15 +453,11 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
               openProfile(item, `${item.name} saved`);
             }).catch((error: unknown) => setSubmitError(message(error)));
           })}>
-            <Tabs value={detailTab} onChange={setDetailTab} className="agents-detail-tabs">
+            <Tabs value={detailTab} onChange={setDetailTab} className="agents-detail-tabs"
+              classNames={{ list: 'agents-detail-tab-list', tab: 'agents-detail-tab' }}>
               <Tabs.List aria-label="Agent profile sections">
-                <Tabs.Tab value="overview">Overview</Tabs.Tab>
-                <Tabs.Tab value="prompts">Prompts</Tabs.Tab>
-                <Tabs.Tab value="variables">Variables &amp; Templates</Tabs.Tab>
-                <Tabs.Tab value="tools">Tools &amp; Permissions</Tabs.Tab>
-                <Tabs.Tab value="safety">Safety &amp; Governance</Tabs.Tab>
-                <Tabs.Tab value="history">Run History</Tabs.Tab>
-                <Tabs.Tab value="versions">Versions</Tabs.Tab>
+                {detailTabs.map(({ value, label, Icon }) => <Tabs.Tab key={value} value={value}
+                  leftSection={<Icon size={13} aria-hidden="true" />}>{label}</Tabs.Tab>)}
               </Tabs.List>
               <Tabs.Panel value="overview" pt={10}>
                 <div className="agents-overview-top">
@@ -441,17 +465,17 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
                     <PanelHeading title="Agent profile" />
                     {isEditing ? <>
                       <div className="agents-model-grid">
-                        <TextInput label="Provider" {...editForm.getInputProps('provider')} />
-                        <TextInput label="Model" {...editForm.getInputProps('model')} />
+                        <TextInput label="Provider" classNames={fieldClasses} {...editForm.getInputProps('provider')} />
+                        <TextInput label="Model" classNames={fieldClasses} {...editForm.getInputProps('model')} />
                       </div>
                       <div className="agents-model-grid">
-                        <TextInput label="Profile name" {...editForm.getInputProps('name')} />
-                        <TextInput label="Description" {...editForm.getInputProps('description')} />
+                        <TextInput label="Profile name" classNames={fieldClasses} {...editForm.getInputProps('name')} />
+                        <TextInput label="Description" classNames={fieldClasses} {...editForm.getInputProps('description')} />
                       </div>
                       <Select label="Linked persona" data={personas.map((persona) => ({
                         value: persona.id, label: `${persona.name} · v${persona.version}${persona.status === 'disabled' ? ' · disabled' : ''}`,
                         disabled: persona.status !== 'active',
-                      }))} value={editForm.values.persona_id || null} clearable placeholder="No persona"
+                      }))} value={editForm.values.persona_id || null} clearable placeholder="No persona" classNames={fieldClasses}
                       onChange={(value) => editForm.setFieldValue('persona_id', value ?? '')} />
                     </> : <div className="agents-profile-summary agents-preview-profile-fields">
                       <div><small>Model / Provider</small><ProfileChoice label="Model / Provider" choice={fields.modelProvider} /></div>
@@ -476,8 +500,7 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
                     </div>}
                   </PanelCard>
                   <PanelCard className="agents-overview-card" withBorder>
-                    <PanelHeading title="Performance (30d)" actions={<button type="button" className="agents-preview-link"
-                      onClick={() => setDetailTab('history')}>View Details →</button>} />
+                    <PanelHeading title="Performance (30d)" actions={<PanelLink label="View Details" onClick={() => setDetailTab('history')} />} />
                     <div className="agents-profile-metrics" aria-label="Selected agent performance">
                       <PerformanceFigure label="Runs" figure={performance.runs} />
                       <PerformanceFigure label="Success rate" figure={performance.success} />
@@ -502,32 +525,30 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
                   </PanelCard>
                 </div>
                 <div className="agents-preview-overview-grid">
-                  <PanelCard className="agents-overview-card" withBorder><PanelHeading title="Variables & Templates" actions={<button type="button" className="agents-preview-link"
-                    onClick={() => setDetailTab('variables')}>Manage →</button>} />
+                  <PanelCard className="agents-overview-card" withBorder><PanelHeading title="Variables & Templates" actions={<PanelLink label="Manage" onClick={() => setDetailTab('variables')} />} />
                     {view.variables.length ? view.variables.map(({ name, description }) => <div className="agents-preview-variable" key={name}>
                       <code>{`{ ${name} }`}</code><span>{description}</span></div>)
                       : <p className="agents-card-note">{view.notes.variables}</p>}
                     <div className="agents-preview-template">Templates {view.templates.length
                       ? view.templates.map((template) => <Badge variant="light" key={template}>{template}</Badge>) : <span>None</span>}</div>
                   </PanelCard>
-                  <PanelCard className="agents-overview-card" withBorder><PanelHeading title="Tool Permissions" actions={<button type="button" className="agents-preview-link"
-                    onClick={() => editSection('tools')}>Edit →</button>} />
+                  <PanelCard className="agents-overview-card" withBorder><PanelHeading title="Tool Permissions" actions={<PanelLink label="Edit" onClick={() => editSection('tools')} />} />
                     <div className="agents-preview-permissions">{view.toolPermissions(selected).map(({ label, icon, enabled }) =>
                       <div key={label}><span>{icon}{label}</span>
                         <i className={enabled ? 'enabled' : ''} role="img" aria-label={enabled ? 'Allowed' : 'Not granted'} /></div>)}</div>
                   </PanelCard>
-                  <PanelCard className="agents-overview-card" withBorder><PanelHeading title="Safety & Governance" actions={<button type="button" className="agents-preview-link"
-                    onClick={() => setDetailTab('safety')}>Edit →</button>} />
+                  <PanelCard className="agents-overview-card" withBorder><PanelHeading title="Safety & Governance" actions={<PanelLink label="Edit" onClick={() => setDetailTab('safety')} />} />
                     <div className="agents-preview-safety">{safety.map(({ label, state, tone }) => <div key={label}>
                       <span>{tone === 'enabled' ? <IconShieldCheck size={12} /> : tone === 'restricted' ? <IconEye size={12} /> : <IconActivity size={12} />}{label}</span>
                       {tone === 'plain' ? <b>{state}</b>
-                        : <Badge className={tone === 'enabled' ? 'agents-permission-enabled' : undefined} variant="light">{state}</Badge>}
+                        : <Badge className="agents-safety-badge" variant="status" data-tone={tone === 'enabled' ? 'success' : 'warning'}
+                          leftSection={tone === 'enabled' ? <IconCircleCheck size={10} aria-hidden="true" />
+                            : <IconEye size={10} aria-hidden="true" />}>{state}</Badge>}
                     </div>)}</div>
                   </PanelCard>
                 </div>
                 <div className="agents-preview-bottom">
-                  <PanelCard className="agents-overview-card" withBorder><PanelHeading title="Run History (Recent)" actions={<button type="button" className="agents-preview-link"
-                    onClick={() => setDetailTab('history')}>View All Runs →</button>} />
+                  <PanelCard className="agents-overview-card" withBorder><PanelHeading title="Run History (Recent)" actions={<PanelLink label="View All Runs" onClick={() => setDetailTab('history')} />} />
                     <div className="agents-preview-run-table-wrap" role="region" aria-label="Recent agent runs" tabIndex={0}>
                       <table className="agents-preview-run-table">
                         <thead><tr>
@@ -536,7 +557,8 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
                         <tbody>
                           {recentRuns.map((run) => <tr key={run.id}>
                             <td>{run.label}</td><td>{run.trigger}</td><td title={run.input}>{run.input}</td>
-                            <td><b className={run.status.toLowerCase()}>{run.status}</b></td>
+                            <td><Badge className="agents-run-status" variant="status" data-tone={runTones[run.status.toLowerCase()] ?? 'neutral'}
+                              radius="xl">{run.status}</Badge></td>
                             <td>{run.duration}</td><td>{run.cost}</td><td>{run.time}</td>
                           </tr>)}
                           {!recentRuns.length && <tr><td colSpan={7}>
@@ -547,7 +569,7 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
                     </div>
                   </PanelCard>
                   <PanelCard className="agents-overview-card agents-preview-trend" withBorder><PanelHeading title="Performance Trends" actions={<Menu withinPortal position="bottom-end">
-                    <Menu.Target><Button className="agents-preview-period" variant="default" aria-label="Performance trend range">{performanceRange}<IconChevronDown size={10} /></Button></Menu.Target>
+                    <Menu.Target><Button className="agents-preview-period" variant="surface" aria-label="Performance trend range">{performanceRange}<IconChevronDown size={10} /></Button></Menu.Target>
                     <Menu.Dropdown><Menu.Item onClick={() => setPerformanceRange('Last 7 Days')}>Last 7 Days</Menu.Item>
                       <Menu.Item onClick={() => setPerformanceRange('Last 30 Days')}>Last 30 Days</Menu.Item></Menu.Dropdown>
                   </Menu>} />
@@ -587,7 +609,8 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
                   <p>Code writes stay on the isolated run branch. Tests run only for profiles granted “Run tests”.</p></div>
                   <Checkbox.Group {...editForm.getInputProps('tools')}>
                     <div className="agents-tool-options">
-                      {toolOptions.map((tool) => <Checkbox key={tool.value} value={tool.value} label={tool.label} disabled={!isEditing} />)}
+                      {toolOptions.map((tool) => <Checkbox key={tool.value} value={tool.value} label={tool.label} disabled={!isEditing}
+                        classNames={{ label: 'agents-tool-label', input: 'agents-tool-input' }} />)}
                     </div>
                   </Checkbox.Group>
                 </div>
@@ -618,7 +641,7 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
             {isEditing && <div className="agents-form-status">
               {submitError && <Text className="agents-error" role="alert">{submitError}</Text>}
               <Button variant="default" type="button" onClick={() => { resetEditForm(); setIsEditing(false); }}>Cancel</Button>
-              <Button className="agents-save-button" type="submit" loading={source.saving}>Save profile</Button>
+              <Button className="agents-save-button" variant="glow" type="submit" loading={source.saving}>Save profile</Button>
             </div>}
           </form>
         </> : <div className="agents-detail-empty"><IconRobot size={26} /><h3>Agent profile</h3>
@@ -669,7 +692,7 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
         {submitError && <Text className="agents-error" role="alert">{submitError}</Text>}
         <div className="agents-modal-actions">
           <Button variant="subtle" type="button" onClick={() => setCreateOpen(false)}>Cancel</Button>
-          <Button className="agents-save-button" type="submit" loading={source.saving}>
+          <Button className="agents-save-button" variant="glow" type="submit" loading={source.saving}>
             Create profile
           </Button>
         </div>
@@ -734,7 +757,7 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
         {queueRun.isError && <Text className="agents-error" role="alert">{queueRun.error.message}</Text>}
         <div className="agents-modal-actions">
           <Button variant="subtle" type="button" onClick={() => setRunOpen(false)}>Cancel</Button>
-          <Button className="agents-save-button" type="submit" loading={queueRun.isPending}
+          <Button className="agents-save-button" variant="glow" type="submit" loading={queueRun.isPending}
             disabled={!onlineProjects.length || !runReadiness(selected?.provider, selectedRunWorker).ready}>
             Queue run
           </Button>
@@ -752,6 +775,6 @@ function AgentRunRow({ run }: { run: AgentRun }) {
       <small>{run.output || run.error || `Attempt ${run.attempts}`}
         {run.commit_sha && ` · commit ${run.commit_sha.slice(0, 7)}`} · {new Date(run.updated_at).toLocaleString()}
       </small></div>
-    <Badge className={`agents-run-badge ${run.status}`} variant="light">{run.status}</Badge>
+    <Badge className="agents-run-badge" classNames={{ label: 'agent-status-label' }} variant="status" data-tone={runTones[run.status] ?? 'neutral'}>{run.status}</Badge>
   </article>;
 }

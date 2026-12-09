@@ -38,10 +38,10 @@ func TestSettledRunsAreArchivedAndStayResolvable(t *testing.T) {
 	usageBefore := summarizeStoredRunUsage(store)
 
 	// A merged run whose delivery is not recorded yet stays live; once recorded, it settles.
-	if archived, err := store.archiveSettled(map[string]bool{finished: true}, nil); err != nil || archived != 0 {
+	if archived, err := store.archiveSettled(map[string]bool{finished: true}, nil, nil); err != nil || archived != 0 {
 		t.Fatalf("archive before the delivery was recorded = %d, %v", archived, err)
 	}
-	if archived, err := store.archiveSettled(map[string]bool{finished: true}, map[string]bool{settledID: true}); err != nil || archived != 1 {
+	if archived, err := store.archiveSettled(map[string]bool{finished: true}, map[string]bool{settledID: true}, nil); err != nil || archived != 1 {
 		t.Fatalf("archive = %d, %v; want only the idle run of the finished graph", archived, err)
 	}
 	if _, live := store.items[settledID]; live || len(store.items) != 2 {
@@ -96,7 +96,7 @@ func TestSettledRunsAreArchivedAndStayResolvable(t *testing.T) {
 	if _, live := again.items[settledID]; !live {
 		t.Fatal("the live copy of a run caught mid-archive was lost")
 	}
-	if archived, err := again.archiveSettled(map[string]bool{finished: true}, map[string]bool{settledID: true}); err != nil || archived != 1 || len(again.archived) != 1 {
+	if archived, err := again.archiveSettled(map[string]bool{finished: true}, map[string]bool{settledID: true}, nil); err != nil || archived != 1 || len(again.archived) != 1 {
 		t.Fatalf("re-archiving = %d, %v; index holds %d", archived, err, len(again.archived))
 	}
 }
@@ -124,7 +124,7 @@ func TestArchivedRunsStillCountAgainstTheMonthlyBudget(t *testing.T) {
 	run.UpdatedAt = time.Now().UTC().Add(-2 * archiveIdle)
 	runs.items[api.ID] = run
 	runs.mu.Unlock()
-	if archived, err := runs.archiveSettled(map[string]bool{graph.ID: true}, nil); err != nil || archived != 1 {
+	if archived, err := runs.archiveSettled(map[string]bool{graph.ID: true}, nil, nil); err != nil || archived != 1 {
 		t.Fatalf("archive = %d, %v", archived, err)
 	}
 	if after := harness.store.graphs.monthRunsOfProduct(productID); before != 1 || after != before {
@@ -161,7 +161,7 @@ func TestSettledPredicateAndUnreadableArchive(t *testing.T) {
 	item := maximalAgentRun(id)
 	item.MergeAudit, item.UpdatedAt = nil, old
 	store.items[id] = item
-	if archived, err := store.archiveSettled(nil, nil); err != nil || archived != 1 {
+	if archived, err := store.archiveSettled(nil, nil, nil); err != nil || archived != 1 {
 		t.Fatalf("archive standalone = %d, %v", archived, err)
 	}
 	if err := os.Remove(filepath.Join(store.archiveDir, id+".json")); err != nil {

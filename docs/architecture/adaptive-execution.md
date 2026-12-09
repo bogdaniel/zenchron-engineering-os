@@ -18,8 +18,12 @@ independent assurance held constant.
 | Parallel producers | Responsibilities that share no file, no contract under change and no migration; each is reviewable alone | Independent produce/review pairs, `max_parallel` > 1, one integrate |
 | Multi-stage team | Complexity justifies a design or discovery stage whose output is consumed later | Stage units joined by `depends_on`; every stage that writes is reviewed |
 
-Choose the smallest shape that fits. Moving up a row needs a stated reason in the plan summary (which
-responsibilities are independent, and why).
+Choose the smallest shape that fits. Before planning, Zenchron recommends a shape from facts it has
+(`recommendStrategy` in `plan_strategy.go`): at most one confirmed requirement → single; recurring merge conflicts
+in the repository → sequential; two or three requirements → parallel; more → multi-stage. The planner receives the
+recommendation and its reason, and the plan records it as `recommended_strategy`. A planner or operator plan whose
+derived shape is larger must state `shape_reason` (which responsibilities are independent, and why) or it is refused,
+at proposal and again at approval. Worker capacity is not yet a fact here, since one provider runs several units.
 
 Every proposed plan records the shape that will actually run as `strategy` (`single`, `sequential`, `parallel`,
 `multi_stage`) with `strategy_reason`, derived from its produce units and `depends_on` edges, never taken from the
@@ -38,8 +42,10 @@ plan must also hold, checked by the approver today and by `problems` or worker r
 3. **Shared-file ownership.** No two producers unordered by `depends_on` own the same path, docs included. Checked by
    `problems` (#797, #803): declared `owns` of concurrent producers must be disjoint. When a planner or operator
    proposes a plan, concurrent producers must also both declare `owns`, or the plan is refused and the planner
-   orders them with `depends_on`. Plans compiled from a workflow are exempt from that second rule until the
-   workflow builder can edit a node's `owns` (the API already accepts `data.owns`).
+   orders them with `depends_on`. That rule and the shape check are re-run at approval against the current rules, so a
+   plan proposed before they existed cannot bypass them. Plans compiled from a workflow are exempt until the workflow
+   builder can edit a node's `owns` (the API already accepts `data.owns`), but such a compiled plan's graph runs one
+   unit at a time, so unchecked producers never run in parallel.
 4. **Reviewer workspace accessibility.** Every assigned worker can run Git and the declared checks inside a run
    worktree under its confinement. Today this fails at run time (#798, consequence #794).
 5. **Handoff size limits.** No instruction asks for content in a handoff that does not fit 2000 bytes plus 8 notes of
@@ -64,7 +70,10 @@ accepted and an integrated candidate that passed verification.
 
 ```mermaid
 flowchart LR
-  OBJ[Objective] --> PLAN[planProposal]
+  OBJ[Objective] -- requirements, merge-conflict outcomes --> REC[recommendStrategy]
+  REC -- recommended shape --> PLAN[planProposal]
+  PLAN -- agent_id auto --> ROUTE[plan_routing.go: eligibility, independence, budget, then evidence]
+  ROUTE --> VAL
   PLAN --> SHAPE{Independent responsibilities?}
   SHAPE -- no, or shared files --> SINGLE[Single producer]
   SHAPE -- coupled, ordered --> SEQ[Sequential producers via depends_on]
@@ -74,7 +83,7 @@ flowchart LR
   SEQ --> VAL
   PAR --> VAL
   MULTI --> VAL
-  VAL[Pre-dispatch validation: problems, ownership, readiness, handoff size, capabilities] -- problems --> PLAN
+  VAL[Pre-dispatch validation: problems, ownership, shape vs recommended, readiness; re-run at approval] -- problems --> PLAN
   VAL -- approved --> WG[workGraph]
   WG --> PROD[produce runs] --> REV[independent review]
   REV -- finding --> FIX{Smallest remediation}

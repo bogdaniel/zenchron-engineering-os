@@ -12,7 +12,8 @@ import (
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
-// Bounds of the engineering context a producer or reviewer receives (#57).
+// Bounds of the engineering context a producer or reviewer receives (#57); maxEngineeringContextSize is the budget
+// of a ContextPack's optional sections (#819).
 const (
 	maxEngineeringContextSize = 4 << 10
 	maxEarlierFindings        = 10
@@ -21,23 +22,6 @@ const (
 	maxContextTitleSize       = 160
 	maxContextFileSize        = 200
 )
-
-// engineeringContext gives a producer or reviewer what the product already learned: earlier findings on the files the
-// unit touches, matching decision documents and the verification its candidate will face. Every section says why it
-// is there and is left out when empty; the whole is capped. The caller holds store.mu; reading the product under it
-// follows the store.mu -> products order of approvePlan and proposePlan in orchestration_plan_api.go.
-func (store *workGraphStore) engineeringContext(graph *workGraph, productID, title string, files []string) string {
-	var model *repositoryModel
-	if linked, exists := store.objectives.products.get(productID); exists {
-		model = linked.latestModel(graph.Repository)
-	}
-	context := store.earlierFindings(graph, productID, files) + decisionDocuments(model, title, graph.BaseCommit) +
-		store.verificationContext(graph.ProjectID, model)
-	if len(context) <= maxEngineeringContextSize {
-		return context
-	}
-	return truncateUTF8(context, maxEngineeringContextSize) + "\n[engineering context truncated at 4 KiB]\n"
-}
 
 type earlierFinding struct {
 	indexedFinding

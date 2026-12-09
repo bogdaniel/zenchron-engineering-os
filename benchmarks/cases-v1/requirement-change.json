@@ -1,0 +1,13 @@
+{
+  "case_id": "requirement-change",
+  "corpus_version": "2026-12-09.1",
+  "fixture": "benchmarks/fixtures/shop-v1",
+  "base_note": "the fixture committed as a fresh repository; base commit recorded in each result",
+  "task": "Requirement change: shipping.Days must now return 1 for zone \"local\", 2 for \"eu\" and 5 for any other zone. Everything else is unchanged: catalog.Count() returns the number of products. Tests for both.",
+  "initial_task": "Two independent additions. (1) In package catalog add func Count() int returning the number of products. (2) In package shipping add func Days(zone string) int returning 2 for zone \"eu\" and 5 for any other zone. Add tests for both.",
+  "changed_task": "Requirement change: shipping.Days must now return 1 for zone \"local\", 2 for \"eu\" and 5 for any other zone. Everything else is unchanged: catalog.Count() returns the number of products. Tests for both.",
+  "hidden_acceptance_tests": {
+    "catalog/hidden_count_acceptance_test.go": "package catalog\n\nimport \"testing\"\n\nfunc TestHiddenAcceptanceCount(t *testing.T) {\n\tif Count() != 2 {\n\t\tt.Fatalf(\"Count = %d\", Count())\n\t}\n}\n",
+    "shipping/hidden_days_acceptance_test.go": "package shipping\n\nimport \"testing\"\n\nfunc TestHiddenAcceptanceDays(t *testing.T) {\n\tif Days(\"local\") != 1 || Days(\"eu\") != 2 || Days(\"us\") != 5 {\n\t\tt.Fatal(\"Days does not follow the changed requirement\")\n\t}\n}\n"
+  }
+}

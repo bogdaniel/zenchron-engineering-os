@@ -8,6 +8,10 @@ updates:
     directory: /dashboard
     schedule:
       interval: weekly
+    groups:
+      mantine:
+        patterns:
+          - "@mantine/*"
   - package-ecosystem: github-actions
     directory: /
     schedule:

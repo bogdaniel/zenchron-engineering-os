@@ -10,13 +10,8 @@
 .system-page-title { display: flex; min-width: 0; align-items: center; gap: 8px; }
 .system-page-title > svg { flex: 0 0 auto; color: #bd8aff; filter: drop-shadow(0 0 8px #a34dff66); }
 .system-page-actions { display: flex; align-items: center; gap: 8px; }
-.system-quiet-button.mantine-Button-root {
-  min-height: 32px;
-  border: 1px solid #373149;
-  color: #8c8799;
-  background: #191824;
-  font-size: 10px;
-}
+/* Colours come from the theme's surface variant; this sets the mock's compact size. */
+.system-quiet-button { --button-height: 32px; --button-fz: 10px; }
 .system-quiet-button svg { margin-right: 5px; }
 .system-section-heading p {
   margin: 5px 0 0;
@@ -202,7 +197,7 @@
 }
 .system-companion-credential-card > div:first-child { display: grid; min-width: 0; gap: 6px; }
 .system-companion-credential { display: block; width: fit-content; max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; }
-.system-companion-credential-card > .mantine-Button-root { width: fit-content; }
+.system-companion-copy { width: fit-content; }
 .system-companion-copy-status, .system-companion-copy-error { grid-column: 1 / -1; }
 .system-companion-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
 @media (min-width: 1351px) {
@@ -232,6 +227,6 @@
   .system-service-card { min-height: 92px; }
   .system-update-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .system-companion-credential-card { grid-template-columns: minmax(0, 1fr); }
-  .system-companion-credential-card > .mantine-Button-root { justify-self: start; }
+  .system-companion-copy { justify-self: start; }
   .system-companion-copy-status, .system-companion-copy-error { grid-column: auto; }
 }

@@ -114,8 +114,9 @@ func settled(item agentRun, finishedGraphs, deliveredRuns map[string]bool, now t
 // archiveSettled moves settled runs, oldest first, out of live state into the archive (#744). Each run is written to
 // its own file and the index before it leaves live state, so an interruption at any point loses nothing: a run is
 // always live, archived, or both, and both resolves to the live copy. Nothing is deleted. finishedGraphs is computed
-// by the caller from the graph store, which is locked before this store.
-func (store *agentRunStore) archiveSettled(finishedGraphs, deliveredRuns map[string]bool) (int, error) {
+// by the caller from the graph store, which is locked before this store, as is evidence: what finished graphs recorded
+// about each run's unit (#820), kept in the run's outcome.
+func (store *agentRunStore) archiveSettled(finishedGraphs, deliveredRuns map[string]bool, evidence map[string]unitEvidence) (int, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	now := time.Now().UTC()
@@ -150,6 +151,9 @@ func (store *agentRunStore) archiveSettled(finishedGraphs, deliveredRuns map[str
 		}
 		entry := archivedRun{GraphID: item.GraphID, CreatedAt: item.CreatedAt, Usage: item.Usage}
 		if outcome, settled := outcomeOf(item); settled {
+			if unit, recorded := evidence[id]; recorded {
+				outcome.Review = &unit
+			}
 			entry.Outcome = &outcome
 		}
 		entries[id] = entry

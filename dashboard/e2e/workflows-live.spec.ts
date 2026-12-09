@@ -133,7 +133,9 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   ]);
   await page.locator('.workflow-canvas .workflow-node.agent-router').click();
   await expect(page.getByRole('textbox', { name: 'Node Name' })).toHaveValue('Agent Router');
-  await expect(page).toHaveScreenshot('workflow-live-populated-desktop.png', { animations: 'disabled' });
+  // The right-aligned "Unavailable" values used to leave stale one-pixel text fringes (fixed with
+  // .workflow-unavailable-value); 4 pixels of anti-aliasing noise stay allowed (approved by Bogdan).
+  await expect(page).toHaveScreenshot('workflow-live-populated-desktop.png', { animations: 'disabled', maxDiffPixels: 4 });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.workflow-mobile-overview')).toBeVisible();
   await expect(page).toHaveScreenshot('workflow-live-populated-mobile.png', { animations: 'disabled' });
@@ -169,7 +171,7 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
     /Routing Parameters\s*Unavailable/, /Budgets & Limits\s*Unavailable/, /Retry Rules\s*Unavailable/, /Execution Conditions\s*Unavailable/,
   ]);
   await expect(page.getByRole('button', { name: 'Add Rule' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCSS('background-color', 'rgb(37, 35, 51)');
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCSS('background-color', 'rgb(21, 21, 35)');
   const runPreview = page.locator('.workflow-run-preview');
   await expect(runPreview.getByRole('status')).toContainText('Execution preview unavailable');
   await expect(runPreview.getByRole('status')).toContainText('9 components and 10 connections');

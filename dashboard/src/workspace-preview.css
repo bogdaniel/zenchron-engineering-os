@@ -8,16 +8,13 @@
 .workspace-mock-directory > .shared-panel-heading { display: block; min-height: 67px; margin-bottom: 9px; }
 .workspace-mock-directory > .shared-panel-heading h3 { font-size: 13px; }
 .workspace-mock-directory > .shared-panel-heading p { max-width: 210px; margin-top: 5px; font-size: 9px; line-height: 1.35; }
-.workspace-mock-new, .workspace-mock-add {
-  min-height: 34px; border: 1px solid #a05bed; border-radius: 9px; color: #fff;
-  background: linear-gradient(105deg, #8236d0, #55228d); font-size: 10px; font-weight: 600;
-}
-.workspace-mock-new { width: 100%; margin-bottom: 9px; }
+/* Colours come from the theme's glow and surface variants; these set only the mock's compact sizes. */
+.workspace-mock-new, .workspace-mock-add { --button-height: 34px; --button-radius: 9px; --button-fz: 10px; --button-padding-x: 13px; }
+.workspace-mock-new { margin-bottom: 9px; }
 .workspace-mock-search-row { display: grid; grid-template-columns: minmax(0, 1fr) 31px; align-items: center; gap: 5px; }
-.workspace-mock-search-row .mantine-Menu-root { display: contents; }
-.workspace-mock-search-row .mantine-Input-input { min-height: 31px; border-color: #373148; color: #ded9e9; background: #191824; font-size: 9px; }
-.workspace-mock-filter { display: grid; width: 31px; height: 31px; place-items: center; border: 1px solid #373148; border-radius: 7px; color: #c5bbd3; background: #191824; cursor: pointer; }
-.workspace-mock-directory .mantine-Input-section { color: #aaa3b7; }
+.workspace-search-input { min-height: 31px; height: 31px; border-color: #373148; color: #ded9e9; background: #191824; font-size: 9px; }
+.workspace-search-section { color: #aaa3b7; }
+.workspace-mock-filter { --ai-size: 31px; --ai-radius: 7px; }
 .workspace-mock-empty { color: #a09aae; font-size: 10px; }
 .workspace-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .workspace-mock-products { display: grid; gap: 5px; margin-top: 9px; }
@@ -36,8 +33,7 @@
 .workspace-mock-product-copy b, .workspace-mock-product-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-mock-product-copy b { font-size: 12px; font-weight: 600; }
 .workspace-mock-product-copy small { margin-top: 3px; color: #a09aae; font-size: 9px; }
-.workspace-mock-active, .workspace-mock-planning { min-height: 16px; padding: 0 4px; border: 0; border-radius: 8px; background: #12372d; color: #43d99d; font-size: 8px; text-transform: none; }
-.workspace-mock-planning { color: #f0bf56; background: #382c15; }
+.workspace-mock-product-state { --badge-padding-x: 5px; --badge-radius: 8px; --badge-fz: 8px; flex: 0 0 auto; }
 .workspace-mock-chevron { flex: 0 0 auto; color: #b4adbe; }
 .workspace-mock-all { display: flex; min-height: 34px; align-items: center; gap: 8px; padding: 0 8px; border: 1px solid #2d2a3e; border-radius: 7px; color: #dbd7e3; background: #15151f; font-size: 9px; }
 .workspace-mock-all > svg:first-child { color: #bcb5c8; }
@@ -54,11 +50,8 @@
 .workspace-mock-meta b { color: #45dfa1; }
 .workspace-mock-meta b.attention { color: #e8bb56; }
 .workspace-mock-meta i { width: 1px; height: 10px; background: #514b60; }
-.workspace-mock-heading > button:not(.workspace-mock-add) { display: flex; min-height: 31px; align-items: center; justify-content: center; gap: 5px; padding: 0 10px; border: 1px solid #39334b; border-radius: 8px; color: #e4deeb; background: #191824; font-size: 10px; }
-.workspace-mock-heading > .workspace-mock-menu { width: 38px; padding: 0; }
-.workspace-mock-heading .mantine-Menu-root { display: contents; }
-.workspace-mock-heading .workspace-mock-menu { width: 38px; padding: 0; }
-.workspace-mock-heading > .workspace-mock-add { min-height: 34px; padding: 0 13px; }
+.workspace-mock-header-action { --button-height: 31px; --button-radius: 8px; --button-fz: 10px; --button-padding-x: 10px; }
+.workspace-mock-heading .workspace-mock-menu { --ai-size: 31px; --ai-radius: 8px; width: 38px; }
 .workspace-mock-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
 .workspace-mock-metric { min-width: 0; height: 76px; padding: 8px 11px; border: 1px solid #37314b; border-radius: 9px; background: #171522; }
 .workspace-mock-metric.health { border-color: #165f4e; background: linear-gradient(110deg, #0f3029, #101820); }
@@ -134,7 +127,6 @@
 .workspace-mock-objective-create { margin-top: 6px; text-align: right; }
 .workspace-mock-roadmap-tabs { display: flex; align-items: center; gap: 3px; color: #d8d1e1; font-size: 8px; white-space: nowrap; }
 .workspace-mock-roadmap-tabs > * { display: flex; align-items: center; gap: 3px; padding: 4px 6px; border: 1px solid #38324b; border-radius: 7px; }
-.workspace-mock-roadmap-tabs > .mantine-Menu-root { display: contents; }
 .workspace-mock-roadmap-tabs button { color: inherit; background: transparent; font: inherit; cursor: pointer; }
 .workspace-mock-roadmap-tabs button.selected { border-color: #9b4de2; color: #fff; background: #7138ab; font-weight: 600; }
 .workspace-mock-roadmap { display: grid; gap: 5px; margin-top: 5px; }
@@ -166,8 +158,7 @@
 .workspace-mock-objectives small { color: #d3ceda; font-size: 10px; text-align: right; }
 .workspace-mock-objective-status { display: grid; width: 14px; height: 14px; place-items: center; border: 1px solid #8d8798; border-radius: 50%; color: #aaa4b7; font-size: 8px; line-height: 1; }
 .workspace-mock-objective-status.done { border-color: #30d49b; color: #30d49b; background: #12372d; }
-.workspace-mock-objectives .mantine-Progress-root { height: 6px; background: #302c3d; }
-.workspace-mock-objectives .mantine-Progress-section { background: #20ce91; }
+.workspace-progress { --progress-size: 6px; background: #302c3d; }
 .workspace-mock-list { display: grid; gap: 3px; margin-top: 3px; }
 .workspace-mock-card.repositories .workspace-mock-list { gap: 1px; margin-top: 1px; }
 .workspace-mock-list > div { display: flex; min-width: 0; align-items: center; gap: 6px; }
@@ -207,15 +198,7 @@
 .workspace-knowledge-capture form { display: grid; max-width: 520px; gap: 6px; margin: 6px 0; }
 .workspace-knowledge-capture p, .workspace-knowledge-findings h4 { margin: 4px 0; color: #c8bfd6; font-size: 10px; }
 .workspace-knowledge-findings { display: grid; gap: 4px; margin: 8px 0; padding: 8px; border: 1px solid #39334e; border-radius: 7px; }
-.workspace-mock-state { min-height: 15px; padding: 0 5px; border: 0; border-radius: 8px; color: #3cdaa1; background: #14392e; font-size: 8px; text-transform: none; }
-.workspace-mock-state.scheduled, .workspace-mock-state.pending, .workspace-mock-state.draft,
-.workspace-mock-state.loading, .workspace-mock-state.unavailable,
-.workspace-mock-state.no-online-worker, .workspace-mock-state.persona-unavailable,
-.workspace-mock-state.persona-data-unavailable, .workspace-mock-state.profile-disabled,
-.workspace-mock-state.cannot-run, .workspace-mock-state.codex-cli-not-ready,
-.workspace-mock-state.claude-code-not-ready, .workspace-mock-state.checking-worker,
-.workspace-mock-state.checking-persona { color: #e8bb56; background: #392b13; }
-.workspace-mock-state.in-progress, .workspace-mock-state.agent-profile { color: #a9d4ff; background: #152f51; }
+.workspace-mock-state { --badge-padding-x: 5px; --badge-radius: 8px; --badge-fz: 8px; flex: 0 0 auto; }
 .workspace-mock-list.files { gap: 6px; }
 .workspace-mock-list.files > div > span { display: grid; width: 16px; place-items: center; color: #c898ff; }
 .workspace-mock-list.files em { color: #d3cbe0; background: #29263b; }
@@ -227,15 +210,12 @@
 .workspace-mock-release-icon { color: #43d8a0; font-size: 15px; }
 .workspace-mock-release-icon.blue { color: #79adff; }.workspace-mock-release-icon.purple { color: #c28cff; }
 .workspace-mock-list.release-list > div { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto 74px 40px 24px; }
-.workspace-mock-list.release-list .mantine-Progress-root { height: 6px; background: #302d40; }
-.workspace-mock-list.release-list .mantine-Progress-section { background: #2ecb92; }
 .workspace-mock-list.release-list .release-progress-label { color: #c4bdcf; font-size: 8px; text-align: right; white-space: nowrap; }
 .workspace-mock-list.decision-list { gap: 5px; }
 .workspace-mock-list.decision-list b a { color: inherit; }
 .workspace-mock-list.decision-list > div > svg { flex: 0 0 auto; color: #c4a0f4; }
 .workspace-mock-list.decision-list > div > small { color: #aaa4b7; font-size: 8px; white-space: nowrap; }
 .workspace-mock-range { display: flex; align-items: center; gap: 4px; padding: 4px 7px; border: 1px solid #38324b; border-radius: 7px; color: #d8d1e1; background: transparent; font: inherit; cursor: pointer; }
-.workspace-mock-card.analytics .mantine-Menu-root { display: contents; }
 .workspace-mock-analytics { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 6px 10px; margin-top: 6px; }
 .workspace-mock-analytics > div { display: grid; grid-column: 1; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px; color: #b7b0c2; font-size: 9px; white-space: nowrap; }
 .workspace-mock-analytics > div:nth-of-type(1) { grid-row: 1; }
@@ -283,8 +263,8 @@
   .workspace-mock-metric.delivery .metric-value-row { flex-wrap: wrap; }
   .workspace-mock-delivery-trend > span { white-space: normal; }
   .workspace-mock-heading { min-height: 66px; flex-wrap: wrap; }
-  .workspace-mock-heading p, .workspace-mock-meta, .workspace-mock-heading > button,
-  .workspace-mock-heading .workspace-mock-menu { display: none; }
+  /* Phones keep Share and the product menu (it carries product switching); Add Product lives in that menu. */
+  .workspace-mock-heading p, .workspace-mock-meta, .workspace-mock-heading > .workspace-mock-add { display: none; }
   .workspace-mock-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .workspace-mock-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .workspace-mock-tabs button { width: 100%; min-height: 24px; flex: none; gap: 4px; white-space: nowrap; }
@@ -374,8 +354,8 @@
 .story-proposal.rejected, .story-proposal.merged { border-style: dashed; color: var(--text-muted); }
 .story-proposal-decision { font-size: 12px; }
 .story-proposal-approval, .story-requirement-revise { display: grid; gap: 6px; padding: 6px 8px; border: 1px solid var(--border-subtle); border-radius: 6px; }
-.story-proposal-approval .mantine-Button-root { justify-self: start; }
-.story-proposal-actions .mantine-Select-root, .story-proposal-actions .mantine-MultiSelect-root { min-width: 160px; }
+.story-proposal-approve { justify-self: start; }
+.story-proposal-choice { min-width: 160px; }
 .story-proposal-new { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr) auto; align-items: end; gap: 6px; }
 .story-proposal-new [role="alert"] { grid-column: 1 / -1; }
 @media (max-width: 700px) { .story-proposal-new { grid-template-columns: minmax(0, 1fr); } }
@@ -390,10 +370,9 @@
 .objective-github-issue { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .objective-github-issue small { color: var(--text-muted); }
 .objective-github-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 6px; margin: 8px 0; }
-.objective-github-issue .mantine-Button-root { height: auto; padding: 0 4px; font-size: 10.5px; }
-.objective-github-issue .mantine-TextInput-root { flex: 1 1 240px; }
+.objective-github-issue button { height: auto; padding: 0 4px; font-size: 10.5px; }
 /* The evidence box takes its own line so it never overflows the narrow 390 Structure value column. */
-.objective-github-issue .mantine-Textarea-root { flex: 1 1 100%; min-width: 0; }
+.objective-acceptance-evidence { flex: 1 1 100%; min-width: 0; }
 .objective-github-conflict { flex-basis: 100%; display: grid; gap: 4px; min-width: 0; }
 .objective-github-conflict dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; margin: 0; }
 .objective-github-conflict dd { margin: 0; overflow-wrap: anywhere; }
@@ -413,19 +392,19 @@
 .story-upload { display: grid; gap: 4px; color: var(--text-muted); font-size: 11px; }
 .objective-acceptance-check { display: grid; gap: 2px; margin-top: 4px; }
 .objective-acceptance-check small { color: var(--text-muted); }
-.objective-acceptance-check > .mantine-Button-root { justify-self: start; max-width: 100%; height: auto; min-height: 22px; }
-.objective-acceptance-check > .mantine-Button-root .mantine-Button-label { white-space: normal; text-align: left; }
+.objective-acceptance-toggle { justify-self: start; max-width: 100%; height: auto; min-height: 22px; }
+.objective-acceptance-toggle-label { white-space: normal; text-align: left; }
 /* #631 owner review: on phones, proposal choices get their own lines, issue and acceptance actions are 44px touch
    targets, conflict choices span the conflict block, and the acceptance evidence form spans the Structure card. */
 @media (max-width: 760px) {
   .story-proposal-actions { gap: 8px; }
-  .story-proposal-actions .mantine-Select-root, .story-proposal-actions .mantine-MultiSelect-root { flex: 1 1 100%; }
-  .objective-github-issue .mantine-Button-root, .objective-github-import-closed .mantine-Button-root,
-  .objective-acceptance-check .mantine-Button-root { min-height: 44px; padding: 0 12px; }
-  .objective-github-conflict-actions .mantine-Button-root { flex: 1 1 100%; }
+  .story-proposal-choice { flex: 1 1 100%; }
+  .objective-github-issue button, .objective-github-import-closed button,
+  .objective-acceptance-check button { min-height: 44px; padding: 0 12px; }
+  .objective-github-conflict-actions > button { flex: 1 1 100%; }
   .objective-structure dd:has(> .objective-acceptance-form) { grid-column: 1 / -1; }
   .objective-acceptance-form { display: flex; width: 100%; }
-  .objective-acceptance-form > .mantine-Button-root { flex: 1 1 100%; }
+  .objective-acceptance-form > button { flex: 1 1 100%; }
 }
 .objective-tree li[role="treeitem"] { outline: none; }
 .objective-tree li[role="treeitem"]:focus-visible > .objective-tree-row { outline: 2px solid #a36bff; outline-offset: 1px; border-radius: 4px; }

@@ -57,7 +57,7 @@ func unitJSON(key, kind, agentID string, dependsOn ...string) string {
 }
 
 func (harness *graphHarness) planBody(units ...string) string {
-	return `{"project_id":"` + testProjectID + `","plan":{"summary":"Deliver the export","max_parallel":2,"units":[` +
+	return `{"project_id":"` + testProjectID + `","plan":{"summary":"Deliver the export","max_parallel":2,"shape_reason":"Each fixture producer owns its own directory.","units":[` +
 		strings.Join(units, ",") + `]}}`
 }
 

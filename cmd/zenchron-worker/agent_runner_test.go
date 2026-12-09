@@ -460,8 +460,8 @@ echo '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"
 }
 
 func TestGitStageDeadlineStartsAfterProviderFinishes(t *testing.T) {
-	harness := newRunHarness(t, "sleep 2\n"+fakeChangeScript, nil)
-	harness.runner.limits.gitStage = time.Second
+	harness := newRunHarness(t, "sleep 4\n"+fakeChangeScript, nil)
+	harness.runner.limits.gitStage = 3 * time.Second
 	if err := harness.process(); err != nil {
 		t.Fatalf("process run: %v", err)
 	}

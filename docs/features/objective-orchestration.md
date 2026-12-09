@@ -30,6 +30,10 @@ flowchart LR
   Plans -->|workflow mode compiled| Compiler[workflow_compile.go]
   Plans -->|workflow mode guidance, version-pinned prompt| Planner[read-only planner run]
   Compiler --> Validate["orchestration_plan.go<br/>problems: incl. a review unit of the integrate unit<br/>and no path owned by two unordered producers"]
+  Plans -->|"agent_id empty or auto: plan_routing.go<br/>routeAgents + applyBudget, plan repository's evidence only"| Routing[Routed assignment + assignment_reason]
+  Planner -->|"proposal admitted"| Routing
+  Routing --> Validate
+  Plans -->|"approve: currentProposalProblems re-run<br/>(undeclared owns, shape vs recommended);<br/>compiled plan without owns: graph max_parallel 1"| Graphs
   Plans -->|"approve only if each reviewer's provider is ready<br/>with sandboxed_commands on the graph's worker"| Readiness
   Validate -->|profile/persona versions and private prompt snapshots| Pins[Approved plan revision]
   Plans --> Graphs[(work-graphs.json<br/>plans, graphs, messages)]
@@ -171,6 +175,25 @@ flowchart LR
   `depends_on` path orders both own a path, or a path inside the other's directory or matching the other's pattern,
   is invalid with a problem naming both units and the path (#797). Units without `owns` are not checked, and only a
   produce unit may own paths. `.` (or `./`) owns the whole repository and overlaps every path. Two overlapping patterns are detected only when one matches the other.
+- A produce or review unit whose `agent_id` is empty or `"auto"` is routed by Zenchron when the plan is proposed or a
+  planner's plan is admitted (#821, `plan_routing.go`): hard eligibility (status, tools, capabilities, provider
+  installed and ready, sandboxed commands for reviewers), independence from every producer a reviewer judges (and the
+  engineering policy's independence dimensions) and the product's budgets (`applyBudget`: a used-up delegated run
+  cap refuses routing) exclude candidates before evidence ranks them. Evidence comes only from WorkGraph runs in the plan's own
+  repository whose objective the proposer may see (`visibleRepositoryOutcomes`; a planner's plan admitted without a
+  request uses the proposer's recorded login and the plan's repository, failing closed), at the worker's current
+  provider version. The shape recommendation uses the same visible outcomes. Without evidence, or when the product's engineering policy sets
+  `deterministic_routing`, the first eligible profile by name is chosen. The unit records `assignment_reason` with the
+  provider version, model and rank. A named `agent_id` is never changed; routed and named assignments are pinned and
+  validated alike, and approval re-checks them. Unknown cost stays unknown; the monthly budget remains reporting-only.
+- Every proposal records `recommended_strategy` and its reason (`recommendStrategy`: one confirmed requirement or none
+  → single; recurring merge conflicts in the repository → sequential; up to 3 → parallel; more → multi-stage), which the
+  planner receives. A planner or operator plan whose derived `strategy` is larger must state `shape_reason`, or it is
+  invalid (#817).
+- Approval re-runs the proposal-time checks that `problems` leaves out (undeclared concurrent ownership and the shape
+  check) against the current rules, so a plan proposed before a rule existed cannot bypass it (#817). Plans compiled
+  from a workflow stay exempt and keep compiling, but a compiled plan whose concurrent producers do not both declare
+  `owns` gets a graph with `max_parallel` 1, so they never run in parallel.
 - Approval refuses with 409, before any run, when a review unit's profile provider is not reported ready with
   `sandboxed_commands` on the graph's worker: the reviewer could not run Git or checks in the candidate's worktree
   (#794). The refusal names the unit, profile, provider and worker. It fails closed: an older worker that does not
@@ -240,7 +263,8 @@ flowchart LR
 - A run's context is rebuilt when it is claimed: the objective, the unit's acceptance criteria, the latest handoff of
   each dependency, requests addressed to the unit, findings and decisions since its own latest handoff, and for a
   review the candidate commit and its diff (up to 60 KiB).
-- The context also carries engineering context (#57, `engineering_context.go`), at most 4 KiB with a truncation note.
+- The context also carries engineering context (#57, `engineering_context.go`): optional sections of the run's
+  ContextPack (below) that share a 4 KiB budget and are left out whole, with a note, when they do not fit.
   Each section opens with why it is included and is left out when empty:
   - *Earlier findings on these files*: up to 10 most recent findings from other completed or cancelled WorkGraphs of
     the same product and repository on a file the unit touches, each with title, file, short graph id, and whether
@@ -254,6 +278,59 @@ flowchart LR
     plane reads no repository files; documents the model does not list are not found.
   - *Verification*: whether the worker reports verification commands configured or missing (the commands themselves
     stay in the worker's `worker.json`), and the build and test commands of the repository model, marked advisory.
+
+### ContextPacks (#819)
+
+A unit's context is compiled as a ContextPack (`context_pack.go`, `runContext` in `work_graph_context.go`):
+named sections, each with its source, revision identity and reason for inclusion, listed in a manifest after the
+sections (`Context pack <digest>: - requirements: approved plan at plan revision 2 (<hash>); ...`).
+
+```mermaid
+sequenceDiagram
+  participant Worker
+  participant Claim as agent_runs.go claim
+  participant Pack as runContext / context_pack.go
+  participant Cache as workGraphStore.knowledgePacks (memory)
+  participant Runs as agent-runs.json
+  Worker->>Claim: POST /api/v1/workers/{id}/agent-runs/claim
+  Claim->>Pack: runContext(run)
+  Pack->>Pack: mandatory sections from graph, plan, obligations, inbox, candidate
+  Pack->>Cache: knowledge key (product, repository, title, files, base, model revision, verification, finished graphs)
+  alt key cached
+    Cache-->>Pack: earlier findings, decision documents, verification (reused)
+  else
+    Pack->>Pack: compile knowledge sections, cache them
+  end
+  alt mandatory over 160 KiB
+    Pack-->>Claim: error
+    Claim->>Runs: attempt and run failed, termination_reason context_overflow
+    Claim-->>Worker: 204
+  else
+    Pack-->>Claim: prompt, context_pack_digest, context_pack_reused
+    Claim->>Runs: attempt_log context_digest, context_pack_digest, context_pack_reused
+    Claim-->>Worker: 200 command
+  end
+```
+
+- Mandatory sections are never shortened: the assignment (objective), findings to resolve, product context,
+  requirements, acceptance criteria, regression obligations, builds-on, the inbox (handoffs, requests, decisions) and,
+  for a review, the candidate with its diff. The run's task prompt and discovery context count toward the same limit.
+  When the total exceeds 160 KiB the claim fails the attempt and the run with `termination_reason`
+  `context_overflow` and an error asking to split the responsibility or re-plan; the run never starts with less, and
+  the unit fails at once with that error instead of retrying (the overflow is deterministic).
+- Optional sections (earlier findings, decision documents, verification) share 4 KiB and are left out whole, named in
+  a `[left out whole ...]` note, never cut mid-section.
+- Role selection: a producer's remediation pass reads `findings to resolve` (each finding with its number, sender,
+  commit and file:line) right after the assignment, before requirements and acceptance; a reviewer receives the exact
+  candidate diff, requirements, decisions in force and earlier findings on the touched files as risk context, and no
+  findings-to-resolve section. Planner runs keep `plannerContext`; integration runs have no agent context.
+- Knowledge sections are content-addressed by every input they are compiled from; a later claim with the same inputs
+  is served them from memory (`context_pack_reused`), and a new base commit, repository-model revision, verification
+  setup, repository-model identity (run, status, provenance, time) or finished graph of the repository compiles them
+  again. A history read that failed is not cached. The cache
+  holds at most 256 entries, is cleared at that bound, and is empty after a restart. `context_pack_digest` addresses
+  the compiled sections, so a requirement, obligation or finding change changes it.
+- Verified by `go test ./cmd/zenchron -run 'TestContextPack|TestClaimFailsRunWhoseMandatoryContextIsTooLarge|TestClaimCountsTheTaskPromptTowardTheMandatoryLimit|TestEngineeringContextOverBudgetIsLeftOutWhole|TestClaimRecordsContextIdentityAndFindingsChangeIt' -count=1`.
 
 ### Delivery report
 
@@ -346,6 +423,10 @@ Focused Go tests, through the HTTP API with a fake GitHub (`go test ./cmd/zenchr
 | `TestPlanApprovalRefusesWithoutVerificationOnTheWorker`, `TestPlanWithoutIntegrationIsApprovedWithoutVerification` | A worker reporting no verify commands refuses approval of an integrating plan with no run queued; a configured, unreported or unknown setup, or a plan without integration, is not refused (#703). The worker's report: `go test ./cmd/zenchron-worker -run TestHeartbeatReportsVerificationSetup` |
 | `TestPlanRefusesUnorderedProducersOwningTheSamePath` | Unordered producers owning the same file, a file in the other's directory, or a file matching the other's pattern are refused at proposal with no run queued; ordered, disjoint or undeclared ownership is accepted; escaping, absolute or over-200-byte paths, more than 32 paths, and ownership on a review unit are refused; `.` overlaps everything (#797) |
 | `TestPlanApprovalRefusesReviewersWithoutSandboxedCommands` | A reviewer provider that is not ready or lacks sandboxed commands on the worker refuses approval with no run queued; a ready sandboxed provider is not refused (#794) |
+| `TestRecommendedStrategyFollowsTheFacts`, `TestPlanLargerThanRecommendedNeedsAStatedReason` | Small fix → single, coupled (recurring conflicts) → sequential, disjoint → parallel, staged → multi-stage; a larger plan without `shape_reason` is refused and the recommendation is recorded (#817) |
+| `TestApprovalRechecksAPlanProposedBeforeTheCurrentRules`, `TestCompiledPlanWithUndeclaredProducersRunsOneUnitAtATime` | A stored plan lacking owns or a shape reason is refused at approval with no run queued; a compiled plan without owns runs one unit at a time (#817) |
+| `TestHiddenObjectivesDoNotInfluenceRecommendationOrRouting` | Runs of an objective the proposer cannot see in the same repository reach neither the recommendation nor routing evidence (#821 review) |
+| `TestPlanRoutesAutoUnitsAndKeepsPinnedOnes`, `TestAutoAssignmentAppliesConstraintsBeforeEvidence` | Auto units get eligible, independent profiles with a rationale; pinned ones are kept; evidence ranks, policy disables learned routing, a used-up run cap refuses routing (#821) |
 | `TestPlanApprovalReportsADeletedReviewerAsAnInvalidPlan` | A reviewer profile deleted after proposal is reported as an invalid plan, not as a readiness problem |
 | `TestObjectiveRunsParallelProducersThroughReviewRemediationIntegrationAndOnePullRequest` | Two producers leased together, exact-commit review, routed finding, remediation on the same run, stale verdict discarded, fresh review, exact merge inputs, publication only after the final review, one PR |
 | `TestProducerIsNotCompleteWithoutAnAdmittedHandoff` | A successful exit is not completion; attempts bound the retries; dependents are blocked |

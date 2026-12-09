@@ -1,0 +1,11 @@
+{
+  "case_id": "coupled-change",
+  "corpus_version": "2026-12-09.1",
+  "fixture": "benchmarks/fixtures/shop-v1",
+  "base_note": "the fixture committed as a fresh repository; base commit recorded in each result",
+  "task": "Add a Currency string field to pricing.Line. pricing.Total must return (int, error) and return an error when the lines use more than one currency (no lines or one currency is fine). Update orders.Order.TotalCents to return (int, error) by passing that error through. Update and add tests for both packages.",
+  "hidden_acceptance_tests": {
+    "pricing/hidden_acceptance_test.go": "package pricing\n\nimport \"testing\"\n\nfunc TestHiddenAcceptanceCurrency(t *testing.T) {\n\tif _, err := Total([]Line{{UnitCents: 100, Quantity: 1, Currency: \"EUR\"}, {UnitCents: 100, Quantity: 1, Currency: \"USD\"}}, 0); err == nil {\n\t\tt.Fatal(\"mixed currencies were accepted\")\n\t}\n\tif got, err := Total([]Line{{UnitCents: 100, Quantity: 2, Currency: \"EUR\"}}, 0); err != nil || got != 200 {\n\t\tt.Fatalf(\"Total = %d, %v\", got, err)\n\t}\n\tif _, err := Total(nil, 0); err != nil {\n\t\tt.Fatalf(\"no lines: %v\", err)\n\t}\n}\n",
+    "orders/hidden_acceptance_test.go": "package orders\n\nimport (\n\t\"testing\"\n\n\t\"example.invalid/shop/pricing\"\n)\n\nfunc TestHiddenAcceptanceOrderError(t *testing.T) {\n\torder := Order{ID: \"o\", Lines: []pricing.Line{{UnitCents: 1, Quantity: 1, Currency: \"EUR\"}, {UnitCents: 1, Quantity: 1, Currency: \"USD\"}}}\n\tif _, err := order.TotalCents(); err == nil {\n\t\tt.Fatal(\"order with mixed currencies had no error\")\n\t}\n}\n"
+  }
+}

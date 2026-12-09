@@ -77,12 +77,12 @@ const fixtureStatuses: Record<number, MockStatus> = {
   4827: 'in-review', 4819: 'changes-requested', 4816: 'approved', 4812: 'blocked', 4808: 'approved',
 };
 const metrics: ReviewsSource['metrics'] = [
-  { value: 428, trend: <span className="reviews-preview-metric-trend"><Badge>↑ +14%</Badge><Sparkline role="img" aria-label="Pull requests trend" data={[3, 4, 3, 6, 5, 7, 9]} color="violet.5" w={54} h={24} withGradient={false} /></span> },
-  { value: 37, trend: <span className="reviews-preview-metric-trend"><span className="reviews-preview-metric-live"><i />Live</span><Sparkline role="img" aria-label="In review trend" data={[2, 3, 3, 4, 5, 5, 7]} color="teal.4" w={54} h={24} withGradient={false} /></span> },
-  { value: 15, trend: <span className="reviews-preview-metric-trend"><Badge>↑ +3</Badge><span className="reviews-preview-metric-bars" aria-hidden="true">{[8, 12, 18, 24, 30].map((height) => <i key={height} style={{ height }} />)}</span></span> },
-  { value: '8.4h', trend: <span className="reviews-preview-metric-trend"><Badge>↓ -28%</Badge><Sparkline role="img" aria-label="Review time trend" data={[8, 7, 8, 6, 5, 4, 3]} color="teal.4" w={54} h={24} withGradient={false} /></span> },
-  { value: '98.7%', trend: <Badge className="reviews-preview-metric-change">↑ +1.9pp</Badge> },
-  { value: '99.2%', trend: <Badge className="reviews-preview-metric-change">↑ +0.8pp</Badge> },
+  { value: 428, trend: <span className="reviews-preview-metric-trend"><Badge className="reviews-preview-metric-change" variant="status">↑ +14%</Badge><Sparkline className="reviews-preview-metric-sparkline" role="img" aria-label="Pull requests trend" data={[3, 4, 3, 6, 5, 7, 9]} color="violet.5" w={54} h={24} withGradient={false} /></span> },
+  { value: 37, trend: <span className="reviews-preview-metric-trend"><span className="reviews-preview-metric-live"><i />Live</span><Sparkline className="reviews-preview-metric-sparkline" role="img" aria-label="In review trend" data={[2, 3, 3, 4, 5, 5, 7]} color="teal.4" w={54} h={24} withGradient={false} /></span> },
+  { value: 15, trend: <span className="reviews-preview-metric-trend"><Badge className="reviews-preview-metric-change" variant="status">↑ +3</Badge><span className="reviews-preview-metric-bars" aria-hidden="true">{[8, 12, 18, 24, 30].map((height) => <i key={height} style={{ height }} />)}</span></span> },
+  { value: '8.4h', trend: <span className="reviews-preview-metric-trend"><Badge className="reviews-preview-metric-change" variant="status">↓ -28%</Badge><Sparkline className="reviews-preview-metric-sparkline" role="img" aria-label="Review time trend" data={[8, 7, 8, 6, 5, 4, 3]} color="teal.4" w={54} h={24} withGradient={false} /></span> },
+  { value: '98.7%', trend: <Badge className="reviews-preview-metric-change" variant="status">↑ +1.9pp</Badge> },
+  { value: '99.2%', trend: <Badge className="reviews-preview-metric-change" variant="status">↑ +0.8pp</Badge> },
 ];
 const detailedPullRequestContext: ReviewContextData = {
   suggestions: [

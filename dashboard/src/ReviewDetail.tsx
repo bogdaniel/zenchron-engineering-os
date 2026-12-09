@@ -5,7 +5,7 @@ import {
   IconShieldCheck, IconSparkles, IconUserCheck,
 } from '@tabler/icons-react';
 import type { AgentRun } from './agentsData';
-import { LocalBranchActions, LocalBranchDiff } from './LocalBranchReview';
+import { composerClasses, LocalBranchActions, LocalBranchDiff } from './LocalBranchReview';
 import { PanelCard } from './PanelCard';
 import { PanelHeading } from './PanelHeading';
 import { GitHubMarkdown } from './reviews-markdown';
@@ -28,6 +28,7 @@ const gitHubWritesUnavailable = 'This data source cannot write to GitHub';
 type Draft = { value: string; set: (value: string) => void };
 export type RunDiff = { data?: { diff: string; truncated: boolean }; isLoading: boolean; isError: boolean };
 
+
 function PullRequestComposer({ source, pullRequest, draft }: { source: ReviewsSource; pullRequest: GitHubPullRequest; draft: Draft }) {
   const review = useMutation({
     mutationFn: (event: ReviewEvent) => source.github!.submitReview(pullRequest.number, event, draft.value.trim()),
@@ -37,14 +38,15 @@ function PullRequestComposer({ source, pullRequest, draft }: { source: ReviewsSo
   return <div className="reviews-github-composer">
     <Textarea aria-label="GitHub pull request review" placeholder="Leave a review comment or describe the changes needed…"
       value={draft.value} onChange={(event) => draft.set(event.currentTarget.value)}
-      maxLength={1000} minRows={2} maxRows={3} disabled={!source.github || review.isPending}
+      maxLength={1000} minRows={2} maxRows={3} disabled={!source.github || review.isPending} classNames={composerClasses}
       title={source.github ? undefined : gitHubWritesUnavailable} />
     <small>GitHub records the review under the configured control-plane token owner.</small>
     {review.isError && <span className="reviews-action-error" role="alert">{review.error.message}</span>}
     {review.isSuccess && <span className="reviews-action-success" role="status">{review.data}</span>}
     <div>
-      <Button variant="default" disabled={blocked} onClick={() => review.mutate('COMMENT')}>Comment</Button>
-      <Button color="violet" disabled={blocked} onClick={() => review.mutate('REQUEST_CHANGES')}>Request changes</Button>
+      <Button className="reviews-compact-action" variant="surface" disabled={blocked} onClick={() => review.mutate('COMMENT')}>
+        Comment</Button>
+      <Button className="reviews-compact-action" variant="glow" disabled={blocked} onClick={() => review.mutate('REQUEST_CHANGES')}>Request changes</Button>
     </div>
   </div>;
 }
@@ -60,14 +62,14 @@ function IssueComposer({ source, issue, draft }: { source: ReviewsSource; issue:
   return <div className="reviews-github-composer">
     <Textarea aria-label="GitHub issue comment" placeholder="Add a comment to this issue…"
       value={draft.value} onChange={(event) => draft.set(event.currentTarget.value)}
-      maxLength={1000} minRows={2} maxRows={3} disabled={!source.github || comment.isPending}
+      maxLength={1000} minRows={2} maxRows={3} disabled={!source.github || comment.isPending} classNames={composerClasses}
       title={source.github ? undefined : gitHubWritesUnavailable} />
     <small>GitHub records the comment under the configured control-plane token owner.</small>
     {comment.isError && <span className="reviews-action-error" role="alert">{comment.error.message}</span>}
     {comment.isSuccess && <span className="reviews-action-success" role="status">{comment.data}</span>}
     <div>
-      <Button disabled={!source.github || !draft.value.trim() || comment.isPending} onClick={() => comment.mutate()}>Add comment</Button>
-      <Button variant="default" disabled={!source.github || state.isPending} onClick={() => state.mutate()}>
+      <Button className="reviews-compact-action" variant="glow" disabled={!source.github || !draft.value.trim() || comment.isPending} onClick={() => comment.mutate()}>Add comment</Button>
+      <Button className="reviews-compact-action" variant="surface" disabled={!source.github || state.isPending} onClick={() => state.mutate()}>
         {issue.state === 'open' ? 'Close issue' : 'Reopen issue'}</Button>
     </div>
     {state.isError && <span className="reviews-action-error" role="alert">{state.error.message}</span>}

@@ -42,7 +42,7 @@ test('phone Workflow mock shows the sample run, task progress, and approvals wit
   await page.goto('/#workflows');
 
   await expect(page.locator('.workflow-mobile-header')).toBeVisible();
-  await expect(page.locator('.workflow-mobile-menu-trigger')).toHaveCSS('background-color', 'rgb(20, 19, 31)');
+  await expect(page.locator('.workflow-mobile-menu-trigger')).toHaveCSS('background-color', 'rgb(21, 21, 35)');
   await expect(page.getByRole('link', { name: 'Back to Overview' })).toHaveAttribute('href', '#overview');
   await expect(page.locator('.sidebar > .brand')).toBeHidden();
   await expect(page.locator('.topbar')).toBeHidden();

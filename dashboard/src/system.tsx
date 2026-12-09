@@ -29,15 +29,20 @@ interface SystemPageProps extends SystemFacts {
 const noActionsReason = 'Not available from the control plane';
 const secretName = (value: string) => value.trim().toUpperCase().replaceAll(' ', '_');
 
+const toggleClasses = { track: 'system-preview-switch-track', thumb: 'system-preview-switch-thumb' };
+const fieldClasses = { input: 'system-preview-field-input', section: 'system-preview-field-section' };
+const controllerSelectClasses = { input: 'system-preview-controller-input' };
+// The budget bar fills with the mock's violet gradient, which a Progress colour prop cannot express.
+const budgetProgressClasses = { root: 'system-preview-budget-progress', section: 'system-preview-budget-progress-section' };
+
 function Toggle({ label, checked = true, onChange }: { label: string; checked?: boolean; onChange?: (checked: boolean) => void }) {
-  return <Switch className="system-preview-switch" size="xs" checked={checked} disabled={!onChange}
+  return <Switch className="system-preview-switch" classNames={toggleClasses} size="xs" checked={checked} disabled={!onChange}
     wrapperProps={{ title: onChange ? undefined : noActionsReason }}
     onChange={(event) => onChange?.(event.currentTarget.checked)} aria-label={label} />;
 }
 
 function Status({ children, healthy = true }: { children: string; healthy?: boolean }) {
-  return <Badge className="system-preview-status"
-    data-healthy={healthy || undefined}
+  return <Badge className="system-preview-status" variant="status" data-tone={healthy ? 'success' : 'warning'}
     leftSection={healthy && <i className="system-preview-status-dot" aria-hidden="true" />}>
     {children}
   </Badge>;
@@ -46,8 +51,8 @@ function Status({ children, healthy = true }: { children: string; healthy?: bool
 function StaticField({ label, value, onChange, options }: { label: string; value: string; onChange?: (value: string) => void;
   options?: (string | { value: string; label: string })[] }) {
   return <label className="system-preview-field"><span>{label}</span>{options?.length
-    ? <Select aria-label={label} value={value} disabled={!onChange} onChange={(next) => next && onChange?.(next)} data={options} />
-    : <TextInput aria-label={label} value={value} disabled={!onChange} onChange={(event) => onChange?.(event.currentTarget.value)} />}</label>;
+    ? <Select classNames={fieldClasses} aria-label={label} value={value} disabled={!onChange} onChange={(next) => next && onChange?.(next)} data={options} />
+    : <TextInput classNames={fieldClasses} aria-label={label} value={value} disabled={!onChange} onChange={(event) => onChange?.(event.currentTarget.value)} />}</label>;
 }
 
 function SettingsHeading({ title, icon }: { title: string; icon: ReactNode }) {
@@ -283,8 +288,8 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, a
           <PageHeading title="Settings & Integrations" description={source.description} />
         </div>
         <div className="system-page-actions">
-          <Button className="system-quiet-button" variant="default" disabled={!hasAudit} title={auditReason} onClick={() => setAuditOpen(true)}><IconHistory size={14} /> Audit log</Button>
-          <Button className="system-quiet-button" variant="default" disabled={!audit.exportFile} title={audit.exportFile ? undefined : auditReason}
+          <Button className="system-quiet-button" variant="surface" disabled={!hasAudit} title={auditReason} onClick={() => setAuditOpen(true)}><IconHistory size={14} /> Audit log</Button>
+          <Button className="system-quiet-button" variant="surface" disabled={!audit.exportFile} title={audit.exportFile ? undefined : auditReason}
             onClick={downloadAudit}><IconDatabase size={14} /> Import / Export</Button>
           <Badge className="system-health" variant="light"><i />{source.health}</Badge>
         </div>
@@ -563,7 +568,7 @@ function SystemWorkspace({ section, source, onShowAudit, profileConflict, canUse
           <SettingsHeading title="Budgets" icon={<span className="system-preview-dollar">$</span>} />
           <button className="system-preview-card-action" type="button" onClick={() => showInfo(source.info.usage)}>View Usage →</button>
           <div className="system-preview-budget-value"><strong>{source.budget.spent}</strong><span>{source.budget.limit}</span><b>{source.budget.share}</b></div>
-          <Progress value={source.budget.percent} color="violet" />
+          <Progress classNames={budgetProgressClasses} value={source.budget.percent} />
           <div className="system-preview-budget-rows">
             {source.budget.rows.map(([label, value]) => <span key={label}>{label} <b>{value}</b></span>)}
           </div>
@@ -584,13 +589,13 @@ function SystemWorkspace({ section, source, onShowAudit, profileConflict, canUse
         </PanelCard>
         <PanelCard id="system-preview-controller" className="system-preview-card system-preview-controller" withBorder>
           <SettingsHeading title="Controller Configuration" icon={<IconSettings size={15} />} />
-          <div className="system-preview-controller-values"><span>Agent Controller</span><Select aria-label="Agent Controller version" value={controller.version}
+          <div className="system-preview-controller-values"><span>Agent Controller</span><Select className="system-preview-controller-select" classNames={controllerSelectClasses} aria-label="Agent Controller version" value={controller.version}
             disabled={!actions} onChange={(version) => { if (version) actions?.setController({ version }); }} data={source.controllerOptions.version} />
             <Status healthy={source.controllerStatus.healthy}>{source.controllerStatus.label}</Status></div>
           <div className="system-preview-slider"><label htmlFor="preview-max-runs">Max Concurrent Runs</label><b>{controller.maxRuns ?? '—'}</b>
             <input id="preview-max-runs" aria-label="Max Concurrent Runs" type="range" min="1" max="20" value={controller.maxRuns ?? 1}
               disabled={!actions} title={locked} onChange={(event) => actions?.setController({ maxRuns: Number(event.currentTarget.value) })} /></div>
-          <div className="system-preview-controller-values"><span>Default Run Timeout</span><Select aria-label="Default Run Timeout" value={controller.timeout}
+          <div className="system-preview-controller-values"><span>Default Run Timeout</span><Select className="system-preview-controller-select" classNames={controllerSelectClasses} aria-label="Default Run Timeout" value={controller.timeout}
             disabled={!actions} onChange={(timeout) => { if (timeout) actions?.setController({ timeout }); }} data={source.controllerOptions.timeout} /></div>
           {source.controllerFacts.map(([label, value]) => <div key={label}
             className={`system-preview-controller-values${value.length > longControllerValue ? ' is-long' : ''}`}><span>{label}</span><b>{value}</b></div>)}

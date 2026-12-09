@@ -294,7 +294,7 @@ func (graph *workGraph) admitReview(
 		note(failure)
 	case result.Review.Verdict == "accept":
 		unit.Verdict = "accept"
-		note("Accepted candidate " + shortCommit(run.BaseCommit) + ".")
+		note(acceptedCandidateNote + shortCommit(run.BaseCommit) + ".")
 	default:
 		unit.Verdict = "block"
 		var order []string

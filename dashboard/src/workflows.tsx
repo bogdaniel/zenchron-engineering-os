@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Badge, Button, Menu, Modal, Select, Text, TextInput, Textarea } from '@mantine/core';
+import { ActionIcon, Badge, Button, Menu, Modal, Select, Text, TextInput, Textarea } from '@mantine/core';
 import { DndContext, useDroppable } from '@dnd-kit/core';
 import type { DragEndEvent } from '@dnd-kit/core';
 import { Group, Panel, Separator } from 'react-resizable-panels';
@@ -8,7 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { addEdge, Background, Handle, MiniMap, Position, ReactFlow, useEdgesState, useNodesState } from '@xyflow/react';
 import type { Connection, Edge, NodeProps, ReactFlowInstance } from '@xyflow/react';
 import {
-  IconArrowLeft, IconCheck, IconChevronDown, IconChevronRight, IconDeviceFloppy, IconDots, IconHierarchy, IconInfoCircle,
+  IconArrowLeft, IconCheck, IconChevronDown, IconChevronRight, IconDeviceFloppy, IconDots, IconUpload, IconHierarchy, IconInfoCircle,
   IconMaximize, IconPlayerPlay, IconX,
 } from '@tabler/icons-react';
 import '@xyflow/react/dist/style.css';
@@ -100,7 +100,8 @@ export function WorkflowOverview({ mobile = false, workflowID, designPreview = f
           <ReactFlow
             nodes={nodes} edges={edges} nodeTypes={flowNodeTypes} fitView={!mobile} minZoom={mobile ? 0.9 : 0.15}
             maxZoom={0.9} defaultViewport={mobile ? { x: 18, y: 8, zoom: 0.9 } : undefined}
-            fitViewOptions={{ padding: 0.015 }}
+            // React Flow 13 uses pixels for numeric padding; preserve the v12 fractional inset.
+            fitViewOptions={{ padding: '0.739%' }}
             nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} panOnDrag={false}
             zoomOnScroll={false} zoomOnPinch={false} attributionPosition="bottom-left"
           >
@@ -114,6 +115,7 @@ const mobileSections = [
   ['Overview', 'workflow-mobile-overview'], ['Runs', 'workflow-mobile-run-summary'],
   ['Tasks', 'workflow-mobile-run-tasks'], ['Approvals', 'workflow-mobile-run-approvals'],
 ];
+const fieldClasses = { label: 'workflow-field-label', input: 'workflow-field-input' };
 const runnerOffline = 'Choose this workflow in Objectives → Plan to execute it through WorkGraph';
 /** workflows.css draws compact cards from this width up. */
 const hasCompactCards = () => window.matchMedia('(min-width: 1051px)').matches;
@@ -369,7 +371,8 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
       <a href="#overview" aria-label="Back to Overview"><IconArrowLeft size={20} /></a>
       <div className="workflow-mobile-brand"><span className="brand-mark" aria-hidden="true" />Zenchron Engineering</div>
       <Menu position="bottom-end" withinPortal>
-        <Menu.Target><button className="workflow-mobile-menu-trigger" type="button" aria-label="More workflow actions"><IconDots size={19} /></button></Menu.Target>
+        <Menu.Target><ActionIcon className="workflow-mobile-menu-trigger" variant="surface" aria-label="More workflow actions">
+          <IconDots size={19} aria-hidden="true" /></ActionIcon></Menu.Target>
         <Menu.Dropdown>
           <Menu.Item onClick={() => navigateMobileSection('Runs', 'workflow-mobile-run-summary')}>Show run status</Menu.Item>
           <Menu.Item onClick={() => navigateMobileSection('Approvals', 'workflow-mobile-run-approvals')}>Show approvals</Menu.Item>
@@ -388,7 +391,7 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
             <span className="workflow-desktop-title">Workflow Builder — {activeWorkflow.name}</span>
             <span className="workflow-mobile-title">Workflow Orchestration</span>
           </>}
-          titleAdornment={<Badge color={definition.status === 'active' ? 'green' : 'gray'}>
+          titleAdornment={<Badge className="workflow-status-badge" color={definition.status === 'active' ? 'green' : 'gray'}>
             <span className="workflow-desktop-status">{workflowStatusLabels[definition.status]}</span>
             <span className="workflow-mobile-status">{view.phone.status ?? workflowStatusLabels[definition.status]}</span>
           </Badge>}
@@ -415,17 +418,17 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
               <Menu.Item onClick={autoLayout}>Auto layout</Menu.Item>
             </Menu.Dropdown>
           </Menu>
-          <Button className="workflow-validate" variant="default" leftSection={<IconCheck size={15} />} onClick={() => void validate()}>Validate</Button>
-          <Button className="workflow-run" variant="default" leftSection={<IconPlayerPlay size={15} />}
+          <Button className="workflow-validate workflow-toolbar-action" variant="surface" leftSection={<IconCheck size={15} />} onClick={() => void validate()}>Validate</Button>
+          <Button className="workflow-run workflow-toolbar-action" variant="success" leftSection={<IconPlayerPlay size={15} />}
             disabled={!view.timeline} title={view.timeline ? undefined : runnerOffline}
             onClick={() => { setRunPreviewView('Execution Graph'); setSimulateRun(true); report('Simulated run shown · workflow was not executed'); }}>
             Run
           </Button>
-          <Button className="workflow-save" leftSection={<IconDeviceFloppy size={15} />} loading={source.saving}
+          <Button className="workflow-save workflow-toolbar-action" variant="surface" leftSection={<IconDeviceFloppy size={15} />} loading={source.saving}
             disabled={source.saving} onClick={save}>
             Save
           </Button>
-          <Button className="workflow-publish" variant="light" disabled={!publish}
+          <Button className="workflow-publish workflow-toolbar-action" variant="glow" leftSection={<IconUpload size={15} />} disabled={!publish}
             title={publish ? undefined : 'Workflow publishing is not connected'}
             onClick={() => publish && report(publish())}>Publish</Button>
         </div> : <div className="workflow-toolbar workflow-section-meta" aria-label="Workflow summary">
@@ -490,6 +493,8 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
             onInit={(instance) => { flow.current = instance; setCanvasZoom(instance.getZoom()); }}
             onMoveEnd={(_, viewport) => setCanvasZoom(viewport.zoom)}
             nodesDraggable={canvasMode === 'select'} panOnDrag={canvasMode === 'pan'}
+            // Preserve v12 stacking: edges should stay behind nodes, even when a node is selected.
+            elevateEdgesOnSelect={false}
             onNodeClick={(_, node) => {
               setSelectedId(node.id);
               if (node.data.kind !== 'agent-router') setSettingsTab('Properties');
@@ -542,13 +547,15 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
           icon={selected && <span className="workflow-inspector-icon" aria-hidden="true"><InspectorIcon size={18} /></span>}
           actions={<div className="workflow-inspector-actions">
             <Menu position="bottom-end" withinPortal>
-              <Menu.Target><button type="button" aria-label="Component options"><IconDots size={16} /></button></Menu.Target>
+              <Menu.Target><ActionIcon className="workflow-inspector-action" variant="surface" aria-label="Component options">
+                <IconDots size={16} aria-hidden="true" /></ActionIcon></Menu.Target>
               <Menu.Dropdown>
                 <Menu.Item onClick={() => setSelectedId(nodes.find(({ data }) => data.kind === 'agent-router')?.id ?? '')}>Reset selection</Menu.Item>
                 <Menu.Item color="red" disabled={!selected} onClick={deleteSelected}>Delete component</Menu.Item>
               </Menu.Dropdown>
             </Menu>
-            <button type="button" aria-label="Close component settings" onClick={() => setInspectorOpen(false)}><IconX size={16} /></button>
+            <ActionIcon className="workflow-inspector-action" variant="surface" aria-label="Close component settings"
+              onClick={() => setInspectorOpen(false)}><IconX size={16} aria-hidden="true" /></ActionIcon>
           </div>} />
         <div className="workflow-inspector-tabs" role="tablist" aria-label="Component settings">
           {nodeSettingsTabs.map((tab) => <button key={tab}
@@ -565,19 +572,19 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
           {settingsTab === 'Properties' && <section className="workflow-basic-configuration" aria-label="Basic configuration">
             <h4>Basic Configuration</h4>
             <div className="workflow-basic-fields">
-              <TextInput
+              <TextInput classNames={fieldClasses}
                 label="Node Name" value={selected.data.label}
                 onChange={(event) => updateSelected('label', event.currentTarget.value)} maxLength={100}
                 readOnly={Boolean(view.inspectorDescriptions)}
               />
-              <TextInput label="Type" value={selectedType} readOnly />
-              <Textarea
+              <TextInput classNames={fieldClasses} label="Type" value={selectedType} readOnly />
+              <Textarea className="workflow-field-wide" classNames={fieldClasses}
                 label="Description" value={view.inspectorDescriptions?.[selected.id] ?? selected.data.description}
                 onChange={(event) => updateSelected('description', event.currentTarget.value)}
                 maxLength={500} autosize minRows={2} readOnly={Boolean(view.inspectorDescriptions)}
               />
               {['agent-task', 'test-generator', 'code-reviewer'].includes(selected.data.kind) && <>
-                <Select label="Assigned CLI agent profile" placeholder="Choose an eligible profile"
+                <Select classNames={fieldClasses} label="Assigned CLI agent profile" placeholder="Choose an eligible profile"
                   data={agents.map((agent) => {
                     const personaMismatch = selected.data.persona_id && agent.persona_id !== selected.data.persona_id;
                     const reason = personaMismatch ? 'Profile is not bound to selected persona'
@@ -586,7 +593,7 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
                       disabled: Boolean(reason) };
                   })} value={selected.data.agent_id || null} onChange={(value) => updateSelected('agent_id', value ?? '')}
                   searchable clearable />
-                <Select label="Required persona" placeholder="Use the profile's linked persona"
+                <Select classNames={fieldClasses} label="Required persona" placeholder="Use the profile's linked persona"
                   data={personas.filter((persona) => persona.status === 'active')
                     .map((persona) => ({ value: persona.id, label: `${persona.name} · v${persona.version}` }))}
                   value={selected.data.persona_id || null} onChange={(value) => updateSelected('persona_id', value ?? '')} clearable />
@@ -599,7 +606,7 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
                 })()}
                 {agentQuery.isError && <Text size="xs" role="alert">Could not load agent profiles: {errorMessage(agentQuery.error, 'request failed')}</Text>}
                 {personaQuery.isError && <Text size="xs" role="alert">Could not load personas: {errorMessage(personaQuery.error, 'request failed')}</Text>}
-                <Textarea label="Acceptance criteria (one per line)" value={(selected.data.acceptance ?? []).join('\n')}
+                <Textarea className="workflow-field-wide" classNames={fieldClasses} label="Acceptance criteria (one per line)" value={(selected.data.acceptance ?? []).join('\n')}
                   onChange={(event) => updateAcceptance(event.currentTarget.value)} maxLength={2400} autosize minRows={2} />
               </>}
               {!designPreview && !['trigger', 'agent-task', 'test-generator', 'code-reviewer', 'integrate'].includes(selected.data.kind) &&

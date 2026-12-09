@@ -255,11 +255,11 @@ func TestPlanCarriesTheObjectiveConfirmedRequirements(t *testing.T) {
 		!strings.Contains(prompt, "Ten payment methods") {
 		t.Fatalf("producer prompt lacks the confirmed requirements:\n%s", prompt)
 	}
-	final := harness.store.graphs.runContext(agentRun{GraphID: graph.ID, UnitKey: "review-all"})
+	final := harness.store.graphs.runContextText(t, agentRun{GraphID: graph.ID, UnitKey: "review-all"})
 	if !strings.Contains(final, "whether the integrated candidate delivers it") {
 		t.Fatalf("final review is not asked to verify the requirements:\n%s", final)
 	}
-	if review := harness.store.graphs.runContext(agentRun{GraphID: graph.ID, UnitKey: "review-api"}); strings.Contains(review, "As the final review") {
+	if review := harness.store.graphs.runContextText(t, agentRun{GraphID: graph.ID, UnitKey: "review-api"}); strings.Contains(review, "As the final review") {
 		t.Fatal("a candidate review was given the final-review requirement check")
 	}
 }

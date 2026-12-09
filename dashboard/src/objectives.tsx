@@ -6,7 +6,8 @@ import { AreaChart, Sparkline } from '@mantine/charts';
 import { useForm } from '@mantine/form';
 import { Badge, Button, Menu, Modal, Progress, Select, Text, Textarea, TextInput } from '@mantine/core';
 import { IconActivity, IconAlertTriangle, IconCalendar, IconChevronDown, IconCircleCheck, IconCircleMinus, IconCube,
-  IconDots, IconHierarchy, IconPlus, IconTarget, IconTargetArrow, IconUser } from '@tabler/icons-react';
+  IconDots, IconHierarchy, IconPlus, IconTarget, IconTargetArrow, IconUser, IconListDetails, IconCalendarEvent, IconRoute,
+  IconLayoutKanban, IconTable, IconLayoutCards, IconBinaryTree2 } from '@tabler/icons-react';
 import { MetricCard } from './MetricCard';
 import { PanelCard } from './PanelCard';
 import { PageHeading } from './PageHeading';
@@ -30,6 +31,8 @@ ModuleRegistry.registerModules([AllCommunityModule]);
 
 const pageSize = 6;
 const objectiveSections = ['objectives', 'planning', 'roadmap'] as const;
+const sectionIcons = { objectives: IconListDetails, planning: IconCalendarEvent, roadmap: IconRoute };
+const viewIcons = { kanban: IconLayoutKanban, table: IconTable, cards: IconLayoutCards, tree: IconBinaryTree2 };
 const selectChevron = <IconChevronDown size={12} aria-hidden="true" />;
 const notProvided = <span title="Unavailable: not provided by the control plane" aria-label="Unavailable">—</span>;
 
@@ -54,7 +57,7 @@ function ObjectiveItemCard({ item, selected, onSelect }: {
     aria-pressed={selected} onClick={() => onSelect(item)}>
     <span className="objective-item-card-title">{item.title}{objectiveStatusBadge(item.status)}</span>
     <span className="objective-item-card-meta"><span>{item.owner || 'Unassigned'}</span><span>{objectiveProductName(item)}</span></span>
-    <span className="objective-item-card-progress"><Progress value={item.progress} size="xs" /><b>{item.progress}%</b></span>
+    <span className="objective-item-card-progress"><Progress className="objective-card-progress-bar" value={item.progress} size="xs" /><b>{item.progress}%</b></span>
     {item.due_date && <small>Due {formatObjectiveDate(item.due_date)}</small>}
   </button>;
 }
@@ -216,7 +219,7 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
         ? <span className="objective-owner-cell"><span className="objective-owner-avatar" aria-hidden="true">{value.split(/\s+/).map((part) => part[0]).join('')}</span>{valueFormatted}</span>
         : <span className="objective-owner-cell">Unassigned</span> },
     { field: 'status', headerName: 'Status', flex: .9, minWidth: 76, cellRenderer: ({ value }: ICellRendererParams<Objective, Objective['status']>) => objectiveStatusBadge(value ?? 'in_progress') },
-    { field: 'progress', headerName: 'Progress', flex: 1, minWidth: 60, cellRenderer: ({ value, data }: ICellRendererParams<Objective, number>) => <div className="grid-progress"><span>{value ?? 0}%</span><Progress value={value ?? 0} size="xs" color={data?.status === 'on_track' ? 'teal' : data?.status === 'at_risk' ? 'yellow' : data?.status === 'blocked' ? 'red' : 'violet'} /></div> },
+    { field: 'progress', headerName: 'Progress', flex: 1, minWidth: 60, cellRenderer: ({ value, data }: ICellRendererParams<Objective, number>) => <div className="grid-progress"><span>{value ?? 0}%</span><Progress className="grid-progress-bar" value={value ?? 0} size="xs" color={data?.status === 'on_track' ? 'teal' : data?.status === 'at_risk' ? 'yellow' : data?.status === 'blocked' ? 'red' : 'violet'} /></div> },
     {
       field: 'product', headerName: 'Product', flex: .9, minWidth: 86,
       valueGetter: ({ data }) => data ? objectiveProductName(data) : 'Unassigned',
@@ -298,12 +301,12 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
       <section className="objective-metrics objective-metrics-preview" aria-label="Objective metrics">
         <MetricCard className="objective-metric purple" label="Objective Throughput"
           value={sourceView.throughput.value} detail={sourceView.throughput.detail} icon={<IconTarget size={18} />}
-          trend={sourceView.throughput.bars && <span className="objective-metric-trend"><Badge>{sourceView.throughput.change}</Badge><span className="objective-throughput-bars" aria-hidden="true">
+          trend={sourceView.throughput.bars && <span className="objective-metric-trend"><Badge className="objective-trend-badge">{sourceView.throughput.change}</Badge><span className="objective-throughput-bars" aria-hidden="true">
             {sourceView.throughput.bars.map((height, index) => <i key={index} style={{ height }} />)}
           </span></span>} />
         <MetricCard className="objective-metric teal" label="Objective Success Rate"
           value={sourceView.successRate.value} icon={<IconTargetArrow size={18} />}
-          trend={sourceView.successRate.points && <span className="objective-metric-trend"><Badge>{sourceView.successRate.change}</Badge>
+          trend={sourceView.successRate.points && <span className="objective-metric-trend"><Badge className="objective-trend-badge">{sourceView.successRate.change}</Badge>
             <Sparkline data={sourceView.successRate.points} color="teal.4" w={54} h={24} withGradient={false} /></span>} />
         <MetricCard className="objective-metric" label="Total objectives" value={source.loading ? '…' : listUnavailable ? '—' : filteredItems.length}
           detail="Matching the filters" icon={<IconTarget size={18} />} />
@@ -321,6 +324,7 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
                   tabIndex={section === tab ? 0 : -1}
                   onKeyDown={(event) => navigateTabList(event, objectiveSections, setSection)}
                   className={section === tab ? 'objective-section-active' : ''} onClick={() => setSection(tab)}>
+                  {(() => { const Icon = sectionIcons[tab]; return <Icon size={15} aria-hidden="true" />; })()}
                   {tab[0].toUpperCase() + tab.slice(1)}
                 </button>
               ))}
@@ -331,6 +335,7 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
               {(['kanban', 'table', 'cards', 'tree'] as const).map((mode) => (
                 <button key={mode} type="button" aria-pressed={view === mode}
                   className={view === mode ? 'view-active' : ''} onClick={() => setView(mode)}>
+                  {(() => { const Icon = viewIcons[mode]; return <Icon size={14} aria-hidden="true" />; })()}
                   {mode === 'kanban' ? 'Kanban' : mode[0].toUpperCase() + mode.slice(1)}
                 </button>
               ))}
@@ -348,7 +353,7 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
                   <small>Sign in with an account that can see them, or ask an administrator for access.</small>
                 </div> : listUnavailable ? <div className="objective-load-error" role="alert">
                   <span>Could not load objectives.</span>
-                  <Button variant="subtle" onClick={source.retry}>Retry loading objectives</Button>
+                  <Button className="objective-retry-button" variant="subtle" onClick={source.retry}>Retry loading objectives</Button>
                 </div> : section === 'planning' ? <div className="objective-planning-view" aria-label="Objective planning">
                   {plannedItems.length ? plannedItems.map((item) => <ObjectiveItemCard key={item.id} {...cardProps(item)} />)
                     : <div className="objective-view-empty">No objectives match the selected planning scope.</div>}
@@ -470,7 +475,8 @@ export function ObjectivesPage({ sampleData = false, operator = '' }: { sampleDa
         </div>
       </div>
 
-      <Modal opened={createOpen} onClose={closeCreateDialog} title="New objective" centered className="objective-modal">
+      <Modal opened={createOpen} onClose={closeCreateDialog} title="New objective" centered className="objective-modal"
+        classNames={{ content: 'objective-modal-surface', header: 'objective-modal-surface', title: 'objective-modal-title' }}>
         <form onSubmit={createForm.onSubmit((values) => void createObjective(values))}>
           <TextInput label="Objective title" placeholder="e.g. Improve review velocity" required {...createForm.getInputProps('title')} />
           <Textarea label="Description" placeholder="Describe the outcome and why it matters" minRows={3} {...createForm.getInputProps('description')} />

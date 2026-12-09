@@ -3,7 +3,7 @@ import { useForm } from '@mantine/form';
 import { Badge, Button, Menu, MultiSelect, NumberInput, Progress, Select, Text, Textarea, TextInput } from '@mantine/core';
 import { IconActivity, IconAlertTriangle, IconCalendar, IconChecklist, IconCube, IconDots, IconFileText,
   IconGitPullRequest, IconHierarchy, IconLink, IconListCheck, IconShieldCheck, IconStar, IconTarget,
-  IconUser } from '@tabler/icons-react';
+  IconUser, IconCheck, IconDiamond, IconClock } from '@tabler/icons-react';
 import { ObjectiveDecomposition } from './ObjectiveDecomposition';
 import { ObjectiveDelivery } from './ObjectiveDelivery';
 import { GitHubIssueDialog } from './ObjectiveGitHubIssue';
@@ -349,7 +349,7 @@ export function ObjectiveDetail({ item, details, source, ownerOptions, sampleDat
       </div>} />
     {notice && <Text className="objective-action-notice" role="status">{notice}</Text>}
     <div className="detail-summary">{objectiveStatusBadge(item.status)}<span>{item.progress}% complete</span>
-      <Progress value={item.progress} size="sm" />
+      <Progress className="detail-summary-progress" value={item.progress} size="sm" />
       {item.due_date ? <time className="objective-detail-due-date" dateTime={item.due_date}>
         <IconCalendar size={13} aria-hidden="true" />Due {formatObjectiveDate(item.due_date)}</time>
         : <span className="objective-detail-due-date"><IconCalendar size={13} aria-hidden="true" />No due date</span>}
@@ -412,7 +412,7 @@ export function ObjectiveMilestones({ details }: { details: ObjectiveDetails | u
   const milestones = details?.milestones ?? details?.childProgress;
   return <PanelCard className="objective-milestones-card" withBorder>
     <PanelHeading className="panel-heading" icon={<span className="section-icon purple-icon">⚑</span>} title="Milestone Progress"
-      actions={<span>{details
+      actions={<span className="objective-milestones-summary">{details
         ? details.milestoneSummary ?? details.childProgressSummary ?? 'None recorded' : unavailable}</span>} />
     {!details?.milestones && milestones && <p className="objective-milestones-note">
       No milestones are recorded for objectives;
@@ -427,12 +427,21 @@ export function ObjectiveMilestones({ details }: { details: ObjectiveDetails | u
       <div key={`${milestone.title}-${index}`}>
       <span className="objective-milestone-flag">⚑</span><span className="objective-milestone-name">{milestone.title}</span>
       <span className="objective-milestone-progress">
-        <Progress value={milestone.progress} color={milestone.progress === 100 ? 'teal' : 'violet'} />
+        <Progress className="objective-milestone-bar" value={milestone.progress} color={milestone.progress === 100 ? 'teal' : 'violet'} />
         <b>{milestone.progress}%</b></span>
-      <Badge className={`objective-milestone-status ${milestone.status.toLowerCase().replace(' ', '-')}`}>{milestone.status}</Badge>
+      <MilestoneStatusBadge status={milestone.status} />
       <time>{milestone.date}</time>
     </div>)}</div> : <p className="objective-unavailable-note">{details
       ? 'None recorded: the control plane has no milestone records for objectives, and this item has no child Tasks.'
       : 'The control plane does not record milestones for objectives.'}</p>}
   </PanelCard>;
+}
+
+/** The mock's milestone pills: a tone and an icon per state, in the theme's status badge. */
+function MilestoneStatusBadge({ status }: { status: string }) {
+  const state = status.toLowerCase();
+  const [tone, Icon] = state === 'complete' ? ['success', IconCheck] as const
+    : state === 'in progress' ? ['info', IconDiamond] as const : ['neutral', IconClock] as const;
+  return <Badge variant="status" data-tone={tone} radius="sm" className="objective-milestone-status"
+    leftSection={<Icon size={10} aria-hidden="true" />}>{status}</Badge>;
 }

@@ -175,7 +175,7 @@ func TestCancelledRunReleasesCapacityAndSurvivesRestart(t *testing.T) {
 	cancelled.UpdatedAt = cancelled.UpdatedAt.Add(-archiveIdle)
 	runs.items[admitted.ID] = cancelled
 	runs.mu.Unlock()
-	if archived, err := runs.archiveSettled(map[string]bool{}, map[string]bool{}); err != nil || archived != 1 {
+	if archived, err := runs.archiveSettled(map[string]bool{}, map[string]bool{}, nil); err != nil || archived != 1 {
 		t.Fatalf("archive the cancelled run = %d, %v", archived, err)
 	}
 	response = call(http.MethodPost, "/api/v1/agent-runs", create)

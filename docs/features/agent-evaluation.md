@@ -10,7 +10,9 @@ insufficient evidence; it never inherits another version's results. Part of #815
 ```mermaid
 flowchart LR
   W[Worker] -- POST /api/v1/agent-runs/{id}/result --> RUNS[(agent-runs.json)]
-  RUNS -- archiveSettled: outcome into index --> IDX[(agent-runs archive index.jsonl)]
+  REC2[reconcile] -- finished graph: unitEvidence per unit's current run --> GRAPHS[(work-graphs.json)]
+  REC2 -- archiveSettled: outcome + review evidence into index --> IDX[(agent-runs archive index.jsonl)]
+  RUNS --> REC2
   UI[Dashboard or API client] -- GET /api/v1/agent-evaluations --> EVAL[agentEvaluations]
   EVAL -- live settled runs, readable repositories --> RUNS
   EVAL -- archived outcomes, readable repositories --> IDX
@@ -20,6 +22,15 @@ flowchart LR
   ROUTE -- provider ready, version, sandboxed commands --> WK[Project's online worker]
   ROUTE -- cohorts of the worker's provider version --> EVAL
   ROUTE --> REC[Eligible candidates ranked, others with exclusions]
+  PL[Planner run claim] -- repositoryLessonsLocked --> LES[Lessons: failures, review findings, decomposition]
+  LES -- run outcomes --> RUNS
+  LES -- run outcomes --> IDX
+  LES -- findings, plan revisions, cancellations --> GRAPHS
+  LES -- archived graph index --> GIDX[(work-graphs archive index.jsonl)]
+  OP[Operator] -- POST /api/v1/planning-lessons/overrides --> OVR[(work-graphs.json.lessons.json)]
+  OP -- GET /api/v1/planning-lessons?repository= --> LES
+  LES -- latest override per lesson --> OVR
+  LES -- active and corrected lines --> PL
 ```
 
 ## Behavior
@@ -34,10 +45,22 @@ flowchart LR
 - Access: runs of repositories the caller may not read change no cohort and no count.
 - Archived runs are evaluated from the outcome stored in the archive index. Runs archived before outcomes were
   recorded are not evaluated, and `unknown` says so.
-- `unknown` also names what is not measured yet: independent review acceptance, escaped defects, human supervision
-  minutes, and task classes finer than role and repository.
+- Engineering outcomes, apart from execution success (#820). When a run's WorkGraph completes or is cancelled, the
+  unit's evidence is stored with its current run's outcome at archiving, so a unit counts once:
+  - produce units with reviewers: `reviewed_units` (denominator), `independently_accepted` (the graph completed and
+    every reviewer accepted the final candidate), `accepted_first_review` (accepted with no review finding),
+    `review_findings` (from independent reviewers), `later_findings` (from integration, Zenchron's verification or a
+    person) and `remediation_passes` (attempts that followed a finding);
+  - review units with a verdict: `review_verdicts` (denominator), `review_accepts`, and `escaped_findings` with
+    `reviews_with_escaped_findings`: findings another source reported on the reviewed work while the reviewer's
+    acceptance stood (until a new handoff or the reviewer's own block); a peer reviewer of the same target is
+    not a later stage, so its findings are not counted. A reviewer of the integrated candidate covers
+    every produce unit.
+- `unknown` names what is not measured: escaped defects after merge (no recorded source), human supervision minutes,
+  review evidence of unfinished graphs and of runs archived before it was recorded, and task classes finer than role
+  and repository.
 
-## Failure lessons for planners
+## Planning lessons
 
 The run outcomes also teach the planner (#60). When a planner run is claimed, Zenchron adds the planned
 repository's recurring recorded failures to its context, one line per category with the counts it rests on, for
@@ -47,11 +70,36 @@ produce units disjoint owns, or order units that touch the same files with depen
 - Categories come from recorded termination reasons only: integration conflict, verification failure, timeout,
   provider failure, worker or sandbox failure, operational interruption. No model judges the cause.
 - A category needs at least two occurrences in the repository; an isolated incident is not a lesson.
-- Only the planned repository's outcomes are read; other repositories never influence the context. Lessons are
-  shared by every project of that repository, like its engineering knowledge; they carry counts and fixed advice,
-  never run content.
+- Only WorkGraph work of the planned repository counts, and only work of objectives the plan's proposer may see:
+  graphs and run outcomes of hidden objectives never shape a planner's context, its counts or its advice. Runs outside
+  a WorkGraph (direct runs) do not teach. Lessons carry counts, file paths and fixed advice, never run content.
 - The lines are advice on the plan's shape. They change no rule, review, verification or publication gate, and the
   plan is still validated exactly as before.
+
+Beyond termination reasons (#822), the same context carries:
+
+- `review_findings`: findings that name the same file in at least two of the repository's work graphs (live and
+  archived index), with how many were resolved and accepted (addressed in a graph that completed). Only findings that
+  name a file count, which are the independent reviewers'; the line carries the path and counts, never finding text.
+  At most five, most findings first.
+- `replanned_work` and `cancelled_work`: at least two work graphs that ran a revised plan of their Objective, or that
+  were cancelled.
+
+Every lesson has an ID (`failure:<category>`, `findings:<path>`, `decomposition:replanned|cancelled`) and a status;
+only `active` and `corrected` lessons reach planners:
+
+- `stale`: the latest occurrence is more than 90 days old (outcomes archived before settle times were recorded are
+  dated by their run's creation; undated evidence is never judged stale).
+- `superseded`: a failure lesson whose failing roles succeeded three times after its latest occurrence.
+- `suppressed` / `corrected`: `POST /api/v1/planning-lessons/overrides` with `repository`, `lesson`, `action`
+  (`suppress`, `correct` with `advice`, or `restore`) and a `reason` records who decided what and why. Overrides
+  are append-only and repository-scoped; the latest per lesson holds. A correction replaces the line of a lesson that
+  would otherwise reach planners. The caller must be able to read the repository and, when access is enforced, be an
+  administrator (403 otherwise); the lesson must be visible to the caller. Planners see the corrected advice, not who
+  corrected it.
+- `GET /api/v1/planning-lessons?repository=<remote>` lists the lessons the caller may see, with status and latest
+  override. A planner receives the lessons its plan's proposer may see, which can be fewer than an administrator
+  sees.
 
 ## Routing recommendations
 
@@ -87,6 +135,11 @@ agent profile for a role on a project. It recommends only; plan assignments and 
   and restart.
 - `go test ./cmd/zenchron -run 'TestRecurringRepositoryFailuresReachThePlanner|TestFailureLessonsNeedRecurrence' -count=1`:
   a recurring failure reaches the planner prompt; an isolated one and another repository's do not.
+- `go test ./cmd/zenchron -run 'TestFinishedGraphEvidenceReachesEvaluation|TestUnfinishedAcceptanceIsNotAcceptance' -count=1`:
+  acceptance, first-review acceptance, findings, remediation passes and escaped findings survive archiving into cohorts;
+  a cancelled graph is not acceptance.
+- `go test ./cmd/zenchron -run 'TestReviewFindingAndDecompositionLessons|TestStaleAndSupersededLessonsDoNotReachPlanners|TestPlanningLessonOverrides' -count=1`:
+  finding and decomposition lessons, freshness, supersession, suppression, correction, access and restart.
 - `go test ./cmd/zenchron -run 'TestAgentRouting|TestRouting' -count=1`: eligibility before ranking, version-bound evidence,
   unknown cost, cold start, provider fallback, reviewer independence, role validation, access, total order, and
   product budgets (run cap, remaining budget, unknown cost, live, archived and last-month runs).

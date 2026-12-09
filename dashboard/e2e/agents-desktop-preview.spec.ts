@@ -18,8 +18,8 @@ test('Agents desktop preview can edit and save prompt cards in the local fixture
     .toHaveText('Manage AI agents, profiles, prompts, tools, and governance. Define specialized agents for your engineering workflows.');
   const researchStatus = page.locator('.agent-row').filter({ hasText: 'Research Analyst' }).locator('.agent-status');
   await expect(researchStatus).toHaveText('idle');
-  await expect(researchStatus).toHaveClass(/\bidle\b/);
-  await expect(researchStatus).toHaveCSS('color', 'rgb(154, 184, 237)');
+  await expect(researchStatus).toHaveAttribute('data-tone', 'info');
+  await expect(researchStatus).toHaveCSS('color', 'rgb(143, 195, 255)');
   const selectedProfile = page.locator('.agent-row').first();
   const profileProvider = selectedProfile.locator('.agent-preview-provider');
   await expect(profileProvider).toHaveText('Claude 3.7 Sonnet · Anthropic');
@@ -82,9 +82,9 @@ test('Agents desktop preview can edit and save prompt cards in the local fixture
     rows.every((row) => row.scrollWidth <= row.clientWidth))).toBe(true);
   const editPrompt = promptCards.first().getByRole('button', { name: 'Edit' });
   await expect(editPrompt.locator('svg')).toHaveClass(/tabler-icon-pencil/);
-  await expect(editPrompt).toHaveCSS('border-color', 'rgb(56, 52, 76)');
+  await expect(editPrompt).toHaveCSS('border-color', 'rgb(48, 45, 73)');
   const promptMenu = promptCards.first().getByRole('button', { name: 'System Prompt options' });
-  await expect(promptMenu).toHaveCSS('border-color', 'rgb(56, 52, 76)');
+  await expect(promptMenu).toHaveCSS('border-color', 'rgb(48, 45, 73)');
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await promptMenu.click();
   await page.getByRole('menuitem', { name: 'Copy prompt' }).click();
@@ -110,7 +110,7 @@ test('Agents overview panel actions open their local detail controls', async ({ 
   await page.setViewportSize({ width: 1672, height: 941 });
   await page.goto('/#agents');
 
-  await page.getByRole('button', { name: 'Manage →', exact: true }).click();
+  await page.getByRole('button', { name: 'Manage', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Variables & Templates' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('tab', { name: 'Overview' }).click();
   await page.locator('.agents-preview-overview-grid .agents-overview-card').filter({ hasText: 'Tool Permissions' })

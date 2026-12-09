@@ -138,7 +138,7 @@ func TestRegressionObligationBlocksALaterChangeUntilFreshEvidence(t *testing.T) 
 	// Later work on the same stylesheet: producers and reviewers are told about the obligation.
 	diff := harness.produce("Consolidate stylesheets", "style.css", "every page links one stylesheet")
 	producer := agentRun{GraphID: harness.graph().ID, UnitKey: "api"}
-	if context := harness.store.graphs.runContext(producer); !strings.Contains(context, "Regression obligations") ||
+	if context := harness.store.graphs.runContextText(t, producer); !strings.Contains(context, "Regression obligations") ||
 		!strings.Contains(context, "clamped to two lines") {
 		t.Fatalf("the later run's context lacks the obligation:\n%s", context)
 	}
