@@ -205,7 +205,7 @@ test('dashboard displays the connected control plane and local worker', async ({
   await expect(page.locator('.workflow-overview-canvas .react-flow__edge')).toHaveCount(6);
   await expect(page.locator('.workflow-overview-canvas .react-flow__attribution')).toBeHidden();
   await expect(page.locator('.workflow-overview-canvas.stages-complete')).toHaveCount(0);
-  await expect(page.locator('.workflow-node.trigger .workflow-node-icon svg')).toHaveCSS('width', '28px');
+  await expect(page.locator('.workflow-node.trigger .workflow-node-icon svg')).toHaveCSS('width', '16px');
   await expect(page.locator('.workflow-overview-canvas .react-flow__edge-path').first()).toHaveAttribute('marker-end', /url/);
   const workflowSummary = page.locator('.workflow-overview-canvas');
   await expect(workflowSummary).toHaveAttribute('aria-label', /6 stages summarize 9 components/);

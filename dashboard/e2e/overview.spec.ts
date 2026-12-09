@@ -59,8 +59,11 @@ test('Overview design preview renders the supplied mock content without replacin
   expect(workflowBackground).toContain('rgba(239, 232, 255, 0.04)');
   await expect(page.locator('.workflow-overview-canvas .react-flow__edge-path').first()).toHaveCSS('filter', /0px 0px 2px/);
   await expect(page.locator('.workflow-overview-canvas .react-flow__attribution')).toBeHidden();
-  await expect(page.locator('.workflow-node.trigger .workflow-node-icon svg')).toHaveCSS('width', '28px');
-  await expect(page.locator('.workflow-node.trigger .workflow-node-icon svg path').first()).toHaveCSS('fill', 'rgb(125, 185, 255)');
+  // The mock's Trigger badge: a green play triangle centred inside a round badge.
+  const triggerGlyph = page.locator('.workflow-node.trigger .workflow-node-icon svg path');
+  await expect(page.locator('.workflow-node.trigger .workflow-node-icon svg')).toHaveCSS('width', '16px');
+  await expect(page.locator('.workflow-node.trigger .workflow-node-icon')).toHaveCSS('border-radius', '50%');
+  await expect(triggerGlyph).toHaveCSS('fill', 'rgb(46, 230, 166)');
   const triggerIconAlignment = await page.locator('.workflow-node.trigger .workflow-node-icon').evaluate((icon) => {
     const circle = icon.getBoundingClientRect();
     const glyph = icon.querySelector('svg path')!.getBoundingClientRect();
@@ -77,7 +80,8 @@ test('Overview design preview renders the supplied mock content without replacin
   expect(triggerIconAlignment.right).toBe(true);
   expect(triggerIconAlignment.top).toBe(true);
   expect(triggerIconAlignment.bottom).toBe(true);
-  expect(triggerIconAlignment.centerX).toBeLessThanOrEqual(1);
+  // Tabler's triangle sits about 1px right of centre at this size: its built-in optical centring.
+  expect(triggerIconAlignment.centerX).toBeLessThanOrEqual(1.5);
   expect(triggerIconAlignment.centerY).toBeLessThanOrEqual(1);
   await expect(page.locator('.metric-card').nth(0).locator('.mock-trend circle')).toHaveCount(8);
   await expect(page.locator('.metric-card').nth(1).locator('.mock-trend circle')).toHaveCount(8);

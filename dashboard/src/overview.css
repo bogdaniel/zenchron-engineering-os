@@ -151,8 +151,11 @@
 .overview-layout .workflow-overview-canvas .workflow-node { min-height: 58px; padding: 8px 12px; column-gap: 24px; }
 .overview-layout .workflow-overview-canvas .workflow-node-icon { width: 24px; height: 24px; background: transparent; border-radius: 0; }
 .overview-layout .workflow-overview-canvas .workflow-node-icon svg { width: 28px; height: 28px; }
-.overview-layout .workflow-node.trigger .workflow-node-icon { border: 1px solid #52729b; border-radius: 50%; background: #183451; }
-.overview-layout .workflow-node.trigger .workflow-node-icon svg { transform: translate(-4.75px, -3px); }
+/* The mock's Trigger badge: a green play triangle centred in a round, softly outlined dark badge. */
+.overview-layout .workflow-overview-canvas .workflow-node.trigger .workflow-node-icon {
+  width: 30px; height: 30px; border: 1px solid #3b4560; border-radius: 50%; color: #2ee6a6; background: #1a2133;
+}
+.overview-layout .workflow-overview-canvas .workflow-node.trigger .workflow-node-icon svg { width: 16px; height: 16px; }
 .overview-layout .workflow-overview-canvas .workflow-node b { font-size: 15px; }
 .overview-layout .workflow-overview-canvas .workflow-node small { font-size: 12px; }
 .overview-layout .workflow-node.trigger { width: 195px; }
