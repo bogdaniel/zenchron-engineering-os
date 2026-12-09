@@ -122,6 +122,10 @@ flowchart LR
     was created between the previous attempt's start and its own start.
   - `input_tokens` and `output_tokens`: sums from runs that have usage; `runs_with_usage` shows coverage. Missing
     usage for some runs is listed in `measurements.unknown`.
+  - `cached_input_tokens`: the part of `input_tokens` the provider served from its prompt cache, as reported by Codex
+    (`cached_input_tokens`) and Claude Code (`cache_read_input_tokens`); `runs_with_cached_input` shows coverage.
+    Unreported cache use is `cached_input_tokens` or `cached_input_tokens_for_some_runs` in `unknown`, never zero.
+    Child delivery rows carry the same sum with `cache_unknown_runs`.
   - `cost_usd`: sum from runs that reported a cost; `runs_with_cost` shows coverage. Missing cost for some runs is
     listed in `measurements.unknown`.
   - `wall_clock_seconds`: elapsed time from graph creation to update, present only when status is `completed`;
