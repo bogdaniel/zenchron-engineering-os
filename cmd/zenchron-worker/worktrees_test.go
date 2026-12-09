@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 const workerTestID = "0123456789abcdef0123456789abcdef"
@@ -35,7 +37,7 @@ func TestPrepareWorktreeCreatesIsolatedBranchAndReusesItAfterCleanup(t *testing.
 	if err := prepareWorktree(ctx, root, project, workerTestID, branch, "main", "", ""); err != nil {
 		t.Fatalf("prepareWorktree() error = %v", err)
 	}
-	worktree := filepath.Join(root, project.ID, workerTestID)
+	worktree := filepath.Join(root, workerTestID)
 	if current := strings.TrimSpace(runGit(t, worktree, "branch", "--show-current")); current != branch {
 		t.Fatalf("worktree branch = %q, want %q", current, branch)
 	}
@@ -82,7 +84,7 @@ func TestPrepareWorktreeRecoversAuthorizedDetachedCheckout(t *testing.T) {
 	if err := prepareWorktree(ctx, root, project, workerTestID, branch, "main", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	worktree := filepath.Join(root, project.ID, workerTestID)
+	worktree := filepath.Join(root, workerTestID)
 	if err := os.WriteFile(filepath.Join(worktree, "README.md"), []byte("candidate\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +176,7 @@ func TestCleanupRejectsAStaleOwnerDescriptorAfterReattach(t *testing.T) {
 	if err := harness.process(); err != nil {
 		t.Fatal(err)
 	}
-	root := filepath.Dir(filepath.Dir(harness.worktree))
+	root := filepath.Dir(harness.worktree)
 	project := discoveredProject{ID: agentRunTestID, Name: "repository", Path: harness.repository}
 	staleLock, err := os.OpenFile(harness.worktree+".owner", os.O_RDWR, 0o600)
 	if err != nil {
@@ -233,7 +235,7 @@ func TestCleanupAggregatesFailuresAcrossProjects(t *testing.T) {
 	if err := harness.process(); err != nil {
 		t.Fatal(err)
 	}
-	root := filepath.Dir(filepath.Dir(harness.worktree))
+	root := filepath.Dir(harness.worktree)
 	processesPath := harness.worktree + ".owner.processes"
 	if err := os.Remove(processesPath); err != nil {
 		t.Fatal(err)
@@ -245,7 +247,8 @@ func TestCleanupAggregatesFailuresAcrossProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	secondProjectID := "abcdef0123456789abcdef0123456789"
-	if err := os.WriteFile(filepath.Join(root, secondProjectID), []byte("not a directory"), 0o600); err != nil {
+	// A directory where the second project's lifecycle lock file belongs makes locking it fail.
+	if err := os.Mkdir(filepath.Join(root, secondProjectID+".lifecycle.lock"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	_, _, err := cleanupWorktrees(context.Background(), root, []discoveredProject{
@@ -254,6 +257,99 @@ func TestCleanupAggregatesFailuresAcrossProjects(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "remove ownership files") || !strings.Contains(err.Error(), "lock worktrees for second") {
 		t.Fatalf("cleanup error = %v, want both first-project sidecar failure and later-project error", err)
+	}
+}
+
+func TestLegacyWorktreeMovesToTheFlatRootAndCleanupRemovesItsAgentGitDirectory(t *testing.T) {
+	checkout, worktree, _ := newRunCheckout(t)
+	project := projectAt(checkout, workerTestID)
+	legacyRoot, root := filepath.Join(filepath.Dir(checkout), "legacy"), filepath.Dir(worktree)
+	// A run that started before the move: <legacy root>/<project id>/<run id>, with an attempt's ownership files.
+	legacy := filepath.Join(legacyRoot, project.ID, workerTestID)
+	if err := os.MkdirAll(filepath.Dir(legacy), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, checkout, "worktree", "move", worktree, legacy)
+	if err := os.WriteFile(filepath.Join(legacy, "in-progress.txt"), []byte("partial\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := acquireWorktree(context.Background(), legacy, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner.release()
+	if err := moveLegacyWorktree(context.Background(), legacyRoot, root, project, workerTestID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(worktree, "in-progress.txt")); err != nil {
+		t.Fatalf("the run's partial work did not move with it: %v", err)
+	}
+	for _, path := range []string{legacy, legacy + ".owner", legacy + ".owner.processes"} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s remains after the move: %v", path, err)
+		}
+	}
+	branch := workerapi.AgentRunBranch(workerTestID)
+	if err := prepareWorktree(context.Background(), root, project, workerTestID, branch, "main", "", ""); err != nil {
+		t.Fatalf("the moved worktree is not reused: %v", err)
+	}
+	if err := os.Remove(filepath.Join(worktree, "in-progress.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(agentGitDirectory(worktree), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	removed, kept, err := cleanupWorktrees(context.Background(), root, []discoveredProject{project})
+	if err != nil || len(removed) != 1 || len(kept) != 0 {
+		t.Fatalf("cleanup removed %v, kept %v, error %v", removed, kept, err)
+	}
+	if _, err := os.Stat(agentGitDirectory(worktree)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("cleanup left the agent Git directory: %v", err)
+	}
+}
+
+func TestCleanupRemovesLeftoverSandboxSelfTestsOnly(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "worktrees")
+	t.Setenv("ZENCHRON_WORKTREES_ROOT", root)
+	leftover, err := newSelfTestDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(leftover.directory, "worktrees", "secret"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// The worker that ran it stopped: its lock is released, the directory stays.
+	if err := leftover.lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	active, err := newSelfTestDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer active.release()
+	// A run's location, even one whose agent planted the old marker name, is not a self-test.
+	run := filepath.Join(root, workerTestID)
+	kept := []string{active.directory, run, filepath.Join(root, workerTestID+".tmp")}
+	for _, directory := range kept {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(run, ".zenchron-sandbox-self-test"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := cleanupWorktrees(context.Background(), root, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{leftover.directory, leftover.directory + selfTestLockSuffix} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("leftover sandbox self-test %s remains: %v", path, err)
+		}
+	}
+	for _, directory := range kept {
+		if _, err := os.Stat(directory); err != nil {
+			t.Errorf("cleanup removed %s, which is not a leftover self-test: %v", directory, err)
+		}
 	}
 }
 

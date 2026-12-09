@@ -365,3 +365,51 @@ func TestVerificationFailureSendsTheOutputBackToTheProducer(t *testing.T) {
 		t.Fatalf("verification failing on the last attempt left %s %#v", graph.Status, graph.unit("api"))
 	}
 }
+
+// #147: a pass that leaves the commit unchanged and fails verification with the same output cannot produce another
+// result, so the unit fails at once with attempts left instead of burning them; a changed commit still gets its pass.
+func TestIdenticalVerificationFailureOnAnUnchangedCommitStopsThePasses(t *testing.T) {
+	harness := newGraphHarness(t)
+	harness.start(harness.planBody(
+		unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"),
+		unitJSON("integrate", unitIntegrate, "", "review-api"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
+	fail := func(command workerapi.AgentRunCommand, sha string) {
+		harness.store.appendEvents(command.ID, command.Attempts, workerapi.AgentRunEvent{Kind: "verification",
+			Message: "failed: go test ./...\n--- FAIL: TestShopperJourney"})
+		harness.report(command, workerapi.AgentRunResult{Status: "failed", CommitSHA: sha, BaseCommit: commit(9),
+			Verification: workerapi.VerificationFailed, TerminationReason: workerapi.TerminationVerification,
+			Error: "Verification failed; the changes are committed on the isolated branch."})
+	}
+	fail(harness.claimUnit("api"), commit(1))
+	fail(harness.claimUnit("api"), commit(2))
+	if graph := harness.graph(); graph.Status != graphActive || graph.unit("api").Failure != "" {
+		t.Fatalf("a changed commit lost its pass: %s %#v", graph.Status, graph.unit("api"))
+	}
+	third := harness.claimUnit("api")
+	if third.Attempts != 3 {
+		t.Fatalf("third pass is attempt %d", third.Attempts)
+	}
+	// A separate graph whose second pass leaves the commit unchanged.
+	stopped := newGraphHarness(t)
+	stopped.start(stopped.planBody(
+		unitJSON("api", unitProduce, stopped.profile.ID),
+		unitJSON("review-api", unitReview, stopped.reviewer.ID, "api"),
+		unitJSON("integrate", unitIntegrate, "", "review-api"),
+		unitJSON("review-integrate", unitReview, stopped.reviewer.ID, "integrate")))
+	failStopped := func(command workerapi.AgentRunCommand) {
+		stopped.store.appendEvents(command.ID, command.Attempts, workerapi.AgentRunEvent{Kind: "verification",
+			Message: "failed: go test ./...\n--- FAIL: TestShopperJourney"})
+		stopped.report(command, workerapi.AgentRunResult{Status: "failed", CommitSHA: commit(1), BaseCommit: commit(9),
+			Verification: workerapi.VerificationFailed, TerminationReason: workerapi.TerminationVerification,
+			Error: "Verification failed; the changes are committed on the isolated branch."})
+	}
+	failStopped(stopped.claimUnit("api"))
+	second := stopped.claimUnit("api")
+	failStopped(second)
+	graph := stopped.graph()
+	if second.Attempts != 2 || graph.Status != graphFailed || !strings.Contains(graph.unit("api").Failure, "identical output on the unchanged commit") {
+		t.Fatalf("identical failure on attempt %d left %s %#v", second.Attempts, graph.Status, graph.unit("api"))
+	}
+}
