@@ -460,8 +460,6 @@ echo '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"
 }
 
 func TestGitStageDeadlineStartsAfterProviderFinishes(t *testing.T) {
-	// The provider runs longer than the git stage limit; the limit leaves room for the git work itself on a loaded
-	// runner (#852).
 	harness := newRunHarness(t, "sleep 4\n"+fakeChangeScript, nil)
 	harness.runner.limits.gitStage = 3 * time.Second
 	if err := harness.process(); err != nil {
