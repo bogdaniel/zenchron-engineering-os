@@ -76,6 +76,8 @@ type planProposal struct {
 	Summary     string     `json:"summary"`
 	MaxParallel int        `json:"max_parallel"`
 	Units       []planUnit `json:"units"`
+	// ShapeReason states why the plan needs a larger shape than recommended (#817).
+	ShapeReason string `json:"shape_reason,omitempty"`
 }
 
 // objectivePlan is one revision of the engineering plan of an objective.
@@ -117,7 +119,10 @@ type objectivePlan struct {
 	// Strategy and StrategyReason are derived from the units when the plan is proposed (#54); never planner input.
 	Strategy       string `json:"strategy,omitempty"`
 	StrategyReason string `json:"strategy_reason,omitempty"`
-	PlannerRunID   string `json:"planner_run_id,omitempty"`
+	// RecommendedStrategy is the shape recommended before planning (recommendStrategy); empty for older plans.
+	RecommendedStrategy       string `json:"recommended_strategy,omitempty"`
+	RecommendedStrategyReason string `json:"recommended_strategy_reason,omitempty"`
+	PlannerRunID              string `json:"planner_run_id,omitempty"`
 	// SourceCommit is the commit the plan was prepared against: the commit a planner run read, or the checkout's
 	// commit its worker reported when an operator or workflow proposed the plan. Approval requires origin still there.
 	SourceCommit string `json:"source_commit,omitempty"`
@@ -151,6 +156,9 @@ func (proposal *planProposal) problems(agents map[string]agentProfile) []string 
 	}
 	if len(proposal.Summary) > 2000 {
 		add("summary exceeds 2000 bytes")
+	}
+	if proposal.ShapeReason = strings.TrimSpace(proposal.ShapeReason); len(proposal.ShapeReason) > 1000 {
+		add("shape_reason exceeds 1000 bytes")
 	}
 	if len(proposal.Units) == 0 || len(proposal.Units) > maxPlanUnits {
 		return append(problems, fmt.Sprintf("a plan needs between 1 and %d units", maxPlanUnits))

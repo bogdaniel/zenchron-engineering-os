@@ -80,8 +80,9 @@ func TestPlanRefusesUnorderedProducersOwningTheSamePath(t *testing.T) {
 	}
 }
 
-// #54: undeclared concurrent ownership is refused for planner and operator plans when proposed, but is not part of
-// problems(), which approval re-runs, so plans compiled from saved workflows without owns keep compiling.
+// #54: undeclared concurrent ownership is refused for planner and operator plans when proposed and again at approval
+// (currentProposalProblems), but is not part of problems(), so plans compiled from saved workflows without owns keep
+// compiling.
 func TestUndeclaredOwnershipIsAProposalCheckOnly(t *testing.T) {
 	proposal := planProposal{Units: []planUnit{{Key: "api", Kind: unitProduce}, {Key: "ui", Kind: unitProduce}}}
 	if problems := proposal.undeclaredOwnershipProblems(); len(problems) != 1 || !strings.Contains(problems[0], "do not both declare owns") {

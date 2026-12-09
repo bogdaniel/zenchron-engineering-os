@@ -102,7 +102,10 @@ func applyBudget(candidates []routingCandidate, budget routingBudget) {
 
 // productBudget measures a product's spending this UTC month from one walk of its WorkGraphs' runs, live and archived.
 func (store *workGraphStore) productBudget(linked product) routingBudget {
-	runs := store.productRunsThisMonth(linked.ID)
+	return productBudgetOf(linked, store.productRunsThisMonth(linked.ID))
+}
+
+func productBudgetOf(linked product, runs []archivedRun) routingBudget {
 	budget := routingBudget{ProductID: linked.ID, RunsThisMonth: len(runs)}
 	if linked.Delegation != nil {
 		budget.MaxRunsPerMonth = linked.Delegation.MaxRunsPerMonth
