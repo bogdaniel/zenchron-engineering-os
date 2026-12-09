@@ -85,18 +85,21 @@ export function AgentRouting({ projectID, productID, sample }: {
   projectID: string; productID?: string; sample?: Record<Role, Routing>;
 }) {
   const [role, setRole] = useState<Role>('producer');
+  const [open, setOpen] = useState(false);
   const query = useQuery({ queryKey: ['agent-routing', projectID, role, productID],
-    queryFn: () => loadRouting(projectID, role, productID), enabled: !sample && Boolean(projectID), retry: false });
+    queryFn: () => loadRouting(projectID, role, productID), enabled: open && !sample && Boolean(projectID), retry: false });
   return <section className="agent-routing" aria-label="Routing recommendation">
     <div className="work-graph-head"><b>Routing recommendation</b>
-      <SegmentedControl size="xs" value={role} onChange={(value) => setRole(value === 'reviewer' ? 'reviewer' : 'producer')}
-        data={[{ value: 'producer', label: 'Producer' }, { value: 'reviewer', label: 'Reviewer' }]} aria-label="Routing role" />
+      <Button size="compact-xs" variant="subtle" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        {open ? 'Hide' : 'Show routing recommendation'}</Button>
+      {open && <SegmentedControl size="xs" value={role} onChange={(value) => setRole(value === 'reviewer' ? 'reviewer' : 'producer')}
+        data={[{ value: 'producer', label: 'Producer' }, { value: 'reviewer', label: 'Reviewer' }]} aria-label="Routing role" />}
     </div>
-    <p className="work-unit-reason">Capability, independence, readiness and budget decide eligibility first; only eligible
+    {open && <><p className="work-unit-reason">Capability, independence, readiness and budget decide eligibility first; only eligible
       profiles are ranked by recorded outcomes. This is a recommendation; the approved plan's assignment governs.</p>
     {sample ? <RoutingTable routing={sample[role]} />
       : query.isLoading ? <p role="status">Loading routing recommendation…</p>
         : query.isError ? <p role="alert">Could not load routing: {query.error.message}</p>
-          : query.data && <RoutingTable routing={query.data} />}
+          : query.data && <RoutingTable routing={query.data} />}</>}
   </section>;
 }

@@ -925,6 +925,8 @@ for (const viewport of viewports) {
     await expect(strategy).toContainText('single producer · 1 confirmed requirement(s)');
     await expect(strategy).toContainText('The API and the UI are independent changes.');
     const routing = panel.getByRole('region', { name: 'Routing recommendation' });
+    expect(roles).toEqual([]);
+    await routing.getByRole('button', { name: 'Show routing recommendation' }).click();
     const list = routing.getByRole('list', { name: 'Routing for the producer role' });
     await expect(list.getByRole('listitem').first()).toContainText('#1 Codex engineer · codex-cli 0.173.0 · model unknown');
     await expect(list.getByRole('listitem').first()).toContainText('insufficient evidence (2 runs) · cost unknown');
@@ -949,6 +951,7 @@ test('Mock plan shows sample strategy and routing without calling the routing AP
   const mock = page.getByRole('tabpanel').first();
   await expect(mock.getByLabel('Execution strategy of revision 1')).toContainText('Why a different shape');
   const routing = mock.getByRole('region', { name: 'Routing recommendation' });
+  await routing.getByRole('button', { name: 'Show routing recommendation' }).click();
   await expect(routing).toContainText('#1 Claude engineer');
   await expect(routing).toContainText('Codex engineer');
   await expect(routing).toContainText('cost unknown');

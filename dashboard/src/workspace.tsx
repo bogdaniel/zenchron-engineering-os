@@ -428,7 +428,7 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
         hidden={cardIsHidden('engineering-knowledge', ['Knowledge'])}>
         <EngineeringKnowledge productID={selected.id} mock={designPreview} />
       </Card>}
-      {(designPreview || selected) && <Card className="planning-lessons" title="Planning Lessons"
+      {activeTab === 'Knowledge' && (designPreview || selected) && <Card className="planning-lessons" title="Planning Lessons"
         description="Advisory lessons from recorded failures and reviews; they change no rule or gate" icon={<IconBook size={15} />}
         hidden={cardIsHidden('planning-lessons', ['Knowledge'])}>
         <WorkspacePlanningLessons sample={designPreview ? planningLessonsPreview : undefined}
