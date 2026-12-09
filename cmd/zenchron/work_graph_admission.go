@@ -326,7 +326,7 @@ func (graph *workGraph) admitReview(
 const reviewUnable = "unable"
 
 // sandboxListenerRefusal is how a test that opens a listener fails inside an agent sandbox, which denies loopback
-// listeners (docs/architecture/run-loopback-networking.md).
+// listeners (docs/features/reviewer-stage-recovery.md).
 var sandboxListenerRefusal = regexp.MustCompile(`(?i)\b(bind|listen)\b[^\n]{0,40}operation not permitted`)
 
 // blockedOnSandboxListeners reports a block whose every finding is the reviewer's own sandbox refusing a listener:

@@ -27,8 +27,9 @@ to at most 1000 bytes and give at most 6 options of at most 200 bytes each; a lo
 up this attempt. The handoff summary is at most 2000 bytes with at most 8 notes of 500 bytes. When a finding needs
 no change, commit nothing and hand off with "no_change":true and the reasoning as the summary; the reviewer judges
 it. Never claim a change you did not commit. Your sandbox refuses network listeners, so tests that open one (for
-example with httptest) fail there with "bind: operation not permitted"; the worker runs them in its isolated
-verification after you finish. Never rewrite, skip or weaken such a test to avoid a listener. Do not ask
+example with httptest) fail there with "bind: operation not permitted"; the worker runs them in its own
+verification after you finish. Never rewrite, skip or weaken such a test to avoid a listener;
+report the bind or listen failure as an environment limitation in your handoff notes. Do not ask
 for decisions you can make within your task. Optional members: "collaboration_requests":[{"to":"<unit key>",
 "request":"..."}] and "state_updates":["..."].`
 
@@ -48,7 +49,7 @@ Severity is high, medium, or low. Report only defects in this candidate that mus
 If you cannot inspect the candidate (the workspace is unreadable, the diff is truncated, or required checks cannot
 run), do not file a finding against the authors; report {"review":{"verdict":"unable","reason":"..."}} with a reason
 of at most 1000 bytes instead. Your sandbox refuses network listeners: a test that fails only with "bind: operation
-not permitted" or a refused listener is your environment, not a defect; the worker's isolated verification runs it.
+not permitted" or a refused listener is your environment, not a defect; the worker's verification runs it.
 Never ask the authors to rewrite a test to avoid a listener.`
 
 // runContext is everything a unit's run needs beyond its stored task, rebuilt from durable state each
