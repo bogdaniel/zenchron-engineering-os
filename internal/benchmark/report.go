@@ -5,33 +5,42 @@ import (
 	"fmt"
 )
 
-// deliveryReport is the part of GET /api/v1/work-graphs/{id}/report a result is built from.
+// deliveryReport is the part of GET /api/v1/work-graphs/{id}/report a result is built from. Every field is a pointer,
+// so a key the report does not carry stays unknown instead of becoming zero.
 type deliveryReport struct {
 	GraphID        string `json:"graph_id"`
 	Status         string `json:"status"`
 	PullRequestURL string `json:"pull_request_url"`
 	Measurements   struct {
-		RunCount          int      `json:"run_count"`
-		AttemptCount      int      `json:"attempt_count"`
-		ReviewRounds      int      `json:"review_rounds"`
-		Findings          int      `json:"findings"`
-		RemediationPasses int      `json:"remediation_passes"`
-		HumanActions      int      `json:"human_actions"`
-		MaxConcurrency    int      `json:"max_concurrency"`
-		WallClockSeconds  *float64 `json:"wall_clock_seconds"`
-		InputTokens       *int64   `json:"input_tokens"`
-		CachedInputTokens *int64   `json:"cached_input_tokens"`
-		OutputTokens      *int64   `json:"output_tokens"`
-		CostUSD           *float64 `json:"cost_usd"`
-		RunsWithUsage     int      `json:"runs_with_usage"`
-		RunsWithCost      int      `json:"runs_with_cost"`
-		Unknown           []string `json:"unknown"`
+		RunCount             *int     `json:"run_count"`
+		AttemptCount         *int     `json:"attempt_count"`
+		ReviewRounds         *int     `json:"review_rounds"`
+		Findings             *int     `json:"findings"`
+		RemediationPasses    *int     `json:"remediation_passes"`
+		HumanActions         *int     `json:"human_actions"`
+		HumanActionsComplete bool     `json:"human_actions_complete"`
+		MaxConcurrency       *int     `json:"max_concurrency"`
+		WallClockSeconds     *float64 `json:"wall_clock_seconds"`
+		InputTokens          *int64   `json:"input_tokens"`
+		CachedInputTokens    *int64   `json:"cached_input_tokens"`
+		OutputTokens         *int64   `json:"output_tokens"`
+		CostUSD              *float64 `json:"cost_usd"`
+		RunsWithUsage        *int     `json:"runs_with_usage"`
+		RunsWithCachedInput  *int     `json:"runs_with_cached_input"`
+		RunsWithCost         *int     `json:"runs_with_cost"`
+		Unknown              []string `json:"unknown"`
 	} `json:"measurements"`
 }
 
+// covered reports whether a sum over runs covers every run of the graph.
+func covered(runs, withValue *int) bool {
+	return runs != nil && withValue != nil && *runs == *withValue
+}
+
 // FromDeliveryReport builds a Zenchron result from a WorkGraph delivery report. header supplies what the report does
-// not know: corpus, case, mode, stage, base commit and providers. Partial token or cost sums stay attached to their
-// coverage note; measurements the report does not record (outages, supervision, escaped defects) stay unknown.
+// not know: corpus, case, mode, stage, base commit and providers. Token and cost sums are kept only when every run of
+// the graph reported them; a partial sum is left unknown with its coverage in a note, as are human actions the report
+// does not count completely. Outages, supervision and escaped defects stay unknown.
 func FromDeliveryReport(data []byte, header Result) (Result, error) {
 	var report deliveryReport
 	if err := json.Unmarshal(data, &report); err != nil {
@@ -48,11 +57,40 @@ func FromDeliveryReport(data []byte, header Result) (Result, error) {
 		result.Outcome += " " + report.PullRequestURL
 	}
 	measured := report.Measurements
-	result.Measurements = Measurements{WallClockSeconds: measured.WallClockSeconds, InputTokens: measured.InputTokens,
-		CachedInputTokens: measured.CachedInputTokens, OutputTokens: measured.OutputTokens, CostUSD: measured.CostUSD,
-		RunsWithCost: &measured.RunsWithCost, AgentRuns: &measured.RunCount, Attempts: &measured.AttemptCount,
-		MaxConcurrency: &measured.MaxConcurrency, ReviewRounds: &measured.ReviewRounds, Findings: &measured.Findings,
-		RemediationPasses: &measured.RemediationPasses, HumanActions: &measured.HumanActions}
+	result.Measurements = Measurements{WallClockSeconds: measured.WallClockSeconds, AgentRuns: measured.RunCount,
+		Attempts: measured.AttemptCount, MaxConcurrency: measured.MaxConcurrency, ReviewRounds: measured.ReviewRounds,
+		Findings: measured.Findings, RemediationPasses: measured.RemediationPasses, RunsWithCost: measured.RunsWithCost}
+	partial := func(name string, withValue *int) {
+		runs, with := "unknown", "unknown"
+		if measured.RunCount != nil {
+			runs = fmt.Sprint(*measured.RunCount)
+		}
+		if withValue != nil {
+			with = fmt.Sprint(*withValue)
+		}
+		result.Notes = append(result.Notes, fmt.Sprintf("%s left unknown: reported by %s of %s runs", name, with, runs))
+	}
+	if covered(measured.RunCount, measured.RunsWithUsage) {
+		result.Measurements.InputTokens, result.Measurements.OutputTokens = measured.InputTokens, measured.OutputTokens
+	} else if measured.InputTokens != nil {
+		partial("input_tokens and output_tokens", measured.RunsWithUsage)
+	}
+	if covered(measured.RunCount, measured.RunsWithCachedInput) && result.Measurements.InputTokens != nil {
+		result.Measurements.CachedInputTokens = measured.CachedInputTokens
+	} else if measured.CachedInputTokens != nil {
+		partial("cached_input_tokens", measured.RunsWithCachedInput)
+	}
+	if covered(measured.RunCount, measured.RunsWithCost) {
+		result.Measurements.CostUSD = measured.CostUSD
+	} else if measured.CostUSD != nil {
+		partial("cost_usd", measured.RunsWithCost)
+	}
+	if measured.HumanActionsComplete {
+		result.Measurements.HumanActions = measured.HumanActions
+	} else if measured.HumanActions != nil {
+		result.Notes = append(result.Notes, fmt.Sprintf("human_actions left unknown: %d recorded, the report marks the count incomplete",
+			*measured.HumanActions))
+	}
 	for _, unknown := range measured.Unknown {
 		result.Notes = append(result.Notes, "report lists as unknown: "+unknown)
 	}

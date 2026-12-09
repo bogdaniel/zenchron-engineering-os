@@ -60,15 +60,28 @@ func TestCompareRefusesNonComparableResultsAndKeepsUnknowns(t *testing.T) {
 }
 
 func TestFromDeliveryReportKeepsReportUnknowns(t *testing.T) {
-	report := []byte(`{"graph_id":"d979c325","status":"completed","pull_request_url":"https://github.com/acme/api/pull/1",
-		"measurements":{"run_count":9,"attempt_count":12,"review_rounds":5,"findings":2,"max_concurrency":3,
-		"input_tokens":100,"output_tokens":10,"runs_with_cost":0,"unknown":["cost_usd","supervision_minutes"]}}`)
 	header := validResult(ModeZenchronParallel)
-	result, err := FromDeliveryReport(report, header)
+	// Partial coverage: 3 of 9 runs reported usage, 0 reported cost, and human actions are incomplete.
+	partial := []byte(`{"graph_id":"d979c325","status":"completed","pull_request_url":"https://github.com/acme/api/pull/1",
+		"measurements":{"run_count":9,"attempt_count":12,"review_rounds":5,"findings":2,"max_concurrency":3,
+		"input_tokens":100,"output_tokens":10,"runs_with_usage":3,"runs_with_cost":0,"human_actions":1,
+		"human_actions_complete":false,"unknown":["cost_usd","supervision_minutes"]}}`)
+	result, err := FromDeliveryReport(partial, header)
+	notes := strings.Join(result.Notes, ",")
 	if err != nil || *result.Measurements.AgentRuns != 9 || *result.Measurements.MaxConcurrency != 3 ||
-		result.Measurements.CostUSD != nil || result.Measurements.WallClockSeconds != nil ||
-		!strings.Contains(strings.Join(result.Notes, ","), "supervision_minutes") || !strings.Contains(result.Source, "d979c325") {
-		t.Fatalf("result = %+v, %v", result, err)
+		result.Measurements.InputTokens != nil || result.Measurements.HumanActions != nil || result.Measurements.CostUSD != nil ||
+		result.Measurements.RemediationPasses != nil || !strings.Contains(notes, "reported by 3 of 9 runs") ||
+		!strings.Contains(notes, "supervision_minutes") || !strings.Contains(result.Source, "d979c325") {
+		t.Fatalf("partial report result = %+v, %v", result, err)
+	}
+	// Full coverage keeps the sums and the complete human-action count.
+	full := []byte(`{"graph_id":"d979c325","status":"completed","measurements":{"run_count":2,"input_tokens":100,
+		"output_tokens":10,"cached_input_tokens":60,"runs_with_usage":2,"runs_with_cached_input":2,"cost_usd":0.5,
+		"runs_with_cost":2,"human_actions":1,"human_actions_complete":true}}`)
+	result, err = FromDeliveryReport(full, header)
+	if err != nil || *result.Measurements.InputTokens != 100 || *result.Measurements.CachedInputTokens != 60 ||
+		*result.Measurements.CostUSD != 0.5 || *result.Measurements.HumanActions != 1 {
+		t.Fatalf("full report result = %+v, %v", result, err)
 	}
 }
 
