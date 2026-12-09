@@ -158,12 +158,19 @@ func TestVerificationVMBuildsWithOfflineGoModules(t *testing.T) {
 	}
 }
 
-// waitForGuest returns once vfkit runs for the fixture's run.
-func (fixture *vmFixture) waitForGuest(t *testing.T) {
+// waitForGuest returns once vfkit runs this run's guest. It fails at once if verification ended instead, with its
+// error, so a guest that never started is reported as such.
+func (fixture *vmFixture) waitForGuest(t *testing.T, done <-chan error) {
 	t.Helper()
-	directory := filepath.Join(fixture.workspace.tempDir, "vm")
+	disk := filepath.Join(fixture.workspace.tempDir, "vm", "disk.img")
 	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
-		if exec.Command("pgrep", "-f", directory).Run() == nil {
+		select {
+		case err := <-done:
+			t.Fatalf("verification ended before its guest was seen: %v: %s", err, strings.Join(fixture.events, "\n"))
+		default:
+		}
+		// The disk path is on vfkit's command line only; cp, which clones it, has finished by the time vfkit starts.
+		if exec.Command("pgrep", "-f", "^[^ ]*vfkit .*virtio-blk,path="+disk).Run() == nil {
 			return
 		}
 	}
@@ -174,8 +181,15 @@ func (fixture *vmFixture) waitForGuest(t *testing.T) {
 // guest. Other test processes' guests have other disks, so they never count.
 func (fixture *vmFixture) guestHolders(t *testing.T) []string {
 	t.Helper()
-	output, _ := exec.Command("lsof", "-t", filepath.Join(fixture.workspace.tempDir, "vm", "disk.img")).Output()
-	return strings.Fields(string(output))
+	disk := filepath.Join(fixture.workspace.tempDir, "vm", "disk.img")
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		output, _ := exec.Command("lsof", "-t", disk).Output()
+		if holders := strings.Fields(string(output)); len(holders) > 0 {
+			return holders
+		}
+	}
+	t.Fatal("no process holds the guest's disk")
+	return nil
 }
 
 func TestVerificationVMCancellationStopsTheGuest(t *testing.T) {
@@ -186,14 +200,8 @@ func TestVerificationVMCancellationStopsTheGuest(t *testing.T) {
 		_, err := fixture.verify(ctx, 5*time.Minute, []string{"sleep", "600"})
 		done <- err
 	}()
-	fixture.waitForGuest(t)
-	var holders []string
-	for deadline := time.Now().Add(10 * time.Second); len(holders) == 0 && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
-		holders = fixture.guestHolders(t)
-	}
-	if len(holders) == 0 {
-		t.Fatal("no process holds the guest's disk")
-	}
+	fixture.waitForGuest(t, done)
+	holders := fixture.guestHolders(t)
 	names, _ := exec.Command("ps", append([]string{"-o", "comm=", "-p"}, strings.Join(holders, ","))...).Output()
 	t.Logf("guest disk held by %s", strings.Join(strings.Fields(string(names)), ", "))
 	started := time.Now()
@@ -242,29 +250,78 @@ func TestVerificationVMBoundsCandidateOutput(t *testing.T) {
 	}
 }
 
-// A worker that restarts and retries the run claims the worktree again; the guest the dead attempt left is stopped.
+// orphanHelperEnvironment names the worktree and checkout TestVerificationVMOrphanHelper verifies in, as a worker
+// process the orphan test kills.
+const orphanHelperEnvironment = "ZENCHRON_TEST_ORPHAN_RUN"
+
+// TestVerificationVMOrphanHelper is the earlier attempt's worker in TestVerificationVMOrphanIsStoppedByTheNextAttempt.
+// It only runs as that test's subprocess, and it never returns on its own: it is killed.
+func TestVerificationVMOrphanHelper(t *testing.T) {
+	worktree, checkout, found := strings.Cut(os.Getenv(orphanHelperEnvironment), "\n")
+	if !found {
+		t.Skip("runs only as the orphan test's worker process")
+	}
+	vm := requireVerificationVM(t)
+	owner, err := acquireWorktree(context.Background(), worktree, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace := runWorkspace{path: worktree, tempDir: runTempDirectory(worktree), owner: owner, environment: os.Environ()}
+	_, err = runVMVerification(context.Background(), workspace, vm, filepath.Join(checkout, ".git"), [][]string{{"sleep", "600"}},
+		10*time.Minute, func(string, string) {})
+	t.Fatalf("the helper's verification ended: %v", err)
+}
+
+// A worker killed mid-verification leaves its guest running. The next attempt's worktree takeover stops it, the
+// attempt's fresh temporary directory removes its files, and verification works again.
 func TestVerificationVMOrphanIsStoppedByTheNextAttempt(t *testing.T) {
-	fixture := newVMFixture(t, verificationRunID, map[string]string{"candidate.txt": "x\n"})
-	done := make(chan struct{})
-	go func() {
-		_, _ = fixture.verify(context.Background(), 5*time.Minute, []string{"sleep", "600"})
-		close(done)
-	}()
-	fixture.waitForGuest(t)
-	// The earlier attempt's worker is gone: its descriptors close, and only vfkit still holds the claim.
+	fixture := newVMFixture(t, verificationRunID, map[string]string{"candidate.txt": "committed\n"})
 	fixture.workspace.owner.release()
+	worker := exec.Command(os.Args[0], "-test.run", "^TestVerificationVMOrphanHelper$", "-test.count=1")
+	worker.Env = append(os.Environ(), orphanHelperEnvironment+"="+fixture.workspace.path+"\n"+fixture.checkout)
+	output := &strings.Builder{}
+	worker.Stdout, worker.Stderr = output, output
+	if err := worker.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- worker.Wait() }()
+	fixture.waitForGuest(t, exited)
+	holders := fixture.guestHolders(t)
+	if err := worker.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	<-exited
+	guest := "^[^ ]*vfkit .*" + filepath.Join(fixture.workspace.tempDir, "vm")
+	if exec.Command("pgrep", "-f", guest).Run() != nil {
+		t.Fatalf("the guest did not outlive its killed worker, so nothing was orphaned:\n%s", output)
+	}
 	owner, err := acquireWorktree(context.Background(), fixture.workspace.path, nil)
 	if err != nil {
 		t.Fatalf("the next attempt could not take over: %v", err)
 	}
-	defer owner.release()
+	t.Cleanup(owner.release)
 	if !owner.tookOver {
 		t.Fatal("the next attempt found no leftover guest to stop")
 	}
-	select {
-	case <-done:
-	case <-time.After(30 * time.Second):
-		t.Fatal("the orphaned guest kept running")
+	if exec.Command("pgrep", "-f", guest).Run() == nil {
+		t.Fatal("vfkit still runs after the takeover")
+	}
+	for _, pid := range holders {
+		for deadline := time.Now().Add(10 * time.Second); exec.Command("kill", "-0", pid).Run() == nil; time.Sleep(100 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("process %s that held the orphaned guest's disk still runs", pid)
+			}
+		}
+	}
+	// The attempt starts from an empty temporary directory, as agent_runner does.
+	if err := errors.Join(os.RemoveAll(fixture.workspace.tempDir), os.Mkdir(fixture.workspace.tempDir, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	fixture.workspace.owner = owner
+	status, err := fixture.verify(context.Background(), 5*time.Minute, []string{"grep", "-x", "committed", "candidate.txt"})
+	if err != nil || status != workerapi.VerificationPassed {
+		t.Fatalf("verification after recovery = %q, %v: %s", status, err, strings.Join(fixture.events, "\n"))
 	}
 	fixture.requireGuestGone(t)
 }
