@@ -81,7 +81,8 @@ func governed(args []string) error {
 		return err
 	}
 	if len(item.DirectSteps()) != 1 || item.Task == "" {
-		return fmt.Errorf("case %s has a two-task protocol; its governed arm is run by hand (docs/features/leverage-benchmark.md)",
+		return fmt.Errorf("case %s has a two-task protocol; its governed arm is run by hand "+
+			"(docs/features/leverage-benchmark.md)",
 			item.CaseID)
 	}
 	client := api{strings.TrimSuffix(*base, "/")}
@@ -90,7 +91,8 @@ func governed(args []string) error {
 		ID string `json:"id"`
 	}
 	if err := client.decode(http.MethodPost, "/api/v1/objectives",
-		map[string]string{"title": "Benchmark " + item.CaseID, "description": item.Task}, &objective, http.StatusCreated); err != nil {
+		map[string]string{"title": "Benchmark " + item.CaseID, "description": item.Task}, &objective,
+		http.StatusCreated); err != nil {
 		return err
 	}
 	var plan struct {
@@ -99,13 +101,15 @@ func governed(args []string) error {
 		Problems []string `json:"problems"`
 	}
 	if err := client.decode(http.MethodPost, "/api/v1/objectives/"+objective.ID+"/plans", map[string]any{
-		"project_id": *project, "plan": item.SingleProducerPlan(*producer, *reviewer)}, &plan, http.StatusCreated); err != nil {
+		"project_id": *project, "plan": item.SingleProducerPlan(*producer, *reviewer)}, &plan,
+		http.StatusCreated); err != nil {
 		return err
 	}
 	if plan.Status != "proposed" {
 		return fmt.Errorf("plan is %s: %s", plan.Status, strings.Join(plan.Problems, "; "))
 	}
-	graphID, err := approve(client, fmt.Sprintf("/api/v1/objectives/%s/plans/%d/approve", objective.ID, plan.Revision), deadline)
+	approvePath := fmt.Sprintf("/api/v1/objectives/%s/plans/%d/approve", objective.ID, plan.Revision)
+	graphID, err := approve(client, approvePath, deadline)
 	if err != nil {
 		return err
 	}
@@ -124,7 +128,8 @@ func governed(args []string) error {
 // (plan problems, a missing reviewer workspace, another plan executing) and is reported at once.
 func approve(client api, path string, deadline time.Time) (string, error) {
 	for {
-		status, data, err := client.call(http.MethodPost, path, nil, http.StatusCreated, http.StatusAccepted, http.StatusConflict)
+		status, data, err := client.call(http.MethodPost, path, nil,
+			http.StatusCreated, http.StatusAccepted, http.StatusConflict)
 		if err != nil {
 			return "", err
 		}
@@ -154,7 +159,8 @@ type finishedGraph struct {
 func awaitGraph(client api, graphID string, deadline time.Time) (finishedGraph, error) {
 	for {
 		var graph finishedGraph
-		if err := client.decode(http.MethodGet, "/api/v1/work-graphs/"+graphID, nil, &graph, http.StatusOK); err != nil {
+		err := client.decode(http.MethodGet, "/api/v1/work-graphs/"+graphID, nil, &graph, http.StatusOK)
+		if err != nil {
 			return graph, err
 		}
 		if slices.Contains([]string{"completed", "failed", "cancelled"}, graph.Status) {
@@ -178,7 +184,8 @@ func governedResult(report []byte, item benchmark.CaseFile, graph finishedGraph,
 		return err
 	}
 	if candidate == "" {
-		result.Notes = append(result.Notes, "graph "+graph.Status+" without an integrated candidate; hidden acceptance not run")
+		result.Notes = append(result.Notes,
+			"graph "+graph.Status+" without an integrated candidate; hidden acceptance not run")
 		return printJSON(result)
 	}
 	outcome, err := acceptance(checkout, candidate, item)

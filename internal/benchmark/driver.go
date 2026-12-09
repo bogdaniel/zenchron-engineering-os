@@ -180,10 +180,12 @@ func (acceptance Acceptance) Record(result *Result) {
 }
 
 // DirectResult builds the direct-arm result from the measured runs.
-func DirectResult(item CaseFile, base string, provider Provider, seconds float64, runs []Usage, candidate string) Result {
+func DirectResult(item CaseFile, base string, provider Provider, seconds float64, runs []Usage,
+	candidate string) Result {
 	result := Result{SchemaVersion: SchemaVersion, CorpusVersion: item.CorpusVersion, CaseID: item.CaseID,
 		Mode: ModeDirectAgent, Stage: StageCandidate, BaseCommit: base, Providers: []Provider{provider},
-		Outcome: "candidate " + candidate, Source: "zenchron-benchmark direct: codex exec --json --sandbox workspace-write"}
+		Outcome: "candidate " + candidate,
+		Source:  "zenchron-benchmark direct: codex exec --json --sandbox workspace-write"}
 	agentRuns, concurrency, reviews := len(runs), 1, 0
 	result.Measurements = Measurements{WallClockSeconds: &seconds, AgentRuns: &agentRuns, MaxConcurrency: &concurrency,
 		ReviewRounds: &reviews}

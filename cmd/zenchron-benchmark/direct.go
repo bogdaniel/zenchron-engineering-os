@@ -160,8 +160,9 @@ func direct(args []string) error {
 			runs = append(runs, usage)
 		}
 	}
-	provider := benchmark.Provider{ID: "codex-cli", Version: strings.TrimPrefix(strings.TrimSpace(string(version)), "codex-cli "),
-		Model: "default"}
+	provider := benchmark.Provider{ID: "codex-cli",
+		Version: strings.TrimPrefix(strings.TrimSpace(string(version)), "codex-cli "),
+		Model:   "default"}
 	result := benchmark.DirectResult(item, base, provider, seconds, runs, candidate)
 	outcome, err := acceptance(repository, candidate, item)
 	if err != nil {

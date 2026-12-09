@@ -47,7 +47,8 @@ func TestReadCaseFileProtocols(t *testing.T) {
 		}
 	}
 	requirement, _ := ReadCaseFile(filepath.Join("..", "..", "benchmarks", "cases-v1", "requirement-change.json"))
-	if steps := requirement.DirectSteps(); steps[0].Task != requirement.InitialTask || steps[1].Task != requirement.ChangedTask {
+	steps := requirement.DirectSteps()
+	if steps[0].Task != requirement.InitialTask || steps[1].Task != requirement.ChangedTask {
 		t.Fatal("requirement change does not run the initial then the changed task")
 	}
 }
@@ -70,7 +71,8 @@ func TestWriteHiddenTestsAndOwnedPaths(t *testing.T) {
 	if err := item.WriteHiddenTests(dir); err != nil {
 		t.Fatal(err)
 	}
-	if data, err := os.ReadFile(filepath.Join(dir, "orders", "b_test.go")); err != nil || string(data) != "package orders\n" {
+	data, err := os.ReadFile(filepath.Join(dir, "orders", "b_test.go"))
+	if err != nil || string(data) != "package orders\n" {
 		t.Fatalf("hidden test = %q, %v", data, err)
 	}
 	if owned := item.OwnedPaths(); !slices.Equal(owned, []string{"orders/", "pricing/"}) {
@@ -120,7 +122,8 @@ func TestDirectResultAndAcceptance(t *testing.T) {
 	}
 	m := result.Measurements
 	if *m.InputTokens != 15 || *m.CachedInputTokens != 4 || *m.OutputTokens != 2 || *m.AgentRuns != 2 ||
-		*m.AcceptanceMet != 0 || *m.AcceptanceCriteria != 1 || !strings.HasSuffix(result.Outcome, "hidden acceptance fail") {
+		*m.AcceptanceMet != 0 || *m.AcceptanceCriteria != 1 ||
+		!strings.HasSuffix(result.Outcome, "hidden acceptance fail") {
 		t.Fatalf("result = %+v", result)
 	}
 	unknown := DirectResult(item, base, provider, 1, []Usage{{InputTokens: 3, Turns: 1}, {}}, "c0ffee")

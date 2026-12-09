@@ -16,9 +16,11 @@ import (
 const usage = `usage:
   zenchron-benchmark validate FILE...
   zenchron-benchmark compare A.json B.json
-  zenchron-benchmark from-report -corpus V -case ID -mode M -stage S -base SHA -provider ID[:VERSION[:MODEL]] REPORT.json
+  zenchron-benchmark from-report -corpus V -case ID -mode M -stage S -base SHA
+                     -provider ID[:VERSION[:MODEL]] REPORT.json
   zenchron-benchmark direct -case CASE.json -fixture DIR -work EMPTY_DIR
-  zenchron-benchmark governed -case CASE.json -api http://127.0.0.1:PORT -project ID -producer AGENT -reviewer AGENT -checkout DIR [-timeout 1h]`
+  zenchron-benchmark governed -case CASE.json -api http://127.0.0.1:PORT -project ID
+                     -producer AGENT -reviewer AGENT -checkout DIR [-timeout 1h]`
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
