@@ -25,7 +25,8 @@ type indexLine[T any] struct {
 
 // loadIndexLog reads every entry of an index log into entries. A final line without its newline was being appended
 // when the process stopped; its record is still live, so the fragment is cut off and archived again later. Any other
-// line that does not decode is corruption and is reported, never skipped.
+// line that does not decode is corruption and is reported, never skipped. Fields this binary does not know are
+// ignored, so a binary rolled back past a release that added an index field still starts.
 func loadIndexLog[T any](path string, entries map[string]T) error {
 	file, err := os.OpenFile(path, os.O_RDWR, 0)
 	if errors.Is(err, os.ErrNotExist) {
@@ -53,9 +54,7 @@ func loadIndexLog[T any](path string, entries map[string]T) error {
 		}
 		offset += int64(len(line))
 		var entry indexLine[T]
-		decoder := json.NewDecoder(bytes.NewReader(line))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&entry); err != nil {
+		if err := json.Unmarshal(line, &entry); err != nil {
 			return fmt.Errorf("archive index line %d is invalid: %w", number, err)
 		}
 		if entry.ID == "" {
