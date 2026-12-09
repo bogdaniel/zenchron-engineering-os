@@ -23,21 +23,60 @@ var defectSeverities = []string{"high", "medium", "low"}
 // defectIssueReference is an issue or pull request number, optionally written with its leading #.
 var defectIssueReference = regexp.MustCompile(`^#?[1-9][0-9]{0,9}$`)
 
-// escapedDefect is a defect found after a delivered candidate merged (#815), recorded against the run whose candidate
-// was merged, with who recorded it and when. Records are append-only: a withdrawal names an earlier record and says
-// why, and the earlier record is kept unchanged.
+// escapedDefect is one append-only record about a defect found after a delivered candidate merged (#815). A defect
+// links the delivery (run and WorkGraph), the exact candidate, the affected requirement, its severity and when it was
+// discovered. Later records name it: a withdrawal (Withdraws, Reason) corrects it, a remediation (Remediates) links
+// the fixing candidate and pull request with verification evidence. Earlier records are never changed.
 type escapedDefect struct {
-	ID         string    `json:"id"`
-	RunID      string    `json:"run_id"`
-	Repository string    `json:"repository"`
-	CommitSHA  string    `json:"commit_sha"`
-	Severity   string    `json:"severity,omitempty"`
-	Title      string    `json:"title,omitempty"`
-	Evidence   string    `json:"evidence,omitempty"`
-	Withdraws  string    `json:"withdraws,omitempty"`
-	Reason     string    `json:"reason,omitempty"`
-	By         string    `json:"by"`
-	At         time.Time `json:"at"`
+	ID           string     `json:"id"`
+	RunID        string     `json:"run_id"`
+	GraphID      string     `json:"graph_id,omitempty"`
+	Repository   string     `json:"repository"`
+	CommitSHA    string     `json:"commit_sha"`
+	Requirement  string     `json:"requirement,omitempty"`
+	Severity     string     `json:"severity,omitempty"`
+	Title        string     `json:"title,omitempty"`
+	Evidence     string     `json:"evidence,omitempty"`
+	DiscoveredAt *time.Time `json:"discovered_at,omitempty"`
+	Withdraws    string     `json:"withdraws,omitempty"`
+	Reason       string     `json:"reason,omitempty"`
+	Remediates   string     `json:"remediates,omitempty"`
+	FixCommit    string     `json:"fix_commit,omitempty"`
+	FixPullReq   string     `json:"fix_pull_request,omitempty"`
+	Verification string     `json:"verification,omitempty"`
+	By           string     `json:"by"`
+	At           time.Time  `json:"at"`
+}
+
+// target names the defect a withdrawal or remediation refers to; empty for a defect.
+func (defect escapedDefect) target() string {
+	return defect.Withdraws + defect.Remediates
+}
+
+// problem validates a record's shape: exactly one of defect, withdrawal or remediation, each with its fields.
+func (defect escapedDefect) problem() string {
+	reportFields := defect.Requirement + defect.Severity + defect.Title + defect.Evidence
+	fixFields := defect.FixCommit + defect.FixPullReq + defect.Verification
+	switch {
+	case !fullGitSHA(defect.CommitSHA):
+		return "commit_sha must be the full merged candidate SHA"
+	case defect.Withdraws != "" && defect.Remediates != "":
+		return "a record withdraws or remediates, not both"
+	case defect.Withdraws != "" && (!validHexID(defect.Withdraws) || defect.Reason == "" ||
+		len(defect.Reason) > maxDefectReason || reportFields+fixFields != "" || defect.DiscoveredAt != nil):
+		return fmt.Sprintf("a withdrawal names a record id and a reason of at most %d bytes, and nothing else", maxDefectReason)
+	case defect.Remediates != "" && (!validHexID(defect.Remediates) || !fullGitSHA(defect.FixCommit) ||
+		!validDefectEvidence(defect.FixPullReq) || !validDefectEvidence(defect.Verification) ||
+		reportFields+defect.Reason != "" || defect.DiscoveredAt != nil):
+		return "a remediation names a record id, the fixing fix_commit (full SHA), fix_pull_request and verification " +
+			"evidence (each an https URL or an issue or pull request number), and nothing else"
+	case defect.target() == "" && (!slices.Contains(defectSeverities, defect.Severity) || defect.Title == "" ||
+		len(defect.Title) > maxDefectTitle || defect.Requirement == "" || len(defect.Requirement) > maxDefectTitle ||
+		!validDefectEvidence(defect.Evidence) || defect.DiscoveredAt == nil || defect.Reason+fixFields != ""):
+		return fmt.Sprintf("a defect needs severity high, medium or low, a title and a requirement of at most %d bytes "+
+			"each, discovered_at, and evidence: an https URL or an issue or pull request number", maxDefectTitle)
+	}
+	return ""
 }
 
 type escapedDefectState struct {
@@ -60,8 +99,8 @@ func (store *agentRunStore) openEscapedDefectsLocked() error {
 		return nil
 	}
 	if state.Version != stateFileVersion || slices.ContainsFunc(state.Defects, func(defect escapedDefect) bool {
-		return !validHexID(defect.ID) || !validHexID(defect.RunID) || !fullGitSHA(defect.CommitSHA) || defect.By == "" ||
-			defect.At.IsZero() || (defect.Withdraws == "") == (defect.Reason != "")
+		return !validHexID(defect.ID) || !validHexID(defect.RunID) || defect.By == "" || defect.At.IsZero() ||
+			defect.problem() != ""
 	}) {
 		return fmt.Errorf("load escaped defects: unsupported or invalid state")
 	}
@@ -78,27 +117,21 @@ func validDefectEvidence(reference string) bool {
 	return err == nil && len(reference) <= maxDefectEvidence && parsed.Scheme == "https" && parsed.Host != ""
 }
 
-// recordEscapedDefect answers POST /api/v1/agent-runs/{id}/escaped-defects. A defect is recorded with severity,
-// title and evidence; a withdrawal names a record by "withdraws" with a reason. The caller needs the access recording
-// evidence on the run needs, the run may be live or archived, and its candidate must have been merged and be the
-// named commit.
+// recordEscapedDefect answers POST /api/v1/agent-runs/{id}/escaped-defects with a defect, a withdrawal or a
+// remediation (see escapedDefect). The caller needs the access recording evidence on the run needs, the run may be
+// live or archived, and its candidate must have been merged and be the named commit.
 func (store *agentRunStore) recordEscapedDefect(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		CommitSHA  string `json:"commit_sha"`
-		Severity   string `json:"severity"`
-		Title      string `json:"title"`
-		Evidence   string `json:"evidence"`
+		escapedDefect
 		AsDelegate string `json:"as_delegate"`
-		Withdraws  string `json:"withdraws"`
-		Reason     string `json:"reason"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
 	}
-	input.Title, input.Evidence, input.Reason = strings.TrimSpace(input.Title), strings.TrimSpace(input.Evidence),
-		strings.TrimSpace(input.Reason)
-	if problem := defectInputProblem(input.CommitSHA, input.Severity, input.Title, input.Evidence, input.Withdraws,
-		input.Reason); problem != "" {
+	record := input.escapedDefect
+	record.Requirement, record.Title, record.Evidence, record.Reason = strings.TrimSpace(record.Requirement),
+		strings.TrimSpace(record.Title), strings.TrimSpace(record.Evidence), strings.TrimSpace(record.Reason)
+	if problem := record.problem(); problem != "" {
 		http.Error(w, problem, http.StatusBadRequest)
 		return
 	}
@@ -124,23 +157,24 @@ func (store *agentRunStore) recordEscapedDefect(w http.ResponseWriter, r *http.R
 		http.Error(w, problem, http.StatusForbidden)
 		return
 	}
+	now := time.Now().UTC()
 	switch {
 	case item.MergeAudit == nil:
 		http.Error(w, "the run's candidate was not merged; escaped defects are recorded against delivered candidates",
 			http.StatusConflict)
 		return
-	case item.CommitSHA != input.CommitSHA:
-		http.Error(w, "the defect must name the run's merged candidate "+item.CommitSHA, http.StatusConflict)
+	case item.CommitSHA != record.CommitSHA:
+		http.Error(w, "the record must name the run's merged candidate "+item.CommitSHA, http.StatusConflict)
+		return
+	case record.DiscoveredAt != nil && (record.DiscoveredAt.Before(item.MergeAudit.At) || record.DiscoveredAt.After(now)):
+		http.Error(w, "discovered_at must lie between the merge and now", http.StatusBadRequest)
 		return
 	}
-	recordID, err := newHexID()
-	if err != nil {
+	if record.ID, err = newHexID(); err != nil {
 		http.Error(w, "could not create a defect id", http.StatusInternalServerError)
 		return
 	}
-	record := escapedDefect{ID: recordID, RunID: id, Repository: item.Repository, CommitSHA: input.CommitSHA,
-		Severity: input.Severity, Title: input.Title, Evidence: input.Evidence, Withdraws: input.Withdraws,
-		Reason: input.Reason, By: by, At: time.Now().UTC()}
+	record.RunID, record.GraphID, record.Repository, record.By, record.At = id, item.GraphID, item.Repository, by, now
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	if problem := store.defectConflictLocked(record); problem != "" {
@@ -159,25 +193,8 @@ func (store *agentRunStore) recordEscapedDefect(w http.ResponseWriter, r *http.R
 	writeJSON(w, http.StatusCreated, record)
 }
 
-// defectInputProblem validates a request: a defect carries severity, title and evidence and no reason; a withdrawal
-// carries a reason and nothing else.
-func defectInputProblem(commitSHA, severity, title, evidence, withdraws, reason string) string {
-	switch {
-	case !fullGitSHA(commitSHA):
-		return "commit_sha must be the full merged candidate SHA"
-	case withdraws != "" && (!validHexID(withdraws) || reason == "" || len(reason) > maxDefectReason ||
-		severity+title+evidence != ""):
-		return fmt.Sprintf("a withdrawal names a record id and a reason of at most %d bytes, and nothing else", maxDefectReason)
-	case withdraws == "" && (!slices.Contains(defectSeverities, severity) || title == "" || len(title) > maxDefectTitle ||
-		!validDefectEvidence(evidence) || reason != ""):
-		return fmt.Sprintf("a defect needs severity high, medium or low, a title of at most %d bytes and evidence: an "+
-			"https URL or an issue or pull request number", maxDefectTitle)
-	}
-	return ""
-}
-
-// defectConflictLocked refuses a record past the run's bound, and a withdrawal of anything but a standing defect of
-// the same run.
+// defectConflictLocked refuses a record past the run's bound, and a withdrawal or remediation of anything but a
+// standing defect of the same run that was not already withdrawn or remediated.
 func (store *agentRunStore) defectConflictLocked(record escapedDefect) string {
 	held := 0
 	for _, defect := range store.escapedDefects {
@@ -188,16 +205,22 @@ func (store *agentRunStore) defectConflictLocked(record escapedDefect) string {
 	if held >= maxEscapedDefectsRun {
 		return "this run holds the maximum number of escaped defect records"
 	}
-	if record.Withdraws == "" {
+	target := record.target()
+	if target == "" {
 		return ""
 	}
 	if !slices.ContainsFunc(store.escapedDefects, func(defect escapedDefect) bool {
-		return defect.ID == record.Withdraws && defect.RunID == record.RunID && defect.Withdraws == ""
+		return defect.ID == target && defect.RunID == record.RunID && defect.target() == ""
 	}) {
 		return "the run has no such escaped defect"
 	}
-	if slices.ContainsFunc(store.escapedDefects, func(defect escapedDefect) bool { return defect.Withdraws == record.Withdraws }) {
-		return "the escaped defect is already withdrawn"
+	if slices.ContainsFunc(store.escapedDefects, func(defect escapedDefect) bool { return defect.Withdraws == target }) {
+		return "the escaped defect is withdrawn"
+	}
+	if record.Remediates != "" && slices.ContainsFunc(store.escapedDefects, func(defect escapedDefect) bool {
+		return defect.Remediates == target
+	}) {
+		return "the escaped defect already has a verified remediation"
 	}
 	return ""
 }
@@ -210,7 +233,7 @@ func (store *agentRunStore) standingDefectsLocked() map[string]int {
 	}
 	counts := map[string]int{}
 	for _, defect := range store.escapedDefects {
-		if defect.Withdraws == "" && !withdrawn[defect.ID] {
+		if defect.target() == "" && !withdrawn[defect.ID] {
 			counts[defect.RunID]++
 		}
 	}

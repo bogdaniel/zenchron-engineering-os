@@ -133,9 +133,9 @@ type agentCohort struct {
 	ReviewAccepts         int `json:"review_accepts"`
 	ReviewsWithEscapes    int `json:"reviews_with_escaped_findings"`
 	EscapedFindings       int `json:"escaped_findings"`
-	// Defects recorded after merge (#815) against delivered candidates this cohort produced, or accepted as reviewer.
-	// The state is unknown while no delivered candidate is attributed; known means records were possible, not that
-	// every escaped defect was recorded.
+	// Defects recorded after merge (#815) against delivered candidates this cohort delivered, produced, or accepted as
+	// reviewer. The state is unknown while no delivered candidate is attributed, verified_zero when candidates were
+	// delivered and no defect stands against them, and recorded otherwise.
 	DeliveredCandidates int    `json:"delivered_candidates"`
 	EscapedDefects      int    `json:"escaped_defects"`
 	EscapedDefectsState string `json:"escaped_defects_state"`
@@ -150,6 +150,14 @@ type agentEvaluation struct {
 }
 
 const escapedDefectsUnknown = "escaped_defects_after_merge"
+
+// Escaped-defect states of a cohort: no delivered candidate observed, candidates observed without a standing defect,
+// or defects recorded.
+const (
+	defectsUnknown      = "unknown"
+	defectsVerifiedZero = "verified_zero"
+	defectsRecorded     = "recorded"
+)
 
 var evaluationUnknowns = []string{escapedDefectsUnknown, "human_supervision_minutes",
 	"review_evidence_of_runs_archived_before_it_was_recorded", "review_evidence_of_unfinished_work_graphs",
@@ -262,9 +270,13 @@ func (cohort *agentCohort) finish() {
 	default:
 		cohort.Evidence = evidenceInsufficient
 	}
-	cohort.EscapedDefectsState = "unknown"
-	if cohort.DeliveredCandidates > 0 {
-		cohort.EscapedDefectsState = "known"
+	switch {
+	case cohort.DeliveredCandidates == 0:
+		cohort.EscapedDefectsState = defectsUnknown
+	case cohort.EscapedDefects == 0:
+		cohort.EscapedDefectsState = defectsVerifiedZero
+	default:
+		cohort.EscapedDefectsState = defectsRecorded
 	}
 	slices.Sort(cohort.active)
 	if count := len(cohort.active); count > 0 {

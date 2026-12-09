@@ -10,7 +10,9 @@ import (
 )
 
 func escapedDefectBody(sha, extra string) string {
-	return `{"commit_sha":"` + sha + `","severity":"high","title":"Export drops the last row","evidence":"#412"` + extra + `}`
+	discovered := time.Now().UTC().Add(-time.Second).Format(time.RFC3339Nano)
+	return `{"commit_sha":"` + sha + `","severity":"high","title":"Export drops the last row","evidence":"#412",` +
+		`"requirement":"objective:usage-export#csv-complete","discovered_at":"` + discovered + `"` + extra + `}`
 }
 
 func evaluationOver(t *testing.T, harness *graphHarness) agentEvaluation {
@@ -43,17 +45,23 @@ func TestEscapedDefectsAreRecordedAgainstDeliveredCandidates(t *testing.T) {
 	if code := harness.call(http.MethodPost, path, escapedDefectBody(commit(4), "")).Code; code != http.StatusConflict {
 		t.Fatalf("defect on an unmerged candidate = %d, want 409", code)
 	}
-	if cohort := integratorCohort(t, evaluationOver(t, harness)); cohort.EscapedDefectsState != "unknown" {
+	if cohort := integratorCohort(t, evaluationOver(t, harness)); cohort.EscapedDefectsState != defectsUnknown {
 		t.Fatalf("unmerged cohort = %+v", cohort)
 	}
 	if evaluation := evaluationOver(t, harness); evaluation.Unknown[0] != escapedDefectsUnknown {
 		t.Fatalf("unknown = %v", evaluation.Unknown)
 	}
 	if err := harness.store.recordMerge(run.ID, mergeRecord{By: localOperator, CandidateSHA: commit(4), HeadSHA: commit(4),
-		MergeCommit: commit(7), At: time.Now().UTC()}); err != nil {
+		MergeCommit: commit(7), At: time.Now().UTC().Add(-time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
+	if cohort := integratorCohort(t, evaluationOver(t, harness)); cohort.EscapedDefectsState != defectsVerifiedZero ||
+		cohort.DeliveredCandidates != 1 || cohort.EscapedDefects != 0 {
+		t.Fatalf("merged candidate without defects = %+v, want a verified zero", cohort)
+	}
 	for name, body := range map[string]string{
+		"no requirement":     strings.Replace(escapedDefectBody(commit(4), ""), "objective:usage-export#csv-complete", "", 1),
+		"before the merge":   escapedDefectBody(commit(4), `,"discovered_at":"2020-01-01T00:00:00Z"`),
 		"another commit":     escapedDefectBody(commit(5), ""),
 		"no severity":        strings.Replace(escapedDefectBody(commit(4), ""), "high", "", 1),
 		"bad evidence":       strings.Replace(escapedDefectBody(commit(4), ""), "#412", "ftp://x", 1),
@@ -89,10 +97,32 @@ func TestEscapedDefectsAreRecordedAgainstDeliveredCandidates(t *testing.T) {
 	if code := harness.call(http.MethodPost, path, withdraw).Code; code != http.StatusConflict {
 		t.Fatalf("second withdrawal = %d, want 409", code)
 	}
+	remediate := func(target string) string {
+		return `{"commit_sha":"` + commit(4) + `","remediates":"` + target + `","fix_commit":"` + commit(8) +
+			`","fix_pull_request":"#420","verification":"https://github.com/acme/platform/actions/runs/9"}`
+	}
+	if code := harness.call(http.MethodPost, path, remediate(recorded.ID)).Code; code != http.StatusConflict {
+		t.Fatalf("remediation of a withdrawn defect = %d, want 409", code)
+	}
+	harness.store.mu.Lock()
+	standing := harness.store.escapedDefects[1]
+	harness.store.mu.Unlock()
+	if standing.GraphID == "" || standing.Requirement == "" || standing.DiscoveredAt == nil {
+		t.Fatalf("defect lacks its links: %+v", standing)
+	}
+	if code := harness.call(http.MethodPost, path, remediate(standing.ID)).Code; code != http.StatusCreated {
+		t.Fatalf("remediation = %d", code)
+	}
+	if code := harness.call(http.MethodPost, path, remediate(standing.ID)).Code; code != http.StatusConflict {
+		t.Fatalf("second remediation = %d, want 409", code)
+	}
+	if code := harness.call(http.MethodPost, path, strings.Replace(remediate(standing.ID), "#420", "", 1)).Code; code != http.StatusBadRequest {
+		t.Fatalf("remediation without its pull request = %d, want 400", code)
+	}
 	check := func(when string) {
 		evaluation := evaluationOver(t, harness)
 		cohort := integratorCohort(t, evaluation)
-		if cohort.DeliveredCandidates != 1 || cohort.EscapedDefects != 1 || cohort.EscapedDefectsState != "known" ||
+		if cohort.DeliveredCandidates != 1 || cohort.EscapedDefects != 1 || cohort.EscapedDefectsState != defectsRecorded ||
 			slices.Contains(evaluation.Unknown, escapedDefectsUnknown) {
 			t.Fatalf("%s: cohort %+v, unknown %v", when, cohort, evaluation.Unknown)
 		}
@@ -103,8 +133,8 @@ func TestEscapedDefectsAreRecordedAgainstDeliveredCandidates(t *testing.T) {
 	harness.store.mu.Lock()
 	records := len(harness.store.escapedDefects)
 	harness.store.mu.Unlock()
-	if records != 3 {
-		t.Fatalf("records after restart = %d, want 3 (withdrawal keeps the original)", records)
+	if records != 4 {
+		t.Fatalf("records after restart = %d, want 4 (withdrawal and remediation keep the originals)", records)
 	}
 }
 
