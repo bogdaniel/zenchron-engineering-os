@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 // ownedUnitJSON is a plan unit owning exactly owns; nil owns nothing.
@@ -127,5 +129,24 @@ func TestPlanApprovalReportsADeletedReviewerAsAnInvalidPlan(t *testing.T) {
 	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "the plan is no longer valid") ||
 		strings.Contains(response.Body.String(), "sandboxed commands") {
 		t.Fatalf("approval with a deleted reviewer = %d %s", response.Code, response.Body.String())
+	}
+}
+
+// The planner path refuses concurrent producers without declared owns too (review of #817).
+func TestPlannerPlanWithUndeclaredConcurrentProducersIsInvalid(t *testing.T) {
+	harness := newGraphHarness(t)
+	plan, response := harness.propose(`{"project_id":"` + testProjectID + `","planner_agent_id":"` + harness.reviewer.ID + `"}`)
+	if response.StatusCode != http.StatusCreated {
+		t.Fatalf("planner proposal: HTTP %d", response.StatusCode)
+	}
+	command := harness.claim()
+	result, _ := json.Marshal(map[string]any{"plan": json.RawMessage(`{"summary":"s","max_parallel":2,"units":[` +
+		ownedUnitJSON(nil, "api", unitProduce, harness.profile.ID) + `,` + ownedUnitJSON(nil, "ui", unitProduce, harness.second.ID) + `,` +
+		unitJSON("integrate", unitIntegrate, "", "api", "ui") + `,` + unitJSON("review", unitReview, harness.reviewer.ID, "integrate") + `]}`)})
+	harness.report(command, workerapi.AgentRunResult{Output: "Planned.", Result: string(result)})
+	plans := decodeList[objectivePlan](t, harness.call(http.MethodGet, "/api/v1/objectives/"+harness.objectiveID+"/plans", ""))
+	if len(plans) != 1 || plans[0].Revision != plan.Revision || plans[0].Status != planInvalid ||
+		!strings.Contains(strings.Join(plans[0].Problems, " "), "do not both declare owns") {
+		t.Fatalf("planner plan = %#v", plans)
 	}
 }
