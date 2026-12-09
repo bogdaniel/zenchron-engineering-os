@@ -34,7 +34,7 @@ flowchart LR
   REP[Person or delegate] -- POST /api/v1/agent-runs/{id}/escaped-defects --> DEF[recordEscapedDefect]
   DEF -- merged run, candidate SHA, live or archived --> RUNS
   DEF -- merged run, candidate SHA, live or archived --> IDX
-  DEF -- append-only records and withdrawals --> DEFS[(agent-runs.json.defects.json)]
+  DEF -- append-only defects, withdrawals, remediations --> DEFS[(agent-runs.json.defects.json)]
   EVAL -- standing defects per delivered run --> DEFS
 ```
 
@@ -61,20 +61,27 @@ flowchart LR
     acceptance stood (until a new handoff or the reviewer's own block); a peer reviewer of the same target is
     not a later stage, so its findings are not counted. A reviewer of the integrated candidate covers
     every produce unit.
-- Escaped defects after merge (#815): `POST /api/v1/agent-runs/{id}/escaped-defects` records a defect found after
-  the run's candidate merged, with `severity` (`high`, `medium`, `low`), a `title`, `evidence` (an https URL or
-  an issue or pull request number), who recorded it (`by`: the person, or `delegate:<name>` through `as_delegate`
-  as evidence recording does) and when. The run, live or archived, must have a merge audit and `commit_sha` must be
-  its candidate (409 otherwise). The caller needs the access recording evidence on the run needs: a caller who may
-  not read the repository gets 404, an ungranted delegate 403. Records are append-only in
-  `agent-runs.json.defects.json`; a correction is a withdrawal (`withdraws` with a `reason`) that keeps the
-  original; a record is withdrawn once. A run holds at most 50 records.
+- Escaped defects after merge (#815): `POST /api/v1/agent-runs/{id}/escaped-defects` appends one record to
+  `agent-runs.json.defects.json`. Every record names the delivering run (with its `graph_id`, filled in by Zenchron)
+  and `commit_sha`, which must be that run's merged candidate (409 if the run has no merge audit or the commit
+  differs), plus who recorded it (`by`: the person, or `delegate:<name>` through `as_delegate` as evidence
+  recording does) and when (`at`). Three kinds:
+  - defect: `requirement` (the objective or requirement reference it breaks), `severity` (`high`, `medium`,
+    `low`), `title`, `evidence` (an https URL or an issue or pull request number) and `discovered_at`, between
+    the merge and now;
+  - withdrawal: `withdraws` a defect with a `reason`; the original is kept;
+  - verified remediation: `remediates` a defect with `fix_commit` (full SHA of the fixing candidate),
+    `fix_pull_request` and `verification` evidence (each an https URL or issue or pull request number).
+  A defect is withdrawn at most once and remediated at most once; a withdrawn defect cannot be remediated. The caller
+  needs the access recording evidence on the run needs: a caller who may not read the repository gets 404, an
+  ungranted delegate 403. The run may be live or archived. A run holds at most 50 records.
 - Each delivered candidate counts once in `delivered_candidates` of the delivering run's cohort and, in a WorkGraph,
   of its produce units' and accepting reviewers' cohorts (from the unit evidence stored at archiving), with its
-  standing (not withdrawn) defects in `escaped_defects`. `escaped_defects_state` is `known` once a cohort has a
-  delivered candidate and `unknown` otherwise; known means defects could be recorded, not that every one was.
-  Outcomes archived before `delivered` was recorded in the index are not delivered candidates. Graph members still
-  live (before archiving) get no attribution yet.
+  standing (not withdrawn) defects in `escaped_defects`; a remediation does not remove a defect.
+  `escaped_defects_state` is `unknown` when the cohort has no delivered candidate (none observed, or its outcome
+  was archived before `delivered` was recorded, so the observation is unrecorded), `verified_zero` when candidates
+  were delivered and no defect stands against them, and `recorded` otherwise. Graph members still live (before
+  archiving) get no attribution yet.
 - `unknown` names what is not measured: escaped defects after merge (until some cohort has a delivered candidate), human supervision minutes,
   review evidence of unfinished graphs and of runs archived before it was recorded, and task classes finer than role
   and repository.
@@ -161,7 +168,7 @@ agent profile for a role on a project. It recommends only; plan assignments and 
   finding and decomposition lessons, freshness, supersession, suppression, correction, access and restart.
 - `go test ./cmd/zenchron -run TestEscapedDefects -count=1`: recording against a merged candidate, refusal of an
   unmerged run, another commit, invalid records, an ungranted delegate and an unreadable repository, withdrawal,
-  counts and known state, restart, and attribution to producers and accepting reviewers only.
+  verified remediation, unknown, verified-zero and recorded states, restart, and attribution to producers and accepting reviewers only.
 - `go test ./cmd/zenchron -run 'TestAgentRouting|TestRouting' -count=1`: eligibility before ranking, version-bound evidence,
   unknown cost, cold start, provider fallback, reviewer independence, role validation, access, total order, and
   product budgets (run cap, remaining budget, unknown cost, live, archived and last-month runs).
