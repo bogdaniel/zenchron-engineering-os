@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "corpus_version": "2026-12-09.1",
+  "case_id": "small-fix",
+  "mode": "direct_agent",
+  "stage": "candidate",
+  "base_commit": "c64f2c0acb08a07bc839e3b2577a2974973bfb23",
+  "providers": [
+    {
+      "id": "codex-cli",
+      "version": "0.173.0",
+      "model": "default"
+    }
+  ],
+  "outcome": "candidate ccf8705e5ed5cb567f337dab41e9d8e8d7b10c3c; hidden acceptance pass",
+  "source": "zenchron-benchmark direct: codex exec --json --sandbox workspace-write",
+  "measurements": {
+    "wall_clock_seconds": 48.653158458,
+    "active_seconds": null,
+    "waiting_seconds": null,
+    "outage_seconds": null,
+    "input_tokens": 143214,
+    "cached_input_tokens": 125568,
+    "output_tokens": 1738,
+    "total_tokens": null,
+    "cost_usd": null,
+    "runs_with_cost": null,
+    "agent_runs": 1,
+    "attempts": null,
+    "max_concurrency": 1,
+    "review_rounds": 0,
+    "findings": null,
+    "remediation_passes": null,
+    "full_graph_restarts": null,
+    "reused_candidates": null,
+    "integration_conflicts": null,
+    "final_review_findings": 2,
+    "escaped_defects": null,
+    "human_actions": null,
+    "delegated_actions": null,
+    "worker_relays": null,
+    "supervision_minutes": null,
+    "acceptance_criteria": 1,
+    "acceptance_met": 1
+  },
+  "notes": [
+    "cost not reported by Codex CLI",
+    "no review inside the direct arm",
+    "final review severities: 0 high, 0 medium, 2 low (verdict accept; same independent Claude review prompt on both arms, after the arm)"
+  ]
+}
