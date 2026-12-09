@@ -51,6 +51,9 @@ type product struct {
 	DeliveryDelegation *deliveryDelegation `json:"delivery_delegation,omitempty"`
 	KnowledgeRevision  int                 `json:"knowledge_revision,omitempty"`
 	Knowledge          []productKnowledge  `json:"knowledge,omitempty"`
+	// KnowledgeWithdrawals correct knowledge without rewriting it (#815): a withdrawn entry stays in Knowledge with its
+	// provenance but no longer reaches agent context, nor does any organization copy promoted from it.
+	KnowledgeWithdrawals []knowledgeWithdrawal `json:"knowledge_withdrawals,omitempty"`
 }
 
 type productConfigurationRevision struct {
@@ -240,6 +243,9 @@ func validStoredProduct(item product) bool {
 		return false
 	}
 	if slices.ContainsFunc(item.Knowledge, func(entry productKnowledge) bool { return entry.ProductID != item.ID }) {
+		return false
+	}
+	if !validKnowledgeWithdrawals(item.KnowledgeWithdrawals, item.Knowledge) {
 		return false
 	}
 	seen := make(map[string]struct{}, len(item.RepositoryIDs))
