@@ -54,7 +54,11 @@ agent profile for a role on a project. It recommends only; plan assignments and 
   the worker runs now. Eligible candidates with `insufficient` evidence are listed unranked.
 - `cost_state` is `known`, `partial` or `unknown`; `mean_known_cost_usd` averages only runs that reported a cost,
   and an unknown cost (usual for subscription CLIs) is never converted into a number or treated as cheap.
-- A project the caller may not read, or whose worker is offline, is 404; budgets are not consulted yet.
+- A project the caller may not read, or whose worker is offline, is 404.
+- With `product_id`, the response carries the product's spending this UTC month (`budget`): known cost, runs without a
+  cost, remaining monthly budget (an upper bound while costs are unknown) and runs against the delegation's monthly run
+  cap. A used run cap excludes every candidate; a known mean cost per run above the remaining budget excludes that
+  candidate; a candidate whose cost is not fully known stays eligible with "the monthly budget could not be checked".
 
 ## Verification
 

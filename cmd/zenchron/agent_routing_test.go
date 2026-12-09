@@ -94,6 +94,9 @@ func TestAgentRoutingAPIChecksRoleAndAccess(t *testing.T) {
 	if response := harness.callAs(outsider, "GET", path+"?role=producer", ""); response.Code != 404 {
 		t.Fatalf("unreadable project = HTTP %d", response.Code)
 	}
+	if response := harness.call("GET", path+"?role=producer&product_id="+strings.Repeat("f", 32), ""); response.Code != 404 {
+		t.Fatalf("unknown product = HTTP %d", response.Code)
+	}
 	response := harness.call("GET", path+"?role=producer&capabilities=code.write,%20tests.run", "")
 	if response.Code != 200 || !strings.Contains(response.Body.String(), `"candidates":[`) {
 		t.Fatalf("routing = HTTP %d %s", response.Code, response.Body.String())
@@ -119,5 +122,36 @@ func TestRoutingOrderIsIndependentOfInputOrder(t *testing.T) {
 			t.Fatalf("order from %v = %s %s %s", []string{input[0].AgentID, input[1].AgentID, input[2].AgentID},
 				sorted[0].AgentID, sorted[1].AgentID, sorted[2].AgentID)
 		}
+	}
+}
+
+// Budgets come before ranking: a used delegated run cap excludes everyone, a known cost above the remaining monthly
+// budget excludes that candidate, and an unknown cost is reported as unchecked rather than assumed to fit.
+func TestRoutingAppliesProductBudgets(t *testing.T) {
+	candidate := func(id, state string, mean float64) routingCandidate {
+		rate, median := 0.9, 10.0
+		result := routingCandidate{AgentID: id, Name: id, Eligible: true, Evidence: evidenceLimited, CostState: state,
+			FirstAttemptSuccessRate: &rate, MedianActiveSeconds: &median, Reason: "eligible"}
+		if state != costUnknown {
+			result.MeanKnownCostUSD = &mean
+		}
+		return result
+	}
+	remaining := 1.0
+	candidates := []routingCandidate{candidate("expensive", costKnown, 2), candidate("cheap", costKnown, 0.5),
+		candidate("unknown", costUnknown, 0)}
+	applyBudget(candidates, routingBudget{RemainingUSD: &remaining})
+	byID := map[string]routingCandidate{}
+	for _, item := range candidates {
+		byID[item.AgentID] = item
+	}
+	if byID["expensive"].Eligible || !strings.Contains(byID["expensive"].Reason, "remaining monthly budget of $1.00") ||
+		byID["cheap"].Rank != 1 || !byID["unknown"].Eligible || !strings.Contains(byID["unknown"].Reason, "could not be checked") {
+		t.Fatalf("budgeted routing = %+v", candidates)
+	}
+	capped := []routingCandidate{candidate("cheap", costKnown, 0.5)}
+	applyBudget(capped, routingBudget{RunsThisMonth: 50, MaxRunsPerMonth: 50})
+	if capped[0].Eligible || capped[0].Rank != 0 || !strings.Contains(capped[0].Reason, "50 runs this month is used") {
+		t.Fatalf("run cap = %+v", capped[0])
 	}
 }
