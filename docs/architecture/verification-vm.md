@@ -36,12 +36,21 @@ as the shop scenario's `TestShopperJourney` can run without reaching the host, t
   - `GOPROXY=https://proxy.golang.org` (no `direct`), `GOSUMDB=sum.golang.org`, `GOVCS=*:off`;
   - `GONOSUMDB`, `GONOSUMCHECK`, `GOPRIVATE`, `GONOPROXY`, `GOINSECURE` empty;
   - `GOAUTH=off`, `NETRC=/dev/null`, `GOENV=off`;
-  - an empty `HOME` and `GOCACHE` in the run's directory, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`;
+  - `HOME=/var/empty` (nobody can write it, so Go's telemetry child cannot outlive the download and write files),
+    `TMPDIR` and `GOCACHE` in the run's directory, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`;
   - `GOFLAGS=-mod=mod -modcacherw`, `GOTOOLCHAIN=local`.
 
-  It is stopped when the module cache passes 1 GiB, and it is bounded by the session deadline. A module the proxy does
-  not serve (404/410), a checksum that does not verify, or an over-cap cache or input fails the candidate. An
-  unreachable proxy or a missing host `go` is the environment's error.
+  Before anything is downloaded, `go.mod` is checked. A `go` directive that does not match go.mod's version syntax
+  fails the candidate, and so does a `replace` whose target is a local path (absolute, `.`, `..`, `./…`, `../…`).
+  A valid directive newer than the image's Go is reported unavailable. The download is bounded by the session
+  deadline and stopped when the module cache passes 1 GiB.
+
+  Errors are classified from the environment's side:
+  - **Environment errors:** the deadline or a cancellation, the download process failing to start, or a network or
+    DNS failure reaching the proxy or the checksum database (`dial tcp`, `no such host`, `i/o timeout`, TLS
+    errors).
+  - **Candidate failures (`failed`):** every other non-zero exit, such as a malformed `go.mod`, a module the proxy
+    does not serve, or a checksum that does not verify.
 - **Guest.** The init mounts the clone, extracts the input through an `os.Root` (no entry escapes `/work`), keeps the
   manifest in memory, brings up `lo` (the kernel then assigns 127.0.0.1 and ::1), and runs each command chrooted into
   the clone as uid 1000 in `/work/candidate`, with `GOPROXY=off`, `GOTOOLCHAIN=local`, `npm_config_offline=true`.
@@ -134,6 +143,7 @@ All with `ZENCHRON_TEST_VERIFICATION_IMAGE` set to the image, against real guest
 | Module download stays on the proxy | `TestVerificationVMModuleNotOnTheProxyFailsWithoutDirectFetch` (a missing module fails the candidate with the proxy's 404; no local VCS cache or go-get lookup) |
 | Host Go settings and credentials unused | `TestVerificationVMModuleDownloadIgnoresHostSettingsAndCredentials` (the worker's `GOPROXY`, `GOPRIVATE=*`, `GOINSECURE`, `GOAUTH=netrc` and a netrc in its `HOME` are ignored; a trap proxy gets no connection); `TestVMModuleDownloadEnvironmentIsFixed` |
 | Session deadline covers packing | `TestVerificationVMModuleDownloadIsBoundedByTheSessionTimeout` (a stalled proxy, 3 s session) |
+| Bad go.mod fails the candidate, not the worker | `TestVerificationVMRejectsBadGoModsAsCandidateFailures` (malformed go.mod, local replace, bogus go version: `failed` with no worker error); `TestCheckGoModRejectsLocalReplacementsAndBogusVersions` |
 | Input size capped | `TestVMInputIsCapped`; guest `rejected` and malformed-channel cases in `TestVerificationVMResultsAreBoundToTheSession` |
 | Unavailable, never replaced | `TestVerificationVMIsUnavailableRatherThanReplaced` (Linux, Intel macOS, no vfkit, no image) |
 
@@ -153,8 +163,12 @@ Without the image variable the VM tests skip, so CI (no vfkit, no image) runs on
 - The result's integrity is the guest kernel's: a candidate that escalates to root inside the guest could forge its own
   run's result (never another run's: results are per-run files checked against a per-session nonce).
 - The Ubuntu `SHA256SUMS` signature is unverified (see Provenance).
-- The module cache size is checked every 200 ms while downloading, so it can briefly pass 1 GiB before the download
-  is stopped. A full guest disk is shown only by the `rejected` report's unit case; no live test fills the disk.
+- The module cache size is polled every 200 ms (a `ponytail:` corner on `runWithSizeCap`). It can overshoot by one
+  interval of download throughput, at most one module zip (the proxy's 500 MB module limit). The upgrade path is a
+  size-limited volume for the cache. A full guest disk is shown only by the `rejected` report's unit case; no live test fills the disk.
+- `scripts/build-verification-image.sh` requires vfkit v0.6.4, checks four pinned SHA-256 sums before use, gives the
+  assembly guest no network device, refuses an existing version, and records the guest init's source commit in
+  `provenance.txt`.
 - Images are immutable: never rebuild a version in place while a worker or test may use it. Building
   `zenchron-verify-1` again in place during this work is the likely cause of one isolation-test failure seen in
   review.

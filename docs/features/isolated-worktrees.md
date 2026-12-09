@@ -146,7 +146,7 @@ sequenceDiagram
   downloaded from the candidate's committed `go.mod`/`go.sum`, and the project's npm cache. The download runs under
   the Seatbelt verification profile with a fixed environment: the public proxy and checksum database only, no VCS, no
   credentials or worker Go settings. The input is capped at 1 GiB, and the timeout covers the whole session including
-  this packing. A rejected input fails the candidate. Commands run as an
+  this packing. A rejected input fails the candidate: a malformed `go.mod`, a local `replace`, a bogus `go` version, a module the proxy refuses, or an over-cap input. Only a timeout, a download that cannot start, or a network failure reaching the proxy is a worker error. Commands run as an
   unprivileged user with no Git metadata. Results come back on a serial port the candidate cannot open and must carry
   the session's nonce, run and commit. vfkit runs under the attempt's owner, so cancellation, the guard and the next
   attempt's takeover stop it; the run directory is removed afterwards. No vfkit, no image, or a host that is not Apple
@@ -241,7 +241,7 @@ sequenceDiagram
   launchd-style `Listeners` path refused from verification but reachable outside it, and a keychain lookup for a
   nonexistent item refused by the sandbox. `security` exits 44 in both cases; only the sandboxed run prints
   "One or more parameters passed to a function were not valid", which is how the test tells them apart.
-- `ZENCHRON_TEST_VERIFICATION_IMAGE=<image> ZENCHRON_TEST_SHOP_REPOSITORY=<zenchron-test checkout> go test ./cmd/zenchron-worker -run 'TestVerificationVM|TestVerifyCandidateUsesTheVM|TestVMModule|TestVMInput' -count=1`
+- `ZENCHRON_TEST_VERIFICATION_IMAGE=<image> ZENCHRON_TEST_SHOP_REPOSITORY=<zenchron-test checkout> go test ./cmd/zenchron-worker -run 'TestVerificationVM|TestVerifyCandidateUsesTheVM|TestVMModule|TestVMInput|TestCheckGoMod' -count=1`
   boots real guests: own IPv4/IPv6 listeners, host 127.0.0.1, ::1 and LAN listeners never reached, two concurrent
   guests on one port isolated, no external network, no host credentials, sockets or shares, the trusted `.git`
   unchanged, the exact committed candidate, cancellation, timeout, output and disk bounds, takeover of an orphaned
