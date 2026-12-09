@@ -33,11 +33,11 @@ export function OverviewPage({ sampleData, ...liveData }: OverviewLiveData & { s
       <MetricCard className="metric-card blue" label="Running Agents" value={kpis.agents.value} detail={kpis.agents.detail}
         icon={<IconRobot size={19} />} trend={<KpiTrend badge={kpis.agents.badge} points={kpis.agents.points} teal />} />
       <MetricCard className="metric-card purple pr-queue-metric" label="PR Queue" value={kpis.pullRequests.value} detail={kpis.pullRequests.detail}
-        icon={<IconGitPullRequest size={19} />} trend={<span className="mock-trend"><Badge>{kpis.pullRequests.badge}</Badge>
+        icon={<IconGitPullRequest size={19} />} trend={<span className="mock-trend"><Badge variant="status" data-tone="violet" className="kpi-delta-badge">{kpis.pullRequests.badge}</Badge>
           {kpis.pullRequests.bars && <span className="mock-bars" aria-hidden="true">
             {kpis.pullRequests.bars.map((height) => <i key={height} style={{ height }} />)}</span>}</span>} />
       <MetricCard className="metric-card green" label="CI Health" value={kpis.ci.value} detail={kpis.ci.detail}
-        icon={<IconInfinity size={19} />} trend={<Badge className="mock-healthy-badge">{kpis.ci.badge}</Badge>} />
+        icon={<IconInfinity size={19} />} trend={<Badge variant="status" className="mock-healthy-badge">{kpis.ci.badge}</Badge>} />
       <MetricCard className="metric-card purple" label="Budget Usage" value={kpis.budget.value}
         icon={<IconDatabase size={19} />} trend={<span className="mock-budget-summary"><small>{kpis.budget.summary}</small>
           <Progress className="mock-budget-progress" value={kpis.budget.percent} /></span>} />
@@ -66,7 +66,8 @@ export function OverviewPage({ sampleData, ...liveData }: OverviewLiveData & { s
           title="Objective Status" actions={<a className="text-link" href="#objectives">View All →</a>} />
         <div className="preview-objective-list">{source.objectives.map((objective) => <div key={objective.key}>
           <span>{objective.title}<small data-risk={objective.atRisk || undefined}>{objective.status}</small></span>
-          <Progress value={objective.progress} color={objective.atRisk ? 'yellow' : 'teal'} />
+          <Progress className="objective-progress" classNames={{ section: 'objective-progress-bar' }} value={objective.progress}
+            color={objective.atRisk ? 'yellow' : 'teal'} />
           <b>{objective.progress}%</b>
         </div>)}{!source.objectives.length && <div className="overview-inline-empty">{source.objectivesEmpty}</div>}</div>
         </PanelCard>
@@ -80,8 +81,8 @@ export function OverviewPage({ sampleData, ...liveData }: OverviewLiveData & { s
             {approval.pending ? <IconFileTime /> : <IconFileText />}<span>{approval.href
               ? <a className="text-link" href={approval.href}>{approval.title}</a> : approval.title}
               {approval.detail && <small>{approval.detail}</small>}</span>
-            {approval.pending ? <Badge data-pending="true"><IconClockHour4 size={10} />Pending</Badge>
-              : <Badge><IconCircleCheck size={12} />Approved</Badge>}
+            {approval.pending ? <Badge variant="status" data-tone="warning" className="overview-list-badge"><IconClockHour4 size={10} />Pending</Badge>
+              : <Badge variant="status" className="overview-list-badge"><IconCircleCheck size={12} />Approved</Badge>}
           </div>)}</div>}
         </PanelCard>
 
@@ -90,7 +91,8 @@ export function OverviewPage({ sampleData, ...liveData }: OverviewLiveData & { s
           title="Agent Runs" actions={<a className="text-link" href="#agents">View →</a>} />
         <div className="preview-agent-list">{source.agentRuns.map((run) => <div key={run.key}>
           {run.icon}<span>{run.name}{run.detail && <small>{run.detail}</small>}</span>
-          <Badge data-pending={run.pending || undefined}><span className="preview-chip-dot" />{run.status}</Badge><time>{run.time}</time>
+          <Badge variant="status" data-tone={run.pending ? 'warning' : undefined} data-pending={run.pending || undefined}
+            className="overview-list-badge"><span className="preview-chip-dot" />{run.status}</Badge><time>{run.time}</time>
         </div>)}{!source.agentRuns.length && <div className="overview-inline-empty">{source.agentRunsEmpty}</div>}</div>
         </PanelCard>
 
@@ -100,7 +102,8 @@ export function OverviewPage({ sampleData, ...liveData }: OverviewLiveData & { s
         <div className="evidence-health-list">
           {([[IconGitBranch, 'Trusted-main', health.trustedMain], [IconStack2, 'Evidence', health.evidence]] as const).map(([Icon, name, detail]) => <div key={name}>
             <Icon size={16} /><span>{name}<small title={detail}>{detail}</small></span>
-            <Badge className={health.healthy ? 'mock-health-tag' : 'muted-tag'}><span className="health-status-dot" aria-hidden="true" />{health.status}</Badge>
+            <Badge variant={health.healthy ? 'status' : undefined} className={health.healthy ? 'mock-health-tag' : 'muted-tag'}
+              classNames={{ label: 'health-tag-label' }}><span className="health-status-dot" aria-hidden="true" />{health.status}</Badge>
           </div>)}
         </div>
         </PanelCard>
@@ -112,7 +115,7 @@ export function OverviewPage({ sampleData, ...liveData }: OverviewLiveData & { s
             title="Code Review" />
           {review ? <>
             <div className="preview-review-meta"><b>{review.id}</b>{review.chips.map((chip) => <span key={chip}>{chip}</span>)}
-              <Badge className="mock-approved-badge" data-pending={review.pending || undefined}>{review.status}</Badge>
+              <Badge variant="status" data-tone={review.pending ? 'warning' : undefined} className="mock-approved-badge">{review.status}</Badge>
               <a href="#reviews" aria-label="Open in Reviews"><IconExternalLink size={14} /></a>
             </div>
             <h4>{review.title}</h4>
@@ -163,7 +166,7 @@ export function OverviewPage({ sampleData, ...liveData }: OverviewLiveData & { s
 }
 
 function KpiTrend({ badge, points, teal = false }: { badge: string; points?: number[]; teal?: boolean }) {
-  return <span className="mock-trend"><Badge data-teal={teal || undefined}>{badge}</Badge>
-    {points && <Sparkline data={points} color={teal ? 'teal.4' : 'violet.5'} w={98} h={32} curveType="monotone"
+  return <span className="mock-trend"><Badge variant="status" data-tone={teal ? 'teal' : undefined} className="kpi-delta-badge">{badge}</Badge>
+    {points && <Sparkline className="kpi-sparkline" data={points} color={teal ? 'teal.4' : 'violet.5'} w={98} h={32} curveType="monotone"
       areaProps={{ dot: { r: 2.5, fill: '#f2edfa', stroke: teal ? '#5eead4' : '#c394ff', strokeWidth: 1 } }} />}</span>;
 }
