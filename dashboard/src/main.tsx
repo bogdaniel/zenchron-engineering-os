@@ -44,6 +44,7 @@ type DashboardMode = 'mock' | 'live';
 /** Below this width (px) the sidebar becomes the phone layout's brand row and bottom tab bar (style.css, max-width 760px). */
 const sidebarBreakpoint = 761;
 const localDevelopment = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
+const modeSwitchClasses = { label: 'mode-switch-label', indicator: 'mode-switch-indicator' };
 /**
  * Mock exists for local development only: a local address starts in Mock and honours `?mode=mock|live`.
  * Any other host is always Live, so a deployed dashboard can never show sample data.
@@ -311,7 +312,7 @@ function App() {
     setMode(next);
   };
   // Rendered twice: in the sidebar, and in the header on phones where the sidebar becomes the bottom bar.
-  const modeSwitch = (className: string) => localDevelopment && <SegmentedControl className={className} size="xs" aria-label="Data mode"
+  const modeSwitch = (className: string) => localDevelopment && <SegmentedControl className={className} classNames={modeSwitchClasses} size="xs" aria-label="Data mode"
     value={mode} data={[{ value: 'mock', label: 'Mock' }, { value: 'live', label: 'Live' }]}
     onChange={(value) => chooseMode(value === 'live' ? 'live' : 'mock')} />;
   const goToPage = (href: string) => {

@@ -89,14 +89,14 @@
   margin: 5px 0 0;
   color: #88839a;
 }
-.projects-panel-heading .mantine-Input-input {
+.projects-search-input {
   min-height: 31px;
   border-color: #353149;
   color: #e5e0ee;
   background: #1b1a28;
   font-size: 9px;
 }
-.projects-panel-heading .mantine-Input-input::placeholder {
+.projects-search-input::placeholder {
   color: #827d93;
 }
 .projects-grid-wrap {
@@ -341,7 +341,7 @@
     align-items: flex-start;
     flex-direction: column;
   }
-  .projects-panel-heading .mantine-Input-wrapper {
+  .projects-search {
     width: 100%;
   }
   .projects-grid-wrap {
