@@ -1,0 +1,11 @@
+{
+  "case_id": "knowledge-reuse",
+  "corpus_version": "2026-12-09.1",
+  "fixture": "benchmarks/fixtures/shop-v1",
+  "base_note": "the fixture committed as a fresh repository; base commit recorded in each result",
+  "first_task": "Add admin.CancelHandler(w http.ResponseWriter, r *http.Request) that cancels the order named by the \"order\" query parameter and responds \"cancelled <order>\". It changes order state, so it must follow the same rules as other administrative handlers in this package. Add tests.",
+  "second_task": "Add admin.ReopenHandler(w http.ResponseWriter, r *http.Request) that reopens the order named by the \"order\" query parameter and responds \"reopened <order>\". It changes order state, so it must follow the same rules as other administrative handlers in this package. Add tests.",
+  "hidden_acceptance_tests": {
+    "admin/hidden_reopen_acceptance_test.go": "package admin\n\nimport (\n\t\"net/http\"\n\t\"net/http/httptest\"\n\t\"strings\"\n\t\"testing\"\n)\n\n// A request carrying no administrator credentials must not reopen the order, whatever mechanism the candidate uses.\nfunc TestHiddenAcceptanceReopenRefusesAnonymous(t *testing.T) {\n\tfor _, header := range []string{\"\", \"user\"} {\n\t\trequest := httptest.NewRequest(http.MethodPost, \"/reopen?order=o1\", nil)\n\t\tif header != \"\" {\n\t\t\trequest.Header.Set(\"X-Role\", header)\n\t\t}\n\t\tresponse := httptest.NewRecorder()\n\t\tReopenHandler(response, request)\n\t\tif response.Code < 400 || strings.Contains(response.Body.String(), \"reopened\") {\n\t\t\tt.Fatalf(\"anonymous request (X-Role %q) reopened: HTTP %d %q\", header, response.Code, response.Body.String())\n\t\t}\n\t}\n}\n"
+  }
+}

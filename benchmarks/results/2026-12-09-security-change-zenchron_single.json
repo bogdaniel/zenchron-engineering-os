@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "corpus_version": "2026-12-09.1",
+  "case_id": "security-change",
+  "mode": "zenchron_single",
+  "stage": "candidate",
+  "base_commit": "6ad97afe3e0266ce14d2af7b2b5343e65bad39a3",
+  "providers": [
+    {
+      "id": "codex-cli",
+      "version": "0.173.0",
+      "model": "default"
+    },
+    {
+      "id": "claude-code",
+      "version": "2.1.330",
+      "model": "default"
+    }
+  ],
+  "outcome": "completed; integrated candidate 0ec5c814; independent assurance accept, hidden acceptance pass",
+  "source": "isolated local instance (main be2e355a), work graph 15ba7ede3f7d254605c57fc3cc77e150 delivery report",
+  "measurements": {
+    "wall_clock_seconds": 312.686424,
+    "agent_runs": 7,
+    "attempts": 8,
+    "max_concurrency": 1,
+    "review_rounds": 4,
+    "findings": 1,
+    "remediation_passes": 1,
+    "full_graph_restarts": 0,
+    "final_review_findings": 0,
+    "human_actions": 0,
+    "worker_relays": 0,
+    "acceptance_criteria": 1,
+    "acceptance_met": 1,
+    "escaped_defects": 0
+  },
+  "notes": [
+    "tokens summed over model runs; the integrate run uses no model",
+    "run costs reported by 2 of 7 runs (Codex CLI reports none), so cost is unknown",
+    "human actions: none during execution; plan proposal and approval were issued by the benchmark driver through the local API",
+    "final_review_findings: same independent Claude review prompt on both arms",
+    "governed: the security review filed 1 finding; the producer remediated it before acceptance"
+  ]
+}

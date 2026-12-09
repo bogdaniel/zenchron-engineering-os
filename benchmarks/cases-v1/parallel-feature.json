@@ -1,0 +1,11 @@
+{
+  "case_id": "parallel-feature",
+  "corpus_version": "2026-12-09.1",
+  "fixture": "benchmarks/fixtures/shop-v1",
+  "base_note": "the fixture committed as a fresh repository; base commit recorded in each result",
+  "task": "Two independent additions. (1) In package catalog add func BySKU(sku string) (Product, bool) returning the product with that SKU. (2) In package shipping add func Quote(orderCents int) int returning 0 for orders of 5000 cents or more and FlatRateCents otherwise. Add tests for both.",
+  "hidden_acceptance_tests": {
+    "catalog/hidden_acceptance_test.go": "package catalog\n\nimport \"testing\"\n\nfunc TestHiddenAcceptanceBySKU(t *testing.T) {\n\tif p, ok := BySKU(\"bowl\"); !ok || p.Cents != 1800 {\n\t\tt.Fatalf(\"BySKU(bowl) = %+v, %t\", p, ok)\n\t}\n\tif _, ok := BySKU(\"plate\"); ok {\n\t\tt.Fatal(\"unknown SKU found\")\n\t}\n}\n",
+    "shipping/hidden_acceptance_test.go": "package shipping\n\nimport \"testing\"\n\nfunc TestHiddenAcceptanceQuote(t *testing.T) {\n\tif Quote(5000) != 0 || Quote(9000) != 0 || Quote(4999) != FlatRateCents || Quote(0) != FlatRateCents {\n\t\tt.Fatal(\"Quote does not follow the free-shipping threshold\")\n\t}\n}\n"
+  }
+}

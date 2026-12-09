@@ -1,0 +1,11 @@
+{
+  "case_id": "dependent-feature",
+  "corpus_version": "2026-12-09.1",
+  "fixture": "benchmarks/fixtures/shop-v1",
+  "base_note": "the fixture committed as a fresh repository; base commit recorded in each result",
+  "task": "Add func Tax(cents, ratePercent int) int to package pricing that returns the tax on an amount, rounded down. Then add method (Order) TotalWithTaxCents(ratePercent int) int to package orders that returns the order total plus the tax computed with pricing.Tax. Add tests for both.",
+  "hidden_acceptance_tests": {
+    "pricing/hidden_tax_acceptance_test.go": "package pricing\n\nimport \"testing\"\n\nfunc TestHiddenAcceptanceTax(t *testing.T) {\n\tif Tax(1000, 19) != 190 || Tax(999, 10) != 99 || Tax(0, 19) != 0 {\n\t\tt.Fatal(\"Tax is not the rounded-down tax\")\n\t}\n}\n",
+    "orders/hidden_tax_acceptance_test.go": "package orders\n\nimport (\n\t\"testing\"\n\n\t\"example.invalid/shop/pricing\"\n)\n\nfunc TestHiddenAcceptanceTotalWithTax(t *testing.T) {\n\torder := Order{ID: \"o\", Lines: []pricing.Line{{UnitCents: 500, Quantity: 2}}}\n\tif got := order.TotalWithTaxCents(10); got != 1100 {\n\t\tt.Fatalf(\"TotalWithTaxCents = %d, want 1100\", got)\n\t}\n}\n"
+  }
+}

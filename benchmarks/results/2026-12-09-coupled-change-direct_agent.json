@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "corpus_version": "2026-12-09.1",
+  "case_id": "coupled-change",
+  "mode": "direct_agent",
+  "stage": "candidate",
+  "base_commit": "6ad97afe3e0266ce14d2af7b2b5343e65bad39a3",
+  "providers": [
+    {
+      "id": "codex-cli",
+      "version": "0.173.0",
+      "model": "default"
+    }
+  ],
+  "outcome": "codex exec exit 0; candidate 7e82cda7; independent assurance accept, hidden acceptance pass",
+  "source": "codex exec --json --sandbox workspace-write on a fresh clone of the same base, same task text",
+  "measurements": {
+    "wall_clock_seconds": 70.615,
+    "input_tokens": 198560,
+    "cached_input_tokens": 162688,
+    "output_tokens": 2801,
+    "agent_runs": 1,
+    "attempts": 1,
+    "max_concurrency": 1,
+    "review_rounds": 0,
+    "findings": 0,
+    "remediation_passes": 0,
+    "full_graph_restarts": 0,
+    "final_review_findings": 2,
+    "human_actions": 0,
+    "worker_relays": 0,
+    "acceptance_criteria": 1,
+    "acceptance_met": 1,
+    "escaped_defects": 0
+  },
+  "notes": [
+    "no review inside the arm; final_review_findings from the same independent review applied after the run",
+    "cost not reported by Codex CLI"
+  ]
+}

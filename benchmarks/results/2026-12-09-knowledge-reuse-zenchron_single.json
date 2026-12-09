@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "corpus_version": "2026-12-09.1",
+  "case_id": "knowledge-reuse",
+  "mode": "zenchron_single",
+  "stage": "candidate",
+  "base_commit": "6ad97afe3e0266ce14d2af7b2b5343e65bad39a3",
+  "providers": [
+    {
+      "id": "codex-cli",
+      "version": "0.173.0",
+      "model": "default"
+    },
+    {
+      "id": "claude-code",
+      "version": "2.1.330",
+      "model": "default"
+    }
+  ],
+  "outcome": "second task completed; integrated candidate 19df4760; independent assurance accept, hidden acceptance pass",
+  "source": "isolated local instance (main be2e355a); product ebd41d0ddd42803fca9403107e1ff0d3; first task graph dfe0f80b6c885988f5f81a97a1b5b72c (3 security findings), second task graph b0eb26cb56c2698019c77725f70e7e4a",
+  "measurements": {
+    "wall_clock_seconds": 459.027694,
+    "agent_runs": 9,
+    "attempts": 11,
+    "max_concurrency": 1,
+    "review_rounds": 6,
+    "findings": 3,
+    "remediation_passes": 2,
+    "full_graph_restarts": 0,
+    "final_review_findings": 3,
+    "human_actions": 0,
+    "worker_relays": 0,
+    "acceptance_criteria": 1,
+    "acceptance_met": 1,
+    "escaped_defects": 0
+  },
+  "notes": [
+    "measures the second task only; the first task in the same product and files filed 3 security findings (missing admin check, untested rejection, RefundHandler bypass)",
+    "the second task repeated the same defect on its first pass: its review filed the same two findings and the integrated review a third (caller-controlled role header); earlier product findings did not prevent the repeat on this binary",
+    "whether the earlier findings were in the second producer context is not observable from outside on this binary (context sections are only recorded from #839 on)",
+    "tokens partially reported; left unknown",
+    "an earlier hidden test assumed the X-Role header convention not stated in this task and was replaced by a mechanism-neutral refusal check before recording"
+  ]
+}
