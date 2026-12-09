@@ -241,6 +241,44 @@ for (const viewport of viewports) {
   });
 }
 
+for (const viewport of viewports) {
+  test(`delivery report measures usage over model runs, partial cost, context reuse and delegate authority (${viewport.name})`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await mockOrchestration(page, { graphs: [graph], plans: [plan] });
+    await page.route(`**/api/v1/work-graphs/${graphID}/report`, (route) => route.fulfill(json({
+      graph_id: graphID, graph_revision: 3, objective_id: objectiveID, objective_title: objective.title, plan_revision: 1,
+      status: 'completed', units: [], handoffs: [], decisions: [], outstanding_steps: [],
+      measurements: { unit_count: 3, run_count: 3, attempt_count: 3, failed_attempts: 0, review_rounds: 1, findings: 0,
+        remediation_passes: 0, decisions_requested: 0, decisions_resolved: 0, human_actions: 1,
+        human_actions_complete: false, max_concurrency: 1, input_tokens: 5000, output_tokens: 300, cost_usd: 0.25,
+        runs_with_usage: 2, runs_with_cost: 1, model_runs: 2, cached_input_tokens: 4000, runs_with_cached_input: 2,
+        context_bytes: 9000, attempts_with_context: 2, repeated_contexts: 0, attempts_with_context_pack: 2,
+        reused_context_packs: 1, unknown: ['cost_usd_for_some_runs'] },
+      publication_authority: { source_run_id: 'publish-run', graph_id: graphID, graph_revision: 3, plan_revision: 1,
+        plan_hash: 'h', commit_sha: 'c'.repeat(40), by: 'delegate:Claude Code (agent)', at: now, attempt: 2 },
+    })));
+    await page.goto(`/?mode=live&objective=${objectiveID}#objectives`);
+    await page.getByRole('tab', { name: 'Plan', exact: true }).click();
+    const report = page.getByRole('region', { name: 'Objective delivery report' });
+    await report.getByRole('button', { name: 'View delivery report' }).click();
+    // #859: the integrate run calls no model, so coverage is 2 of 2 model runs, never 2 of 3 runs.
+    await expect(report).toContainText('usage on 2 of 2 model runs');
+    await expect(report).not.toContainText('2/3');
+    await expect(report).toContainText('4000 of the input tokens · reported on 2 of 2 model runs');
+    await expect(report).toContainText('$0.2500 (partial: not every model run reported a cost) · cost reported on 1 of 2 model runs');
+    await expect(report).toContainText('9000 bytes over 2 attempts · 0 repeated byte-identical');
+    await expect(report).toContainText('1 reused of 2 attempts with a pack');
+    await expect(report).toContainText('cost for some runs');
+    const authority = report.getByLabel('Recorded publication authorization');
+    await expect(authority).toContainText('authorized for candidate');
+    await expect(authority).toContainText('by delegate Claude Code (agent)');
+    await expect(authority).not.toContainText('Human');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await report.getByText('Recorded measurements').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`delivery-measurements-${viewport.name}.png`) });
+  });
+}
+
 test('delivery report shows an unknown result attempt while a run is active', async ({ page }) => {
   await mockOrchestration(page, { graphs: [graph], plans: [plan] });
   await page.route(`**/api/v1/work-graphs/${graphID}/report`, (route) => route.fulfill(json({
