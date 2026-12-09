@@ -37,6 +37,22 @@ flowchart LR
 - `unknown` also names what is not measured yet: independent review acceptance, escaped defects, human supervision
   minutes, and task classes finer than role and repository.
 
+## Failure lessons for planners
+
+The run outcomes also teach the planner (#60). When a planner run is claimed, Zenchron adds the planned
+repository's recurring recorded failures to its context, one line per category with the counts it rests on, for
+example `integration_conflict: 2 of 3 recorded runs in this repository ended with merge_conflict; give concurrent
+produce units disjoint owns, or order units that touch the same files with depends_on.`
+
+- Categories come from recorded termination reasons only: integration conflict, verification failure, timeout,
+  provider failure, worker or sandbox failure, operational interruption. No model judges the cause.
+- A category needs at least two occurrences in the repository; an isolated incident is not a lesson.
+- Only the planned repository's outcomes are read; other repositories never influence the context. Lessons are
+  shared by every project of that repository, like its engineering knowledge; they carry counts and fixed advice,
+  never run content.
+- The lines are advice on the plan's shape. They change no rule, review, verification or publication gate, and the
+  plan is still validated exactly as before.
+
 ## Routing recommendations
 
 `GET /api/v1/projects/{id}/agent-routing?role=producer|reviewer&capabilities=a,b&independent_of=<agent id>` judges every
@@ -69,6 +85,8 @@ agent profile for a role on a project. It recommends only; plan assignments and 
   thresholds, access filtering, archived outcomes.
 - `go test ./cmd/zenchron -run TestSettledRunsAreArchivedAndStayResolvable -count=1`: the outcome survives archiving
   and restart.
+- `go test ./cmd/zenchron -run 'TestRecurringRepositoryFailuresReachThePlanner|TestFailureLessonsNeedRecurrence' -count=1`:
+  a recurring failure reaches the planner prompt; an isolated one and another repository's do not.
 - `go test ./cmd/zenchron -run 'TestAgentRouting|TestRouting' -count=1`: eligibility before ranking, version-bound evidence,
   unknown cost, cold start, provider fallback, reviewer independence, role validation, access, total order, and
   product budgets (run cap, remaining budget, unknown cost, live, archived and last-month runs).
