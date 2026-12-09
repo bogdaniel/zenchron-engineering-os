@@ -48,8 +48,9 @@ agent profile for a role on a project. It recommends only; plan assignments and 
   also run sandboxed commands; a reviewer is never the agent named in `independent_of`.
 - Excluded candidates are listed with every reason, so a fallback is explained: when the preferred provider signs
   out, the next eligible agent ranks first.
-- Only eligible candidates with at least `limited` evidence are ranked: first-attempt success rate, then mean cost
-  per run when both costs are fully `known`, then median active time. Evidence comes only from the provider version
+- Only eligible candidates with at least `limited` evidence are ranked, in one total order: first-attempt success
+  rate, then cost state (`known` before `partial` before `unknown`), then mean cost per run between fully known
+  costs, then median active time, then name. Evidence comes only from the provider version
   the worker runs now. Eligible candidates with `insufficient` evidence are listed unranked.
 - `cost_state` is `known`, `partial` or `unknown`; `mean_known_cost_usd` averages only runs that reported a cost,
   and an unknown cost (usual for subscription CLIs) is never converted into a number or treated as cheap.

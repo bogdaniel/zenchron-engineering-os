@@ -134,8 +134,10 @@ func (candidate *routingCandidate) describe(cohort agentCohort) {
 		cohort.FirstAttemptSucceeded, cohort.Runs, cohort.Evidence, candidate.CostState)
 }
 
-// compareCandidates puts eligible candidates with evidence first, best first; cost only breaks ties when both are
-// fully known, so an unknown cost never looks cheap.
+// compareCandidates puts eligible candidates with evidence first, best first, as one lexicographic order so the
+// ranking never depends on input order: first-attempt success, then cost state (known before partial before
+// unknown, so an unknown cost never looks cheap), then mean known cost within fully known costs, then median active
+// time, then name.
 func compareCandidates(a, b routingCandidate) int {
 	rankable := func(candidate routingCandidate) int {
 		switch {
@@ -147,17 +149,16 @@ func compareCandidates(a, b routingCandidate) int {
 		return 2
 	}
 	if order := cmp.Compare(rankable(a), rankable(b)); order != 0 || rankable(a) != 0 {
-		return cmp.Or(order, cmp.Compare(a.Name, b.Name))
+		return cmp.Or(order, cmp.Compare(a.Name, b.Name), cmp.Compare(a.AgentID, b.AgentID))
 	}
-	if order := cmp.Compare(*b.FirstAttemptSuccessRate, *a.FirstAttemptSuccessRate); order != 0 {
-		return order
+	costOrder := map[string]int{costKnown: 0, costPartial: 1, costUnknown: 2}
+	order := cmp.Or(cmp.Compare(*b.FirstAttemptSuccessRate, *a.FirstAttemptSuccessRate),
+		cmp.Compare(costOrder[a.CostState], costOrder[b.CostState]))
+	if order == 0 && a.CostState == costKnown {
+		order = cmp.Compare(*a.MeanKnownCostUSD, *b.MeanKnownCostUSD)
 	}
-	if a.CostState == costKnown && b.CostState == costKnown {
-		if order := cmp.Compare(*a.MeanKnownCostUSD, *b.MeanKnownCostUSD); order != 0 {
-			return order
-		}
-	}
-	return cmp.Or(cmp.Compare(*a.MedianActiveSeconds, *b.MedianActiveSeconds), cmp.Compare(a.Name, b.Name))
+	return cmp.Or(order, cmp.Compare(*a.MedianActiveSeconds, *b.MedianActiveSeconds), cmp.Compare(a.Name, b.Name),
+		cmp.Compare(a.AgentID, b.AgentID))
 }
 
 // agentRouting answers GET /api/v1/projects/{id}/agent-routing?role=producer|reviewer&capabilities=a,b&independent_of=id.
@@ -170,7 +171,9 @@ func (store *workGraphStore) agentRouting(w http.ResponseWriter, r *http.Request
 	}
 	var capabilities []string
 	if raw := strings.TrimSpace(query.Get("capabilities")); raw != "" {
-		capabilities = strings.Split(raw, ",")
+		for _, capability := range strings.Split(raw, ",") {
+			capabilities = append(capabilities, strings.TrimSpace(capability))
+		}
 	}
 	if !validAgentTools(capabilities) {
 		http.Error(w, "capabilities must be known, distinct agent tools", http.StatusBadRequest)

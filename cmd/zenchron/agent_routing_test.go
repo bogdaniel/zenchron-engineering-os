@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,8 +52,8 @@ func TestAgentRoutingRanksOnlyEligibleAgentsByEvidence(t *testing.T) {
 		return result
 	}
 	routed := byID(routeAgents(profiles, worker, "github.com/acme/api", roleProducer, []string{"tests.run"}, "", evaluation))
-	// Equal success: Claude's known cost does not beat Codex's unknown one, so the median and then the name decide.
-	if routed["a2"].Rank == 0 || routed["a1"].Rank == 0 || routed["a2"].CostState != costKnown || routed["a1"].CostState != costUnknown ||
+	// Equal success: the known cost ranks before the unknown one, which is never treated as cheaper.
+	if routed["a2"].Rank != 1 || routed["a1"].Rank != 2 || routed["a2"].CostState != costKnown || routed["a1"].CostState != costUnknown ||
 		routed["a1"].MeanKnownCostUSD != nil || *routed["a2"].MeanKnownCostUSD != 0.2 {
 		t.Fatalf("ranked producers = %+v / %+v", routed["a1"], routed["a2"])
 	}
@@ -93,8 +94,30 @@ func TestAgentRoutingAPIChecksRoleAndAccess(t *testing.T) {
 	if response := harness.callAs(outsider, "GET", path+"?role=producer", ""); response.Code != 404 {
 		t.Fatalf("unreadable project = HTTP %d", response.Code)
 	}
-	response := harness.call("GET", path+"?role=producer&capabilities=code.write", "")
+	response := harness.call("GET", path+"?role=producer&capabilities=code.write,%20tests.run", "")
 	if response.Code != 200 || !strings.Contains(response.Body.String(), `"candidates":[`) {
 		t.Fatalf("routing = HTTP %d %s", response.Code, response.Body.String())
+	}
+}
+
+// The ranking is one total order: shuffled candidates always rank the same way (review of #821).
+func TestRoutingOrderIsIndependentOfInputOrder(t *testing.T) {
+	candidate := func(id string, cost string, mean, median float64) routingCandidate {
+		rate := 0.8
+		result := routingCandidate{AgentID: id, Name: id, Eligible: true, Evidence: evidenceLimited, CostState: cost,
+			FirstAttemptSuccessRate: &rate, MedianActiveSeconds: &median}
+		if cost == costKnown {
+			result.MeanKnownCostUSD = &mean
+		}
+		return result
+	}
+	a, b, c := candidate("a", costKnown, 1, 100), candidate("b", costUnknown, 0, 50), candidate("c", costKnown, 2, 10)
+	for _, input := range [][]routingCandidate{{a, b, c}, {b, c, a}, {c, a, b}, {c, b, a}} {
+		sorted := slices.Clone(input)
+		slices.SortFunc(sorted, compareCandidates)
+		if sorted[0].AgentID != "a" || sorted[1].AgentID != "c" || sorted[2].AgentID != "b" {
+			t.Fatalf("order from %v = %s %s %s", []string{input[0].AgentID, input[1].AgentID, input[2].AgentID},
+				sorted[0].AgentID, sorted[1].AgentID, sorted[2].AgentID)
+		}
 	}
 }
