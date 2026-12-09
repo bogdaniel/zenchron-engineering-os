@@ -119,10 +119,10 @@ Both commands print one result as JSON on stdout; save it under `benchmarks/resu
 
 ## Outstanding
 
-- Every case class has one live sample per arm (2026-12-09). Repeated samples and more fixtures remain outstanding.
-- The committed driver has not yet produced a recorded result; its governed arm covers single-producer cases only.
+- Every case class has one live sample per arm (2026-12-09). Small-fix, coupled-change and security-change also have
+  n=3 repeats (below); the other five cases and more fixtures remain outstanding.
+- The committed driver produced the repeated series below; its governed arm covers single-producer cases only.
 - Supervision minutes and escaped defects are not instrumented; they are recorded by hand or stay unknown.
-
 
 ## Repeated series (2026-12-09, n=3 per arm)
 
