@@ -158,11 +158,12 @@ that exits successfully is therefore not reported as delivered work unless verif
   and bounded: 1,000 bytes per event, 300 stored events per run, 20,000 bytes of final output. The worker buffers at
   most 200 progress events; while a batch is being sent, overflow drops only the oldest events waiting behind it, so
   a failed report can retry its intact batch.
-- A successful execution with changes is committed and verified, then remains a candidate until a person authorizes
-  that exact commit. A failed verification keeps the commit on the local branch and publishes nothing. The publish-only
+- A successful execution with changes is committed and verified, then remains a candidate until that exact commit is
+  authorized: by a person directly, or by a delegate acting under an active product delivery delegation for the
+  repository (`as_delegate`), recorded as `by: delegate:<name>` with `delegated_by: <person>`. A failed verification keeps the commit on the local branch and publishes nothing. The publish-only
   pass requires a clean worktree, checks out and rechecks the exact candidate SHA, and runs configured verification
-  before pushing it. Without configured commands verification is `not_configured`; the person sees that recorded state
-  before authorizing publication. If a publish-only result omits execution result, usage, or provider version, the
+  before pushing it. Without configured commands verification is `not_configured`; whoever authorizes publication sees that
+  recorded state first. If a publish-only result omits execution result, usage, or provider version, the
   control plane preserves the values already recorded for the execution instead of replacing them with empty data.
   When it checks out a different authorized SHA, the worker restores the run branch after verification and before push;
   failed verification attempts restoration without resetting or discarding changed files.
@@ -171,8 +172,8 @@ that exits successfully is therefore not reported as delivered work unless verif
   published tip. A dirty worktree fails closed, so recovery never discards uncommitted changes. Reconciliation acquires
   the Git worktree lock first, bounds remote operations by the Git-stage deadline, and can use the owner's SSH agent
   without exposing provider API keys or worker bearer credentials.
-- The control plane creates the pull request with its GitHub credential only after a person authorized and the worker
-  pushed the exact candidate. It is titled after the issue and ends with `Closes #<issue>`. Creation reuses an existing
+- The control plane creates the pull request with its GitHub credential only after the exact candidate was authorized
+  (directly or by a delegate) and the worker pushed the exact candidate. It is titled after the issue and ends with `Closes #<issue>`. Creation reuses an existing
   pull request for the same branch and base only when GitHub reports the authorized candidate SHA as its head.
   An open PR with another head fails closed; a closed PR for an older candidate is skipped so the current candidate can
   receive a new PR. If branch movement causes a newly created PR to return another head, the control plane closes it
@@ -183,7 +184,7 @@ that exits successfully is therefore not reported as delivered work unless verif
   closed PR.
 - A change request from the dashboard, one delivered by a [GitHub webhook](github-webhooks.md), or one imported
   from GitHub with `sync-reviews`, queues another attempt on the
-  same branch and worktree. The new candidate remains local until a person authorizes its exact SHA; the next
+  same branch and worktree. The new candidate remains local until its exact SHA is authorized, directly or by a delegate; the next
   publish-only pass updates the existing pull request. A run has at most three execution attempts; a run with an
   existing PR can use one additional publish-only claim after a changed candidate is explicitly authorized. When
   several change requests are imported at once, all are kept and the newest queues the attempt.
