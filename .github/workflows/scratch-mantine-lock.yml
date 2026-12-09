@@ -1,0 +1,36 @@
+name: Generate Mantine 9.9.0 lockfile (scratch)
+on:
+  push:
+    branches:
+      - scratch/mantine-lock-990
+permissions:
+  contents: read
+jobs:
+  lockfile:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Generate synchronized Mantine lock
+        run: |
+          cp package-lock.json "$RUNNER_TEMP/old-package-lock.json"
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-exact @mantine/charts@9.9.0 @mantine/core@9.9.0 @mantine/form@9.9.0 @mantine/hooks@9.9.0 @mantine/spotlight@9.9.0
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const before = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/old-package-lock.json', 'utf8'));
+          const after = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'));
+          const manifest = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          const changes = {};
+          for (const key of new Set([...Object.keys(before.packages), ...Object.keys(after.packages)])) {
+            if (JSON.stringify(before.packages[key]) !== JSON.stringify(after.packages[key])) changes[key] = after.packages[key] ?? null;
+          }
+          console.log('LOCK_DELTA ' + JSON.stringify({ manifest, changes }));
+          JS
