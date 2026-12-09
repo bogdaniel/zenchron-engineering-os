@@ -22,15 +22,16 @@ func TestClaimRecordsContextIdentityAndFindingsChangeIt(t *testing.T) {
 		Verification: workerapi.VerificationFailed, TerminationReason: workerapi.TerminationVerification, Error: "Verification failed."})
 	second := harness.claimUnit("api")
 	run, _ := harness.store.get(first.ID)
-	if len(run.AttemptLog) != 2 || run.AttemptLog[0].ContextBytes != len(first.Prompt) ||
-		run.AttemptLog[1].ContextBytes != len(second.Prompt) || len(run.AttemptLog[0].ContextDigest) != 64 ||
+	// The digest covers the prompt and the profile text the worker receives, so the size exceeds the prompt alone.
+	if len(run.AttemptLog) != 2 || run.AttemptLog[0].ContextBytes <= len(first.Prompt) ||
+		run.AttemptLog[1].ContextBytes <= len(second.Prompt) || len(run.AttemptLog[0].ContextDigest) != 64 ||
 		run.AttemptLog[0].ContextDigest == run.AttemptLog[1].ContextDigest {
 		t.Fatalf("attempt context identities = %+v", run.AttemptLog)
 	}
 	measured := deliveryMeasurements{}
 	graph := harness.graph()
 	measured.sumContext(graph, map[string]agentRun{run.ID: run})
-	if measured.ContextBytes == nil || *measured.ContextBytes != int64(len(first.Prompt)+len(second.Prompt)) ||
+	if measured.ContextBytes == nil || *measured.ContextBytes != int64(run.AttemptLog[0].ContextBytes+run.AttemptLog[1].ContextBytes) ||
 		measured.AttemptsWithContext != 2 || measured.RepeatedContexts != 0 {
 		t.Fatalf("context measurement = %+v", measured)
 	}
@@ -50,5 +51,18 @@ func TestContextMeasurementCountsRepeatsAndGaps(t *testing.T) {
 	if *measured.ContextBytes != 200 || measured.RepeatedContexts != 1 || measured.AttemptsWithContext != 2 ||
 		!strings.Contains(strings.Join(measured.Unknown, ","), "context_bytes_for_some_attempts") {
 		t.Fatalf("measurement = %+v", measured)
+	}
+}
+
+// Recording for an attempt that is no longer current changes nothing, so the measurement stays missing, not invented.
+func TestContextIdentityIsNotRecordedForAStaleAttempt(t *testing.T) {
+	harness := newGraphHarness(t)
+	harness.start(harness.reviewedPlan())
+	command := harness.claimUnit("api")
+	before, _ := harness.store.get(command.ID)
+	harness.store.recordContext(command.ID, command.Attempts+1, "other prompt", workerapi.AgentProfile{})
+	after, _ := harness.store.get(command.ID)
+	if after.AttemptLog[len(after.AttemptLog)-1].ContextDigest != before.AttemptLog[len(before.AttemptLog)-1].ContextDigest {
+		t.Fatalf("a stale attempt overwrote the context identity: %+v", after.AttemptLog)
 	}
 }

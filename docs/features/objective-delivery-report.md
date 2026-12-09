@@ -122,11 +122,12 @@ flowchart LR
     was created between the previous attempt's start and its own start.
   - `input_tokens` and `output_tokens`: sums from runs that have usage; `runs_with_usage` shows coverage. Missing
     usage for some runs is listed in `measurements.unknown`.
-  - `context_bytes`: total size of the prompts Zenchron compiled for the graph's attempts, measured apart from provider
+  - `context_bytes`: total size of the context Zenchron sent for the graph's attempts (task prompt and agent profile
+    as serialized in the worker command), measured apart from provider
     tokens (which also count what the provider reads on its own); `attempts_with_context` is coverage and
     `repeated_contexts` counts attempts that received byte-identical context to an earlier attempt of the same unit.
-    Each attempt in a run's `attempt_log` carries `context_digest` (SHA-256) and `context_bytes`; a changed base,
-    finding, requirement or knowledge revision changes the digest. Attempts claimed before this was recorded make it
+    Each attempt in a run's `attempt_log` carries `context_digest` (SHA-256) and `context_bytes`; any change to what
+    the worker receives (a new finding, handoff, base, instruction pack or persona) changes the digest. Attempts claimed before this was recorded make it
     `context_bytes` or `context_bytes_for_some_attempts` in `unknown`.
   - `cost_usd`: sum from runs that reported a cost; `runs_with_cost` shows coverage. Missing cost for some runs is
     listed in `measurements.unknown`.

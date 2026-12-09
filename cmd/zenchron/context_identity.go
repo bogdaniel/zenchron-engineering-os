@@ -3,20 +3,32 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"log"
 	"net/http"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
-// recordContext stores the identity of the prompt sent for attempt. A failure to record is logged, not fatal: the
-// worker already holds the lease, and the measurement is reported as missing rather than invented.
-func (store *agentRunStore) recordContext(runID string, attempt int, prompt string) {
-	sum := sha256.Sum256([]byte(prompt))
+// recordContext stores the identity of what the worker receives as context for attempt: the task prompt and the agent
+// profile (system and goal prompts, instruction packs, persona), as serialized in the command. A failure to record is
+// logged, not fatal: the worker already holds the lease, and the measurement is reported as missing rather than invented.
+func (store *agentRunStore) recordContext(runID string, attempt int, prompt string, profile workerapi.AgentProfile) {
+	content, err := json.Marshal(struct {
+		Prompt  string                 `json:"prompt"`
+		Profile workerapi.AgentProfile `json:"profile"`
+	}{prompt, profile})
+	if err != nil {
+		log.Printf("record context identity of run %s attempt %d: %v", runID, attempt, err)
+		return
+	}
+	sum := sha256.Sum256(content)
 	_, status, message := store.update(runID, func(item *agentRun) (int, string) {
 		last := len(item.AttemptLog) - 1
 		if last < 0 || item.AttemptLog[last].Attempt != attempt {
 			return http.StatusConflict, "the attempt is no longer current"
 		}
-		item.AttemptLog[last].ContextDigest, item.AttemptLog[last].ContextBytes = hex.EncodeToString(sum[:]), len(prompt)
+		item.AttemptLog[last].ContextDigest, item.AttemptLog[last].ContextBytes = hex.EncodeToString(sum[:]), len(content)
 		return 0, ""
 	})
 	if status != 0 {

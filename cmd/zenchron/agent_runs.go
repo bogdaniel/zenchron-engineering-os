@@ -162,8 +162,8 @@ type agentRunAttempt struct {
 	Status            string     `json:"status,omitempty"`
 	TerminationReason string     `json:"termination_reason,omitempty"`
 	CommitSHA         string     `json:"commit_sha,omitempty"`
-	// ContextDigest and ContextBytes identify the prompt Zenchron compiled for this attempt (#276): its SHA-256 and size.
-	// Equal digests mean identical context; a changed base, requirement, finding or knowledge revision changes it.
+	// ContextDigest and ContextBytes identify the context Zenchron sent for this attempt (#276): the SHA-256 and size of
+	// the task prompt and agent profile as serialized in the command. Equal digests mean identical context.
 	// Measured apart from provider-reported tokens, which also count what the provider reads on its own.
 	ContextDigest string `json:"context_digest,omitempty"`
 	ContextBytes  int    `json:"context_bytes,omitempty"`
@@ -533,9 +533,8 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	prompt := agentRunPrompt(selected) + store.graphs.runContext(selected) + store.stories.discoveryContext(selected.ID)
-	store.recordContext(selected.ID, selected.Attempts, prompt)
 	profile := selected.Profile
-	writeJSON(w, http.StatusOK, workerapi.AgentRunCommand{
+	command := workerapi.AgentRunCommand{
 		ID: selected.ID, ProjectID: selected.ProjectID, Branch: selected.Branch, BaseBranch: selected.BaseBranch,
 		Repository: selected.Repository, StartCommit: selected.StartCommit, VerifySource: selected.VerifySource,
 		AdmitCommit: selected.AdmitCommit,
@@ -554,7 +553,9 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 					Responsibilities: persona.Responsibilities, Instructions: persona.Instructions,
 					Behavior: persona.Behavior, ReviewSpecialization: persona.ReviewSpecialization, Version: persona.Version}
 			}()},
-	})
+	}
+	store.recordContext(selected.ID, selected.Attempts, command.Prompt, command.Profile)
+	writeJSON(w, http.StatusOK, command)
 }
 
 func (store *agentRunStore) publicationCommit(run agentRun) string {
