@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -190,12 +193,64 @@ func TestCheckGoModRejectsLocalReplacementsAndBogusVersions(t *testing.T) {
 		{"module m\ngo 1.22\nreplace a.com/x => ..\n", true},
 	}
 	for _, c := range cases {
-		err := checkGoMod(c.goMod, "go1.27.4")
+		err := checkGoMod(c.goMod, "go1.27.4", "go1.27.4")
 		if rejected := errors.Is(err, errVMInputRejected); rejected != c.rejected {
 			t.Errorf("%q: %v, want rejected %t", c.goMod, err, c.rejected)
 		}
 	}
-	if err := checkGoMod("module m\ngo 1.99\n", "go1.27.4"); !errors.Is(err, errVerificationVMUnavailable) {
+	if err := checkGoMod("module m\ngo 1.99\n", "go1.27.4", "go1.27.4"); !errors.Is(err, errVerificationVMUnavailable) {
 		t.Errorf("a newer valid go directive = %v, want the VM reported unavailable", err)
 	}
+	// The image has the Go the candidate needs, but the worker's own go, which reads go.mod to download, is older:
+	// that is this machine's limit, not the candidate's mistake.
+	if err := checkGoMod("module m\ngo 1.26\n", "go1.27.4", "go1.25.3"); !errors.Is(err, errVerificationVMUnavailable) ||
+		errors.Is(err, errVMInputRejected) {
+		t.Errorf("a directive newer than the worker's go = %v, want the VM reported unavailable", err)
+	}
+	if err := checkGoMod("module m\ngo 1.25\n", "go1.27.4", "go1.25.3"); err != nil {
+		t.Errorf("a directive the worker's go supports = %v", err)
+	}
+}
+
+// A proxy may relay the module origin's network error in a 404 body. The candidate chooses that origin, so the text
+// must not make it the environment's fault: the worker's own probe finds the proxy and checksum database reachable.
+func TestVerificationVMRelayedOriginNetworkErrorFailsTheCandidate(t *testing.T) {
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			io.WriteString(w, "proxy")
+			return
+		}
+		http.Error(w, "not found: nonexistent.invalid/x@v1.0.0: unrecognized import path \"nonexistent.invalid/x\": "+
+			"https fetch: Get \"https://nonexistent.invalid/x?go-get=1\": dial tcp: lookup nonexistent.invalid: no such host",
+			http.StatusNotFound)
+	}))
+	t.Cleanup(relay.Close)
+	previous := goModuleProxy
+	goModuleProxy = relay.URL
+	t.Cleanup(func() { goModuleProxy = previous })
+	fixture := newVMFixture(t, verificationRunID, map[string]string{
+		"go.mod": "module probe\n\ngo 1.22\n\nrequire nonexistent.invalid/x v1.0.0\n"})
+	status, err := fixture.verify(context.Background(), 2*time.Minute, []string{"true"})
+	events := strings.Join(fixture.events, "\n")
+	if err != nil || status != workerapi.VerificationFailed || !strings.Contains(events, "no such host") {
+		t.Fatalf("verification = %q, %v; want the candidate failed with the relayed error: %s", status, err, events)
+	}
+	fixture.requireGuestGone(t)
+}
+
+// When the worker itself cannot reach the module source, the failure is the environment's.
+func TestVerificationVMUnreachableProxyIsAWorkerError(t *testing.T) {
+	closed := httptest.NewServer(http.NotFoundHandler())
+	url := closed.URL
+	closed.Close()
+	previous := goModuleProxy
+	goModuleProxy = url
+	t.Cleanup(func() { goModuleProxy = previous })
+	fixture := newVMFixture(t, verificationRunID, map[string]string{
+		"go.mod": "module probe\n\ngo 1.22\n\nrequire golang.org/x/text v0.14.0\n"})
+	status, err := fixture.verify(context.Background(), 2*time.Minute, []string{"true"})
+	if err == nil || status != "" {
+		t.Fatalf("verification = %q, %v; want a worker error: %s", status, err, strings.Join(fixture.events, "\n"))
+	}
+	fixture.requireGuestGone(t)
 }
