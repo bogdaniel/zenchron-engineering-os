@@ -100,7 +100,8 @@ export function WorkflowOverview({ mobile = false, workflowID, designPreview = f
           <ReactFlow
             nodes={nodes} edges={edges} nodeTypes={flowNodeTypes} fitView={!mobile} minZoom={mobile ? 0.9 : 0.15}
             maxZoom={0.9} defaultViewport={mobile ? { x: 18, y: 8, zoom: 0.9 } : undefined}
-            fitViewOptions={{ padding: 0.015 }}
+            // React Flow 13 uses pixels for numeric padding; preserve the v12 fractional inset.
+            fitViewOptions={{ padding: '0.739%' }}
             nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} panOnDrag={false}
             zoomOnScroll={false} zoomOnPinch={false} attributionPosition="bottom-left"
           >
