@@ -245,6 +245,9 @@ func runVerification(
 		output := &tailBuffer{limit: verificationOutputTail}
 		command := workspace.owner.command(verifyCtx, arguments)
 		command.Dir, command.Env = workspace.path, workspace.environment
+		if workspace.tempDir != "" {
+			command.Env = append(slices.Clone(command.Env), "TMPDIR="+workspace.tempDir, "TMP="+workspace.tempDir, "TEMP="+workspace.tempDir)
+		}
 		command.Stdout, command.Stderr = output, output
 		sweep, err := workspace.owner.start(command)
 		if err == nil {

@@ -212,7 +212,8 @@ func TestWorkGraphReportMeasuresACompletedRun(t *testing.T) {
 	if measured.InputTokens == nil || *measured.InputTokens != 150 || measured.OutputTokens == nil || *measured.OutputTokens != 25 ||
 		measured.CostUSD == nil || *measured.CostUSD != 0.5 || measured.HumanActionsComplete ||
 		!measured.RequiredApprovalsComplete ||
-		!slices.Equal(measured.Unknown, []string{"cost_usd_for_some_runs", "input_tokens_for_some_runs",
+		// No run of this graph reported cached input, so it is unknown rather than zero (#276).
+		!slices.Equal(measured.Unknown, []string{"cached_input_tokens", "cost_usd_for_some_runs", "input_tokens_for_some_runs",
 			"output_tokens_for_some_runs", supervisionMinutes, "unrecorded_human_actions"}) {
 		t.Fatalf("usage and unknown measurements = %s", body)
 	}
@@ -362,7 +363,7 @@ func TestWorkGraphReportOmitsWhatWasNotRecorded(t *testing.T) {
 		}
 	}
 	measured := report.Measurements
-	unknown := []string{"cost_usd", "input_tokens", "output_tokens", supervisionMinutes, "wall_clock_seconds"}
+	unknown := []string{"cached_input_tokens", "cost_usd", "input_tokens", "output_tokens", supervisionMinutes, "wall_clock_seconds"}
 	unknown = append(unknown, "unrecorded_human_actions")
 	slices.Sort(unknown)
 	if !slices.Equal(measured.Unknown, unknown) {
