@@ -194,13 +194,13 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
           <Menu.Dropdown>{dateRanges.map((days) => <Menu.Item key={days}
             onClick={() => source.dateRange?.choose(days)}>Last {days} Days</Menu.Item>)}</Menu.Dropdown>
         </Menu>
-        <Menu withinPortal position="bottom-end" middlewares={{ flip: true, shift: true, size: { padding: 8 } }}>
+        <Menu withinPortal position="bottom-end">
           <Menu.Target><Button className="reviews-filter reviews-preview-filter" variant="surface" aria-label="Review repository"
             disabled={source.repositories.length < 2}
             title={source.repositories.length < 2 ? 'No other GitHub repository is connected' : undefined}>
             {source.repositoryLabel} <IconChevronDown size={13} />
           </Button></Menu.Target>
-          <Menu.Dropdown className="reviews-repository-menu">{source.repositories.map((repository) => <Menu.Item key={repository.value}
+          <Menu.Dropdown>{source.repositories.map((repository) => <Menu.Item key={repository.value}
             onClick={() => {
               source.chooseRepository(repository.value);
               setSelectedNumbers({ 'pull-requests': null, issues: null });
