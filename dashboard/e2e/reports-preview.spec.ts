@@ -120,7 +120,7 @@ test('local Reports mock renders its fixture without protected reads or exports'
   await expect(page.locator('.reports-page')).toHaveClass(/reports-design-preview/);
   await expect(page.locator('.reports-page')).toHaveAttribute('data-preview', 'mock');
   await expect(page.getByRole('button', { name: 'Search pages' })).toHaveText('Search Zenchron…');
-  await expect(page.locator('.reports-scope-bar [data-position="left"] svg')).toHaveCount(5);
+  await expect(page.locator('.reports-scope-bar .reports-scope-field-section[data-position="left"] svg')).toHaveCount(5);
   await expect(page.locator('.reports-page .mantine-Select-section[data-position="right"] .tabler-icon-chevron-down')).toHaveCount(6);
   await expect(page.locator('.reports-metric')).toHaveCount(7);
   await expect(page.locator('.reports-metric').nth(0)).toContainText('42');

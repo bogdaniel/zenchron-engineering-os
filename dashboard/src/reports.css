@@ -22,13 +22,13 @@
   line-height: 1.2;
 }
 .reports-scope-label svg { color: #bd8aff; }
-.reports-scope-bar .mantine-Input-label {
+.reports-scope-field-label {
   margin-bottom: 3px;
   color: #a9a5b9;
   font-size: var(--metric-detail-size);
   line-height: 1.1;
 }
-.reports-scope-bar .mantine-Input-input {
+.reports-scope-field-input {
   height: 26px;
   min-height: 26px;
   border-color: #353149;
@@ -37,7 +37,7 @@
   font-size: var(--metric-label-size);
   line-height: 1;
 }
-.reports-scope-bar .mantine-Input-section[data-position='left'] { color: #a49caf; }
+.reports-scope-field-section[data-position='left'] { color: #a49caf; }
 .reports-scope-actions {
   display: flex;
   align-items: center;
@@ -45,15 +45,9 @@
   padding-bottom: 1px;
 }
 .reports-preview-scope-status { margin: -6px 2px 10px; color: #a9a2b8; font-size: 10px; }
-.reports-apply-filters.mantine-Button-root {
-  min-height: 31px;
-  padding-inline: 10px;
-  border: 1px solid #8050cc;
-  color: white;
-  background: linear-gradient(100deg, #8e48df, #6033bf);
-  font-size: var(--metric-label-size);
-}
-.reports-reset-filters.mantine-Button-root {
+/* Apply's colours come from the theme's glow variant; Reset keeps Mantine's subtle variant in the muted label tone. */
+.reports-apply-filters { --button-height: 31px; --button-padding-x: 10px; --button-fz: var(--metric-label-size); }
+.reports-scope-actions .reports-reset-filters {
   min-height: 31px;
   padding-inline: 5px;
   color: #aaa5b9;
@@ -124,8 +118,8 @@
 .reports-percentiles button:disabled { cursor: not-allowed; opacity: .55; }
 .reports-percentiles button:focus-visible { outline: 2px solid #c491ff; outline-offset: 2px; }
 .acceptance-panel .reports-panel-heading h3 { font-size: 14px; letter-spacing: -.5px; }
-.reports-insight-filter.mantine-Select-root { width: 122px; flex: 0 0 auto; }
-.reports-insight-filter .mantine-Select-input { min-height: 24px; height: 24px; border-color: #38324c; background: #1b1928; font-size: 8px; }
+.reports-insight-filter { width: 122px; flex: 0 0 auto; }
+.reports-insight-filter-input { min-height: 24px; height: 24px; border-color: #38324c; background: #1b1928; font-size: 8px; }
 .report-summary-table-wrap { overflow-x: auto; }
 .report-summary-table-wrap:focus-visible { outline: 2px solid #bd8aff; outline-offset: 2px; border-radius: 4px; }
 .report-summary-table {
@@ -188,18 +182,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.downloadable-report-button.mantine-Button-root {
-  width: 24px;
-  height: 24px;
-  min-height: 24px;
-  padding: 0;
-  border: 1px solid #46375c;
-  border-radius: 5px;
-  color: #d8c1fa;
-  background: #211a2c;
-}
-.downloadable-report-button.mantine-Button-root:hover { color: white; background: #3a2753; }
-.downloadable-report-button.mantine-Button-root:disabled { color: #625d6b; background: transparent; }
+/* Colours come from the theme's accent variant (dimmed when no download exists); this sets the square size. */
+.downloadable-report-button { --button-height: 24px; --button-padding-x: 0; --button-radius: 5px; width: 24px; }
 .reports-outcomes-layout {
   display: flex;
   min-height: 122px;
