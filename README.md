@@ -75,6 +75,8 @@ Feature docs:
 - [Workflow Builder](docs/features/workflow-builder.md)
 - [Review workspace](docs/features/review-workspace.md)
 - [Agent profiles](docs/features/agent-profiles.md)
+- [Leverage benchmark](docs/features/leverage-benchmark.md)
+- [Agent evaluation](docs/features/agent-evaluation.md)
 - [Agent run queue](docs/features/agent-run-queue.md)
 - [Issue to pull request with Codex and Claude Code](docs/features/issue-to-pull-request.md)
 - [Worker enrollment and project access](docs/features/worker-enrollment-and-project-access.md)
@@ -88,6 +90,14 @@ Feature docs:
 - [GitHub webhooks: reviews and CI results](docs/features/github-webhooks.md)
 - [Objective orchestration: plan, parallel agents, review, integration, one pull request](docs/features/objective-orchestration.md)
 - [Objective delivery report](docs/features/objective-delivery-report.md)
+
+Product Workspace Live exposes read-only engineering projections: `GET /api/v1/products/{id}/repository-intelligence`
+returns access-filtered repository models with availability, freshness, architecture source URLs and truncation flags;
+`GET /api/v1/products/{id}/engineering-knowledge` returns access-filtered findings and resolved decisions of finished
+WorkGraphs and regression obligations, with limits, per-collection truncation, and a completeness flag that names
+missing, unreadable or unread archived graphs (incomplete coverage still returns the records that were read). Repos and Knowledge render the projections with
+explicit unavailable, loading, empty, error/denied and incomplete states. Mock makes neither request and shows an
+unavailable note. See the [Product Workspace feature diagram](docs/features/product-workspace.md).
 
 See [One dashboard, two data modes](docs/architecture/dashboard-modes.md) for how Mock and Live share one layout,
 [Dashboard reconciliation matrix](docs/architecture/dashboard-reconciliation.md) for the current route, reference,
@@ -109,10 +119,14 @@ python3 scripts/check_file_sizes.py
 go test ./cmd/zenchron \
   -run 'TestWorkerHeartbeat|TestWorktree' \
   -count=1
+go test ./cmd/zenchron \
+  -run 'TestRepositoryIntelligence|TestEngineeringKnowledge' \
+  -count=1
 go test ./cmd/zenchron-worker \
   -run 'TestSendHeartbeatUsesWorkerEndpoint|TestDiscoverProjects|TestRepositoryLocator|TestGitRemoteScrubsCredentials|TestPrepareWorktree|TestCLI|TestLongCommandKeepsWorkerPresenceAlive' \
   -count=1
 (cd dashboard && npm run typecheck)
+(cd dashboard && npm run test:e2e -- e2e/workspace-intelligence.spec.ts)
 (cd dashboard && npm run test:e2e -- e2e/overview.spec.ts e2e/home.spec.ts \
   --grep 'dashboard displays|mobile overview|overview lists only agent runs|Projects page shows|agent run branches|Reviews page|workflow graph can be edited|Objectives dashboard fits|objectives can be created|agent profiles')
 ```

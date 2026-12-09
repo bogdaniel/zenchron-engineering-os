@@ -1,10 +1,12 @@
 import { defineConfig } from '@playwright/test';
+import { e2eWorktreesRoot } from './e2e/worktrees-root.mjs';
 
 const environment = (
   globalThis as typeof globalThis & { process?: { env?: Record<string, string | undefined> } }
 ).process?.env ?? {};
 const dashboardPort = Number(environment.ZENCHRON_E2E_DASHBOARD_PORT) || 4173;
 if (dashboardPort === 8080) throw new Error('E2E dashboard port conflicts with the managed installation');
+const worktreesRoot = e2eWorktreesRoot(environment, dashboardPort);
 // The worker finds `codex` here first: a deterministic fake CLI, so runs use the real CLI process path.
 const fakeCLIDirectory = decodeURIComponent(new URL('./e2e/fake-cli', import.meta.url).pathname);
 
@@ -41,7 +43,7 @@ export default defineConfig({
         ZENCHRON_CONTROL_PLANE_URL: 'http://127.0.0.1:8083',
         ZENCHRON_WORKER_NAME: 'playwright-worker',
         ZENCHRON_PROJECTS_ROOT: '.playwright-state/projects',
-        ZENCHRON_WORKTREES_ROOT: '.playwright-state/worktrees',
+        ZENCHRON_WORKTREES_ROOT: worktreesRoot,
         // A product worker verifies candidates; without verify commands integrating plans are refused (#703).
         ZENCHRON_WORKER_CONFIG: 'dashboard/e2e/worker.json',
         PATH: `${fakeCLIDirectory}:${environment.PATH ?? ''}`,
