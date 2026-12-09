@@ -46,7 +46,8 @@ sequenceDiagram
     W->>R: npm ci --ignore-scripts from the base commit's lockfiles into <root>-npm-caches/<project id>
     W->>T: Run the coding CLI with GIT_DIR=<run id>.git and the offline npm cache, under deny patterns for other runs
     W->>T: Rewrite .git from the checkout's record, then diff and commit in the checkout's worktree
-    W->>T: Remove <run id>.git; run verification
+    W->>R: Copy the run and base branches again, with the candidate commit, into <root>/<run id>.git
+    W->>T: Run verification with GIT_DIR=<run id>.git (macOS: under a Seatbelt profile); remove <run id>.git
     W->>R: git worktree unlock
     W->>C: PUT /api/v1/workers/{id}/agent-runs/{run id} (result, attempt)
     D->>C: GET /api/v1/agent-runs
@@ -107,6 +108,24 @@ sequenceDiagram
   the root: a self-test holds a lock file `<root>/<id>.self-test` beside its directory while it runs, and cleanup
   removes only directories whose lock file it can take. Nothing inside a run's location can mark it as a self-test. No network is opened for the agent. Node.js
   installed inside the home directory (nvm) cannot start in the sandbox; the run then reports that in its events.
+- **Verification filesystem.** On macOS the worker runs each verification command as `sandbox-exec -p <profile>`
+  (`cmd/zenchron-worker/verification_sandbox.go`). The profile denies reads of confidential roots and other runs'
+  locations, allows writes only to the worktree, the run's temporary directory and `/dev`, and denies writes to the
+  trusted read paths and the checkout's Git metadata, so verification cannot amend the candidate, write a ref, or plant
+  a hook. Verify commands run with `GIT_DIR=<run id>.git` and `GIT_WORK_TREE=<worktree>`: just before verification the
+  worker copies the run and base branches, now holding the committed candidate, into the agent Git directory again, and
+  removes it afterwards. Git status, log and diff work there; the copy has no remote, no checkout configuration and no
+  other objects. For a publication its HEAD is the authorized candidate, even when the branch has moved past it.
+  Verification may read it, not write it. The checkout's whole `.git` stays unreadable, and so does its common Git
+  directory (found with `git -C <checkout> rev-parse --git-common-dir`) when the checkout is a linked worktree.
+  `GIT_CONFIG_GLOBAL=/dev/null`, because the global configuration is in the denied home directory. `GOCACHE` points into the run's temporary directory. The
+  only network rules deny connections to the launchd per-session listener sockets
+  (`/private/tmp/com.apple.launchd.*/Listeners` and `/private/var/run/com.apple.launchd.*/Listeners`) and to every
+  `SSH_AUTH_SOCK` path in the worker's or the run's environment; all other verification networking is unchanged. The
+  keychain Mach services (`com.apple.SecurityServer`, `com.apple.securityd*`) are denied. On macOS without
+  `sandbox-exec`, or when the profile cannot be built, the run ends as `worker_error` ("The isolated verification
+  environment is unavailable or could not be prepared."); verification never runs unconfined there. Outstanding: on
+  Linux verification still runs unconfined (#815).
 - **Creation.** `prepareWorktree` is called only from the run pipeline. It validates the run branch and base branch
   with `git check-ref-format`, then runs `git worktree add`. A worktree that already exists on the run branch is
   reused, so a follow-up attempt (retry, or request-changes) continues in the same checkout. If cleanup removed the
@@ -178,6 +197,25 @@ sequenceDiagram
   on the run branch in the checkout), the same after a worker restart, the move from the old layout, the npm cache
   prepared from the base commit only without registry settings, and the root placement rules. Sandbox isolation is
   verified in [Worker enrollment and project access](worker-enrollment-and-project-access.md).
+- `go test ./cmd/zenchron-worker -run 'TestVerificationProfile|TestIsolatedVerification|TestVerificationCannotModifyTrustedGitMetadata|TestPublishOnlyRunPushesAuthorizedCandidateWhenWorktreeHeadMoves' -count=1`
+  covers the verification profile (its only network rules deny connecting to the launchd listener sockets
+  `/private/tmp/com.apple.launchd.*/Listeners` and `/private/var/run/com.apple.launchd.*/Listeners` and to every
+  `SSH_AUTH_SOCK` path), confidential and other-run files refused under real Seatbelt,
+  a verify command's `commit --amend`, ref write, and hook write denied with the checkout's Git metadata byte-for-byte
+  unchanged (on Linux the test records that verification is not yet confined), and publication pushing exactly the
+  authorized candidate after the harness moves the worktree HEAD during verification.
+- `go test ./cmd/zenchron-worker -run 'TestVerificationCanRunGitInItsWorktree|TestVerificationCannotModifyTrustedGitMetadata' -count=1`
+  runs `git status`, `log` and `diff` as verify commands against the committed candidate, then checks, with Git
+  working, that commit, ref and direct writes to the agent Git copy and to the checkout's `.git` are refused, and that
+  the checkout's `config` and a commit held only by the checkout (`git cat-file`) cannot be read.
+- `go test ./cmd/zenchron-worker -run 'TestPublishVerificationSeesTheAuthorizedCandidateAsHead|TestVerificationCannotReadALinkedWorktreeCheckoutsGitDirectory' -count=1`
+  covers `git rev-parse HEAD` in publication verification equalling the candidate after the branch moved past it, and
+  a linked-worktree checkout's common Git directory refused to verification while Git still works.
+- `go test ./cmd/zenchron-worker -run 'TestVerificationOnMacOS|TestIsolatedVerificationCannot' -count=1` covers macOS
+  without `sandbox-exec` reported unavailable, real Unix listeners at an `SSH_AUTH_SOCK` path and at a
+  launchd-style `Listeners` path refused from verification but reachable outside it, and a keychain lookup for a
+  nonexistent item refused by the sandbox. `security` exits 44 in both cases; only the sandboxed run prints
+  "One or more parameters passed to a function were not valid", which is how the test tells them apart.
 - `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep "agent run branches"` checks the Projects list at
   1672×941 and 390×844: empty, populated (four rows shown, other checkouts' runs excluded), and failed-to-load states,
   without horizontal page scroll.

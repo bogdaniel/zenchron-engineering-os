@@ -228,25 +228,74 @@ func loadRunLimits() (runLimits, error) {
 	return limits, nil
 }
 
+// verifyCandidate runs verification with Git pointed at a fresh agent Git directory: a copy of the run and base
+// branches with the committed candidate, without the checkout's configuration, remotes or other objects. Verification
+// may read it, not write it, and the checkout's own Git directory stays unreadable (#865).
+func verifyCandidate(
+	ctx context.Context, checkout string, command workerapi.AgentRunCommand, workspace runWorkspace, commands [][]string,
+	timeout time.Duration, emit func(kind, message string),
+) (string, error) {
+	if len(commands) == 0 {
+		return runVerification(ctx, workspace, commands, timeout, emit)
+	}
+	// A linked-worktree checkout keeps its common Git directory outside the checkout; it must be unreadable too.
+	common, err := gitOutput(ctx, "-C", checkout, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "", fmt.Errorf("find the checkout's Git directory: %w", err)
+	}
+	workspace.denyPaths = append(slices.Clone(workspace.denyPaths), strings.TrimSpace(common))
+	defer os.RemoveAll(agentGitDirectory(workspace.path))
+	if err := prepareAgentGitDirectory(ctx, checkout, workspace.path, command.Branch, command.BaseBranch); err != nil {
+		return "", fmt.Errorf("prepare verification's Git directory: %w", err)
+	}
+	// A publication verifies the authorized candidate, which the branch may have moved past or rewritten, so the
+	// candidate is fetched from the trusted checkout before HEAD names it.
+	if command.PublishCommit != "" {
+		if _, err := gitOutput(ctx, "--git-dir="+agentGitDirectory(workspace.path), "fetch", "--quiet", "--no-tags",
+			"--", checkout, command.PublishCommit); err != nil {
+			return "", fmt.Errorf("copy the candidate into verification's Git directory: %w", err)
+		}
+		if _, err := gitOutput(ctx, "--git-dir="+agentGitDirectory(workspace.path), "update-ref", "--no-deref", "HEAD",
+			command.PublishCommit); err != nil {
+			return "", fmt.Errorf("point verification's Git directory at the candidate: %w", err)
+		}
+	}
+	workspace.environment = append(slices.Clone(workspace.environment), agentGitEnvironment(workspace.path)...)
+	workspace.readPaths = append(slices.Clone(workspace.readPaths), agentGitDirectory(workspace.path))
+	return runVerification(ctx, workspace, commands, timeout, emit)
+}
+
 // runVerification executes the operator's commands in the worktree, under the attempt's ownership so
-// they stop with the worker like the provider does. Every command must exit zero.
+// they stop with the worker like the provider does, and in the isolated verification environment where the
+// machine has one. Every command must exit zero. An error means the environment could not be prepared: that
+// is the worker's failure, never the candidate's.
 func runVerification(
 	ctx context.Context, workspace runWorkspace, commands [][]string, timeout time.Duration,
 	emit func(kind, message string),
-) string {
+) (string, error) {
 	if len(commands) == 0 {
 		emit("verification", "No verification commands are configured for this repository on the worker.")
-		return workerapi.VerificationNotConfigured
+		return workerapi.VerificationNotConfigured, nil
 	}
 	verifyCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	sandbox, err := isolatedVerificationPrefix(workspace)
+	if err != nil {
+		return "", fmt.Errorf("prepare the isolated verification environment: %w", err)
+	}
 	for _, arguments := range commands {
 		label := strings.Join(arguments, " ")
 		output := &tailBuffer{limit: verificationOutputTail}
-		command := workspace.owner.command(verifyCtx, arguments)
+		command := workspace.owner.command(verifyCtx, append(slices.Clone(sandbox), arguments...))
 		command.Dir, command.Env = workspace.path, workspace.environment
 		if workspace.tempDir != "" {
 			command.Env = append(slices.Clone(command.Env), "TMPDIR="+workspace.tempDir, "TMP="+workspace.tempDir, "TEMP="+workspace.tempDir)
+		}
+		if sandbox != nil {
+			// The home directory's Go build cache is denied in the isolated environment.
+			command.Env = append(command.Env, "GOCACHE="+runGoCache(workspace.tempDir))
+			// The global Git configuration lives in the denied home directory, and Git stops when it cannot read it.
+			command.Env = append(command.Env, "GIT_CONFIG_GLOBAL=/dev/null")
 		}
 		command.Stdout, command.Stderr = output, output
 		sweep, err := workspace.owner.start(command)
@@ -256,13 +305,13 @@ func runVerification(
 		}
 		if errors.Is(verifyCtx.Err(), context.DeadlineExceeded) {
 			emit("verification", fmt.Sprintf("timed out after %s: %s", timeout, label))
-			return workerapi.VerificationFailed
+			return workerapi.VerificationFailed, nil
 		}
 		if err != nil {
 			emit("verification", fmt.Sprintf("failed: %s\n%s", label, output.String()))
-			return workerapi.VerificationFailed
+			return workerapi.VerificationFailed, nil
 		}
 		emit("verification", "passed: "+label)
 	}
-	return workerapi.VerificationPassed
+	return workerapi.VerificationPassed, nil
 }

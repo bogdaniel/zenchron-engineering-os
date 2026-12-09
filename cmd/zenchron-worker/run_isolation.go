@@ -17,6 +17,9 @@ const isolationIDAlphabet = "0123456789abcdef"
 // lets it write. Its name starts with the run ID, so other runs' patterns deny it.
 func runTempDirectory(worktree string) string { return worktree + ".tmp" }
 
+// runGoCache is the Go build cache inside a run's temporary directory.
+func runGoCache(temporary string) string { return filepath.Join(temporary, "gocache") }
+
 // agentEnvironment is what the provider's environment adds for a run: its own Git directory, its own
 // temporary directory, and the project's offline npm cache.
 func agentEnvironment(worktree, npmCache string) []string {
@@ -24,7 +27,7 @@ func agentEnvironment(worktree, npmCache string) []string {
 	// Go's build cache defaults to the home directory, which the sandbox denies; inside the run's own temporary directory
 	// it is writable, private to the run and removed with it, so agents can run go build and go test (#815).
 	environment := append(agentGitEnvironment(worktree), "TMPDIR="+temporary, "TMP="+temporary, "TEMP="+temporary,
-		"GOCACHE="+filepath.Join(temporary, "gocache"))
+		"GOCACHE="+runGoCache(temporary))
 	return append(environment, npmOfflineEnvironment(npmCache)...)
 }
 
