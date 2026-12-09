@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds the verification VM base image (docs/architecture/verification-vm.md) from pinned, checksummed official
 # downloads: the Ubuntu 24.04 arm64 cloud kernel and root filesystem, Go and Node.js for linux-arm64. The image is
-# assembled inside a vfkit guest with no network device; the result is read-only and versioned.
+# assembled inside a vfkit guest with no network device (only disks and serial ports below); the result is read-only
+# and versioned. An existing version is never rebuilt: change anything, including the guest init, and raise VERSION.
 # Usage, from the repository root: scripts/build-verification-image.sh <images directory>
 set -eu
 
@@ -17,6 +18,11 @@ GO_VERSION=go1.27.4
 GO=$GO_VERSION.linux-arm64.tar.gz
 NODE=node-v24.15.0-linux-arm64.tar.xz
 
+VFKIT_VERSION=v0.6.4
+if ! vfkit --version | grep -qx "vfkit version: $VFKIT_VERSION"; then
+	echo "vfkit $VFKIT_VERSION is required, found: $(vfkit --version 2>&1)" >&2
+	exit 1
+fi
 if [ -e "$IMAGE" ]; then
 	echo "$IMAGE exists; images are immutable, raise VERSION for a new one" >&2
 	exit 1
@@ -61,6 +67,7 @@ fi
 echo "$GO_VERSION" > "$BUILD/go-version"
 {
 	echo "zenchron-verify-$VERSION built $(date -u +%Y-%m-%dT%H:%M:%SZ) by $(vfkit --version)"
+	echo "guest init from commit $(git rev-parse HEAD)$(git diff --quiet HEAD -- cmd/zenchron-verify-guest || echo ' with uncommitted changes')"
 	echo "sources:"
 	(cd "$DOWNLOADS" && shasum -a 256 "$KERNEL" "$ROOT" "$GO" "$NODE")
 	echo "outputs:"
