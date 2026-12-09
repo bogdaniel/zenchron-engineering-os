@@ -126,8 +126,8 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 	if definition != nil {
 		plan.WorkflowVersion = definition.Version
 	}
-	plan.RecommendedStrategy, plan.RecommendedStrategyReason = recommendStrategy(len(plan.RequirementRefs),
-		store.runs.repositoryOutcomes(project.GitRemote))
+	outcomes := store.visibleRepositoryOutcomes(access, project.GitRemote)
+	plan.RecommendedStrategy, plan.RecommendedStrategyReason = recommendStrategy(len(plan.RequirementRefs), outcomes)
 	plannerAgentID, plannerGuidance := "", ""
 	switch {
 	case input.Plan != nil && input.PlannerAgentID == "":
@@ -137,7 +137,7 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 			measured := store.productBudget(linkedProduct)
 			budget = &measured
 		}
-		if problems := store.routePlanUnits(input.Plan, project, item.ProductID, profiles, budget); len(problems) > 0 {
+		if problems := store.routePlanUnits(input.Plan, project, item.ProductID, profiles, budget, outcomes); len(problems) > 0 {
 			writeJSON(w, http.StatusBadRequest, map[string][]string{"problems": problems})
 			return
 		}
@@ -392,7 +392,7 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 	project, online := store.runs.registry.onlineProject(plan.ProjectID)
 	worker, _ := store.runs.registry.onlineWorker(project.WorkerID)
 	reviewerProblems := reviewerWorkspaceProblems(worker, plan.planProposal, profiles)
-	proposalProblems := store.approvalProposalProblems(*plan)
+	proposalProblems := store.approvalProposalProblems(*plan, access)
 	_, executing := store.executingPlanLocked(item.ID)
 	problem := ""
 	approved := store.findGraphLocked(plan.GraphID)

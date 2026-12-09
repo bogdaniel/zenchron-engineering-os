@@ -147,3 +147,45 @@ func TestAutoAssignmentAppliesConstraintsBeforeEvidence(t *testing.T) {
 		t.Fatalf("exhausted budget: %v %+v", problems, exhausted.Units)
 	}
 }
+
+// #821 review: runs of an objective the proposer cannot see in the same repository change neither the recommendation
+// nor the routing evidence (and so no assignment or its reason); a visible objective's runs do.
+func TestHiddenObjectivesDoNotInfluenceRecommendationOrRouting(t *testing.T) {
+	harness := newGraphHarness(t)
+	store, repository := harness.store.graphs, "github.com/acme/platform"
+	hiddenProduct := product{ID: strings.Repeat("d", 32), Name: "Hidden", CreatedBy: "mallory",
+		AccessRepositories: map[string]string{"secret": "github.com/acme/secret"}}
+	store.objectives.products.items[hiddenProduct.ID] = hiddenProduct
+	objectives := map[string]objective{
+		"visible": {ID: strings.Repeat("1", 32), CreatedBy: "alice"},
+		"hidden":  {ID: strings.Repeat("2", 32), CreatedBy: "mallory", ProductID: hiddenProduct.ID},
+	}
+	for name, item := range objectives {
+		store.objectives.items[item.ID] = item
+		graphID := strings.Repeat(map[string]string{"visible": "e", "hidden": "f"}[name], 32)
+		store.plans[item.ID] = []objectivePlan{{ObjectiveID: item.ID, Revision: 1, GraphID: graphID}}
+		for index := range 2 {
+			id := name + "-conflict-" + string(rune('a'+index))
+			store.runs.items[id] = agentRun{ID: id, GraphID: graphID, Repository: repository, Status: "failed",
+				TerminationReason: workerapi.TerminationMergeConflict}
+		}
+	}
+	alice := requestAccess{enforced: true, user: "alice", repositories: []string{repository}}
+	outcomes := store.visibleRepositoryOutcomes(alice, repository)
+	if len(outcomes) != 2 {
+		t.Fatalf("alice sees %d outcomes, want only the 2 of her own objective", len(outcomes))
+	}
+	if strategy, reason := recommendStrategy(2, outcomes); strategy != strategySequential || !strings.Contains(reason, "2 recorded runs") {
+		t.Fatalf("recommendation = %s (%s), want sequential from 2 visible conflicts", strategy, reason)
+	}
+	delete(store.objectives.items, objectives["visible"].ID)
+	if outcomes = store.visibleRepositoryOutcomes(alice, repository); len(outcomes) != 0 {
+		t.Fatalf("hidden objective's runs reached alice: %d outcomes", len(outcomes))
+	}
+	if strategy, _ := recommendStrategy(2, outcomes); strategy != strategyParallel {
+		t.Fatalf("hidden conflicts changed the recommendation to %s", strategy)
+	}
+	if evaluation := evaluateAgents(outcomes); len(evaluation.Cohorts) != 0 {
+		t.Fatalf("hidden runs reached routing evidence: %+v", evaluation.Cohorts)
+	}
+}

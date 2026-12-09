@@ -17,10 +17,10 @@ func routedAutomatically(unit planUnit) bool {
 
 // routePlanUnits assigns every unit that left agent_id empty or "auto" through routeAgents, before the plan's
 // assignments are pinned and validated; a unit that names a profile is never changed. Evidence is read only from
-// the plan's own repository, which the proposer was authorized for, so no other repository's outcomes take part.
-// The caller computes budget, if the objective has a product, because only it knows which locks it holds.
+// outcomes, which the caller restricts to runs the proposer may see (visibleRepositoryOutcomes). The caller computes
+// outcomes and budget because only it knows which locks it holds.
 func (store *workGraphStore) routePlanUnits(proposal *planProposal, project projectRecord, productID string,
-	profiles map[string]agentProfile, budget *routingBudget) []string {
+	profiles map[string]agentProfile, budget *routingBudget, outcomes []runOutcome) []string {
 	if !slices.ContainsFunc(proposal.Units, routedAutomatically) {
 		return nil
 	}
@@ -31,7 +31,7 @@ func (store *workGraphStore) routePlanUnits(proposal *planProposal, project proj
 	policy, _ := store.agents.policyFor(productID)
 	evaluation := agentEvaluation{}
 	if !policy.Obligations.DeterministicRouting {
-		evaluation = store.runs.evaluate(requestAccess{enforced: true, user: "routing", repositories: []string{project.GitRemote}})
+		evaluation = evaluateAgents(outcomes)
 	}
 	return assignAutoUnits(proposal, profiles, worker, project.GitRemote, budget, evaluation, policy)
 }
@@ -51,7 +51,58 @@ func (store *workGraphStore) routePlannedUnitsLocked(plan *objectivePlan, produc
 		measured := productBudgetOf(linked, store.productRunsThisMonthLocked(productID))
 		budget = &measured
 	}
-	return store.routePlanUnits(&plan.planProposal, project, productID, profiles, budget)
+	outcomes := store.visibleRepositoryOutcomesLocked(proposerAccess(*plan), plan.Repository)
+	return store.routePlanUnits(&plan.planProposal, project, productID, profiles, budget, outcomes)
+}
+
+// proposerAccess is what a planner plan's proposer may see when it is admitted without a request. No request means
+// no access policy to consult, so it fails closed: the proposer sees the plan's repository and what they created, never
+// more, even if they are an administrator. Without enforcement nobody is recorded and everything is visible.
+func proposerAccess(plan objectivePlan) requestAccess {
+	if plan.CreatedBy == "" {
+		return requestAccess{}
+	}
+	return requestAccess{enforced: true, user: plan.CreatedBy, repositories: []string{plan.Repository}}
+}
+
+// visibleRepositoryOutcomes returns the settled outcomes, live and archived, of WorkGraph runs in repository whose
+// objective access may see, so hidden objectives never change a recommendation, a ranking or its explanation.
+func (store *workGraphStore) visibleRepositoryOutcomes(access requestAccess, repository string) []runOutcome {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	return store.visibleRepositoryOutcomesLocked(access, repository)
+}
+
+// visibleRepositoryOutcomesLocked is visibleRepositoryOutcomes for a caller holding store.mu; it takes the run lock
+// after it.
+func (store *workGraphStore) visibleRepositoryOutcomesLocked(access requestAccess, repository string) []runOutcome {
+	graphIDs := map[string]bool{}
+	for objectiveID, plans := range store.plans {
+		item, exists := store.objectives.get(objectiveID)
+		if !exists || !store.objectives.visible(access, item) {
+			continue
+		}
+		for _, plan := range plans {
+			if plan.GraphID != "" {
+				graphIDs[plan.GraphID] = true
+			}
+		}
+	}
+	store.runs.mu.Lock()
+	defer store.runs.mu.Unlock()
+	var outcomes []runOutcome
+	for _, run := range store.runs.items {
+		if outcome, settled := outcomeOf(run); settled && graphIDs[run.GraphID] && sameRepository(outcome.Repository, repository) {
+			outcomes = append(outcomes, outcome)
+		}
+	}
+	for id, entry := range store.runs.archived {
+		if _, live := store.runs.items[id]; !live && graphIDs[entry.GraphID] && entry.Outcome != nil &&
+			sameRepository(entry.Outcome.Repository, repository) {
+			outcomes = append(outcomes, *entry.Outcome)
+		}
+	}
+	return outcomes
 }
 
 // assignAutoUnits routes producers first, so each reviewer is chosen independent of the producers it judges. Hard

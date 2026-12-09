@@ -95,10 +95,11 @@ func (plan objectivePlan) currentProposalProblems() []string {
 
 // approvalProposalProblems is currentProposalProblems at approval; a plan proposed before recommendations were
 // recorded is judged against the recommendation its facts give now.
-func (store *workGraphStore) approvalProposalProblems(plan objectivePlan) []string {
+// The caller holds store.mu.
+func (store *workGraphStore) approvalProposalProblems(plan objectivePlan, access requestAccess) []string {
 	if plan.RecommendedStrategy == "" {
 		plan.RecommendedStrategy, plan.RecommendedStrategyReason = recommendStrategy(len(plan.RequirementRefs),
-			store.runs.repositoryOutcomes(plan.Repository))
+			store.visibleRepositoryOutcomesLocked(access, plan.Repository))
 	}
 	return plan.currentProposalProblems()
 }
