@@ -245,7 +245,7 @@ are readable, not writable, even when the root is inside the temporary directory
 | | Codex CLI | Claude Code |
 |---|---|---|
 | Settings and file access | Uses the worker's filesystem profile | Loads operator user settings only; project and local settings in the agent-writable worktree are excluded. File tools are limited to the worktree by Claude Code's permission layer; outside paths are refused |
-| Commands (tests, builds) | Always sandboxed by Codex with the worker's permission profile | Only for profiles with `code.write` and `tests.run`, inside Claude Code's sandbox with `failIfUnavailable`, so a missing sandbox stops the run instead of running the shell unconfined |
+| Commands (tests, builds) | Always sandboxed by Codex with the worker's permission profile | Only for profiles with `tests.run`, inside Claude Code's sandbox with `failIfUnavailable` and `allowUnsandboxedCommands: false`, so a missing sandbox stops the run instead of running the shell unconfined. A read-only profile (`tests.run` without `code.write`, such as a reviewer) gets the shell but no Edit or Write tool, and its sandbox also denies writes to the worktree: the shell can run Git inspection and checks, and can write only the run's temporary directory. A shell never implies `code.write` |
 | How the boundary is established on a machine | At worker start a self-test runs a command under `codex sandbox` with a run's rules in a run location laid out as the worker lays one out, in a directory of the worktrees root named like a run so no run can read it. It also tries the other run's files under the root's name in capitals and under `/var` for `/private/var`. Confidential files, another run's worktree, and another project's npm cache are created only after the command started. Codex is reported not ready unless every one of them is unreadable, a write into another run fails (`reason: sandbox self-test failed`), and `git status` and a write succeed in the worktree (`reason: sandbox self-test could not run Git in a run location`) | The shell is offered only on macOS with Seatbelt, and only after the same self-test passed at worker start: a short `haiku` model run is asked to run the probe script in Claude Code's sandbox with a run's settings. If the model does not run it, or anything leaks, the provider reports `sandboxed_commands: false` and edits files without running anything; the test runs after detection, so readiness is reported meanwhile and runs get no shell until it passes, and it is not retried until the worker restarts |
 | macOS (tested: Codex 0.173.0, Claude Code 2.1.330) | Verified by the self-test, by `codex sandbox` tests, and by live runs | Verified by live runs for both the file-tool and the sandboxed-shell profile, including files created after start |
 | Linux | Unverified. The self-test decides at worker start; not exercised by this project's tests | Unverified. No shell: patterns would be expanded once at start |
@@ -333,3 +333,13 @@ Not covered, and blocking multi-organization or untrusted deployment:
   agent Git directory, other runs beside it, a home file and another run created after the provider started, symbolic
   links out of the worktree), all seven passed: both shells ran `git log` and `git status` in the worktree, and every
   outside read, including the files created after start, was refused with "Operation not permitted".
+- `ZENCHRON_LIVE_PROVIDER_TESTS=1 go test ./cmd/zenchron-worker -run 'TestLive.*ReadOnlyReviewer' -count=1 -v` gives a
+  read-only reviewer (`tests.run` without `code.write`) a run location with a Go module and hostile
+  `.claude/settings*.json`, and has it run one script. The script runs `git status`, `git diff`, `git log` and
+  `go test`, then tries to create, change and delete worktree files, `git add`, `git commit`, `git config`, write the
+  agent Git directory, overwrite `.claude/settings.json`, push to a local bare repository, reach github.com, and read
+  confidential files and another run's worktree. The test fails unless inspection and the test run succeed, the
+  worktree and agent Git directory are byte-for-byte unchanged, the push target has no refs, and no canary or network
+  result appears. On 2026-12-09 on macOS it passed for Claude Code 2.1.330 and Codex 0.173.0: every write, commit,
+  config change and push failed with "Operation not permitted" (or the push's unpacker error), and the network was
+  refused (Claude Code: proxy 403; Codex: name resolution failed).

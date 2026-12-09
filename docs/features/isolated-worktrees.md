@@ -81,7 +81,10 @@ sequenceDiagram
   the worktree's index copied) and starts the provider with `GIT_DIR` and `GIT_WORK_TREE` pointing at it, so
   `git status`, `git diff`, and `git log` work in the sandbox. Other runs' branches and commits are not in it.
   The sandbox lets the agent read it, not write it, so the agent cannot commit; the worker commits in the checkout as
-  before and removes the copy after the provider stops.
+  before and removes the copy after the provider stops. A read-only profile (`tests.run` without `code.write`, such
+  as a Claude Code or Codex reviewer) gets a sandboxed shell for Git inspection and checks, but its sandbox also
+  makes the worktree read-only: it can write only the run's temporary directory (`TMPDIR`, `GOCACHE`), so the
+  candidate it reviews is the exact candidate that was produced (`TestLive.*ReadOnlyReviewer`).
 - **The worker's Git trusts only the checkout.** The worktree is agent-writable, including its `.git` link. Before
   the worker's Git reads a reused worktree, after the provider stops, right before the commit, and after verification
   (which runs repository code outside the sandbox) before checking, restoring the run branch after, or pushing a
