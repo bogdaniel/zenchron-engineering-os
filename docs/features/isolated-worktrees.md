@@ -111,12 +111,8 @@ sequenceDiagram
   (`cmd/zenchron-worker/verification_sandbox.go`). The profile denies reads of confidential roots and other runs'
   locations, allows writes only to the worktree, the run's temporary directory and `/dev`, and denies writes to the
   trusted read paths and the checkout's Git metadata, so verification cannot amend the candidate, write a ref, or plant
-  a hook. Git still works in verification: the profile lets it read the parts of the checkout's common Git directory
-  this worktree needs (`objects`, `refs`, `config`, `HEAD`, `packed-refs`, `info`, `worktrees/<run id>`), found
-  from the checkout itself rather than the worktree's `.git` link, plus the metadata (not the listings) of the
-  directories above them. The rest of the checkout, its hooks, and other runs' `worktrees/<id>` stay unreadable,
-  and all of it stays unwritable. `GIT_CONFIG_GLOBAL=/dev/null`, because the global configuration is in the denied
-  home directory. `GOCACHE` points into the run's temporary directory. The
+  a hook. Because the checkout is a confidential root, Git inside verification cannot read the checkout's metadata
+  either, so verify commands that run Git fail on macOS. `GOCACHE` points into the run's temporary directory. The
   only network rules deny connections to the launchd per-session listener sockets
   (`/private/tmp/com.apple.launchd.*/Listeners` and `/private/var/run/com.apple.launchd.*/Listeners`) and to every
   `SSH_AUTH_SOCK` path in the worker's or the run's environment; all other verification networking is unchanged. The
@@ -200,10 +196,6 @@ sequenceDiagram
   a verify command's `commit --amend`, ref write, and hook write denied with the checkout's Git metadata byte-for-byte
   unchanged (on Linux the test records that verification is not yet confined), and publication pushing exactly the
   authorized candidate after the harness moves the worktree HEAD during verification.
-- `go test ./cmd/zenchron-worker -run 'TestVerificationCanRunGitInItsWorktree' -count=1` runs `git status`, `log`,
-  `diff` and `rev-parse` as verify commands; `TestVerificationCannotModifyTrustedGitMetadata` first checks Git works,
-  then that commit, ref and hook writes are refused and that the checkout's files, hooks and another run's worktree
-  metadata cannot be read.
 - `go test ./cmd/zenchron-worker -run 'TestVerificationOnMacOS|TestIsolatedVerificationCannot' -count=1` covers macOS
   without `sandbox-exec` reported unavailable, real Unix listeners at an `SSH_AUTH_SOCK` path and at a
   launchd-style `Listeners` path refused from verification but reachable outside it, and a keychain lookup for a
