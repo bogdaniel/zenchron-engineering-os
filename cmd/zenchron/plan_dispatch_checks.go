@@ -58,8 +58,8 @@ func (proposal *planProposal) ownershipProblems(units map[string]planUnit) []str
 
 // undeclaredOwnershipProblems refuses concurrent producers of a planner's or an operator's plan unless both declare
 // what they own: independence that cannot be checked is not assumed, and the planner orders them with depends_on
-// instead (#54). Checked when such a plan is proposed; its content cannot change afterwards. Plans compiled from a
-// workflow are exempt until the workflow builder can edit a node's owns, so saved workflows keep compiling.
+// instead (#54). Checked when such a plan is proposed and again at approval (currentProposalProblems). Plans compiled
+// from a workflow are exempt until the workflow builder can edit a node's owns, so saved workflows keep compiling.
 func (proposal *planProposal) undeclaredOwnershipProblems() []string {
 	units := make(map[string]planUnit, len(proposal.Units))
 	for _, unit := range proposal.Units {
@@ -77,6 +77,39 @@ func (proposal *planProposal) undeclaredOwnershipProblems() []string {
 		}
 	}
 	return problems
+}
+
+// currentProposalProblems re-runs, against the rules in force now, the proposal-time checks problems() leaves out,
+// so a planner or operator plan proposed before a rule existed cannot bypass it at approval (#817). Plans compiled
+// from a workflow are exempt; compiledParallel keeps their undeclared producers from running concurrently instead.
+func (plan objectivePlan) currentProposalProblems() []string {
+	if plan.WorkflowMode == workflowModeCompiled {
+		return nil
+	}
+	problems := plan.undeclaredOwnershipProblems()
+	if problem := plan.shapeProblem(); problem != "" {
+		problems = append(problems, problem)
+	}
+	return problems
+}
+
+// approvalProposalProblems is currentProposalProblems at approval; a plan proposed before recommendations were
+// recorded is judged against the recommendation its facts give now.
+func (store *workGraphStore) approvalProposalProblems(plan objectivePlan) []string {
+	if plan.RecommendedStrategy == "" {
+		plan.RecommendedStrategy, plan.RecommendedStrategyReason = recommendStrategy(len(plan.RequirementRefs),
+			store.runs.repositoryOutcomes(plan.Repository))
+	}
+	return plan.currentProposalProblems()
+}
+
+// graphParallel is the concurrency a new graph of the plan may use: a compiled plan whose concurrent producers do not
+// both declare owns keeps compiling, but runs one unit at a time, so no unchecked producers run in parallel (#817).
+func (plan objectivePlan) graphParallel() int {
+	if plan.WorkflowMode == workflowModeCompiled && len(plan.undeclaredOwnershipProblems()) > 0 {
+		return 1
+	}
+	return plan.MaxParallel
 }
 
 // sharedOwnedPath returns a path of first that overlaps one of second: the same path, one matching the other's

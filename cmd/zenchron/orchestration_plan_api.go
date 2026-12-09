@@ -126,14 +126,26 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 	if definition != nil {
 		plan.WorkflowVersion = definition.Version
 	}
+	plan.RecommendedStrategy, plan.RecommendedStrategyReason = recommendStrategy(len(plan.RequirementRefs),
+		store.runs.repositoryOutcomes(project.GitRemote))
 	plannerAgentID, plannerGuidance := "", ""
 	switch {
 	case input.Plan != nil && input.PlannerAgentID == "":
 		profiles := store.agentProfiles()
+		var budget *routingBudget
+		if item.ProductID != "" && slices.ContainsFunc(input.Plan.Units, routedAutomatically) {
+			measured := store.productBudget(linkedProduct)
+			budget = &measured
+		}
+		if problems := store.routePlanUnits(input.Plan, project, item.ProductID, profiles, budget); len(problems) > 0 {
+			writeJSON(w, http.StatusBadRequest, map[string][]string{"problems": problems})
+			return
+		}
 		snapshots, pinProblems := pinPlanProfiles(input.Plan, profiles)
 		problems := append(pinProblems, input.Plan.problems(profiles)...)
 		if len(problems) == 0 {
-			problems = input.Plan.undeclaredOwnershipProblems()
+			plan.planProposal = *input.Plan
+			problems = plan.currentProposalProblems()
 		}
 		problems = append(problems, store.agents.policyProblems(item.ProductID, *input.Plan, profiles)...)
 		problems = append(problems, store.runs.admissionProblems(access, *input.Plan, project.GitRemote, item.AdmittedRun)...)
@@ -277,12 +289,15 @@ func (store *workGraphStore) admitPlansLocked() bool {
 			default:
 				plan.planProposal, plan.Status, plan.SourceCommit = *result.Plan, planProposed, run.BaseCommit
 				profiles := store.agentProfiles()
-				plan.ProfileSnapshots, plan.Problems = pinPlanProfiles(&plan.planProposal, profiles)
+				planned, found := store.objectives.get(plan.ObjectiveID)
+				plan.Problems = store.routePlannedUnitsLocked(plan, planned.ProductID, profiles)
+				snapshots, pinProblems := pinPlanProfiles(&plan.planProposal, profiles)
+				plan.ProfileSnapshots, plan.Problems = snapshots, append(plan.Problems, pinProblems...)
 				plan.Problems = append(plan.Problems, plan.planProposal.problems(profiles)...)
 				if len(plan.Problems) == 0 {
-					plan.Problems = plan.planProposal.undeclaredOwnershipProblems()
+					plan.Problems = plan.currentProposalProblems()
 				}
-				if planned, found := store.objectives.get(plan.ObjectiveID); found {
+				if found {
 					plan.Problems = append(plan.Problems, store.agents.policyProblems(planned.ProductID, plan.planProposal, profiles)...)
 					// The repository was access-checked when the plan was proposed; only the admitted run's facts remain.
 					plan.Problems = append(plan.Problems,
@@ -377,6 +392,7 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 	project, online := store.runs.registry.onlineProject(plan.ProjectID)
 	worker, _ := store.runs.registry.onlineWorker(project.WorkerID)
 	reviewerProblems := reviewerWorkspaceProblems(worker, plan.planProposal, profiles)
+	proposalProblems := store.approvalProposalProblems(*plan)
 	_, executing := store.executingPlanLocked(item.ID)
 	problem := ""
 	approved := store.findGraphLocked(plan.GraphID)
@@ -406,6 +422,8 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 			"that worker's worker.json, restart the worker, then approve again"
 	case len(plan.planProposal.problems(profiles)) > 0:
 		problem = "the plan is no longer valid: " + strings.Join(plan.planProposal.problems(profiles), "; ")
+	case len(proposalProblems) > 0:
+		problem = "the plan does not meet the current proposal checks: " + strings.Join(proposalProblems, "; ")
 	case len(reviewerProblems) > 0:
 		problem = "the plan's reviewers cannot work on this worker: " + strings.Join(reviewerProblems, "; ")
 	case len(store.agents.policyProblems(item.ProductID, plan.planProposal, profiles)) > 0:
@@ -436,7 +454,7 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 		PlanHash: plan.Hash, Revision: 1, Status: graphActive, ProjectID: project.ID, ProjectName: project.Name,
 		Repository: project.GitRemote, WorkerID: project.WorkerID, WorkerName: project.WorkerName, BaseBranch: project.Branch,
 		BaseCommit: baseCommit, WorkflowID: plan.WorkflowID, WorkflowVersion: plan.WorkflowVersion, WorkflowMode: plan.WorkflowMode,
-		MaxParallel: plan.MaxParallel, Messages: []graphMessage{},
+		MaxParallel: plan.graphParallel(), Messages: []graphMessage{},
 		CreatedBy: access.user, CreatedAt: now, UpdatedAt: now}
 	for _, unit := range plan.Units {
 		graph.Units = append(graph.Units, workUnit{planUnit: unit, AgentName: profiles[unit.AgentID].Name,

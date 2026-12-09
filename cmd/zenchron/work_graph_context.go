@@ -273,6 +273,11 @@ func (store *workGraphStore) plannerContext(runID, repository string) string {
 			}
 			// Graph lock, then run lock: the existing order.
 			writeFailureLessons(&context, failureLessons(store.runs.repositoryOutcomes(repository)))
+			if plan.RecommendedStrategy != "" {
+				fmt.Fprintf(&context, "\nRecommended team shape: %s (%s). A larger shape needs \"shape_reason\" stating which "+
+					"responsibilities are independent and why; without it the plan is refused.\n", plan.RecommendedStrategy,
+					plan.RecommendedStrategyReason)
+			}
 			context.WriteString("\nAgent profiles you may assign:\n")
 			store.agents.mu.RLock()
 			for _, profile := range store.agents.items {
@@ -326,7 +331,8 @@ Rules, checked by Zenchron before anything runs:
   a plan without one is refused.
 - keys are lowercase letters, digits, and dashes; at most 8 units; "capabilities" lists tools the unit needs
   from: code.search, code.write, docs.search, git.diff, git.read, tests.run. Every listed capability must be
-  among the tools of the unit's agent_id; choose an agent that offers them all.
+  among the tools of the unit's agent_id; choose an agent that offers them all. Set agent_id to "auto" to let
+  Zenchron choose an eligible, independent profile from recorded outcomes; an agent_id you name is kept.
 - instructions must be specific enough for an agent that sees nothing but its own unit: name the files and
   the behavior. acceptance lists checkable outcomes.
 - produce and review units run in a sandbox that may refuse package managers (npm, npx), network access and
@@ -337,7 +343,7 @@ Rules, checked by Zenchron before anything runs:
 - size limits, in bytes: summary 2000; title 200; instructions 4000; at most 8 acceptance criteria of at most
   300 each. A plan over any limit is rejected as a whole.
 ` + resultContract + "```" + workerapi.ResultFence + `
-{"plan":{"summary":"...","max_parallel":2,"units":[{"key":"api","kind":"produce","title":"...","instructions":"...",
+{"plan":{"summary":"...","shape_reason":"only when larger than recommended","max_parallel":2,"units":[{"key":"api","kind":"produce","title":"...","instructions":"...",
 "acceptance":["..."],"depends_on":[],"capabilities":["code.write"],"owns":["cmd/api/"],"agent_id":"<agent_id>"}]}}
 ` + "```"
 
