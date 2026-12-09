@@ -238,10 +238,23 @@ func verifyCandidate(
 	if len(commands) == 0 {
 		return runVerification(ctx, workspace, commands, timeout, emit)
 	}
+	// A linked-worktree checkout keeps its common Git directory outside the checkout; it must be unreadable too.
+	common, err := gitOutput(ctx, "-C", checkout, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "", fmt.Errorf("find the checkout's Git directory: %w", err)
+	}
+	workspace.denyPaths = append(slices.Clone(workspace.denyPaths), strings.TrimSpace(common))
+	defer os.RemoveAll(agentGitDirectory(workspace.path))
 	if err := prepareAgentGitDirectory(ctx, checkout, workspace.path, command.Branch, command.BaseBranch); err != nil {
 		return "", fmt.Errorf("prepare verification's Git directory: %w", err)
 	}
-	defer os.RemoveAll(agentGitDirectory(workspace.path))
+	// A publication verifies the authorized candidate, which the branch may have moved past.
+	if command.PublishCommit != "" {
+		if _, err := gitOutput(ctx, "--git-dir="+agentGitDirectory(workspace.path), "update-ref", "--no-deref", "HEAD",
+			command.PublishCommit); err != nil {
+			return "", fmt.Errorf("point verification's Git directory at the candidate: %w", err)
+		}
+	}
 	workspace.environment = append(slices.Clone(workspace.environment), agentGitEnvironment(workspace.path)...)
 	workspace.readPaths = append(slices.Clone(workspace.readPaths), agentGitDirectory(workspace.path))
 	return runVerification(ctx, workspace, commands, timeout, emit)
