@@ -83,14 +83,16 @@ func verificationProfile(workspace runWorkspace) (string, error) {
 	profile.WriteString("(version 1)\n(allow default)\n")
 	own := []string{workspace.path, workspace.tempDir}
 	rules := []struct {
-		action string
-		paths  []string
+		action, filter string
+		paths          []string
 	}{
-		{"deny file-read*", workspace.denyPaths},
-		{"allow file-read*", append(slices.Clone(own), workspace.readPaths...)},
-		{"deny file-write*", []string{"/"}},
-		{"allow file-write*", append(own, "/dev")},
-		{"deny file-write*", workspace.readPaths},
+		{"deny file-read*", "subpath", workspace.denyPaths},
+		{"allow file-read*", "subpath", append(slices.Clone(own), workspace.readPaths...)},
+		{"allow file-read*", "subpath", worktreeGitMetadata(workspace)},
+		{"allow file-read-metadata", "literal", gitMetadataAncestors(workspace)},
+		{"deny file-write*", "subpath", []string{"/"}},
+		{"allow file-write*", "subpath", append(own, "/dev")},
+		{"deny file-write*", "subpath", workspace.readPaths},
 	}
 	for _, rule := range rules {
 		for _, path := range rule.paths {
@@ -98,7 +100,7 @@ func verificationProfile(workspace runWorkspace) (string, error) {
 				if err := quotablePath(name); err != nil {
 					return "", err
 				}
-				fmt.Fprintf(&profile, "(%s (subpath \"%s\"))\n", rule.action, name)
+				fmt.Fprintf(&profile, "(%s (%s \"%s\"))\n", rule.action, rule.filter, name)
 			}
 		}
 	}
@@ -118,6 +120,36 @@ func verificationProfile(workspace runWorkspace) (string, error) {
 		}
 	}
 	return profile.String(), nil
+}
+
+// worktreeGitMetadata is what Git in this run's worktree reads from the checkout's common Git directory: objects,
+// refs, configuration, HEAD, packed refs, excludes and this worktree's own administrative directory. Hooks and
+// other worktrees' directories stay unreadable. Subpath rules cover files too, so a missing entry is harmless.
+func worktreeGitMetadata(workspace runWorkspace) []string {
+	if workspace.checkoutGitDir == "" {
+		return nil
+	}
+	var paths []string
+	for _, name := range []string{"objects", "refs", "config", "HEAD", "packed-refs", "info",
+		filepath.Join("worktrees", filepath.Base(workspace.path))} {
+		paths = append(paths, filepath.Join(workspace.checkoutGitDir, name))
+	}
+	return paths
+}
+
+// gitMetadataAncestors are the directories above the readable Git metadata. Git resolves its paths through them, so it
+// needs their metadata (existence and attributes), not their listings or contents.
+func gitMetadataAncestors(workspace runWorkspace) []string {
+	if workspace.checkoutGitDir == "" {
+		return nil
+	}
+	var ancestors []string
+	for directory := filepath.Join(workspace.checkoutGitDir, "worktrees"); ; directory = filepath.Dir(directory) {
+		ancestors = append(ancestors, directory)
+		if directory == filepath.Dir(directory) {
+			return ancestors
+		}
+	}
 }
 
 func isControl(character rune) bool { return character < 0x20 || character == 0x7f }
