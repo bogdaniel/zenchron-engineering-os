@@ -10,24 +10,89 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
 	"unicode/utf8"
 )
 
+// worktreeRoot is where run worktrees live, created private to this user and resolved, because the
+// sandbox rules compare resolved paths. The default lies outside the home directory, which is confidential:
+// a run must be able to resolve its own path without the sandbox opening any confidential directory.
 func worktreeRoot() (string, error) {
-	if configured := strings.TrimSpace(os.Getenv("ZENCHRON_WORKTREES_ROOT")); configured != "" {
-		return filepath.Abs(configured)
+	return resolveWorktreeRoot(os.Getenv("ZENCHRON_WORKTREES_ROOT"), defaultWorktreeRoot())
+}
+
+// resolveWorktreeRoot uses the configured root, or the default when the configuration is empty or blank.
+// The decision is made once, so a blank setting gets the default's checks too.
+func resolveWorktreeRoot(configured, defaultRoot string) (string, error) {
+	root := strings.TrimSpace(configured)
+	usesDefault := root == ""
+	if usesDefault {
+		root = defaultRoot
+	}
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return "", fmt.Errorf("resolve worktree root: %w", err)
+	}
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return "", fmt.Errorf("create worktree root: %w", err)
+	}
+	resolved, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", fmt.Errorf("resolve worktree root: %w", err)
+	}
+	// The default's parent is in a directory every user can write, so another user could have made it first.
+	private := []string{resolved}
+	if usesDefault {
+		private = append(private, filepath.Dir(resolved))
+	}
+	for _, directory := range private {
+		if err := requirePrivateDirectory(directory); err != nil {
+			return "", err
+		}
+	}
+	return resolved, nil
+}
+
+// requirePrivateDirectory refuses a directory another user owns or may enter.
+func requirePrivateDirectory(directory string) error {
+	info, err := os.Lstat(directory)
+	if err != nil {
+		return fmt.Errorf("inspect %s: %w", directory, err)
+	}
+	owner, ok := info.Sys().(*syscall.Stat_t)
+	if !info.IsDir() || !ok || int(owner.Uid) != os.Getuid() || info.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("%s must be a directory owned by this user with mode 0700", directory)
+	}
+	return nil
+}
+
+// defaultWorktreeRoot is a persistent directory outside home directories: macOS keeps /Library/Caches across
+// restarts and lets administrators write it, other systems keep /var/tmp.
+func defaultWorktreeRoot() string {
+	parent := "/var/tmp"
+	if runtime.GOOS == "darwin" {
+		parent = "/Library/Caches"
+	}
+	return filepath.Join(parent, fmt.Sprintf("zenchron-%d", os.Getuid()), "worktrees")
+}
+
+// legacyWorktreeRoot is where worktrees lived before the default moved out of the home directory; a run
+// that started there is moved on its next attempt. It is empty when the operator chose the root.
+func legacyWorktreeRoot() string {
+	if strings.TrimSpace(os.Getenv("ZENCHRON_WORKTREES_ROOT")) != "" {
+		return ""
 	}
 	cacheDirectory, err := os.UserCacheDir()
 	if err != nil {
-		return "", fmt.Errorf("find cache directory: %w", err)
+		return ""
 	}
-	return filepath.Join(cacheDirectory, "zenchron", "worktrees"), nil
+	return filepath.Join(cacheDirectory, "zenchron", "worktrees")
 }
 
-// prepareWorktree creates the worktree of one run at root/<project id>/<run id>, on a new branch from
+// prepareWorktree creates the worktree of one run at root/<run id>, on a new branch from
 // baseBranch. A worktree that already exists on that branch is reused, so a later attempt continues in it.
 func prepareWorktree(ctx context.Context, root string, project discoveredProject, runID, branch, baseBranch, startCommit, repository string) error {
 	if root == "" || !validID(project.ID) || !validID(runID) || !isGitCheckout(project.Path) {
@@ -55,10 +120,14 @@ func prepareWorktree(ctx context.Context, root string, project discoveredProject
 	if err != nil {
 		return fmt.Errorf("resolve worktree root: %w", err)
 	}
-	path := filepath.Join(absoluteRoot, project.ID, runID)
+	path := filepath.Join(absoluteRoot, runID)
 	if info, err := os.Lstat(path); err == nil {
 		if !info.IsDir() {
 			return errors.New("worktree destination is not a directory")
+		}
+		// An earlier attempt's agent may have replaced the .git link; nothing below may read through it.
+		if err := restoreWorktreeGitLink(ctx, project.Path, path); err != nil {
+			return err
 		}
 		currentBranch, err := gitOutput(ctx, "-C", path, "branch", "--show-current")
 		if err != nil {
@@ -279,11 +348,10 @@ func lockWorktreeLifecycle(ctx context.Context, root, projectID string) (*os.Fil
 	if !validID(projectID) {
 		return nil, errors.New("invalid worktree project id")
 	}
-	projectRoot := filepath.Join(root, projectID)
-	if err := os.MkdirAll(projectRoot, 0o700); err != nil {
-		return nil, fmt.Errorf("create worktree project directory: %w", err)
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return nil, fmt.Errorf("create worktree root: %w", err)
 	}
-	lock, err := os.OpenFile(filepath.Join(projectRoot, ".lifecycle.lock"), os.O_RDWR|os.O_CREATE, 0o600)
+	lock, err := os.OpenFile(filepath.Join(root, projectID+".lifecycle.lock"), os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("open worktree lifecycle lock: %w", err)
 	}
@@ -303,86 +371,95 @@ func lockWorktreeLifecycle(ctx context.Context, root, projectID string) (*os.Fil
 	}
 }
 
+// runWorktrees lists the project's run worktrees in root: <root>/<run id>, and <root>/<project id>/<run id>
+// where earlier versions put them.
+func runWorktrees(ctx context.Context, root string, project discoveredProject) ([]string, error) {
+	listing, err := gitOutput(ctx, "-C", project.Path, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, err
+	}
+	var worktrees []string
+	for _, line := range strings.Split(listing, "\n") {
+		path, found := strings.CutPrefix(line, "worktree ")
+		if !found || !validID(filepath.Base(path)) {
+			continue
+		}
+		parent, err := filepath.EvalSymlinks(filepath.Dir(path))
+		if err != nil {
+			continue
+		}
+		if parent == resolvedRoot || parent == filepath.Join(resolvedRoot, project.ID) {
+			worktrees = append(worktrees, filepath.Join(parent, filepath.Base(path)))
+		}
+	}
+	return worktrees, nil
+}
+
 // cleanupWorktrees removes run worktrees that Git considers safe to remove: not locked by a running or
 // crashed attempt and without modified or untracked files. Run branches and their commits are kept.
 func cleanupWorktrees(ctx context.Context, root string, projects []discoveredProject) (removed, kept []string, err error) {
 	var cleanupErr error
 	for _, project := range projects {
-		projectRoot := filepath.Join(root, project.ID)
-		if _, statErr := os.Stat(projectRoot); errors.Is(statErr, os.ErrNotExist) {
-			continue
-		} else if statErr != nil {
-			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("inspect worktrees for %s: %w", project.Name, statErr))
-			continue
-		}
 		lifecycleLock, lockErr := lockWorktreeLifecycle(ctx, root, project.ID)
 		if lockErr != nil {
 			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("lock worktrees for %s: %w", project.Name, lockErr))
 			continue
 		}
-		entries, readErr := os.ReadDir(projectRoot)
-		if errors.Is(readErr, os.ErrNotExist) {
-			if closeErr := lifecycleLock.Close(); closeErr != nil {
-				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("close worktree lifecycle lock for %s: %w", project.Name, closeErr))
-			}
-			continue
+		worktrees, listErr := runWorktrees(ctx, root, project)
+		if listErr != nil {
+			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("list worktrees for %s: %w", project.Name, listErr))
 		}
-		if readErr != nil {
-			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("read worktrees for %s: %w", project.Name, readErr))
-			if closeErr := lifecycleLock.Close(); closeErr != nil {
-				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("close worktree lifecycle lock for %s: %w", project.Name, closeErr))
-			}
-			continue
-		}
-		for _, entry := range entries {
-			if !entry.IsDir() || !validID(entry.Name()) {
-				continue
-			}
-			label := project.Name + "/" + entry.Name()
-			path := filepath.Join(root, project.ID, entry.Name())
-			ownerPath := path + ".owner"
-			ownerLock, lockErr := os.OpenFile(ownerPath, os.O_RDWR|os.O_CREATE, 0o600)
-			if lockErr != nil {
+		for _, path := range worktrees {
+			label := project.Name + "/" + filepath.Base(path)
+			wasRemoved, removeErr := removeRunWorktree(ctx, project, path)
+			if wasRemoved {
+				removed = append(removed, label)
+			} else {
 				kept = append(kept, label)
-				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("open ownership lock for %s: %w", label, lockErr))
-				continue
 			}
-			if lockErr = syscall.Flock(int(ownerLock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); lockErr != nil {
-				closeErr := ownerLock.Close()
-				if errors.Is(lockErr, syscall.EWOULDBLOCK) || errors.Is(lockErr, syscall.EAGAIN) {
-					kept = append(kept, label)
-					if closeErr != nil {
-						cleanupErr = errors.Join(cleanupErr, fmt.Errorf("close ownership lock for %s: %w", label, closeErr))
-					}
-					continue
-				}
-				kept = append(kept, label)
-				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("lock ownership file for %s: %w", label, lockErr))
-				if closeErr != nil {
-					cleanupErr = errors.Join(cleanupErr, fmt.Errorf("close ownership lock for %s: %w", label, closeErr))
-				}
-				continue
-			}
-			if _, removeErr := gitOutput(ctx, "-C", project.Path, "worktree", "remove", path); removeErr != nil {
-				kept = append(kept, label)
-				if closeErr := ownerLock.Close(); closeErr != nil {
-					cleanupErr = errors.Join(cleanupErr, fmt.Errorf("close ownership lock for %s: %w", label, closeErr))
-				}
-				continue
-			}
-			removed = append(removed, label)
-			if removeErr := removeWorktreeOwnershipFiles(path); removeErr != nil {
-				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("remove ownership files for %s: %w", label, removeErr))
-			}
-			if closeErr := ownerLock.Close(); closeErr != nil {
-				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("close ownership lock for %s: %w", label, closeErr))
+			if removeErr != nil {
+				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("%s: %w", label, removeErr))
 			}
 		}
 		if closeErr := lifecycleLock.Close(); closeErr != nil {
 			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("close worktree lifecycle lock for %s: %w", project.Name, closeErr))
 		}
 	}
+	if err := removeLeftoverSelfTests(root); err != nil {
+		cleanupErr = errors.Join(cleanupErr, fmt.Errorf("remove leftover sandbox self-tests: %w", err))
+	}
 	return removed, kept, cleanupErr
+}
+
+// removeRunWorktree removes one worktree unless an attempt holds it or Git refuses because it has changes.
+func removeRunWorktree(ctx context.Context, project discoveredProject, path string) (bool, error) {
+	ownerLock, err := os.OpenFile(path+".owner", os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return false, fmt.Errorf("open ownership lock: %w", err)
+	}
+	defer ownerLock.Close()
+	if err := syscall.Flock(int(ownerLock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+			return false, nil
+		}
+		return false, fmt.Errorf("lock ownership file: %w", err)
+	}
+	// The agent could have replaced the .git link; Git must judge the worktree through the checkout's record.
+	if err := restoreWorktreeGitLink(ctx, project.Path, path); err != nil {
+		return false, err
+	}
+	if _, err := gitOutput(ctx, "-C", project.Path, "worktree", "remove", path); err != nil {
+		return false, nil
+	}
+	if err := errors.Join(removeWorktreeOwnershipFiles(path), os.RemoveAll(agentGitDirectory(path)),
+		os.RemoveAll(runTempDirectory(path))); err != nil {
+		return true, fmt.Errorf("remove ownership files: %w", err)
+	}
+	return true, nil
 }
 
 func removeWorktreeOwnershipFiles(worktree string) error {

@@ -58,6 +58,14 @@ const workersSchema = z.array(z.object({
   id: z.string(), name: z.string(), status: z.enum(['online', 'offline']), providers: workerProvidersSchema,
 }));
 export const workGraphsSchema = z.array(workGraphSchema);
+/** GET /api/v1/work-graphs/{id}/recovery-plan: the approved plan with accepted producer candidates admitted. */
+export const recoveryProposalSchema = z.object({
+  graph_id: z.string(), project_id: z.string(),
+  // Forwarded unchanged to the propose path, which validates it; no defaults are filled in here.
+  plan: z.object({ units: z.array(z.object({ key: z.string() }).passthrough()) }).passthrough(),
+  units: list(z.object({ key: z.string(), kind: z.string(), reuse: z.boolean(), from_run: z.string().optional(), reason: z.string() })),
+});
+export type RecoveryProposal = z.infer<typeof recoveryProposalSchema>;
 export const plansSchema = z.array(planSchema);
 export type WorkGraph = z.infer<typeof workGraphSchema>;
 export type WorkUnit = z.infer<typeof unitSchema>;
@@ -90,7 +98,10 @@ export type OrchestrationSource = {
   agentNames: Record<string, string>;
   /** Why operations are off; empty where they are available. */
   readOnlyReason: string;
-  propose?: (input: { project_id: string; planner_agent_id?: string; workflow_id?: string }) => Promise<void>;
+  propose?: (input: { project_id: string; planner_agent_id?: string; workflow_id?: string;
+    plan?: RecoveryProposal['plan'] }) => Promise<void>;
+  /** Reads a recovery proposal for a failed or cancelled graph; nothing changes until it is proposed. */
+  loadRecovery?: (graphID: string) => Promise<RecoveryProposal>;
   approve?: (revision: number) => Promise<void>;
   cancel?: (graphID: string) => Promise<void>;
   retryUnit?: (graphID: string, key: string) => Promise<void>;
@@ -209,6 +220,7 @@ export function useLiveOrchestration(enabled: boolean, objectiveID?: string, pro
       }
       throw new Error('The source check did not finish in time. Approve again to start a new check.');
     },
+    loadRecovery: (graphID) => load(`/api/v1/work-graphs/${graphID}/recovery-plan`, recoveryProposalSchema, 'the recovery plan'),
     cancel: (graphID) => change(`/api/v1/work-graphs/${graphID}/cancel`),
     retryUnit: (graphID, key) => change(`/api/v1/work-graphs/${graphID}/units/${key}/retry`),
     resolve: (graphID, messageID, resolution) =>

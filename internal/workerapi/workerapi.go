@@ -263,6 +263,9 @@ type Usage struct {
 	InputTokens  int64    `json:"input_tokens"`
 	OutputTokens int64    `json:"output_tokens"`
 	CostUSD      *float64 `json:"cost_usd,omitempty"`
+	// CachedInputTokens is the part of InputTokens the provider served from its prompt cache (#276); nil when the
+	// provider did not report it, which is unknown, not zero.
+	CachedInputTokens *int64 `json:"cached_input_tokens,omitempty"`
 }
 
 type AgentRunResult struct {
