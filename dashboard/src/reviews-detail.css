@@ -194,16 +194,7 @@
 .reviews-review-actions > span {
   flex: 1;
 }
-.reviews-review-actions .mantine-Button-root {
-  min-height: 26px;
-  height: 26px;
-  padding: 0 7px;
-  font-size: 11px;
-}
-.reviews-review-actions .mantine-Button-root:disabled,
-.reviews-merge-button:disabled {
-  opacity: .5;
-}
+.reviews-review-actions .reviews-compact-action { --button-height: 26px; --button-padding-x: 7px; }
 .reviews-summary-copy {
   margin: 10px;
   color: #a49daf;
@@ -269,27 +260,18 @@
   color: #bd91ff;
 }
 .reviews-summary-actions { display: grid; gap: 7px; padding: 0 9px 9px; }
-.reviews-summary-actions > .mantine-Button-root {
-  min-height: 28px;
-  height: 28px;
-  border-color: #39344b;
-  color: #bfb8cd;
-  background: #1a1926;
-  font-size: 10px;
-}
+.reviews-summary-action { --button-height: 28px; --button-padding-x: 6px; --button-fz: 10px; }
 .reviews-summary-review-actions { display: grid; grid-template-columns: 1fr 1.25fr; gap: 6px; }
-.reviews-summary-review-actions .mantine-Button-root { min-height: 29px; height: 29px; padding: 0 6px; font-size: 10px; }
-.reviews-summary-review-actions .mantine-Button-root:disabled { opacity: .5; }
+.reviews-summary-review-actions .reviews-summary-action { --button-height: 29px; }
 .reviews-governance-heading {
   justify-content: flex-start;
   gap: 6px;
 }
-.reviews-merge-button.mantine-Button-root {
+.reviews-merge-button {
+  --button-height: 29px;
+  --button-fz: 11px;
   width: calc(100% - 18px);
-  min-height: 29px;
-  height: 29px;
   margin: 3px 9px 9px;
-  font-size: 11px;
 }
 @media (max-width: 760px) {
   .reviews-detail-tabs { flex-wrap: nowrap; overflow-x: auto; }

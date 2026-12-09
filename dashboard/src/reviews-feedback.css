@@ -84,8 +84,10 @@
   padding: 7px 9px;
   border-top: 1px solid #302d42;
 }
-.reviews-comment-composer .mantine-Textarea-root { display: block; }
-.reviews-comment-composer .mantine-Textarea-input {
+.reviews-composer-field,
+.reviews-composer-wrapper { display: block; width: 100%; }
+.reviews-composer-input {
+  width: 100%;
   min-height: 48px;
   border-color: #353149;
   color: #ddd7e6;
@@ -97,12 +99,7 @@
   justify-content: flex-end;
   gap: 6px;
 }
-.reviews-comment-composer .mantine-Button-root {
-  min-height: 27px;
-  height: 27px;
-  padding: 0 8px;
-  font-size: 11px;
-}
+.reviews-compact-action { --button-height: 27px; --button-padding-x: 8px; --button-fz: 11px; }
 .reviews-action-error {
   color: #ff9b9b;
   font-size: 11px;
@@ -118,17 +115,6 @@
   padding: 10px;
   border-top: 1px solid #302d42;
 }
-.reviews-github-composer .mantine-Textarea-wrapper {
-  width: 100%;
-}
-.reviews-github-composer .mantine-Textarea-input {
-  width: 100%;
-  min-height: 48px;
-  border-color: #353149;
-  color: #ddd7e6;
-  background: #16151f;
-  font-size: 11px;
-}
 .reviews-github-composer small {
   color: #9b94aa;
   font-size: 10px;
@@ -137,12 +123,6 @@
   display: flex;
   justify-content: flex-end;
   gap: 6px;
-}
-.reviews-github-composer .mantine-Button-root {
-  min-height: 27px;
-  height: 27px;
-  padding: 0 8px;
-  font-size: 11px;
 }
 .reviews-action-success {
   color: #6ce4ad;
