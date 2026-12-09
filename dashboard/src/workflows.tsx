@@ -493,6 +493,8 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
             onInit={(instance) => { flow.current = instance; setCanvasZoom(instance.getZoom()); }}
             onMoveEnd={(_, viewport) => setCanvasZoom(viewport.zoom)}
             nodesDraggable={canvasMode === 'select'} panOnDrag={canvasMode === 'pan'}
+            // Preserve v12 stacking: edges should stay behind nodes, even when a node is selected.
+            elevateEdgesOnSelect={false}
             onNodeClick={(_, node) => {
               setSelectedId(node.id);
               if (node.data.kind !== 'agent-router') setSettingsTab('Properties');
