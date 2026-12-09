@@ -60,7 +60,8 @@ agent profile for a role on a project. It recommends only; plan assignments and 
   cap. A used run cap excludes every candidate; a known mean cost per run above the remaining budget excludes that
   candidate (a partial cost is judged by its known mean); a candidate whose cost is entirely unknown, or whose
   partial mean fits, stays eligible and says the monthly budget could not be fully checked. The product must include
-  the project (400 otherwise).
+  the project (400 otherwise). Spending is product-level, like the delegation budget: it sums runs in every
+  repository of the product for anyone who may see the product.
 
 ## Verification
 
@@ -68,5 +69,6 @@ agent profile for a role on a project. It recommends only; plan assignments and 
   thresholds, access filtering, archived outcomes.
 - `go test ./cmd/zenchron -run TestSettledRunsAreArchivedAndStayResolvable -count=1`: the outcome survives archiving
   and restart.
-- `go test ./cmd/zenchron -run TestAgentRouting -count=1`: eligibility before ranking, version-bound evidence,
-  unknown cost, cold start, provider fallback, reviewer independence, role validation and access.
+- `go test ./cmd/zenchron -run 'TestAgentRouting|TestRouting' -count=1`: eligibility before ranking, version-bound evidence,
+  unknown cost, cold start, provider fallback, reviewer independence, role validation, access, total order, and
+  product budgets (run cap, remaining budget, unknown cost, live, archived and last-month runs).
