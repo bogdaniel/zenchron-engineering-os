@@ -111,9 +111,15 @@ sequenceDiagram
   (`cmd/zenchron-worker/verification_sandbox.go`). The profile denies reads of confidential roots and other runs'
   locations, allows writes only to the worktree, the run's temporary directory and `/dev`, and denies writes to the
   trusted read paths and the checkout's Git metadata, so verification cannot amend the candidate, write a ref, or plant
-  a hook. `GOCACHE` points into the run's temporary directory. The profile has no network rules: verification
-  networking is unchanged. A profile that cannot be built ends the run as `worker_error`, not as a failed
-  verification. Outstanding: on Linux verification still runs unconfined (#815).
+  a hook. Because the checkout is a confidential root, Git inside verification cannot read the checkout's metadata
+  either, so verify commands that run Git fail on macOS. `GOCACHE` points into the run's temporary directory. The
+  only network rules deny connections to the launchd per-session listener sockets
+  (`/private/tmp/com.apple.launchd.*/Listeners` and `/private/var/run/com.apple.launchd.*/Listeners`) and to every
+  `SSH_AUTH_SOCK` path in the worker's or the run's environment; all other verification networking is unchanged. The
+  keychain Mach services (`com.apple.SecurityServer`, `com.apple.securityd*`) are denied. On macOS without
+  `sandbox-exec`, or when the profile cannot be built, the run ends as `worker_error` ("The isolated verification
+  environment is unavailable or could not be prepared."); verification never runs unconfined there. Outstanding: on
+  Linux verification still runs unconfined (#815).
 - **Creation.** `prepareWorktree` is called only from the run pipeline. It validates the run branch and base branch
   with `git check-ref-format`, then runs `git worktree add`. A worktree that already exists on the run branch is
   reused, so a follow-up attempt (retry, or request-changes) continues in the same checkout. If cleanup removed the
@@ -186,10 +192,15 @@ sequenceDiagram
   prepared from the base commit only without registry settings, and the root placement rules. Sandbox isolation is
   verified in [Worker enrollment and project access](worker-enrollment-and-project-access.md).
 - `go test ./cmd/zenchron-worker -run 'TestVerificationProfile|TestIsolatedVerification|TestVerificationCannotModifyTrustedGitMetadata|TestPublishOnlyRunPushesAuthorizedCandidateWhenWorktreeHeadMoves' -count=1`
-  covers the verification profile (no network rules), confidential and other-run files refused under real Seatbelt,
+  covers the verification profile (only the SSH agent socket denials as network rules), confidential and other-run files refused under real Seatbelt,
   a verify command's `commit --amend`, ref write, and hook write denied with the checkout's Git metadata byte-for-byte
   unchanged (on Linux the test records that verification is not yet confined), and publication pushing exactly the
   authorized candidate after the harness moves the worktree HEAD during verification.
+- `go test ./cmd/zenchron-worker -run 'TestVerificationOnMacOS|TestIsolatedVerificationCannot' -count=1` covers macOS
+  without `sandbox-exec` reported unavailable, real Unix listeners at an `SSH_AUTH_SOCK` path and at a
+  launchd-style `Listeners` path refused from verification but reachable outside it, and a keychain lookup for a
+  nonexistent item refused by the sandbox. `security` exits 44 in both cases; only the sandboxed run prints
+  "One or more parameters passed to a function were not valid", which is how the test tells them apart.
 - `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep "agent run branches"` checks the Projects list at
   1672×941 and 390×844: empty, populated (four rows shown, other checkouts' runs excluded), and failed-to-load states,
   without horizontal page scroll.
