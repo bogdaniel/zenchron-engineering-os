@@ -203,8 +203,8 @@ test('local Workflow Builder mock preview uses its fixture without API reads or 
   await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Run', exact: true })).toHaveCSS('background-color', 'rgb(19, 126, 96)');
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCSS('background-color', 'rgb(37, 35, 51)');
+  await expect(page.getByRole('button', { name: 'Run', exact: true })).toHaveCSS('background-color', 'rgb(18, 58, 46)');
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCSS('background-color', 'rgb(21, 21, 35)');
   await expect(page.getByRole('button', { name: 'Publish', exact: true })).toHaveCSS('background-image', /linear-gradient/);
   await page.getByRole('button', { name: 'Validate', exact: true }).click();
   await expect(page.locator('.workflow-status')).toContainText('Graph is valid for preview · execution is unavailable in Mock mode');
@@ -420,10 +420,10 @@ test('local Workflow Builder mock preview uses its fixture without API reads or 
       expect(compareNode!.height).toBeGreaterThanOrEqual(43);
       expect(changeRow!.height).toBeGreaterThanOrEqual(54);
       expect(changeRow!.y - summaryHeading!.y).toBeGreaterThanOrEqual(26);
-      await expect(page.locator('.workflow-change-row.added .mantine-Badge-root')).toHaveCSS('background-color', 'rgb(16, 55, 46)');
-      await expect(page.locator('.workflow-change-row.updated .mantine-Badge-root')).toHaveCSS('background-color', 'rgb(51, 34, 63)');
-      await expect(page.locator('.workflow-change-row.routed .mantine-Badge-root')).toHaveCSS('background-color', 'rgb(28, 52, 69)');
-      await expect(page.getByRole('button', { name: 'Restore Draft' })).toHaveCSS('background-color', 'rgb(27, 25, 40)');
+      await expect(page.locator('.workflow-change-row.added .workflow-change-kind')).toHaveCSS('background-color', 'rgb(18, 57, 46)');
+      await expect(page.locator('.workflow-change-row.updated .workflow-change-kind')).toHaveCSS('background-color', 'rgb(45, 29, 67)');
+      await expect(page.locator('.workflow-change-row.routed .workflow-change-kind')).toHaveCSS('background-color', 'rgb(23, 43, 69)');
+      await expect(page.getByRole('button', { name: 'Restore Draft' })).toHaveCSS('background-color', 'rgb(21, 21, 35)');
       await page.getByRole('button', { name: 'Publish Draft' }).click();
       await expect(page.locator('.workflow-section-concept'))
         .toHaveText('Publish Draft previewed · no workflow changes were saved');
@@ -444,8 +444,8 @@ test('local Workflow Builder mock preview uses its fixture without API reads or 
       await expect(lifecycleStates.first()).toHaveCSS('width', '82px');
       await expect(lifecycleStates.first()).toHaveCSS('height', '25px');
       const secondaryAction = page.getByRole('button', { name: 'Archive Workflow' });
-      await expect(secondaryAction).toHaveCSS('background-color', 'rgb(27, 25, 40)');
-      await expect(secondaryAction).toHaveCSS('border-top-color', 'rgb(57, 51, 74)');
+      await expect(secondaryAction).toHaveCSS('background-color', 'rgb(21, 21, 35)');
+      await expect(secondaryAction).toHaveCSS('border-top-color', 'rgb(48, 45, 73)');
       await expect(page.locator('.workflow-service-row .workflow-section-icon svg')).toHaveClass([
         /tabler-icon-diamond/, /tabler-icon-diamond/, /tabler-icon-diamond/,
       ]);

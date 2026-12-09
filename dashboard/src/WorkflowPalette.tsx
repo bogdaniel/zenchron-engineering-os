@@ -57,6 +57,7 @@ export function WorkflowPalette({ onAdd }: { onAdd: AddComponent }) {
         onClick={() => onAdd(customBlock.type, customBlock.label)}>＋ Custom Block</button>} />
     <TextInput
       className="workflow-palette-search"
+      classNames={{ input: 'workflow-palette-search-input', section: 'workflow-palette-search-section' }}
       aria-label="Search blocks"
       placeholder="Search blocks..."
       leftSection={<IconSearch size={14} />}
