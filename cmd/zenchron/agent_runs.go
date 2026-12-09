@@ -167,6 +167,10 @@ type agentRunAttempt struct {
 	// Measured apart from provider-reported tokens, which also count what the provider reads on its own.
 	ContextDigest string `json:"context_digest,omitempty"`
 	ContextBytes  int    `json:"context_bytes,omitempty"`
+	// ContextPackDigest addresses the ContextPack the attempt received; ContextPackReused says its knowledge sections
+	// were served from a pack compiled for identical inputs (#819).
+	ContextPackDigest string `json:"context_pack_digest,omitempty"`
+	ContextPackReused bool   `json:"context_pack_reused,omitempty"`
 }
 
 // publicAgentRun removes the fields that are only needed to build the worker command.
@@ -532,7 +536,13 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	prompt := agentRunPrompt(selected) + store.graphs.runContext(selected) + store.stories.discoveryContext(selected.ID)
+	runContext, pack, err := store.graphs.runContext(selected)
+	if err != nil {
+		store.failContext(selected.ID, selected.Attempts, err)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	prompt := agentRunPrompt(selected) + runContext + store.stories.discoveryContext(selected.ID)
 	profile := selected.Profile
 	command := workerapi.AgentRunCommand{
 		ID: selected.ID, ProjectID: selected.ProjectID, Branch: selected.Branch, BaseBranch: selected.BaseBranch,
@@ -554,7 +564,7 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 					Behavior: persona.Behavior, ReviewSpecialization: persona.ReviewSpecialization, Version: persona.Version}
 			}()},
 	}
-	store.recordContext(selected.ID, selected.Attempts, command.Prompt, command.Profile)
+	store.recordContext(selected.ID, selected.Attempts, command.Prompt, command.Profile, pack)
 	writeJSON(w, http.StatusOK, command)
 }
 
