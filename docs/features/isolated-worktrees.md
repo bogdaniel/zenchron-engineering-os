@@ -49,7 +49,8 @@ sequenceDiagram
     W->>T: Rewrite .git from the checkout's record, then diff and commit in the checkout's worktree
     W->>R: Copy the run and base branches again, with the candidate commit, into <root>/<run id>.git
     alt Repository sets verification_vm (worker.json)
-        W->>R: git archive HEAD of <run id>.git; go mod download from its go.mod/go.sum (host)
+        W->>R: git archive HEAD of <run id>.git
+        W->>T: go mod download from its go.mod/go.sum under the Seatbelt profile, fixed env, GOPROXY=proxy.golang.org only
         W->>T: Write <run id>.tmp/vm/input.tar (manifest + nonce, candidate, Go and npm caches); cp -c root.img to disk.img
         W->>V: vfkit: disk.img rw, input.tar ro, console and results serial ports, no network device
         V->>V: Run each command as uid 1000 in /work/candidate with its own lo (127.0.0.1, ::1)
@@ -142,7 +143,10 @@ sequenceDiagram
   no network device, only its own IPv4 and IPv6 loopback, so listener tests cannot reach the host, the LAN or another
   run. It boots from an APFS clone of the immutable base image in `<run id>.tmp/vm` and reads a read-only input disk
   holding only the `git archive` of the HEAD of verification's Git copy (the exact candidate), Go modules the worker
-  downloaded from the candidate's committed `go.mod`/`go.sum`, and the project's npm cache. Commands run as an
+  downloaded from the candidate's committed `go.mod`/`go.sum`, and the project's npm cache. The download runs under
+  the Seatbelt verification profile with a fixed environment: the public proxy and checksum database only, no VCS, no
+  credentials or worker Go settings. The input is capped at 1 GiB, and the timeout covers the whole session including
+  this packing. A rejected input fails the candidate. Commands run as an
   unprivileged user with no Git metadata. Results come back on a serial port the candidate cannot open and must carry
   the session's nonce, run and commit. vfkit runs under the attempt's owner, so cancellation, the guard and the next
   attempt's takeover stop it; the run directory is removed afterwards. No vfkit, no image, or a host that is not Apple
@@ -237,11 +241,11 @@ sequenceDiagram
   launchd-style `Listeners` path refused from verification but reachable outside it, and a keychain lookup for a
   nonexistent item refused by the sandbox. `security` exits 44 in both cases; only the sandboxed run prints
   "One or more parameters passed to a function were not valid", which is how the test tells them apart.
-- `ZENCHRON_TEST_VERIFICATION_IMAGE=<image> ZENCHRON_TEST_SHOP_REPOSITORY=<zenchron-test checkout> go test ./cmd/zenchron-worker -run 'TestVerificationVM|TestVerifyCandidateUsesTheVM' -count=1`
+- `ZENCHRON_TEST_VERIFICATION_IMAGE=<image> ZENCHRON_TEST_SHOP_REPOSITORY=<zenchron-test checkout> go test ./cmd/zenchron-worker -run 'TestVerificationVM|TestVerifyCandidateUsesTheVM|TestVMModule|TestVMInput' -count=1`
   boots real guests: own IPv4/IPv6 listeners, host 127.0.0.1, ::1 and LAN listeners never reached, two concurrent
   guests on one port isolated, no external network, no host credentials, sockets or shares, the trusted `.git`
   unchanged, the exact committed candidate, cancellation, timeout, output and disk bounds, takeover of an orphaned
-  guest, offline Go modules and the unmodified `TestShopperJourney`. Without the variables only the configuration,
+  guest, offline Go modules (proxy only, host settings and credentials ignored, bounded by the session timeout) and the unmodified `TestShopperJourney`. Without the variables only the configuration,
   device-list, availability and result-binding unit tests run.
 - `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep "agent run branches"` checks the Projects list at
   1672×941 and 390×844: empty, populated (four rows shown, other checkouts' runs excluded), and failed-to-load states,
