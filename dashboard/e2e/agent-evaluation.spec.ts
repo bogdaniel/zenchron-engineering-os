@@ -7,7 +7,7 @@ const environment = (
 const localDashboardURL = `http://127.0.0.1:${Number(environment.ZENCHRON_E2E_DASHBOARD_PORT) || 4173}`;
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 const viewports = [{ name: 'desktop', width: 1672, height: 941 }, { name: 'mobile', width: 390, height: 844 }];
-const cohort = { provider: 'codex-cli', provider_version: '0.173.0', model: '', role: 'producer',
+const cohort = { provider: 'codex-cli', provider_version: 'codex-cli 0.173.0', model: '', role: 'producer',
   repository: 'github.com/acme/shop', runs: 3, evidence: 'insufficient', succeeded: 3, failed: 0, cancelled: 0,
   first_attempt_succeeded: 2, terminations: null, verification_passed: 3, verification_failed: 0, median_active_seconds: 0,
   input_tokens: 400000, output_tokens: 5000, runs_with_usage: 3, cost_usd: 0, runs_with_cost: 0, reviewed_units: 3,
@@ -45,6 +45,7 @@ for (const viewport of viewports) {
     await expect(cohorts.first()).toContainText('Median active timeunknown');
     await expect(cohorts.first()).not.toContainText('0 s');
     await expect(cohorts.first()).toContainText('3 of 3 units accepted');
+    await expect(cohorts.first()).not.toContainText('codex-cli codex-cli');
     await expect(cohorts.first()).toContainText('unknown (1 of 2 delivered candidates attested)');
     await expect(cohorts.first()).toContainText('unknown (no run reported a cost)');
     await expect(cohorts.first()).not.toContainText('$0');

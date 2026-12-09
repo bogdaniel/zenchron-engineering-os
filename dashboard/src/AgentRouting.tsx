@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { SegmentedControl } from '@mantine/core';
+import { Button, SegmentedControl } from '@mantine/core';
 import { z } from 'zod';
 
 // GET /api/v1/projects/{id}/agent-routing (#821): eligibility first, then the evidence ranking. Unknown cost stays unknown.
@@ -31,6 +31,10 @@ async function loadRouting(projectID: string, role: Role, productID?: string): P
 }
 
 const money = (value: number) => `$${value.toFixed(2)}`;
+// Codex reports its version as "codex-cli 0.173.0"; the provider name is not repeated.
+export const providerLabel = (provider: string, version?: string) =>
+  !version ? provider : version.startsWith(provider) ? version : `${provider} ${version}`;
+const shownCandidates = 5;
 
 function costLabel(candidate: Routing['candidates'][number]) {
   if (candidate.cost_state === 'unknown') return 'cost unknown';
@@ -50,15 +54,17 @@ function Budget({ budget }: { budget: NonNullable<Routing['budget']> }) {
 }
 
 export function RoutingTable({ routing }: { routing: Routing }) {
+  const [all, setAll] = useState(false);
   const ranked = [...routing.candidates].sort((a, b) =>
     Number(b.eligible) - Number(a.eligible) || (a.rank || Infinity) - (b.rank || Infinity));
   return <>
     {routing.budget && <Budget budget={routing.budget} />}
     {ranked.length === 0 ? <p className="work-empty">No agent profile can take this role in this repository.</p>
-      : <ol className="routing-candidates" aria-label={`Routing for the ${routing.role} role`}>{ranked.map((candidate) =>
+      : <ol className="routing-candidates" aria-label={`Routing for the ${routing.role} role`}>{ranked
+        .slice(0, all ? undefined : shownCandidates).map((candidate) =>
         <li key={candidate.agent_id}>
           <b>{candidate.eligible && candidate.rank > 0 ? `#${candidate.rank} ` : ''}{candidate.name}</b>
-          {' · '}{candidate.provider}{candidate.provider_version ? ` ${candidate.provider_version}` : ''}
+          {' · '}{providerLabel(candidate.provider, candidate.provider_version)}
           {' · model '}{candidate.model || 'unknown'}
           {candidate.eligible ? <>
             {' · '}{candidate.evidence === 'insufficient' ? `insufficient evidence (${candidate.runs} run${candidate.runs === 1 ? '' : 's'})`
@@ -69,6 +75,8 @@ export function RoutingTable({ routing }: { routing: Routing }) {
             {candidate.reason && <span className="work-unit-reason"> · {candidate.reason}</span>}
           </> : <span className="work-unit-failure"> · not eligible: {candidate.exclusions.join('; ') || 'no reason recorded'}</span>}
         </li>)}</ol>}
+    {ranked.length > shownCandidates && <Button size="compact-xs" variant="subtle" onClick={() => setAll((value) => !value)}>
+      {all ? 'Show fewer' : `Show all ${ranked.length} profiles`}</Button>}
   </>;
 }
 

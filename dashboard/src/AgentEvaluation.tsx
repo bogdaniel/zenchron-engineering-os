@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
+import { providerLabel } from './AgentRouting';
 
 // GET /api/v1/agent-evaluations (#820, #840, #864): outcomes per provider version, model, role and repository.
 // Sums whose coverage is zero are unknown, not zero; every rate shows its denominator.
@@ -50,7 +51,8 @@ function CohortCard({ cohort }: { cohort: Cohort }) {
   const terminations = Object.entries(cohort.terminations).map(([reason, count]) => `${reason} ${count}`).join(', ');
   return <li className="agent-cohort">
     <b>{cohort.role} · {cohort.repository || 'unknown repository'}</b>
-    <span>{cohort.provider} {cohort.provider_version || 'version unknown'} · model {cohort.model || 'unknown'}</span>
+    <span>{cohort.provider_version ? providerLabel(cohort.provider, cohort.provider_version) : `${cohort.provider} version unknown`}
+      {' · model '}{cohort.model || 'unknown'}</span>
     <span className={cohort.evidence === 'insufficient' ? 'agent-cohort-insufficient' : undefined}>
       Evidence: {cohort.evidence} ({cohort.runs} run{cohort.runs === 1 ? '' : 's'})</span>
     <dl>
@@ -60,9 +62,10 @@ function CohortCard({ cohort }: { cohort: Cohort }) {
       <dt>Verification</dt><dd>{cohort.verification_passed} passed · {cohort.verification_failed} failed</dd>
       {/* The median is over timed runs only and is 0 when none was timed; the response has no timed-run count. */}
       <dt>Median active time</dt><dd>{cohort.median_active_seconds > 0 ? `${Math.round(cohort.median_active_seconds)} s` : 'unknown'}</dd>
-      <dt>Independent review</dt><dd>{ratio(cohort.independently_accepted, cohort.reviewed_units)} units accepted ·{' '}
-        {ratio(cohort.accepted_first_review, cohort.reviewed_units)} on first review · {cohort.review_findings} findings ·{' '}
-        {cohort.remediation_passes} remediation passes · {cohort.later_findings} found later</dd>
+      <dt>Independent review</dt><dd>{cohort.reviewed_units === 0 ? 'no reviewed units recorded'
+        : <>{cohort.independently_accepted} of {cohort.reviewed_units} units accepted · {cohort.accepted_first_review} on first
+          review · {cohort.review_findings} findings · {cohort.remediation_passes} remediation passes ·{' '}
+          {cohort.later_findings} found later</>}</dd>
       {cohort.review_verdicts > 0 && <><dt>As reviewer</dt><dd>{ratio(cohort.review_accepts, cohort.review_verdicts)} verdicts accept ·{' '}
         {cohort.escaped_findings} findings escaped its review</dd></>}
       <dt>Escaped defects</dt><dd>{escaped(cohort)}</dd>

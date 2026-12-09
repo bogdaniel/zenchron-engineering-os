@@ -270,7 +270,8 @@ function ReportDetails({ loaded }: { loaded: LoadedReport }) {
         {` · cost reported on ${coverage(metrics.runs_with_cost, metrics)}`}</dd>
       <dt>Compiled context</dt><dd>{metrics.context_bytes === undefined ? 'Unknown'
         : `${metrics.context_bytes} bytes over ${metrics.attempts_with_context ?? 'unknown'} attempts`}
-        {metrics.repeated_contexts === undefined ? '' : ` · ${metrics.repeated_contexts} repeated byte-identical`}</dd>
+        {metrics.context_bytes === undefined || metrics.repeated_contexts === undefined ? ''
+          : ` · ${metrics.repeated_contexts} repeated byte-identical`}</dd>
       <dt>ContextPack reuse</dt><dd>{metrics.attempts_with_context_pack === undefined ? 'Unknown'
         : metrics.attempts_with_context_pack === 0 ? 'No attempt received a ContextPack'
           : `${metrics.reused_context_packs ?? 'unknown'} reused of ${metrics.attempts_with_context_pack} attempts with a pack`}</dd>
