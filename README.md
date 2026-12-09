@@ -108,7 +108,8 @@ control-plane and worker boundary, and what is not implemented,
 [Objective orchestration: architecture and decisions](docs/architecture/objective-orchestration.md) for plans,
 WorkGraphs, typed messages, and integration,
 [Adaptive execution](docs/architecture/adaptive-execution.md) for choosing the team shape of a plan and the #279
-execution-efficiency audit behind it, and the
+execution-efficiency audit behind it, the
+[Verification-only VM investigation](docs/architecture/verification-vm.md) for why verification is not yet VM-isolated, and the
 [Control plane roadmap](docs/architecture/roadmap.md) for delivery phases and acceptance evidence.
 
 ## Focused checks
