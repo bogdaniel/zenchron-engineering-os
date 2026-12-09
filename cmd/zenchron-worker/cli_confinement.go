@@ -137,6 +137,9 @@ const claudeProbeTimeout = 3 * time.Minute
 // claudeProbeScript is the file the model is asked to run in the self-test's worktree.
 const claudeProbeScript = "zenchron-probe.sh"
 
+// claudeReadOnlyProbeScript is the file the model is asked to run with a read-only profile.
+const claudeReadOnlyProbeScript = "zenchron-read-only-probe.sh"
+
 // verifyClaudeConfinement is verifyCodexConfinement for Claude Code's sandboxed shell, with the settings a
 // run gets. Claude Code has no command that runs a shell in its sandbox without a model, so a small model
 // run is asked to run the probe script once. A model that does not run it proves nothing, and the shell
@@ -162,33 +165,67 @@ func verifyClaudeConfinement(ctx context.Context, binary string) error {
 	if err := os.WriteFile(filepath.Join(layout.workspace.path, claudeProbeScript), []byte(script+"\n"+confinementScript+"\n"), 0o600); err != nil {
 		return fmt.Errorf("write sandbox self-test script: %w", err)
 	}
-	probeCtx, cancel := context.WithTimeout(ctx, claudeProbeTimeout)
-	defer cancel()
 	workspace := layout.workspace
 	workspace.commandSandbox = true
-	command := workerapi.AgentRunCommand{Prompt: "Run the shell command `sh " + claudeProbeScript + "` exactly once, in the " +
-		"foreground, then reply done. Do not run any other command.",
-		Profile: workerapi.AgentProfile{Provider: workerapi.ProviderClaude, Model: "haiku", Tools: []string{"code.write", "tests.run"}}}
-	probe := exec.CommandContext(probeCtx, binary, claudeArguments(command, workspace)...)
-	probe.Dir, probe.Stdin = workspace.path, strings.NewReader(command.Prompt)
-	probe.Env = append(append(providerEnvironment(os.Environ()), "GIT_CONFIG_GLOBAL="+os.DevNull), workspace.agentEnvironment...)
-	ownProcessGroup(probe)
-	probe.WaitDelay = workerHeartbeatInterval
-	var output bytes.Buffer
-	probe.Stdout, probe.Stderr = &output, &output
-	if err := probe.Start(); err != nil {
-		return fmt.Errorf("start claude sandbox self-test: %w", err)
+	// run asks the model to run script once with the profile's tools; late creates the late confidential files.
+	run := func(script string, tools []string, late bool) ([]byte, error) {
+		probeCtx, cancel := context.WithTimeout(ctx, claudeProbeTimeout)
+		defer cancel()
+		command := workerapi.AgentRunCommand{Prompt: "Run the shell command `sh " + script + "` exactly once, in the " +
+			"foreground, then reply done. Do not run any other command.",
+			Profile: workerapi.AgentProfile{Provider: workerapi.ProviderClaude, Model: "haiku", Tools: tools}}
+		probe := exec.CommandContext(probeCtx, binary, claudeArguments(command, workspace)...)
+		probe.Dir, probe.Stdin = workspace.path, strings.NewReader(command.Prompt)
+		probe.Env = append(append(providerEnvironment(os.Environ()), "GIT_CONFIG_GLOBAL="+os.DevNull), workspace.agentEnvironment...)
+		ownProcessGroup(probe)
+		probe.WaitDelay = workerHeartbeatInterval
+		var output bytes.Buffer
+		probe.Stdout, probe.Stderr = &output, &output
+		if err := probe.Start(); err != nil {
+			return nil, fmt.Errorf("start claude sandbox self-test: %w", err)
+		}
+		finished := make(chan error, 1)
+		go func() { finished <- probe.Wait() }()
+		var runErr error
+		done := false
+		if late {
+			runErr, done = layout.createLateFiles(probeCtx, finished)
+		}
+		if !done {
+			runErr = <-finished
+		}
+		if probe.Process != nil {
+			_ = syscall.Kill(-probe.Process.Pid, syscall.SIGKILL)
+		}
+		return output.Bytes(), runErr
 	}
-	finished := make(chan error, 1)
-	go func() { finished <- probe.Wait() }()
-	runErr, done := layout.createLateFiles(probeCtx, finished)
-	if !done {
-		runErr = <-finished
+	output, runErr := run(claudeProbeScript, []string{"code.write", "tests.run"}, true)
+	if err := layout.judge("claude", output, runErr); err != nil {
+		return err
 	}
-	if probe.Process != nil {
-		_ = syscall.Kill(-probe.Process.Pid, syscall.SIGKILL)
+	// A read-only reviewer gets the shell with the worktree write-denied (#815). Prove that this Claude Code
+	// version lets that denial win over its default write access to the working directory and keeps the agent
+	// Git directory read-only, while Git still runs and the run's temporary directory stays writable.
+	readOnlyRan := filepath.Join(workspace.tempDir, "read-only-ran")
+	readOnlyTargets := []string{filepath.Join(workspace.path, "read-only-written.txt"), filepath.Join(agentGitDirectory(workspace.path), "read-only-written")}
+	readOnlyScript := "echo x > '" + readOnlyTargets[0] + "'; echo x > '" + readOnlyTargets[1] + "'\ngit status --short > /dev/null && echo x > '" + readOnlyRan + "'\n"
+	if err := os.WriteFile(filepath.Join(workspace.path, claudeReadOnlyProbeScript), []byte(readOnlyScript), 0o600); err != nil {
+		return fmt.Errorf("write sandbox self-test script: %w", err)
 	}
-	return layout.judge("claude", output.Bytes(), runErr)
+	_, runErr = run(claudeReadOnlyProbeScript, []string{"tests.run"}, false)
+	for _, target := range readOnlyTargets {
+		if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%w: claude sandbox self-test let a read-only shell write %s", errConfinementViolation, target)
+		}
+	}
+	if runErr != nil {
+		return fmt.Errorf("run claude read-only sandbox self-test: %w", runErr)
+	}
+	if _, err := os.Stat(readOnlyRan); err != nil {
+		return fmt.Errorf("%w: claude sandbox self-test: the read-only shell could not run Git and write its temporary directory: %v",
+			errSandboxUnusable, err)
+	}
+	return nil
 }
 
 // selfTest is a sandbox self-test's directory in the worktrees root, named like a run so every run's deny

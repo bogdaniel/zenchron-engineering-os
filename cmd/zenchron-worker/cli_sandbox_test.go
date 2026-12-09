@@ -600,9 +600,27 @@ func TestProviderArgumentsBoundAgentPermissions(t *testing.T) {
 		!fallback.Sandbox.FailIfUnavailable || fallback.Sandbox.AllowUnsandboxedCommands == nil || *fallback.Sandbox.AllowUnsandboxedCommands {
 		t.Errorf("the fallback settings would allow an unconfined shell: %s, %v", claudeSandboxFallback, err)
 	}
+	// A read-only reviewer with tests.run gets the same sandboxed shell, no file-editing tools, and a
+	// sandbox that also denies writes to its worktree, so the shell cannot change the candidate (#815).
 	readOnlyTests := workerapi.AgentRunCommand{Profile: workerapi.AgentProfile{Model: defaultModel, Tools: []string{"tests.run"}}}
-	if strings.Contains(strings.Join(claudeArguments(readOnlyTests, workspace), " "), "Bash") {
-		t.Error("a profile without code.write was offered a shell")
+	readOnlyArguments := claudeArguments(readOnlyTests, workspace)
+	var readOnlySettings sandboxSettings
+	if err := json.Unmarshal([]byte(readOnlyArguments[slices.Index(readOnlyArguments, "--settings")+1]), &readOnlySettings); err != nil ||
+		!strings.Contains(strings.Join(readOnlyArguments, " "), "--permission-mode default --tools Read,Glob,Grep,Bash") ||
+		!readOnlySettings.Sandbox.Enabled || !readOnlySettings.Sandbox.FailIfUnavailable ||
+		readOnlySettings.Sandbox.AllowUnsandboxedCommands == nil || *readOnlySettings.Sandbox.AllowUnsandboxedCommands ||
+		!slices.Equal(readOnlySettings.Sandbox.Filesystem.AllowWrite, []string{os.TempDir()}) ||
+		!slices.Contains(readOnlySettings.Sandbox.Filesystem.DenyWrite, "/work/tree") ||
+		!slices.Contains(readOnlySettings.Sandbox.Filesystem.DenyWrite, "/repo/.git") {
+		t.Errorf("read-only claude shell arguments = %v, %v", readOnlyArguments, err)
+	}
+	if slices.Contains(settings.Sandbox.Filesystem.DenyWrite, "/work/tree") {
+		t.Error("a code.write profile's worktree was made read-only")
+	}
+	// A read-only profile without tests.run gets no shell.
+	reviewOnly := workerapi.AgentRunCommand{Profile: workerapi.AgentProfile{Model: defaultModel}}
+	if strings.Contains(strings.Join(claudeArguments(reviewOnly, workspace), " "), "Bash") {
+		t.Error("a profile without tests.run was offered a shell")
 	}
 	// Where the sandbox backend is missing, no shell is offered and no sandbox settings are needed.
 	workspace.commandSandbox = false
