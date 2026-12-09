@@ -145,6 +145,6 @@ model (#859). Cost, supervision minutes and escaped defects stay unknown.
 | security-change | governed | 3 | 3/3 | 153 (131–253) | 576835 (479138–678293) | 0 |
 
 All final-review findings were low severity; every verdict was accept. In this series the governed arm took about
-2–2.6× the wall time and 2.6–2.9× the input tokens, with equal acceptance. It did not show a quality gain on these
+1.9–2.6× the wall time and 2.6–2.9× the input tokens, with equal acceptance. It did not show a quality gain on these
 three cases. n=3 cannot support leverage claims beyond these cases, and the single-run knowledge-reuse result
 (direct arm shipped an auth bypass) is not repeated here.
