@@ -156,11 +156,11 @@ func (store *workGraphStore) runContext(run agentRun) (string, contextPackRecord
 }
 
 func packedContext(sections []contextSection, contract string, reused bool) (string, contextPackRecord, error) {
-	text, digest, err := compileContextPack(sections, contract)
+	text, digest, mandatory, err := compileContextPack(sections, contract)
 	if err != nil {
 		return "", contextPackRecord{}, err
 	}
-	return text, contextPackRecord{Digest: digest, Reused: reused}, nil
+	return text, contextPackRecord{Digest: digest, Reused: reused, MandatoryBytes: mandatory}, nil
 }
 
 // publishCommit returns the reviewed candidate an integration run's publication pass must reproduce,

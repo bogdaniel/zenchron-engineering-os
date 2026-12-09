@@ -291,9 +291,10 @@ sequenceDiagram
 
 - Mandatory sections are never shortened: the assignment (objective), findings to resolve, product context,
   requirements, acceptance criteria, regression obligations, builds-on, the inbox (handoffs, requests, decisions) and,
-  for a review, the candidate with its diff. When their total exceeds 160 KiB the claim fails the attempt and the run
-  with `termination_reason` `context_overflow` and an error asking to split the responsibility or re-plan; the run
-  never starts with less.
+  for a review, the candidate with its diff. The run's task prompt and discovery context count toward the same limit.
+  When the total exceeds 160 KiB the claim fails the attempt and the run with `termination_reason`
+  `context_overflow` and an error asking to split the responsibility or re-plan; the run never starts with less, and
+  the unit fails at once with that error instead of retrying (the overflow is deterministic).
 - Optional sections (earlier findings, decision documents, verification) share 4 KiB and are left out whole, named in
   a `[left out whole ...]` note, never cut mid-section.
 - Role selection: a producer's remediation pass reads `findings to resolve` (each finding with its number, sender,
@@ -302,10 +303,11 @@ sequenceDiagram
   findings-to-resolve section. Planner runs keep `plannerContext`; integration runs have no agent context.
 - Knowledge sections are content-addressed by every input they are compiled from; a later claim with the same inputs
   is served them from memory (`context_pack_reused`), and a new base commit, repository-model revision, verification
-  setup or finished graph of the repository compiles them again. A history read that failed is not cached. The cache
+  setup, repository-model identity (run, status, provenance, time) or finished graph of the repository compiles them
+  again. A history read that failed is not cached. The cache
   holds at most 256 entries, is cleared at that bound, and is empty after a restart. `context_pack_digest` addresses
   the compiled sections, so a requirement, obligation or finding change changes it.
-- Verified by `go test ./cmd/zenchron -run 'TestContextPack|TestClaimFailsRunWhoseMandatoryContextIsTooLarge|TestEngineeringContextOverBudgetIsLeftOutWhole|TestClaimRecordsContextIdentityAndFindingsChangeIt' -count=1`.
+- Verified by `go test ./cmd/zenchron -run 'TestContextPack|TestClaimFailsRunWhoseMandatoryContextIsTooLarge|TestClaimCountsTheTaskPromptTowardTheMandatoryLimit|TestEngineeringContextOverBudgetIsLeftOutWhole|TestClaimRecordsContextIdentityAndFindingsChangeIt' -count=1`.
 
 ### Delivery report
 

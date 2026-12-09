@@ -19,17 +19,17 @@ func (store *workGraphStore) runContextText(t *testing.T, run agentRun) string {
 // limit is refused instead of being cut.
 func TestContextPackNeverTruncatesMandatorySections(t *testing.T) {
 	large := strings.Repeat("r", maxMandatoryContextSize-10)
-	text, digest, err := compileContextPack([]contextSection{
+	text, digest, mandatory, err := compileContextPack([]contextSection{
 		{name: "requirements", source: "approved plan", revision: "plan revision 1", reason: "deliver", mandatory: true, text: large},
 		{name: "earlier findings", source: "graphs", revision: "1", reason: "risk", text: strings.Repeat("f", maxEngineeringContextSize+1)},
 		{name: "verification", source: "worker", revision: "x", reason: "checks", text: "verify"},
 	}, "CONTRACT")
 	if err != nil || !strings.Contains(text, large) || strings.Contains(text, "fff") || !strings.Contains(text, "verify") ||
 		!strings.Contains(text, "earlier findings]") || !strings.Contains(text, "- requirements: approved plan at plan revision 1; deliver") ||
-		!strings.HasSuffix(text, "CONTRACT") || len(digest) != 64 {
+		!strings.HasSuffix(text, "CONTRACT") || len(digest) != 64 || mandatory != len(large) {
 		t.Fatalf("pack = %d bytes, %q, %v", len(text), text[len(text)-300:], err)
 	}
-	if _, _, err := compileContextPack([]contextSection{{name: "requirements", mandatory: true, text: large + strings.Repeat("r", 11)}}, ""); err == nil ||
+	if _, _, _, err := compileContextPack([]contextSection{{name: "requirements", mandatory: true, text: large + strings.Repeat("r", 11)}}, ""); err == nil ||
 		!strings.Contains(err.Error(), "split the responsibility or re-plan") {
 		t.Fatalf("over-limit mandatory context compiled: %v", err)
 	}
@@ -53,6 +53,28 @@ func TestClaimFailsRunWhoseMandatoryContextIsTooLarge(t *testing.T) {
 	if run.Status != "failed" || run.TerminationReason != contextOverflowReason || !strings.Contains(run.Error, "re-plan") ||
 		run.AttemptLog[len(run.AttemptLog)-1].TerminationReason != contextOverflowReason {
 		t.Fatalf("run = %s %s %q %+v", run.Status, run.TerminationReason, run.Error, run.AttemptLog)
+	}
+	// The overflow is deterministic: the unit fails at once naming split or re-plan, and no attempt is spent again.
+	harness.nothingToClaim()
+	if unit := harness.unit("api"); !strings.Contains(unit.Failure, "split the responsibility or re-plan") || len(unit.RunIDs) != 1 ||
+		len(run.AttemptLog) != 1 {
+		t.Fatalf("unit = %q runs %v attempts %d", unit.Failure, unit.RunIDs, len(run.AttemptLog))
+	}
+}
+
+// #819: the task prompt is given whole too, so it counts toward the mandatory limit with the pack's sections.
+func TestClaimCountsTheTaskPromptTowardTheMandatoryLimit(t *testing.T) {
+	harness := newGraphHarness(t)
+	harness.start(harness.singleProducerPlan())
+	runID := harness.unit("api").RunIDs[0]
+	harness.store.mu.Lock()
+	item := harness.store.items[runID]
+	item.Prompt = strings.Repeat("p", maxMandatoryContextSize-100)
+	harness.store.items[runID] = item
+	harness.store.mu.Unlock()
+	harness.nothingToClaim()
+	if run, _ := harness.store.get(runID); run.TerminationReason != contextOverflowReason {
+		t.Fatalf("run = %s %s %q", run.Status, run.TerminationReason, run.Error)
 	}
 }
 
@@ -88,6 +110,13 @@ func TestContextPackReuseAndInvalidation(t *testing.T) {
 	products.items[harness.productID] = linked
 	if remodelled, again := pack(), pack(); remodelled.Reused || !again.Reused {
 		t.Fatalf("a new repository model revision was not compiled once: %+v %+v", remodelled, again)
+	}
+	// Another admitted model at the same commit and count (a re-admission in place) is a new identity.
+	linked = products.items[harness.productID]
+	linked.RepositoryModels[len(linked.RepositoryModels)-1].Provenance = "re-mapped"
+	products.items[harness.productID] = linked
+	if readmitted := pack(); readmitted.Reused {
+		t.Fatal("a re-admitted repository model reused the compiled pack")
 	}
 	harness.finishedGraph(strings.Repeat("1", 32), harness.objectiveOf(harness.productID), "style.css", "Clamp was lost")
 	if learned := pack(); learned.Reused {

@@ -536,13 +536,18 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	task, discovery := agentRunPrompt(selected), store.stories.discoveryContext(selected.ID)
 	runContext, pack, err := store.graphs.runContext(selected)
+	if err == nil && pack.Digest != "" {
+		// The task prompt and discovery context are given whole too, so they count toward the mandatory limit.
+		err = checkMandatoryContext(len(task) + len(discovery) + pack.MandatoryBytes)
+	}
 	if err != nil {
 		store.failContext(selected.ID, selected.Attempts, err)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	prompt := agentRunPrompt(selected) + runContext + store.stories.discoveryContext(selected.ID)
+	prompt := task + runContext + discovery
 	profile := selected.Profile
 	command := workerapi.AgentRunCommand{
 		ID: selected.ID, ProjectID: selected.ProjectID, Branch: selected.Branch, BaseBranch: selected.BaseBranch,

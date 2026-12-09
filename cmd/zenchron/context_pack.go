@@ -28,24 +28,24 @@ type contextSection struct {
 
 // contextPackRecord identifies the pack an attempt received: Digest addresses its compiled content, and Reused says its
 // knowledge sections were served from a pack compiled for identical inputs instead of being compiled again.
+// MandatoryBytes is the size of its mandatory sections, which the claim adds to the task prompt for the limit.
 type contextPackRecord struct {
-	Digest string
-	Reused bool
+	Digest         string
+	Reused         bool
+	MandatoryBytes int
 }
 
 // compileContextPack joins sections in order. Optional sections share maxEngineeringContextSize and are dropped whole,
 // with a note naming them; a manifest lists every included section with its provenance and reason.
-func compileContextPack(sections []contextSection, contract string) (string, string, error) {
+func compileContextPack(sections []contextSection, contract string) (string, string, int, error) {
 	mandatory := 0
 	for _, section := range sections {
 		if section.mandatory {
 			mandatory += len(section.text)
 		}
 	}
-	if mandatory > maxMandatoryContextSize {
-		return "", "", fmt.Errorf("the mandatory context of this run is %d bytes, over the %d-byte limit; split the "+
-			"responsibility or re-plan instead of running it with requirements, obligations or findings left out",
-			mandatory, maxMandatoryContextSize)
+	if err := checkMandatoryContext(mandatory); err != nil {
+		return "", "", 0, err
 	}
 	var text, manifest strings.Builder
 	var dropped []string
@@ -70,7 +70,17 @@ func compileContextPack(sections []contextSection, contract string) (string, str
 	}
 	sum := sha256.Sum256([]byte(text.String()))
 	digest := hex.EncodeToString(sum[:])
-	return text.String() + "\nContext pack " + digest[:12] + " (task data):\n" + manifest.String() + contract, digest, nil
+	return text.String() + "\nContext pack " + digest[:12] + " (task data):\n" + manifest.String() + contract, digest, mandatory, nil
+}
+
+// checkMandatoryContext refuses mandatory context over maxMandatoryContextSize: the run must not get less.
+func checkMandatoryContext(bytes int) error {
+	if bytes <= maxMandatoryContextSize {
+		return nil
+	}
+	return fmt.Errorf("the mandatory context of this run is %d bytes, over the %d-byte limit; split the "+
+		"responsibility or re-plan instead of running it with requirements, obligations or findings left out",
+		bytes, maxMandatoryContextSize)
 }
 
 // knowledgeSections returns the optional engineering-knowledge sections of a unit's pack. They are content-addressed
@@ -83,9 +93,10 @@ func (store *workGraphStore) knowledgeSections(graph *workGraph, productID, titl
 	if linked, exists := store.objectives.products.get(productID); exists {
 		model, models = linked.latestModel(graph.Repository), len(linked.RepositoryModels)
 	}
-	modelRevision := "none"
+	modelRevision, modelIdentity := "none", ""
 	if model != nil {
 		modelRevision = model.Commit
+		modelIdentity = fmt.Sprintf("%s %s %s %s", model.RunID, model.Status, model.Provenance, model.CreatedAt)
 	}
 	verification := ""
 	if project, online := store.runs.registry.onlineProject(graph.ProjectID); online {
@@ -100,7 +111,7 @@ func (store *workGraphStore) knowledgeSections(graph *workGraph, productID, titl
 	}
 	slices.Sort(finished)
 	sum := sha256.Sum256(fmt.Appendf(nil, "%q", []any{graph.ID, productID, graph.Repository, title, files, graph.BaseCommit,
-		modelRevision, models, verification, finished}))
+		modelRevision, modelIdentity, models, verification, finished}))
 	key := hex.EncodeToString(sum[:])
 	if cached, exists := store.knowledgePacks[key]; exists {
 		return cached, true
