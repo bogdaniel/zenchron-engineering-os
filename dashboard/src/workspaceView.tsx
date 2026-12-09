@@ -31,6 +31,8 @@ export type WorkspaceKnowledgeRow = {
   graphID?: string; planHash?: string; messageID?: string; runID?: string; unit?: string; candidate?: string;
   createdBy?: string; createdAt: string;
   promotedBy?: string; sourceUnavailable: boolean;
+  // #824, #838: a withdrawn entry stays recorded; kind absent on older withdrawals means correction.
+  withdrawal?: { reason: string; kind: 'correction' | 'security'; by: string; at: string };
 };
 
 /** Display values for the selected product, in the same shape for Mock and Live. */
@@ -147,7 +149,9 @@ const environmentSchema = z.object({
     graph_id: z.string().optional(), plan_hash: z.string().optional(), message_id: z.string().optional(),
     run_id: z.string().optional(), unit: z.string().optional(), candidate: z.string().optional(),
     created_by: z.string().optional(), created_at: z.string().datetime(),
-    promoted_by: z.string().optional(), source_unavailable: z.boolean().optional() })).optional(),
+    promoted_by: z.string().optional(), source_unavailable: z.boolean().optional(),
+    withdrawal: z.object({ reason: z.string(), kind: z.enum(['correction', 'security']).optional(), by: z.string(),
+      at: z.string() }).optional() })).optional(),
   objectives: z.array(z.object({ graph_id: z.string().optional(), graph_status: z.string().optional(),
     findings: z.number().int().nonnegative().optional(), handoffs: z.number().int().nonnegative().optional(),
     pull_request_url: z.string().optional() })),
@@ -399,7 +403,8 @@ function liveView(product: Product | undefined, quarter: string | undefined, fac
         content: item.content, objectiveID: item.objective_id, graphID: item.graph_id, messageID: item.message_id,
         planHash: item.plan_hash, runID: item.run_id, unit: item.unit, candidate: item.candidate,
         createdBy: item.created_by, createdAt: item.created_at,
-        promotedBy: item.promoted_by, sourceUnavailable: item.source_unavailable ?? false })) ?? [],
+        promotedBy: item.promoted_by, sourceUnavailable: item.source_unavailable ?? false,
+        withdrawal: item.withdrawal && { ...item.withdrawal, kind: item.withdrawal.kind ?? 'correction' } })) ?? [],
       productRevision: environment?.knowledge_revision ?? 0,
       organizationRevision: environment?.organization_knowledge_revision ?? 0,
       note: environmentNote ?? (environment?.knowledge === undefined

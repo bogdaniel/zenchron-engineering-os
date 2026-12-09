@@ -19,3 +19,11 @@
 .workspace-intelligence-badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .workspace-intelligence-list a { color: var(--mantine-color-violet-3); }
 .workspace-mock-bottom.knowledge > .workspace-mock-card.engineering-knowledge { grid-column: 1 / -1; height: auto; }
+
+.planning-lessons, .workspace-planning-lessons { display: grid; gap: 10px; overflow-wrap: anywhere; }
+ul.planning-lessons { padding: 0; margin: 0; list-style: none; }
+ul.planning-lessons li { display: grid; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--border-subtle); font-size: 12px; }
+ul.planning-lessons small, .workspace-knowledge-withdraw small { color: var(--text-muted); }
+.planning-lesson-actions, .planning-lesson-form > div, .workspace-knowledge-withdraw > div { display: flex; gap: 6px; flex-wrap: wrap; }
+.planning-lesson-form, .workspace-knowledge-withdraw { display: grid; gap: 6px; }
+.workspace-knowledge-list p.workspace-knowledge-withdrawn { color: var(--mantine-color-yellow-4); font-size: 11px; margin: 4px 0; }
