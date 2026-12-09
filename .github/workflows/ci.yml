@@ -41,6 +41,10 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm run typecheck
+      # Dashboard styles go through the Mantine theme and component class names; Mantine's internal
+      # .mantine-* classes are not a styling API and must not be targeted (docs/features/dashboard-theme.md).
+      - name: Reject overrides of Mantine internal classes
+        run: "! grep -rn --include='*.css' '\\.mantine-' src"
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
