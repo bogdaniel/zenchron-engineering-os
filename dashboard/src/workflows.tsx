@@ -100,7 +100,8 @@ export function WorkflowOverview({ mobile = false, workflowID, designPreview = f
           <ReactFlow
             nodes={nodes} edges={edges} nodeTypes={flowNodeTypes} fitView={!mobile} minZoom={mobile ? 0.9 : 0.15}
             maxZoom={0.9} defaultViewport={mobile ? { x: 18, y: 8, zoom: 0.9 } : undefined}
-            fitViewOptions={{ padding: 0.015 }}
+            // React Flow 13 uses pixels for numeric padding; preserve the v12 fractional inset.
+            fitViewOptions={{ padding: '0.739%' }}
             nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} panOnDrag={false}
             zoomOnScroll={false} zoomOnPinch={false} attributionPosition="bottom-left"
           >
@@ -492,6 +493,8 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
             onInit={(instance) => { flow.current = instance; setCanvasZoom(instance.getZoom()); }}
             onMoveEnd={(_, viewport) => setCanvasZoom(viewport.zoom)}
             nodesDraggable={canvasMode === 'select'} panOnDrag={canvasMode === 'pan'}
+            // Preserve v12 stacking: edges should stay behind nodes, even when a node is selected.
+            elevateEdgesOnSelect={false}
             onNodeClick={(_, node) => {
               setSelectedId(node.id);
               if (node.data.kind !== 'agent-router') setSettingsTab('Properties');
