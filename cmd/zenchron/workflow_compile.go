@@ -197,7 +197,7 @@ func compileWorkflow(definition workflow, agents map[string]agentProfile) (planP
 		key := fmt.Sprintf("step-%d", len(proposal.Units)+1)
 		keyByNode[id] = key
 		unit := planUnit{Key: key, Title: node.Data.Label, Instructions: node.Data.Description,
-			Acceptance: append([]string{}, node.Data.Acceptance...)}
+			Acceptance: append([]string{}, node.Data.Acceptance...), Owns: slices.Clone(node.Data.Owns)}
 		switch node.Type {
 		case "agent-task", "test-generator":
 			unit.Kind = unitProduce

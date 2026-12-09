@@ -74,7 +74,7 @@ func newRunHarness(t *testing.T, script string, verify [][]string) *runHarness {
 		BaseBranch: "main", Prompt: "Resolve the issue.", Attempts: 1,
 		Profile: workerapi.AgentProfile{Provider: workerapi.ProviderCodex, Model: defaultModel, Tools: []string{"code.write"}},
 	}
-	harness.worktree = filepath.Join(worktrees, agentRunTestID, agentRunTestID)
+	harness.worktree = filepath.Join(worktrees, agentRunTestID)
 	binary := filepath.Join(t.TempDir(), "fake-codex")
 	if err := os.WriteFile(binary, []byte("#!/bin/sh\n"+script), 0o700); err != nil {
 		t.Fatal(err)
@@ -355,7 +355,7 @@ func TestCLIPublishOnlyRunFindsExactCandidateAfterWorktreeCleanup(t *testing.T) 
 	if firstResult.Status != "succeeded" || firstResult.BranchPushed || firstResult.CommitSHA == "" {
 		t.Fatalf("first candidate result = %#v", firstResult)
 	}
-	root := filepath.Dir(filepath.Dir(harness.worktree))
+	root := filepath.Dir(harness.worktree)
 	removed, kept, err := cleanupWorktrees(context.Background(), root,
 		[]discoveredProject{{ID: first.ProjectID, Name: "repository", Path: harness.repository}})
 	if err != nil || len(removed) != 1 || len(kept) != 0 {
@@ -552,7 +552,7 @@ func TestStaleLeaseStopsAttemptWithoutReportingResult(t *testing.T) {
 	if status := runGit(t, harness.worktree, "status", "--porcelain"); !strings.Contains(status, "README.md") {
 		t.Fatalf("interrupted worktree lost its partial change: %q", status)
 	}
-	root := filepath.Dir(filepath.Dir(harness.worktree))
+	root := filepath.Dir(harness.worktree)
 	projects := []discoveredProject{{ID: agentRunTestID, Name: "repository", Path: harness.repository}}
 	if removed, _, err := cleanupWorktrees(context.Background(), root, projects); err != nil || len(removed) != 0 {
 		t.Fatalf("cleanup removed interrupted worktree %v, error %v", removed, err)
@@ -636,7 +636,7 @@ func TestAgentRunCandidatesDoNotPushWithoutAuthorization(t *testing.T) {
 	stale := newRunHarness(t, fakeChangeScript, nil)
 	stale.runner.push = countPush
 	project := discoveredProject{ID: stale.command.ProjectID, Name: "repository", Path: stale.repository}
-	root := filepath.Dir(filepath.Dir(stale.worktree))
+	root := filepath.Dir(stale.worktree)
 	if err := prepareWorktree(context.Background(), root, project, stale.command.ID, stale.command.Branch, "main", "", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -707,14 +707,14 @@ func TestCleanupWorktreesKeepsLockedAndModifiedWorktrees(t *testing.T) {
 	if err := harness.process(); err != nil {
 		t.Fatalf("process run: %v", err)
 	}
-	root := filepath.Dir(filepath.Dir(harness.worktree))
+	root := filepath.Dir(harness.worktree)
 	projects := []discoveredProject{{ID: agentRunTestID, Name: "repository", Path: harness.repository}}
 	prepare := func(id string) string {
 		t.Helper()
 		if err := prepareWorktree(context.Background(), root, projects[0], id, workerapi.AgentRunBranch(id), "main", "", ""); err != nil {
 			t.Fatal(err)
 		}
-		worktree := filepath.Join(root, agentRunTestID, id)
+		worktree := filepath.Join(root, id)
 		for _, suffix := range []string{".owner", ".owner.processes"} {
 			if err := os.WriteFile(worktree+suffix, nil, 0o600); err != nil {
 				t.Fatal(err)
@@ -785,7 +785,7 @@ func TestCleanupWorktreesKeepsLiveOwnerLock(t *testing.T) {
 	if !ready.Scan() || ready.Text() != "locked" {
 		t.Fatalf("owner lock helper output = %q, error = %v", ready.Text(), ready.Err())
 	}
-	root := filepath.Dir(filepath.Dir(harness.worktree))
+	root := filepath.Dir(harness.worktree)
 	projects := []discoveredProject{{ID: agentRunTestID, Name: "repository", Path: harness.repository}}
 	removed, kept, err := cleanupWorktrees(context.Background(), root, projects)
 	if err != nil || len(removed) != 0 || len(kept) != 1 {
@@ -837,7 +837,7 @@ func TestCleanupWorktreesReportsOwnershipFileRemovalFailure(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(processesPath, "keep"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	root := filepath.Dir(filepath.Dir(harness.worktree))
+	root := filepath.Dir(harness.worktree)
 	projects := []discoveredProject{{ID: agentRunTestID, Name: "repository", Path: harness.repository}}
 	removed, kept, err := cleanupWorktrees(context.Background(), root, projects)
 	if err == nil || !strings.Contains(err.Error(), "remove ownership files") {
@@ -905,8 +905,13 @@ func TestRunLimitsRejectInvalidDurations(t *testing.T) {
 
 func TestProviderEventParsersNormalizeRecordedOutput(t *testing.T) {
 	codex := parseCodexEvent([]byte(`{"type":"turn.completed","usage":{"input_tokens":37846,"cached_input_tokens":31488,"output_tokens":94}}`))
-	if codex.usage == nil || codex.usage.InputTokens != 37846 || codex.usage.OutputTokens != 94 || codex.usage.CostUSD != nil {
+	if codex.usage == nil || codex.usage.InputTokens != 37846 || codex.usage.OutputTokens != 94 || codex.usage.CostUSD != nil ||
+		codex.usage.CachedInputTokens == nil || *codex.usage.CachedInputTokens != 31488 {
 		t.Fatalf("codex usage = %#v", codex.usage)
+	}
+	// An older Codex that reports no cached input leaves it unknown, not zero (#276).
+	if older := parseCodexEvent([]byte(`{"type":"turn.completed","usage":{"input_tokens":5,"output_tokens":1}}`)); older.usage.CachedInputTokens != nil {
+		t.Fatalf("unreported cached input = %d", *older.usage.CachedInputTokens)
 	}
 	if event := parseCodexEvent([]byte(`not json`)); event != (cliEvent{}) {
 		t.Fatalf("unparseable line produced %#v", event)
@@ -914,11 +919,13 @@ func TestProviderEventParsersNormalizeRecordedOutput(t *testing.T) {
 	claude := parseClaudeEvent([]byte(`{"type":"result","subtype":"success","is_error":false,"result":"ok","total_cost_usd":0.01325,` +
 		`"usage":{"input_tokens":2,"cache_creation_input_tokens":730,"cache_read_input_tokens":6970,"output_tokens":4}}`))[0]
 	if claude.output != "ok" || claude.failure != "" || claude.usage.InputTokens != 7702 || claude.usage.OutputTokens != 4 ||
-		claude.usage.CostUSD == nil || *claude.usage.CostUSD != 0.01325 {
+		claude.usage.CostUSD == nil || *claude.usage.CostUSD != 0.01325 ||
+		claude.usage.CachedInputTokens == nil || *claude.usage.CachedInputTokens != 6970 {
 		t.Fatalf("claude result = %#v, usage %#v", claude, claude.usage)
 	}
 	failed := parseClaudeEvent([]byte(`{"type":"result","subtype":"error_max_turns","is_error":true,"usage":{}}`))[0]
-	if failed.failure != "error_max_turns" || failed.output != "" {
+	// Usage without a cache-read count leaves cached input unknown, not zero (#276).
+	if failed.failure != "error_max_turns" || failed.output != "" || failed.usage.CachedInputTokens != nil {
 		t.Fatalf("claude failure = %#v", failed)
 	}
 	tool := parseClaudeEvent([]byte(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/work/tree/a.txt"}}]}}`))[0]

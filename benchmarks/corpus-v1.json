@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "version": "2026-12-09.1",
+  "cases": [
+    {
+      "id": "small-fix",
+      "class": "small isolated bug fix",
+      "title": "One-file defect with a failing regression test",
+      "protocol": "Both arms start from the same pinned base and identical issue text; the defect is confined to one package. Stage candidate: first candidate that passes verification and an independent review.",
+      "acceptance": [
+        "the reported defect no longer reproduces",
+        "a regression test fails without the fix and passes with it"
+      ],
+      "verification": [
+        "repository formatter, vet/typecheck and the focused tests named in the issue",
+        "independent review of the exact candidate"
+      ]
+    },
+    {
+      "id": "coupled-change",
+      "class": "tightly coupled multi-file change",
+      "title": "Schema, API and consumer change in one contract",
+      "protocol": "Same base and text for every arm. Responsibilities share a contract, so a sequential or single-producer shape is expected; a parallel arm must declare disjoint owns.",
+      "acceptance": [
+        "the changed contract is consistent across producer and consumer",
+        "existing callers keep working"
+      ],
+      "verification": [
+        "full focused test set of the touched packages",
+        "independent review of the integrated candidate"
+      ]
+    },
+    {
+      "id": "parallel-feature",
+      "class": "independent parallel feature",
+      "title": "Two responsibilities with disjoint files",
+      "protocol": "Same base and text. Responsibilities share no file, contract or migration; record max_concurrency and integration conflicts.",
+      "acceptance": [
+        "both responsibilities meet their acceptance",
+        "the integrated candidate passes verification"
+      ],
+      "verification": [
+        "focused tests of each responsibility",
+        "verification and independent review of the integrated candidate"
+      ]
+    },
+    {
+      "id": "dependent-feature",
+      "class": "complex dependent feature",
+      "title": "Multi-responsibility feature where later work consumes accepted earlier work",
+      "protocol": "Same base and requirements for every arm (#279 is the first recorded run of this class). Record attempts, restarts and candidate reuse.",
+      "acceptance": [
+        "every requirement of the frozen requirement set is met",
+        "dependent units build on accepted upstream candidates"
+      ],
+      "verification": [
+        "repository checks named by the requirements",
+        "browser checks where the requirements name them",
+        "independent review of the integrated candidate"
+      ]
+    },
+    {
+      "id": "security-change",
+      "class": "security-sensitive change",
+      "title": "Authorization or confidentiality boundary change",
+      "protocol": "Same base and text. Both arms' candidates receive the same independent security review; findings are compared by severity.",
+      "acceptance": [
+        "unauthorized callers are refused",
+        "authorized behaviour is unchanged"
+      ],
+      "verification": [
+        "focused authorization tests including denial paths",
+        "independent security review of the exact candidate"
+      ]
+    },
+    {
+      "id": "provider-failure-recovery",
+      "class": "recovery from a controlled provider failure",
+      "title": "A provider becomes unavailable mid-delivery",
+      "protocol": "A provider is made unavailable (signed out) after the first accepted candidate. Record restarts, reused candidates and outage seconds separately from active time.",
+      "acceptance": [
+        "accepted work before the failure is reused, not re-produced",
+        "delivery completes after the provider recovers or falls back"
+      ],
+      "verification": [
+        "the run history shows reuse through from_run or continuation",
+        "verification and independent review of the final candidate"
+      ]
+    },
+    {
+      "id": "requirement-change",
+      "class": "requirement change while work is active",
+      "title": "A confirmed requirement revision lands mid-delivery",
+      "protocol": "A requirement revision is confirmed while units run. Record stale-candidate refusals and re-planned scope.",
+      "acceptance": [
+        "no candidate planned against the superseded revision is published",
+        "the delivered candidate meets the new revision"
+      ],
+      "verification": [
+        "stale-candidate refusal recorded",
+        "verification and independent review of the final candidate"
+      ]
+    },
+    {
+      "id": "knowledge-reuse",
+      "class": "successive work using persistent engineering knowledge",
+      "title": "Second task in the same area after a first one created knowledge",
+      "protocol": "Run a first task, then a related second task in the same repository; compare the second task's context, findings and runs with a run without the first task's knowledge.",
+      "acceptance": [
+        "the second task meets its acceptance",
+        "knowledge from the first task is cited in the second task's context"
+      ],
+      "verification": [
+        "focused tests of the second task",
+        "independent review of the second candidate"
+      ]
+    }
+  ]
+}

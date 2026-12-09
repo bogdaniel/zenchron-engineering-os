@@ -17,6 +17,8 @@ import type { ProductInput } from './productEditor';
 import { useMockWorkspace } from './workspace-preview-data';
 import { useLiveWorkspace } from './workspaceView';
 import { WorkspaceExecution } from './WorkspaceExecution';
+import { RepositoryIntelligence } from './RepositoryIntelligence';
+import { EngineeringKnowledge } from './EngineeringKnowledge';
 import { WorkspaceProductKnowledge } from './WorkspaceProductKnowledge';
 import { WorkspaceStories } from './WorkspaceStories';
 import { storyPreview } from './story-preview';
@@ -328,6 +330,12 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
               <RowTitle title={repository.name} detail={repository.detail} /><span className="workspace-mock-repo-branch">{repository.branch}</span></div>)}
             {repositories.more && (!showAll || repositories.allRows.length === repositories.rows.length) && <small>{repositories.more}</small>}</div>}
         </Card>
+        {selected && (!designPreview || !cardIsHidden('repository-intelligence', ['Repos'])) && <Card
+          className="repository-intelligence" title="Repository Intelligence"
+          description="Repository model, availability, freshness, and linked sources" icon={<IconCode size={15} />}
+          hidden={cardIsHidden('repository-intelligence', ['Repos'])}>
+          <RepositoryIntelligence productID={selected.id} mock={designPreview} />
+        </Card>}
         <Card className="linked-workflows" title={workflowList.title}
           icon={<IconHierarchy size={15} />} action="View All" onAction={() => setActiveTab('Templates')}
           hidden={cardIsHidden('linked-workflows', ['Overview', 'Repos', 'Templates'])}>
@@ -411,6 +419,12 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
           : knowledge.note ? <Note note={knowledge.note} /> : selected && <WorkspaceProductKnowledge productID={selected.id}
           rows={showAll ? knowledge.rows : knowledge.rows.slice(0, 5)} productRevision={knowledge.productRevision}
           organizationRevision={knowledge.organizationRevision} />}
+      </Card>}
+      {selected && (!designPreview || !cardIsHidden('engineering-knowledge', ['Knowledge'])) && <Card
+        className="engineering-knowledge" title="Engineering Knowledge"
+        description="Recorded findings, decisions, and regression obligations" icon={<IconBook size={15} />}
+        hidden={cardIsHidden('engineering-knowledge', ['Knowledge'])}>
+        <EngineeringKnowledge productID={selected.id} mock={designPreview} />
       </Card>}
       <Card className="analytics" title="Delivery Metrics" icon={<IconChartBar size={15} />}
         hidden={cardIsHidden('analytics', ['Overview'])}
