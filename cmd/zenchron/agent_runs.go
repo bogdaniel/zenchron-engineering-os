@@ -151,6 +151,8 @@ type agentRunStore struct {
 	// stories supplies the context of story discovery runs; nil when no story store is wired.
 	stories  *storyStore
 	quiesced bool
+	// escapedDefects are append-only records of defects found after delivery (#815), stored beside the state file.
+	escapedDefects []escapedDefect
 }
 
 // agentRunAttempt records one claim of a run by a worker and how that attempt ended.
@@ -228,6 +230,9 @@ func openAgentRunStore(path string, registry *workerRegistry, agents *agentProfi
 	store.eventDir = path + ".events"
 	store.archiveDir = path + ".archive"
 	if err := store.openArchiveLocked(); err != nil {
+		return nil, err
+	}
+	if err := store.openEscapedDefectsLocked(); err != nil {
 		return nil, err
 	}
 	var err error

@@ -281,6 +281,9 @@ func newMuxWithStores(
 	mux.HandleFunc("GET /api/v1/agent-runs/{id}/pull-request", runs.authorized(runs.pullRequestStatus))
 	mux.HandleFunc("POST /api/v1/agent-runs/{id}/publish", runs.authorized(runs.publish))
 	mux.HandleFunc("POST /api/v1/agent-runs/{id}/evidence", runs.authorized(runs.recordEvidence))
+	// Not wrapped in runs.authorized, which sees only live runs: defects are mostly found after a delivered run is
+	// archived, so the handler checks repository access on the live or archived run itself.
+	mux.HandleFunc("POST /api/v1/agent-runs/{id}/escaped-defects", runs.recordEscapedDefect)
 	mux.HandleFunc("POST /api/v1/agent-runs/{id}/sync-reviews", runs.authorized(runs.syncReviews))
 	mux.HandleFunc("POST "+gitHubWebhookPath, runs.gitHubWebhook)
 	mux.HandleFunc("POST /api/v1/projects/{id}/issues", registry.createGitHubIssue)

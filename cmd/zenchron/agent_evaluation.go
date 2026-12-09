@@ -52,6 +52,10 @@ type runOutcome struct {
 	// Review is what the run's finished WorkGraph recorded about its unit (#820); absent for direct runs, for runs
 	// archived before it was recorded, and while the graph is unfinished.
 	Review *unitEvidence `json:"review,omitempty"`
+	// MergedCandidate is the candidate the run's merge audit names; escaped defects are recorded against it.
+	MergedCandidate string `json:"merged_candidate,omitempty"`
+	// Attributed at evaluation from the escaped-defect records, never stored.
+	deliveredCandidates, escapedDefects, attestedClean int
 }
 
 // outcomeOf reports a settled agent run's outcome; source checks and unsettled runs are not agent work to evaluate.
@@ -65,6 +69,9 @@ func outcomeOf(run agentRun) (runOutcome, bool) {
 	if run.Profile != nil {
 		outcome.Model = run.Profile.Model
 		outcome.Provider = cmp.Or(outcome.Provider, run.Profile.Provider)
+	}
+	if run.MergeAudit != nil {
+		outcome.MergedCandidate = run.MergeAudit.CandidateSHA
 	}
 	for _, attempt := range run.AttemptLog {
 		if attempt.FinishedAt != nil {
@@ -129,7 +136,15 @@ type agentCohort struct {
 	ReviewAccepts         int `json:"review_accepts"`
 	ReviewsWithEscapes    int `json:"reviews_with_escaped_findings"`
 	EscapedFindings       int `json:"escaped_findings"`
-	active                []float64
+	// Defects recorded after merge (#815) against delivered candidates this cohort delivered, produced, or accepted as
+	// reviewer. AttestedCandidates were attested free of defects by a person or delegate and have none standing.
+	// The state is recorded when a defect stands, verified_zero only when every delivered candidate is attested
+	// clean, and unknown otherwise: absence of records is never read as zero.
+	DeliveredCandidates int    `json:"delivered_candidates"`
+	AttestedCandidates  int    `json:"attested_candidates"`
+	EscapedDefects      int    `json:"escaped_defects"`
+	EscapedDefectsState string `json:"escaped_defects_state"`
+	active              []float64
 }
 
 // agentEvaluation is the response of GET /api/v1/agent-evaluations.
@@ -139,7 +154,17 @@ type agentEvaluation struct {
 	Unknown []string `json:"unknown"`
 }
 
-var evaluationUnknowns = []string{"escaped_defects_after_merge", "human_supervision_minutes",
+const escapedDefectsUnknown = "escaped_defects_after_merge"
+
+// Escaped-defect states of a cohort: not established, every delivered candidate attested free of defects, or defects
+// recorded.
+const (
+	defectsUnknown      = "unknown"
+	defectsVerifiedZero = "verified_zero"
+	defectsRecorded     = "recorded"
+)
+
+var evaluationUnknowns = []string{escapedDefectsUnknown, "human_supervision_minutes",
 	"review_evidence_of_runs_archived_before_it_was_recorded", "review_evidence_of_unfinished_work_graphs",
 	"runs_archived_before_outcomes_were_recorded", "task_class_beyond_role_and_repository"}
 
@@ -161,6 +186,17 @@ func evaluateAgents(outcomes []runOutcome) agentEvaluation {
 	for _, cohort := range cohorts {
 		cohort.finish()
 		evaluation.Cohorts = append(evaluation.Cohorts, *cohort)
+	}
+	// Escaped defects after merge are known only when every cohort with delivered candidates is attested clean.
+	delivering := slices.DeleteFunc(slices.Clone(evaluation.Cohorts), func(cohort agentCohort) bool {
+		return cohort.DeliveredCandidates == 0
+	})
+	if len(delivering) > 0 && !slices.ContainsFunc(delivering, func(cohort agentCohort) bool {
+		return cohort.EscapedDefectsState != defectsVerifiedZero
+	}) {
+		evaluation.Unknown = slices.DeleteFunc(slices.Clone(evaluationUnknowns), func(name string) bool {
+			return name == escapedDefectsUnknown
+		})
 	}
 	slices.SortFunc(evaluation.Cohorts, func(a, b agentCohort) int {
 		return cmp.Or(cmp.Compare(b.Runs, a.Runs), cmp.Compare(a.Provider, b.Provider),
@@ -196,6 +232,9 @@ func (cohort *agentCohort) add(outcome runOutcome) {
 		cohort.active = append(cohort.active, outcome.ActiveSeconds)
 	}
 	cohort.addReview(outcome.Review)
+	cohort.DeliveredCandidates += outcome.deliveredCandidates
+	cohort.EscapedDefects += outcome.escapedDefects
+	cohort.AttestedCandidates += outcome.attestedClean
 	if usage := outcome.Usage; usage != nil {
 		cohort.RunsWithUsage++
 		cohort.InputTokens += usage.InputTokens
@@ -243,6 +282,14 @@ func (cohort *agentCohort) finish() {
 	default:
 		cohort.Evidence = evidenceInsufficient
 	}
+	switch {
+	case cohort.EscapedDefects > 0:
+		cohort.EscapedDefectsState = defectsRecorded
+	case cohort.DeliveredCandidates > 0 && cohort.AttestedCandidates == cohort.DeliveredCandidates:
+		cohort.EscapedDefectsState = defectsVerifiedZero
+	default:
+		cohort.EscapedDefectsState = defectsUnknown
+	}
 	slices.Sort(cohort.active)
 	if count := len(cohort.active); count > 0 {
 		cohort.MedianActiveSeconds = (cohort.active[(count-1)/2] + cohort.active[count/2]) / 2
@@ -258,17 +305,18 @@ func (store *agentRunStore) agentEvaluations(w http.ResponseWriter, r *http.Requ
 // evaluate aggregates the outcomes of runs of repositories access may read.
 func (store *agentRunStore) evaluate(access requestAccess) agentEvaluation {
 	store.mu.Lock()
-	var outcomes []runOutcome
-	for _, item := range store.items {
+	var runs []evaluatedRun
+	for id, item := range store.items {
 		if outcome, settled := outcomeOf(item); settled && access.allows(item.Repository) {
-			outcomes = append(outcomes, outcome)
+			runs = append(runs, evaluatedRun{id: id, graphID: item.GraphID, outcome: outcome})
 		}
 	}
 	for id, entry := range store.archived {
 		if _, live := store.items[id]; !live && entry.Outcome != nil && access.allows(entry.Outcome.Repository) {
-			outcomes = append(outcomes, *entry.Outcome)
+			runs = append(runs, evaluatedRun{id: id, graphID: entry.GraphID, outcome: *entry.Outcome})
 		}
 	}
+	defects := store.standingDefectsLocked()
 	store.mu.Unlock()
-	return evaluateAgents(outcomes)
+	return evaluateAgents(attributeEscapedDefects(runs, defects))
 }

@@ -172,18 +172,10 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 		http.NotFound(w, r)
 		return
 	}
-	by := cmp.Or(access.user, localOperator)
-	if delegate := strings.TrimSpace(input.AsDelegate); delegate != "" {
-		if store.graphs == nil {
-			http.Error(w, "no delivery delegation is available", http.StatusForbidden)
-			return
-		}
-		grant, granted := store.graphs.objectives.products.deliveryGrant(access, delegate, item.ProjectID, false)
-		if !granted {
-			http.Error(w, "no active delivery delegation lets "+delegate+" act on this repository", http.StatusForbidden)
-			return
-		}
-		by = "delegate:" + grant.Delegate
+	by, problem := store.recorderFor(access, input.AsDelegate, item.ProjectID)
+	if problem != "" {
+		http.Error(w, problem, http.StatusForbidden)
+		return
 	}
 	// Checked before the run lock: applicability reads the graph store, which is locked before runs elsewhere.
 	// ponytail: an obligation retired, or a candidate replaced, between this check and the write can still be cited;
@@ -239,6 +231,23 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, http.StatusCreated, item.Evidence[len(item.Evidence)-1])
+}
+
+// recorderFor names who records on a run of projectID: the caller, or a delegate one of the caller's active delivery
+// delegations names. problem explains a refusal.
+func (store *agentRunStore) recorderFor(access requestAccess, asDelegate, projectID string) (by, problem string) {
+	delegate := strings.TrimSpace(asDelegate)
+	if delegate == "" {
+		return cmp.Or(access.user, localOperator), ""
+	}
+	if store.graphs == nil {
+		return "", "no delivery delegation is available"
+	}
+	grant, granted := store.graphs.objectives.products.deliveryGrant(access, delegate, projectID, false)
+	if !granted {
+		return "", "no active delivery delegation lets " + delegate + " act on this repository"
+	}
+	return "delegate:" + grant.Delegate, ""
 }
 
 // runForPullRequest returns the run whose candidate Zenchron published as this pull request.
