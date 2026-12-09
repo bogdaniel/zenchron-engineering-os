@@ -519,3 +519,19 @@ func TestWorkGraphReportListsUnpublishableIntegrationAsOutstanding(t *testing.T)
 		t.Fatalf("required approvals are complete while a step is outstanding: %s", body)
 	}
 }
+
+// The integrate unit's runs call no model, so their missing usage does not make the graph's usage partial (#815).
+func TestIntegrateRunsDoNotMakeUsagePartial(t *testing.T) {
+	cached := int64(5)
+	graph := workGraph{Units: []workUnit{
+		{planUnit: planUnit{Key: "api", Kind: unitProduce}, RunIDs: []string{"p"}},
+		{planUnit: planUnit{Key: "integrate", Kind: unitIntegrate}, RunIDs: []string{"i"}},
+	}}
+	runs := map[string]agentRun{"p": {Usage: &workerapi.Usage{InputTokens: 10, OutputTokens: 2, CachedInputTokens: &cached}}, "i": {}}
+	measured := deliveryMeasurements{}
+	measured.sumUsage(graph, runs)
+	if measured.ModelRuns != 1 || measured.RunsWithUsage != 1 || *measured.InputTokens != 10 ||
+		slices.ContainsFunc(measured.Unknown, func(item string) bool { return strings.Contains(item, "for_some_runs") || item == "input_tokens" }) {
+		t.Fatalf("measurements = %+v", measured)
+	}
+}

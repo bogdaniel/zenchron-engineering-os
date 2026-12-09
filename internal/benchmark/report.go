@@ -26,6 +26,7 @@ type deliveryReport struct {
 		OutputTokens         *int64   `json:"output_tokens"`
 		CostUSD              *float64 `json:"cost_usd"`
 		RunsWithUsage        *int     `json:"runs_with_usage"`
+		ModelRuns            *int     `json:"model_runs"`
 		RunsWithCachedInput  *int     `json:"runs_with_cached_input"`
 		RunsWithCost         *int     `json:"runs_with_cost"`
 		Unknown              []string `json:"unknown"`
@@ -57,30 +58,35 @@ func FromDeliveryReport(data []byte, header Result) (Result, error) {
 		result.Outcome += " " + report.PullRequestURL
 	}
 	measured := report.Measurements
+	// Usage covers the runs that call a model; reports without model_runs fall back to every run.
+	usageRuns := measured.RunCount
+	if measured.ModelRuns != nil {
+		usageRuns = measured.ModelRuns
+	}
 	result.Measurements = Measurements{WallClockSeconds: measured.WallClockSeconds, AgentRuns: measured.RunCount,
 		Attempts: measured.AttemptCount, MaxConcurrency: measured.MaxConcurrency, ReviewRounds: measured.ReviewRounds,
 		Findings: measured.Findings, RemediationPasses: measured.RemediationPasses, RunsWithCost: measured.RunsWithCost}
 	partial := func(name string, withValue *int) {
 		runs, with := "unknown", "unknown"
-		if measured.RunCount != nil {
-			runs = fmt.Sprint(*measured.RunCount)
+		if usageRuns != nil {
+			runs = fmt.Sprint(*usageRuns)
 		}
 		if withValue != nil {
 			with = fmt.Sprint(*withValue)
 		}
 		result.Notes = append(result.Notes, fmt.Sprintf("%s left unknown: reported by %s of %s runs", name, with, runs))
 	}
-	if covered(measured.RunCount, measured.RunsWithUsage) {
+	if covered(usageRuns, measured.RunsWithUsage) {
 		result.Measurements.InputTokens, result.Measurements.OutputTokens = measured.InputTokens, measured.OutputTokens
 	} else if measured.InputTokens != nil {
 		partial("input_tokens and output_tokens", measured.RunsWithUsage)
 	}
-	if covered(measured.RunCount, measured.RunsWithCachedInput) && result.Measurements.InputTokens != nil {
+	if covered(usageRuns, measured.RunsWithCachedInput) && result.Measurements.InputTokens != nil {
 		result.Measurements.CachedInputTokens = measured.CachedInputTokens
 	} else if measured.CachedInputTokens != nil {
 		partial("cached_input_tokens", measured.RunsWithCachedInput)
 	}
-	if covered(measured.RunCount, measured.RunsWithCost) {
+	if covered(usageRuns, measured.RunsWithCost) {
 		result.Measurements.CostUSD = measured.CostUSD
 	} else if measured.CostUSD != nil {
 		partial("cost_usd", measured.RunsWithCost)
