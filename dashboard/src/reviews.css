@@ -111,6 +111,8 @@
 .reviews-tab-spacer {
   flex: 1;
 }
+/* The repository list can outgrow the window; the size middleware caps its height there, so it scrolls inside. */
+.reviews-repository-menu { overflow-y: auto; overscroll-behavior: contain; }
 .reviews-filter { --button-height: 27px; --button-padding-x: 8px; --button-fz: 12px; --button-color: #b8b2c6; }
 .reviews-filter svg {
   margin: 0 3px;
