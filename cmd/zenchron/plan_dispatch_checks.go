@@ -56,6 +56,29 @@ func (proposal *planProposal) ownershipProblems(units map[string]planUnit) []str
 	return problems
 }
 
+// undeclaredOwnershipProblems refuses concurrent producers of a planner's or an operator's plan unless both declare
+// what they own: independence that cannot be checked is not assumed, and the planner orders them with depends_on
+// instead (#54). Checked when such a plan is proposed; its content cannot change afterwards. Plans compiled from a
+// workflow are exempt until the workflow builder can edit a node's owns, so saved workflows keep compiling.
+func (proposal *planProposal) undeclaredOwnershipProblems() []string {
+	units := make(map[string]planUnit, len(proposal.Units))
+	for _, unit := range proposal.Units {
+		units[unit.Key] = unit
+	}
+	var problems []string
+	for first, a := range proposal.Units {
+		for _, b := range proposal.Units[first+1:] {
+			if a.Kind != unitProduce || b.Kind != unitProduce || len(a.Owns) > 0 && len(b.Owns) > 0 ||
+				reaches(units, a.Key, b.Key) || reaches(units, b.Key, a.Key) {
+				continue
+			}
+			problems = append(problems, fmt.Sprintf("produce units %q and %q may run concurrently but do not both "+
+				"declare owns; declare the paths each changes or order them with depends_on", a.Key, b.Key))
+		}
+	}
+	return problems
+}
+
 // sharedOwnedPath returns a path of first that overlaps one of second: the same path, one matching the other's
 // pattern, or one inside the other's directory.
 // ponytail: pattern-against-pattern overlap is only detected when one pattern matches the other literally

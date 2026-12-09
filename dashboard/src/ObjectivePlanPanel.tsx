@@ -6,6 +6,7 @@ import { runReadiness } from './agentRunQueue';
 import { useMockOrchestration } from './orchestration-preview-data';
 import { StateBadge, UnitFacts, WorkGraphView } from './WorkGraphView';
 import { ObjectiveDeliveryReport } from './ObjectiveDeliveryReport';
+import { GraphRecoveryProposal } from './GraphRecoveryProposal';
 import { livePageHref } from './livePageHref';
 
 function profileReadiness(profile: OrchestrationSource['options']['agents'][number], source: OrchestrationSource,
@@ -195,6 +196,7 @@ export function ObjectivePlanPanel({ objectiveID, productID, sampleData }: {
     {source.readOnlyReason && <p className="work-unit-reason">{source.readOnlyReason}</p>}
     {(source.loading || source.plansLoading) && <p role="status">Loading existing work…</p>}
     {graph && <><WorkGraphView graph={graph} source={source} showRunLinks={!sampleData} />
+      {!sampleData && <GraphRecoveryProposal graph={graph} source={source} />}
       {!sampleData && <ObjectiveDeliveryReport graphID={graph.id} />}</>}
     <h4>Plan revisions</h4>
     {!sampleData && requestedPlanLink.invalid && <p role="alert">This plan revision link is invalid.</p>}

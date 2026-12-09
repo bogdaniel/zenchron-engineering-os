@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "corpus_version": "2026-12-09.1",
+  "case_id": "dependent-feature",
+  "mode": "zenchron_parallel",
+  "stage": "candidate",
+  "base_commit": "0fb9e6f9",
+  "providers": [
+    {
+      "id": "codex",
+      "version": "0.173.0"
+    }
+  ],
+  "outcome": "publishable candidate on the seventh attempt (PR #795)",
+  "source": "docs/architecture/adaptive-execution.md audit (all seven attempts)",
+  "measurements": {
+    "input_tokens": 74871533,
+    "output_tokens": 589812,
+    "agent_runs": 105,
+    "attempts": 146,
+    "review_rounds": 65,
+    "findings": 54,
+    "full_graph_restarts": 6,
+    "reused_candidates": 0,
+    "integration_conflicts": 3,
+    "human_actions": 4
+  },
+  "notes": [
+    "elapsed first start to publishable was approximately 17.1 h including approximately 6 h sign-in outage and 30 min control-plane outage; approximate, so wall clock and outage are left unknown",
+    "human actions: 2 owner decisions on false conflicts, 1 re-sign-in, 1 release-pointer recovery",
+    "delegated actions were approximate (about 9 unit retries) and are left unknown",
+    "integration conflicts: 3 merge-conflict findings in attempt 4"
+  ]
+}
