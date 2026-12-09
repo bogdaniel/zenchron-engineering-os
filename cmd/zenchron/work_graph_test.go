@@ -48,9 +48,12 @@ func newGraphHarness(t *testing.T) *graphHarness {
 func commit(digit int) string { return strings.Repeat(fmt.Sprint(digit), 40) }
 
 func unitJSON(key, kind, agentID string, dependsOn ...string) string {
-	dependencies, _ := json.Marshal(append([]string{}, dependsOn...))
-	return fmt.Sprintf(`{"key":%q,"kind":%q,"title":"Work on %s","instructions":"Do the %s part.","acceptance":["%s works"],`+
-		`"depends_on":%s,"capabilities":[],"agent_id":%q}`, key, kind, key, key, key, dependencies, agentID)
+	var owns []string
+	if kind == unitProduce {
+		// Concurrent producers must declare disjoint ownership (#54); each fixture producer owns its own directory.
+		owns = []string{key + "/"}
+	}
+	return ownedUnitJSON(owns, key, kind, agentID, dependsOn...)
 }
 
 func (harness *graphHarness) planBody(units ...string) string {

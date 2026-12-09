@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "corpus_version": "2026-12-09.1",
+  "case_id": "dependent-feature",
+  "mode": "direct_agent",
+  "stage": "candidate",
+  "base_commit": "0fb9e6f9",
+  "providers": [
+    {
+      "id": "claude-code"
+    }
+  ],
+  "outcome": "draft PR #781; independent review verdict: changes",
+  "source": "https://github.com/bogdaniel/zenchron-engineering-os/issues/279 (measured comparison comment)",
+  "measurements": {
+    "wall_clock_seconds": 393,
+    "agent_runs": 1,
+    "review_rounds": 0,
+    "final_review_findings": 9,
+    "human_actions": 0
+  },
+  "notes": [
+    "n=1; recorded before this corpus existed and mapped onto case dependent-feature",
+    "total tokens reported as approximately 193k (Claude Code subagent); approximate, so left unknown",
+    "final review findings: 1 high, 3 medium, 5 low",
+    "provider version and model were not recorded"
+  ]
+}

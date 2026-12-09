@@ -109,7 +109,7 @@ func TestProviderDetectionDoesNotBlockWorkerHeartbeat(t *testing.T) {
 		},
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	done := detectProvidersAsync(ctx, map[string]*cliProvider{"fake": provider})
+	_, done := detectProvidersAsync(ctx, map[string]*cliProvider{"fake": provider})
 	var releaseOnce sync.Once
 	stopDetection := func() {
 		cancel()

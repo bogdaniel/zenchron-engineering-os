@@ -33,6 +33,8 @@ type workflowNodeData struct {
 	AgentID     string   `json:"agent_id,omitempty"`
 	PersonaID   string   `json:"persona_id,omitempty"`
 	Acceptance  []string `json:"acceptance,omitempty"`
+	// Owns lists the repository paths a producer node changes; concurrent producers must declare them (#54, #797).
+	Owns []string `json:"owns,omitempty"`
 }
 
 type workflowNode struct {

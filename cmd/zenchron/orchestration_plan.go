@@ -113,8 +113,11 @@ type objectivePlan struct {
 	// Hash identifies the plan's content, so an unchanged plan is recognized and not approved twice.
 	Hash string `json:"hash,omitempty"`
 	// Problems says why a proposal is invalid.
-	Problems     []string `json:"problems,omitempty"`
-	PlannerRunID string   `json:"planner_run_id,omitempty"`
+	Problems []string `json:"problems,omitempty"`
+	// Strategy and StrategyReason are derived from the units when the plan is proposed (#54); never planner input.
+	Strategy       string `json:"strategy,omitempty"`
+	StrategyReason string `json:"strategy_reason,omitempty"`
+	PlannerRunID   string `json:"planner_run_id,omitempty"`
 	// SourceCommit is the commit the plan was prepared against: the commit a planner run read, or the checkout's
 	// commit its worker reported when an operator or workflow proposed the plan. Approval requires origin still there.
 	SourceCommit string `json:"source_commit,omitempty"`
