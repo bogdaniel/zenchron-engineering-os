@@ -1,3 +1,11 @@
+/* Self-hosted so every machine and CI render the same widths; Inter 4.1 variable, Latin subset, OFL (see fonts/). */
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/fonts/InterVariable-latin.woff2') format('woff2');
+}
 :root {
   --font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-family: var(--font-family);
@@ -125,7 +133,7 @@ button:disabled, input:disabled {
   border: 1px solid transparent;
   border-radius: 11px;
   color: #a9a5b9;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 500;
   letter-spacing: -.1px;
   white-space: nowrap;
@@ -225,12 +233,9 @@ button:disabled, input:disabled {
 .reports-heading-title { display: flex; align-items: baseline; gap: 10px; }
 .reports-heading-title span { color: #c0bacc; font-size: 11px; }
 .app-shell .main-content .reports-greeting .page-heading p {
-  overflow: hidden;
   margin-top: 2px;
   font-size: var(--page-description-size);
   letter-spacing: -.1px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .topbar > .search-box {
   width: min(400px,30vw);

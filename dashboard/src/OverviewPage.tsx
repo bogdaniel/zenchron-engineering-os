@@ -27,7 +27,7 @@ export function OverviewPage({ sampleData, ...liveData }: OverviewLiveData & { s
     {row.icon}<span>{row.text}</span><time>{row.time}</time>
   </div>);
   return <>
-    <section className="metric-grid" aria-label="Overview metrics">
+    <section className={`metric-grid${sampleData ? '' : ' live-metric-grid'}`} aria-label="Overview metrics">
       <MetricCard className="metric-card purple" label="Active Objectives" value={kpis.objectives.value} detail={kpis.objectives.detail}
         icon={<IconTarget size={19} />} trend={<KpiTrend badge={kpis.objectives.badge} points={kpis.objectives.points} />} />
       <MetricCard className="metric-card blue" label="Running Agents" value={kpis.agents.value} detail={kpis.agents.detail}
@@ -99,7 +99,7 @@ export function OverviewPage({ sampleData, ...liveData }: OverviewLiveData & { s
           title={<span className="overview-heading-with-info">Trusted-main & Evidence Health<IconInfoCircle className="overview-heading-info" size={14} aria-hidden="true" /></span>} />
         <div className="evidence-health-list">
           {([[IconGitBranch, 'Trusted-main', health.trustedMain], [IconStack2, 'Evidence', health.evidence]] as const).map(([Icon, name, detail]) => <div key={name}>
-            <Icon size={16} /><span>{name}<small>{detail}</small></span>
+            <Icon size={16} /><span>{name}<small title={detail}>{detail}</small></span>
             <Badge className={health.healthy ? 'mock-health-tag' : 'muted-tag'}><span className="health-status-dot" aria-hidden="true" />{health.status}</Badge>
           </div>)}
         </div>

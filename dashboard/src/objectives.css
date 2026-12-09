@@ -9,7 +9,8 @@
 .objective-metrics { display: grid; grid-template-columns: 2.2fr 2.2fr repeat(4, .75fr); gap: 9px; }
 .objective-metric { position: relative; min-height: 91px; padding: 11px 12px; }
 .objective-metric .metric-top { display: flex; align-items: center; gap: 6px; color: #b2aec1; font-size: 12px; }
-.objective-metric .metric-top > span { min-width: 0; white-space: nowrap; }
+/* Wraps rather than clips when the font renders wider than on the reference machine. */
+.objective-metric .metric-top > span { min-width: 0; }
 .objective-metric .metric-top > svg { position: static; order: -1; flex: 0 0 auto; color: #ba8cff; }
 .objective-metric .metric-value-row { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
 .objective-metric .metric-value-row > strong { flex: 0 0 auto; margin-top: 0; }

@@ -71,7 +71,8 @@ test('shared shell, headings, and metric cards keep their visual scale across ro
     expect(styles.bodyFont).toContain('Inter');
     expect(styles.navigationFontFamily).toBe(styles.bodyFont);
     expect(panelFontFamily).toBe(styles.bodyFont);
-    expect(styles.navigationFont).toBe('16px');
+    // 15px matches the mocks' sidebar labels in Inter ("Product Workspace" spans ~138px in overview-image-gen-1(4)).
+    expect(styles.navigationFont).toBe('15px');
     expect(styles.navigationWeight).toBe('500');
     await expect(page.locator('.nav-link:not(.active)').first()).toHaveCSS('min-height', '46px');
     const activeLink = page.locator('.nav-link.active');
@@ -352,4 +353,14 @@ test('header search keeps the reference insets and never overlaps the signed-in 
     expect(layout.textInset, 'mock starts the placeholder 46px inside the field').toBe(46);
     expect(layout.shortcutInset, 'mock insets the shortcut hint 13px from the right').toBeCloseTo(13, 0);
   }
+});
+
+test('dashboard loads its self-hosted Inter font instead of relying on a system install', async ({ page }) => {
+  const fontResponse = page.waitForResponse((response) => response.url().endsWith('/fonts/InterVariable-latin.woff2'));
+  await page.goto('/#overview');
+  expect((await fontResponse).status()).toBe(200);
+  await expect.poll(() => page.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].some((face) => face.family === 'Inter' && face.status === 'loaded');
+  })).toBe(true);
 });

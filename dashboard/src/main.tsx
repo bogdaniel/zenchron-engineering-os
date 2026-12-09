@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MantineProvider, Menu, SegmentedControl, Text, TextInput } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
+import { dashboardTheme } from './theme';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import {
@@ -439,7 +440,7 @@ function App() {
     </div>
   </div>;
   return (
-    <MantineProvider defaultColorScheme="dark" theme={{ primaryColor: 'violet', fontFamily: 'var(--font-family)' }}>
+    <MantineProvider defaultColorScheme="dark" theme={dashboardTheme}>
       <div className={`app-shell ${activePage}-shell${activePage === 'overview' ? ' overview-layout' : ''}${loginRoute ? '' : ' sample-data'}`} id="overview">
         <Sidebar activePage={activePage} showSignIn={mode === 'mock'} modeSwitch={modeSwitch('mode-switch')} onNavigate={navigatePage} />
 
