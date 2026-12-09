@@ -9,10 +9,22 @@ import (
 	"time"
 )
 
-func escapedDefectBody(sha, extra string) string {
-	discovered := time.Now().UTC().Add(-time.Second).Format(time.RFC3339Nano)
+func recentTime() string {
+	return time.Now().UTC().Add(-time.Second).Format(time.RFC3339Nano)
+}
+
+func escapedDefectBody(sha, requirement, extra string) string {
 	return `{"commit_sha":"` + sha + `","severity":"high","title":"Export drops the last row","evidence":"#412",` +
-		`"requirement":"objective:usage-export#csv-complete","discovered_at":"` + discovered + `"` + extra + `}`
+		`"requirement":"` + requirement + `","discovered_at":"` + recentTime() + `"` + extra + `}`
+}
+
+func attestationBody(sha string) string {
+	return `{"commit_sha":"` + sha + `","observed_until":"` + recentTime() + `","evidence":"https://github.com/acme/platform/issues/1"}`
+}
+
+func remediationBody(sha, target, fix string) string {
+	return `{"commit_sha":"` + sha + `","remediates":"` + target + `","fix_commit":"` + fix +
+		`","fix_pull_request":"#420","verification":"https://github.com/acme/platform/actions/runs/9"}`
 }
 
 func evaluationOver(t *testing.T, harness *graphHarness) agentEvaluation {
@@ -36,130 +48,157 @@ func integratorCohort(t *testing.T, evaluation agentEvaluation) agentCohort {
 	return agentCohort{}
 }
 
-// #815: escaped defects are recorded against a merged candidate with provenance, refused for an unmerged run, another
-// commit, an invalid record or a caller who may not read the repository, withdrawn append-only, counted in the
-// delivering cohort with a known state, and kept across a restart.
-func TestEscapedDefectsAreRecordedAgainstDeliveredCandidates(t *testing.T) {
+func recordDefect(t *testing.T, harness *graphHarness, path, body string, want int) escapedDefect {
+	t.Helper()
+	var record escapedDefect
+	response := harness.call(http.MethodPost, path, body)
+	if response.Code != want {
+		t.Fatalf("%s: HTTP %d %s, want %d", body, response.Code, response.Body, want)
+	}
+	if want == http.StatusCreated {
+		if err := json.NewDecoder(response.Body).Decode(&record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return record
+}
+
+// deliveredCandidate publishes a WorkGraph candidate and records its merge; the run's head then moves on, so records
+// must name the merge audit's candidate, not the run's current commit.
+func deliveredCandidate(t *testing.T) (*graphHarness, agentRun, string) {
+	t.Helper()
 	harness, run, _ := publishedCandidate(t, false)
 	path := "/api/v1/agent-runs/" + run.ID + "/escaped-defects"
-	if code := harness.call(http.MethodPost, path, escapedDefectBody(commit(4), "")).Code; code != http.StatusConflict {
-		t.Fatalf("defect on an unmerged candidate = %d, want 409", code)
-	}
-	if cohort := integratorCohort(t, evaluationOver(t, harness)); cohort.EscapedDefectsState != defectsUnknown {
-		t.Fatalf("unmerged cohort = %+v", cohort)
-	}
-	if evaluation := evaluationOver(t, harness); evaluation.Unknown[0] != escapedDefectsUnknown {
-		t.Fatalf("unknown = %v", evaluation.Unknown)
-	}
+	recordDefect(t, harness, path, escapedDefectBody(commit(4), harness.objectiveID, ""), http.StatusConflict)
 	if err := harness.store.recordMerge(run.ID, mergeRecord{By: localOperator, CandidateSHA: commit(4), HeadSHA: commit(4),
 		MergeCommit: commit(7), At: time.Now().UTC().Add(-time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	if cohort := integratorCohort(t, evaluationOver(t, harness)); cohort.EscapedDefectsState != defectsVerifiedZero ||
-		cohort.DeliveredCandidates != 1 || cohort.EscapedDefects != 0 {
-		t.Fatalf("merged candidate without defects = %+v, want a verified zero", cohort)
-	}
+	harness.store.mu.Lock()
+	moved := harness.store.items[run.ID]
+	moved.CommitSHA = commit(5)
+	harness.store.items[run.ID] = moved
+	harness.store.mu.Unlock()
+	return harness, run, path
+}
+
+// #815: records name the merge audit's candidate, a requirement of the run's plan visible to the caller, and are
+// refused for an unmerged run, another commit, invalid records, an ungranted delegate or an unreadable repository.
+func TestEscapedDefectsAreRecordedAgainstDeliveredCandidates(t *testing.T) {
+	harness, run, path := deliveredCandidate(t)
+	objective := harness.objectiveID
 	for name, body := range map[string]string{
-		"no requirement":     strings.Replace(escapedDefectBody(commit(4), ""), "objective:usage-export#csv-complete", "", 1),
-		"before the merge":   escapedDefectBody(commit(4), `,"discovered_at":"2020-01-01T00:00:00Z"`),
-		"another commit":     escapedDefectBody(commit(5), ""),
-		"no severity":        strings.Replace(escapedDefectBody(commit(4), ""), "high", "", 1),
-		"bad evidence":       strings.Replace(escapedDefectBody(commit(4), ""), "#412", "ftp://x", 1),
-		"defect and reason":  escapedDefectBody(commit(4), `,"reason":"x"`),
-		"ungranted delegate": escapedDefectBody(commit(4), `,"as_delegate":"Nobody"`),
+		"the run's later head":   escapedDefectBody(commit(5), objective, ""),
+		"another commit":         escapedDefectBody(commit(6), objective, ""),
+		"unresolvable objective": escapedDefectBody(commit(4), strings.Repeat("e", 32), ""),
+		"free-text requirement":  escapedDefectBody(commit(4), "the export works", ""),
+		"no severity":            strings.Replace(escapedDefectBody(commit(4), objective, ""), "high", "", 1),
+		"bad evidence":           strings.Replace(escapedDefectBody(commit(4), objective, ""), "#412", "ftp://x", 1),
+		"before the merge":       escapedDefectBody(commit(4), objective, `,"discovered_at":"2020-01-01T00:00:00Z"`),
+		"defect and reason":      escapedDefectBody(commit(4), objective, `,"reason":"x"`),
+		"ungranted delegate":     escapedDefectBody(commit(4), objective, `,"as_delegate":"Nobody"`),
 	} {
 		code := harness.call(http.MethodPost, path, body).Code
 		if code != http.StatusConflict && code != http.StatusBadRequest && code != http.StatusForbidden {
 			t.Fatalf("%s: HTTP %d, want a refusal", name, code)
 		}
 	}
-	if code := harness.call(http.MethodPost, path, escapedDefectBody(commit(5), "")).Code; code != http.StatusConflict {
-		t.Fatalf("mismatched commit = %d, want 409", code)
-	}
 	outsider := requestAccess{enforced: true, user: "dev", repositories: []string{"github.com/acme/other"}}
-	if code := harness.callAs(outsider, http.MethodPost, path, escapedDefectBody(commit(4), "")).Code; code != http.StatusNotFound {
+	if code := harness.callAs(outsider, http.MethodPost, path, escapedDefectBody(commit(4), objective, "")).Code; code != http.StatusNotFound {
 		t.Fatalf("caller who may not read the repository = %d, want 404", code)
 	}
-	var recorded escapedDefect
-	response := harness.call(http.MethodPost, path, escapedDefectBody(commit(4), `,"as_delegate":"`+delegate+`"`))
-	if err := json.NewDecoder(response.Body).Decode(&recorded); err != nil || response.Code != http.StatusCreated ||
-		recorded.By != "delegate:"+delegate || recorded.RunID != run.ID || recorded.At.IsZero() {
-		t.Fatalf("record: HTTP %d %+v %v", response.Code, recorded, err)
+	// A reader of the repository who may not see the objective cannot resolve it.
+	reader := requestAccess{enforced: true, user: "dev", repositories: []string{run.Repository}}
+	if code := harness.callAs(reader, http.MethodPost, path, escapedDefectBody(commit(4), objective, "")).Code; code != http.StatusBadRequest {
+		t.Fatalf("objective hidden from the caller = %d, want 400", code)
 	}
-	second := strings.Replace(escapedDefectBody(commit(4), ""), "#412", "https://github.com/acme/platform/issues/413", 1)
-	if code := harness.call(http.MethodPost, path, second).Code; code != http.StatusCreated {
-		t.Fatalf("second defect = %d", code)
-	}
-	withdraw := `{"commit_sha":"` + commit(4) + `","withdraws":"` + recorded.ID + `","reason":"Not a regression; old behavior."}`
-	if code := harness.call(http.MethodPost, path, withdraw).Code; code != http.StatusCreated {
-		t.Fatalf("withdrawal = %d", code)
-	}
-	if code := harness.call(http.MethodPost, path, withdraw).Code; code != http.StatusConflict {
-		t.Fatalf("second withdrawal = %d, want 409", code)
-	}
-	remediate := func(target string) string {
-		return `{"commit_sha":"` + commit(4) + `","remediates":"` + target + `","fix_commit":"` + commit(8) +
-			`","fix_pull_request":"#420","verification":"https://github.com/acme/platform/actions/runs/9"}`
-	}
-	if code := harness.call(http.MethodPost, path, remediate(recorded.ID)).Code; code != http.StatusConflict {
-		t.Fatalf("remediation of a withdrawn defect = %d, want 409", code)
-	}
-	harness.store.mu.Lock()
-	standing := harness.store.escapedDefects[1]
-	harness.store.mu.Unlock()
-	if standing.GraphID == "" || standing.Requirement == "" || standing.DiscoveredAt == nil {
-		t.Fatalf("defect lacks its links: %+v", standing)
-	}
-	if code := harness.call(http.MethodPost, path, remediate(standing.ID)).Code; code != http.StatusCreated {
-		t.Fatalf("remediation = %d", code)
-	}
-	if code := harness.call(http.MethodPost, path, remediate(standing.ID)).Code; code != http.StatusConflict {
-		t.Fatalf("second remediation = %d, want 409", code)
-	}
-	if code := harness.call(http.MethodPost, path, strings.Replace(remediate(standing.ID), "#420", "", 1)).Code; code != http.StatusBadRequest {
-		t.Fatalf("remediation without its pull request = %d, want 400", code)
-	}
-	check := func(when string) {
-		evaluation := evaluationOver(t, harness)
-		cohort := integratorCohort(t, evaluation)
-		if cohort.DeliveredCandidates != 1 || cohort.EscapedDefects != 1 || cohort.EscapedDefectsState != defectsRecorded ||
-			slices.Contains(evaluation.Unknown, escapedDefectsUnknown) {
-			t.Fatalf("%s: cohort %+v, unknown %v", when, cohort, evaluation.Unknown)
-		}
-	}
-	check("before restart")
-	harness.restart()
-	check("after restart")
-	harness.store.mu.Lock()
-	records := len(harness.store.escapedDefects)
-	harness.store.mu.Unlock()
-	if records != 4 {
-		t.Fatalf("records after restart = %d, want 4 (withdrawal and remediation keep the originals)", records)
+	recorded := recordDefect(t, harness, path, escapedDefectBody(commit(4), objective, `,"as_delegate":"`+delegate+`"`), http.StatusCreated)
+	if recorded.By != "delegate:"+delegate || recorded.RunID != run.ID || recorded.GraphID == "" ||
+		recorded.ObjectiveID != objective || recorded.CommitSHA != commit(4) || recorded.DiscoveredAt == nil {
+		t.Fatalf("record lacks its links: %+v", recorded)
 	}
 }
 
-// #815: a delivered WorkGraph candidate's defects count for its produce units and for reviewers that accepted it,
-// never for a reviewer that blocked or for another graph.
+// #815: absence of records is unknown, never zero; an attestation makes a verified zero, a defect makes recorded,
+// withdrawal and remediation are append-only, and all of it survives a restart.
+func TestEscapedDefectStatesAndRemediation(t *testing.T) {
+	harness, run, path := deliveredCandidate(t)
+	state := func(want string, defects, candidates int, known bool) {
+		t.Helper()
+		evaluation := evaluationOver(t, harness)
+		cohort := integratorCohort(t, evaluation)
+		if cohort.EscapedDefectsState != want || cohort.EscapedDefects != defects || cohort.DeliveredCandidates != candidates ||
+			slices.Contains(evaluation.Unknown, escapedDefectsUnknown) == known {
+			t.Fatalf("want %s with %d defects (known %v): cohort %+v, unknown %v", want, defects, known, cohort, evaluation.Unknown)
+		}
+	}
+	state(defectsUnknown, 0, 1, false)
+	recordDefect(t, harness, path, strings.Replace(attestationBody(commit(4)), `,"evidence"`, `,"title":"x","evidence"`, 1), http.StatusBadRequest)
+	attestation := recordDefect(t, harness, path, attestationBody(commit(4)), http.StatusCreated)
+	state(defectsVerifiedZero, 0, 1, true)
+	withdraw := func(target string) string {
+		return `{"commit_sha":"` + commit(4) + `","withdraws":"` + target + `","reason":"Observed on the wrong build."}`
+	}
+	recordDefect(t, harness, path, withdraw(attestation.ID), http.StatusCreated)
+	state(defectsUnknown, 0, 1, false)
+	first := recordDefect(t, harness, path, escapedDefectBody(commit(4), harness.objectiveID, ""), http.StatusCreated)
+	second := recordDefect(t, harness, path, escapedDefectBody(commit(4), harness.objectiveID, ""), http.StatusCreated)
+	recordDefect(t, harness, path, attestationBody(commit(4)), http.StatusConflict)
+	recordDefect(t, harness, path, withdraw(first.ID), http.StatusCreated)
+	recordDefect(t, harness, path, withdraw(first.ID), http.StatusConflict)
+	recordDefect(t, harness, path, remediationBody(commit(4), first.ID, commit(8)), http.StatusConflict)
+	// The fix must itself be a merged candidate of this repository.
+	recordDefect(t, harness, path, remediationBody(commit(4), second.ID, commit(8)), http.StatusConflict)
+	fixRun := run
+	fixRun.ID = strings.Repeat("f", 32)
+	fixRun.MergeAudit = &mergeRecord{By: localOperator, CandidateSHA: commit(8), HeadSHA: commit(8), MergeCommit: commit(9),
+		At: time.Now().UTC()}
+	harness.store.mu.Lock()
+	harness.store.items[fixRun.ID] = fixRun
+	harness.store.mu.Unlock()
+	recordDefect(t, harness, path, strings.Replace(remediationBody(commit(4), second.ID, commit(8)), "#420", "", 1), http.StatusBadRequest)
+	remediation := recordDefect(t, harness, path, remediationBody(commit(4), second.ID, commit(8)), http.StatusCreated)
+	if remediation.FixRunID != fixRun.ID {
+		t.Fatalf("remediation = %+v, want the fixing run linked", remediation)
+	}
+	recordDefect(t, harness, path, remediationBody(commit(4), second.ID, commit(8)), http.StatusConflict)
+	state(defectsRecorded, 1, 2, false)
+	harness.restart()
+	// The fixing run was inserted for the test and never persisted, so only the defective candidate remains.
+	state(defectsRecorded, 1, 1, false)
+	harness.store.mu.Lock()
+	records := len(harness.store.escapedDefects)
+	harness.store.mu.Unlock()
+	if records != 6 {
+		t.Fatalf("records after restart = %d, want 6 (withdrawals and remediation keep the originals)", records)
+	}
+}
+
+// #815: a delivered candidate counts once per graph however many runs delivered it, distinct candidates count apart,
+// and only produce units and reviewers that accepted share it.
 func TestEscapedDefectsAttributeToProducersAndAcceptingReviewers(t *testing.T) {
-	outcome := func(role string, review *unitEvidence, delivered bool) runOutcome {
+	outcome := func(role string, review *unitEvidence, candidate string) runOutcome {
 		return runOutcome{Provider: "codex", ProviderVersion: "1", Role: role, Repository: "acme/api", Status: "succeeded",
-			Review: review, Delivered: delivered}
+			Review: review, MergedCandidate: candidate}
 	}
 	runs := []evaluatedRun{
-		{id: "merge", graphID: "g", outcome: outcome(roleIntegrator, nil, true)},
-		{id: "api", graphID: "g", outcome: outcome(roleProducer, &unitEvidence{Kind: unitProduce}, false)},
-		{id: "accept", graphID: "g", outcome: outcome(roleReviewer, &unitEvidence{Kind: unitReview, Verdict: "accept"}, false)},
-		{id: "block", graphID: "g", outcome: outcome(roleReviewer, &unitEvidence{Kind: unitReview, Verdict: "block"}, false)},
-		{id: "other", graphID: "h", outcome: outcome(roleProducer, &unitEvidence{Kind: unitProduce}, false)},
+		{id: "merge-a", graphID: "g", outcome: outcome(roleIntegrator, nil, commit(1))},
+		{id: "merge-a-again", graphID: "g", outcome: outcome(roleIntegrator, nil, commit(1))},
+		{id: "merge-b", graphID: "g", outcome: outcome(roleIntegrator, nil, commit(2))},
+		{id: "api", graphID: "g", outcome: outcome(roleProducer, &unitEvidence{Kind: unitProduce}, "")},
+		{id: "accept", graphID: "g", outcome: outcome(roleReviewer, &unitEvidence{Kind: unitReview, Verdict: "accept"}, "")},
+		{id: "block", graphID: "g", outcome: outcome(roleReviewer, &unitEvidence{Kind: unitReview, Verdict: "block"}, "")},
+		{id: "other", graphID: "h", outcome: outcome(roleProducer, &unitEvidence{Kind: unitProduce}, "")},
 	}
-	got := attributeEscapedDefects(runs, map[string]int{"merge": 2})
-	for index, want := range []int{2, 2, 2, 0, 0} {
-		delivered := 1
-		if want == 0 {
-			delivered = 0
-		}
-		if got[index].escapedDefects != want || got[index].deliveredCandidates != delivered {
-			t.Fatalf("%s: %d defects over %d candidates", runs[index].id, got[index].escapedDefects, got[index].deliveredCandidates)
+	got := attributeEscapedDefects(runs, map[string]candidateRecords{"merge-a": {defects: 1}, "merge-a-again": {defects: 1},
+		"merge-b": {attested: true}})
+	for index, want := range []struct{ candidates, defects, attested int }{
+		{1, 2, 0}, {0, 0, 0}, {1, 0, 1}, {2, 2, 1}, {2, 2, 1}, {0, 0, 0}, {0, 0, 0},
+	} {
+		if got[index].deliveredCandidates != want.candidates || got[index].escapedDefects != want.defects ||
+			got[index].attestedClean != want.attested {
+			t.Fatalf("%s: %d candidates, %d defects, %d attested; want %+v", runs[index].id, got[index].deliveredCandidates,
+				got[index].escapedDefects, got[index].attestedClean, want)
 		}
 	}
 }
