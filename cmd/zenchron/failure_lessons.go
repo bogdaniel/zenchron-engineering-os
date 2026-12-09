@@ -224,7 +224,8 @@ func judgeLessons(lessons []planningLesson, overrides []lessonOverride, now time
 		case lesson.Override.Action == lessonCorrect && lesson.Status == lessonActive:
 			lesson.Status = lessonCorrected
 			// Who corrected it stays in the record; the planner reads only the advice.
-			lesson.Line = fmt.Sprintf("- %s: %s (corrected by an operator)", lesson.ID, lesson.Override.Advice)
+			lesson.Line = fmt.Sprintf("- %q: %s (corrected by an operator)", truncateUTF8(lesson.ID, 200),
+				lesson.Override.Advice)
 		}
 	}
 	slices.SortFunc(lessons, func(a, b planningLesson) int { return cmp.Compare(a.ID, b.ID) })

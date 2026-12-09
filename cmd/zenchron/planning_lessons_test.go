@@ -140,7 +140,7 @@ func TestPlanningLessonOverrides(t *testing.T) {
 	if response := override(open, correct); response.Code != http.StatusCreated {
 		t.Fatalf("correct: HTTP %d %s", response.Code, response.Body)
 	}
-	if !strings.Contains(prompt(), "failure:integration_conflict: keep schema migrations in their own unit (corrected by an operator)") {
+	if !strings.Contains(prompt(), "\"failure:integration_conflict\": keep schema migrations in their own unit (corrected by an operator)") {
 		t.Fatalf("the correction did not supersede the suppression:\n%s", prompt())
 	}
 	request := withRequestAccess(httptest.NewRequest(http.MethodGet,
