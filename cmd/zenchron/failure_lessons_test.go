@@ -19,7 +19,13 @@ func TestRecurringRepositoryFailuresReachThePlanner(t *testing.T) {
 		harness.store.mu.Unlock()
 	}
 	settled("f0000000000000000000000000000001", "github.com/acme/platform", workerapi.TerminationMergeConflict)
-	settled("f0000000000000000000000000000002", "github.com/acme/platform", workerapi.TerminationMergeConflict)
+	// The second conflict is archived: lessons read archived outcomes from the index, and a live copy is not counted twice.
+	archivedOutcome := runOutcome{Repository: "github.com/acme/platform", Status: "failed", Role: roleProducer,
+		TerminationReason: workerapi.TerminationMergeConflict}
+	harness.store.mu.Lock()
+	harness.store.archived["f0000000000000000000000000000002"] = archivedRun{Outcome: &archivedOutcome}
+	harness.store.archived["f0000000000000000000000000000001"] = archivedRun{Outcome: &archivedOutcome}
+	harness.store.mu.Unlock()
 	settled("f0000000000000000000000000000003", "github.com/acme/platform", workerapi.TerminationWallClock)
 	settled("f0000000000000000000000000000004", "github.com/other/repo", workerapi.TerminationVerification)
 	settled("f0000000000000000000000000000005", "github.com/other/repo", workerapi.TerminationVerification)

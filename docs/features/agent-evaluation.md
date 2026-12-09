@@ -42,7 +42,9 @@ produce units disjoint owns, or order units that touch the same files with depen
 - Categories come from recorded termination reasons only: integration conflict, verification failure, timeout,
   provider failure, worker or sandbox failure, operational interruption. No model judges the cause.
 - A category needs at least two occurrences in the repository; an isolated incident is not a lesson.
-- Only the planned repository's outcomes are read; other repositories never influence the context.
+- Only the planned repository's outcomes are read; other repositories never influence the context. Lessons are
+  shared by every project of that repository, like its engineering knowledge; they carry counts and fixed advice,
+  never run content.
 - The lines are advice on the plan's shape. They change no rule, review, verification or publication gate, and the
   plan is still validated exactly as before.
 
