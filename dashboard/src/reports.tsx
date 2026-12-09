@@ -49,6 +49,8 @@ const axisTick = { fill: '#9691a8', fontSize: 8 };
 // Every date is labelled while the labels fit; a twelve-period trend keeps only the ends and what fits between.
 const dateLabels = (points: unknown[]) => points.length <= 11 ? 0 : 'preserveStartEnd' as const;
 
+const scopeFieldClasses = { label: 'reports-scope-field-label', input: 'reports-scope-field-input', section: 'reports-scope-field-section' };
+
 export function ReportsPage({ designPreview = false, ...facts }: ReportsPageProps) {
   const [scope, setScope] = useState(defaultScope);
   const [appliedScope, setAppliedScope] = useState(defaultScope);
@@ -75,24 +77,24 @@ export function ReportsPage({ designPreview = false, ...facts }: ReportsPageProp
     <section className="reports-page reports-design-preview" data-preview={designPreview ? 'mock' : undefined}>
       <div className="reports-scope-bar" aria-label="Report scope">
         <div className="reports-scope-label"><IconFilter size={16} /><span>Report Scope</span></div>
-        <Select aria-label="Time Range" label="Time Range" data={timeRanges} rightSection={chevron}
+        <Select classNames={scopeFieldClasses} aria-label="Time Range" label="Time Range" data={timeRanges} rightSection={chevron}
           rightSectionPointerEvents="none" leftSection={<IconCalendar size={13} />} value={scope.timeRange}
           onChange={(value) => updateScope('timeRange', value)} />
-        <Select aria-label="Product" label="Product" data={options.products} rightSection={chevron}
+        <Select classNames={scopeFieldClasses} aria-label="Product" label="Product" data={options.products} rightSection={chevron}
           rightSectionPointerEvents="none" leftSection={<IconStack size={13} />} value={scope.product}
           onChange={(value) => updateScope('product', value)} />
-        <Select aria-label="Team" label="Team" data={options.teams} value={scope.objectiveOwner}
+        <Select classNames={scopeFieldClasses} aria-label="Team" label="Team" data={options.teams} value={scope.objectiveOwner}
           rightSection={chevron} rightSectionPointerEvents="none"
           leftSection={<IconUsers size={13} />} onChange={(value) => updateScope('objectiveOwner', value)} />
-        <Select aria-label={source.workflowUnavailable ?? 'Workflow'} title={source.workflowUnavailable}
+        <Select classNames={scopeFieldClasses} aria-label={source.workflowUnavailable ?? 'Workflow'} title={source.workflowUnavailable}
           label="Workflow" leftSection={<IconRoute size={13} />} data={options.workflows} rightSection={chevron}
           rightSectionPointerEvents="none" disabled={source.workflowUnavailable !== undefined}
           value={scope.workflow} onChange={(value) => updateScope('workflow', value)} />
-        <Select aria-label="Repository" label="Repository" data={options.repositories}
+        <Select classNames={scopeFieldClasses} aria-label="Repository" label="Repository" data={options.repositories}
           rightSection={chevron} rightSectionPointerEvents="none"
           leftSection={<IconCode size={13} />} value={scope.repository} onChange={(value) => updateScope('repository', value)} />
         <div className="reports-scope-actions">
-          <Button className="reports-apply-filters" onClick={() => setAppliedScope(scope)}>Apply Filters</Button>
+          <Button className="reports-apply-filters" variant="glow" leftSection={<IconFilter size={13} aria-hidden="true" />} onClick={() => setAppliedScope(scope)}>Apply Filters</Button>
           <Button className="reports-reset-filters" variant="subtle" onClick={() => {
             setScope(defaultScope);
             setAppliedScope(defaultScope);
@@ -233,7 +235,7 @@ export function ReportsPage({ designPreview = false, ...facts }: ReportsPageProp
 
         <PanelCard className="reports-panel reports-summary" withBorder>
           <PanelHeading className="reports-panel-heading" icon={<IconSparkles size={15} />} title="Insights &amp; Narrative"
-            actions={<Select className="reports-insight-filter" aria-label="Insights view" data={insightViews}
+            actions={<Select className="reports-insight-filter" classNames={{ input: 'reports-insight-filter-input' }} aria-label="Insights view" data={insightViews}
               rightSection={chevron} rightSectionPointerEvents="none"
               value={insightView} onChange={(value) => setInsightView(value ?? 'executive')} />} />
           <div className="reports-insights">

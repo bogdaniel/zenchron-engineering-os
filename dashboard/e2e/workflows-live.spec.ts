@@ -171,7 +171,7 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
     /Routing Parameters\s*Unavailable/, /Budgets & Limits\s*Unavailable/, /Retry Rules\s*Unavailable/, /Execution Conditions\s*Unavailable/,
   ]);
   await expect(page.getByRole('button', { name: 'Add Rule' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCSS('background-color', 'rgb(37, 35, 51)');
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCSS('background-color', 'rgb(21, 21, 35)');
   const runPreview = page.locator('.workflow-run-preview');
   await expect(runPreview.getByRole('status')).toContainText('Execution preview unavailable');
   await expect(runPreview.getByRole('status')).toContainText('9 components and 10 connections');

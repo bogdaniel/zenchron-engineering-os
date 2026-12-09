@@ -24,7 +24,7 @@ export function DownloadableReports({ reports }: { reports: DownloadableReport[]
                   : <IconFileTypeCsv size={22} aria-hidden="true" />}
             </span>
             <div className="downloadable-report-copy"><b>{report.name}</b><span>{report.detail}</span></div>
-            <Button className="downloadable-report-button" variant="subtle" disabled={!report.download}
+            <Button className="downloadable-report-button" variant="accent" disabled={!report.download}
               aria-label={report.download ? `Download ${report.name} ${report.format}` : `${report.name} download unavailable`}
               title={report.download ? undefined : 'No download is available in this view'}
               onClick={report.download}>

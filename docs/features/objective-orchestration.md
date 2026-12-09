@@ -30,6 +30,10 @@ flowchart LR
   Plans -->|workflow mode compiled| Compiler[workflow_compile.go]
   Plans -->|workflow mode guidance, version-pinned prompt| Planner[read-only planner run]
   Compiler --> Validate["orchestration_plan.go<br/>problems: incl. a review unit of the integrate unit<br/>and no path owned by two unordered producers"]
+  Plans -->|"agent_id empty or auto: plan_routing.go<br/>routeAgents + applyBudget, plan repository's evidence only"| Routing[Routed assignment + assignment_reason]
+  Planner -->|"proposal admitted"| Routing
+  Routing --> Validate
+  Plans -->|"approve: currentProposalProblems re-run<br/>(undeclared owns, shape vs recommended);<br/>compiled plan without owns: graph max_parallel 1"| Graphs
   Plans -->|"approve only if each reviewer's provider is ready<br/>with sandboxed_commands on the graph's worker"| Readiness
   Validate -->|profile/persona versions and private prompt snapshots| Pins[Approved plan revision]
   Plans --> Graphs[(work-graphs.json<br/>plans, graphs, messages)]
@@ -171,6 +175,25 @@ flowchart LR
   `depends_on` path orders both own a path, or a path inside the other's directory or matching the other's pattern,
   is invalid with a problem naming both units and the path (#797). Units without `owns` are not checked, and only a
   produce unit may own paths. `.` (or `./`) owns the whole repository and overlaps every path. Two overlapping patterns are detected only when one matches the other.
+- A produce or review unit whose `agent_id` is empty or `"auto"` is routed by Zenchron when the plan is proposed or a
+  planner's plan is admitted (#821, `plan_routing.go`): hard eligibility (status, tools, capabilities, provider
+  installed and ready, sandboxed commands for reviewers), independence from every producer a reviewer judges (and the
+  engineering policy's independence dimensions) and the product's budgets (`applyBudget`: a used-up delegated run
+  cap refuses routing) exclude candidates before evidence ranks them. Evidence comes only from WorkGraph runs in the plan's own
+  repository whose objective the proposer may see (`visibleRepositoryOutcomes`; a planner's plan admitted without a
+  request uses the proposer's recorded login and the plan's repository, failing closed), at the worker's current
+  provider version. The shape recommendation uses the same visible outcomes. Without evidence, or when the product's engineering policy sets
+  `deterministic_routing`, the first eligible profile by name is chosen. The unit records `assignment_reason` with the
+  provider version, model and rank. A named `agent_id` is never changed; routed and named assignments are pinned and
+  validated alike, and approval re-checks them. Unknown cost stays unknown; the monthly budget remains reporting-only.
+- Every proposal records `recommended_strategy` and its reason (`recommendStrategy`: one confirmed requirement or none
+  → single; recurring merge conflicts in the repository → sequential; up to 3 → parallel; more → multi-stage), which the
+  planner receives. A planner or operator plan whose derived `strategy` is larger must state `shape_reason`, or it is
+  invalid (#817).
+- Approval re-runs the proposal-time checks that `problems` leaves out (undeclared concurrent ownership and the shape
+  check) against the current rules, so a plan proposed before a rule existed cannot bypass it (#817). Plans compiled
+  from a workflow stay exempt and keep compiling, but a compiled plan whose concurrent producers do not both declare
+  `owns` gets a graph with `max_parallel` 1, so they never run in parallel.
 - Approval refuses with 409, before any run, when a review unit's profile provider is not reported ready with
   `sandboxed_commands` on the graph's worker: the reviewer could not run Git or checks in the candidate's worktree
   (#794). The refusal names the unit, profile, provider and worker. It fails closed: an older worker that does not
@@ -400,6 +423,10 @@ Focused Go tests, through the HTTP API with a fake GitHub (`go test ./cmd/zenchr
 | `TestPlanApprovalRefusesWithoutVerificationOnTheWorker`, `TestPlanWithoutIntegrationIsApprovedWithoutVerification` | A worker reporting no verify commands refuses approval of an integrating plan with no run queued; a configured, unreported or unknown setup, or a plan without integration, is not refused (#703). The worker's report: `go test ./cmd/zenchron-worker -run TestHeartbeatReportsVerificationSetup` |
 | `TestPlanRefusesUnorderedProducersOwningTheSamePath` | Unordered producers owning the same file, a file in the other's directory, or a file matching the other's pattern are refused at proposal with no run queued; ordered, disjoint or undeclared ownership is accepted; escaping, absolute or over-200-byte paths, more than 32 paths, and ownership on a review unit are refused; `.` overlaps everything (#797) |
 | `TestPlanApprovalRefusesReviewersWithoutSandboxedCommands` | A reviewer provider that is not ready or lacks sandboxed commands on the worker refuses approval with no run queued; a ready sandboxed provider is not refused (#794) |
+| `TestRecommendedStrategyFollowsTheFacts`, `TestPlanLargerThanRecommendedNeedsAStatedReason` | Small fix → single, coupled (recurring conflicts) → sequential, disjoint → parallel, staged → multi-stage; a larger plan without `shape_reason` is refused and the recommendation is recorded (#817) |
+| `TestApprovalRechecksAPlanProposedBeforeTheCurrentRules`, `TestCompiledPlanWithUndeclaredProducersRunsOneUnitAtATime` | A stored plan lacking owns or a shape reason is refused at approval with no run queued; a compiled plan without owns runs one unit at a time (#817) |
+| `TestHiddenObjectivesDoNotInfluenceRecommendationOrRouting` | Runs of an objective the proposer cannot see in the same repository reach neither the recommendation nor routing evidence (#821 review) |
+| `TestPlanRoutesAutoUnitsAndKeepsPinnedOnes`, `TestAutoAssignmentAppliesConstraintsBeforeEvidence` | Auto units get eligible, independent profiles with a rationale; pinned ones are kept; evidence ranks, policy disables learned routing, a used-up run cap refuses routing (#821) |
 | `TestPlanApprovalReportsADeletedReviewerAsAnInvalidPlan` | A reviewer profile deleted after proposal is reported as an invalid plan, not as a readiness problem |
 | `TestObjectiveRunsParallelProducersThroughReviewRemediationIntegrationAndOnePullRequest` | Two producers leased together, exact-commit review, routed finding, remediation on the same run, stale verdict discarded, fresh review, exact merge inputs, publication only after the final review, one PR |
 | `TestProducerIsNotCompleteWithoutAnAdmittedHandoff` | A successful exit is not completion; attempts bound the retries; dependents are blocked |

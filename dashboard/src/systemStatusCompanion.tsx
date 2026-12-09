@@ -72,7 +72,7 @@ export function SystemStatusCompanionPanel() {
         <Code className="system-companion-credential">{credential}</Code>
         <Text size="xs">Copy it, then choose Pair with Dashboard… in Zenchron Menu Bar and paste it.</Text>
       </div>
-      <Button size="xs" variant="default" onClick={() => void copyCredential()}>Copy for Menu Bar</Button>
+      <Button className="system-companion-copy" size="xs" variant="default" onClick={() => void copyCredential()}>Copy for Menu Bar</Button>
       {copyStatus && <Text className="system-companion-copy-status" role="status">{copyStatus}</Text>}
       {copyError && <Text className="system-companion-copy-error" c="red" role="alert">{copyError}</Text>}
     </div>}

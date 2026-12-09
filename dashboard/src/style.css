@@ -287,7 +287,6 @@ button:disabled, input:disabled {
   align-items: center;
   gap: 10px;
 }
-.top-actions > .mantine-Menu-root { display: contents; }
 /* The bell's unread dot sits outside the icon box, which ActionIcon clips by default. */
 .notification-button { position: relative; overflow: visible; }
 .notification-indicator { position: absolute; top: -4px; right: -2px; width: 7px; height: 7px; border: 1px solid #151523; border-radius: 50%; background: #ed83ff; box-shadow: 0 0 7px #ed83ff; }
@@ -607,13 +606,13 @@ button:disabled, input:disabled {
   .app-shell .main-content .page-heading h2 { font-size: var(--page-title-size-mobile); }
 }
 
-.mode-switch.mantine-SegmentedControl-root { flex: 0 0 auto; border: 1px solid #302d49; background: #151523; }
-.mode-switch .mantine-SegmentedControl-label { padding: 3px 9px; color: #bab6cb; font-size: 10px; }
-.mode-switch .mantine-SegmentedControl-indicator { background: #3b2a5c; }
+.mode-switch { flex: 0 0 auto; border: 1px solid #302d49; background: #151523; }
+.mode-switch-label { padding: 3px 9px; color: #bab6cb; font-size: 10px; }
+.mode-switch-indicator { background: #3b2a5c; }
 /* Out of flow, so the approved footer keeps its position whether or not the selector is there. */
 .sidebar-bottom { position: relative; }
 .sidebar-mode { position: absolute; right: 12px; bottom: 0; }
 .mode-switch-phone { display: none; }
 @media (max-width: 760px) {
-  .mode-switch-phone.mantine-SegmentedControl-root { display: flex; }
+  .mode-switch.mode-switch-phone { display: flex; }
 }
