@@ -82,6 +82,7 @@ Feature docs:
 - [Worker enrollment and project access](docs/features/worker-enrollment-and-project-access.md)
 - [Isolated worktrees](docs/features/isolated-worktrees.md)
 - [Settings and integrations](docs/features/system-settings-and-integrations.md)
+- [Dashboard theme and controls](docs/features/dashboard-theme.md)
 - [Engineering reports](docs/features/engineering-reports.md)
 - [Product workspace](docs/features/product-workspace.md)
 - [Story workspace](docs/features/story-workspace.md)

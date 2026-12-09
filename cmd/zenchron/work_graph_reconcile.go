@@ -150,6 +150,16 @@ func (store *workGraphStore) reconcile(graph *workGraph) {
 		graph.project(runs, publishable)
 		return
 	}
+	// #824: knowledge withdrawn for security fails closed: no new unit run of a graph whose plan froze it.
+	if hold := store.securityHoldLocked(graph); hold != "" {
+		graph.project(runs, publishable)
+		for index := range graph.Units {
+			if graph.Units[index].State == unitWaiting {
+				graph.Units[index].Reason = hold
+			}
+		}
+		return
+	}
 	for _, action := range graph.frontier(runs, publishable) {
 		if active >= graph.MaxParallel {
 			break

@@ -1,0 +1,88 @@
+/* "surface": the mocks' dark outlined control (header bell, sign-out and workspace picker). Mantine reads these
+   variables for its own background, border, colors and radius, so the variant needs no other rule. */
+.root[data-variant='surface'] {
+  --ai-bg: #151523;
+  --ai-hover: #151523;
+  --ai-color: #bab6cb;
+  --ai-hover-color: #bab6cb;
+  --ai-bd: 1px solid #302d49;
+  --button-bg: #151523;
+  --button-hover: #151523;
+  --button-color: #bab6cb;
+  --button-hover-color: #bab6cb;
+  --button-bd: 1px solid #302d49;
+}
+
+/* "glow": the mocks' primary call to action, a violet gradient with a bright border. Mantine paints --button-bg with
+   the background shorthand, so the gradient is valid there; hover keeps the gradient. */
+.root[data-variant='glow'] {
+  --button-bg: linear-gradient(135deg, #7c43bd, #542d8d);
+  --button-hover: #6a3aa6;
+  --button-color: #fff;
+  --button-hover-color: #fff;
+  --button-bd: 1px solid #9258da;
+}
+
+/* "success": the mocks' green run/approve action. */
+.root[data-variant='success'] {
+  --button-bg: #123a2e;
+  --button-hover: #164536;
+  --button-color: #50deb0;
+  --button-hover-color: #50deb0;
+  --button-bd: 1px solid #138b68;
+}
+
+/* "confirm": the mocks' bright green approve action. */
+.root[data-variant='confirm'] {
+  --button-bg: linear-gradient(110deg, #06b982, #168458);
+  --button-hover: #109c6c;
+  --button-color: #eafff5;
+  --button-hover-color: #eafff5;
+  --button-bd: 1px solid #149c6a;
+}
+
+/* "accent": the mocks' soft violet secondary action (New PR). */
+.root[data-variant='accent'] {
+  --button-bg: #2d2140;
+  --button-hover: #382950;
+  --button-color: #e9dcff;
+  --button-hover-color: #e9dcff;
+  --button-bd: 1px solid #8050cc;
+}
+
+/* Disabled coloured actions stay recognisable, dimmed, instead of Mantine's flat grey. */
+.root:is([data-variant='glow'], [data-variant='confirm'], [data-variant='success'], [data-variant='accent']):is(:disabled, [data-disabled]) {
+  border: var(--button-bd);
+  color: var(--button-color);
+  background: var(--button-bg);
+  opacity: 0.5;
+}
+
+/* "quiet": the mocks' borderless header icon (the bell); it shows the surface fill only on hover. */
+.root[data-variant='quiet'] {
+  --ai-bg: transparent;
+  --ai-hover: #151523;
+  --ai-color: #bab6cb;
+  --ai-hover-color: #e5e0ee;
+  --ai-bd: 1px solid transparent;
+}
+
+/* "status": the mocks' tinted status pill (On Track, Approved, Pending, Healthy, KPI deltas, milestones). data-tone
+   (success by default, warning, teal, violet, info, neutral) picks the
+   palette; size and spacing stay with the component that places the badge. */
+.root[data-variant='status'] {
+  --badge-bd: 1px solid var(--status-border);
+  --badge-color: var(--status-text);
+  --badge-bg: var(--status-fill);
+  --status-border: #276a50;
+  --status-text: #54e0a9;
+  --status-fill: #12392e;
+  font-weight: 600;
+  text-transform: none;
+}
+.root[data-variant='status'][data-tone='warning'] { --status-border: #73551f; --status-text: #f1c75f; --status-fill: #3b2d12; }
+.root[data-variant='status'][data-tone='teal'] { --status-border: #18685d; --status-text: #51e5cd; --status-fill: #103b37; }
+.root[data-variant='status'][data-tone='violet'] { --status-border: #53367a; --status-text: #d2a3ff; --status-fill: #2d1d43; }
+.root[data-variant='status'][data-tone='info'] { --status-border: #37619a; --status-text: #8fc3ff; --status-fill: #172b45; }
+.root[data-variant='status'][data-tone='neutral'] { --status-border: #3b3451; --status-text: #c5bfd2; --status-fill: #1a1927; }
+.root[data-variant='status'][data-tone='danger'] { --status-border: #7a2e3a; --status-text: #ff8b9a; --status-fill: #3a1820; }

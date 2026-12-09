@@ -77,7 +77,7 @@ export function PullRequestPatch({ diff, view }: { diff: PullRequestDiff; view: 
             </div>}
     {view.thread && <aside className="reviews-preview-thread" aria-label="Illustrative inline review discussion">
       {view.thread.map((comment) => <div key={comment.author}>
-        <Avatar size={20} color={comment.color} radius="xl">{comment.initials}</Avatar>
+        <Avatar className="reviews-preview-thread-avatar" size={20} color={comment.color} radius="xl">{comment.initials}</Avatar>
         <p><b>{comment.author}</b><span>{comment.text}</span></p>
       </div>)}
     </aside>}

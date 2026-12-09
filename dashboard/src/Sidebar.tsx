@@ -1,4 +1,5 @@
 import type { MouseEvent, ReactNode } from 'react';
+import { AppShell, NavLink } from '@mantine/core';
 import {
   IconChartBar, IconCode, IconHome, IconHierarchy, IconPuzzle, IconRobot, IconSettings, IconStack2, IconTarget, IconUser,
 } from '@tabler/icons-react';
@@ -19,24 +20,27 @@ export function Sidebar({ activePage, showSignIn, modeSwitch, onNavigate }: {
   activePage: string;
   showSignIn: boolean;
   modeSwitch: ReactNode;
-  onNavigate: (event: MouseEvent<HTMLAnchorElement>, href: string) => void;
+  onNavigate: (event: MouseEvent<HTMLElement>, href: string) => void;
 }) {
-  return <aside className="sidebar">
+  return <AppShell.Navbar component="aside" className="sidebar" withBorder={false}>
     <a className="brand" href="#overview" aria-label="Zenchron Engineering home">
       <span className="brand-mark" aria-hidden="true" />
       <span>Zenchron<small>Engineering</small></span>
     </a>
     <nav aria-label="Main navigation">
-      {navigation.map(({ label, href, icon: Icon, mobileIcon: MobileIcon }) => (
-        <a className={`nav-link${href === `#${activePage}` ? ' active' : ''}`} href={href} key={label}
-          onClick={(event) => onNavigate(event, href)}>
-          <Icon className={MobileIcon ? 'nav-desktop-icon' : undefined} size={18} stroke={1.8} aria-hidden="true" />
-          {MobileIcon && <MobileIcon className="nav-mobile-icon" size={18} stroke={1.8} aria-hidden="true" />}
-          <span className="nav-label" data-mobile-label={href === '#overview' ? 'Home' : href === '#settings' ? 'Profile' : undefined}>
+      {navigation.map(({ label, href, icon: Icon, mobileIcon: MobileIcon }) => {
+        const isActive = href === `#${activePage}`;
+        return <NavLink component="a" className={`nav-link${isActive ? ' active' : ''}`} href={href} key={label}
+          active={isActive} aria-current={isActive ? 'page' : undefined} onClick={(event) => onNavigate(event, href)}
+          classNames={{ section: 'nav-link-icon', body: 'nav-link-body', label: 'nav-link-text' }}
+          leftSection={<>
+            <Icon className={MobileIcon ? 'nav-desktop-icon' : undefined} size={18} stroke={1.8} aria-hidden="true" />
+            {MobileIcon && <MobileIcon className="nav-mobile-icon" size={18} stroke={1.8} aria-hidden="true" />}
+          </>}
+          label={<span className="nav-label" data-mobile-label={href === '#overview' ? 'Home' : href === '#settings' ? 'Profile' : undefined}>
             {label}
-          </span>
-        </a>
-      ))}
+          </span>} />;
+      })}
     </nav>
     <div className="sidebar-bottom">
       <div className="sidebar-bottom-brand">
@@ -49,5 +53,5 @@ export function Sidebar({ activePage, showSignIn, modeSwitch, onNavigate }: {
       {showSignIn ? <a className="preview-login-link" href="#login">Sign in</a>
         : <span className="preview-login-link" aria-hidden="true">&nbsp;</span>}
     </div>
-  </aside>;
+  </AppShell.Navbar>;
 }

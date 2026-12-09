@@ -282,9 +282,17 @@ func (store *workGraphStore) productKnowledgeSourceVisible(access requestAccess,
 	})
 }
 
-// knowledgeWithdrawal withdraws one product knowledge entry: who, why and when.
+// Withdrawal kinds (#824). A correction stops the entry reaching new plans; a security revocation also fails closed for
+// graphs already running on a plan that froze it. Withdrawals recorded before kinds existed are corrections.
+const (
+	withdrawalCorrection = "correction"
+	withdrawalSecurity   = "security"
+)
+
+// knowledgeWithdrawal withdraws one product knowledge entry: who, why, when and of which kind.
 type knowledgeWithdrawal struct {
 	KnowledgeID string    `json:"knowledge_id"`
+	Kind        string    `json:"kind,omitempty"`
 	Reason      string    `json:"reason"`
 	By          string    `json:"by"`
 	At          time.Time `json:"at"`
@@ -305,6 +313,7 @@ func validKnowledgeWithdrawals(withdrawals []knowledgeWithdrawal, knowledge []pr
 	seen := make(map[string]bool, len(withdrawals))
 	for _, withdrawal := range withdrawals {
 		if seen[withdrawal.KnowledgeID] || strings.TrimSpace(withdrawal.Reason) == "" ||
+			!slices.Contains([]string{"", withdrawalCorrection, withdrawalSecurity}, withdrawal.Kind) ||
 			len(withdrawal.Reason) > maxProductKnowledgeContent || withdrawal.By == "" || len(withdrawal.By) > 100 ||
 			withdrawal.At.IsZero() || !slices.ContainsFunc(knowledge, func(entry productKnowledge) bool {
 			return entry.ID == withdrawal.KnowledgeID
@@ -316,18 +325,28 @@ func validKnowledgeWithdrawals(withdrawals []knowledgeWithdrawal, knowledge []pr
 	return true
 }
 
-// withdrawProductKnowledge answers POST /api/v1/products/{id}/knowledge/{knowledge}/withdraw with {"reason": "..."}.
-// The entry is kept; only its use as agent context ends. Withdrawing twice is refused, so the first reason stands.
+// withdrawProductKnowledge answers POST /api/v1/products/{id}/knowledge/{knowledge}/withdraw with {"reason": "...",
+// "kind": "correction"|"security"}. The entry is kept; only its use as agent context ends. Withdrawing twice is
+// refused, so the first reason stands. A security withdrawal holds running work, so only an administrator files one.
 func (store *workGraphStore) withdrawProductKnowledge(w http.ResponseWriter, r *http.Request) {
 	access := accessFor(r)
 	productID, knowledgeID := strings.ToLower(r.PathValue("id")), strings.ToLower(r.PathValue("knowledge"))
 	var input struct {
 		Reason string `json:"reason"`
+		Kind   string `json:"kind"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
 	}
-	input.Reason = strings.TrimSpace(input.Reason)
+	input.Reason, input.Kind = strings.TrimSpace(input.Reason), cmp.Or(input.Kind, withdrawalCorrection)
+	if input.Kind != withdrawalCorrection && input.Kind != withdrawalSecurity {
+		http.Error(w, "kind must be correction or security", http.StatusBadRequest)
+		return
+	}
+	if input.Kind == withdrawalSecurity && access.enforced && !access.admin {
+		http.Error(w, "a security withdrawal requires an administrator", http.StatusForbidden)
+		return
+	}
 	if input.Reason == "" || len(input.Reason) > maxProductKnowledgeContent {
 		http.Error(w, fmt.Sprintf("reason must be between 1 and %d bytes", maxProductKnowledgeContent), http.StatusBadRequest)
 		return
@@ -354,7 +373,7 @@ func (store *workGraphStore) withdrawProductKnowledge(w http.ResponseWriter, r *
 		return
 	}
 	previous := current
-	withdrawal := knowledgeWithdrawal{KnowledgeID: knowledgeID, Reason: input.Reason, By: cmp.Or(access.user, localOperator),
+	withdrawal := knowledgeWithdrawal{KnowledgeID: knowledgeID, Kind: input.Kind, Reason: input.Reason, By: cmp.Or(access.user, localOperator),
 		At: time.Now().UTC()}
 	current.KnowledgeWithdrawals = append(slices.Clone(current.KnowledgeWithdrawals), withdrawal)
 	products.items[productID] = current
@@ -364,6 +383,54 @@ func (store *workGraphStore) withdrawProductKnowledge(w http.ResponseWriter, r *
 		return
 	}
 	writeJSON(w, http.StatusCreated, withdrawal)
+}
+
+// frozenWithdrawal names the first withdrawn entry a frozen plan context carries, or "" when it carries none; with
+// securityOnly set only security withdrawals count. appendProductKnowledgeContext freezes a product entry as
+// "[product:<id> " and an organization copy as "[organization:<id>]".
+// ponytail: scans every withdrawal per call, fine below a few thousand; index by entry id if reconcile slows.
+func (store *productStore) frozenWithdrawal(context string, securityOnly bool) string {
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+	for _, item := range store.items {
+		for _, withdrawal := range item.KnowledgeWithdrawals {
+			if securityOnly && withdrawal.Kind != withdrawalSecurity {
+				continue
+			}
+			if strings.Contains(context, "["+productKnowledgeProduct+":"+withdrawal.KnowledgeID+" ") {
+				return withdrawal.KnowledgeID
+			}
+			for _, copy := range store.organizationKnowledge {
+				if copy.ProductID == item.ID && copy.PromotedFromID == withdrawal.KnowledgeID &&
+					strings.Contains(context, "["+productKnowledgeOrganization+":"+copy.ID+"]") {
+					return copy.ID
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// withdrawnPlanKnowledge refuses approval of a plan that froze withdrawn knowledge of either kind; the plan stays in
+// history as proposed.
+func (store *productStore) withdrawnPlanKnowledge(plan objectivePlan) string {
+	if id := store.frozenWithdrawal(plan.ProductContext, false); id != "" {
+		return "this plan froze knowledge " + id + ", which was withdrawn since; propose the plan again"
+	}
+	return ""
+}
+
+// securityHoldLocked says why a graph may dispatch no new unit run: its plan froze knowledge withdrawn for security,
+// or its stored plan cannot be read to check. Runs already recorded are left as they are. The caller holds store.mu.
+func (store *workGraphStore) securityHoldLocked(graph *workGraph) string {
+	plan, _, err := store.planLocked(graph.ObjectiveID, graph.PlanRevision)
+	if err != nil {
+		return "Held: this graph's plan could not be read to check for revoked knowledge."
+	}
+	if id := store.objectives.products.frozenWithdrawal(plan.ProductContext, true); id != "" {
+		return "Held: knowledge " + id + " this plan froze was withdrawn for security; propose and approve a new plan."
+	}
+	return ""
 }
 
 func (store *workGraphStore) productContext(productID string, access requestAccess, repository string) (product, string, int, int, bool) {

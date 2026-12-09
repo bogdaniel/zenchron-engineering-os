@@ -236,15 +236,20 @@ func judgeLessons(lessons []planningLesson, overrides []lessonOverride, now time
 // and its overrides. The caller holds store.mu; the run store is locked after it, the existing order.
 // ponytail: scans every archived graph entry for the repository match; use archivedByRepository with one normalized
 // key if archives grow into the tens of thousands.
-func (store *workGraphStore) repositoryLessonsLocked(repository string, now time.Time) []planningLesson {
+func (store *workGraphStore) repositoryLessonsLocked(access requestAccess, repository string, now time.Time) []planningLesson {
+	// Only work of objectives access may see teaches, so hidden objectives never shape a planner's context (#815).
+	visible := func(objectiveID string) bool {
+		item, exists := store.objectives.get(objectiveID)
+		return exists && store.objectives.visible(access, item)
+	}
 	var graphs []archivedGraph
 	for _, graph := range store.graphs {
-		if sameRepository(graph.Repository, repository) {
+		if sameRepository(graph.Repository, repository) && visible(graph.ObjectiveID) {
 			graphs = append(graphs, graph.archiveEntry())
 		}
 	}
 	for id, entry := range store.archived {
-		if _, live := store.graphs[id]; !live && sameRepository(entry.Repository, repository) {
+		if _, live := store.graphs[id]; !live && sameRepository(entry.Repository, repository) && visible(entry.ObjectiveID) {
 			graphs = append(graphs, entry)
 		}
 	}
@@ -254,7 +259,7 @@ func (store *workGraphStore) repositoryLessonsLocked(repository string, now time
 			overrides = append(overrides, override)
 		}
 	}
-	lessons := failureLessons(store.runs.repositoryOutcomes(repository))
+	lessons := failureLessons(store.visibleRepositoryOutcomesLocked(access, repository))
 	lessons = append(lessons, findingLessons(graphs)...)
 	lessons = append(lessons, decompositionLessons(graphs)...)
 	return judgeLessons(lessons, overrides, now)

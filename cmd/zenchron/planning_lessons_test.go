@@ -82,10 +82,11 @@ func TestStaleAndSupersededLessonsDoNotReachPlanners(t *testing.T) {
 // unknown lesson and a correction without advice are refused.
 func TestPlanningLessonOverrides(t *testing.T) {
 	harness := newGraphHarness(t)
+	graphID := harness.start(harness.reviewedPlan()).ID
 	for _, id := range []string{"f0000000000000000000000000000001", "f0000000000000000000000000000002"} {
 		run := maximalAgentRun(id)
 		run.Repository, run.Status, run.TerminationReason, run.VerifySource, run.GraphID =
-			"github.com/acme/platform", "failed", workerapi.TerminationMergeConflict, false, ""
+			"github.com/acme/platform", "failed", workerapi.TerminationMergeConflict, false, graphID
 		run.UpdatedAt = time.Now().UTC()
 		harness.store.mu.Lock()
 		harness.store.items[id] = run
@@ -103,7 +104,7 @@ func TestPlanningLessonOverrides(t *testing.T) {
 		graphs.mu.Lock()
 		defer graphs.mu.Unlock()
 		var context strings.Builder
-		writePlanningLessons(&context, graphs.repositoryLessonsLocked("github.com/acme/platform", time.Now().UTC()))
+		writePlanningLessons(&context, graphs.repositoryLessonsLocked(requestAccess{}, "github.com/acme/platform", time.Now().UTC()))
 		return context.String()
 	}
 	if !strings.Contains(prompt(), "integration_conflict: 2 of 2") {

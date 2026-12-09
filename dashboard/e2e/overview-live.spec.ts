@@ -106,16 +106,17 @@ test('Live header search and menus preserve the selected mode', async ({ page })
   await page.goto('/?mode=live#overview');
   const writes: string[] = [];
   page.on('request', (request) => { if (request.method() !== 'GET') writes.push(request.method()); });
-  const search = page.getByRole('textbox', { name: 'Search pages' });
-  await expect(search).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Search pages' })).toBeVisible();
   await page.keyboard.press('Control+k');
+  const search = page.getByRole('textbox', { name: 'Search pages' });
   await expect(search).toBeFocused();
   await search.fill('no matching page');
-  await expect(page.getByRole('menuitem', { name: 'No pages match your search.' })).toBeVisible();
+  await expect(page.getByText('No pages match your search.')).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\?mode=live#overview$/);
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('menuitem', { name: 'No pages match your search.' })).toBeHidden();
+  await expect(search).toBeHidden();
+  await page.getByRole('button', { name: 'Search pages' }).click();
   await search.fill('workflows');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\?mode=live#workflows$/);
@@ -197,7 +198,7 @@ test('dashboard displays the connected control plane and local worker', async ({
   await expect(page.locator('.search-box')).toBeHidden();
   await page.setViewportSize({ width: 1490, height: 829 });
   await expect(page.getByRole('heading', { name: /Good morning/ })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Search pages' })).toHaveAttribute('placeholder', 'Search Zenchron…');
+  await expect(page.getByRole('button', { name: 'Search pages' })).toHaveText('Search Zenchron…');
   await expect(page.getByRole('heading', { name: 'Workflow Orchestration' })).toBeVisible();
   await expect(page.locator('.plan-panel .panel-actions')).toHaveCount(0);
   await expect(page.locator('.workflow-overview-canvas .workflow-node')).toHaveCount(6);
@@ -433,4 +434,15 @@ test('Live Overview keeps the phone summary without horizontal overflow', async 
     await expect(page.locator(selector)).toBeHidden();
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+});
+
+test('Live Overview health details end in an ellipsis and keep their full text in a title', async ({ page }) => {
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await useLiveSession(page);
+  await page.goto('/?mode=live#overview');
+  const details = page.locator('.evidence-health-list small');
+  await expect(details).toHaveCount(2);
+  await expect(details.first()).toHaveText('Branch protection is not connected');
+  await expect(details.first()).toHaveAttribute('title', 'Branch protection is not connected');
+  for (const detail of await details.all()) await expect(detail).toHaveCSS('text-overflow', 'ellipsis');
 });

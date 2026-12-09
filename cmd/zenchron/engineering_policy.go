@@ -41,6 +41,9 @@ type policyObligations struct {
 	ReviewerRole string `json:"reviewer_role,omitempty"`
 	// Independence lists the dimensions every required reviewer must differ from the producer in.
 	Independence []string `json:"independence,omitempty"`
+	// DeterministicRouting disables learned routing (#821): units routed automatically get the first eligible profile
+	// by name, so the choice no longer depends on recorded outcomes.
+	DeterministicRouting bool `json:"deterministic_routing,omitempty"`
 }
 
 // engineeringPolicy is the one policy system for planning: operator-owned, versioned and content-addressed, one per

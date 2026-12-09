@@ -73,7 +73,7 @@ func (store *workGraphStore) planningLessons(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	store.mu.Lock()
-	lessons := store.repositoryLessonsLocked(repository, time.Now().UTC())
+	lessons := store.repositoryLessonsLocked(accessFor(r), repository, time.Now().UTC())
 	store.mu.Unlock()
 	writeJSON(w, http.StatusOK, struct {
 		Repository string           `json:"repository"`
@@ -125,7 +125,7 @@ func (store *workGraphStore) overrideLesson(w http.ResponseWriter, r *http.Reque
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	now := time.Now().UTC()
-	if !slices.ContainsFunc(store.repositoryLessonsLocked(input.Repository, now), func(lesson planningLesson) bool {
+	if !slices.ContainsFunc(store.repositoryLessonsLocked(accessFor(r), input.Repository, now), func(lesson planningLesson) bool {
 		return lesson.ID == input.Lesson
 	}) {
 		http.Error(w, "the repository has no such planning lesson", http.StatusNotFound)

@@ -11,6 +11,9 @@ import './workflow-sections-preview.css';
 import { runDetailTabs, workflowStatusLabels } from './workflowsView';
 import type { WorkflowDraft, WorkflowSectionsData } from './workflowsView';
 
+const changeTones: Record<string, string> = { added: 'success', updated: 'violet', routed: 'info' };
+const roleTones: Record<string, string> = { Operator: 'info', Viewer: 'success' };
+
 export type WorkflowSection = 'Builder' | 'Runs' | 'Versions' | 'Schedules' | 'Permissions' | 'Settings';
 type Section = Exclude<WorkflowSection, 'Builder'>;
 const sections = [
@@ -39,7 +42,7 @@ function SectionTitle({ title, description, action, actionIcon, unavailable, onA
 }) {
   return <div className="workflow-section-preview-title">
     <div><h2>{title}</h2><p>{description}</p></div>
-    <Button className="workflow-section-primary-action" disabled={!onAction} title={onAction ? undefined : unavailable}
+    <Button className="workflow-section-title-action" variant="glow" disabled={!onAction} title={onAction ? undefined : unavailable}
       onClick={() => onAction?.(action)} leftSection={actionIcon}>{action}</Button>
   </div>;
 }
@@ -109,7 +112,7 @@ function RunSection({ data, unavailable, onAction }: SectionProps<'runs'>) {
             <i>{state === 'done' ? '✓' : state === 'waiting' ? 'Ⅱ' : '○'}</i><span>{label}<small>{detailText}</small></span>
           </div>)}
         </div>
-        <Button className="workflow-section-bottom-action workflow-section-primary-action" disabled={!onAction}
+        <Button className="workflow-section-bottom-action" variant="glow" disabled={!onAction}
           title={onAction ? undefined : unavailable} onClick={() => onAction?.('Review Approval')}>Review Approval</Button>
       </PanelCard>
     </div>
@@ -134,15 +137,17 @@ function VersionsSection({ data, unavailable, onAction }: SectionProps<'versions
           actions={compare && <span className="workflow-section-link">{compare.changeCount}</span>} />
         {compare && <div className="workflow-compare-graphs">
           {compare.graphs.map(({ label, version, nodes, foot }) => <div className="workflow-compare-graph" key={label}>
-            <small>{label}<Badge>{version}</Badge></small><div>{nodes.map((node, index) => <span key={node}>{index > 0 && '→'}<b>{node}</b></span>)}</div><footer>{foot}</footer>
+            <small>{label}<Badge className="workflow-section-badge" variant="status" data-tone="violet">{version}</Badge></small><div>{nodes.map((node, index) => <span key={node}>{index > 0 && '→'}<b>{node}</b></span>)}</div><footer>{foot}</footer>
           </div>)}
         </div>}
         <h3 className="workflow-section-kicker">CHANGE SUMMARY</h3>
-        {compare?.changes.map(([state, kind, title, detail]) => <div className={`workflow-change-row ${state}`} key={title}><Badge>{kind}</Badge><span><b>{title}</b><small>{detail}</small></span></div>)}
+        {compare?.changes.map(([state, kind, title, detail]) => <div className={`workflow-change-row ${state}`} key={title}><Badge className="workflow-section-badge workflow-change-kind" variant="status"
+          data-tone={changeTones[state] ?? 'info'}>{kind}</Badge><span><b>{title}</b><small>{detail}</small></span></div>)}
         {!compare && <Unavailable>{unavailable}</Unavailable>}
         <div className="workflow-section-actions">
-          <Button variant="default" disabled={!onAction} title={onAction ? undefined : unavailable} onClick={() => onAction?.('Restore Draft')}>Restore Draft</Button>
-          <Button disabled={!onAction} title={onAction ? undefined : unavailable}
+          <Button className="workflow-section-action" variant="surface" disabled={!onAction} title={onAction ? undefined : unavailable}
+            onClick={() => onAction?.('Restore Draft')}>Restore Draft</Button>
+          <Button className="workflow-section-action" variant="glow" disabled={!onAction} title={onAction ? undefined : unavailable}
             onClick={() => onAction?.(compare?.publishLabel ?? 'Publish')}>{compare?.publishLabel ?? 'Publish'}</Button></div>
       </PanelCard>
     </div>
@@ -181,7 +186,7 @@ function SchedulesSection({ data, unavailable, onAction }: SectionProps<'schedul
         <div className="workflow-static-fields">
           {scheduleFields.map((field, index) => <label key={field}>{field}<output>{data.selected[index]}</output></label>)}
         </div>
-        <footer>{data.next} <Button disabled={!onAction} title={onAction ? undefined : unavailable}
+        <footer>{data.next} <Button className="workflow-schedule-save" variant="glow" disabled={!onAction} title={onAction ? undefined : unavailable}
           onClick={() => onAction?.('Save Schedule')}>Save Schedule</Button></footer>
       </PanelCard>
     </div>
@@ -200,7 +205,8 @@ function PermissionsSection({ data, unavailable, onAction }: SectionProps<'permi
       <div className="workflow-permission-left">
         <PanelCard className="workflow-section-card">
           <PanelHeading title="Collaborators" description="Members with access to this workflow" actions={<span className="workflow-section-link">{data.membersLabel}</span>} />
-          {data.collaborators.map(([initial, name, role, access]) => <div className="workflow-collaborator" key={name}><i>{initial}</i><b>{name}</b><Badge>{role}</Badge><span>{access}</span></div>)}
+          {data.collaborators.map(([initial, name, role, access]) => <div className="workflow-collaborator" key={name}><i>{initial}</i><b>{name}</b><Badge className="workflow-section-badge" variant="status"
+            data-tone={roleTones[role] ?? 'violet'}>{role}</Badge><span>{access}</span></div>)}
           {!data.collaborators.length && <Unavailable>{unavailable}</Unavailable>}
         </PanelCard>
         <PanelCard className="workflow-section-card workflow-role-matrix">
@@ -219,7 +225,7 @@ function PermissionsSection({ data, unavailable, onAction }: SectionProps<'permi
         </div>)}
         {!data.protections.length && <Unavailable>No protection rules are stored for this workflow.</Unavailable>}
         <label className="workflow-static-field">Minimum reviewers<output>{data.minimumReviewers}</output></label>
-        <Button className="workflow-section-bottom-action" disabled={!onAction} title={onAction ? undefined : unavailable}
+        <Button className="workflow-section-bottom-action" variant="glow" disabled={!onAction} title={onAction ? undefined : unavailable}
           onClick={() => onAction?.('Save Permissions')}>Save Permissions</Button>
       </PanelCard>
     </div>
@@ -240,7 +246,7 @@ function SettingsSection({ data, unavailable, onAction, definition, isSaving, on
       <div><h2>Workflow Settings</h2><p>{isEditable
         ? 'Only workflow name, description, status, and graph are persisted; other workflow settings are unavailable.'
         : 'Configure identity, execution budgets, recovery behavior, and integrations.'}</p></div>
-      <Button className="workflow-section-primary-action" loading={isEditable && isSaving} disabled={!isEditable && !onAction}
+      <Button className="workflow-section-title-action" variant="glow" loading={isEditable && isSaving} disabled={!isEditable && !onAction}
         onClick={() => isEditable ? onSave() : onAction?.('Save Settings')}>Save Settings</Button>
     </div>
     <div className="workflow-settings-columns">
@@ -270,14 +276,15 @@ function SettingsSection({ data, unavailable, onAction, definition, isSaving, on
       </div>
       <div className="workflow-settings-right">
         <PanelCard className="workflow-section-card"><PanelHeading title="Connected Services" description="Providers used by this workflow" />
-          {data.services.map(([name, detail]) => <div className="workflow-service-row" key={name}><span className="workflow-section-icon"><IconDiamond /></span><span><b>{name}</b><small>{detail}</small></span><Badge>READY</Badge></div>)}
+          {data.services.map(([name, detail]) => <div className="workflow-service-row" key={name}><span className="workflow-section-icon"><IconDiamond /></span><span><b>{name}</b><small>{detail}</small></span><Badge className="workflow-section-badge" variant="status">READY</Badge></div>)}
           {!data.services.length && <Unavailable>{unavailable}</Unavailable>}
         </PanelCard>
         <PanelCard className="workflow-section-card"><PanelHeading title="Notifications & Lifecycle" description="Alerts and administrative actions" />
           {data.notifications.map((notification) => <div className="workflow-lifecycle-row" key={notification}>{notification} <span className="workflow-static-toggle" role="img" aria-label="On" /></div>)}
           {!data.notifications.length && <Unavailable>No notification rules are stored for this workflow.</Unavailable>}
-          <footer><Button variant="default" disabled={!onAction} title={onAction ? undefined : unavailable} onClick={() => onAction?.('Archive Workflow')}>Archive Workflow</Button>
-            <Button variant="default" disabled={!onAction} title={onAction ? undefined : unavailable} onClick={() => onAction?.('View Audit Log')}>View Audit Log</Button></footer>
+          <footer><Button className="workflow-section-action" variant="surface" disabled={!onAction} title={onAction ? undefined : unavailable}
+            onClick={() => onAction?.('Archive Workflow')}>Archive Workflow</Button>
+            <Button className="workflow-section-action" variant="surface" disabled={!onAction} title={onAction ? undefined : unavailable} onClick={() => onAction?.('View Audit Log')}>View Audit Log</Button></footer>
         </PanelCard>
       </div>
     </div>

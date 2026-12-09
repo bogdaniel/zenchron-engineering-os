@@ -86,12 +86,14 @@ export function ReviewQueue({ source, section, items, searching, search, onSearc
   return <PanelCard className="reviews-queue" withBorder>
     <PanelHeading className="reviews-panel-heading" title={total === undefined ? title : `${title} (${total})`}
       description={local ? 'Active requests and isolated agent changes' : source.project?.git_remote ?? 'GitHub project data'}
-      actions={section === 'pull-requests' && <Button className="reviews-new-pr" disabled={!source.createPullRequest}
+      actions={section === 'pull-requests' && <Button className="reviews-new-pr" variant="accent"
+        leftSection={<IconPlus size={13} aria-hidden="true" />} disabled={!source.createPullRequest}
         title={source.createPullRequest ? undefined : 'Pull requests are opened by agent runs or on GitHub'}
-        onClick={onNewPullRequest}><IconPlus size={13} /> New PR</Button>} />
+        onClick={onNewPullRequest}>New PR</Button>} />
     <div className="reviews-queue-tools">
       <TextInput
         leftSection={<IconSearch size={14} />}
+        classNames={{ root: 'reviews-queue-search', input: 'reviews-queue-search-input' }}
         placeholder={section === 'pull-requests' ? 'Search PRs, branches, authors…' : section === 'issues' ? 'Search issues…' : 'Agent runs and branches'}
         aria-label={section === 'issues' ? 'Search issues' : section === 'pull-requests' ? 'Search pull requests' : 'Local branch diff list'}
         value={local ? '' : search}

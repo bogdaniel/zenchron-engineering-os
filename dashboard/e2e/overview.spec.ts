@@ -106,7 +106,8 @@ test('Overview design preview renders the supplied mock content without replacin
   expect((await page.locator('.nav-link[href="#settings"]').boundingBox())?.y).toBeCloseTo(460, 0);
   const sidebarFooterBrand = await page.locator('.sidebar-bottom strong').boundingBox();
   expect(sidebarFooterBrand?.x).toBe(71);
-  expect(sidebarFooterBrand?.y).toBeCloseTo(816, 0);
+  // Within 2px of the mock: full font hinting on Linux CI rounds Inter's line boxes and lands about 1px lower.
+  expect(Math.abs(sidebarFooterBrand!.y - 816)).toBeLessThan(2);
   await expect(page.locator('.metric-grid .metric-card')).toHaveCount(5);
   await expect(page.locator('.metric-grid .metric-card').nth(0)).toContainText('12');
   await expect(page.locator('.metric-grid .metric-card').nth(1)).toContainText('7');
@@ -218,8 +219,8 @@ test('Overview design preview renders the supplied mock content without replacin
   await expect(page.locator('.preview-objective-list')).toContainText('Ship AI code review v2');
   await expect(page.locator('.preview-objective-list > div').first()).toContainText('On Track');
   await expect(page.locator('.preview-objective-list > div').first().locator('b')).toHaveText('78%');
-  await expect(page.locator('.preview-approval-list .mantine-Badge-root').first()).toHaveText('Approved');
-  await expect(page.locator('.preview-approval-list .mantine-Badge-root').first()).toHaveCSS('flex-shrink', '0');
+  await expect(page.locator('.preview-approval-list .overview-list-badge').first()).toHaveText('Approved');
+  await expect(page.locator('.preview-approval-list .overview-list-badge').first()).toHaveCSS('flex-shrink', '0');
   await expect(page.locator('.preview-approval-list > div:last-child > svg')).toHaveClass(/tabler-icon-file-time/);
   await expect(page.locator('.preview-agent-list')).toContainText('2m ago');
   await expect(page.locator('.preview-agent-list')).toContainText('4m ago');
@@ -238,8 +239,11 @@ test('Overview design preview renders the supplied mock content without replacin
     getComputedStyle(document.querySelector('.preview-objective-list small[data-risk="true"]')!, '::before').content,
   ]);
   expect(objectiveMarkers).toEqual(['"●"', '"▲"']);
-  await expect(page.locator('.preview-approval-list .mantine-Badge-root').first().locator('svg')).toHaveClass(/tabler-icon-circle-check/);
-  await expect(page.locator('.preview-approval-list [data-pending="true"] svg')).toHaveClass(/tabler-icon-clock-hour-4/);
+  await expect(page.locator('.preview-approval-list .overview-list-badge').first().locator('svg')).toHaveClass(/tabler-icon-circle-check/);
+  await expect(page.locator('.preview-approval-list [data-tone="warning"] svg')).toHaveClass(/tabler-icon-clock-hour-4/);
+  // The theme's status badge tones: success green for Approved, warning amber for Pending.
+  await expect(page.locator('.preview-approval-list .overview-list-badge').first()).toHaveCSS('color', 'rgb(84, 224, 169)');
+  await expect(page.locator('.preview-approval-list [data-tone="warning"]')).toHaveCSS('color', 'rgb(241, 199, 95)');
   await expect(page.locator('.preview-agent-list .preview-chip-dot')).toHaveCount(3);
   await expect(page.getByText('PR #41827', { exact: true })).toBeVisible();
   await expect(page.locator('.preview-review-meta a')).toHaveCSS('width', '16px');
@@ -247,6 +251,17 @@ test('Overview design preview renders the supplied mock content without replacin
   await expect(page.locator('.preview-timeline-row')).toHaveCount(5);
   await expect(page.locator('.preview-timeline-done')).toHaveCount(2);
   await expect(page.locator('.preview-today-marker')).toBeVisible();
+  // Each sprint date label keeps a visible gap to the next, and every stage label stays on one line.
+  const timelineLabels = await page.evaluate(() => ({
+    dates: [...document.querySelectorAll('.preview-timeline-dates > *')].map((cell) => {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      return { text: range.getBoundingClientRect().width, cell: cell.getBoundingClientRect().width };
+    }),
+    rowHeights: [...document.querySelectorAll('.preview-timeline-row > span')].map((label) => label.getBoundingClientRect().height),
+  }));
+  for (const { text, cell } of timelineLabels.dates) expect(cell - text).toBeGreaterThanOrEqual(3);
+  for (const height of timelineLabels.rowHeights) expect(height).toBeLessThan(30);
   const timelineMockAlignment = await page.evaluate(() => {
     const bounds = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
     return {
@@ -373,8 +388,12 @@ test('Overview design preview renders the supplied mock content without replacin
   const analytics = await page.locator('.analytics-panel').boundingBox();
   const search = await page.locator('.search-box').boundingBox();
   const topActions = await page.locator('.top-actions').boundingBox();
-  expect(search?.x).toBe(778.5);
-  expect(search?.width).toBe(410);
+  // The search sits in the topbar flow (it may shrink below the mock's 410px when the greeting text is wider),
+  // one topbar gap before the top actions, so wider actions push it left instead of overlapping them.
+  expect(search!.x + search!.width).toBe(topActions!.x - 24);
+  // Usable minimum: the search gives up width first where full font hinting renders the greeting wider.
+  expect(search!.width).toBeGreaterThanOrEqual(360);
+  expect(search!.width).toBeLessThanOrEqual(410);
   expect(topActions?.x).toBe(1216);
   expect(sidebar?.width).toBe(247);
   expect(metrics?.x).toBe(263);
@@ -465,8 +484,10 @@ test('Overview matches the supplied tall desktop mockup proportions', async ({ p
   expect(layout.brandMark?.x).toBe(39);
   expect(layout.overviewLink?.x).toBe(14);
   expect(layout.overviewLink?.y).toBeCloseTo(92, 0);
-  expect(layout.search?.width).toBe(410);
-  const searchInput = page.locator('.search-box input');
+  // The search shrinks before the greeting wraps; keep a usable width where full font hinting renders Inter wider.
+  expect(layout.search!.width).toBeGreaterThanOrEqual(360);
+  expect(layout.search!.width).toBeLessThanOrEqual(410);
+  const searchInput = page.locator('.search-box-input');
   await expect(searchInput).toHaveCSS('border-radius', '21px');
   await expect(searchInput).toHaveCSS('border-top-color', 'rgb(55, 48, 77)');
   await expect(searchInput).toHaveCSS('background-image', /linear-gradient/);
@@ -593,4 +614,24 @@ test('Overview activity and delivery analytics actions open their details', asyn
   await page.getByRole('menuitem', { name: 'Cycle Time' }).click();
   await expect(page.locator('.preview-analytics-summary')).toContainText('Average Cycle Time (7d)');
   await expect(page.locator('.preview-analytics-summary strong')).toHaveText('21.0h');
+});
+
+test('Overview desktop grid fits laptop widths between the tablet and reference layouts', async ({ page }) => {
+  for (const width of [1261, 1280, 1366, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${localDashboardURL}/#overview`);
+    await expect(page.locator('.overview-top-grid')).toBeVisible();
+    const layout = await page.evaluate(() => ({
+      documentWidth: document.documentElement.scrollWidth,
+      gridRight: Math.max(...[...document.querySelectorAll('.overview-top-grid, .overview-middle-grid, .overview-bottom-grid')]
+        .map((grid) => grid.getBoundingClientRect().right)),
+      budgetOverflow: (() => {
+        const card = document.querySelector('.metric-card:has(.mock-budget-summary)')!.getBoundingClientRect();
+        return document.querySelector('.mock-budget-summary')!.getBoundingClientRect().right - card.right;
+      })(),
+    }));
+    expect(layout.documentWidth, `Overview overflows at ${width}px`).toBeLessThanOrEqual(width);
+    expect(layout.gridRight, `Overview panels overflow at ${width}px`).toBeLessThanOrEqual(width);
+    expect(layout.budgetOverflow, `Budget summary leaves its card at ${width}px`).toBeLessThanOrEqual(0);
+  }
 });
