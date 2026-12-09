@@ -289,7 +289,7 @@ func TestIssueRunLinksIssueWorkerBranchCommitVerificationAndPullRequest(t *testi
 		messages = append(messages, event.Message)
 	}
 	if got := strings.Join(messages, "|"); got != "Attempt 1 claimed by worker worker|Attempt finished: succeeded|"+
-		"A person authorized pull request creation for candidate "+testCommit+"|Attempt 2 claimed by worker worker|"+
+		"local operator authorized pull request creation for candidate "+testCommit+"|Attempt 2 claimed by worker worker|"+
 		"Attempt finished: succeeded|Publication: published https://github.com/acme/platform/pull/23" {
 		t.Fatalf("control-plane events = %s", got)
 	}

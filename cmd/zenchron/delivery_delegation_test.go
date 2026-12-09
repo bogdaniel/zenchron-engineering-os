@@ -60,6 +60,11 @@ func TestDeliveryDelegationRecordsTheDelegateNotThePerson(t *testing.T) {
 	if last.By != "delegate:Claude Code (agent)" || last.DelegatedBy != localOperator || last.CommitSHA != testCommit {
 		t.Fatalf("authorization = %#v, want the delegate acting under the local operator's grant", last)
 	}
+	events := harness.call(http.MethodGet, "/api/v1/agent-runs/"+run.ID+"/events", "").Body.String()
+	if want := "Delegate Claude Code (agent) (delegated by " + localOperator + ") authorized pull request creation for candidate " +
+		testCommit; !strings.Contains(events, want) || strings.Contains(events, "A person authorized") {
+		t.Fatalf("events = %s, want %q", events, want)
+	}
 }
 
 // #632: a delegate approving a plan under the product's grant is recorded as the delegate acting for the person.
