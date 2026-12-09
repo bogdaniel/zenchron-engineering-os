@@ -954,3 +954,35 @@ test('Mock plan shows sample strategy and routing without calling the routing AP
   await expect(routing).toContainText('not eligible: profile cannot write code');
   expect(calls).toEqual([]);
 });
+
+for (const viewport of viewports) {
+  test(`a security withdrawal hold names its knowledge and the next step (${viewport.name})`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    const hold = 'Held: knowledge kn-7 this plan froze was withdrawn for security; propose and approve a new plan.';
+    const held = { ...graph, status: 'active', units: [
+      { ...graph.units[0], state: 'completed', reason: undefined },
+      { ...graph.units[1], state: 'waiting', failure: undefined, verdict: undefined, reason: hold },
+      { ...graph.units[2], state: 'waiting', reason: hold, pull_request_url: undefined, candidate: undefined }],
+    messages: [] };
+    await mockOrchestration(page, { graphs: [held], plans: [plan] });
+    const panel = await openPlan(page);
+    if (viewport.width < 700) {
+      await panel.getByRole('tablist', { name: 'Work graph sections' }).getByRole('tab', { name: 'Units' }).click();
+    }
+    const reviewHold = panel.getByRole('status', { name: 'review-api is held' });
+    await expect(reviewHold).toHaveText('Held knowledge kn-7 this plan froze was withdrawn for security; propose and approve a new plan.');
+    await expect(panel.getByRole('status', { name: 'integrate is held' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await reviewHold.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`security-hold-${viewport.name}.png`) });
+  });
+}
+
+test('approving a plan that froze withdrawn knowledge shows the refusal as returned', async ({ page }) => {
+  await mockOrchestration(page, { graphs: [], plans: [{ ...plan, status: 'proposed', graph_id: undefined }] });
+  await page.route(`**/api/v1/objectives/${objectiveID}/plans/1/approve`, (route) => route.fulfill({ status: 409,
+    body: 'this plan froze knowledge kn-7, which was withdrawn; propose a new plan' }));
+  const panel = await openPlan(page);
+  await panel.getByRole('button', { name: 'Approve plan and start' }).click();
+  await expect(panel.getByRole('alert')).toHaveText('this plan froze knowledge kn-7, which was withdrawn; propose a new plan');
+});

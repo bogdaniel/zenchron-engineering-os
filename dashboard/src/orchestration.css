@@ -15,6 +15,7 @@
 .work-unit-meta a:hover { text-decoration: underline; }
 .work-unit-reason, .work-empty { color: #a7a1b8; overflow-wrap: anywhere; }
 .work-unit-failure, .plan-problems { color: #ee8b9d; overflow-wrap: anywhere; }
+.work-unit-held { color: var(--mantine-color-yellow-4); overflow-wrap: anywhere; }
 .plan-problems, .plan-acceptance, .work-messages ul { margin: 0; padding-left: 16px; }
 .plan-acceptance, .work-messages ul { color: #a7a1b8; }
 .work-state { border: 1px solid #39344e; color: #b9b3c9; background: #211f2e; font-size: 9px; text-transform: capitalize; }
