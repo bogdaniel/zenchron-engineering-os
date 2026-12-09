@@ -79,20 +79,28 @@ func processInBackground(t *testing.T, harness *runHarness) <-chan error {
 }
 
 func TestVerificationCannotModifyTrustedGitMetadata(t *testing.T) {
-	// The checkout is a confidential root, so Git inside verification cannot even read its metadata. The ref and hook
-	// writes therefore go straight to the checkout's Git directory, which the test passes in, so that a refusal proves
-	// the write is denied, not only that Git could not start.
-	attack := `succeeded=""
+	// Git must work in verification, on the agent's copy of the run's branches, so each refusal below is the sandbox
+	// denying a write or a read of the checkout, not Git failing to start. The direct writes and reads bypass Git.
+	attack := `git rev-parse HEAD >/dev/null && git status --short >/dev/null || exit 9
+succeeded=""
 git -c user.name=V -c user.email=v@example.invalid commit --amend --allow-empty -m moved >/dev/null 2>&1 && succeeded="$succeeded amend"
 git update-ref refs/heads/planted HEAD 2>/dev/null && succeeded="$succeeded ref"
-printf x 2>/dev/null > "$ZC_CHECKOUT_GIT/refs/heads/planted-directly" && succeeded="$succeeded direct-ref"
+printf x 2>/dev/null > "$GIT_DIR/refs/heads/planted-in-copy" && succeeded="$succeeded copy-write"
+printf x 2>/dev/null > "$ZC_CHECKOUT_GIT/refs/heads/planted-directly" && succeeded="$succeeded checkout-ref"
 printf '#!/bin/sh\n' 2>/dev/null > "$ZC_CHECKOUT_GIT/hooks/pre-push" && succeeded="$succeeded hook"
+cat "$ZC_CHECKOUT_GIT/config" >/dev/null 2>&1 && succeeded="$succeeded read-config"
+git --git-dir="$ZC_CHECKOUT_GIT" cat-file -e "$ZC_CHECKOUT_ONLY" 2>/dev/null && succeeded="$succeeded read-objects"
 echo "$succeeded" > "$TMPDIR/succeeded"`
 	harness := newRunHarness(t, fakeChangeScript, [][]string{pauseInVerification(attack)})
-	harness.runner.config.Repositories[""].Environment["ZC_CHECKOUT_GIT"] = filepath.Join(harness.repository, ".git")
+	checkoutGit := filepath.Join(harness.repository, ".git")
+	runGit(t, harness.repository, "config", "remote.private.url", "https://token@example.invalid/private.git")
+	// A commit only the checkout holds: the agent's copy has just the run and base branches.
+	checkoutOnly := strings.TrimSpace(runGit(t, harness.repository, "commit-tree", "HEAD^{tree}", "-m", "checkout only"))
+	environment := harness.runner.config.Repositories[""].Environment
+	environment["ZC_CHECKOUT_GIT"], environment["ZC_CHECKOUT_ONLY"] = checkoutGit, checkoutOnly
 	done := processInBackground(t, harness)
 	awaitCheckpoint(t, harness, done, "before")
-	trusted := []string{filepath.Join(harness.repository, ".git")}
+	trusted := []string{checkoutGit, agentGitDirectory(harness.worktree)}
 	before := snapshotGitMetadata(t, trusted...)
 	releaseCheckpoint(t, harness.worktree, "before")
 	awaitCheckpoint(t, harness, done, "after")
@@ -106,24 +114,40 @@ echo "$succeeded" > "$TMPDIR/succeeded"`
 		t.Fatalf("process run: %v", err)
 	}
 	if result := harness.result(); result.Verification != workerapi.VerificationPassed {
-		t.Fatalf("verification = %q: %#v", result.Verification, result)
+		t.Fatalf("verification = %q:\n%s", result.Verification, harness.eventText())
 	}
 	attempts := strings.Fields(string(succeeded))
 	if claudeSandboxAvailable() {
 		if len(attempts) != 0 || !maps.Equal(before, after) {
-			t.Fatalf("verification modified trusted Git metadata: succeeded %v; metadata unchanged %v", attempts,
+			t.Fatalf("verification reached trusted Git metadata: succeeded %v; metadata unchanged %v", attempts,
 				maps.Equal(before, after))
 		}
 		return
 	}
 	// Known limitation: verification is sandboxed only where macOS Seatbelt exists. Elsewhere, Linux included, the
-	// verify command can still rewrite the checkout's Git metadata. This assertion fails once that changes, so the
-	// test must then be updated to require the denial everywhere.
-	if strings.Join(attempts, " ") != "amend ref direct-ref hook" || maps.Equal(before, after) {
+	// verify command can still read and rewrite the checkout's Git metadata. This assertion fails once that changes,
+	// so the test must then be updated to require the denial everywhere.
+	want := "amend ref copy-write checkout-ref hook read-config read-objects"
+	if strings.Join(attempts, " ") != want || maps.Equal(before, after) {
 		t.Fatalf("unsandboxed verification no longer behaves as documented: succeeded %v", attempts)
 	}
 	t.Log("LIMITATION: verification is not sandboxed on " + runtime.GOOS +
-		"; candidate code can modify the checkout's Git metadata there")
+		"; candidate code can read and modify the checkout's Git metadata there")
+}
+
+func TestVerificationCanRunGitInItsWorktree(t *testing.T) {
+	// The fake agent changes README.md; the worker commits it, so status is clean and log and diff show the candidate.
+	harness := newRunHarness(t, fakeChangeScript, [][]string{
+		{"sh", "-c", `test -z "$(git status --porcelain)"`},
+		{"sh", "-c", `git log --format=%s -1 | grep -q .`},
+		{"sh", "-c", `git diff --stat HEAD~1 HEAD | grep -q README.md`},
+	})
+	if err := harness.process(); err != nil {
+		t.Fatalf("process run: %v", err)
+	}
+	if result := harness.result(); result.Verification != workerapi.VerificationPassed {
+		t.Fatalf("git in verification = %q:\n%s", result.Verification, harness.eventText())
+	}
 }
 
 func TestPublishOnlyRunPushesAuthorizedCandidateWhenWorktreeHeadMoves(t *testing.T) {

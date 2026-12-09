@@ -228,6 +228,25 @@ func loadRunLimits() (runLimits, error) {
 	return limits, nil
 }
 
+// verifyCandidate runs verification with Git pointed at a fresh agent Git directory: a copy of the run and base
+// branches with the committed candidate, without the checkout's configuration, remotes or other objects. Verification
+// may read it, not write it, and the checkout's own Git directory stays unreadable (#865).
+func verifyCandidate(
+	ctx context.Context, checkout string, command workerapi.AgentRunCommand, workspace runWorkspace, commands [][]string,
+	timeout time.Duration, emit func(kind, message string),
+) (string, error) {
+	if len(commands) == 0 {
+		return runVerification(ctx, workspace, commands, timeout, emit)
+	}
+	if err := prepareAgentGitDirectory(ctx, checkout, workspace.path, command.Branch, command.BaseBranch); err != nil {
+		return "", fmt.Errorf("prepare verification's Git directory: %w", err)
+	}
+	defer os.RemoveAll(agentGitDirectory(workspace.path))
+	workspace.environment = append(slices.Clone(workspace.environment), agentGitEnvironment(workspace.path)...)
+	workspace.readPaths = append(slices.Clone(workspace.readPaths), agentGitDirectory(workspace.path))
+	return runVerification(ctx, workspace, commands, timeout, emit)
+}
+
 // runVerification executes the operator's commands in the worktree, under the attempt's ownership so
 // they stop with the worker like the provider does, and in the isolated verification environment where the
 // machine has one. Every command must exit zero. An error means the environment could not be prepared: that
@@ -257,6 +276,8 @@ func runVerification(
 		if sandbox != nil {
 			// The home directory's Go build cache is denied in the isolated environment.
 			command.Env = append(command.Env, "GOCACHE="+runGoCache(workspace.tempDir))
+			// The global Git configuration lives in the denied home directory, and Git stops when it cannot read it.
+			command.Env = append(command.Env, "GIT_CONFIG_GLOBAL=/dev/null")
 		}
 		command.Stdout, command.Stderr = output, output
 		sweep, err := workspace.owner.start(command)
