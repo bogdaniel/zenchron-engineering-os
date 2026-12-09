@@ -67,6 +67,7 @@ fi
 echo "$GO_VERSION" > "$BUILD/go-version"
 {
 	echo "zenchron-verify-$VERSION built $(date -u +%Y-%m-%dT%H:%M:%SZ) by $(vfkit --version)"
+	echo "guest init built by $(go version)"
 	echo "guest init from commit $(git rev-parse HEAD)$(git diff --quiet HEAD -- cmd/zenchron-verify-guest || echo ' with uncommitted changes')"
 	echo "sources:"
 	(cd "$DOWNLOADS" && shasum -a 256 "$KERNEL" "$ROOT" "$GO" "$NODE")

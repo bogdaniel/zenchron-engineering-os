@@ -38,19 +38,22 @@ as the shop scenario's `TestShopperJourney` can run without reaching the host, t
   - `GOAUTH=off`, `NETRC=/dev/null`, `GOENV=off`;
   - `HOME=/var/empty` (nobody can write it, so Go's telemetry child cannot outlive the download and write files),
     `TMPDIR` and `GOCACHE` in the run's directory, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`;
-  - `GOFLAGS=-mod=mod -modcacherw`, `GOTOOLCHAIN=local`.
+  - `GOFLAGS=-mod=mod -modcacherw`, `GOTOOLCHAIN=local`, `GOWORK=off`.
 
   Before anything is downloaded, `go.mod` is checked. A `go` directive that does not match go.mod's version syntax
   fails the candidate, and so does a `replace` whose target is a local path (absolute, `.`, `..`, `./…`, `../…`).
-  A valid directive newer than the image's Go is reported unavailable. The download is bounded by the session
+  A valid directive newer than the image's Go, or newer than the worker's own `go` (which reads the go.mod to
+  download), is reported unavailable: that is the machine's limit, not the candidate's. The download is bounded by the session
   deadline and stopped when the module cache passes 1 GiB.
 
-  Errors are classified from the environment's side:
-  - **Environment errors:** the deadline or a cancellation, the download process failing to start, or a network or
-    DNS failure reaching the proxy or the checksum database (`dial tcp`, `no such host`, `i/o timeout`, TLS
-    errors).
+  Errors are classified from the worker's own observation, never from the download's output. The proxy relays the
+  module origin's errors (for example `dial tcp: lookup nonexistent.invalid: no such host`), and the candidate
+  chooses that origin.
+  - **Environment errors:** the deadline or a cancellation, the download process failing to start, or, after a
+    failed download, the worker's own probe of the proxy root and `https://sum.golang.org/latest` failing (a
+    transport error or a 5xx answer, 15 s limit).
   - **Candidate failures (`failed`):** every other non-zero exit, such as a malformed `go.mod`, a module the proxy
-    does not serve, or a checksum that does not verify.
+    does not serve (whatever error it relays), or a checksum that does not verify.
 - **Guest.** The init mounts the clone, extracts the input through an `os.Root` (no entry escapes `/work`), keeps the
   manifest in memory, brings up `lo` (the kernel then assigns 127.0.0.1 and ::1), and runs each command chrooted into
   the clone as uid 1000 in `/work/candidate`, with `GOPROXY=off`, `GOTOOLCHAIN=local`, `npm_config_offline=true`.
@@ -134,7 +137,7 @@ All with `ZENCHRON_TEST_VERIFICATION_IMAGE` set to the image, against real guest
 | Exact candidate | the guest sees the committed `candidate.txt`, not the uncommitted change in the checkout; `TestVerifyCandidateUsesTheVMTheRepositoryChose` goes through `verifyCandidate` |
 | The probe proves something | the same probe run on the host fails (the port is taken there) |
 | Cancellation kills the guest | `TestVerificationVMCancellationStopsTheGuest` (vfkit and the Virtualization.framework process gone, run files removed) |
-| Restart recovery | `TestVerificationVMOrphanIsStoppedByTheNextAttempt`: the next attempt's worktree takeover stops a guest left by a dead attempt. A worker that dies with no retry is covered by the existing guard (the guest is a guarded run process) |
+| Restart recovery | `TestVerificationVMOrphanIsStoppedByTheNextAttempt`: a worker process (the test binary as a helper) is SIGKILLed mid-verification and its guest keeps running. The next attempt's worktree takeover stops vfkit and the Virtualization.framework process, the attempt's fresh temporary directory removes the run's files, and verification then passes. A worker that dies with no retry is covered by the existing guard (the guest is a guarded run process) |
 | CPU, memory, disk bounded | probe: 2 CPUs; `MemTotal` at most 2 GiB; run disk at most 4 GiB and an 8 GiB allocation fails with ENOSPC |
 | Output bounded | `TestVerificationVMBoundsCandidateOutput` (20 MB of output becomes at most 1500 bytes in run events) |
 | Time bounded | `TestVerificationVMTimeoutStopsTheGuestAndFailsTheCandidate` |
@@ -143,6 +146,7 @@ All with `ZENCHRON_TEST_VERIFICATION_IMAGE` set to the image, against real guest
 | Module download stays on the proxy | `TestVerificationVMModuleNotOnTheProxyFailsWithoutDirectFetch` (a missing module fails the candidate with the proxy's 404; no local VCS cache or go-get lookup) |
 | Host Go settings and credentials unused | `TestVerificationVMModuleDownloadIgnoresHostSettingsAndCredentials` (the worker's `GOPROXY`, `GOPRIVATE=*`, `GOINSECURE`, `GOAUTH=netrc` and a netrc in its `HOME` are ignored; a trap proxy gets no connection); `TestVMModuleDownloadEnvironmentIsFixed` |
 | Session deadline covers packing | `TestVerificationVMModuleDownloadIsBoundedByTheSessionTimeout` (a stalled proxy, 3 s session) |
+| Relayed origin errors do not make it the worker's fault | `TestVerificationVMRelayedOriginNetworkErrorFailsTheCandidate` (a proxy relaying "no such host" for nonexistent.invalid: `failed`); `TestVerificationVMUnreachableProxyIsAWorkerError` (the worker's probe fails: worker error) |
 | Bad go.mod fails the candidate, not the worker | `TestVerificationVMRejectsBadGoModsAsCandidateFailures` (malformed go.mod, local replace, bogus go version: `failed` with no worker error); `TestCheckGoModRejectsLocalReplacementsAndBogusVersions` |
 | Input size capped | `TestVMInputIsCapped`; guest `rejected` and malformed-channel cases in `TestVerificationVMResultsAreBoundToTheSession` |
 | Unavailable, never replaced | `TestVerificationVMIsUnavailableRatherThanReplaced` (Linux, Intel macOS, no vfkit, no image) |
@@ -167,8 +171,8 @@ Without the image variable the VM tests skip, so CI (no vfkit, no image) runs on
   interval of download throughput, at most one module zip (the proxy's 500 MB module limit). The upgrade path is a
   size-limited volume for the cache. A full guest disk is shown only by the `rejected` report's unit case; no live test fills the disk.
 - `scripts/build-verification-image.sh` requires vfkit v0.6.4, checks four pinned SHA-256 sums before use, gives the
-  assembly guest no network device, refuses an existing version, and records the guest init's source commit in
-  `provenance.txt`.
+  assembly guest no network device, refuses an existing version, and records the guest init's source commit and the
+  `go version` that built it in `provenance.txt`.
 - Images are immutable: never rebuild a version in place while a worker or test may use it. Building
   `zenchron-verify-1` again in place during this work is the likely cause of one isolation-test failure seen in
   review.
