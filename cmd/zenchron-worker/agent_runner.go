@@ -472,7 +472,8 @@ func (runner *agentRunner) publishCandidate(
 	}
 	result.CommitTreeSHA = strings.TrimSpace(tree)
 	result.Verification, err = verifyCandidate(ctx, project.Path, command, workspace,
-		runner.config.verificationCommands(project.Remote), runner.limits.verification, reporter.emit)
+		runner.config.verificationCommands(project.Remote), runner.config.verificationVM(project.Remote),
+		runner.limits.verification, reporter.emit)
 	if err != nil {
 		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
 		return failed(result, workerapi.TerminationWorkerError, "The isolated verification environment is unavailable or could not be prepared.")
@@ -549,7 +550,8 @@ func (runner *agentRunner) deliver(
 	result.CommitTreeSHA = strings.TrimSpace(result.CommitTreeSHA)
 	reporter.emit("status", "Committed "+result.CommitSHA[:12]+" on the run branch.")
 	result.Verification, err = verifyCandidate(ctx, project.Path, command, workspace,
-		runner.config.verificationCommands(project.Remote), runner.limits.verification, reporter.emit)
+		runner.config.verificationCommands(project.Remote), runner.config.verificationVM(project.Remote),
+		runner.limits.verification, reporter.emit)
 	if err != nil {
 		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
 		return failed(result, workerapi.TerminationWorkerError, "The isolated verification environment is unavailable or could not be prepared.")
