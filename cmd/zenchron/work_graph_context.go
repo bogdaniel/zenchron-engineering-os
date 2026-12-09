@@ -312,7 +312,10 @@ then propose the smallest team that can deliver the objective as one pull reques
 Rules, checked by Zenchron before anything runs:
 - kind "produce": changes code; needs an agent_id whose tools include code.write. Split work into several
   produce units only when they can proceed independently on different files. A produce unit may depend on one
-  other produce unit, and then builds on that unit's branch.
+  other produce unit, and then builds on that unit's branch. "owns" lists the repository-relative files or
+  directories a produce unit changes (docs included); two produce units with no depends_on path between them
+  run concurrently and must both declare disjoint "owns", otherwise the plan is refused. When you cannot tell
+  which files each changes, order them with depends_on or use one produce unit.
 - kind "review": judges exactly one produce or integrate unit, named as its only dependency; needs an
   agent_id without code.write and different from the agent of the work it reviews. Add reviews where the
   risk justifies them.
@@ -335,7 +338,7 @@ Rules, checked by Zenchron before anything runs:
   300 each. A plan over any limit is rejected as a whole.
 ` + resultContract + "```" + workerapi.ResultFence + `
 {"plan":{"summary":"...","max_parallel":2,"units":[{"key":"api","kind":"produce","title":"...","instructions":"...",
-"acceptance":["..."],"depends_on":[],"capabilities":["code.write"],"agent_id":"<agent_id>"}]}}
+"acceptance":["..."],"depends_on":[],"capabilities":["code.write"],"owns":["cmd/api/"],"agent_id":"<agent_id>"}]}}
 ` + "```"
 
 // pullRequestBody describes an integrated candidate for its pull request: the objective, each unit

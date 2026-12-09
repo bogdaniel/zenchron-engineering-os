@@ -7,12 +7,16 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
-// ownedUnitJSON is unitJSON with the paths the unit owns.
+// ownedUnitJSON is a plan unit owning exactly owns; nil owns nothing.
 func ownedUnitJSON(owns []string, key, kind, agentID string, dependsOn ...string) string {
-	paths, _ := json.Marshal(owns)
-	return strings.Replace(unitJSON(key, kind, agentID, dependsOn...), `"agent_id"`, `"owns":`+string(paths)+`,"agent_id"`, 1)
+	dependencies, _ := json.Marshal(append([]string{}, dependsOn...))
+	paths, _ := json.Marshal(append([]string{}, owns...))
+	return fmt.Sprintf(`{"key":%q,"kind":%q,"title":"Work on %s","instructions":"Do the %s part.","acceptance":["%s works"],`+
+		`"depends_on":%s,"capabilities":[],"owns":%s,"agent_id":%q}`, key, kind, key, key, key, dependencies, paths, agentID)
 }
 
 // #797: two producers that may run concurrently cannot own the same path; ordered or disjoint producers can.
@@ -42,6 +46,8 @@ func TestPlanRefusesUnorderedProducersOwningTheSamePath(t *testing.T) {
 		"too many paths":         {plan(manyPaths, nil), "may own at most 32 paths"},
 		"whole repository":       {plan([]string{"."}, []string{"cmd/main.go"}), `both own \".\"`},
 		"whole repository slash": {plan([]string{"cmd/"}, []string{"./"}), `both own \"cmd/\"`},
+		// Independence that cannot be checked is not assumed (#54).
+		"undeclared": {plan(nil, []string{doc}), `\"api\" and \"ui\" may run concurrently but do not both declare owns`},
 		"review owns": {harness.planBody(unitJSON("api", unitProduce, writer), unitJSON("integrate", unitIntegrate, "", "api"),
 			ownedUnitJSON([]string{doc}, "review-integrate", unitReview, reviewer, "integrate")), "only a produce unit owns paths"},
 	}
@@ -57,14 +63,35 @@ func TestPlanRefusesUnorderedProducersOwningTheSamePath(t *testing.T) {
 	if harness.runCount() != 0 {
 		t.Fatalf("refused plans queued %d run(s)", harness.runCount())
 	}
-	for name, body := range map[string]string{
-		"ordered producers": plan([]string{doc}, []string{doc}, "api"),
-		"disjoint paths":    plan([]string{"cmd/", "docs/features/api.md"}, []string{"dashboard/", "docs/features/ui.md"}),
-		"undeclared":        plan(nil, []string{doc}),
+	for name, test := range map[string]struct {
+		body     string
+		strategy string
+	}{
+		"ordered producers":  {plan([]string{doc}, []string{doc}, "api"), strategySequential},
+		"disjoint paths":     {plan([]string{"cmd/", "docs/features/api.md"}, []string{"dashboard/", "docs/features/ui.md"}), strategyParallel},
+		"ordered undeclared": {plan(nil, nil, "api"), strategySequential},
 	} {
-		if _, response := harness.propose(body); response.StatusCode != http.StatusCreated {
-			t.Fatalf("%s: HTTP %d, want the plan accepted", name, response.StatusCode)
+		// The proposed plan records the shape that will run (#54).
+		if proposed, response := harness.propose(test.body); response.StatusCode != http.StatusCreated ||
+			proposed.Strategy != test.strategy || proposed.StrategyReason == "" {
+			t.Fatalf("%s: HTTP %d, strategy %q (%q), want the plan accepted as %s", name, response.StatusCode,
+				proposed.Strategy, proposed.StrategyReason, test.strategy)
 		}
+	}
+}
+
+// #54: undeclared concurrent ownership is refused for planner and operator plans when proposed, but is not part of
+// problems(), which approval re-runs, so plans compiled from saved workflows without owns keep compiling.
+func TestUndeclaredOwnershipIsAProposalCheckOnly(t *testing.T) {
+	proposal := planProposal{Units: []planUnit{{Key: "api", Kind: unitProduce}, {Key: "ui", Kind: unitProduce}}}
+	if problems := proposal.undeclaredOwnershipProblems(); len(problems) != 1 || !strings.Contains(problems[0], "do not both declare owns") {
+		t.Fatalf("undeclared ownership problems = %v", problems)
+	}
+	if problems := proposal.ownershipProblems(map[string]planUnit{"api": proposal.Units[0], "ui": proposal.Units[1]}); len(problems) != 0 {
+		t.Fatalf("approval-time ownership problems = %v, want none for undeclared ownership", problems)
+	}
+	if !strings.Contains(plannerContract, `must both declare disjoint "owns"`) {
+		t.Fatal("the planner is not told that concurrent producers must declare owns")
 	}
 }
 
@@ -102,5 +129,24 @@ func TestPlanApprovalReportsADeletedReviewerAsAnInvalidPlan(t *testing.T) {
 	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "the plan is no longer valid") ||
 		strings.Contains(response.Body.String(), "sandboxed commands") {
 		t.Fatalf("approval with a deleted reviewer = %d %s", response.Code, response.Body.String())
+	}
+}
+
+// The planner path refuses concurrent producers without declared owns too (review of #817).
+func TestPlannerPlanWithUndeclaredConcurrentProducersIsInvalid(t *testing.T) {
+	harness := newGraphHarness(t)
+	plan, response := harness.propose(`{"project_id":"` + testProjectID + `","planner_agent_id":"` + harness.reviewer.ID + `"}`)
+	if response.StatusCode != http.StatusCreated {
+		t.Fatalf("planner proposal: HTTP %d", response.StatusCode)
+	}
+	command := harness.claim()
+	result, _ := json.Marshal(map[string]any{"plan": json.RawMessage(`{"summary":"s","max_parallel":2,"units":[` +
+		ownedUnitJSON(nil, "api", unitProduce, harness.profile.ID) + `,` + ownedUnitJSON(nil, "ui", unitProduce, harness.second.ID) + `,` +
+		unitJSON("integrate", unitIntegrate, "", "api", "ui") + `,` + unitJSON("review", unitReview, harness.reviewer.ID, "integrate") + `]}`)})
+	harness.report(command, workerapi.AgentRunResult{Output: "Planned.", Result: string(result)})
+	plans := decodeList[objectivePlan](t, harness.call(http.MethodGet, "/api/v1/objectives/"+harness.objectiveID+"/plans", ""))
+	if len(plans) != 1 || plans[0].Revision != plan.Revision || plans[0].Status != planInvalid ||
+		!strings.Contains(strings.Join(plans[0].Problems, " "), "do not both declare owns") {
+		t.Fatalf("planner plan = %#v", plans)
 	}
 }
