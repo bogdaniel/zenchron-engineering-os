@@ -62,9 +62,9 @@ Reading, without overclaiming:
 - The governed path was slower (1.1× to 7×) and used more input tokens (1.1× to 7×) in every case on this small
   fixture. Cost is unknown for both arms (Codex CLI reports none).
 - Quality: both arms passed hidden acceptance in seven of eight cases. In the knowledge-reuse case the direct agent
-  shipped a handler with no administrator check (2 high findings in the independent review); the governed arm's own
-  reviews caught the same defect before acceptance. Every other final-review finding on either arm was low severity
-  (each record lists its final-review severities in its notes).
+  shipped a handler with no administrator check (2 high and 3 medium findings in the independent review); the governed arm's
+  own reviews caught the same defect before acceptance. Every final-review finding in the other cases, on either arm,
+  was low severity (each record lists its final-review severities in its notes).
 - Recovery cases behaved as designed: an interrupted worker resumed the run without a full restart and kept the
   accepted upstream candidate; a mid-delivery requirement change was absorbed by a recovery plan that admitted the
   accepted candidate (`from_run`) and redid only the changed responsibility.
@@ -83,7 +83,7 @@ the case files and the governed flow (`POST /api/v1/objectives`, `POST …/plans
 
 - `go test ./internal/benchmark -count=1`: validation, non-comparable refusal, unknown preservation, report import,
   and the immutable #279 history.
-- `go run ./cmd/zenchron-benchmark validate benchmarks/corpus-v1.json benchmarks/results/*.json` → `4 file(s) valid`.
+- `go run ./cmd/zenchron-benchmark validate benchmarks/corpus-v1.json benchmarks/results/*.json` → `20 file(s) valid`.
 
 ## Outstanding
 
