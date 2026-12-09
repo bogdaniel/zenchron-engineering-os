@@ -115,7 +115,9 @@ sequenceDiagram
   a hook. Verify commands run with `GIT_DIR=<run id>.git` and `GIT_WORK_TREE=<worktree>`: just before verification the
   worker copies the run and base branches, now holding the committed candidate, into the agent Git directory again, and
   removes it afterwards. Git status, log and diff work there; the copy has no remote, no checkout configuration and no
-  other objects. Verification may read it, not write it, and the checkout's whole `.git` stays unreadable.
+  other objects. For a publication its HEAD is the authorized candidate, even when the branch has moved past it.
+  Verification may read it, not write it. The checkout's whole `.git` stays unreadable, and so does its common Git
+  directory (found with `git -C <checkout> rev-parse --git-common-dir`) when the checkout is a linked worktree.
   `GIT_CONFIG_GLOBAL=/dev/null`, because the global configuration is in the denied home directory. `GOCACHE` points into the run's temporary directory. The
   only network rules deny connections to the launchd per-session listener sockets
   (`/private/tmp/com.apple.launchd.*/Listeners` and `/private/var/run/com.apple.launchd.*/Listeners`) and to every
@@ -196,7 +198,9 @@ sequenceDiagram
   prepared from the base commit only without registry settings, and the root placement rules. Sandbox isolation is
   verified in [Worker enrollment and project access](worker-enrollment-and-project-access.md).
 - `go test ./cmd/zenchron-worker -run 'TestVerificationProfile|TestIsolatedVerification|TestVerificationCannotModifyTrustedGitMetadata|TestPublishOnlyRunPushesAuthorizedCandidateWhenWorktreeHeadMoves' -count=1`
-  covers the verification profile (only the SSH agent socket denials as network rules), confidential and other-run files refused under real Seatbelt,
+  covers the verification profile (its only network rules deny connecting to the launchd listener sockets
+  `/private/tmp/com.apple.launchd.*/Listeners` and `/private/var/run/com.apple.launchd.*/Listeners` and to every
+  `SSH_AUTH_SOCK` path), confidential and other-run files refused under real Seatbelt,
   a verify command's `commit --amend`, ref write, and hook write denied with the checkout's Git metadata byte-for-byte
   unchanged (on Linux the test records that verification is not yet confined), and publication pushing exactly the
   authorized candidate after the harness moves the worktree HEAD during verification.
@@ -204,6 +208,9 @@ sequenceDiagram
   runs `git status`, `log` and `diff` as verify commands against the committed candidate, then checks, with Git
   working, that commit, ref and direct writes to the agent Git copy and to the checkout's `.git` are refused, and that
   the checkout's `config` and a commit held only by the checkout (`git cat-file`) cannot be read.
+- `go test ./cmd/zenchron-worker -run 'TestPublishVerificationSeesTheAuthorizedCandidateAsHead|TestVerificationCannotReadALinkedWorktreeCheckoutsGitDirectory' -count=1`
+  covers `git rev-parse HEAD` in publication verification equalling the candidate after the branch moved past it, and
+  a linked-worktree checkout's common Git directory refused to verification while Git still works.
 - `go test ./cmd/zenchron-worker -run 'TestVerificationOnMacOS|TestIsolatedVerificationCannot' -count=1` covers macOS
   without `sandbox-exec` reported unavailable, real Unix listeners at an `SSH_AUTH_SOCK` path and at a
   launchd-style `Listeners` path refused from verification but reachable outside it, and a keychain lookup for a

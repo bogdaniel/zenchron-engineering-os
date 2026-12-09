@@ -43,7 +43,8 @@ Not measured, and why:
 
 ## Requirements against the options
 
-"Seatbelt" is the current verification sandbox (filesystem only since this PR). "VM" is a verification-only Linux
+"Seatbelt" is the current verification sandbox (since this PR: filesystem rules, denied connections to the launchd
+listener and `SSH_AUTH_SOCK` sockets, and denied keychain Mach services). "VM" is a verification-only Linux
 guest under Virtualization.framework, whatever tool drives it.
 
 | Requirement | Seatbelt today | VM (unverified design) | What a VM would still need |
