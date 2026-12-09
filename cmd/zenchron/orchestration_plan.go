@@ -122,7 +122,7 @@ type objectivePlan struct {
 	// RecommendedStrategy is the shape recommended before planning (recommendStrategy); empty for older plans.
 	RecommendedStrategy       string `json:"recommended_strategy,omitempty"`
 	RecommendedStrategyReason string `json:"recommended_strategy_reason,omitempty"`
-	PlannerRunID   string `json:"planner_run_id,omitempty"`
+	PlannerRunID              string `json:"planner_run_id,omitempty"`
 	// SourceCommit is the commit the plan was prepared against: the commit a planner run read, or the checkout's
 	// commit its worker reported when an operator or workflow proposed the plan. Approval requires origin still there.
 	SourceCommit string `json:"source_commit,omitempty"`
