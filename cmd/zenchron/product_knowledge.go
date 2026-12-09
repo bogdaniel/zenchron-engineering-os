@@ -202,6 +202,12 @@ func (store *workGraphStore) promoteProductKnowledge(w http.ResponseWriter, r *h
 			return
 		}
 	}
+	// A replay of an earlier promotion is answered above; a new promotion of withdrawn knowledge is refused.
+	if _, withdrawn := products.withdrawalsLocked()[productID+":"+entryID]; withdrawn {
+		products.mu.Unlock()
+		http.Error(w, "withdrawn knowledge cannot be promoted", http.StatusConflict)
+		return
+	}
 	if len(products.organizationKnowledge) >= maxProductKnowledgeEntries {
 		products.mu.Unlock()
 		http.Error(w, "organization knowledge is full", http.StatusConflict)
@@ -284,6 +290,17 @@ type knowledgeWithdrawal struct {
 	At          time.Time `json:"at"`
 }
 
+// withdrawalsLocked indexes every product's withdrawals by "product id:entry id". The caller holds store.mu.
+func (store *productStore) withdrawalsLocked() map[string]knowledgeWithdrawal {
+	withdrawals := map[string]knowledgeWithdrawal{}
+	for _, item := range store.items {
+		for _, withdrawal := range item.KnowledgeWithdrawals {
+			withdrawals[item.ID+":"+withdrawal.KnowledgeID] = withdrawal
+		}
+	}
+	return withdrawals
+}
+
 func validKnowledgeWithdrawals(withdrawals []knowledgeWithdrawal, knowledge []productKnowledge) bool {
 	seen := make(map[string]bool, len(withdrawals))
 	for _, withdrawal := range withdrawals {
@@ -358,17 +375,14 @@ func (store *workGraphStore) productContext(productID string, access requestAcce
 		return product{}, "", 0, 0, false
 	}
 	// Withdrawn entries, and organization copies promoted from them, never reach agent context.
-	withdrawn := map[string]bool{}
-	for _, other := range products.items {
-		for _, withdrawal := range other.KnowledgeWithdrawals {
-			withdrawn[other.ID+":"+withdrawal.KnowledgeID] = true
-		}
-	}
+	withdrawals := products.withdrawalsLocked()
 	selectedKnowledge := slices.DeleteFunc(slices.Clone(item.Knowledge), func(entry productKnowledge) bool {
-		return withdrawn[item.ID+":"+entry.ID]
+		_, withdrawn := withdrawals[item.ID+":"+entry.ID]
+		return withdrawn
 	})
 	organizationKnowledge := slices.DeleteFunc(slices.Clone(products.organizationKnowledge), func(entry productKnowledge) bool {
-		return withdrawn[entry.ProductID+":"+entry.PromotedFromID]
+		_, withdrawn := withdrawals[entry.ProductID+":"+entry.PromotedFromID]
+		return withdrawn
 	})
 	productRevision, organizationRevision := item.KnowledgeRevision, products.organizationKnowledgeRevision
 	name, description := item.Name, item.Description

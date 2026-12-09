@@ -141,7 +141,9 @@ rewriting it (#815). The entry, its provenance and its revision stay in the prod
 reason, actor and time is appended. New planner and WorkUnit context no longer carries the entry, nor any organization
 copy promoted from it. Plans proposed before the withdrawal keep the context they froze. Only a caller who may read the
 entry's source finding, or an administrator, may withdraw it; a second withdrawal is refused so the first reason
-stands. Knowledge whose source graph is no longer readable can be withdrawn only by an administrator.
+stands. Knowledge whose source graph is no longer readable can be withdrawn only by an administrator. The product
+environment shows each withdrawal on its entry and on organization copies of it (without the actor when the caller
+may not read the source), and a new promotion of withdrawn knowledge is refused.
 
 ## Integration boundaries
 

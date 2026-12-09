@@ -332,6 +332,34 @@ func TestProductKnowledgePromotionIsAuditableIsolatedAndRestartSafe(t *testing.T
 		strings.Contains(context, promoted.ID) || !strings.Contains(context, laterPromoted.ID) {
 		t.Fatalf("the organization copy of withdrawn knowledge still reaches context: %q", context)
 	}
+	// The withdrawal is visible where the knowledge is: with its actor to a reader of the source, without it otherwise.
+	view := request(http.MethodGet, "/api/v1/products/"+productID+"/environment", "", "engineer", false)
+	if body := view.Body.String(); view.Code != http.StatusOK || !strings.Contains(body, "Pagination moved to the export service.") ||
+		!strings.Contains(body, `"by":"engineer"`) {
+		t.Fatalf("environment hides the withdrawal: HTTP %d %s", view.Code, body)
+	}
+	otherView := request(http.MethodGet, "/api/v1/products/"+otherProductID+"/environment", "", "bob", false, otherRepository)
+	if body := otherView.Body.String(); otherView.Code != http.StatusOK || !strings.Contains(body, "Pagination moved to the export service.") ||
+		strings.Contains(body, "engineer") {
+		t.Fatalf("organization view of a withdrawn source: HTTP %d %s", otherView.Code, body)
+	}
+	if again := request(http.MethodPost, "/api/v1/products/"+productID+"/knowledge/"+entry.ID+"/promote", "", "admin", true); again.Code != http.StatusOK {
+		t.Fatalf("replaying an earlier promotion of withdrawn knowledge: HTTP %d", again.Code)
+	}
+	// A new promotion of withdrawn knowledge is refused rather than stored and silently filtered.
+	third := request(http.MethodPost, "/api/v1/products/"+productID+"/knowledge",
+		fmt.Sprintf(`{"content":"Third note.","graph_id":%q,"message_id":%q}`, graph.ID, finding.ID), "engineer", false)
+	var thirdEntry productKnowledge
+	if err := json.NewDecoder(third.Body).Decode(&thirdEntry); err != nil || third.Code != http.StatusCreated {
+		t.Fatalf("record third knowledge: HTTP %d, %v", third.Code, err)
+	}
+	if response := request(http.MethodPost, "/api/v1/products/"+productID+"/knowledge/"+thirdEntry.ID+"/withdraw",
+		`{"reason":"duplicate"}`, "engineer", false); response.Code != http.StatusCreated {
+		t.Fatalf("withdraw third knowledge: HTTP %d", response.Code)
+	}
+	if response := request(http.MethodPost, "/api/v1/products/"+productID+"/knowledge/"+thirdEntry.ID+"/promote", "", "admin", true); response.Code != http.StatusConflict {
+		t.Fatalf("promoting withdrawn knowledge: HTTP %d", response.Code)
+	}
 }
 
 func TestProductKnowledgeRejectsUnboundedAndNonFindingInputs(t *testing.T) {
