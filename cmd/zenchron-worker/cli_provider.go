@@ -92,9 +92,6 @@ type runWorkspace struct {
 	// tempDir is the run's own temporary directory, writable in the sandbox; the shared temporary
 	// directory is not. Empty means the shared one.
 	tempDir string
-	// checkoutGitDir is the checkout's common Git directory, read from the checkout itself, never from the worktree's
-	// agent-writable .git link. Verification may read the parts of it this worktree needs, never write them.
-	checkoutGitDir string
 	// owner holds the attempt's exclusive claim on the worktree and starts every process in it.
 	owner *worktreeOwner
 	// commandSandbox is set by the provider: its sandbox for repository commands exists on this machine.

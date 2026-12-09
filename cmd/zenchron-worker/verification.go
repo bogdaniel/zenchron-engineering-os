@@ -257,8 +257,6 @@ func runVerification(
 		if sandbox != nil {
 			// The home directory's Go build cache is denied in the isolated environment.
 			command.Env = append(command.Env, "GOCACHE="+runGoCache(workspace.tempDir))
-			// The global Git configuration lives in the denied home directory, and Git stops when it cannot read it.
-			command.Env = append(command.Env, "GIT_CONFIG_GLOBAL=/dev/null")
 		}
 		command.Stdout, command.Stderr = output, output
 		sweep, err := workspace.owner.start(command)

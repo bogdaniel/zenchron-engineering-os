@@ -21,7 +21,7 @@ func TestVerificationProfileConfinesFilesAndLeavesNetworkAlone(t *testing.T) {
 	}
 	workspace := runWorkspace{path: "/runs/" + verificationRunID, tempDir: "/runs/" + verificationRunID + ".tmp",
 		denyPaths: []string{"/Users"}, readPaths: []string{"/opt/cache"}, denyPatterns: patterns,
-		environment: []string{"SSH_AUTH_SOCK=/run/ssh.sock"}, checkoutGitDir: "/repo/.git"}
+		environment: []string{"SSH_AUTH_SOCK=/run/ssh.sock"}}
 	t.Setenv("SSH_AUTH_SOCK", "/agent/ssh.sock")
 	profile, err := verificationProfile(workspace)
 	if err != nil {
@@ -37,18 +37,12 @@ func TestVerificationProfileConfinesFilesAndLeavesNetworkAlone(t *testing.T) {
 		`(deny network-outbound (regex #"^/private/tmp/com\.apple\.launchd\.[^/]+/Listeners$"))`,
 		`(deny network-outbound (literal "/agent/ssh.sock"))`, `(deny network-outbound (literal "/run/ssh.sock"))`,
 		`(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name-prefix "com.apple.securityd"))`,
-		`(allow file-read* (subpath "/repo/.git/objects"))`, `(allow file-read* (subpath "/repo/.git/HEAD"))`,
-		`(allow file-read* (subpath "/repo/.git/worktrees/` + verificationRunID + `"))`,
-		`(allow file-read-metadata (literal "/repo"))`, `(allow file-read-metadata (literal "/"))`,
 		`(deny file-read* (subpath "/Users"))`, `(allow file-read* (subpath "/opt/cache"))`, `(deny file-write* (subpath "/"))`,
 		`(allow file-write* (subpath "/runs/` + verificationRunID + `.tmp"))`, `(deny file-write* (subpath "/opt/cache"))`,
 		`(deny file-read* file-write* (regex #"^/runs/[123456789abcdef]"))`} {
 		if !strings.Contains(profile, rule+"\n") {
 			t.Errorf("profile lacks %s:\n%s", rule, profile)
 		}
-	}
-	if strings.Contains(profile, "hooks") || strings.Contains(profile, "(allow file-read* (subpath \"/repo/.git\"))") {
-		t.Errorf("verification may read the checkout's hooks or whole Git directory:\n%s", profile)
 	}
 	// Seatbelt applies the last matching rule: the other runs' patterns must follow every allowance.
 	if strings.LastIndex(profile, "allow ") > strings.Index(profile, "(regex") {

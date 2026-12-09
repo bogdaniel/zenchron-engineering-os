@@ -309,12 +309,6 @@ func (runner *agentRunner) attempt(
 		}
 	}
 	workspace.owner = owner
-	common, err := gitOutput(ctx, "-C", project.Path, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil {
-		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
-		return failed(result, workerapi.TerminationWorkerError, "Could not find the checkout's Git directory.")
-	}
-	workspace.checkoutGitDir = strings.TrimSpace(common)
 	// The run's own temporary directory, for the provider's sandbox and for verification alike.
 	workspace.tempDir = runTempDirectory(worktree)
 	if err := errors.Join(os.RemoveAll(workspace.tempDir), os.Mkdir(workspace.tempDir, 0o700)); err != nil {
