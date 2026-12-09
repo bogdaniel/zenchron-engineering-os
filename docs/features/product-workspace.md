@@ -107,8 +107,11 @@ flowchart LR
     Knowledge -->|"Append immutable product entry"| Store
     Admin["Existing access policy administrator"] -->|"POST /api/v1/products/{id}/knowledge/{entry}/promote"| Knowledge
     Knowledge -->|"Append organization copy with promotion actor and source ID"| Store
-    User -->|"POST /api/v1/products/{id}/knowledge/{entry}/withdraw · reason · source readable"| Knowledge
+    User -->|"POST /api/v1/products/{id}/knowledge/{entry}/withdraw · reason · kind correction · source readable"| Knowledge
+    Admin -->|"POST /api/v1/products/{id}/knowledge/{entry}/withdraw · kind security"| Knowledge
     Knowledge -->|"Append withdrawal; entry kept, excluded with its organization copies from new context"| Store
+    Store -->|"POST /api/v1/objectives/{id}/plans/{revision}/approve · 409 when the plan froze withdrawn knowledge"| Graphs
+    Store -->|"reconcile · security withdrawal in frozen context holds new unit runs"| Graphs
     Store -->|"GET /api/v1/products/{id}/environment · scoped provenance"| Environment
     Store -->|"Pin knowledge revisions, IDs and content in plan hash"| Graphs
     CP -->|"resolve default only for new plans; pin workflow version"| Graphs
@@ -144,6 +147,16 @@ entry's source finding, or an administrator, may withdraw it; a second withdrawa
 stands. Knowledge whose source graph is no longer readable can be withdrawn only by an administrator. The product
 environment shows each withdrawal on its entry and on organization copies of it (without the actor when the caller
 may not read the source), and a new promotion of withdrawn knowledge is refused.
+
+A withdrawal has a `kind` (#824): `correction` (the default; withdrawals recorded before kinds existed read as
+corrections) or `security`, which only an administrator may file (403 otherwise). A proposed plan whose frozen
+context carries a withdrawn entry or an organization copy of one cannot be approved, whatever the kind: approval
+answers 409 naming the entry and asking to propose the plan again, and the proposal stays in history unchanged. A
+correction does not stop a graph already executing on such a plan. A security withdrawal fails closed: reconcile
+dispatches no new unit run of a graph whose plan froze the entry, and its waiting units show a held reason naming the
+entry until a new plan is proposed and approved. Runs already queued or recorded are not rewritten. A graph whose
+stored plan cannot be read is held the same way. Verified by
+`go test ./cmd/zenchron -run TestKnowledgeWithdrawalGatesApprovalAndSecurityHoldsDispatch`.
 
 ## Integration boundaries
 
