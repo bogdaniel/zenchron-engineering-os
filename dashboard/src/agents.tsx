@@ -14,6 +14,8 @@ import {
 import type { Project } from './projects';
 import { MetricCard } from './MetricCard';
 import { PanelHeading } from './PanelHeading';
+import { AgentEvaluation } from './AgentEvaluation';
+import { sampleEvaluation } from './agents-preview-data';
 import { PanelCard } from './PanelCard';
 import { AgentWorkUnits } from './AgentWorkUnits';
 import { IssueBatchPanel } from './IssueBatchPanel';
@@ -631,6 +633,8 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
                     : selectedRuns.length ? <div className="agents-runs-list">
                       {selectedRuns.slice(0, 8).map((run) => <AgentRunRow run={run} key={run.id} />)}
                     </div> : <div className="agents-run-empty">No runs recorded for this profile.</div>}
+                {detailTab === 'history' && <AgentEvaluation provider={selected.provider}
+                  sample={designPreview ? sampleEvaluation : undefined} />}
               </Tabs.Panel>
               <Tabs.Panel value="versions" pt="sm"><div className="agents-preview-variable-panel"><h4>Profile versions</h4>
                 {view.notes.versions && <p>{view.notes.versions}</p>}
