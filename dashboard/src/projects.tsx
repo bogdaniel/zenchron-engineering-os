@@ -95,6 +95,7 @@ export function ProjectsPage({ items, isLoading, isError, sampleData = false }: 
         <PanelHeading className="projects-panel-heading" title="Repository inventory"
           description={isLoading ? 'Loading worker inventory…' : `${filteredItems.length} repositories`}
           actions={<TextInput
+            classNames={{ wrapper: 'projects-search', input: 'projects-search-input' }}
             aria-label="Search repositories"
             placeholder="Search repos or workers…"
             leftSection={<IconSearch size={15} />}
