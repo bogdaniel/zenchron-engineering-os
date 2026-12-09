@@ -113,6 +113,8 @@ type graphMessage struct {
 	File     string   `json:"file,omitempty"`
 	Line     int      `json:"line,omitzero"`
 	Severity string   `json:"severity,omitempty"`
+	// OutputDigest is the SHA-256 of a verification finding's full output, whose Body is truncated for display.
+	OutputDigest string `json:"output_digest,omitempty"`
 	// Resolves names the decision request a resolution answers; By is the person who answered.
 	Resolves  string    `json:"resolves,omitempty"`
 	By        string    `json:"by,omitempty"`

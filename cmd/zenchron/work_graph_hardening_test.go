@@ -413,3 +413,30 @@ func TestIdenticalVerificationFailureOnAnUnchangedCommitStopsThePasses(t *testin
 		t.Fatalf("identical failure on attempt %d left %s %#v", second.Attempts, graph.Status, graph.unit("api"))
 	}
 }
+
+// #818: the finding body is truncated for display, so two failures that share a long prefix and differ only past the
+// cut are different answers; the unchanged commit still gets its pass instead of being stopped as a repeat.
+func TestVerificationFailuresSharingALongPrefixAreNotIdentical(t *testing.T) {
+	harness := newGraphHarness(t)
+	harness.start(harness.planBody(
+		unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"),
+		unitJSON("integrate", unitIntegrate, "", "review-api"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
+	prefix := "failed: go test ./...\n" + strings.Repeat("=== RUN   TestShopperJourney\n", 200)
+	fail := func(command workerapi.AgentRunCommand, tail string) {
+		harness.store.appendEvents(command.ID, command.Attempts, workerapi.AgentRunEvent{Kind: "verification",
+			Message: prefix + tail})
+		harness.report(command, workerapi.AgentRunResult{Status: "failed", CommitSHA: commit(1), BaseCommit: commit(9),
+			Verification: workerapi.VerificationFailed, TerminationReason: workerapi.TerminationVerification,
+			Error: "Verification failed; the changes are committed on the isolated branch."})
+	}
+	fail(harness.claimUnit("api"), "--- FAIL: TestShopperJourney")
+	fail(harness.claimUnit("api"), "--- FAIL: TestCheckoutTotals")
+	if graph := harness.graph(); graph.Status != graphActive || graph.unit("api").Failure != "" {
+		t.Fatalf("a different failure past the display cut was treated as identical: %s %#v", graph.Status, graph.unit("api"))
+	}
+	if third := harness.claimUnit("api"); third.Attempts != 3 {
+		t.Fatalf("third pass is attempt %d", third.Attempts)
+	}
+}
