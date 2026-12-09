@@ -162,6 +162,11 @@ type agentRunAttempt struct {
 	Status            string     `json:"status,omitempty"`
 	TerminationReason string     `json:"termination_reason,omitempty"`
 	CommitSHA         string     `json:"commit_sha,omitempty"`
+	// ContextDigest and ContextBytes identify the context Zenchron sent for this attempt (#276): the SHA-256 and size of
+	// the task prompt and agent profile as serialized in the command. Equal digests mean identical context.
+	// Measured apart from provider-reported tokens, which also count what the provider reads on its own.
+	ContextDigest string `json:"context_digest,omitempty"`
+	ContextBytes  int    `json:"context_bytes,omitempty"`
 }
 
 // publicAgentRun removes the fields that are only needed to build the worker command.
@@ -527,12 +532,13 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	prompt := agentRunPrompt(selected) + store.graphs.runContext(selected) + store.stories.discoveryContext(selected.ID)
 	profile := selected.Profile
-	writeJSON(w, http.StatusOK, workerapi.AgentRunCommand{
+	command := workerapi.AgentRunCommand{
 		ID: selected.ID, ProjectID: selected.ProjectID, Branch: selected.Branch, BaseBranch: selected.BaseBranch,
 		Repository: selected.Repository, StartCommit: selected.StartCommit, VerifySource: selected.VerifySource,
 		AdmitCommit: selected.AdmitCommit,
-		Prompt:      agentRunPrompt(selected) + store.graphs.runContext(selected) + store.stories.discoveryContext(selected.ID), Attempts: selected.Attempts,
+		Prompt:      prompt, Attempts: selected.Attempts,
 		PublishPullRequest: selected.PublishOnly, Merge: selected.Merge, BuildOn: selected.BuildOn,
 		PublishCommit: store.publicationCommit(selected),
 		PublishOnly:   selected.PublishOnly,
@@ -547,7 +553,9 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 					Responsibilities: persona.Responsibilities, Instructions: persona.Instructions,
 					Behavior: persona.Behavior, ReviewSpecialization: persona.ReviewSpecialization, Version: persona.Version}
 			}()},
-	})
+	}
+	store.recordContext(selected.ID, selected.Attempts, command.Prompt, command.Profile)
+	writeJSON(w, http.StatusOK, command)
 }
 
 func (store *agentRunStore) publicationCommit(run agentRun) string {

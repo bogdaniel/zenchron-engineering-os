@@ -1,0 +1,21 @@
+.workspace-intelligence-note {
+  margin: 0; color: var(--text-muted); font-size: var(--metric-detail-size); overflow-wrap: anywhere;
+}
+.workspace-intelligence-list { display: grid; gap: 9px; font-size: var(--metric-detail-size); }
+.workspace-intelligence-list > p, .workspace-intelligence-list article > p,
+.workspace-intelligence-list section > p { margin: 0; color: var(--text-muted); overflow-wrap: anywhere; }
+.workspace-intelligence-list article, .workspace-intelligence-list section { min-width: 0; }
+.workspace-intelligence-list article {
+  display: grid; gap: 6px; padding: 8px; border: 1px solid var(--border-subtle); border-radius: 7px;
+}
+.workspace-intelligence-list h4, .workspace-intelligence-list h5 {
+  margin: 0; font-size: var(--panel-description-size); overflow-wrap: anywhere;
+}
+.workspace-intelligence-list ul { display: grid; gap: 4px; min-width: 0; margin: 0; padding-left: 18px; }
+.workspace-intelligence-list li { min-width: 0; overflow-wrap: anywhere; }
+.workspace-intelligence-list small {
+  display: block; margin-top: 3px; color: var(--text-muted); overflow-wrap: anywhere;
+}
+.workspace-intelligence-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.workspace-intelligence-list a { color: var(--mantine-color-violet-3); }
+.workspace-mock-bottom.knowledge > .workspace-mock-card.engineering-knowledge { grid-column: 1 / -1; height: auto; }
