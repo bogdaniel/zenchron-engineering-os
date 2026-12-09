@@ -74,10 +74,12 @@ flowchart LR
     defect can be recorded against them;
   - attestation: `observed_until` (between the merge and now) and `evidence`: the person or delegate found no defect
     in that window. Refused while a defect stands against the run;
-  - withdrawal: `withdraws` a standing defect or attestation with a `reason`; the original is kept;
+  - withdrawal: `withdraws` a standing defect or attestation with a `reason`; the original is kept. Only its
+    recorder (the same person, or the same delegate through `as_delegate`) or an administrator may withdraw it (403);
   - verified remediation: `remediates` a standing defect with `fix_commit`, `fix_pull_request` and `verification`
     evidence. `fix_commit` must be the merge-audit candidate of a delivered run, live or archived, of the same
-    repository (409 otherwise); that run is stored as `fix_run_id`. A defect is remediated at most once.
+    repository, other than the defective candidate, merged after the defect's `discovered_at` (409 otherwise); that
+    run is stored as `fix_run_id`. A defect is remediated at most once.
   The caller needs the access recording evidence on the run needs: a caller who may not read the repository gets 404,
   an ungranted delegate 403. The run may be live or archived. A run holds at most 50 records.
 - Each distinct merged candidate of a WorkGraph (or of a direct run) counts once in `delivered_candidates`, however

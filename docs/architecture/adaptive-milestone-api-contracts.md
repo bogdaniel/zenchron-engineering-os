@@ -32,10 +32,11 @@ code on main; a dashboard view must use the live endpoint, keep Mock data in the
   - Errors:
     - 400 for an invalid record, a time outside merge..now, or a requirement not resolvable in the run's plan for the
       caller;
-    - 403 for an `as_delegate` without an active delivery delegation;
+    - 403 for an `as_delegate` without an active delivery delegation, or a withdrawal by anyone but the record's
+      recorder or an administrator;
     - 404 when the run is missing or its repository can't be read;
     - 409 when the run's candidate was not merged, `commit_sha` is not that candidate, `fix_commit` is not a merged
-      candidate of the repository, the named record is missing, withdrawn or already remediated, an attestation meets
+      candidate of the repository (other than the defective one, merged after the defect's discovery), the named record is missing, withdrawn or already remediated, an attestation meets
       a standing defect, or the run holds 50 records.
 - `GET /api/v1/projects/{id}/agent-routing?role=producer|reviewer&capabilities=a,b&independent_of=<agent>&product_id=<id>`
   returns `{project_id, repository, role, capabilities, budget?, candidates: [...]}`. Each candidate has:

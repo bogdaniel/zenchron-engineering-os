@@ -156,13 +156,28 @@ func TestEscapedDefectStatesAndRemediation(t *testing.T) {
 	harness.store.mu.Lock()
 	harness.store.items[fixRun.ID] = fixRun
 	harness.store.mu.Unlock()
+	early := run
+	early.ID = strings.Repeat("e", 32)
+	early.MergeAudit = &mergeRecord{By: localOperator, CandidateSHA: commit(3), HeadSHA: commit(3), MergeCommit: commit(2),
+		At: time.Now().UTC().Add(-2 * time.Hour)}
+	harness.store.mu.Lock()
+	harness.store.items[early.ID] = early
+	harness.store.mu.Unlock()
+	// A fix merged before the defect was discovered cannot verify it, and the defective candidate is no fix.
+	recordDefect(t, harness, path, remediationBody(commit(4), second.ID, commit(3)), http.StatusConflict)
+	recordDefect(t, harness, path, remediationBody(commit(4), second.ID, commit(4)), http.StatusConflict)
+	// Another reader of the repository may not withdraw someone else's record.
+	other := requestAccess{enforced: true, user: "someone-else", repositories: []string{run.Repository}}
+	if code := harness.callAs(other, http.MethodPost, path, withdraw(second.ID)).Code; code != http.StatusForbidden {
+		t.Fatalf("withdrawal by a different user = %d, want 403", code)
+	}
 	recordDefect(t, harness, path, strings.Replace(remediationBody(commit(4), second.ID, commit(8)), "#420", "", 1), http.StatusBadRequest)
 	remediation := recordDefect(t, harness, path, remediationBody(commit(4), second.ID, commit(8)), http.StatusCreated)
 	if remediation.FixRunID != fixRun.ID {
 		t.Fatalf("remediation = %+v, want the fixing run linked", remediation)
 	}
 	recordDefect(t, harness, path, remediationBody(commit(4), second.ID, commit(8)), http.StatusConflict)
-	state(defectsRecorded, 1, 2, false)
+	state(defectsRecorded, 1, 3, false)
 	harness.restart()
 	// The fixing run was inserted for the test and never persisted, so only the defective candidate remains.
 	state(defectsRecorded, 1, 1, false)

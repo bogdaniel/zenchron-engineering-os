@@ -1,6 +1,8 @@
 package main
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -55,6 +57,8 @@ type escapedDefect struct {
 	Verification  string     `json:"verification,omitempty"`
 	By            string     `json:"by"`
 	At            time.Time  `json:"at"`
+	// fixMergedAt is when the fixing run merged; checked against the defect's discovery, never stored.
+	fixMergedAt time.Time
 }
 
 // target names the record a withdrawal or remediation refers to; empty for a defect or an attestation.
@@ -209,6 +213,10 @@ func (store *agentRunStore) recordEscapedDefect(w http.ResponseWriter, r *http.R
 		http.Error(w, problem, http.StatusConflict)
 		return
 	}
+	if status, problem := store.correctionProblemLocked(access, record); problem != "" {
+		http.Error(w, problem, status)
+		return
+	}
 	store.escapedDefects = append(store.escapedDefects, record)
 	if store.path != "" {
 		if err := writeStateFileWithLimit(store.escapedDefectsPath(), escapedDefectState{Version: stateFileVersion,
@@ -242,13 +250,20 @@ func (store *agentRunStore) defectRunProblem(access requestAccess, item agentRun
 		}
 		record.ObjectiveID, record.RequirementID = objectiveID, requirementID
 	}
-	if record.Remediates != "" {
-		fixRun, found := store.mergedRunOf(item.Repository, record.FixCommit)
-		if !found {
-			return http.StatusConflict, "fix_commit must be the merged candidate of a delivered run in this repository"
-		}
-		record.FixRunID = fixRun
+	if record.Remediates == "" {
+		return 0, ""
 	}
+	if record.FixCommit == item.MergeAudit.CandidateSHA {
+		return http.StatusConflict, "fix_commit is the defective candidate itself, not a fix"
+	}
+	fixRun, mergedAt, found, err := store.mergedRunOf(item.Repository, record.FixCommit)
+	switch {
+	case err != nil:
+		return http.StatusInternalServerError, "could not read the fixing run"
+	case !found:
+		return http.StatusConflict, "fix_commit must be the merged candidate of a delivered run in this repository"
+	}
+	record.FixRunID, record.fixMergedAt = fixRun, mergedAt
 	return 0, ""
 }
 
@@ -277,23 +292,28 @@ func (store *agentRunStore) defectRequirement(access requestAccess, item agentRu
 	return "", "", false
 }
 
-// mergedRunOf finds a live or archived run of repository whose merged candidate is commit.
+// mergedRunOf finds a live or archived run of repository whose merged candidate is commit, with its merge time.
 // ponytail: scans live runs and the archive index; index merged candidates if runs reach the hundreds of thousands.
-func (store *agentRunStore) mergedRunOf(repository, commit string) (string, bool) {
+func (store *agentRunStore) mergedRunOf(repository, commit string) (string, time.Time, bool, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	for id, item := range store.items {
 		if item.MergeAudit != nil && item.MergeAudit.CandidateSHA == commit && sameRepository(item.Repository, repository) {
-			return id, true
+			return id, item.MergeAudit.At, true, nil
 		}
 	}
 	for id, entry := range store.archived {
-		if outcome := entry.Outcome; outcome != nil && outcome.MergedCandidate == commit &&
-			sameRepository(outcome.Repository, repository) {
-			return id, true
+		if outcome := entry.Outcome; outcome == nil || outcome.MergedCandidate != commit ||
+			!sameRepository(outcome.Repository, repository) {
+			continue
 		}
+		archived, _, err := store.archivedLocked(id)
+		if err != nil || archived.MergeAudit == nil {
+			return "", time.Time{}, false, fmt.Errorf("archived fixing run %s: %w", id, cmp.Or(err, errors.New("no merge audit")))
+		}
+		return id, archived.MergeAudit.At, true, nil
 	}
-	return "", false
+	return "", time.Time{}, false, nil
 }
 
 // defectConflictLocked refuses a record past the run's bound; a withdrawal of anything but a standing defect or
@@ -331,4 +351,22 @@ func (store *agentRunStore) defectConflictLocked(record escapedDefect) string {
 		return "the escaped defect already has a verified remediation"
 	}
 	return ""
+}
+
+// correctionProblemLocked checks a withdrawal's or remediation's target, which defectConflictLocked found standing:
+// only its recorder (the same person or delegate) or an administrator may withdraw it, and a fix must have merged
+// after the defect was discovered.
+func (store *agentRunStore) correctionProblemLocked(access requestAccess, record escapedDefect) (int, string) {
+	index := slices.IndexFunc(store.escapedDefects, func(defect escapedDefect) bool { return defect.ID == record.target() })
+	if index < 0 {
+		return 0, ""
+	}
+	target := store.escapedDefects[index]
+	switch {
+	case record.Withdraws != "" && target.By != record.By && !access.owns(target.By):
+		return http.StatusForbidden, "only " + target.By + " or an administrator may withdraw this record"
+	case record.Remediates != "" && !record.fixMergedAt.After(*target.DiscoveredAt):
+		return http.StatusConflict, "the fixing candidate merged before the defect was discovered, so it cannot verify the fix"
+	}
+	return 0, ""
 }
