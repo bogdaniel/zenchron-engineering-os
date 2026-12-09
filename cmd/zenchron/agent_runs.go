@@ -162,6 +162,11 @@ type agentRunAttempt struct {
 	Status            string     `json:"status,omitempty"`
 	TerminationReason string     `json:"termination_reason,omitempty"`
 	CommitSHA         string     `json:"commit_sha,omitempty"`
+	// ContextDigest and ContextBytes identify the prompt Zenchron compiled for this attempt (#276): its SHA-256 and size.
+	// Equal digests mean identical context; a changed base, requirement, finding or knowledge revision changes it.
+	// Measured apart from provider-reported tokens, which also count what the provider reads on its own.
+	ContextDigest string `json:"context_digest,omitempty"`
+	ContextBytes  int    `json:"context_bytes,omitempty"`
 }
 
 // publicAgentRun removes the fields that are only needed to build the worker command.
@@ -527,12 +532,14 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	prompt := agentRunPrompt(selected) + store.graphs.runContext(selected) + store.stories.discoveryContext(selected.ID)
+	store.recordContext(selected.ID, selected.Attempts, prompt)
 	profile := selected.Profile
 	writeJSON(w, http.StatusOK, workerapi.AgentRunCommand{
 		ID: selected.ID, ProjectID: selected.ProjectID, Branch: selected.Branch, BaseBranch: selected.BaseBranch,
 		Repository: selected.Repository, StartCommit: selected.StartCommit, VerifySource: selected.VerifySource,
 		AdmitCommit: selected.AdmitCommit,
-		Prompt:      agentRunPrompt(selected) + store.graphs.runContext(selected) + store.stories.discoveryContext(selected.ID), Attempts: selected.Attempts,
+		Prompt:      prompt, Attempts: selected.Attempts,
 		PublishPullRequest: selected.PublishOnly, Merge: selected.Merge, BuildOn: selected.BuildOn,
 		PublishCommit: store.publicationCommit(selected),
 		PublishOnly:   selected.PublishOnly,

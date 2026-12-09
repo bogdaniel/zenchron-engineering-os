@@ -290,7 +290,12 @@ type deliveryMeasurements struct {
 	CostUSD                   *float64 `json:"cost_usd,omitempty"`
 	RunsWithUsage             int      `json:"runs_with_usage"`
 	RunsWithCost              int      `json:"runs_with_cost"`
-	Unknown                   []string `json:"unknown"`
+	// ContextBytes sums the prompts Zenchron compiled over AttemptsWithContext; RepeatedContexts counts attempts that
+	// received byte-identical context to an earlier attempt of the same unit (#276).
+	ContextBytes        *int64   `json:"context_bytes,omitempty"`
+	AttemptsWithContext int      `json:"attempts_with_context"`
+	RepeatedContexts    int      `json:"repeated_contexts"`
+	Unknown             []string `json:"unknown"`
 }
 
 // buildDeliveryReport computes the report from durable graph and run records. Missing run records retain their graph
@@ -414,6 +419,7 @@ func buildDeliveryReport(graph workGraph, runs map[string]agentRun, plan *object
 		measured.Unknown = append(measured.Unknown, "wall_clock_seconds")
 	}
 	measured.sumUsage(graph, runs)
+	measured.sumContext(graph, runs)
 	slices.Sort(measured.Unknown)
 	report.Criteria = criteriaEvidence(graph, runs)
 	return report
