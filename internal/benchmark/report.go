@@ -3,6 +3,8 @@ package benchmark
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 )
 
 // deliveryReport is the part of GET /api/v1/work-graphs/{id}/report a result is built from. Every field is a pointer,
@@ -31,6 +33,39 @@ type deliveryReport struct {
 		RunsWithCost         *int     `json:"runs_with_cost"`
 		Unknown              []string `json:"unknown"`
 	} `json:"measurements"`
+}
+
+// GovernedHeader is the zenchron_single candidate-stage header of a case's delivery report, with the providers of its
+// runs, and the integrated candidate commit ("" when the graph produced none). base is the graph's base commit.
+func GovernedHeader(data []byte, item CaseFile, base string) (Result, string, error) {
+	var report struct {
+		Units []struct {
+			Kind      string   `json:"kind"`
+			Candidate string   `json:"candidate"`
+			Providers []string `json:"providers"`
+		} `json:"units"`
+	}
+	if err := json.Unmarshal(data, &report); err != nil {
+		return Result{}, "", fmt.Errorf("read delivery report: %w", err)
+	}
+	header := Result{CorpusVersion: item.CorpusVersion, CaseID: item.CaseID, Mode: ModeZenchronSingle,
+		Stage: StageCandidate, BaseCommit: base}
+	candidate := ""
+	var seen []string
+	for _, unit := range report.Units {
+		if unit.Kind == "integrate" {
+			candidate = unit.Candidate
+		}
+		for _, provider := range unit.Providers {
+			if slices.Contains(seen, provider) {
+				continue
+			}
+			seen = append(seen, provider)
+			id, version, _ := strings.Cut(provider, " ")
+			header.Providers = append(header.Providers, Provider{ID: id, Version: version})
+		}
+	}
+	return header, candidate, nil
 }
 
 // covered reports whether a sum over runs covers every run of the graph.
