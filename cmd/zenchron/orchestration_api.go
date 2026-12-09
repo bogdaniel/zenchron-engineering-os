@@ -32,6 +32,7 @@ func (store *workGraphStore) routes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/products/{id}/engineering-policy", store.saveEngineeringPolicy)
 	mux.HandleFunc("POST /api/v1/products/{id}/archive", store.archiveProduct)
 	mux.HandleFunc("POST /api/v1/products/{id}/knowledge", store.addProductKnowledge)
+	mux.HandleFunc("POST /api/v1/products/{id}/knowledge/{knowledge}/withdraw", store.withdrawProductKnowledge)
 	mux.HandleFunc("POST /api/v1/products/{id}/knowledge/{knowledge}/promote", store.promoteProductKnowledge)
 	mux.HandleFunc("POST /api/v1/work-graphs/{id}/cancel", store.cancelGraph)
 	mux.HandleFunc("POST /api/v1/work-graphs/{id}/units/{key}/retry", store.retryUnit)

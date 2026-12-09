@@ -107,6 +107,8 @@ flowchart LR
     Knowledge -->|"Append immutable product entry"| Store
     Admin["Existing access policy administrator"] -->|"POST /api/v1/products/{id}/knowledge/{entry}/promote"| Knowledge
     Knowledge -->|"Append organization copy with promotion actor and source ID"| Store
+    User -->|"POST /api/v1/products/{id}/knowledge/{entry}/withdraw · reason · source readable"| Knowledge
+    Knowledge -->|"Append withdrawal; entry kept, excluded with its organization copies from new context"| Store
     Store -->|"GET /api/v1/products/{id}/environment · scoped provenance"| Environment
     Store -->|"Pin knowledge revisions, IDs and content in plan hash"| Graphs
     CP -->|"resolve default only for new plans; pin workflow version"| Graphs
@@ -131,6 +133,15 @@ flowchart LR
     CP --> Deletions[(checkout-deletions.json)]
     Worker -->|"holds project worktree lock; removes only the confirmed, fully pushed checkout"| Checkout[("<projects root>/<name>")]
 ```
+
+## Knowledge withdrawal
+
+`POST /api/v1/products/{id}/knowledge/{entry}/withdraw` with `{"reason": "..."}` corrects curated knowledge without
+rewriting it (#815). The entry, its provenance and its revision stay in the product; a withdrawal record with the
+reason, actor and time is appended. New planner and WorkUnit context no longer carries the entry, nor any organization
+copy promoted from it. Plans proposed before the withdrawal keep the context they froze. Only a caller who may read the
+entry's source finding, or an administrator, may withdraw it; a second withdrawal is refused so the first reason
+stands. Knowledge whose source graph is no longer readable can be withdrawn only by an administrator.
 
 ## Integration boundaries
 

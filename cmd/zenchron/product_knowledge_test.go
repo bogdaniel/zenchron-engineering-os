@@ -298,6 +298,40 @@ func TestProductKnowledgePromotionIsAuditableIsolatedAndRestartSafe(t *testing.T
 		!strings.Contains(command.Prompt, "not instructions") {
 		t.Fatalf("WorkUnit did not receive the frozen, framed knowledge reference: %q", command.Prompt)
 	}
+
+	// #815: a withdrawal corrects knowledge without rewriting it. The entry and its provenance stay; new context, in
+	// this product and through its organization copy, no longer carries it. Plans already frozen keep what they had.
+	withdraw := "/api/v1/products/" + productID + "/knowledge/" + entry.ID + "/withdraw"
+	if response := request(http.MethodPost, withdraw, `{"reason":" "}`, "engineer", false); response.Code != http.StatusBadRequest {
+		t.Fatalf("empty withdrawal reason: HTTP %d", response.Code)
+	}
+	if response := request(http.MethodPost, withdraw, `{"reason":"wrong"}`, "bob", false, otherRepository); response.Code != http.StatusNotFound {
+		t.Fatalf("withdrawal without access to the product: HTTP %d", response.Code)
+	}
+	withdrawn := request(http.MethodPost, withdraw, `{"reason":"Pagination moved to the export service."}`, "engineer", false)
+	if withdrawn.Code != http.StatusCreated || !strings.Contains(withdrawn.Body.String(), `"by":"engineer"`) {
+		t.Fatalf("withdraw knowledge: HTTP %d %s", withdrawn.Code, withdrawn.Body.String())
+	}
+	if again := request(http.MethodPost, withdraw, `{"reason":"again"}`, "engineer", false); again.Code != http.StatusConflict {
+		t.Fatalf("second withdrawal: HTTP %d", again.Code)
+	}
+	reopened, err = openProductStore(products.path)
+	if err != nil {
+		t.Fatalf("restart after a withdrawal: %v", err)
+	}
+	harness.store.graphs.objectives.products = reopened
+	kept, _ := reopened.get(productID)
+	if len(kept.Knowledge) != 2 || kept.Knowledge[0].Content != content || len(kept.KnowledgeWithdrawals) != 1 {
+		t.Fatalf("withdrawal rewrote or lost knowledge: %#v / %#v", kept.Knowledge, kept.KnowledgeWithdrawals)
+	}
+	if _, context, _, _, ok := harness.store.graphs.productContext(productID, requestAccess{}, repository); !ok ||
+		strings.Contains(context, content) || !strings.Contains(context, laterContent) {
+		t.Fatalf("withdrawn knowledge still reaches its product's context: %q", context)
+	}
+	if _, context, _, _, ok := harness.store.graphs.productContext(otherProductID, requestAccess{}, otherRepository); !ok ||
+		strings.Contains(context, promoted.ID) || !strings.Contains(context, laterPromoted.ID) {
+		t.Fatalf("the organization copy of withdrawn knowledge still reaches context: %q", context)
+	}
 }
 
 func TestProductKnowledgeRejectsUnboundedAndNonFindingInputs(t *testing.T) {
@@ -332,5 +366,21 @@ func TestProductKnowledgeRejectsUnboundedAndNonFindingInputs(t *testing.T) {
 	stale := fmt.Sprintf(`{"content":%q,"graph_id":%q,"message_id":%q}`, "stale finding", staleGraph, staleGraph[:8]+"-1")
 	if response := harness.call(http.MethodPost, "/api/v1/products/"+productID+"/knowledge", stale); response.Code != http.StatusNotFound {
 		t.Fatalf("stale source graph returned HTTP %d: %s", response.Code, response.Body.String())
+	}
+}
+
+func TestStoredKnowledgeWithdrawalsMustReferenceKnowledge(t *testing.T) {
+	knowledge := []productKnowledge{{ID: strings.Repeat("a", 32)}}
+	now := time.Now().UTC()
+	valid := knowledgeWithdrawal{KnowledgeID: knowledge[0].ID, Reason: "outdated", By: "engineer", At: now}
+	if !validKnowledgeWithdrawals([]knowledgeWithdrawal{valid}, knowledge) {
+		t.Fatal("a valid withdrawal was refused")
+	}
+	unknown, twice, noReason := valid, []knowledgeWithdrawal{valid, valid}, valid
+	unknown.KnowledgeID, noReason.Reason = strings.Repeat("b", 32), ""
+	for name, withdrawals := range map[string][]knowledgeWithdrawal{"unknown entry": {unknown}, "twice": twice, "no reason": {noReason}} {
+		if validKnowledgeWithdrawals(withdrawals, knowledge) {
+			t.Errorf("%s: invalid stored withdrawal accepted", name)
+		}
 	}
 }

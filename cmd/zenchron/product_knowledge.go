@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/hex"
 	"fmt"
 	"net/http"
@@ -275,6 +276,79 @@ func (store *workGraphStore) productKnowledgeSourceVisible(access requestAccess,
 	})
 }
 
+// knowledgeWithdrawal withdraws one product knowledge entry: who, why and when.
+type knowledgeWithdrawal struct {
+	KnowledgeID string    `json:"knowledge_id"`
+	Reason      string    `json:"reason"`
+	By          string    `json:"by"`
+	At          time.Time `json:"at"`
+}
+
+func validKnowledgeWithdrawals(withdrawals []knowledgeWithdrawal, knowledge []productKnowledge) bool {
+	seen := make(map[string]bool, len(withdrawals))
+	for _, withdrawal := range withdrawals {
+		if seen[withdrawal.KnowledgeID] || strings.TrimSpace(withdrawal.Reason) == "" ||
+			len(withdrawal.Reason) > maxProductKnowledgeContent || withdrawal.By == "" || len(withdrawal.By) > 100 ||
+			withdrawal.At.IsZero() || !slices.ContainsFunc(knowledge, func(entry productKnowledge) bool {
+			return entry.ID == withdrawal.KnowledgeID
+		}) {
+			return false
+		}
+		seen[withdrawal.KnowledgeID] = true
+	}
+	return true
+}
+
+// withdrawProductKnowledge answers POST /api/v1/products/{id}/knowledge/{knowledge}/withdraw with {"reason": "..."}.
+// The entry is kept; only its use as agent context ends. Withdrawing twice is refused, so the first reason stands.
+func (store *workGraphStore) withdrawProductKnowledge(w http.ResponseWriter, r *http.Request) {
+	access := accessFor(r)
+	productID, knowledgeID := strings.ToLower(r.PathValue("id")), strings.ToLower(r.PathValue("knowledge"))
+	var input struct {
+		Reason string `json:"reason"`
+	}
+	if !decodeJSONBody(w, r, &input) {
+		return
+	}
+	input.Reason = strings.TrimSpace(input.Reason)
+	if input.Reason == "" || len(input.Reason) > maxProductKnowledgeContent {
+		http.Error(w, fmt.Sprintf("reason must be between 1 and %d bytes", maxProductKnowledgeContent), http.StatusBadRequest)
+		return
+	}
+	// Only someone who may read the entry's source finding (or an administrator) may withdraw it, as only such a
+	// person may record it. Checked before the products lock: the source check takes the graph lock, which comes first.
+	snapshot, exists := store.objectives.products.get(productID)
+	index := slices.IndexFunc(snapshot.Knowledge, func(entry productKnowledge) bool { return entry.ID == knowledgeID })
+	if !exists || !snapshot.visible(access) || index < 0 ||
+		access.enforced && !access.admin && !store.productKnowledgeSourceVisible(access, snapshot.Knowledge[index], "") {
+		http.NotFound(w, r)
+		return
+	}
+	products := store.objectives.products
+	products.mu.Lock()
+	defer products.mu.Unlock()
+	current, exists := products.items[productID]
+	if !exists || !current.visible(access) || !current.active() {
+		http.NotFound(w, r)
+		return
+	}
+	if slices.ContainsFunc(current.KnowledgeWithdrawals, func(item knowledgeWithdrawal) bool { return item.KnowledgeID == knowledgeID }) {
+		http.Error(w, "this knowledge entry is already withdrawn", http.StatusConflict)
+		return
+	}
+	previous := current
+	withdrawal := knowledgeWithdrawal{KnowledgeID: knowledgeID, Reason: input.Reason, By: cmp.Or(access.user, localOperator),
+		At: time.Now().UTC()}
+	current.KnowledgeWithdrawals = append(slices.Clone(current.KnowledgeWithdrawals), withdrawal)
+	products.items[productID] = current
+	if err := products.persistLocked(); err != nil {
+		products.items[productID] = previous
+		http.Error(w, "could not persist the withdrawal", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusCreated, withdrawal)
+}
+
 func (store *workGraphStore) productContext(productID string, access requestAccess, repository string) (product, string, int, int, bool) {
 	products := store.objectives.products
 	products.mu.RLock()
@@ -283,8 +357,19 @@ func (store *workGraphStore) productContext(productID string, access requestAcce
 		products.mu.RUnlock()
 		return product{}, "", 0, 0, false
 	}
-	selectedKnowledge := slices.Clone(item.Knowledge)
-	organizationKnowledge := slices.Clone(products.organizationKnowledge)
+	// Withdrawn entries, and organization copies promoted from them, never reach agent context.
+	withdrawn := map[string]bool{}
+	for _, other := range products.items {
+		for _, withdrawal := range other.KnowledgeWithdrawals {
+			withdrawn[other.ID+":"+withdrawal.KnowledgeID] = true
+		}
+	}
+	selectedKnowledge := slices.DeleteFunc(slices.Clone(item.Knowledge), func(entry productKnowledge) bool {
+		return withdrawn[item.ID+":"+entry.ID]
+	})
+	organizationKnowledge := slices.DeleteFunc(slices.Clone(products.organizationKnowledge), func(entry productKnowledge) bool {
+		return withdrawn[entry.ProductID+":"+entry.PromotedFromID]
+	})
 	productRevision, organizationRevision := item.KnowledgeRevision, products.organizationKnowledgeRevision
 	name, description := item.Name, item.Description
 	products.mu.RUnlock()
