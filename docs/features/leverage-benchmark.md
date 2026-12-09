@@ -122,3 +122,29 @@ Both commands print one result as JSON on stdout; save it under `benchmarks/resu
 - Every case class has one live sample per arm (2026-12-09). Repeated samples and more fixtures remain outstanding.
 - The committed driver has not yet produced a recorded result; its governed arm covers single-producer cases only.
 - Supervision minutes and escaped defects are not instrumented; they are recorded by hand or stay unknown.
+
+
+## Repeated series (2026-12-09, n=3 per arm)
+
+Raw records: `benchmarks/results/2026-12-09-series/` (18 files). The eight earlier single results are unchanged.
+
+Methodology: base `c64f2c0a`, fixture `benchmarks/fixtures/shop-v1`, cases `benchmarks/cases-v1`, run with the committed
+`zenchron-benchmark direct` and `governed` drivers. Both arms used codex-cli 0.173.0; the governed arm used one Codex
+producer and one Codex reviewer on an isolated local control plane. Hidden acceptance tests ran on each final
+candidate. Afterwards every candidate got the same independent Claude review prompt (final_review_findings).
+Samples ran sequentially on one Mac. Token totals count input including cache reads; the integrate run calls no
+model (#859). Cost, supervision minutes and escaped defects stay unknown.
+
+| Case | Arm | n | Acceptance | Wall s, median (min–max) | Input tokens, median (min–max) | Final-review findings, median |
+|---|---|---|---|---|---|---|
+| small-fix | direct | 3 | 3/3 | 49 (49–51) | 165269 (143214–171134) | 0 |
+| small-fix | governed | 3 | 3/3 | 128 (118–147) | 474190 (442715–539837) | 0 |
+| coupled-change | direct | 3 | 3/3 | 81 (78–93) | 220441 (212976–245106) | 3 |
+| coupled-change | governed | 3 | 3/3 | 157 (151–178) | 624610 (520401–645103) | 1 |
+| security-change | direct | 3 | 3/3 | 64 (47–75) | 220310 (190172–259428) | 1 |
+| security-change | governed | 3 | 3/3 | 153 (131–253) | 576835 (479138–678293) | 0 |
+
+All final-review findings were low severity; every verdict was accept. In this series the governed arm took about
+2–2.6× the wall time and 2.6–2.9× the input tokens, with equal acceptance. It did not show a quality gain on these
+three cases. n=3 cannot support leverage claims beyond these cases, and the single-run knowledge-reuse result
+(direct arm shipped an auth bypass) is not repeated here.
