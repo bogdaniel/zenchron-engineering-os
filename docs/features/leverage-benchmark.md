@@ -15,7 +15,10 @@ flowchart LR
   CASE --> GOV[Zenchron arm: single, adaptive or parallel]
   GOV -- GET /api/v1/work-graphs/{id}/report --> REPORT[Delivery report]
   REPORT -- zenchron-benchmark from-report --> RES[(benchmarks/results/*.json)]
-  DIRECT -- recorded by the operator --> RES
+  DIRECT -- zenchron-benchmark direct: codex exec --json in a fresh git repo --> RES
+  GOV -- zenchron-benchmark governed: POST /api/v1/objectives, POST …/plans, POST …/approve --> GRAPH[GET /api/v1/work-graphs/{id}]
+  GRAPH -- completed, failed or cancelled --> REPORT
+  RES -. hidden acceptance tests: gofmt -l, go vet, go test on the candidate .-> RES
   RES -- zenchron-benchmark validate --> VAL[Schema, sign and coverage checks]
   RES -- zenchron-benchmark compare A B --> CMP[Side-by-side rows and unknowns]
 ```
@@ -75,18 +78,47 @@ Reading, without overclaiming:
   closed); one interruption attempt missed its window and is not counted; one hidden test that assumed an unstated
   convention was replaced before recording.
 
-The benchmark driver used for these runs is not yet a committed tool: the steps are the local API calls described in
-the case files and the governed flow (`POST /api/v1/objectives`, `POST …/plans`, `POST …/approve`, poll
-`GET /api/v1/work-graphs/{id}`, `GET …/report`).
+These runs were driven by hand-run scripts before the driver below was committed; the driver encodes the same steps.
+
+## Procedure (committed driver)
+
+Both commands print one result as JSON on stdout; save it under `benchmarks/results/` and run `validate`.
+
+- Direct arm, automated:
+  `go run ./cmd/zenchron-benchmark direct -case benchmarks/cases-v1/<case>.json -fixture benchmarks/fixtures/shop-v1 -work <empty dir>`.
+  It copies the fixture into a fresh git repository and commits it (the base), runs
+  `codex exec --json --sandbox workspace-write --skip-git-repo-check "<task> Follow AGENTS.md. Run go vet ./... and go test ./... before finishing."`
+  with stdin closed, times it, sums `turn.completed` usage (input, cached input, output tokens; unknown when a run
+  reported none), and commits the agent's changes. Protocol by case file: one `task` is one run;
+  `initial_task` then `changed_task` run in the same repository and both are measured (requirement change);
+  `first_task` and `second_task` run in two fresh repositories and only the second is measured (knowledge reuse).
+- Governed arm, automated for single-producer cases only:
+  `go run ./cmd/zenchron-benchmark governed -case <case>.json -api http://127.0.0.1:PORT -project <id> -producer <agent> -reviewer <agent> -checkout <project checkout>`
+  against a local unauthenticated control plane (requests carry `Origin` equal to the API base). It creates an
+  objective with the task, proposes an operator plan (`produce` owning the directories the hidden tests touch,
+  independent `review`, `integrate`, independent review of the integrated candidate, `max_parallel` 1), approves
+  it (retrying while the answer is 202 or 409, up to `-timeout`, default 1h), polls `GET /api/v1/work-graphs/{id}`
+  until completed, failed or cancelled, and builds a `zenchron_single` `candidate` result from
+  `GET …/report` with `from-report`'s rules; providers come from the report's runs.
+- Both arms then get the same hidden acceptance: a scratch clone at the candidate commit (the direct repository, or
+  the integrated candidate in `-checkout`), the case's hidden tests written in, then `gofmt -l .`, `go vet ./...`,
+  `go test -count=1 ./...`. It is one criterion: `acceptance_met` is 1 when all pass, else 0 with the output in a note.
+- Not automated, still manual: the governed arm of two-task cases (requirement change, knowledge reuse; `governed`
+  refuses them), the adaptive and parallel governed plans, the provider-failure interruption, and the independent
+  final Claude review and its finding counts, escaped defects and supervision time.
 
 ## Verification
 
 - `go test ./internal/benchmark -count=1`: validation, non-comparable refusal, unknown preservation, report import,
   and the immutable #279 history.
+- `go test ./internal/benchmark ./cmd/zenchron-benchmark -count=1`: Codex usage parsing from a JSONL sample, each
+  case file's direct protocol, refusal of hidden tests outside the repository, the single-producer plan shape, direct
+  and governed result building, and hidden acceptance run on the unfixed fixture (fails as expected). No provider
+  or control plane is called in tests.
 - `go run ./cmd/zenchron-benchmark validate benchmarks/corpus-v1.json benchmarks/results/*.json` → `20 file(s) valid`.
 
 ## Outstanding
 
-- Every case class has one live sample per arm (2026-12-09). Repeated samples, more fixtures and a committed driver
-  remain outstanding.
+- Every case class has one live sample per arm (2026-12-09). Repeated samples and more fixtures remain outstanding.
+- The committed driver has not yet produced a recorded result; its governed arm covers single-producer cases only.
 - Supervision minutes and escaped defects are not instrumented; they are recorded by hand or stay unknown.
