@@ -168,10 +168,12 @@ type workGraphStore struct {
 	archive map[string]any
 	// indexedPlans holds the stub each archived plan was last indexed with, by planIndexKey (#744).
 	indexedPlans map[string]objectivePlan
-	runs         *agentRunStore
-	objectives   *objectiveStore
-	agents       *agentProfileStore
-	workflows    *workflowStore
+	// lessonOverrides are operators' append-only decisions about planning lessons (#822), stored beside the state file.
+	lessonOverrides []lessonOverride
+	runs            *agentRunStore
+	objectives      *objectiveStore
+	agents          *agentProfileStore
+	workflows       *workflowStore
 }
 
 type workGraphState struct {
@@ -197,6 +199,9 @@ func openWorkGraphStore(
 	store := newWorkGraphStore(runs, objectives, agents, workflows)
 	store.path, store.archiveDir = path, path+".archive"
 	if err := store.openGraphArchiveLocked(); err != nil {
+		return nil, err
+	}
+	if err := store.openLessonOverridesLocked(); err != nil {
 		return nil, err
 	}
 	var state workGraphState

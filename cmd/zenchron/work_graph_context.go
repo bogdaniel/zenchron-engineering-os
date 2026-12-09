@@ -6,6 +6,7 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
@@ -272,7 +273,7 @@ func (store *workGraphStore) plannerContext(runID, repository string) string {
 				context.WriteString("\n\n" + plan.WorkflowGuidance + "\n")
 			}
 			// Graph lock, then run lock: the existing order.
-			writeFailureLessons(&context, failureLessons(store.runs.repositoryOutcomes(repository)))
+			writePlanningLessons(&context, store.repositoryLessonsLocked(repository, time.Now().UTC()))
 			context.WriteString("\nAgent profiles you may assign:\n")
 			store.agents.mu.RLock()
 			for _, profile := range store.agents.items {
