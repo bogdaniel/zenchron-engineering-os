@@ -35,6 +35,12 @@ func TestClaimRecordsContextIdentityAndFindingsChangeIt(t *testing.T) {
 		measured.AttemptsWithContext != 2 || measured.RepeatedContexts != 0 {
 		t.Fatalf("context measurement = %+v", measured)
 	}
+	// #819: the retry's inputs are unchanged, so its knowledge sections are served from the compiled pack: actual reuse,
+	// counted even though the finding made the whole prompt differ.
+	if run.AttemptLog[0].ContextPackReused || !run.AttemptLog[1].ContextPackReused || len(run.AttemptLog[1].ContextPackDigest) != 64 ||
+		measured.AttemptsWithContextPack != 2 || measured.ReusedContextPacks != 1 {
+		t.Fatalf("context measurement = %+v", measured)
+	}
 }
 
 // An attempt that receives byte-identical context to an earlier attempt of the same unit counts as repeated; an
@@ -60,7 +66,7 @@ func TestContextIdentityIsNotRecordedForAStaleAttempt(t *testing.T) {
 	harness.start(harness.reviewedPlan())
 	command := harness.claimUnit("api")
 	before, _ := harness.store.get(command.ID)
-	harness.store.recordContext(command.ID, command.Attempts+1, "other prompt", workerapi.AgentProfile{})
+	harness.store.recordContext(command.ID, command.Attempts+1, "other prompt", workerapi.AgentProfile{}, contextPackRecord{})
 	after, _ := harness.store.get(command.ID)
 	if after.AttemptLog[len(after.AttemptLog)-1].ContextDigest != before.AttemptLog[len(before.AttemptLog)-1].ContextDigest {
 		t.Fatalf("a stale attempt overwrote the context identity: %+v", after.AttemptLog)

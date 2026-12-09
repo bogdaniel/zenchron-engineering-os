@@ -172,6 +172,8 @@ type workGraphStore struct {
 	objectives   *objectiveStore
 	agents       *agentProfileStore
 	workflows    *workflowStore
+	// knowledgePacks caches compiled engineering-knowledge sections by the digest of their inputs (#819).
+	knowledgePacks map[string][]contextSection
 }
 
 type workGraphState struct {
