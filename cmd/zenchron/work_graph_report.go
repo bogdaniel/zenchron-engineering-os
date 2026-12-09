@@ -289,6 +289,8 @@ type deliveryMeasurements struct {
 	OutputTokens              *int64   `json:"output_tokens,omitempty"`
 	CostUSD                   *float64 `json:"cost_usd,omitempty"`
 	RunsWithUsage             int      `json:"runs_with_usage"`
+	// ModelRuns counts the runs that call a model (every unit but the integrate unit); usage coverage is over these.
+	ModelRuns int `json:"model_runs"`
 	// CachedInputTokens is the part of InputTokens served from provider prompt caches, over RunsWithCachedInput (#276).
 	CachedInputTokens   *int64 `json:"cached_input_tokens,omitempty"`
 	RunsWithCachedInput int    `json:"runs_with_cached_input"`
@@ -532,6 +534,11 @@ func firstNonEmpty(values ...string) string {
 func (measured *deliveryMeasurements) sumUsage(graph workGraph, runs map[string]agentRun) {
 	missingUsage, missingCost := 0, 0
 	for _, unit := range graph.Units {
+		// Zenchron integrates candidates itself: no model runs, so no usage or cost is missing for those runs.
+		if unit.Kind == unitIntegrate {
+			continue
+		}
+		measured.ModelRuns += len(unit.RunIDs)
 		for _, id := range unit.RunIDs {
 			run, exists := runs[id]
 			if !exists {

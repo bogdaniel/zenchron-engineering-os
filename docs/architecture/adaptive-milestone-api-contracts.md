@@ -52,6 +52,8 @@ code on main; a dashboard view must use the live endpoint, keep Mock data in the
 ## Delivery measurements (docs/features/objective-delivery-report.md)
 
 - `GET /api/v1/work-graphs/{id}/report` → `measurements` adds:
+  - usage coverage: `model_runs` (runs that call a model; integrate runs do not). `runs_with_usage`,
+    `runs_with_cached_input` and `runs_with_cost` are measured against it, not `run_count`.
   - cached tokens: `cached_input_tokens?, runs_with_cached_input`
   - context sizes: `context_bytes?, attempts_with_context, repeated_contexts`
   - context packs: `attempts_with_context_pack, reused_context_packs`

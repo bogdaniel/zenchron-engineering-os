@@ -121,8 +121,9 @@ flowchart LR
     `outstanding_steps` and `pull_request_url`.
   - `remediation_passes`: for each produce unit, each attempt after its first when a finding addressed to that unit
     was created between the previous attempt's start and its own start.
-  - `input_tokens` and `output_tokens`: sums from runs that have usage; `runs_with_usage` shows coverage. Missing
-    usage for some runs is listed in `measurements.unknown`.
+  - `input_tokens` and `output_tokens`: sums from runs that have usage; `runs_with_usage` shows coverage over
+    `model_runs`, the runs that call a model (the integrate unit's runs do not). Missing usage for some model runs is
+    listed in `measurements.unknown`.
   - `context_bytes`: total size of the context Zenchron sent for the graph's attempts (task prompt and agent profile
     as serialized in the worker command), measured apart from provider tokens, which also count what the provider
     reads on its own. `attempts_with_context` is coverage; `repeated_contexts` counts attempts that received
