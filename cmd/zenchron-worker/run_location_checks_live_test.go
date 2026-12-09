@@ -58,11 +58,11 @@ func liveRunLocation(t *testing.T) (runWorkspace, string) {
 		t.Fatal(err)
 	}
 	nodePath := sandboxReachableNode(t, base)
-	// What an operator's worker configuration gives this repository: Go's module cache to read, offline,
-	// and a build cache in the temporary directory.
+	// What an operator's worker configuration gives this repository: Go's module cache to read, offline. The build
+	// cache comes from the worker's own agent environment (run temporary directory), not from this test.
 	environment := append(providerEnvironment(os.Environ()), "PATH="+nodePath+os.Getenv("PATH"),
 		"GIT_CONFIG_GLOBAL="+os.DevNull, "GOPROXY=off",
-		"GOFLAGS=-mod=readonly", "GOTOOLCHAIN=local", "GOCACHE="+filepath.Join(runTempDirectory(worktree), "gocache"))
+		"GOFLAGS=-mod=readonly", "GOTOOLCHAIN=local")
 	if err := os.MkdirAll(runTempDirectory(worktree), 0o700); err != nil {
 		t.Fatal(err)
 	}

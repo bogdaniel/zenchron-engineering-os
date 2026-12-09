@@ -118,3 +118,13 @@ func TestRunRootMustBeOutsideConfidentialLocationsAndPrivate(t *testing.T) {
 		t.Errorf("worktreeRoot() = %q, %v; want the resolved, private root", root, err)
 	}
 }
+
+// Agents get a Go build cache inside their own run temporary directory: the home directory's default is denied by the
+// sandbox, and a shared cache would let one run's builds reach another (#815).
+func TestAgentEnvironmentGivesARunPrivateGoBuildCache(t *testing.T) {
+	worktree := filepath.Join(t.TempDir(), "0123456789abcdef0123456789abcdef")
+	want := "GOCACHE=" + filepath.Join(runTempDirectory(worktree), "gocache")
+	if environment := agentEnvironment(worktree, filepath.Join(t.TempDir(), "npm")); !slices.Contains(environment, want) {
+		t.Fatalf("agent environment %v lacks %s", environment, want)
+	}
+}
