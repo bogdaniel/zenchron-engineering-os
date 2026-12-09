@@ -56,7 +56,7 @@ func (store *workGraphStore) runContext(run agentRun) string {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	if run.GraphID == "" {
-		return store.plannerContext(run.ID)
+		return store.plannerContext(run.ID, run.Repository)
 	}
 	graph := store.graphs[run.GraphID]
 	if graph == nil || graph.unit(run.UnitKey) == nil || len(run.Merge) > 0 {
@@ -245,8 +245,9 @@ func (store *workGraphStore) candidateDiff(graphID string, target *workUnit) str
 	return diff.String()
 }
 
-// plannerContext carries the frozen product and assignment context alongside the planner's stored prompt.
-func (store *workGraphStore) plannerContext(runID string) string {
+// plannerContext carries the frozen product and assignment context alongside the planner's stored prompt, and the
+// repository's recurring recorded failures (#60).
+func (store *workGraphStore) plannerContext(runID, repository string) string {
 	for objectiveID, plans := range store.plans {
 		for _, plan := range plans {
 			if plan.PlannerRunID != runID {
@@ -270,6 +271,8 @@ func (store *workGraphStore) plannerContext(runID string) string {
 			if plan.WorkflowGuidance != "" {
 				context.WriteString("\n\n" + plan.WorkflowGuidance + "\n")
 			}
+			// Graph lock, then run lock: the existing order.
+			writeFailureLessons(&context, failureLessons(store.runs.repositoryOutcomes(repository)))
 			context.WriteString("\nAgent profiles you may assign:\n")
 			store.agents.mu.RLock()
 			for _, profile := range store.agents.items {
