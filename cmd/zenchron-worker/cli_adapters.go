@@ -160,12 +160,14 @@ func claudeArguments(command workerapi.AgentRunCommand, workspace runWorkspace) 
 	if canWrite(command) {
 		tools, mode = "Read,Edit,Write,Glob,Grep", "acceptEdits"
 	}
-	sandboxed := workspace.commandSandbox && canWrite(command) && slices.Contains(command.Profile.Tools, "tests.run")
+	// A read-only profile with tests.run gets the shell too, so a reviewer can run Git and checks: the
+	// sandbox, not the tool list, keeps its worktree and Git directory read-only (#815).
+	sandboxed := workspace.commandSandbox && slices.Contains(command.Profile.Tools, "tests.run")
 	if sandboxed {
 		tools += ",Bash"
 	}
 	args := []string{"--print", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
-		"--setting-sources", "user", "--strict-mcp-config", "--settings", claudeSettings(workspace, sandboxed),
+		"--setting-sources", "user", "--strict-mcp-config", "--settings", claudeSettings(workspace, sandboxed, canWrite(command)),
 		"--permission-mode", mode, "--tools", tools}
 	if command.Profile.Model != defaultModel {
 		args = append(args, "--model="+command.Profile.Model)
@@ -179,9 +181,9 @@ const claudeSandboxFallback = `{"disableAllHooks":true,"sandbox":{"enabled":true
 
 // claudeSettings disables hooks for every run. With sandboxed set it also confines every shell command:
 // Claude Code refuses to start when the sandbox cannot be set up, commands that cannot be sandboxed are
-// refused, writes are limited to the worktree and the temporary directory, and the workspace's deny
-// paths cannot be read apart from the worktree and the read paths.
-func claudeSettings(workspace runWorkspace, sandboxed bool) string {
+// refused, writes are limited to the worktree and the temporary directory (only the temporary directory
+// unless writable), and the workspace's deny paths cannot be read apart from the worktree and the read paths.
+func claudeSettings(workspace runWorkspace, sandboxed, writable bool) string {
 	if !sandboxed {
 		return `{"disableAllHooks":true}`
 	}
@@ -209,6 +211,11 @@ func claudeSettings(workspace runWorkspace, sandboxed bool) string {
 		if !strings.HasPrefix(workspace.path+string(filepath.Separator), path+string(filepath.Separator)) {
 			rules.DenyWrite = append(rules.DenyWrite, path)
 		}
+	}
+	// Claude Code's sandbox lets commands write the working directory by default; a read-only profile's
+	// shell must not change the candidate it inspects.
+	if !writable {
+		rules.DenyWrite = append(rules.DenyWrite, workspace.path)
 	}
 	settings, err := json.Marshal(struct {
 		DisableAllHooks bool    `json:"disableAllHooks"`

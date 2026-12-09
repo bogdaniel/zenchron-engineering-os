@@ -47,10 +47,12 @@ func TestClaudeShellIsOfferedOnlyAfterItsSandboxSelfTestPasses(t *testing.T) {
 			t.Errorf("after a self-test that returned %v, sandboxesCommands() = %v", testErr, provider.sandboxesCommands())
 		}
 		workspace := runWorkspace{path: "/work/tree", commandSandbox: provider.sandboxesCommands()}
-		tools := strings.Join(claudeArguments(workerapi.AgentRunCommand{Profile: workerapi.AgentProfile{Model: defaultModel,
-			Tools: []string{"code.write", "tests.run"}}}, workspace), " ")
-		if strings.Contains(tools, "Bash") != (testErr == nil) {
-			t.Errorf("after a self-test that returned %v, Claude Code arguments = %s", testErr, tools)
+		for _, profileTools := range [][]string{{"code.write", "tests.run"}, {"tests.run"}} {
+			tools := strings.Join(claudeArguments(workerapi.AgentRunCommand{Profile: workerapi.AgentProfile{Model: defaultModel,
+				Tools: profileTools}}, workspace), " ")
+			if strings.Contains(tools, "Bash") != (testErr == nil) {
+				t.Errorf("after a self-test that returned %v, Claude Code arguments for %v = %s", testErr, profileTools, tools)
+			}
 		}
 	}
 }
