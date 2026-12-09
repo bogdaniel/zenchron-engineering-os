@@ -323,3 +323,33 @@ test('header search and menus navigate within the local preview', async ({ page 
   await expect(page).toHaveURL(/#workspace$/);
   await expect(page.locator('.workspace-mock')).toBeVisible();
 });
+
+test('header search keeps the reference insets and never overlaps the signed-in top actions', async ({ page }) => {
+  await page.route('**/api/v1/**', (route) => {
+    if (new URL(route.request().url()).pathname === '/api/v1/auth/session') {
+      return route.fulfill({ json: { authenticated: true, local: false, login: 'Engineer' } });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto('/?mode=live#overview');
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  const measure = () => page.evaluate(() => {
+    const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+    const box = rect('.search-box input');
+    return {
+      searchRight: rect('.search-box').right, actionsLeft: rect('.top-actions').left,
+      iconInset: rect('.search-box svg').left - box.left, textInset: parseFloat(getComputedStyle(
+        document.querySelector('.search-box input')!).paddingLeft),
+      shortcutInset: box.right - rect('.search-box kbd').right,
+    };
+  });
+  for (const width of [1672, 1440]) {
+    await page.setViewportSize({ width, height: 941 });
+    const layout = await measure();
+    expect(layout.searchRight, `search clears the top actions at ${width}px`).toBeLessThanOrEqual(layout.actionsLeft);
+    expect(layout.iconInset, 'mock places the search icon about 16px inside the field').toBeCloseTo(15.5, 0);
+    expect(layout.textInset, 'mock starts the placeholder 46px inside the field').toBe(46);
+    expect(layout.shortcutInset, 'mock insets the shortcut hint 13px from the right').toBeCloseTo(13, 0);
+  }
+});

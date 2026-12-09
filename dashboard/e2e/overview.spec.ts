@@ -373,8 +373,11 @@ test('Overview design preview renders the supplied mock content without replacin
   const analytics = await page.locator('.analytics-panel').boundingBox();
   const search = await page.locator('.search-box').boundingBox();
   const topActions = await page.locator('.top-actions').boundingBox();
-  expect(search?.x).toBe(778.5);
-  expect(search?.width).toBe(410);
+  // The search sits in the topbar flow (it may shrink below the mock's 410px when the greeting text is wider),
+  // one topbar gap before the top actions, so wider actions push it left instead of overlapping them.
+  expect(search!.x + search!.width).toBe(topActions!.x - 24);
+  expect(search!.width).toBeGreaterThanOrEqual(400);
+  expect(search!.width).toBeLessThanOrEqual(410);
   expect(topActions?.x).toBe(1216);
   expect(sidebar?.width).toBe(247);
   expect(metrics?.x).toBe(263);
@@ -465,7 +468,8 @@ test('Overview matches the supplied tall desktop mockup proportions', async ({ p
   expect(layout.brandMark?.x).toBe(39);
   expect(layout.overviewLink?.x).toBe(14);
   expect(layout.overviewLink?.y).toBeCloseTo(92, 0);
-  expect(layout.search?.width).toBe(410);
+  expect(layout.search!.width).toBeGreaterThanOrEqual(400);
+  expect(layout.search!.width).toBeLessThanOrEqual(410);
   const searchInput = page.locator('.search-box input');
   await expect(searchInput).toHaveCSS('border-radius', '21px');
   await expect(searchInput).toHaveCSS('border-top-color', 'rgb(55, 48, 77)');
