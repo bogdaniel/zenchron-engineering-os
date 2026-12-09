@@ -405,6 +405,7 @@ func (store *workGraphStore) perform(graph *workGraph, action unitAction, runs m
 }
 
 // integratorProfile is recorded on integration runs, which start no provider.
+// The delivery report treats runs of this profile as calling no model (sumUsage); give integrate units a model and that must change.
 var integratorProfile = agentProfile{
 	ID: strings.Repeat("0", 32), Name: "Zenchron integrator", Description: "Combines admitted candidates with Git.",
 	Provider: "zenchron-merge", Model: "none", Status: "active", Tools: []string{}, Version: 1,
