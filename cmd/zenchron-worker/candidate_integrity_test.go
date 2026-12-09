@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"maps"
 	"os"
@@ -147,6 +148,9 @@ func TestVerificationCanRunGitInItsWorktree(t *testing.T) {
 	}
 	if result := harness.result(); result.Verification != workerapi.VerificationPassed {
 		t.Fatalf("git in verification = %q:\n%s", result.Verification, harness.eventText())
+	}
+	if _, err := os.Stat(agentGitDirectory(harness.worktree)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("verification left its Git copy behind: %v", err)
 	}
 }
 
