@@ -248,8 +248,13 @@ func verifyCandidate(
 	if err := prepareAgentGitDirectory(ctx, checkout, workspace.path, command.Branch, command.BaseBranch); err != nil {
 		return "", fmt.Errorf("prepare verification's Git directory: %w", err)
 	}
-	// A publication verifies the authorized candidate, which the branch may have moved past.
+	// A publication verifies the authorized candidate, which the branch may have moved past or rewritten, so the
+	// candidate is fetched from the trusted checkout before HEAD names it.
 	if command.PublishCommit != "" {
+		if _, err := gitOutput(ctx, "--git-dir="+agentGitDirectory(workspace.path), "fetch", "--quiet", "--no-tags",
+			"--", checkout, command.PublishCommit); err != nil {
+			return "", fmt.Errorf("copy the candidate into verification's Git directory: %w", err)
+		}
 		if _, err := gitOutput(ctx, "--git-dir="+agentGitDirectory(workspace.path), "update-ref", "--no-deref", "HEAD",
 			command.PublishCommit); err != nil {
 			return "", fmt.Errorf("point verification's Git directory at the candidate: %w", err)

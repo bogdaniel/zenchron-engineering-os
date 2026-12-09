@@ -234,9 +234,9 @@ func TestPublishVerificationSeesTheAuthorizedCandidateAsHead(t *testing.T) {
 	if candidate.Status != "succeeded" || candidate.CommitSHA == "" {
 		t.Fatalf("candidate result = %#v", candidate)
 	}
-	// The run branch moves past the authorized candidate before publication.
+	// The run branch is rewritten before publication, so the authorized candidate is no longer on it.
 	runGit(t, harness.worktree, "-c", "user.name=Harness", "-c", "user.email=harness@example.invalid",
-		"commit", "--allow-empty", "-m", "past the candidate")
+		"commit", "--amend", "--allow-empty", "-m", "rewrote the candidate")
 	harness.runner.config.Repositories[harness.gitRemote] = repositoryConfig{
 		Verify:      [][]string{{"sh", "-c", `test "$(git rev-parse HEAD)" = "$ZC_CANDIDATE"`}},
 		Environment: map[string]string{"ZC_CANDIDATE": candidate.CommitSHA},
