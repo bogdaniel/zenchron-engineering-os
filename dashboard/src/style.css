@@ -75,7 +75,7 @@ button:disabled, input:disabled {
   font-weight: 750;
   letter-spacing: -.3px;
 }
-.brand small, .user-chip small {
+.brand small {
   display: block;
   margin-top: 2px;
   color: #9995ad;
@@ -240,7 +240,7 @@ button:disabled, input:disabled {
   flex: 0 1 auto;
   margin: 0 auto;
 }
-.reports-greeting + .search-box { flex: 0 0 300px; margin-inline: 0; }
+.reports-greeting + .search-box { flex: 0 1 300px; margin-inline: 0; }
 /* min-width 0: the button trigger's label must not hold the header row wider than the viewport. */
 .search-box { width: 100%; min-width: 0; margin: 0; }
 .greeting-mobile-copy { display: none; }
@@ -288,32 +288,22 @@ button:disabled, input:disabled {
   gap: 10px;
 }
 .top-actions > .mantine-Menu-root { display: contents; }
-.icon-button, .workspace-button {
-  display: flex;
-  height: 36px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid #302d49;
-  border-radius: 10px;
-  color: #bab6cb;
-  background: #151523;
-}
-.icon-button {
-  width: 36px;
-}
-.workspace-button {
-  gap: 8px;
-  padding: 0 10px;
-  font-size: 11px;
-}
+/* The bell's unread dot sits outside the icon box, which ActionIcon clips by default. */
+.notification-button { position: relative; overflow: visible; }
+.notification-indicator { position: absolute; top: -4px; right: -2px; width: 7px; height: 7px; border: 1px solid #151523; border-radius: 50%; background: #ed83ff; box-shadow: 0 0 7px #ed83ff; }
+/* Mantine pads a button with sections by padding-x / 1.5: 15px gives the mock's 10px. */
+.workspace-button { --button-padding-x: 15px; --button-fz: 13px; }
+/* The mock spaces the workspace glyph and chevron 8px from the name; Mantine's section margin is spacing-xs. */
+.workspace-button-section[data-position='left'] { margin-inline-end: 8px; }
+.workspace-button-section[data-position='right'] { margin-inline-start: 8px; }
+/* The name follows the glyph and the chevron keeps to the right edge, as in the mock. */
+.workspace-button-label { flex: 1 1 auto; }
 .workspace-glyph {
   display: grid;
   width: 19px;
   height: 19px;
   place-items: center;
-  border-radius: 6px;
   color: #e1caff;
-  background: #512f7d;
   font-weight: 800;
 }
 .user-chip {
@@ -325,12 +315,26 @@ button:disabled, input:disabled {
   border: 0;
   color: #eae7f2;
   background: transparent;
-  font-size: 11px;
+  font-size: 13px;
+  font-weight: 600;
   white-space: nowrap;
   text-align: left;
   cursor: pointer;
 }
+.user-chip small { display: block; margin-top: 2px; color: #9995ad; font-size: 11px; font-weight: 450; letter-spacing: 0; }
+.user-chip .avatar { width: 38px; height: 38px; }
+.user-profile-chevron { flex: 0 0 auto; color: #b7b2c7; }
 .user-chip:focus-visible { outline: 2px solid #a855f7; outline-offset: 3px; border-radius: 4px; }
+/* The mocks' full-width header (1672): larger search, wider spacing and fixed-width workspace and profile menus. */
+@media (min-width: 1622px) {
+  .topbar > .search-box { width: 410px; }
+  .topbar > .reports-greeting + .search-box { width: 300px; }
+  .search-box-input { height: 42px; }
+  .top-actions { gap: 28px; }
+  .workspace-button { min-width: 170px; --button-padding-x: 18px; }
+  .search-box .search-box-placeholder { font-size: 14px; }
+  .user-chip { min-width: 180px; margin-left: 0; }
+}
 .avatar {
   display: grid;
   width: 32px;
@@ -408,6 +412,8 @@ button:disabled, input:disabled {
     width:min(300px,25vw);
   }
   .topbar > .search-box { width:min(300px,25vw); }
+  /* The mock's 13px workspace name would push the narrower header past the viewport. */
+  .workspace-button { --button-fz: 11px; font-weight: 400; }
   .user-chip {
     display:none;
   }

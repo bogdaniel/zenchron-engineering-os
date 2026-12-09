@@ -549,7 +549,6 @@
 .agents-design-preview .agents-prompt-line > i { color: #718c7f; font-style: normal; text-align: right; user-select: none; }
 .agents-design-preview .agents-prompt-line > code { overflow: hidden; font: inherit; }
 .agents-preview-overview-grid { display: grid; grid-template-columns: 1.05fr 1fr 1fr; gap: 7px; margin-top: 7px; }
-.agents-shell.sample-data .notification-button { border-color: transparent; background: transparent; }
 .agents-preview-variable { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 7px; min-height: 24px; padding: 4px 6px; border-bottom: 1px solid #292638; color: #b6afc4; font-size: 9px; }
 .agents-preview-variable code { color: #4fcfda; font-family: var(--font-mono, monospace); white-space: nowrap; }
 .agents-preview-variable > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

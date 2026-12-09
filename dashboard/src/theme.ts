@@ -1,4 +1,5 @@
-import { createTheme, type MantineColorsTuple } from '@mantine/core';
+import { ActionIcon, Button, createTheme, type MantineColorsTuple } from '@mantine/core';
+import controls from './controls.module.css';
 
 // Surfaces and text of the dashboard mocks, lightest (text) to darkest (page background), in Mantine's dark-scheme
 // slot order: 0 text, 2-3 muted text, 4 borders, 5 hover, 6 input fill, 7 surfaces/dropdowns, 9 page.
@@ -13,4 +14,8 @@ export const dashboardTheme = createTheme({
   colors: { dark: darkSurfaces },
   defaultRadius: 'md',
   radius: { xs: '4px', sm: '6px', md: '8px', lg: '10px', xl: '12px' },
+  components: {
+    ActionIcon: ActionIcon.extend({ classNames: { root: controls.root } }),
+    Button: Button.extend({ classNames: { root: controls.root } }),
+  },
 });

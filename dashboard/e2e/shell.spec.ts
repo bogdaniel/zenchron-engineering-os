@@ -338,6 +338,13 @@ test('header search keeps the reference insets and never overlaps the signed-in 
   await page.setViewportSize({ width: 1672, height: 941 });
   await page.goto('/?mode=live#overview');
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  // Live uses the same mock header as Mock: borderless bell and sign-out, plain workspace glyph, 13px profile name.
+  for (const name of ['Notifications', 'Sign out']) {
+    await expect(page.getByRole('button', { name, exact: true })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  }
+  await expect(page.locator('.workspace-glyph')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(page.getByRole('button', { name: 'Choose workspace' })).toHaveCSS('font-size', '13px');
+  await expect(page.locator('.user-chip')).toHaveCSS('font-size', '13px');
   const measure = () => page.evaluate(() => {
     const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
     const box = rect('.search-box-input');
