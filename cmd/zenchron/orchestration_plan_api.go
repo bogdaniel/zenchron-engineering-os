@@ -132,6 +132,9 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 		profiles := store.agentProfiles()
 		snapshots, pinProblems := pinPlanProfiles(input.Plan, profiles)
 		problems := append(pinProblems, input.Plan.problems(profiles)...)
+		if len(problems) == 0 {
+			problems = input.Plan.undeclaredOwnershipProblems()
+		}
 		problems = append(problems, store.agents.policyProblems(item.ProductID, *input.Plan, profiles)...)
 		problems = append(problems, store.runs.admissionProblems(access, *input.Plan, project.GitRemote, item.AdmittedRun)...)
 		if len(problems) > 0 {
@@ -139,6 +142,7 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		plan.planProposal, plan.ProfileSnapshots = *input.Plan, snapshots
+		plan.Strategy, plan.StrategyReason = plan.strategy()
 		plan.Hash = planHash(project.ID, input.WorkflowID, plan.WorkflowVersion, plan.WorkflowMode, plan.frozenContext(),
 			plan.ProductConfigurationRevision, *input.Plan)
 	case input.Plan == nil && input.PlannerAgentID == "" && definition != nil:
@@ -155,6 +159,7 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		plan.planProposal = proposal
+		plan.Strategy, plan.StrategyReason = plan.strategy()
 		plan.WorkflowMode = workflowModeCompiled
 		plan.Hash = planHash(project.ID, input.WorkflowID, plan.WorkflowVersion, plan.WorkflowMode, plan.frozenContext(),
 			plan.ProductConfigurationRevision, proposal)
@@ -274,6 +279,9 @@ func (store *workGraphStore) admitPlansLocked() bool {
 				profiles := store.agentProfiles()
 				plan.ProfileSnapshots, plan.Problems = pinPlanProfiles(&plan.planProposal, profiles)
 				plan.Problems = append(plan.Problems, plan.planProposal.problems(profiles)...)
+				if len(plan.Problems) == 0 {
+					plan.Problems = plan.planProposal.undeclaredOwnershipProblems()
+				}
 				if planned, found := store.objectives.get(plan.ObjectiveID); found {
 					plan.Problems = append(plan.Problems, store.agents.policyProblems(planned.ProductID, plan.planProposal, profiles)...)
 					// The repository was access-checked when the plan was proposed; only the admitted run's facts remain.
@@ -282,6 +290,8 @@ func (store *workGraphStore) admitPlansLocked() bool {
 				}
 				if len(plan.Problems) > 0 {
 					plan.Status = planInvalid
+				} else {
+					plan.Strategy, plan.StrategyReason = plan.strategy()
 				}
 				plan.Hash = planHash(plan.ProjectID, plan.WorkflowID, plan.WorkflowVersion, plan.WorkflowMode,
 					plan.frozenContext(), plan.ProductConfigurationRevision, plan.planProposal)

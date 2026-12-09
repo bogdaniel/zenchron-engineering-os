@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -36,6 +37,7 @@ func newCLIProviders() map[string]*cliProvider {
 				return err == nil && json.Unmarshal(output, &status) == nil && status.LoggedIn
 			},
 			args: claudeArguments, parse: parseClaudeEvent, commandSandbox: claudeSandboxAvailable,
+			commandSandboxTest: verifyClaudeConfinement,
 		},
 	}
 }
@@ -61,14 +63,14 @@ func codexArguments(command workerapi.AgentRunCommand, workspace runWorkspace) [
 }
 
 // codexFilesystemProfile is a TOML inline table of path = access. More specific paths win in Codex, so
-// the worktree and read paths stay usable inside a denied directory.
+// read paths stay usable inside a denied directory; a deny pattern wins over every path.
 func codexFilesystemProfile(workspace runWorkspace, writable bool) string {
 	access := "read"
 	if writable {
 		access = "write"
 	}
-	entries := []string{`"/"="read"`, strconv.Quote(os.TempDir()) + `="write"`}
-	for _, path := range workspace.denyPaths {
+	entries := []string{`"/"="read"`, strconv.Quote(cmp.Or(workspace.tempDir, os.TempDir())) + `="write"`}
+	for _, path := range append(slices.Clone(workspace.denyPaths), workspace.denyPatterns...) {
 		entries = append(entries, strconv.Quote(path)+`="none"`)
 	}
 	entries = append(entries, strconv.Quote(workspace.path)+"="+strconv.Quote(access))
@@ -86,8 +88,9 @@ func parseCodexEvent(line []byte) cliEvent {
 			Message string `json:"message"`
 		} `json:"error"`
 		Usage *struct {
-			InputTokens  int64 `json:"input_tokens"`
-			OutputTokens int64 `json:"output_tokens"`
+			InputTokens       int64  `json:"input_tokens"`
+			CachedInputTokens *int64 `json:"cached_input_tokens"`
+			OutputTokens      int64  `json:"output_tokens"`
 		} `json:"usage"`
 		Item struct {
 			ID       string `json:"id"`
@@ -109,7 +112,9 @@ func parseCodexEvent(line []byte) cliEvent {
 		if event.Usage == nil {
 			return cliEvent{}
 		}
-		usage := &workerapi.Usage{InputTokens: event.Usage.InputTokens, OutputTokens: event.Usage.OutputTokens}
+		// Codex counts cached input inside input_tokens.
+		usage := &workerapi.Usage{InputTokens: event.Usage.InputTokens, OutputTokens: event.Usage.OutputTokens,
+			CachedInputTokens: event.Usage.CachedInputTokens}
 		return cliEvent{usage: usage, kind: "usage",
 			message: fmt.Sprintf("%d input tokens, %d output tokens", usage.InputTokens, usage.OutputTokens)}
 	case "turn.failed":
@@ -194,13 +199,12 @@ func claudeSettings(workspace runWorkspace, sandboxed bool) string {
 		AllowUnsandboxedCommands bool       `json:"allowUnsandboxedCommands"`
 		Filesystem               filesystem `json:"filesystem"`
 	}
-	rules := filesystem{DenyRead: workspace.denyPaths, AllowRead: append([]string{workspace.path}, workspace.readPaths...),
-		AllowWrite: []string{os.TempDir()}}
+	rules := filesystem{DenyRead: append(slices.Clone(workspace.denyPaths), workspace.denyPatterns...),
+		AllowRead: append([]string{workspace.path}, workspace.readPaths...), AllowWrite: []string{cmp.Or(workspace.tempDir, os.TempDir())},
+		DenyWrite: append(slices.Clone(workspace.denyPatterns), workspace.readPaths...)}
 	// A denied location inside the writable temporary directory would otherwise stay writable. Claude
 	// Code lets a write denial win over the worktree nested in it, so locations that contain the
-	// worktree cannot be listed.
-	// ponytail: with ZENCHRON_WORKTREES_ROOT inside the temporary directory, a Claude Code shell can write
-	// (not read) other runs' worktrees; keep the root elsewhere, as the default is.
+	// worktree cannot be listed; other runs' worktrees are covered by the patterns.
 	for _, path := range workspace.denyPaths {
 		if !strings.HasPrefix(workspace.path+string(filepath.Separator), path+string(filepath.Separator)) {
 			rules.DenyWrite = append(rules.DenyWrite, path)
@@ -227,10 +231,10 @@ func parseClaudeEvent(line []byte) []cliEvent {
 		Result  string   `json:"result"`
 		Cost    *float64 `json:"total_cost_usd"`
 		Usage   struct {
-			Input         int64 `json:"input_tokens"`
-			CacheCreation int64 `json:"cache_creation_input_tokens"`
-			CacheRead     int64 `json:"cache_read_input_tokens"`
-			Output        int64 `json:"output_tokens"`
+			Input         int64  `json:"input_tokens"`
+			CacheCreation int64  `json:"cache_creation_input_tokens"`
+			CacheRead     *int64 `json:"cache_read_input_tokens"`
+			Output        int64  `json:"output_tokens"`
 		} `json:"usage"`
 		Message struct {
 			Content []struct {
@@ -256,8 +260,13 @@ func parseClaudeEvent(line []byte) []cliEvent {
 			return []cliEvent{{kind: "status", message: "session started with model " + event.Model}}
 		}
 	case "result":
-		usage := &workerapi.Usage{InputTokens: event.Usage.Input + event.Usage.CacheCreation + event.Usage.CacheRead,
-			OutputTokens: event.Usage.Output, CostUSD: event.Cost}
+		// Claude Code reports cache reads apart from input; cache writes are new input, not reuse. A missing count
+		// stays unknown (#276).
+		usage := &workerapi.Usage{InputTokens: event.Usage.Input + event.Usage.CacheCreation,
+			OutputTokens: event.Usage.Output, CostUSD: event.Cost, CachedInputTokens: event.Usage.CacheRead}
+		if event.Usage.CacheRead != nil {
+			usage.InputTokens += *event.Usage.CacheRead
+		}
 		result := cliEvent{usage: usage, kind: "usage",
 			message: fmt.Sprintf("%d input tokens, %d output tokens", usage.InputTokens, usage.OutputTokens)}
 		if event.IsError || event.Subtype != "success" {

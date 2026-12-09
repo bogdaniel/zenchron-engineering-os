@@ -67,6 +67,10 @@ func TestSettledRunsAreArchivedAndStayResolvable(t *testing.T) {
 	if usage := reopened.graphUsage(finished); usage[settledID].Usage == nil || *usage[settledID].Usage.CostUSD != cost {
 		t.Fatalf("archived usage not in the rollup: %#v", usage[settledID])
 	}
+	// Agent evaluation reads archived runs from the index alone (#815).
+	if outcome := reopened.archived[settledID].Outcome; outcome == nil || outcome.Status != "succeeded" || outcome.Usage == nil {
+		t.Fatalf("archived outcome after restart = %#v", outcome)
+	}
 	response := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/agent-runs/"+settledID, nil)
 	request.SetPathValue("id", settledID)
