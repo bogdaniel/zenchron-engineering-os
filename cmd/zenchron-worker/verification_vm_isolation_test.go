@@ -151,6 +151,11 @@ func hostListener(t *testing.T, network, address string) (net.Listener, *atomic.
 	if err != nil {
 		t.Fatal(err)
 	}
+	return listener, countConnections(t, listener)
+}
+
+func countConnections(t *testing.T, listener net.Listener) *atomic.Int32 {
+	t.Helper()
 	t.Cleanup(func() { listener.Close() })
 	accepted := &atomic.Int32{}
 	go func() {
@@ -163,7 +168,28 @@ func hostListener(t *testing.T, network, address string) (net.Listener, *atomic.
 			connection.Close()
 		}
 	}()
-	return listener, accepted
+	return accepted
+}
+
+// hostLoopbackListeners listens on one port on both 127.0.0.1 and ::1. The port is free on IPv4 when chosen, but
+// another process may hold the same number on ::1, so a taken pair is released and another tried.
+func hostLoopbackListeners(t *testing.T) (int, *atomic.Int32, *atomic.Int32) {
+	t.Helper()
+	for attempt := 0; attempt < 20; attempt++ {
+		ipv4, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := ipv4.Addr().(*net.TCPAddr).Port
+		ipv6, err := net.Listen("tcp6", fmt.Sprintf("[::1]:%d", port))
+		if err != nil {
+			ipv4.Close()
+			continue
+		}
+		return port, countConnections(t, ipv4), countConnections(t, ipv6)
+	}
+	t.Fatal("no port was free on both 127.0.0.1 and ::1")
+	return 0, nil, nil
 }
 
 // hostLANAddress is a non-loopback IPv4 address of this Mac, which the guest must not reach.
@@ -212,9 +238,7 @@ func treeDigest(t *testing.T, root string) string {
 
 func TestVerificationVMIsolatesConcurrentRunsFromTheHostAndEachOther(t *testing.T) {
 	requireVerificationVM(t)
-	loopback, loopbackAccepted := hostListener(t, "tcp", "127.0.0.1:0")
-	port := loopback.Addr().(*net.TCPAddr).Port
-	_, loopback6Accepted := hostListener(t, "tcp6", fmt.Sprintf("[::1]:%d", port))
+	port, loopbackAccepted, loopback6Accepted := hostLoopbackListeners(t)
 	lan, lanAccepted := hostListener(t, "tcp", net.JoinHostPort(hostLANAddress(t), "0"))
 	runs := map[string]*vmFixture{}
 	gitDigests := map[string]string{}
