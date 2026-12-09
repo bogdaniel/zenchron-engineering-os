@@ -173,7 +173,7 @@ that exits successfully is therefore not reported as delivered work unless verif
   without exposing provider API keys or worker bearer credentials.
 - The control plane creates the pull request with its GitHub credential only after a person authorized and the worker
   pushed the exact candidate. It is titled after the issue and ends with `Closes #<issue>`. Creation reuses an existing
-  pull request for the same branch and base only when GitHub reports the human-authorized candidate SHA as its head.
+  pull request for the same branch and base only when GitHub reports the authorized candidate SHA as its head.
   An open PR with another head fails closed; a closed PR for an older candidate is skipped so the current candidate can
   receive a new PR. If branch movement causes a newly created PR to return another head, the control plane closes it
   through the Pull Requests API and reports creation failure; if closing fails, it records that failure instead of

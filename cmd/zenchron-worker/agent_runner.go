@@ -173,7 +173,7 @@ func (runner *agentRunner) run(
 		return runner.verifySource(ctx, command, project), true
 	}
 	if command.PublishPullRequest && command.PublishCommit == "" {
-		return failedRun(workerapi.TerminationWorkerError, "Pull request publication has no human-authorized candidate commit."), true
+		return failedRun(workerapi.TerminationWorkerError, "Pull request publication has no authorized candidate commit."), true
 	}
 	if command.PublishOnly && !command.PublishPullRequest {
 		return failedRun(workerapi.TerminationWorkerError, "A publish-only run must carry an authorized publication request."), true
@@ -450,20 +450,20 @@ func (runner *agentRunner) publishCandidate(
 	}()
 	head, err := gitOutput(gitCtx, "-C", workspace.path, "rev-parse", "HEAD")
 	if err != nil {
-		return failed(result, workerapi.TerminationWorkerError, "Could not read the human-authorized candidate checkout.")
+		return failed(result, workerapi.TerminationWorkerError, "Could not read the authorized candidate checkout.")
 	}
 	dirty, statusErr := gitOutput(gitCtx, "-C", workspace.path, "status", "--porcelain")
 	if statusErr != nil || dirty != "" {
-		return failed(result, workerapi.TerminationWorkerError, "The worktree is not clean for the exact human-authorized candidate.")
+		return failed(result, workerapi.TerminationWorkerError, "The worktree is not clean for the exact authorized candidate.")
 	}
 	if strings.TrimSpace(head) != command.PublishCommit {
 		if gitCommand(gitCtx, "-C", workspace.path, "checkout", "--detach", command.PublishCommit).Run() != nil {
-			return failed(result, workerapi.TerminationWorkerError, "The worktree cannot safely check out the exact human-authorized candidate.")
+			return failed(result, workerapi.TerminationWorkerError, "The worktree cannot safely check out the exact authorized candidate.")
 		}
 		candidateCheckout = true
 		head, err = gitOutput(gitCtx, "-C", workspace.path, "rev-parse", "HEAD")
 		if err != nil || strings.TrimSpace(head) != command.PublishCommit {
-			return failed(result, workerapi.TerminationWorkerError, "The worktree does not match the exact human-authorized candidate.")
+			return failed(result, workerapi.TerminationWorkerError, "The worktree does not match the exact authorized candidate.")
 		}
 	}
 	tree, err := gitOutput(gitCtx, "-C", workspace.path, "rev-parse", "--verify", result.CommitSHA+"^{tree}")
@@ -494,7 +494,7 @@ func (runner *agentRunner) publishCandidate(
 	diffErr := gitCommand(checkCtx, "-C", workspace.path, "diff", "--quiet", command.PublishCommit).Run()
 	if statusErr != nil || dirty != "" || diffErr != nil {
 		return failed(result, workerapi.TerminationWorkerError,
-			"Could not confirm the worktree still matches the human-authorized candidate after verification.")
+			"Could not confirm the worktree still matches the authorized candidate after verification.")
 	}
 	if candidateCheckout {
 		if err := gitCommand(checkCtx, "-C", workspace.path, "checkout", command.Branch).Run(); err != nil {
@@ -515,7 +515,7 @@ func (runner *agentRunner) publishCandidate(
 		reporter.emit("error", "Git could not push the authorized candidate.")
 	} else {
 		result.BranchPushed = true
-		reporter.emit("status", "Pushed the human-authorized candidate.")
+		reporter.emit("status", "Pushed the authorized candidate.")
 	}
 	result.Status = "succeeded"
 	result.TerminationReason = workerapi.TerminationCompleted

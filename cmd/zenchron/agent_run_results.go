@@ -387,7 +387,7 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	store.appendEvents(runID, item.Attempts, workerapi.AgentRunEvent{Kind: "status",
-		Message: "A person authorized pull request creation for candidate " + input.CandidateSHA})
+		Message: publicationAuthorizedMessage(item, input.CandidateSHA)})
 	if !item.BranchPushed {
 		if store.graphs != nil {
 			store.graphs.reconcileAll()
@@ -469,4 +469,21 @@ func verificationLabel(verification string) string {
 func firstLine(value string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(value), "\n")
 	return strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(line), "# "))
+}
+
+// publicationAuthorizedMessage names who authorized the candidate, as its latest authorization records it: a delegate
+// is never presented as the person who granted the delegation.
+func publicationAuthorizedMessage(item agentRun, candidate string) string {
+	for index := len(item.PublicationAuthorizations) - 1; index >= 0; index-- {
+		authorization := item.PublicationAuthorizations[index]
+		if authorization.CommitSHA != candidate {
+			continue
+		}
+		actor := authorization.By
+		if delegate, isDelegate := strings.CutPrefix(actor, "delegate:"); isDelegate {
+			actor = "Delegate " + delegate + " (delegated by " + authorization.DelegatedBy + ")"
+		}
+		return actor + " authorized pull request creation for candidate " + candidate
+	}
+	return "Pull request creation for candidate " + candidate + " has no recorded authorization"
 }
