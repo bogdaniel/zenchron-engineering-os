@@ -37,6 +37,6 @@ flowchart LR
 - `e2e/*-mock-style.spec.ts` (agents, reviews, workspace, workflows, reports, system) assert the variants, tones and
   compact sizes on each page.
 - CI step "Reject overrides of Mantine internal classes" in `.github/workflows/ci.yml` fails if any `dashboard/src`
-  stylesheet contains `.mantine-`.
+  stylesheet contains `.mantine-`, and also fails when the scan itself errors (for example a missing `src` path).
 - Outstanding: raw pixel font sizes are still common in page stylesheets. A type-scale token and a matching guard are
   not implemented yet.
