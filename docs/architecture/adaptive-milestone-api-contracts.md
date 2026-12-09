@@ -1,8 +1,8 @@
 # Adaptive milestone: API contracts for the dashboard (#815)
 
 The control plane exposes these milestone surfaces (the planning-lessons endpoints and the cohort review outcomes
-arrive with #840; this doc merges after it). They are live API only: no dashboard view exists for them yet.
-This file is the shared contract with the dashboard work, which is owned separately. Every field below is in the
+arrive with #840; this doc merges after it). The dashboard views for them landed with #877 (#860); see
+"Dashboard views" at the end. This file is the shared contract between the control plane and those views. Every field below is in the
 code on main; a dashboard view must use the live endpoint, keep Mock data in the preview fixtures, and show
 `unknown` values as unknown, never as zero.
 
@@ -87,3 +87,23 @@ code on main; a dashboard view must use the live endpoint, keep Mock data in the
 
 Loading, empty (no runs or lessons yet), error (403, 404, 409 messages shown as returned), `insufficient` evidence,
 unknown cost, held graphs, withdrawn knowledge, and partial measurements.
+
+## Dashboard views (#860, #877)
+
+| Surface | Component | Endpoint |
+|---|---|---|
+| Objectives → Plan: strategy, recommended strategy, shape reason | `ObjectivePlanPanel.tsx` | plan fields above |
+| Objectives → Plan: routing recommendation (opened on demand) | `AgentRouting.tsx` | `GET /api/v1/projects/{id}/agent-routing` |
+| Objectives → Plan → delivery report: model-run coverage, cache, context, ContextPacks | `ObjectiveDeliveryReport.tsx` | `GET /api/v1/work-graphs/{id}/report` |
+| Agents → Run History: evaluation cohorts | `AgentEvaluation.tsx` | `GET /api/v1/agent-evaluations` |
+| Product Workspace → Knowledge: withdrawals and the Withdraw form | `WorkspaceProductKnowledge.tsx` | environment, `POST …/knowledge/{entry}/withdraw` |
+| Product Workspace → Knowledge: planning lessons and overrides | `WorkspacePlanningLessons.tsx` | `GET /api/v1/planning-lessons`, `POST …/overrides` |
+| WorkGraph units held by a security withdrawal | `WorkGraphView.tsx` | unit `reason` starting `Held:` |
+
+Mock uses the preview fixtures and calls none of these endpoints. Unknown sums (a Go zero with zero coverage) read
+unknown, never 0; errors show the status and text as returned. Benchmark results are committed files with no endpoint,
+so no dashboard view shows them.
+
+Verification: `e2e/orchestration.spec.ts`, `e2e/agent-evaluation.spec.ts` and
+`e2e/workspace-knowledge-learning.spec.ts` at 1672×941 and 390×844, and a read-only authenticated run against the
+canonical control plane (2026-12-09), which found and fixed an omitted routing `rank` and phone line clipping.
