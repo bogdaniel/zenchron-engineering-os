@@ -46,7 +46,8 @@ sequenceDiagram
     W->>R: npm ci --ignore-scripts from the base commit's lockfiles into <root>-npm-caches/<project id>
     W->>T: Run the coding CLI with GIT_DIR=<run id>.git and the offline npm cache, under deny patterns for other runs
     W->>T: Rewrite .git from the checkout's record, then diff and commit in the checkout's worktree
-    W->>T: Remove <run id>.git; run verification (macOS: under a Seatbelt filesystem profile)
+    W->>R: Copy the run and base branches again, with the candidate commit, into <root>/<run id>.git
+    W->>T: Run verification with GIT_DIR=<run id>.git (macOS: under a Seatbelt profile); remove <run id>.git
     W->>R: git worktree unlock
     W->>C: PUT /api/v1/workers/{id}/agent-runs/{run id} (result, attempt)
     D->>C: GET /api/v1/agent-runs
@@ -111,8 +112,11 @@ sequenceDiagram
   (`cmd/zenchron-worker/verification_sandbox.go`). The profile denies reads of confidential roots and other runs'
   locations, allows writes only to the worktree, the run's temporary directory and `/dev`, and denies writes to the
   trusted read paths and the checkout's Git metadata, so verification cannot amend the candidate, write a ref, or plant
-  a hook. Because the checkout is a confidential root, Git inside verification cannot read the checkout's metadata
-  either, so verify commands that run Git fail on macOS. `GOCACHE` points into the run's temporary directory. The
+  a hook. Verify commands run with `GIT_DIR=<run id>.git` and `GIT_WORK_TREE=<worktree>`: just before verification the
+  worker copies the run and base branches, now holding the committed candidate, into the agent Git directory again, and
+  removes it afterwards. Git status, log and diff work there; the copy has no remote, no checkout configuration and no
+  other objects. Verification may read it, not write it, and the checkout's whole `.git` stays unreadable.
+  `GIT_CONFIG_GLOBAL=/dev/null`, because the global configuration is in the denied home directory. `GOCACHE` points into the run's temporary directory. The
   only network rules deny connections to the launchd per-session listener sockets
   (`/private/tmp/com.apple.launchd.*/Listeners` and `/private/var/run/com.apple.launchd.*/Listeners`) and to every
   `SSH_AUTH_SOCK` path in the worker's or the run's environment; all other verification networking is unchanged. The
@@ -196,6 +200,10 @@ sequenceDiagram
   a verify command's `commit --amend`, ref write, and hook write denied with the checkout's Git metadata byte-for-byte
   unchanged (on Linux the test records that verification is not yet confined), and publication pushing exactly the
   authorized candidate after the harness moves the worktree HEAD during verification.
+- `go test ./cmd/zenchron-worker -run 'TestVerificationCanRunGitInItsWorktree|TestVerificationCannotModifyTrustedGitMetadata' -count=1`
+  runs `git status`, `log` and `diff` as verify commands against the committed candidate, then checks, with Git
+  working, that commit, ref and direct writes to the agent Git copy and to the checkout's `.git` are refused, and that
+  the checkout's `config` and a commit held only by the checkout (`git cat-file`) cannot be read.
 - `go test ./cmd/zenchron-worker -run 'TestVerificationOnMacOS|TestIsolatedVerificationCannot' -count=1` covers macOS
   without `sandbox-exec` reported unavailable, real Unix listeners at an `SSH_AUTH_SOCK` path and at a
   launchd-style `Listeners` path refused from verification but reachable outside it, and a keychain lookup for a
