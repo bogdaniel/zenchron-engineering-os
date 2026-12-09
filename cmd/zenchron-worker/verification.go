@@ -229,24 +229,34 @@ func loadRunLimits() (runLimits, error) {
 }
 
 // runVerification executes the operator's commands in the worktree, under the attempt's ownership so
-// they stop with the worker like the provider does. Every command must exit zero.
+// they stop with the worker like the provider does, and in the isolated verification environment where the
+// machine has one. Every command must exit zero. An error means the environment could not be prepared: that
+// is the worker's failure, never the candidate's.
 func runVerification(
 	ctx context.Context, workspace runWorkspace, commands [][]string, timeout time.Duration,
 	emit func(kind, message string),
-) string {
+) (string, error) {
 	if len(commands) == 0 {
 		emit("verification", "No verification commands are configured for this repository on the worker.")
-		return workerapi.VerificationNotConfigured
+		return workerapi.VerificationNotConfigured, nil
 	}
 	verifyCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	sandbox, err := isolatedVerificationPrefix(workspace)
+	if err != nil {
+		return "", fmt.Errorf("prepare the isolated verification environment: %w", err)
+	}
 	for _, arguments := range commands {
 		label := strings.Join(arguments, " ")
 		output := &tailBuffer{limit: verificationOutputTail}
-		command := workspace.owner.command(verifyCtx, arguments)
+		command := workspace.owner.command(verifyCtx, append(slices.Clone(sandbox), arguments...))
 		command.Dir, command.Env = workspace.path, workspace.environment
 		if workspace.tempDir != "" {
 			command.Env = append(slices.Clone(command.Env), "TMPDIR="+workspace.tempDir, "TMP="+workspace.tempDir, "TEMP="+workspace.tempDir)
+		}
+		if sandbox != nil {
+			// The home directory's Go build cache is denied in the isolated environment.
+			command.Env = append(command.Env, "GOCACHE="+runGoCache(workspace.tempDir))
 		}
 		command.Stdout, command.Stderr = output, output
 		sweep, err := workspace.owner.start(command)
@@ -256,13 +266,13 @@ func runVerification(
 		}
 		if errors.Is(verifyCtx.Err(), context.DeadlineExceeded) {
 			emit("verification", fmt.Sprintf("timed out after %s: %s", timeout, label))
-			return workerapi.VerificationFailed
+			return workerapi.VerificationFailed, nil
 		}
 		if err != nil {
 			emit("verification", fmt.Sprintf("failed: %s\n%s", label, output.String()))
-			return workerapi.VerificationFailed
+			return workerapi.VerificationFailed, nil
 		}
 		emit("verification", "passed: "+label)
 	}
-	return workerapi.VerificationPassed
+	return workerapi.VerificationPassed, nil
 }
