@@ -25,6 +25,7 @@ import (
 const vmProbeTest = `package probe
 
 import (
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -110,7 +111,10 @@ func TestProbe(t *testing.T) {
 		t.Errorf("NumCPU = %%d, want 2", runtime.NumCPU())
 	}
 	meminfo, _ := os.ReadFile("/proc/meminfo")
-	t.Logf("cpus %%d; %%s", runtime.NumCPU(), strings.SplitN(string(meminfo), "\n", 2)[0])
+	var totalKiB int
+	if _, err := fmt.Sscanf(string(meminfo), "MemTotal: %%d kB", &totalKiB); err != nil || totalKiB > 2<<20 {
+		t.Errorf("MemTotal %%d KiB, %%v; want at most the configured 2 GiB", totalKiB, err)
+	}
 }
 `
 
