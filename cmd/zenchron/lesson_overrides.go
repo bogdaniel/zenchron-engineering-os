@@ -64,8 +64,8 @@ func (store *workGraphStore) openLessonOverridesLocked() error {
 	return nil
 }
 
-// planningLessons answers GET /api/v1/planning-lessons?repository=<remote>: every lesson of a repository the caller may
-// read, with its status and latest override, so an operator can see what reaches planners and why.
+// planningLessons answers GET /api/v1/planning-lessons?repository=<remote>: the lessons of a repository built from work
+// of objectives the caller may see, with status and latest override; a planner receives its proposer's view.
 func (store *workGraphStore) planningLessons(w http.ResponseWriter, r *http.Request) {
 	repository := strings.TrimSpace(r.URL.Query().Get("repository"))
 	if repository == "" || !accessFor(r).allows(repository) {

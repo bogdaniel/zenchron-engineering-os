@@ -70,9 +70,9 @@ produce units disjoint owns, or order units that touch the same files with depen
 - Categories come from recorded termination reasons only: integration conflict, verification failure, timeout,
   provider failure, worker or sandbox failure, operational interruption. No model judges the cause.
 - A category needs at least two occurrences in the repository; an isolated incident is not a lesson.
-- Only the planned repository's outcomes are read; other repositories never influence the context. Lessons are
-  shared by every project of that repository, like its engineering knowledge; they carry counts and fixed advice,
-  never run content.
+- Only WorkGraph work of the planned repository counts, and only work of objectives the plan's proposer may see:
+  graphs and run outcomes of hidden objectives never shape a planner's context, its counts or its advice. Runs outside
+  a WorkGraph (direct runs) do not teach. Lessons carry counts, file paths and fixed advice, never run content.
 - The lines are advice on the plan's shape. They change no rule, review, verification or publication gate, and the
   plan is still validated exactly as before.
 
@@ -95,9 +95,11 @@ only `active` and `corrected` lessons reach planners:
   (`suppress`, `correct` with `advice`, or `restore`) and a `reason` records who decided what and why. Overrides
   are append-only and repository-scoped; the latest per lesson holds. A correction replaces the line of a lesson that
   would otherwise reach planners. The caller must be able to read the repository and, when access is enforced, be an
-  administrator (403 otherwise); the lesson must currently exist. Planners see the corrected advice, not who corrected
-  it.
-- `GET /api/v1/planning-lessons?repository=<remote>` lists every lesson with its status and latest override.
+  administrator (403 otherwise); the lesson must be visible to the caller. Planners see the corrected advice, not who
+  corrected it.
+- `GET /api/v1/planning-lessons?repository=<remote>` lists the lessons the caller may see, with status and latest
+  override. A planner receives the lessons its plan's proposer may see, which can be fewer than an administrator
+  sees.
 
 ## Routing recommendations
 

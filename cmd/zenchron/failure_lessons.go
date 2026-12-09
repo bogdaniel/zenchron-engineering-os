@@ -265,27 +265,6 @@ func (store *workGraphStore) repositoryLessonsLocked(access requestAccess, repos
 	return judgeLessons(lessons, overrides, now)
 }
 
-// repositoryOutcomes returns the recorded outcomes of live and archived runs of repository. An archived outcome is
-// dated by its run's creation, the time its index entry records.
-func (store *agentRunStore) repositoryOutcomes(repository string) []runOutcome {
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	var outcomes []runOutcome
-	for _, item := range store.items {
-		if outcome, settled := outcomeOf(item); settled && sameRepository(outcome.Repository, repository) {
-			outcomes = append(outcomes, outcome)
-		}
-	}
-	for id, entry := range store.archived {
-		if _, live := store.items[id]; !live && entry.Outcome != nil && sameRepository(entry.Outcome.Repository, repository) {
-			outcome := *entry.Outcome
-			outcome.SettledAt = entry.CreatedAt
-			outcomes = append(outcomes, outcome)
-		}
-	}
-	return outcomes
-}
-
 // writePlanningLessons adds the lessons that reach planners, active and corrected, to a planner's context.
 func writePlanningLessons(context *strings.Builder, lessons []planningLesson) {
 	var lines []string
