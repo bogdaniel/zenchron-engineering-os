@@ -46,7 +46,7 @@ sequenceDiagram
     W->>R: npm ci --ignore-scripts from the base commit's lockfiles into <root>-npm-caches/<project id>
     W->>T: Run the coding CLI with GIT_DIR=<run id>.git and the offline npm cache, under deny patterns for other runs
     W->>T: Rewrite .git from the checkout's record, then diff and commit in the checkout's worktree
-    W->>T: Remove <run id>.git; run verification
+    W->>T: Remove <run id>.git; run verification under sandbox-exec (worker profile: run files, loopback only)
     W->>R: git worktree unlock
     W->>C: PUT /api/v1/workers/{id}/agent-runs/{run id} (result, attempt)
     D->>C: GET /api/v1/agent-runs
@@ -104,6 +104,21 @@ sequenceDiagram
   the root: a self-test holds a lock file `<root>/<id>.self-test` beside its directory while it runs, and cleanup
   removes only directories whose lock file it can take. Nothing inside a run's location can mark it as a self-test. No network is opened for the agent. Node.js
   installed inside the home directory (nvm) cannot start in the sandbox; the run then reports that in its events.
+- **Network: agents get none; verification gets loopback.** Agent sandboxes still refuse every listener and
+  connection, loopback included: Seatbelt cannot tie a port to the run that opened it, so run-owned loopback for agents
+  is not enforceable on macOS ([decision record](../architecture/run-loopback-networking.md)). On macOS the worker
+  runs every verification command under its own Seatbelt profile (`sandbox-exec`): reads are denied in the same
+  confidential roots and other runs' locations as the agent's sandbox (operator read paths stay readable), writes are
+  allowed only in the run's worktree, its temporary directory and `/dev`, `GOCACHE` points into the temporary
+  directory, and the network is denied except loopback, where listeners on IPv4 and IPv6 work, so listener-based
+  tests such as `httptest.NewServer` pass. Remaining exposure, stated plainly: a verification command can connect to
+  any listener on this machine's loopback or own addresses, including the control plane and other runs' listeners,
+  and a listener it binds on all interfaces accepts connections from the LAN. A path the profile cannot quote
+  fails the run as a worker error, not as a verification failure. Verification can no longer write the operator's
+  checkout, so a verify command that commits fails there. Without Seatbelt (Linux, Windows) verification runs
+  unconfined as before. Producers and reviewers are told that listener tests run in verification and must not be
+  rewritten to avoid listeners; a review that blocks only on "bind/listen ... operation not permitted" is handled
+  as the reviewer's environment failure (one retry, then the review unit fails), never as findings for producers.
 - **Creation.** `prepareWorktree` is called only from the run pipeline. It validates the run branch and base branch
   with `git check-ref-format`, then runs `git worktree add`. A worktree that already exists on the run branch is
   reused, so a follow-up attempt (retry, or request-changes) continues in the same checkout. If cleanup removed the
@@ -175,6 +190,12 @@ sequenceDiagram
   on the run branch in the checkout), the same after a worker restart, the move from the old layout, the npm cache
   prepared from the base commit only without registry settings, and the root placement rules. Sandbox isolation is
   verified in [Worker enrollment and project access](worker-enrollment-and-project-access.md).
+- `go test ./cmd/zenchron-worker -run 'TestVerificationProfile|TestIsolatedVerification' -count=1` covers the
+  verification profile's rules and order, and on macOS runs real `go test` probes under it: httptest servers on
+  127.0.0.1 and ::1 answer, a confidential file, another run's file, a write into another run and the internet are
+  refused (the same probe unconfined reads the secret), two runs verify concurrently, and a cancelled verification
+  stops and its IPv4 and IPv6 listeners stop accepting. `go test ./cmd/zenchron -run
+  'TestReviewBlockedOnlyBySandboxListeners|TestReviewBlockWithARealDefect' -count=1` covers the review classification.
 - `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep "agent run branches"` checks the Projects list at
   1672×941 and 390×844: empty, populated (four rows shown, other checkouts' runs excluded), and failed-to-load states,
   without horizontal page scroll.
