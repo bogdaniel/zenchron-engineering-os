@@ -1,0 +1,162 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/benchmark"
+)
+
+// directSuffix is appended to every direct-arm task, as in the recorded runs.
+const directSuffix = "\n\nFollow AGENTS.md. Run go vet ./... and go test ./... before finishing."
+
+// command runs name in dir with stdin closed and returns its combined output, with the output in the error.
+func command(dir, name string, args ...string) ([]byte, error) {
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return output, fmt.Errorf("%s %s: %w\n%s", name, strings.Join(args, " "), err, output)
+	}
+	return output, nil
+}
+
+// freshRepository copies the fixture into dir and commits it, returning the base commit.
+func freshRepository(fixture, dir string) (string, error) {
+	if err := os.CopyFS(dir, os.DirFS(fixture)); err != nil {
+		return "", err
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"},
+		{"-c", "user.name=benchmark", "-c", "user.email=benchmark@example.invalid", "commit", "-qm", "fixture"}} {
+		if _, err := command(dir, "git", args...); err != nil {
+			return "", err
+		}
+	}
+	return headCommit(dir)
+}
+
+func headCommit(dir string) (string, error) {
+	output, err := command(dir, "git", "rev-parse", "HEAD")
+	return strings.TrimSpace(string(output)), err
+}
+
+// commitAll commits whatever the agent changed (possibly nothing) and returns HEAD.
+func commitAll(dir, message string) (string, error) {
+	if _, err := command(dir, "git", "add", "-A"); err != nil {
+		return "", err
+	}
+	if _, err := command(dir, "git", "-c", "user.name=benchmark", "-c", "user.email=benchmark@example.invalid",
+		"commit", "-q", "--allow-empty", "-m", message); err != nil {
+		return "", err
+	}
+	return headCommit(dir)
+}
+
+// runCodex runs one codex exec in dir. Stdin is os.DevNull: an open stdin makes codex wait forever.
+func runCodex(dir, task string) (benchmark.Usage, error) {
+	cmd := exec.Command("codex", "exec", "--json", "--sandbox", "workspace-write", "--skip-git-repo-check",
+		task+directSuffix)
+	cmd.Dir, cmd.Stdin, cmd.Stderr = dir, nil, os.Stderr
+	output, err := cmd.Output()
+	if err != nil {
+		return benchmark.Usage{}, fmt.Errorf("codex exec in %s: %w", dir, err)
+	}
+	return benchmark.ParseCodexUsage(output), nil
+}
+
+// acceptance runs the hidden acceptance tests on commit of repository in a scratch clone: gofmt -l, go vet, go test.
+func acceptance(repository, commit string, item benchmark.CaseFile) (benchmark.Acceptance, error) {
+	dir, err := os.MkdirTemp("", "zenchron-benchmark-acceptance-")
+	if err != nil {
+		return benchmark.Acceptance{}, err
+	}
+	defer os.RemoveAll(dir)
+	if _, err := command("", "git", "clone", "-q", "--no-checkout", repository, dir); err != nil {
+		return benchmark.Acceptance{}, err
+	}
+	if _, err := command(dir, "git", "checkout", "-q", commit); err != nil {
+		return benchmark.Acceptance{}, err
+	}
+	if err := item.WriteHiddenTests(dir); err != nil {
+		return benchmark.Acceptance{}, err
+	}
+	output, err := command(dir, "gofmt", "-l", ".")
+	if err != nil || len(strings.TrimSpace(string(output))) > 0 {
+		return benchmark.Acceptance{Output: "gofmt -l: " + string(output)}, nil
+	}
+	for _, args := range [][]string{{"vet", "./..."}, {"test", "-count=1", "./..."}} {
+		if output, err := command(dir, "go", args...); err != nil {
+			return benchmark.Acceptance{Output: "go " + strings.Join(args, " ") + ": " + string(output)}, nil
+		}
+	}
+	return benchmark.Acceptance{Passed: true}, nil
+}
+
+// direct runs the direct arm of a case with Codex CLI and prints its result.
+func direct(args []string) error {
+	flags := flag.NewFlagSet("direct", flag.ContinueOnError)
+	caseFile := flags.String("case", "", "case file")
+	fixture := flags.String("fixture", "", "fixture directory")
+	work := flags.String("work", "", "new or empty work directory")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *caseFile == "" || *fixture == "" || *work == "" || flags.NArg() != 0 {
+		return errors.New(usage)
+	}
+	item, err := benchmark.ReadCaseFile(*caseFile)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(*work, 0o755); err != nil {
+		return err
+	}
+	if entries, err := os.ReadDir(*work); err != nil || len(entries) > 0 {
+		return fmt.Errorf("work directory %s must be empty: %v", *work, err)
+	}
+	version, err := command("", "codex", "--version")
+	if err != nil {
+		return err
+	}
+	var (
+		repository, base, candidate string
+		seconds                     float64
+		runs                        []benchmark.Usage
+	)
+	for index, step := range item.DirectSteps() {
+		if step.Fresh {
+			repository = filepath.Join(*work, fmt.Sprintf("repo-%d", index+1))
+			if base, err = freshRepository(*fixture, repository); err != nil {
+				return err
+			}
+		}
+		started := time.Now()
+		usage, err := runCodex(repository, step.Task)
+		if err != nil {
+			return err
+		}
+		elapsed := time.Since(started).Seconds()
+		if candidate, err = commitAll(repository, fmt.Sprintf("benchmark step %d", index+1)); err != nil {
+			return err
+		}
+		if step.Measured {
+			seconds += elapsed
+			runs = append(runs, usage)
+		}
+	}
+	provider := benchmark.Provider{ID: "codex-cli", Version: strings.TrimPrefix(strings.TrimSpace(string(version)), "codex-cli "),
+		Model: "default"}
+	result := benchmark.DirectResult(item, base, provider, seconds, runs, candidate)
+	outcome, err := acceptance(repository, candidate, item)
+	if err != nil {
+		return err
+	}
+	outcome.Record(&result)
+	return printJSON(result)
+}
