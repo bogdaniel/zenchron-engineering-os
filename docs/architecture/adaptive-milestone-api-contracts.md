@@ -1,0 +1,61 @@
+# Adaptive milestone: API contracts for the dashboard (#815)
+
+The control plane exposes these milestone surfaces. They are live API only: no dashboard view exists for them yet.
+This file is the shared contract with the dashboard work, which is owned separately. Every field below is in the
+code on main; a dashboard view must use the live endpoint, keep Mock data in the preview fixtures, and show
+`unknown` values as unknown, never as zero.
+
+## Agent evaluation and routing (docs/features/agent-evaluation.md)
+
+- `GET /api/v1/agent-evaluations` returns `{cohorts: [...], unknown: [...]}`. Each cohort has these fields:
+  - identity: `provider, provider_version, model, role, repository, runs`, `evidence` (insufficient | limited | moderate)
+  - run results: `succeeded, failed, cancelled, first_attempt_succeeded, terminations{reason: count}`,
+    `verification_passed, verification_failed, median_active_seconds`
+  - usage: `input_tokens, output_tokens, runs_with_usage, cost_usd, runs_with_cost`
+  - review outcomes, each with its own denominator: `independently_accepted, accepted_first_review, review_findings,
+    later_findings, remediation_passes, review_verdicts, review_accepts, escaped_findings`
+  - Filtering: only repositories the caller may read.
+- `GET /api/v1/projects/{id}/agent-routing?role=producer|reviewer&capabilities=a,b&independent_of=<agent>&product_id=<id>`
+  returns `{project_id, repository, role, capabilities, budget?, candidates: [...]}`. Each candidate has:
+  - `agent_id, name, provider, provider_version, model, eligible, exclusions[], rank` (0 means unranked)
+  - `evidence, runs, first_attempt_success_rate?, cost_state` (known | partial | unknown)
+  - `mean_known_cost_usd?, median_active_seconds?, reason`
+  - `budget`: `product_id, monthly_budget_usd?, spent_known_usd, unknown_cost_runs, remaining_usd?, runs_this_month,
+    max_runs_per_month?`
+  - Errors: 404 when the project can't be read or its worker is offline; 400 when the product doesn't include the
+    project.
+- Plans carry `strategy`, `strategy_reason`, `recommended_strategy`, `recommended_strategy_reason` and `shape_reason`.
+  Units carry `assignment_reason`; an empty or `"auto"` `agent_id` is filled by routing. The product engineering
+  policy has `deterministic_routing`.
+
+## Planning lessons (docs/features/agent-evaluation.md)
+
+- `GET /api/v1/planning-lessons?repository=<remote>` returns the lessons the caller may see, each with `id, kind, line,
+  status` (active | stale | superseded | suppressed | corrected) and its latest override.
+- `POST /api/v1/planning-lessons/overrides` takes `{repository, lesson, action: suppress|correct|restore, advice?, reason}`.
+  It needs an administrator when access is enforced (403 otherwise).
+
+## Knowledge withdrawal (docs/features/product-workspace.md)
+
+- `POST /api/v1/products/{id}/knowledge/{entry}/withdraw` takes `{reason, kind: correction|security}`.
+  - `security` needs an administrator.
+  - A repeat withdrawal returns 409; a caller who can't read the source gets 404.
+- `GET /api/v1/products/{id}/environment`: each `knowledge[]` entry may carry
+  `withdrawal {knowledge_id, reason, kind, by?, at}`. `by` is empty when the caller can't read the source.
+- Plan approval returns 409 when the plan froze withdrawn knowledge. A graph held by a security withdrawal shows units
+  as held, with the reason.
+
+## Delivery measurements (docs/features/objective-delivery-report.md)
+
+- `GET /api/v1/work-graphs/{id}/report` → `measurements` adds:
+  - cached tokens: `cached_input_tokens?, runs_with_cached_input`
+  - context sizes: `context_bytes?, attempts_with_context, repeated_contexts`
+  - context packs: `attempts_with_context_pack, reused_context_packs`
+  - `unknown` names whatever is partial.
+- Run `attempt_log[]` entries add `context_digest, context_bytes, context_pack_digest, context_pack_reused`.
+- Child delivery rows add `cached_input_tokens, cache_unknown_runs`.
+
+## States a view must cover
+
+Loading, empty (no runs or lessons yet), error (403, 404, 409 messages shown as returned), `insufficient` evidence,
+unknown cost, held graphs, withdrawn knowledge, and partial measurements.
