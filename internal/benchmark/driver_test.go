@@ -149,3 +149,18 @@ func TestGovernedHeaderReadsCandidateAndProviders(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A candidate that turns a hidden-test directory into a symbolic link cannot make the tests land outside the checkout.
+func TestWriteHiddenTestsStaysInsideTheCheckout(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dir, "pricing")); err != nil {
+		t.Fatal(err)
+	}
+	item := CaseFile{HiddenTests: map[string]string{"pricing/hidden_test.go": "package pricing\n"}}
+	if err := item.WriteHiddenTests(dir); err == nil {
+		t.Fatal("hidden tests were written through a symbolic link")
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Fatalf("files escaped the checkout: %v", entries)
+	}
+}

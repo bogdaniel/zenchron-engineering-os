@@ -120,12 +120,16 @@ func governed(args []string) error {
 	return governedResult(report, item, graph, *checkout)
 }
 
-// approve retries while the control plane answers 202 (source check running) or 409 (not yet approvable).
+// approve retries while the control plane answers 202 (the worker is checking the plan's source). A 409 is a refusal
+// (plan problems, a missing reviewer workspace, another plan executing) and is reported at once.
 func approve(client api, path string, deadline time.Time) (string, error) {
 	for {
 		status, data, err := client.call(http.MethodPost, path, nil, http.StatusCreated, http.StatusAccepted, http.StatusConflict)
 		if err != nil {
 			return "", err
+		}
+		if status == http.StatusConflict {
+			return "", fmt.Errorf("approval refused: %s", data)
 		}
 		if status == http.StatusCreated {
 			var graph struct {

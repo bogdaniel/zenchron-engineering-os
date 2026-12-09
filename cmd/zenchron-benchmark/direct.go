@@ -27,16 +27,26 @@ func command(dir, name string, args ...string) ([]byte, error) {
 	return output, nil
 }
 
+// fixtureCommitDate pins the fixture commit's dates, so the same fixture always yields the same base commit and results
+// of separate runs stay comparable (Compare refuses different bases).
+const fixtureCommitDate = "2026-12-09T00:00:00Z"
+
 // freshRepository copies the fixture into dir and commits it, returning the base commit.
 func freshRepository(fixture, dir string) (string, error) {
 	if err := os.CopyFS(dir, os.DirFS(fixture)); err != nil {
 		return "", err
 	}
-	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"},
-		{"-c", "user.name=benchmark", "-c", "user.email=benchmark@example.invalid", "commit", "-qm", "fixture"}} {
+	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}} {
 		if _, err := command(dir, "git", args...); err != nil {
 			return "", err
 		}
+	}
+	commit := exec.Command("git", "-c", "user.name=benchmark", "-c", "user.email=benchmark@example.invalid",
+		"-c", "commit.gpgsign=false", "commit", "-qm", "fixture")
+	commit.Dir = dir
+	commit.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+fixtureCommitDate, "GIT_COMMITTER_DATE="+fixtureCommitDate)
+	if output, err := commit.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("commit the fixture: %w\n%s", err, output)
 	}
 	return headCommit(dir)
 }

@@ -86,13 +86,19 @@ func (item CaseFile) OwnedPaths() []string {
 }
 
 // WriteHiddenTests writes the case's hidden acceptance tests into a checkout.
+// The checkout holds an agent's candidate, which may contain symbolic links, so writes go through an os.Root and
+// cannot leave dir.
 func (item CaseFile) WriteHiddenTests(dir string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	for file, content := range item.HiddenTests {
-		target := filepath.Join(dir, file)
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		if err := root.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
+		if err := root.WriteFile(file, []byte(content), 0o644); err != nil {
 			return err
 		}
 	}

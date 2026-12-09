@@ -27,3 +27,16 @@ func TestAcceptanceRunsHiddenTestsOnACommit(t *testing.T) {
 		t.Fatalf("outcome = %+v", outcome)
 	}
 }
+
+// The same fixture always gives the same base commit, so separate runs are comparable.
+func TestFreshRepositoryBaseIsReproducible(t *testing.T) {
+	fixture := filepath.Join("..", "..", "benchmarks", "fixtures", "shop-v1")
+	first, err := freshRepository(fixture, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := freshRepository(fixture, t.TempDir())
+	if err != nil || first != second || len(first) != 40 {
+		t.Fatalf("bases %q and %q, %v", first, second, err)
+	}
+}
