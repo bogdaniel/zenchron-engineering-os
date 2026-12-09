@@ -22,6 +22,7 @@ func (store *workGraphStore) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/objectives/{id}/plans/{revision}/approve", store.approvePlan)
 	mux.HandleFunc("GET /api/v1/objectives/{id}/delivery", store.objectiveDelivery)
 	mux.HandleFunc("GET /api/v1/work-graphs", store.listGraphs)
+	mux.HandleFunc("GET /api/v1/projects/{id}/agent-routing", store.agentRouting)
 	mux.HandleFunc("GET /api/v1/action-required", store.actionRequired)
 	mux.HandleFunc("GET /api/v1/work-graphs/{id}", store.showGraph)
 	mux.HandleFunc("GET /api/v1/work-graphs/{id}/report", store.reportGraph)
