@@ -19,6 +19,8 @@ import { useLiveWorkspace } from './workspaceView';
 import { WorkspaceExecution } from './WorkspaceExecution';
 import { RepositoryIntelligence } from './RepositoryIntelligence';
 import { EngineeringKnowledge } from './EngineeringKnowledge';
+import { WorkspacePlanningLessons } from './WorkspacePlanningLessons';
+import { planningLessonsPreview } from './workspace-preview-data';
 import { WorkspaceProductKnowledge } from './WorkspaceProductKnowledge';
 import { WorkspaceStories } from './WorkspaceStories';
 import { storyPreview } from './story-preview';
@@ -425,6 +427,14 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
         description="Recorded findings, decisions, and regression obligations" icon={<IconBook size={15} />}
         hidden={cardIsHidden('engineering-knowledge', ['Knowledge'])}>
         <EngineeringKnowledge productID={selected.id} mock={designPreview} />
+      </Card>}
+      {activeTab === 'Knowledge' && (designPreview || selected) && <Card className="planning-lessons" title="Planning Lessons"
+        description="Advisory lessons from recorded failures and reviews; they change no rule or gate" icon={<IconBook size={15} />}
+        hidden={cardIsHidden('planning-lessons', ['Knowledge'])}>
+        <WorkspacePlanningLessons sample={designPreview ? planningLessonsPreview : undefined}
+          repositories={(source.repositories ?? []).filter((project) => selected
+            && source.editable(selected.id)?.repository_ids.includes(project.id) && project.git_remote)
+            .map((project) => project.git_remote)} />
       </Card>}
       <Card className="analytics" title="Delivery Metrics" icon={<IconChartBar size={15} />}
         hidden={cardIsHidden('analytics', ['Overview'])}

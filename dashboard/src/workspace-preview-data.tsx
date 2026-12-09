@@ -1,5 +1,17 @@
 import { useState } from 'react';
 import type { WorkspaceEditable, WorkspaceProduct, WorkspaceSource, WorkspaceView } from './workspaceView';
+import type { PlanningLessons } from './WorkspacePlanningLessons';
+
+/** Sample planning lessons for Mock: an active, a corrected and a stale lesson. */
+export const planningLessonsPreview: PlanningLessons = { repository: 'github.com/acme/shop', lessons: [
+  { id: 'verification:go-vet', status: 'active', latest_at: '2025-01-09T15:00:00Z',
+    line: 'go vet failed in 4 of 11 produce runs: run go vet ./... before handing off.' },
+  { id: 'review:missing-auth', status: 'corrected', latest_at: '2025-01-06T10:00:00Z',
+    line: 'Reviewers found missing authorization checks in 2 handlers.',
+    override: { action: 'correct', advice: 'Every admin handler checks the session role first.', reason: 'Clearer advice',
+      by: 'ravi', at: '2025-01-07T09:00:00Z' } },
+  { id: 'timeout:npm-ci', status: 'stale', line: 'npm ci timed out in 3 runs (evidence predates the current lockfile).' },
+] };
 
 type MockProduct = WorkspaceProduct & { description: string };
 

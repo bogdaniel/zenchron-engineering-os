@@ -74,6 +74,8 @@ async function mockOrchestration(page: Page, state: { graphs?: unknown[]; plans?
     ? route.fulfill({ status: state.graphsStatus, body: 'unavailable' }) : route.fulfill(json(state.graphs ?? [])));
   await page.route(`**/api/v1/objectives/${objectiveID}/plans`, (route) => route.request().method() === 'GET'
     ? route.fulfill(json(state.plans ?? [])) : route.fallback());
+  await page.route('**/api/v1/projects/*/agent-routing?**', (route) =>
+    route.fulfill(json({ project_id: projectID, role: 'producer', candidates: [] })));
 }
 
 test('plan tab shows the work graph of the latest plan revision when older graphs exist', async ({ page }) => {
@@ -238,6 +240,44 @@ for (const viewport of viewports) {
     await expect(report).toContainText('0 (incomplete) / 0 (incomplete)');
     expect(await noHorizontalScroll(page)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`delivery-report-missing-run-${viewport.name}.png`), fullPage: true });
+  });
+}
+
+for (const viewport of viewports) {
+  test(`delivery report measures usage over model runs, partial cost, context reuse and delegate authority (${viewport.name})`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await mockOrchestration(page, { graphs: [graph], plans: [plan] });
+    await page.route(`**/api/v1/work-graphs/${graphID}/report`, (route) => route.fulfill(json({
+      graph_id: graphID, graph_revision: 3, objective_id: objectiveID, objective_title: objective.title, plan_revision: 1,
+      status: 'completed', units: [], handoffs: [], decisions: [], outstanding_steps: [],
+      measurements: { unit_count: 3, run_count: 3, attempt_count: 3, failed_attempts: 0, review_rounds: 1, findings: 0,
+        remediation_passes: 0, decisions_requested: 0, decisions_resolved: 0, human_actions: 1,
+        human_actions_complete: false, max_concurrency: 1, input_tokens: 5000, output_tokens: 300, cost_usd: 0.25,
+        runs_with_usage: 2, runs_with_cost: 1, model_runs: 2, cached_input_tokens: 4000, runs_with_cached_input: 2,
+        context_bytes: 9000, attempts_with_context: 2, repeated_contexts: 0, attempts_with_context_pack: 0,
+        reused_context_packs: 0, unknown: ['cost_usd_for_some_runs'] },
+      publication_authority: { source_run_id: 'publish-run', graph_id: graphID, graph_revision: 3, plan_revision: 1,
+        plan_hash: 'h', commit_sha: 'c'.repeat(40), by: 'delegate:Claude Code (agent)', at: now, attempt: 2 },
+    })));
+    await page.goto(`/?mode=live&objective=${objectiveID}#objectives`);
+    await page.getByRole('tab', { name: 'Plan', exact: true }).click();
+    const report = page.getByRole('region', { name: 'Objective delivery report' });
+    await report.getByRole('button', { name: 'View delivery report' }).click();
+    // #859: the integrate run calls no model, so coverage is 2 of 2 model runs, never 2 of 3 runs.
+    await expect(report).toContainText('usage on 2 of 2 model runs');
+    await expect(report).not.toContainText('2/3');
+    await expect(report).toContainText('4000 of the input tokens · reported on 2 of 2 model runs');
+    await expect(report).toContainText('$0.2500 (partial: not every model run reported a cost) · cost reported on 1 of 2 model runs');
+    await expect(report).toContainText('9000 bytes over 2 attempts · 0 repeated byte-identical');
+    await expect(report).toContainText('No attempt received a ContextPack');
+    await expect(report).toContainText('cost for some runs');
+    const authority = report.getByLabel('Recorded publication authorization');
+    await expect(authority).toContainText('authorized for candidate');
+    await expect(authority).toContainText('by delegate Claude Code (agent)');
+    await expect(authority).not.toContainText('Human');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await report.getByText('Recorded measurements').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`delivery-measurements-${viewport.name}.png`) });
   });
 }
 
@@ -852,4 +892,105 @@ test('an objective plan approved in the dashboard runs through decision, review,
   await page.reload();
   await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Knowledge' }).click();
   await expect(page.locator('.workspace-mock-card.knowledge')).toContainText('Keep CSV headers stable for product imports.');
+});
+
+const routingFixture = { project_id: projectID, repository: 'github.com/acme/platform', role: 'producer',
+  budget: { product_id: objective.product_id, monthly_budget_usd: 100, spent_known_usd: 20, unknown_cost_runs: 2,
+    remaining_usd: 80, runs_this_month: 7 },
+  candidates: [
+    // The control plane omits rank for unranked candidates (omitempty).
+    { agent_id: reviewerID, name: 'Claude reviewer', provider: 'claude-code', model: '', eligible: false,
+      exclusions: ['profile cannot write code (code.write)'], evidence: 'insufficient', runs: 0, cost_state: 'unknown', reason: '' },
+    { agent_id: writerID, name: 'Codex engineer', provider: 'codex-cli', provider_version: '0.173.0', eligible: true,
+      exclusions: null, rank: 1, evidence: 'insufficient', runs: 2, cost_state: 'unknown', reason: 'only eligible profile' },
+  ] };
+
+for (const viewport of viewports) {
+  test(`plan shows its execution strategy and an explained routing recommendation (${viewport.name})`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    const strategic = { ...plan, strategy: 'parallel', strategy_reason: 'two producers own disjoint paths',
+      recommended_strategy: 'single', recommended_strategy_reason: '1 confirmed requirement(s): one producer with independent review',
+      shape_reason: 'The API and the UI are independent changes.' };
+    await mockOrchestration(page, { graphs: [graph], plans: [strategic] });
+    const roles: string[] = [];
+    await page.route(`**/api/v1/projects/${projectID}/agent-routing?**`, (route) => {
+      const role = new URL(route.request().url()).searchParams.get('role') ?? '';
+      roles.push(role);
+      return role === 'reviewer' ? route.fulfill({ status: 404, body: 'project not found or worker offline' })
+        : route.fulfill(json(routingFixture));
+    });
+    const panel = await openPlan(page);
+    const strategy = panel.getByLabel('Execution strategy of revision 1');
+    await expect(strategy).toContainText('parallel · two producers own disjoint paths');
+    await expect(strategy).toContainText('single producer · 1 confirmed requirement(s)');
+    await expect(strategy).toContainText('The API and the UI are independent changes.');
+    const routing = panel.getByRole('region', { name: 'Routing recommendation' });
+    expect(roles).toEqual([]);
+    await routing.getByRole('button', { name: 'Show routing recommendation' }).click();
+    const list = routing.getByRole('list', { name: 'Routing for the producer role' });
+    await expect(list.getByRole('listitem').first()).toContainText('#1 Codex engineer · codex-cli 0.173.0 · model unknown');
+    await expect(list.getByRole('listitem').first()).toContainText('insufficient evidence (2 runs) · cost unknown');
+    await expect(list.getByRole('listitem').nth(1)).toContainText('not eligible: profile cannot write code (code.write)');
+    await expect(routing.getByLabel('Routing budget')).toContainText('$20.00 known spend this month plus 2 runs with unknown cost');
+    await expect(routing.getByLabel('Routing budget')).toContainText('$80.00 remaining at most');
+    await expect(routing).not.toContainText('$0.00');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await routing.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`plan-routing-${viewport.name}.png`) });
+    await routing.getByText('Reviewer', { exact: true }).click();
+    await expect(routing.getByRole('alert')).toHaveText('Could not load routing: 404: project not found or worker offline');
+    expect(roles).toEqual(['producer', 'reviewer']);
+  });
+}
+
+test('Mock plan shows sample strategy and routing without calling the routing API', async ({ page }) => {
+  const calls: string[] = [];
+  page.on('request', (request) => { if (request.url().includes('agent-routing')) calls.push(request.url()); });
+  await page.goto(`http://127.0.0.1:${dashboardPort}/?mode=mock&objective=OBJ-1510#objectives`);
+  await page.getByRole('tab', { name: 'Plan', exact: true }).click();
+  const mock = page.getByRole('tabpanel').first();
+  await expect(mock.getByLabel('Execution strategy of revision 1')).toContainText('Why a different shape');
+  const routing = mock.getByRole('region', { name: 'Routing recommendation' });
+  await routing.getByRole('button', { name: 'Show routing recommendation' }).click();
+  await expect(routing).toContainText('#1 Claude engineer');
+  await expect(routing).toContainText('Codex engineer');
+  await expect(routing).toContainText('cost unknown');
+  await expect(routing).toContainText('not eligible: profile cannot write code');
+  await routing.getByText('Reviewer', { exact: true }).click();
+  await expect(routing.getByRole('list', { name: 'Routing for the reviewer role' }).getByRole('listitem').first())
+    .toContainText('#1 Read-only reviewer');
+  await expect(routing).toContainText('not eligible: profile may write code');
+  expect(calls).toEqual([]);
+});
+
+for (const viewport of viewports) {
+  test(`a security withdrawal hold names its knowledge and the next step (${viewport.name})`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    const hold = 'Held: knowledge kn-7 this plan froze was withdrawn for security; propose and approve a new plan.';
+    const held = { ...graph, status: 'active', units: [
+      { ...graph.units[0], state: 'completed', reason: undefined },
+      { ...graph.units[1], state: 'waiting', failure: undefined, verdict: undefined, reason: hold },
+      { ...graph.units[2], state: 'waiting', reason: hold, pull_request_url: undefined, candidate: undefined }],
+    messages: [] };
+    await mockOrchestration(page, { graphs: [held], plans: [plan] });
+    const panel = await openPlan(page);
+    if (viewport.width < 700) {
+      await panel.getByRole('tablist', { name: 'Work graph sections' }).getByRole('tab', { name: 'Units' }).click();
+    }
+    const reviewHold = panel.getByRole('status', { name: /^review-api is held: knowledge kn-7/ });
+    await expect(reviewHold).toHaveText('Held knowledge kn-7 this plan froze was withdrawn for security; propose and approve a new plan.');
+    await expect(panel.getByRole('status', { name: /^integrate is held/ })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await reviewHold.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`security-hold-${viewport.name}.png`) });
+  });
+}
+
+test('approving a plan that froze withdrawn knowledge shows the refusal as returned', async ({ page }) => {
+  await mockOrchestration(page, { graphs: [], plans: [{ ...plan, status: 'proposed', graph_id: undefined }] });
+  await page.route(`**/api/v1/objectives/${objectiveID}/plans/1/approve`, (route) => route.fulfill({ status: 409,
+    body: 'this plan froze knowledge kn-7, which was withdrawn; propose a new plan' }));
+  const panel = await openPlan(page);
+  await panel.getByRole('button', { name: 'Approve plan and start' }).click();
+  await expect(panel.getByRole('alert')).toHaveText('this plan froze knowledge kn-7, which was withdrawn; propose a new plan');
 });

@@ -2,7 +2,9 @@
 .objective-delivery-heading, .objective-delivery-actions, .objective-delivery-unit-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .objective-delivery-heading h4, .objective-delivery-content h5 { margin: 0 0 5px; }
 .objective-delivery-heading p, .objective-delivery-content p { color: #a7a1b8; }
-.objective-delivery-content { margin-top: 14px; }
+.objective-delivery-content { margin-top: 14px; min-width: 0; }
+.objective-delivery-content p, .objective-delivery-content li { overflow-wrap: anywhere; }
+.objective-delivery-content ul { padding-left: 18px; }
 .objective-delivery-content h5 { margin-top: 18px; }
 .objective-delivery-units { display: grid; gap: 10px; }
 .objective-delivery-units article { min-width: 0; padding: 10px; border: 1px solid #302b40; border-radius: 6px; }
