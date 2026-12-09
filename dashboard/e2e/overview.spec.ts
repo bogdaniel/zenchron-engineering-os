@@ -473,7 +473,7 @@ test('Overview matches the supplied tall desktop mockup proportions', async ({ p
   // The search shrinks before the greeting wraps; keep a usable width where full font hinting renders Inter wider.
   expect(layout.search!.width).toBeGreaterThanOrEqual(360);
   expect(layout.search!.width).toBeLessThanOrEqual(410);
-  const searchInput = page.locator('.search-box input');
+  const searchInput = page.locator('.search-box-input');
   await expect(searchInput).toHaveCSS('border-radius', '21px');
   await expect(searchInput).toHaveCSS('border-top-color', 'rgb(55, 48, 77)');
   await expect(searchInput).toHaveCSS('background-image', /linear-gradient/);

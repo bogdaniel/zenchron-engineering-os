@@ -298,24 +298,27 @@ test('mobile overview matches the phone shell and keeps workflow/reviews accessi
 test('header search and menus navigate within the local preview', async ({ page }) => {
   await page.setViewportSize({ width: 1672, height: 941 });
   await page.goto('/#overview');
-  const search = page.getByRole('textbox', { name: 'Search pages' });
-  await expect(search).toBeVisible();
+  const trigger = page.getByRole('button', { name: 'Search pages' });
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
   await page.keyboard.press('Control+k');
+  const search = page.getByRole('textbox', { name: 'Search pages' });
   await expect(search).toBeFocused();
   await search.fill('no matching page');
-  await expect(page.getByRole('menuitem', { name: 'No pages match your search.' })).toBeVisible();
+  await expect(page.getByText('No pages match your search.')).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#overview$/);
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('menuitem', { name: 'No pages match your search.' })).toBeHidden();
-  await page.keyboard.press('Control+k');
+  await expect(search).toBeHidden();
+  await trigger.click();
+  await expect(search).toBeFocused();
   await search.fill('reports');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#reports$/);
+  await expect(search).toBeHidden();
   await page.keyboard.press('Control+k');
   await search.fill('agent');
-  await expect(page.getByRole('menuitem', { name: 'Agents' })).toBeVisible();
-  await page.getByRole('menuitem', { name: 'Agents' }).click();
+  await page.getByRole('button', { name: 'Agents' }).click();
   await expect(page).toHaveURL(/#agents$/);
   await page.getByRole('button', { name: 'Notifications' }).click();
   await expect(page.getByText('Notification data is not included in this preview.')).toBeVisible();
@@ -337,11 +340,11 @@ test('header search keeps the reference insets and never overlaps the signed-in 
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
   const measure = () => page.evaluate(() => {
     const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
-    const box = rect('.search-box input');
+    const box = rect('.search-box-input');
     return {
       searchRight: rect('.search-box').right, actionsLeft: rect('.top-actions').left,
       iconInset: rect('.search-box svg').left - box.left, textInset: parseFloat(getComputedStyle(
-        document.querySelector('.search-box input')!).paddingLeft),
+        document.querySelector('.search-box-input')!).paddingLeft),
       shortcutInset: box.right - rect('.search-box kbd').right,
     };
   });
