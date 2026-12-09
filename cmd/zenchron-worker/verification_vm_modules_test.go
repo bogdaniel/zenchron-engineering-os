@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -149,5 +150,52 @@ func TestVMInputIsCapped(t *testing.T) {
 	}
 	if _, err := writer.Write([]byte{0}); err == nil || !strings.Contains(err.Error(), "rejected") {
 		t.Fatalf("over-cap write = %v", err)
+	}
+}
+
+// Each of these go.mod files is the candidate's mistake or attack: verification fails, and no worker error is
+// raised, so the run is not retried as an environment fault.
+func TestVerificationVMRejectsBadGoModsAsCandidateFailures(t *testing.T) {
+	cases := map[string]string{
+		"malformed go.mod": "module probe\n\ngo 1.22\n\nrequire (\n\tthis is not a requirement\n",
+		"local replace":    "module probe\n\ngo 1.22\n\nrequire example.com/m v1.0.0\n\nreplace example.com/m => ../../etc\n",
+		"bogus go version": "module probe\n\ngo 1.22-not-a-version\n",
+	}
+	for name, goMod := range cases {
+		t.Run(name, func(t *testing.T) {
+			fixture := newVMFixture(t, verificationRunID, map[string]string{"go.mod": goMod})
+			status, err := fixture.verify(context.Background(), 2*time.Minute, []string{"true"})
+			if err != nil || status != workerapi.VerificationFailed {
+				t.Fatalf("verification = %q, %v; want failed and no worker error: %s", status, err, strings.Join(fixture.events, "\n"))
+			}
+			fixture.requireGuestGone(t)
+		})
+	}
+}
+
+func TestCheckGoModRejectsLocalReplacementsAndBogusVersions(t *testing.T) {
+	cases := []struct {
+		goMod    string
+		rejected bool
+	}{
+		{"module m\ngo 1.22\n", false},
+		{"module m\ngo 1.22.0 // pinned\n", false},
+		{"module m\ngo 1.22\nreplace a.com/x => b.com/y v1.0.0\n", false},
+		{"module m\ngo banana\n", true},
+		{"module m\ngo 1.22-not-a-version\n", true},
+		{"module m\ngo 1.23rc1\n", false},
+		{"module m\ngo 1.22\nreplace a.com/x => ./x\n", true},
+		{"module m\ngo 1.22\nreplace a.com/x v1.0.0 => /Users/me/secret\n", true},
+		{"module m\ngo 1.22\nreplace (\n\ta.com/x => b.com/y v1.0.0\n\ta.com/z => \"../z\"\n)\n", true},
+		{"module m\ngo 1.22\nreplace a.com/x => ..\n", true},
+	}
+	for _, c := range cases {
+		err := checkGoMod(c.goMod, "go1.27.4")
+		if rejected := errors.Is(err, errVMInputRejected); rejected != c.rejected {
+			t.Errorf("%q: %v, want rejected %t", c.goMod, err, c.rejected)
+		}
+	}
+	if err := checkGoMod("module m\ngo 1.99\n", "go1.27.4"); !errors.Is(err, errVerificationVMUnavailable) {
+		t.Errorf("a newer valid go directive = %v, want the VM reported unavailable", err)
 	}
 }

@@ -92,7 +92,8 @@ func (fixture *vmFixture) requireGuestGone(t *testing.T) {
 		t.Fatalf("vfkit still runs for %s: pids %s", directory, output)
 	}
 	if _, err := os.Stat(directory); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("the run's VM directory remains: %v", err)
+		listing, _ := exec.Command("ls", "-laR", directory).CombinedOutput()
+		t.Fatalf("the run's VM directory remains: %v\n%s", err, listing)
 	}
 }
 

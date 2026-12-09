@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -193,10 +194,11 @@ func downloadGoModules(
 		if err := os.WriteFile(filepath.Join(module, name), []byte(content), 0o600); err != nil {
 			return "", err
 		}
-		if required := goDirective(content); name == "go.mod" && required != "" &&
-			version.Compare("go"+required, strings.TrimSpace(string(imageGo))) > 0 {
-			return "", fmt.Errorf("%w: the candidate needs go %s and the image has %s", errVerificationVMUnavailable,
-				required, strings.TrimSpace(string(imageGo)))
+		if name != "go.mod" {
+			continue
+		}
+		if err := checkGoMod(content, strings.TrimSpace(string(imageGo))); err != nil {
+			return "", err
 		}
 	}
 	goBinary, err := exec.LookPath("go")
@@ -219,10 +221,12 @@ func downloadGoModules(
 		if errors.Is(err, errVMInputRejected) || ctx.Err() != nil {
 			return "", errors.Join(err, ctx.Err())
 		}
-		if candidateModuleFailure(output.String()) {
-			return "", fmt.Errorf("%w: %s", errVMInputRejected, output.String())
+		if errors.Is(err, errModuleDownloadNotStarted) || moduleSourceUnreachable(output.String()) {
+			return "", fmt.Errorf("download the candidate's Go modules: %v: %s", err, output.String())
 		}
-		return "", fmt.Errorf("download the candidate's Go modules: %v: %s", err, output.String())
+		// Everything else (a malformed go.mod, a module the proxy refuses, a checksum that does not verify) is how
+		// the candidate's requirements were written.
+		return "", fmt.Errorf("%w: %s", errVMInputRejected, output.String())
 	}
 	if _, err := os.Stat(cache); errors.Is(err, fs.ErrNotExist) {
 		return "", nil
@@ -230,26 +234,77 @@ func downloadGoModules(
 	return cache, nil
 }
 
-// candidateModuleFailure reports the proxy refusing a module the candidate requires, or a checksum that does not
-// verify. Anything else, such as an unreachable proxy, is the environment's failure.
-func candidateModuleFailure(output string) bool {
-	for _, refusal := range []string{"404 Not Found", "410 Gone", "SECURITY ERROR", "checksum mismatch", "invalid version"} {
-		if strings.Contains(output, refusal) {
+var errModuleDownloadNotStarted = errors.New("the module download did not start")
+
+// moduleSourceUnreachable reports a network or DNS failure reaching the proxy or the checksum database: the only
+// download failures that are the environment's rather than the candidate's.
+func moduleSourceUnreachable(output string) bool {
+	for _, failure := range []string{"dial tcp", "no such host", "i/o timeout", "connection refused", "connection reset",
+		"network is unreachable", "TLS handshake timeout", "tls: ", "x509: "} {
+		if strings.Contains(output, failure) {
 			return true
 		}
 	}
 	return false
 }
 
+// goModVersionPattern is the syntax go.mod accepts for its go directive (golang.org/x/mod/modfile.GoVersionRE).
+// go/version.IsValid is looser: it accepts toolchain suffixes such as 1.22-custom.
+var goModVersionPattern = regexp.MustCompile(`^([1-9][0-9]*)\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))?([a-z]+[0-9]+)?$`)
+
+// checkGoMod rejects, before anything is downloaded, a go directive that is not a Go version and replace directives
+// that point at local paths, which would make the download read host files. A valid directive newer than the image's
+// Go is the environment's limit and reported unavailable.
+func checkGoMod(goMod, imageGo string) error {
+	required := goDirective(goMod)
+	if required != "" && !goModVersionPattern.MatchString(required) {
+		return fmt.Errorf("%w: go.mod's go directive %q is not a Go version", errVMInputRejected, required)
+	}
+	if required != "" && version.Compare("go"+required, imageGo) > 0 {
+		return fmt.Errorf("%w: the candidate needs go %s and the image has %s", errVerificationVMUnavailable, required, imageGo)
+	}
+	inReplaceBlock := false
+	for _, line := range strings.Split(goMod, "\n") {
+		line, _, _ = strings.Cut(line, "//")
+		fields := strings.Fields(line)
+		switch {
+		case len(fields) == 0:
+			continue
+		case fields[0] == "replace" && len(fields) == 2 && fields[1] == "(":
+			inReplaceBlock = true
+			continue
+		case inReplaceBlock && fields[0] == ")":
+			inReplaceBlock = false
+			continue
+		case !inReplaceBlock && fields[0] != "replace":
+			continue
+		}
+		_, target, found := strings.Cut(line, "=>")
+		if targetFields := strings.Fields(target); found && len(targetFields) > 0 && localModulePath(targetFields[0]) {
+			return fmt.Errorf("%w: go.mod replaces a module with the local path %q", errVMInputRejected, targetFields[0])
+		}
+	}
+	return nil
+}
+
+// localModulePath follows Go's rule: a replacement is a directory when it is absolute or starts with ./ or ../.
+func localModulePath(path string) bool {
+	path = strings.Trim(path, "\"`")
+	return filepath.IsAbs(path) || path == "." || path == ".." || strings.HasPrefix(path, "./") ||
+		strings.HasPrefix(path, "../") || strings.HasPrefix(path, ".\\") || strings.HasPrefix(path, "..\\")
+}
+
 // goModuleDownloadEnvironment is the whole environment of the host-side module download; nothing is inherited.
+// HOME is /var/empty, which nobody can write: Go keeps only its configuration and telemetry there, and its telemetry
+// child process would otherwise outlive the download and write into the run's directory after cleanup.
 func goModuleDownloadEnvironment(directory, goBinary, cache string) ([]string, error) {
-	home := filepath.Join(directory, "download-home")
-	if err := os.Mkdir(home, 0o700); err != nil {
+	temporary := filepath.Join(directory, "download-tmp")
+	if err := os.Mkdir(temporary, 0o700); err != nil {
 		return nil, err
 	}
 	return []string{
-		"PATH=" + filepath.Dir(goBinary) + ":/usr/bin:/bin", "HOME=" + home, "TMPDIR=" + home,
-		"GOMODCACHE=" + cache, "GOCACHE=" + filepath.Join(home, "gocache"), "GOENV=off", "GOTOOLCHAIN=local",
+		"PATH=" + filepath.Dir(goBinary) + ":/usr/bin:/bin", "HOME=/var/empty", "TMPDIR=" + temporary,
+		"GOMODCACHE=" + cache, "GOCACHE=" + filepath.Join(temporary, "gocache"), "GOENV=off", "GOTOOLCHAIN=local",
 		"GOFLAGS=-mod=mod -modcacherw", "GOPROXY=" + goModuleProxy, "GOSUMDB=sum.golang.org",
 		"GONOSUMDB=", "GONOSUMCHECK=", "GOPRIVATE=", "GONOPROXY=", "GOINSECURE=", "GOVCS=*:off",
 		"GOAUTH=off", "NETRC=/dev/null", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
@@ -257,10 +312,13 @@ func goModuleDownloadEnvironment(directory, goBinary, cache string) ([]string, e
 }
 
 // runWithSizeCap runs a process built by owner.command and stops it when directory grows past limit.
+// ponytail: the size is polled every vmPollInterval, so the cache can overshoot the limit by one interval of download
+// throughput, at most one module zip (the proxy's 500 MB module limit). Enforce it exactly with a size-limited volume
+// (a fixed-size disk image mounted for the cache) if that ever matters.
 func runWithSizeCap(owner *worktreeOwner, command *exec.Cmd, directory string, limit int64) error {
 	sweep, err := owner.start(command)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %v", errModuleDownloadNotStarted, err)
 	}
 	defer sweep()
 	exited := make(chan error, 1)
@@ -297,8 +355,9 @@ func directorySize(root string) int64 {
 
 func goDirective(goMod string) string {
 	for _, line := range strings.Split(goMod, "\n") {
-		if fields := strings.Fields(line); len(fields) == 2 && fields[0] == "go" {
-			return fields[1]
+		line, _, _ = strings.Cut(line, "//")
+		if fields := strings.Fields(line); len(fields) >= 2 && fields[0] == "go" {
+			return strings.Join(fields[1:], " ")
 		}
 	}
 	return ""
