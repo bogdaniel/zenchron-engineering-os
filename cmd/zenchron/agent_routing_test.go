@@ -1,9 +1,12 @@
 package main
 
 import (
+	"encoding/json"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
@@ -146,12 +149,58 @@ func TestRoutingAppliesProductBudgets(t *testing.T) {
 		byID[item.AgentID] = item
 	}
 	if byID["expensive"].Eligible || !strings.Contains(byID["expensive"].Reason, "remaining monthly budget of $1.00") ||
-		byID["cheap"].Rank != 1 || !byID["unknown"].Eligible || !strings.Contains(byID["unknown"].Reason, "could not be checked") {
+		byID["cheap"].Rank != 1 || !byID["unknown"].Eligible || !strings.Contains(byID["unknown"].Reason, "could not be fully checked") {
 		t.Fatalf("budgeted routing = %+v", candidates)
 	}
 	capped := []routingCandidate{candidate("cheap", costKnown, 0.5)}
 	applyBudget(capped, routingBudget{RunsThisMonth: 50, MaxRunsPerMonth: 50})
 	if capped[0].Eligible || capped[0].Rank != 0 || !strings.Contains(capped[0].Reason, "50 runs this month is used") {
 		t.Fatalf("run cap = %+v", capped[0])
+	}
+}
+
+// The product budget is measured from the product's runs this month, live and archived, each once; runs without a
+// cost are counted as unknown, last month's runs are not counted, and a product without the project is refused.
+func TestRoutingMeasuresTheProductsSpendingThisMonth(t *testing.T) {
+	harness := newGraphHarness(t)
+	products := harness.store.graphs.objectives.products
+	productID, otherID := strings.Repeat("a", 32), strings.Repeat("e", 32)
+	now := time.Now().UTC()
+	products.items[productID] = product{ID: productID, Name: "Alpha", RepositoryIDs: []string{testProjectID},
+		MonthlyBudgetCents: 100, Delegation: &planDelegation{MaxRunsPerMonth: 50}, CreatedAt: now, UpdatedAt: now}
+	products.items[otherID] = product{ID: otherID, Name: "Other", RepositoryIDs: []string{}, CreatedAt: now, UpdatedAt: now}
+	response := harness.call(http.MethodPost, "/api/v1/objectives", `{"title":"Budgeted","product_id":"`+productID+`"}`)
+	var item objective
+	if err := json.NewDecoder(response.Body).Decode(&item); err != nil || response.Code != http.StatusCreated {
+		t.Fatalf("create objective: HTTP %d %v", response.Code, err)
+	}
+	harness.objectiveID = item.ID
+	graph := harness.start(harness.reviewedPlan())
+	cost := 0.75
+	harness.report(harness.claimUnit("api"), workerapi.AgentRunResult{CommitSHA: commit(1), BaseCommit: commit(9), Output: "Done.",
+		Verification: workerapi.VerificationPassed, Result: `{"handoff":{"summary":"api"}}`,
+		Usage: &workerapi.Usage{InputTokens: 1, OutputTokens: 1, CostUSD: &cost}})
+	archivedCost, oldCost := 0.1, 5.0
+	harness.store.mu.Lock()
+	harness.store.archived["d0000000000000000000000000000001"] = archivedRun{GraphID: graph.ID, CreatedAt: now,
+		Usage: &workerapi.Usage{CostUSD: &archivedCost}}
+	harness.store.archived["d0000000000000000000000000000002"] = archivedRun{GraphID: graph.ID,
+		CreatedAt: now.AddDate(0, -2, 0), Usage: &workerapi.Usage{CostUSD: &oldCost}}
+	harness.store.mu.Unlock()
+	path := "/api/v1/projects/" + testProjectID + "/agent-routing?role=producer&product_id="
+	if refused := harness.call(http.MethodGet, path+otherID, ""); refused.Code != http.StatusBadRequest {
+		t.Fatalf("product without the project = HTTP %d", refused.Code)
+	}
+	routed := harness.call(http.MethodGet, path+productID, "")
+	var routing agentRouting
+	if err := json.NewDecoder(routed.Body).Decode(&routing); err != nil || routed.Code != http.StatusOK || routing.Budget == nil {
+		t.Fatalf("routing = HTTP %d %v", routed.Code, err)
+	}
+	budget := *routing.Budget
+	// Live: the costed producer run plus the queued runs without cost; archived: one this month, one two months ago.
+	if budget.SpentKnownUSD < 0.849 || budget.SpentKnownUSD > 0.851 || budget.UnknownCostRuns != budget.RunsThisMonth-2 ||
+		budget.RunsThisMonth < 3 || budget.MaxRunsPerMonth != 50 || budget.RemainingUSD == nil ||
+		*budget.RemainingUSD < 0.149 || *budget.RemainingUSD > 0.151 || *budget.MonthlyBudgetUSD != 1 {
+		t.Fatalf("budget = %+v", budget)
 	}
 }

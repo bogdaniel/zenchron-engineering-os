@@ -58,7 +58,9 @@ agent profile for a role on a project. It recommends only; plan assignments and 
 - With `product_id`, the response carries the product's spending this UTC month (`budget`): known cost, runs without a
   cost, remaining monthly budget (an upper bound while costs are unknown) and runs against the delegation's monthly run
   cap. A used run cap excludes every candidate; a known mean cost per run above the remaining budget excludes that
-  candidate; a candidate whose cost is not fully known stays eligible with "the monthly budget could not be checked".
+  candidate (a partial cost is judged by its known mean); a candidate whose cost is entirely unknown, or whose
+  partial mean fits, stays eligible and says the monthly budget could not be fully checked. The product must include
+  the project (400 otherwise).
 
 ## Verification
 

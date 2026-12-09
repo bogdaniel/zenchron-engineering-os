@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
@@ -82,7 +81,7 @@ func applyBudget(candidates []routingCandidate, budget routingBudget) {
 			candidate.Exclusions = append(candidate.Exclusions, fmt.Sprintf("its mean known cost of $%.2f per run exceeds "+
 				"the product's remaining monthly budget of $%.2f", *candidate.MeanKnownCostUSD, *budget.RemainingUSD))
 		case budget.RemainingUSD != nil && candidate.CostState != costKnown:
-			candidate.Reason += "; cost not fully known, so the monthly budget could not be checked"
+			candidate.Reason += "; cost not fully known, so the monthly budget could not be fully checked"
 			continue
 		default:
 			continue
@@ -101,49 +100,26 @@ func applyBudget(candidates []routingCandidate, budget routingBudget) {
 	}
 }
 
-// productBudget measures a product's spending this UTC month from its WorkGraphs' runs, live and archived.
-func (store *workGraphStore) productBudget(productID string) (routingBudget, bool) {
-	linked, exists := store.objectives.products.get(productID)
-	if !exists {
-		return routingBudget{}, false
-	}
-	budget := routingBudget{ProductID: productID, RunsThisMonth: store.monthRunsOfProduct(productID)}
+// productBudget measures a product's spending this UTC month from one walk of its WorkGraphs' runs, live and archived.
+func (store *workGraphStore) productBudget(linked product) routingBudget {
+	runs := store.productRunsThisMonth(linked.ID)
+	budget := routingBudget{ProductID: linked.ID, RunsThisMonth: len(runs)}
 	if linked.Delegation != nil {
 		budget.MaxRunsPerMonth = linked.Delegation.MaxRunsPerMonth
 	}
-	now := time.Now().UTC()
-	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	graphIDs := map[string]bool{}
-	store.mu.Lock()
-	for itemID, plans := range store.plans {
-		if item, _ := store.objectives.get(itemID); item.ProductID == productID {
-			for _, plan := range plans {
-				graphIDs[plan.GraphID] = plan.GraphID != ""
-			}
-		}
-	}
-	store.mu.Unlock()
-	for graphID, linkedGraph := range graphIDs {
-		if !linkedGraph {
+	for _, run := range runs {
+		if run.Usage == nil || run.Usage.CostUSD == nil {
+			budget.UnknownCostRuns++
 			continue
 		}
-		for _, run := range store.runs.graphUsage(graphID) {
-			if run.CreatedAt.Before(monthStart) {
-				continue
-			}
-			if run.Usage == nil || run.Usage.CostUSD == nil {
-				budget.UnknownCostRuns++
-				continue
-			}
-			budget.SpentKnownUSD += *run.Usage.CostUSD
-		}
+		budget.SpentKnownUSD += *run.Usage.CostUSD
 	}
 	if linked.MonthlyBudgetCents > 0 {
 		monthly := float64(linked.MonthlyBudgetCents) / 100
 		remaining := max(0, monthly-budget.SpentKnownUSD)
 		budget.MonthlyBudgetUSD, budget.RemainingUSD = &monthly, &remaining
 	}
-	return budget, true
+	return budget
 }
 
 // routeAgents judges every profile for role on a worker and ranks the eligible ones by evidence: first-attempt
@@ -294,7 +270,11 @@ func (store *workGraphStore) agentRouting(w http.ResponseWriter, r *http.Request
 			http.Error(w, "product not found", http.StatusNotFound)
 			return
 		}
-		budget, _ := store.productBudget(productID)
+		if !slices.Contains(linked.RepositoryIDs, project.ID) {
+			http.Error(w, "the product does not include this project", http.StatusBadRequest)
+			return
+		}
+		budget := store.productBudget(linked)
 		applyBudget(routing.Candidates, budget)
 		routing.Budget = &budget
 	}
