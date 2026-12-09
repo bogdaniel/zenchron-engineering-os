@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -16,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode"
@@ -111,10 +113,10 @@ func run() error {
 	runner.slots = make(chan struct{}, concurrency)
 	// Runs stop with ctx; the worker exits only after each has released its worktree.
 	defer runner.running.Wait()
-	providersDetected := detectProvidersAsync(ctx, runner.providers)
+	providersDetected, sandboxesProved := detectProvidersAsync(ctx, runner.providers)
 	defer func() {
 		stop()
-		<-providersDetected
+		<-sandboxesProved
 	}()
 	ticker := time.NewTicker(workerHeartbeatInterval)
 	defer ticker.Stop()
@@ -125,6 +127,14 @@ func run() error {
 	defer clones.wait()
 	worktrees, err := worktreeRoot()
 	if err != nil {
+		return err
+	}
+	// The sandboxes cannot isolate runs in a root inside a confidential location; refuse before claiming any.
+	absoluteProjects, err := filepath.Abs(projectsRoot)
+	if err != nil {
+		return fmt.Errorf("resolve projects root: %w", err)
+	}
+	if err := validateRunRoot(worktrees, confidentialRoots([]discoveredProject{{Path: absoluteProjects}})); err != nil {
 		return err
 	}
 	deletions := &deleter{root: projectsRoot, worktrees: worktrees, workerID: workerID, config: config}
@@ -179,15 +189,24 @@ func run() error {
 	}
 }
 
-func detectProvidersAsync(ctx context.Context, providers map[string]*cliProvider) <-chan struct{} {
-	done := make(chan struct{})
+// detectProvidersAsync detects every provider, then proves each one's command sandbox. The first channel
+// closes once detection is done and readiness can be reported; the second once the proofs are done too,
+// which can take a model call, while runs without a shell already proceed.
+func detectProvidersAsync(ctx context.Context, providers map[string]*cliProvider) (detected, proved <-chan struct{}) {
+	detectedDone, provedDone := make(chan struct{}), make(chan struct{})
 	go func() {
-		defer close(done)
+		defer close(provedDone)
 		for _, provider := range providers {
 			provider.detect(ctx)
 		}
+		close(detectedDone)
+		var proofs sync.WaitGroup
+		for _, provider := range providers {
+			proofs.Go(func() { provider.proveCommandSandbox(ctx) })
+		}
+		proofs.Wait()
 	}()
-	return done
+	return detectedDone, provedDone
 }
 
 const (
@@ -242,6 +261,15 @@ func runWorktreeCleanup(ctx context.Context, projectsRoot, workerID string, conf
 		return err
 	}
 	removed, kept, err := cleanupWorktrees(ctx, root, projects)
+	// Worktrees of runs that finished before the default root moved out of the home directory.
+	if legacy := legacyWorktreeRoot(); legacy != "" {
+		if _, statErr := os.Stat(legacy); statErr == nil {
+			legacyRemoved, legacyKept, legacyErr := cleanupWorktrees(ctx, legacy, projects)
+			removed, kept, err = append(removed, legacyRemoved...), append(kept, legacyKept...), errors.Join(err, legacyErr)
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			err = errors.Join(err, fmt.Errorf("inspect the legacy worktrees root: %w", statErr))
+		}
+	}
 	fmt.Printf("removed %d worktree(s); kept %d active or modified worktree(s)\n", len(removed), len(kept))
 	for _, label := range kept {
 		fmt.Println("kept " + label)

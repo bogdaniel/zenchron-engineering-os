@@ -40,6 +40,8 @@ type archivedRun struct {
 	GraphID   string           `json:"graph_id,omitempty"`
 	CreatedAt time.Time        `json:"created_at"`
 	Usage     *workerapi.Usage `json:"usage,omitempty"`
+	// Outcome is what agent evaluation reads (#815); absent for runs archived before it was recorded.
+	Outcome *runOutcome `json:"outcome,omitempty"`
 }
 
 func (store *agentRunStore) archiveIndexPath() string {
@@ -146,7 +148,11 @@ func (store *agentRunStore) archiveSettled(finishedGraphs, deliveredRuns map[str
 				return 0, fmt.Errorf("archive agent run %s: %w", id, err)
 			}
 		}
-		entries[id] = archivedRun{GraphID: item.GraphID, CreatedAt: item.CreatedAt, Usage: item.Usage}
+		entry := archivedRun{GraphID: item.GraphID, CreatedAt: item.CreatedAt, Usage: item.Usage}
+		if outcome, settled := outcomeOf(item); settled {
+			entry.Outcome = &outcome
+		}
+		entries[id] = entry
 	}
 	if store.archiveDir != "" {
 		if err := appendIndexLog(store.archiveIndexPath(), entries); err != nil {

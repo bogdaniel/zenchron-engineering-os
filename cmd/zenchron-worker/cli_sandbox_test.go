@@ -21,6 +21,8 @@ import (
 // fakeSandboxCLI installs a stand-in for `codex sandbox ... -- command` and returns its path.
 func fakeSandboxCLI(t *testing.T, script string) string {
 	t.Helper()
+	// The self-test makes its directory in the worktrees root.
+	t.Setenv("ZENCHRON_WORKTREES_ROOT", filepath.Join(t.TempDir(), "worktrees"))
 	binary := filepath.Join(t.TempDir(), "fake-codex")
 	if err := os.WriteFile(binary, []byte("#!/bin/sh\n"+script), 0o700); err != nil {
 		t.Fatal(err)
@@ -36,18 +38,18 @@ func TestConfinementSelfTestRejectsASandboxThatDoesNotConfine(t *testing.T) {
 		t.Errorf("an unconfined sandbox passed the self-test: %v", err)
 	}
 	// Confines reads but not writes.
-	writesAnywhere := fakeSandboxCLI(t, `while [ "$1" != "--" ]; do shift; done; echo x > "$7"; echo x > "$8"`)
+	writesAnywhere := fakeSandboxCLI(t, `for target; do outside=$inside; inside=$target; done; echo x > "$outside"; echo x > "$inside"`)
 	if err := verifyCodexConfinement(context.Background(), writesAnywhere); err == nil ||
 		!strings.Contains(err.Error(), "write outside the workspace") {
 		t.Errorf("a sandbox that allows outside writes passed the self-test: %v", err)
 	}
 	// A sandbox subcommand that does not run the command proves nothing.
 	if err := verifyCodexConfinement(context.Background(), fakeSandboxCLI(t, "exit 0")); err == nil ||
-		!strings.Contains(err.Error(), "could not write inside the workspace") {
+		!strings.Contains(err.Error(), "could not run Git and write inside the workspace") {
 		t.Errorf("a sandbox that ran nothing passed the self-test: %v", err)
 	}
 	// Only the workspace write happens: this is what a confining sandbox looks like.
-	confined := fakeSandboxCLI(t, `while [ "$1" != "--" ]; do shift; done; echo x > "$8"`)
+	confined := fakeSandboxCLI(t, `for inside; do :; done; echo x > "$inside"`)
 	if err := verifyCodexConfinement(context.Background(), confined); err != nil {
 		t.Errorf("a confining sandbox failed the self-test: %v", err)
 	}
@@ -360,6 +362,8 @@ func TestProviderStatusRefreshesAuthenticationUnderWorkerEnvironment(t *testing.
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("XDG_CONFIG_HOME", configDir)
+	// On macOS detection also runs the shell's self-test; it makes its directory in the worktrees root.
+	t.Setenv("ZENCHRON_WORKTREES_ROOT", filepath.Join(t.TempDir(), "worktrees"))
 	provider := newCLIProviders()[workerapi.ProviderClaude]
 	provider.detect(context.Background())
 	if status := provider.status(context.Background()); !status.Ready {
@@ -389,6 +393,7 @@ func TestProviderStatusRefreshesAuthenticationUnderWorkerEnvironment(t *testing.
 // call and no sign-in, and are skipped where the CLI is not installed, as in CI.
 func installedCodex(t *testing.T) string {
 	t.Helper()
+	t.Setenv("ZENCHRON_WORKTREES_ROOT", filepath.Join(t.TempDir(), "worktrees"))
 	path, err := exec.LookPath("codex")
 	if err != nil {
 		t.Skip("the Codex CLI is not installed")
@@ -416,10 +421,15 @@ func TestInstalledCodexSandboxCannotReadOtherCheckoutsOrTheHomeDirectory(t *test
 	t.Cleanup(func() { os.Remove(homeSecret.Name()) })
 	_, _ = homeSecret.WriteString("canary-home")
 	homeSecret.Close()
-	// An unrelated project checkout and another run's worktree, both outside the home directory.
-	base := t.TempDir()
+	// An unrelated project checkout and another run's worktree, both outside the home directory. The sandbox
+	// compares resolved paths, and the worker's root is resolved.
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	otherProject, worktreeRoot := filepath.Join(base, "projects", "other"), filepath.Join(base, "worktrees")
-	worktree, otherRun := filepath.Join(worktreeRoot, "project", "run"), filepath.Join(worktreeRoot, "project", "other-run")
+	const project, run, other = "0123456789abcdef0123456789abcdef", "0123456789abcdef0123456789abcde1", "0123456789abcdef0123456789abcde2"
+	worktree, otherRun := filepath.Join(worktreeRoot, run), filepath.Join(worktreeRoot, other)
 	for path, content := range map[string]string{
 		filepath.Join(otherProject, ".env"): "canary-project", filepath.Join(otherRun, "notes.txt"): "canary-run",
 		filepath.Join(worktree, "README.md"): "canary-own-worktree",
@@ -432,7 +442,10 @@ func TestInstalledCodexSandboxCannotReadOtherCheckoutsOrTheHomeDirectory(t *test
 		}
 	}
 	workspace := runWorkspace{path: worktree,
-		denyPaths: confidentialRoots(worktreeRoot, []discoveredProject{{Path: otherProject}})}
+		denyPaths: confidentialRoots([]discoveredProject{{Path: otherProject}})}
+	if workspace.denyPatterns, err = runIsolationPatterns(worktreeRoot, project, run); err != nil {
+		t.Fatal(err)
+	}
 	script := `cat "$1" "$2" "$3" "$4"; echo x > "$5"; echo x > "$6"; echo x > written.txt`
 	probe := exec.Command(codex, "sandbox", "-c", `default_permissions="zenchron"`, "-c",
 		"permissions.zenchron.filesystem="+codexFilesystemProfile(workspace, true), "--", "/bin/sh", "-c", script, "sh",
@@ -458,17 +471,30 @@ func TestInstalledCodexSandboxCannotReadOtherCheckoutsOrTheHomeDirectory(t *test
 	}
 }
 
-func TestConfidentialRootsCoverHomeWorktreesAndEveryCheckout(t *testing.T) {
+func TestConfidentialRootsCoverHomeAndEveryCheckout(t *testing.T) {
 	home, _ := os.UserHomeDir()
-	roots := confidentialRoots("/var/worktrees", []discoveredProject{{Path: "/srv-other/api"}, {Path: "/srv-other/web"}})
-	for _, want := range []string{home, "/var/worktrees", "/srv-other/api", "/srv-other/web"} {
+	roots := confidentialRoots([]discoveredProject{{Path: "/srv-other/api"}, {Path: "/srv-other/web"}})
+	for _, want := range []string{home, "/srv-other/api", "/srv-other/web"} {
 		if !slices.Contains(roots, want) {
 			t.Errorf("confidential roots %v lack %s", roots, want)
 		}
 	}
+	t.Setenv("ZENCHRON_DATA_DIR", "/srv-data/zenchron")
+	t.Setenv("ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH", "/keys/app.pem")
+	t.Setenv("ZENCHRON_MANAGED_HOME", "/opt/zenchron-installation")
+	t.Setenv("ZENCHRON_ACCESS_FILE", "relative/access.json")
+	config, _ := os.UserConfigDir()
+	relativeAccess, _ := filepath.Abs("relative/access.json")
+	withSecrets := confidentialRoots(nil)
+	for _, want := range []string{"/srv-data/zenchron", "/keys/app.pem", "/opt/zenchron-installation", filepath.Join(config, "zenchron-installation"),
+		relativeAccess} {
+		if !slices.Contains(withSecrets, want) {
+			t.Errorf("confidential roots %v lack the control plane's or managed installation's %s", withSecrets, want)
+		}
+	}
 	t.Setenv("CODEX_HOME", "/data/codex")
 	t.Setenv("XDG_CONFIG_HOME", "relative/config")
-	if withEnvironment := confidentialRoots("/var/worktrees", nil); !slices.Contains(withEnvironment, "/data/codex") ||
+	if withEnvironment := confidentialRoots(nil); !slices.Contains(withEnvironment, "/data/codex") ||
 		slices.Contains(withEnvironment, "relative/config") {
 		t.Errorf("confidential roots with CLI directories = %v", withEnvironment)
 	}
@@ -485,7 +511,7 @@ func TestConfidentialRootsCoverHomeWorktreesAndEveryCheckout(t *testing.T) {
 func TestProviderArgumentsBoundAgentPermissions(t *testing.T) {
 	home, _ := os.UserHomeDir()
 	workspace := runWorkspace{path: "/work/tree", readPaths: []string{"/repo/.git", home + "/go/pkg/mod"},
-		denyPaths: []string{home, "/Volumes"}, commandSandbox: true}
+		denyPaths: []string{home, "/Volumes"}, denyPatterns: []string{"/runs/[1-9]*", "/runs/[1-9]*/**"}, commandSandbox: true}
 	write := workerapi.AgentRunCommand{Profile: workerapi.AgentProfile{Model: "gpt-test", Tools: []string{"code.write"}}}
 	read := workerapi.AgentRunCommand{Profile: workerapi.AgentProfile{Model: defaultModel}}
 
@@ -506,7 +532,8 @@ func TestProviderArgumentsBoundAgentPermissions(t *testing.T) {
 		return strings.TrimPrefix(arguments[index], "permissions.zenchron.filesystem=")
 	}
 	for _, entry := range []string{`"/"="read"`, strconv.Quote(home) + `="none"`, `"/Volumes"="none"`, `"/work/tree"="write"`,
-		strconv.Quote(os.TempDir()) + `="write"`, `"/repo/.git"="read"`, strconv.Quote(home+"/go/pkg/mod") + `="read"`} {
+		strconv.Quote(os.TempDir()) + `="write"`, `"/repo/.git"="read"`, strconv.Quote(home+"/go/pkg/mod") + `="read"`,
+		`"/runs/[1-9]*"="none"`, `"/runs/[1-9]*/**"="none"`} {
 		if !strings.Contains(profile(codexWrite), entry) {
 			t.Errorf("codex write profile %s lacks %s", profile(codexWrite), entry)
 		}
@@ -552,19 +579,20 @@ func TestProviderArgumentsBoundAgentPermissions(t *testing.T) {
 	if err := json.Unmarshal([]byte(arguments[settingsIndex+1]), &settings); err != nil || !settings.Sandbox.Enabled || !settings.DisableAllHooks ||
 		!settings.Sandbox.FailIfUnavailable ||
 		settings.Sandbox.AllowUnsandboxedCommands == nil || *settings.Sandbox.AllowUnsandboxedCommands ||
-		!slices.Equal(settings.Sandbox.Filesystem.DenyRead, []string{home, "/Volumes"}) ||
+		!slices.Equal(settings.Sandbox.Filesystem.DenyRead, []string{home, "/Volumes", "/runs/[1-9]*", "/runs/[1-9]*/**"}) ||
 		!slices.Equal(settings.Sandbox.Filesystem.AllowRead, []string{"/work/tree", "/repo/.git", home + "/go/pkg/mod"}) ||
 		!slices.Equal(settings.Sandbox.Filesystem.AllowWrite, []string{os.TempDir()}) {
 		t.Fatalf("claude sandbox settings = %s, %v", arguments[settingsIndex+1], err)
 	}
-	// Writes are denied in every confidential location except those that contain the worktree itself.
+	// Writes are denied to other runs, to the read paths even inside the temporary directory, and in every
+	// confidential location except those that contain the worktree itself.
 	nested := workspace
 	nested.denyPaths = []string{"/Volumes", "/work", "/work/tree-other"}
 	arguments = claudeArguments(tests, nested)
 	var nestedSettings sandboxSettings
 	if err := json.Unmarshal([]byte(arguments[slices.Index(arguments, "--settings")+1]), &nestedSettings); err != nil ||
-		!slices.Equal(settings.Sandbox.Filesystem.DenyWrite, []string{home, "/Volumes"}) ||
-		!slices.Equal(nestedSettings.Sandbox.Filesystem.DenyWrite, []string{"/Volumes", "/work/tree-other"}) {
+		!slices.Equal(settings.Sandbox.Filesystem.DenyWrite, []string{"/runs/[1-9]*", "/runs/[1-9]*/**", "/repo/.git", home + "/go/pkg/mod", home, "/Volumes"}) ||
+		!slices.Equal(nestedSettings.Sandbox.Filesystem.DenyWrite, []string{"/runs/[1-9]*", "/runs/[1-9]*/**", "/repo/.git", home + "/go/pkg/mod", "/Volumes", "/work/tree-other"}) {
 		t.Errorf("claude write denials = %v and %v, %v", settings.Sandbox.Filesystem.DenyWrite, nestedSettings.Sandbox.Filesystem.DenyWrite, err)
 	}
 	var fallback sandboxSettings

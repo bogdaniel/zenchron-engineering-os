@@ -130,10 +130,14 @@ that exits successfully is therefore not reported as delivered work unless verif
 - The provider process gets the prompt on stdin. Codex runs under a permission profile built by the worker: the
   worktree is writable (read-only when the profile lacks `code.write`), the temporary directory is writable, network
   access is off, and home directories, mounted volumes, every checkout the worker serves, and the other runs'
-  worktrees are unreadable; the run's own worktree, the repository's Git metadata, and operator-listed read paths
-  are re-allowed. Codex is reported ready only after a self-test of that sandbox at worker start. Claude Code runs
+  worktrees are unreadable, including ones created after the run started; operator-listed read paths are re-allowed.
+  The agent runs Git against a read-only copy of only its run and base branches, and npm against a read-only
+  offline cache (see [Isolated Git worktrees](isolated-worktrees.md)). Codex is reported ready only after a self-test
+  of that sandbox at worker start. Claude Code runs
   without user settings or MCP servers and with file tools only, unless the profile has both `code.write` and
-  `tests.run` and the worker has Claude Code's sandbox backend: then it also gets Bash, forced into that sandbox with
+  `tests.run`, the worker runs on macOS with Seatbelt, and Claude Code's sandbox self-test passed after the worker
+  started (it runs after detection; until it passes, and after it fails until the worker restarts, runs get no Bash):
+  then it also gets Bash, forced into Claude Code's sandbox with
   the same rules, which refuses commands that cannot be sandboxed and refuses to start without a working sandbox.
   [Worker enrollment and project access](worker-enrollment-and-project-access.md) states the boundary by provider
   and operating system.
@@ -284,7 +288,7 @@ Worker settings:
 | `ZENCHRON_RUN_INACTIVITY_TIMEOUT` | `15m` | Longest silence while no tool is running |
 | `ZENCHRON_RUN_TOOL_TIMEOUT` | `45m` | Longest silence while a provider-started tool is running |
 | `ZENCHRON_VERIFY_TIMEOUT` | `30m` | Limit for all verification commands together |
-| `ZENCHRON_WORKTREES_ROOT` | user cache directory | Where run worktrees are created |
+| `ZENCHRON_WORKTREES_ROOT` | `/Library/Caches/zenchron-<uid>/worktrees` (macOS), `/var/tmp/zenchron-<uid>/worktrees` | Where run worktrees are created; must be outside home directories and checkouts |
 
 `zenchron-worker cleanup-worktrees` removes run worktrees that are not locked by a running attempt and contain no
 modified or untracked files. Run branches and their commits stay.
