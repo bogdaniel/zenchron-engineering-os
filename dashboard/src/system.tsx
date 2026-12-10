@@ -607,10 +607,10 @@ function SystemWorkspace({ section, source, onShowAudit, profileConflict, canUse
           {note('controller')}
         </PanelCard>
 
-        <PanelCard id="system-verification" className="system-preview-card" withBorder>
+        {section === 'settings' && <PanelCard id="system-verification" className="system-preview-card" withBorder>
           <SettingsHeading title="Execution & Verification" icon={<IconShieldCheck size={15} />} />
           <VerificationSettings designPreview={designPreview} />
-        </PanelCard>
+        </PanelCard>}
 
         <PanelCard id="system-preview-notifications" className="system-preview-card system-preview-notifications" withBorder>
           <SettingsHeading title="Notification Rules" icon={<IconBell size={15} />} />
