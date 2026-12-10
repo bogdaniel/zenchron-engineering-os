@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -214,6 +215,15 @@ func (config *workerConfig) processEnvironment(repository string) []string {
 		environment = append(environment, name+"="+value)
 	}
 	return environment
+}
+
+// repositoryEnvironment is the repository's own worker.json environment, without the worker's.
+func (config *workerConfig) repositoryEnvironment(repository string) map[string]string {
+	if config == nil {
+		return nil
+	}
+	settings, _ := config.settings(repository)
+	return maps.Clone(settings.Environment)
 }
 
 func (config *workerConfig) readPaths(repository string) []string {
