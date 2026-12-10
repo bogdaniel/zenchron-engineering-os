@@ -45,3 +45,12 @@ func TestValidAttemptPhasesRejectsUnknownRepeatedAndNegative(t *testing.T) {
 		}
 	}
 }
+
+// A reporter built without a clock still times phases (the zero value reads the wall clock).
+func TestZeroAttemptClockReadsTheWallClock(t *testing.T) {
+	var clock attemptClock
+	clock.enter(workerapi.PhaseVerification)
+	if phases := clock.finish(); len(phases) != 1 || phases[0].Seconds < 0 {
+		t.Fatalf("phases = %#v", phases)
+	}
+}
