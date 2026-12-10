@@ -44,12 +44,25 @@ func TestDeclaredVerificationRequirementsAreReadStrictlyFromTheCommit(t *testing
 		"unknown field":       `{"requires":[],"lower_isolation":true}`,
 		"oversize":            `{"requires":[]}` + strings.Repeat(" ", maxVerificationRequirementsBytes),
 		"malformed":           `{"requires":`,
+		"trailing content":    `{"requires":[]} {"requires":[]}`,
 	} {
 		bad := commit(map[string]string{verificationRequirementsFile: content})
 		if _, err := declaredVerificationRequirements(ctx, repository, bad); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}
+	// A directory at the declaration path is not a declaration and fails closed.
+	if err := os.Remove(filepath.Join(repository, verificationRequirementsFile)); err != nil {
+		t.Fatal(err)
+	}
+	directory := commit(map[string]string{verificationRequirementsFile + "/inner": "x"})
+	if _, err := declaredVerificationRequirements(ctx, repository, directory); err == nil {
+		t.Fatal("a directory at the declaration path was accepted")
+	}
+	if err := os.RemoveAll(filepath.Join(repository, verificationRequirementsFile)); err != nil {
+		t.Fatal(err)
+	}
+	commit(map[string]string{verificationRequirementsFile: "{}"})
 	// A symlink to a host file is a blob holding the link text, never the host file's content.
 	if err := os.Remove(filepath.Join(repository, verificationRequirementsFile)); err != nil {
 		t.Fatal(err)

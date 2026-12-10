@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,6 +52,9 @@ func declaredVerificationRequirements(ctx context.Context, worktree, commit stri
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&declared); err != nil {
 		return nil, fmt.Errorf("%s is not valid: %w", verificationRequirementsFile, err)
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return nil, fmt.Errorf("%s must contain one JSON object", verificationRequirementsFile)
 	}
 	for _, requirement := range declared.Requires {
 		if requirement != requirementLoopbackListener {
