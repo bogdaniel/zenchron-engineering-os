@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -63,6 +64,9 @@ type projectRecord struct {
 	LastSeen   time.Time `json:"last_seen"`
 	// Verification is the worker's verify-command setup for this checkout; empty when the worker does not report it.
 	Verification string `json:"verification,omitempty"`
+	// VerificationEnvironments are the environments the worker reports it can verify this checkout in (#873); nil when
+	// it does not report them.
+	VerificationEnvironments []string `json:"verification_environments,omitempty"`
 }
 
 type workerStatus struct {
@@ -551,7 +555,8 @@ func (registry *workerRegistry) heartbeat(w http.ResponseWriter, r *http.Request
 		registry.projects[key] = projectRecord{
 			ID: project.ID, Name: project.Name, Branch: project.Branch, GitRemote: project.Remote,
 			Head: reportedHead(project.Head), WorkerID: id, WorkerName: request.Name, LastSeen: now,
-			Verification: reportedVerification(project.Verification),
+			Verification:             reportedVerification(project.Verification),
+			VerificationEnvironments: reportedVerificationEnvironments(project.VerificationEnvironments),
 		}
 	}
 	registered := make([]projectRecord, 0, len(request.Projects))
@@ -669,6 +674,21 @@ func reportedHead(head string) string {
 }
 
 // reportedVerification keeps only the two values a worker may report; anything else is treated as not reported.
+// reportedVerificationEnvironments keeps the known environments a worker reports, nil when it reports none at all.
+func reportedVerificationEnvironments(values []string) []string {
+	if values == nil {
+		return nil
+	}
+	known := []string{}
+	for _, value := range values {
+		if (value == workerapi.VerificationEnvironmentHostConfined || value == workerapi.VerificationEnvironmentVM) &&
+			!slices.Contains(known, value) {
+			known = append(known, value)
+		}
+	}
+	return known
+}
+
 func reportedVerification(value string) string {
 	if value == workerapi.VerificationSetupConfigured || value == workerapi.VerificationSetupMissing {
 		return value

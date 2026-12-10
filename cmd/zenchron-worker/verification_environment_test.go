@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -107,5 +108,23 @@ func TestVerificationPreferenceStaysWithinTheWorkerCeiling(t *testing.T) {
 	config.Repositories["github.com/acme/none"] = repositoryConfig{}
 	if vm, err := config.verificationVMFor("github.com/acme/none", workerapi.VerificationEnvironmentVM); vm != nil || err != nil {
 		t.Fatalf("VM requirement without verify commands = %v, %v; want nothing required", vm, err)
+	}
+}
+
+// #873: a worker reports the environments it can verify each repository in, so unmet policies are refused before
+// dispatch. A VM is listed only when its image is usable on this machine.
+func TestVerificationEnvironmentsReportsWhatThisWorkerCanVerifyIn(t *testing.T) {
+	config := &workerConfig{Repositories: map[string]repositoryConfig{
+		"github.com/acme/vm": {Verify: [][]string{{"true"}}, VerificationVM: &verificationVM{Image: filepath.Join(t.TempDir(), "missing")}},
+	}}
+	environments := config.verificationEnvironments("github.com/acme/vm")
+	if slices.Contains(environments, workerapi.VerificationEnvironmentVM) {
+		t.Fatalf("environments = %q: a VM whose image is missing was offered", environments)
+	}
+	if hostConfined := slices.Contains(environments, workerapi.VerificationEnvironmentHostConfined); hostConfined != (runtime.GOOS == "darwin") {
+		t.Fatalf("environments = %q on %s", environments, runtime.GOOS)
+	}
+	if environments == nil {
+		t.Fatal("a reporting worker must send an empty list, not nil, when it can verify nowhere")
 	}
 }

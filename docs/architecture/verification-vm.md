@@ -205,9 +205,13 @@ flowchart LR
   and never falls back: a required VM the worker has not configured for the repository, and host confinement on a
   platform without the sandbox, such as Linux today (#872). The control plane cannot change worker commands,
   images, paths or permissions.
+- Workers report, per repository, the environments they can verify in now (`verification_environments`:
+  `host_confined` when the sandbox exists, `isolated_vm` when the configured image is usable). When a run's frozen
+  preference is not among them, the control plane refuses the run before dispatch with the reason, so it never
+  starts. A worker that reports nothing, an older release, still refuses an unmet preference itself at
+  verification. Verify with `go test ./cmd/zenchron -run TestUnmeetableVerificationPreferenceIsRefusedBeforeDispatch`.
 - Still to do: capability-driven Auto from declared test requirements (for example, listener tests choose a VM),
-  check groups, Delivery Report environment rows, per-product defaults, and refusing a run before dispatch when the
-  policy and the worker's reported capabilities conflict. Today such a conflict fails at the worker.
+  check groups and per-product defaults.
 - Verify with `go test ./cmd/zenchron -run TestVerificationPolicy -count=1`,
   `go test ./cmd/zenchron-worker -run TestVerificationPreference -count=1` and
   `cd dashboard && npm run test:e2e -- e2e/verification-settings.spec.ts`.

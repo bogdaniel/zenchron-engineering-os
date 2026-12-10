@@ -111,6 +111,9 @@ type Project struct {
 	// Verification is "configured" or "missing": whether this worker has verify commands for the repository (#703).
 	// Empty means an older worker that does not say.
 	Verification string `json:"verification,omitempty"`
+	// VerificationEnvironments are the environments this worker can verify the repository in (#873):
+	// host_confined and isolated_vm. Nil means an older worker that does not say.
+	VerificationEnvironments []string `json:"verification_environments,omitempty"`
 }
 
 const (

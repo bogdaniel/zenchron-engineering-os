@@ -246,7 +246,8 @@ func wireProjects(projects []discoveredProject, config *workerConfig) []workerap
 			verification = workerapi.VerificationSetupConfigured
 		}
 		wire = append(wire, workerapi.Project{ID: project.ID, Name: project.Name, Branch: project.Branch, Remote: project.Remote,
-			Head: project.Head, Verification: verification})
+			Head: project.Head, Verification: verification,
+			VerificationEnvironments: config.verificationEnvironments(project.Remote)})
 	}
 	return wire
 }
