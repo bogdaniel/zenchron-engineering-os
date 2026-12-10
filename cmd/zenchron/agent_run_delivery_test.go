@@ -655,7 +655,9 @@ func TestRunLeaseRecoversAfterRestartAndFailsWhenAttemptsAreUsedUp(t *testing.T)
 		item.LeaseUntil = time.Now().Add(-time.Second)
 		restarted.items[run.ID] = item
 	}
-	for attempt := 3; attempt <= maxAgentRunAttempts; attempt++ {
+	// #73: lost leases are infrastructure interruptions, so the run fails only after both budgets are used.
+	claims := maxAgentRunAttempts + maxInfrastructureInterruptions
+	for attempt := 3; attempt <= claims; attempt++ {
 		expireLease()
 		if next := harness.claim(); next.Attempts != attempt {
 			t.Fatalf("claim = attempt %d, want %d", next.Attempts, attempt)
@@ -669,7 +671,8 @@ func TestRunLeaseRecoversAfterRestartAndFailsWhenAttemptsAreUsedUp(t *testing.T)
 	failed := restarted.items[run.ID]
 	restarted.mu.Unlock()
 	if failed.Status != "failed" || failed.Error != "worker lease expired" || failed.TerminationReason != workerapi.TerminationLeaseLost ||
-		failed.Attempts != maxAgentRunAttempts || len(failed.AttemptLog) != maxAgentRunAttempts {
+		failed.Attempts != claims || len(failed.AttemptLog) != claims ||
+		failed.InfrastructureInterruptions != maxInfrastructureInterruptions {
 		t.Fatalf("run after its attempts were used up = %#v", failed)
 	}
 	if response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/cancel", ""); response.Code != http.StatusConflict {

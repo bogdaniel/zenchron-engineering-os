@@ -18,12 +18,15 @@ import (
 )
 
 const (
-	agentRunLease             = 3 * time.Minute
-	maxAgentRunAttempts       = 3
-	maxAgentRunDiffSize       = 128 << 10
-	maxAgentRunStateFileSize  = 64 << 20
-	maxIssueContextSize       = 12_000
-	runAdmissionPausedMessage = "run admission is paused for a managed release transition"
+	agentRunLease       = 3 * time.Minute
+	maxAgentRunAttempts = 3
+	// maxInfrastructureInterruptions bounds the claims a run may lose to its provider or worker without them counting
+	// as implementation attempts (#73).
+	maxInfrastructureInterruptions = 3
+	maxAgentRunDiffSize            = 128 << 10
+	maxAgentRunStateFileSize       = 64 << 20
+	maxIssueContextSize            = 12_000
+	runAdmissionPausedMessage      = "run admission is paused for a managed release transition"
 )
 
 // Publication outcomes are separate from the run status and from verification.
@@ -99,9 +102,12 @@ type agentRun struct {
 	Status          string      `json:"status"`
 	CancelRequested bool        `json:"cancel_requested,omitempty"`
 	Attempts        int         `json:"attempts"`
-	CreatedAt       time.Time   `json:"created_at"`
-	UpdatedAt       time.Time   `json:"updated_at"`
-	LeaseUntil      time.Time   `json:"-"`
+	// InfrastructureInterruptions counts claims lost to provider unavailability or an expired worker lease; they are
+	// included in Attempts but never in implementationAttempts.
+	InfrastructureInterruptions int       `json:"infrastructure_interruptions,omitempty"`
+	CreatedAt                   time.Time `json:"created_at"`
+	UpdatedAt                   time.Time `json:"updated_at"`
+	LeaseUntil                  time.Time `json:"-"`
 	// Publishing is set between a pushed result and GitHub's answer about the pull request. It is not
 	// persisted: after a restart an unanswered publication is a failed one that can be retried.
 	Publishing     bool              `json:"-"`
@@ -207,6 +213,22 @@ func (store *agentRunStore) update(runID string, change func(item *agentRun) (in
 }
 
 // closeAttempt records how the current attempt ended.
+// implementationAttempts are the claims charged to the run's attempt budget.
+func (item agentRun) implementationAttempts() int {
+	return item.Attempts - item.InfrastructureInterruptions
+}
+
+// interruptedByInfrastructure requeues a run whose claim ended for a reason outside its implementation, without
+// charging its attempt budget, while the interruption bound allows. It reports whether it did.
+func (item *agentRun) interruptedByInfrastructure() bool {
+	if item.InfrastructureInterruptions >= maxInfrastructureInterruptions {
+		return false
+	}
+	item.InfrastructureInterruptions++
+	item.requeue()
+	return true
+}
+
 func (item *agentRun) closeAttempt(now time.Time, status, reason string) {
 	if len(item.AttemptLog) == 0 || item.AttemptLog[len(item.AttemptLog)-1].FinishedAt != nil {
 		return
@@ -288,14 +310,16 @@ func validStoredAgentRun(item agentRun) bool {
 		(item.PullRequestURL == "" || (strings.HasPrefix(item.PullRequestURL, "https://github.com/") && item.PullRequestNumber > 0)) &&
 		(item.Status == "queued" || item.Status == "running" || item.Status == "succeeded" || item.Status == "failed" ||
 			item.Status == "cancelled") && (!item.CancelRequested || item.Status == "running") &&
-		item.Attempts >= 0 && item.Attempts <= maxAgentRunAttempts+1 &&
-		(item.Attempts <= maxAgentRunAttempts || item.PullRequestURL != "" && item.publicationAuthorized(item.CommitSHA)) &&
+		item.InfrastructureInterruptions >= 0 && item.InfrastructureInterruptions <= maxInfrastructureInterruptions &&
+		item.implementationAttempts() >= 0 && item.implementationAttempts() <= maxAgentRunAttempts+1 &&
+		(item.implementationAttempts() <= maxAgentRunAttempts ||
+			item.PullRequestURL != "" && item.publicationAuthorized(item.CommitSHA)) &&
 		!item.CreatedAt.IsZero() && !item.UpdatedAt.IsZero() &&
 		item.Profile != nil && validStoredAgentProfile(*item.Profile) && validAgentRunComments(item.ReviewComments) &&
 		validCommitSHA(item.BaseCommit) && validCommitSHA(item.StartCommit) && validCommitSHA(item.AdmitCommit) && (item.Repository == "" || validGitRemote(item.Repository)) &&
 		item.IssueNumber >= 0 && (item.BatchID == "" || validHexID(item.BatchID)) && len(item.IssueContext) <= maxIssueContextSize && len(item.IssueTitle) <= 300 &&
 		workerapi.ValidTerminationReason(item.TerminationReason) && workerapi.ValidVerification(item.Verification) &&
-		len(item.AttemptLog) <= maxAgentRunAttempts+1 && validPublication(item.Publication) &&
+		len(item.AttemptLog) <= maxAgentRunAttempts+1+maxInfrastructureInterruptions && validPublication(item.Publication) &&
 		validRunObservations(item.Checks, item.GitHubReviews) && len(item.CreatedBy) <= 100 &&
 		validPublicationAuthorizations(item.PublicationAuthorizations, item.Attempts) &&
 		(!item.PublishOnly || (item.Status == "queued" || item.Status == "running") && item.PullRequestEnabled &&
@@ -784,15 +808,19 @@ func (store *agentRunStore) recoverExpiredLocked(now time.Time) bool {
 	return changed
 }
 
-// expireLease ends an attempt whose worker stopped renewing it. Losing a worker is an infrastructure
-// failure, so the run is queued again until its attempts are used up.
+// expireLease ends an attempt whose worker stopped renewing it. Losing a worker is an infrastructure failure: the
+// run is queued again without charging its attempt budget while the interruption bound allows (#73), and after that
+// until its attempts are used up.
 func (item *agentRun) expireLease(now time.Time) {
 	item.LeaseUntil, item.UpdatedAt = time.Time{}, now
 	item.closeAttempt(now, "lease_expired", workerapi.TerminationLeaseLost)
+	publishOnly := item.PublishOnly
 	switch {
 	case item.CancelRequested:
 		item.Status, item.Error, item.CancelRequested, item.PublishOnly = "cancelled", "Worker stopped after cancellation was requested.", false, false
-	case item.Attempts >= maxAgentRunAttempts:
+	case item.interruptedByInfrastructure():
+		item.PublishOnly, item.UpdatedAt = publishOnly, now
+	case item.implementationAttempts() >= maxAgentRunAttempts:
 		item.Status, item.Error, item.TerminationReason, item.PublishOnly = "failed", "worker lease expired", workerapi.TerminationLeaseLost, false
 	default:
 		item.Status = "queued"

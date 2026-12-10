@@ -41,13 +41,16 @@ const (
 const (
 	TerminationCompleted    = "completed"
 	TerminationProviderExit = "provider_exit"
-	TerminationWallClock    = "wall_clock_timeout"
-	TerminationInactivity   = "inactivity_timeout"
-	TerminationToolTimeout  = "tool_timeout"
-	TerminationCancelled    = "cancelled"
-	TerminationLeaseLost    = "lease_lost"
-	TerminationVerification = "verification_failed"
-	TerminationWorkerError  = "worker_error"
+	// TerminationProviderUnavailable ends an attempt the provider refused for its own readiness (usage limit, rate
+	// limit, sign-in): no implementation was judged, so the attempt is not charged to the run (#73).
+	TerminationProviderUnavailable = "provider_unavailable"
+	TerminationWallClock           = "wall_clock_timeout"
+	TerminationInactivity          = "inactivity_timeout"
+	TerminationToolTimeout         = "tool_timeout"
+	TerminationCancelled           = "cancelled"
+	TerminationLeaseLost           = "lease_lost"
+	TerminationVerification        = "verification_failed"
+	TerminationWorkerError         = "worker_error"
 	// TerminationMergeConflict ends an integration run whose inputs could not be combined.
 	TerminationMergeConflict = "merge_conflict"
 )
@@ -66,7 +69,7 @@ func ValidTerminationReason(reason string) bool {
 	switch reason {
 	case "", TerminationCompleted, TerminationProviderExit, TerminationWallClock, TerminationInactivity,
 		TerminationToolTimeout, TerminationCancelled, TerminationLeaseLost, TerminationVerification,
-		TerminationWorkerError, TerminationMergeConflict:
+		TerminationWorkerError, TerminationMergeConflict, TerminationProviderUnavailable:
 		return true
 	default:
 		return false

@@ -147,7 +147,7 @@ func (store *workGraphStore) admit(graph *workGraph, unit *workUnit, runs map[st
 			unit.Failure += fmt.Sprintf(" The one recovery was not attempted because the %d-run stage budget was exhausted.", maxUnitRuns)
 		}
 	case unit.Kind == unitProduce && run.TerminationReason == workerapi.TerminationVerification && run.CommitSHA != "" &&
-		run.Attempts < maxAgentRunAttempts:
+		run.implementationAttempts() < maxAgentRunAttempts:
 		// A failing check is the most fixable failure there is: the producer gets the output and another pass of its
 		// run, within the same attempt budget as a review finding, instead of failing the graph with attempts unused.
 		detail := store.runs.verificationFailure(run.ID, run.Attempts)
@@ -322,8 +322,8 @@ const reviewUnable = "unable"
 
 func reviewInvocationRecoverable(run agentRun) bool {
 	switch run.TerminationReason {
-	case workerapi.TerminationProviderExit, workerapi.TerminationWallClock, workerapi.TerminationInactivity,
-		workerapi.TerminationToolTimeout:
+	case workerapi.TerminationProviderExit, workerapi.TerminationProviderUnavailable, workerapi.TerminationWallClock,
+		workerapi.TerminationInactivity, workerapi.TerminationToolTimeout:
 		return true
 	default:
 		return false
