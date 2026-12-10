@@ -679,8 +679,9 @@ func countMessages(messages []graphMessage, messageType string) int {
 	return count
 }
 
-// lastVerificationEnvironment is where the run's last attempt verified (#873): the attempt behind run.Verification,
-// so the row never pairs one attempt's status with another's environment. Nil when that attempt reported none.
+// lastVerificationEnvironment is where the run's last attempt verified (#873), so the row never pairs one attempt's
+// status with another's environment. Nil when the last attempt reported none, including a requeued or running attempt
+// whose verification status is carried over from an earlier one.
 func lastVerificationEnvironment(run agentRun) *workerapi.VerificationEnvironment {
 	if len(run.AttemptLog) == 0 {
 		return nil
