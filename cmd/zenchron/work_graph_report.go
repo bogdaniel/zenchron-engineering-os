@@ -302,9 +302,13 @@ type deliveryMeasurements struct {
 	RepeatedContexts    int    `json:"repeated_contexts"`
 	// AttemptsWithContextPack counts attempts that received a compiled ContextPack; ReusedContextPacks those whose
 	// knowledge sections were served from a pack compiled earlier for identical inputs, which is actual reuse (#819).
-	AttemptsWithContextPack int      `json:"attempts_with_context_pack"`
-	ReusedContextPacks      int      `json:"reused_context_packs"`
-	Unknown                 []string `json:"unknown"`
+	AttemptsWithContextPack int `json:"attempts_with_context_pack"`
+	ReusedContextPacks      int `json:"reused_context_packs"`
+	// StageSeconds sums the worker-measured attempt phases (workerapi.Phase*) over AttemptsWithPhases, plus
+	// queue_wait: each run's time from creation to its first claim (#276).
+	StageSeconds       map[string]float64 `json:"stage_seconds,omitempty"`
+	AttemptsWithPhases int                `json:"attempts_with_phases"`
+	Unknown            []string           `json:"unknown"`
 }
 
 // buildDeliveryReport computes the report from durable graph and run records. Missing run records retain their graph
@@ -429,6 +433,7 @@ func buildDeliveryReport(graph workGraph, runs map[string]agentRun, plan *object
 	}
 	measured.sumUsage(graph, runs)
 	measured.sumContext(graph, runs)
+	measured.sumStages(graph, runs)
 	slices.Sort(measured.Unknown)
 	report.Criteria = criteriaEvidence(graph, runs)
 	return report
