@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Backlog states of a leaf work item under a delegation that advances the backlog (#59, #269). They are derived on
@@ -36,6 +38,19 @@ type backlogEntry struct {
 	delegation *planDelegation
 	dueDate    string
 	item       objective
+	// blockedBy is the unfinished dependency; refusal is the delegating person's proposal error. Both are shown only
+	// to callers who may see them (listBacklog).
+	blockedBy string
+	refusal   string
+}
+
+// backlogRetryAfter is how long a refused automatic proposal waits before the next pass tries it again.
+const backlogRetryAfter = 5 * time.Minute
+
+// backlogRefusal is the last refused automatic proposal of an item.
+type backlogRefusal struct {
+	reason string
+	at     time.Time
 }
 
 // backlogEntries classifies every leaf item whose effective delegation advances the backlog, in priority order: due
@@ -94,14 +109,17 @@ func (store *workGraphStore) classifyBacklogEntry(entry *backlogEntry) {
 	}
 	refusal := store.backlogRefusals[item.ID]
 	store.mu.Unlock()
+	if time.Since(refusal.at) >= backlogRetryAfter {
+		refusal = backlogRefusal{}
+	}
 	if len(plans) > 0 {
 		entry.PlanRevision, entry.GraphID = latest.Revision, latest.GraphID
 		entry.State, entry.Reason = backlogPlannedState(latest, graphStatus)
 		return
 	}
-	switch blocker := store.unresolvedDependency(item); {
+	switch blocker := store.unresolvedDependencyID(item); {
 	case blocker != "":
-		entry.State, entry.Reason = backlogBlocked, "waits for "+blocker
+		entry.State, entry.Reason, entry.blockedBy = backlogBlocked, "waits for another work item", blocker
 	case delegation.Paused:
 		entry.State, entry.Reason = backlogDeferred, "the delegation is paused"
 	case len(delegation.RepositoryIDs) != 1:
@@ -109,8 +127,9 @@ func (store *workGraphStore) classifyBacklogEntry(entry *backlogEntry) {
 		entry.State, entry.Reason = backlogDeferred, "the delegation names several checkouts; plan this item by hand"
 	case !slices.Contains(delegation.WorkflowIDs, store.backlogWorkflow(item)):
 		entry.State, entry.Reason = backlogDeferred, "the item's workflow is not delegated; plan it by hand"
-	case refusal != "":
-		entry.State, entry.Reason = backlogDeferred, refusal
+	case refusal.reason != "":
+		entry.State, entry.Reason, entry.refusal = backlogDeferred,
+			"the last automatic proposal was refused; it is retried after "+backlogRetryAfter.String(), refusal.reason
 	default:
 		entry.State, entry.Reason = backlogEligible, "dependencies completed and no plan yet"
 	}
@@ -167,9 +186,9 @@ func (store *workGraphStore) advanceBacklog(base requestAccess) {
 		store.mu.Lock()
 		if refusal != "" {
 			if store.backlogRefusals == nil {
-				store.backlogRefusals = map[string]string{}
+				store.backlogRefusals = map[string]backlogRefusal{}
 			}
-			store.backlogRefusals[entry.ItemID] = refusal
+			store.backlogRefusals[entry.ItemID] = backlogRefusal{reason: refusal, at: time.Now()}
 		} else {
 			delete(store.backlogRefusals, entry.ItemID)
 		}
@@ -194,9 +213,14 @@ func (store *workGraphStore) proposeForBacklog(base requestAccess, entry backlog
 	if recorder.status != http.StatusCreated {
 		return 0, "automatic proposal refused: " + strings.TrimSpace(recorder.body.String())
 	}
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	return len(store.plans[entry.ItemID]), ""
+	// The created revision is the handler's answer, never re-read: a person may propose in between.
+	var created struct {
+		Revision int `json:"revision"`
+	}
+	if err := json.Unmarshal([]byte(recorder.body.String()), &created); err != nil || created.Revision < 1 {
+		return 0, "automatic proposal returned no revision"
+	}
+	return created.Revision, ""
 }
 
 // backlogWorkflow is the workflow a proposal for the item would compile: its nearest binding, then the product's.
@@ -228,9 +252,17 @@ func (store *workGraphStore) listBacklog(w http.ResponseWriter, r *http.Request)
 	}
 	entries := []backlogEntry{}
 	for _, entry := range store.backlogEntries(linked.ID) {
-		if store.objectives.visible(access, entry.item) {
-			entries = append(entries, entry)
+		if !store.objectives.visible(access, entry.item) {
+			continue
 		}
+		if dependency, exists := store.objectives.get(entry.blockedBy); exists && store.objectives.visible(access, dependency) {
+			entry.Reason = "waits for " + strconv.Quote(dependency.Title)
+		}
+		// The refusal was produced with the delegating person's rights; only they, or the local operator, read it.
+		if entry.refusal != "" && (!access.enforced || access.user == entry.delegation.DelegatedBy) {
+			entry.Reason += ": " + entry.refusal
+		}
+		entries = append(entries, entry)
 	}
 	writeJSON(w, http.StatusOK, entries)
 }
@@ -242,8 +274,8 @@ type bodyRecorder struct {
 }
 
 func (recorder *bodyRecorder) Write(body []byte) (int, error) {
-	if recorder.body.Len() < 1024 {
-		recorder.body.Write(body[:min(len(body), 1024-recorder.body.Len())])
+	if recorder.body.Len() < maxJSONRequestBody {
+		recorder.body.Write(body[:min(len(body), maxJSONRequestBody-recorder.body.Len())])
 	}
 	return recorder.statusRecorder.Write(body)
 }

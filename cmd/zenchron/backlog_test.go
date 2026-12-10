@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -137,5 +138,58 @@ func TestBacklogLeavesFailedPlansToAPerson(t *testing.T) {
 		if state, reason := backlogPlannedState(test.plan, test.graphStatus); state != test.want || reason == "" {
 			t.Errorf("%s = %s %q, want %s", name, state, reason, test.want)
 		}
+	}
+}
+
+// A refused automatic proposal is retried after backlogRetryAfter, and its text, produced with the delegating
+// person's rights, is shown only to that person (#883 review).
+func TestBacklogRefusalIsRetriedAndShownOnlyToTheDelegator(t *testing.T) {
+	harness := newGraphHarness(t)
+	flow := saveCompilableWorkflow(t, harness, "Backlog flow")
+	products := harness.store.graphs.objectives.products
+	products.workflows = harness.store.graphs.workflows
+	productID := strings.Repeat("d", 32)
+	now := time.Now().UTC()
+	products.mu.Lock()
+	products.items[productID] = product{ID: productID, Name: "Shop", RepositoryIDs: []string{testProjectID},
+		AccessRepositories: map[string]string{testProjectID: "github.com/acme/platform"}, DefaultWorkflowID: flow.ID, CreatedAt: now, UpdatedAt: now,
+		Delegation: &planDelegation{DelegatedBy: "owner", DelegatedAt: now, WorkflowIDs: []string{flow.ID},
+			AgentIDs: []string{harness.profile.ID}, RepositoryIDs: []string{testProjectID}, MaxParallel: 1,
+			MaxPlansPerItem: 1, MaxRunsPerMonth: 10, AdvanceBacklog: true, MaxActiveItems: 1}}
+	products.mu.Unlock()
+	objectives := harness.store.graphs.objectives
+	itemID := strings.Repeat("e", 32)
+	objectives.mu.Lock()
+	objectives.items[itemID] = objective{ID: itemID, Title: "Schema", Kind: "task", ProductID: productID,
+		Status: "on_track", CreatedAt: now, UpdatedAt: now, Revision: 1}
+	objectives.mu.Unlock()
+	graphs := harness.store.graphs
+	refuse := func(at time.Time) {
+		graphs.mu.Lock()
+		graphs.backlogRefusals = map[string]backlogRefusal{itemID: {reason: "secret checkout detail", at: at}}
+		graphs.mu.Unlock()
+	}
+	read := func(user string) backlogEntry {
+		access := requestAccess{enforced: true, user: user, repositories: []string{"github.com/acme/platform"}}
+		response := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/products/"+productID+"/backlog", nil)
+		request.SetPathValue("id", productID)
+		graphs.listBacklog(response, withRequestAccess(request, access))
+		var entries []backlogEntry
+		if err := json.NewDecoder(response.Body).Decode(&entries); err != nil || len(entries) != 1 {
+			t.Fatalf("backlog for %s: HTTP %d %v %d entries", user, response.Code, err, len(entries))
+		}
+		return entries[0]
+	}
+	refuse(time.Now())
+	if viewer := read("viewer"); viewer.State != backlogDeferred || strings.Contains(viewer.Reason, "secret") {
+		t.Fatalf("viewer sees %#v", viewer)
+	}
+	if owner := read("owner"); !strings.Contains(owner.Reason, "secret checkout detail") {
+		t.Fatalf("delegator sees %#v", owner)
+	}
+	refuse(time.Now().Add(-backlogRetryAfter))
+	if retried := read("owner"); retried.State != backlogEligible {
+		t.Fatalf("after the retry delay = %#v, want eligible again", retried)
 	}
 }

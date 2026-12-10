@@ -300,6 +300,16 @@ func (store *workGraphStore) resolveDecision(w http.ResponseWriter, r *http.Requ
 
 // unresolvedDependency names the first dependency of item that is not completed, or returns "". Plans are proposed
 // and approved only for items whose dependencies are done, so readiness is enforced here, not only displayed.
+// unresolvedDependencyID returns the id of the first dependency that is not completed, or "".
+func (store *workGraphStore) unresolvedDependencyID(item objective) string {
+	for _, id := range item.DependsOn {
+		if dependency, exists := store.objectives.get(id); !exists || dependency.Status != "completed" {
+			return id
+		}
+	}
+	return ""
+}
+
 func (store *workGraphStore) unresolvedDependency(item objective) string {
 	for _, id := range item.DependsOn {
 		dependency, exists := store.objectives.get(id)

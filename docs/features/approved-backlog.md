@@ -35,7 +35,10 @@ flowchart LR
   delegation is the nearest one on the item or its ancestors, otherwise the product's. Recording an item, importing
   an issue or having a plan-approval delegation authorizes nothing. `advance_backlog` requires `max_active_items` (1
   to 20), and the reverse.
-- States, computed on every pass from durable records, so a control-plane or worker restart loses nothing:
+- States, computed on every pass from durable records. A refused automatic proposal is the one in-memory exception: the
+  item is deferred and retried five minutes later, or on the first pass after a restart. The refusal text was produced
+  with the delegating person's rights, so only that person (or the local operator) sees it. Other viewers see that a
+  proposal was refused and when it is retried.
   - `completed`
   - `active`: a plan is planning, proposed, executing, or completed and waiting for publication and an authorized
     merge.
