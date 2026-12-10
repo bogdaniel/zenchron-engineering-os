@@ -21,7 +21,7 @@ const baseMeasurements = { unit_count: 1, run_count: 1, attempt_count: 2, failed
   remediation_passes: 0, decisions_requested: 0, decisions_resolved: 0, human_actions: 1, human_actions_complete: false,
   max_concurrency: 1, runs_with_usage: 0, runs_with_cost: 0 };
 
-async function openReport(page: Page, measurements: Record<string, unknown>) {
+async function openReport(page: Page, measurements: Record<string, unknown>, units: unknown[] = []) {
   await page.route('**/api/v1/**', (route) => route.fulfill(json([])));
   await page.route('**/api/v1/auth/session', (route) => route.fulfill(json({ authenticated: true, local: true, login: 'E2E' })));
   await page.route('**/healthz', (route) => route.fulfill(json({ status: 'ok' })));
@@ -30,7 +30,7 @@ async function openReport(page: Page, measurements: Record<string, unknown>) {
   await page.route(`**/api/v1/objectives/${objectiveID}/plans`, (route) => route.fulfill(json([plan])));
   await page.route(`**/api/v1/work-graphs/${graphID}/report`, (route) => route.fulfill(json({
     graph_id: graphID, graph_revision: 3, objective_id: objectiveID, objective_title: objective.title, plan_revision: 1,
-    status: 'completed', units: [], handoffs: [], decisions: [], outstanding_steps: [],
+    status: 'completed', units, handoffs: [], decisions: [], outstanding_steps: [],
     measurements: { ...baseMeasurements, ...measurements } })));
   await page.goto(`/?mode=live&objective=${objectiveID}#objectives`);
   await page.getByRole('tab', { name: 'Plan', exact: true }).click();
@@ -56,4 +56,15 @@ test('delivery report says time by stage is unknown when no attempt reported pha
   await expect(report.getByRole('term').filter({ hasText: /^Time by stage$/ })).toBeVisible();
   await expect(report.getByRole('definition').filter({ hasText: /^Unknown$/ }).first()).toBeVisible();
   await expect(report).toContainText('Unknown or incomplete: time by stage');
+});
+
+// #873: each run row shows where its verification ran and the policy that chose it.
+test('delivery report shows the verification environment of each run', async ({ page }) => {
+  const report = await openReport(page, { attempts_with_phases: 0, unknown: ['attempt_phase_seconds'] }, [{
+    key: 'integrate', kind: 'integrate', agent_name: '', state: 'completed', run_ids: ['55'.repeat(16)], attempts: 1,
+    providers: ['zenchron-merge'], executions: [{ run_id: '55'.repeat(16), updated_at: now, status: 'succeeded', attempts: 1,
+      verification: 'passed', verification_environment: { kind: 'isolated_vm', platform: 'darwin/arm64',
+        image: 'zenchron-verify-3', cpus: 2, memory_mib: 2048 }, verification_policy: 'repository isolated_vm' }] }]);
+  await expect(report.locator('.objective-delivery-run')).toContainText(
+    'Verification ran in an isolated VM · zenchron-verify-3 · 2 CPUs, 2048 MiB · darwin/arm64 · policy: repository isolated_vm');
 });
