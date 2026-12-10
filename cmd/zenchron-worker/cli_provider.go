@@ -59,6 +59,9 @@ type cliProvider struct {
 	reason               string
 	sandboxVerified      bool
 	commandSandboxProven bool
+	// unavailableUntil holds the provider unready after it refused a run for its own readiness (#73).
+	unavailableUntil  time.Time
+	unavailableReason string
 }
 
 // cliEvent is one provider output line normalized to what the run lifecycle understands.
@@ -240,6 +243,9 @@ func (provider *cliProvider) setReadiness(ready, sandboxVerified bool, reason st
 }
 
 func (provider *cliProvider) readyForRuns() bool {
+	if provider.unavailableHold(time.Now()) != "" {
+		return false
+	}
 	provider.readinessMu.RLock()
 	defer provider.readinessMu.RUnlock()
 	return provider.ready
@@ -250,6 +256,9 @@ func (provider *cliProvider) status(ctx context.Context) workerapi.ProviderStatu
 	provider.readinessMu.RLock()
 	ready, reason := provider.ready, provider.reason
 	provider.readinessMu.RUnlock()
+	if hold := provider.unavailableHold(time.Now()); hold != "" {
+		ready, reason = false, hold
+	}
 	return workerapi.ProviderStatus{ID: provider.id, Version: provider.version, Ready: ready,
 		Reason: reason, SandboxedCommands: ready && provider.sandboxesCommands()}
 }
@@ -466,7 +475,11 @@ func (session *cliSession) result(ctx context.Context, waitErr error, stderr str
 		return result, ctx.Err()
 	case session.failure != "":
 		result.reason = workerapi.TerminationProviderExit
-		return result, providerFailure{message: session.failure}
+		failure := providerFailure{message: session.failure}
+		if until, unavailable := providerUnavailableUntil(session.failure, time.Now()); unavailable {
+			result.reason, failure.unavailableUntil = workerapi.TerminationProviderUnavailable, until
+		}
+		return result, failure
 	case waitErr != nil:
 		result.reason = workerapi.TerminationProviderExit
 		return result, fmt.Errorf("provider exited: %w: %s", waitErr, stderr)
@@ -535,6 +548,10 @@ func truncateText(value string, limit int) string {
 
 // providerFailure is a failure the provider itself reported, such as an exhausted usage limit; its message is what the
 // operator needs to see on the run, not only in the event log.
-type providerFailure struct{ message string }
+type providerFailure struct {
+	message string
+	// unavailableUntil is set when the provider refused for its own readiness rather than the task.
+	unavailableUntil time.Time
+}
 
 func (failure providerFailure) Error() string { return "provider reported failure: " + failure.message }

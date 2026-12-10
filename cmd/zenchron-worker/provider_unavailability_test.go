@@ -1,0 +1,46 @@
+package main
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func TestProviderUnavailableUntilClassifiesReadinessRefusals(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	cases := []struct {
+		message   string
+		wantOK    bool
+		wantUntil time.Time
+	}{
+		{"Claude AI usage limit reached|1800003600", true, time.Unix(1_800_003_600, 0)},
+		{"You've hit your usage limit. Try again later.", true, now.Add(providerUnavailableBackoff)},
+		{"429 Too Many Requests: rate limit exceeded", true, now.Add(providerUnavailableBackoff)},
+		{"Not logged in · Please run /login", true, now.Add(providerUnavailableBackoff)},
+		{"Claude AI usage limit reached|1700000000", true, now.Add(providerUnavailableBackoff)}, // reset in the past
+		{"Claude AI usage limit reached|9999999999", true, now.Add(maxProviderUnavailableHold)}, // capped
+		{"error_max_turns", false, time.Time{}},
+		{"the tests failed in parser_test.go", false, time.Time{}},
+	}
+	for _, test := range cases {
+		until, ok := providerUnavailableUntil(test.message, now)
+		if ok != test.wantOK || !until.Equal(test.wantUntil) {
+			t.Errorf("%q = %v %v, want %v %v", test.message, until, ok, test.wantUntil, test.wantOK)
+		}
+	}
+}
+
+// A held provider reports itself unready, so the control plane hands it no run, and is ready again once the hold
+// passes.
+func TestHeldProviderIsUnreadyUntilTheHoldPasses(t *testing.T) {
+	provider := &cliProvider{id: "codex", ready: true, sandboxVerified: true}
+	provider.holdUnavailable(time.Now().Add(time.Hour), "usage limit reached")
+	if status := provider.status(context.Background()); status.Ready || provider.readyForRuns() ||
+		status.Reason == "" {
+		t.Fatalf("held provider status = %#v", status)
+	}
+	provider.holdUnavailable(time.Now().Add(-time.Second), "usage limit reached")
+	if status := provider.status(context.Background()); !status.Ready || !provider.readyForRuns() {
+		t.Fatalf("provider after its hold = %#v", status)
+	}
+}
