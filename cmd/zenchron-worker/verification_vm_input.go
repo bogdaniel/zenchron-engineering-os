@@ -264,7 +264,7 @@ const (
 	moduleDownloadAttempts = 2
 )
 
-// moduleSourceClient probes the module sources with its own bound, never sharing http.DefaultClient's state (#871).
+// moduleSourceClient probes the module sources with its own timeout, unaffected by changes to http.DefaultClient (#871).
 var moduleSourceClient = &http.Client{Timeout: moduleSourceProbeTimeout}
 
 // probeModuleSources asks the proxy and the checksum database for a fixed, candidate-independent URL. An error means
