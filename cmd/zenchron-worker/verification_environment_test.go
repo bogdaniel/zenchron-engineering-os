@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -17,12 +18,12 @@ func TestVerificationEnvironmentReportsTheConfiguredEnvironment(t *testing.T) {
 		"github.com/acme/host": {Verify: [][]string{{"go", "vet", "./..."}}},
 		"github.com/acme/none": {},
 	}}
-	vm := config.verificationEnvironment("github.com/acme/vm")
+	vm := config.verificationEnvironment("github.com/acme/vm", config.verificationVM("github.com/acme/vm"))
 	if vm == nil || vm.Kind != workerapi.VerificationEnvironmentVM || vm.Image != "zenchron-verify-3" || vm.CPUs != defaultVMCPUs ||
 		vm.MemoryMiB != defaultVMMemoryMiB || vm.Platform != runtime.GOOS+"/"+runtime.GOARCH || !vm.Valid() {
 		t.Fatalf("VM environment = %#v", vm)
 	}
-	host := config.verificationEnvironment("github.com/acme/host")
+	host := config.verificationEnvironment("github.com/acme/host", nil)
 	want := workerapi.VerificationEnvironmentUnconfined
 	if runtime.GOOS == "darwin" {
 		want = workerapi.VerificationEnvironmentHostConfined
@@ -30,7 +31,7 @@ func TestVerificationEnvironmentReportsTheConfiguredEnvironment(t *testing.T) {
 	if host == nil || host.Kind != want || host.Image != "" || !host.Valid() {
 		t.Fatalf("host environment = %#v, want %s", host, want)
 	}
-	if none := config.verificationEnvironment("github.com/acme/none"); none != nil {
+	if none := config.verificationEnvironment("github.com/acme/none", nil); none != nil {
 		t.Fatalf("environment without verify commands = %#v", none)
 	}
 }
@@ -76,5 +77,35 @@ func TestUnavailableVMReportsNoVerificationEnvironment(t *testing.T) {
 		result.VerificationEnvironment != nil || result.Verification == workerapi.VerificationPassed {
 		t.Fatalf("result with an unavailable VM = status %q reason %q environment %#v verification %q",
 			result.Status, result.TerminationReason, result.VerificationEnvironment, result.Verification)
+	}
+}
+
+// #873: the policy's preference is honored only within this worker's configuration, never by falling back.
+func TestVerificationPreferenceStaysWithinTheWorkerCeiling(t *testing.T) {
+	config := &workerConfig{Repositories: map[string]repositoryConfig{
+		"github.com/acme/vm":   {Verify: [][]string{{"true"}}, VerificationVM: &verificationVM{Image: "/images/zenchron-verify-3"}},
+		"github.com/acme/host": {Verify: [][]string{{"true"}}},
+	}}
+	if vm, err := config.verificationVMFor("github.com/acme/vm", "auto"); err != nil || vm == nil {
+		t.Fatalf("auto with a configured VM = %v, %v", vm, err)
+	}
+	if vm, err := config.verificationVMFor("github.com/acme/host", workerapi.VerificationEnvironmentVM); vm != nil ||
+		!errors.Is(err, errVerificationVMUnavailable) {
+		t.Fatalf("a required VM this worker lacks = %v, %v; want an unavailable error, not the host", vm, err)
+	}
+	vm, err := config.verificationVMFor("github.com/acme/vm", workerapi.VerificationEnvironmentHostConfined)
+	if runtime.GOOS == "darwin" && (vm != nil || err != nil) {
+		t.Fatalf("host-confined on macOS = %v, %v", vm, err)
+	}
+	if runtime.GOOS != "darwin" && !errors.Is(err, errVerificationSandboxUnavailable) {
+		t.Fatalf("host-confined without a sandbox = %v; want an error, never unconfined verification", err)
+	}
+	if _, err := config.verificationVMFor("github.com/acme/vm", "anything"); err == nil {
+		t.Fatal("an unknown preference was accepted")
+	}
+	// A repository without verify commands verifies nothing, so no environment is required of its worker.
+	config.Repositories["github.com/acme/none"] = repositoryConfig{}
+	if vm, err := config.verificationVMFor("github.com/acme/none", workerapi.VerificationEnvironmentVM); vm != nil || err != nil {
+		t.Fatalf("VM requirement without verify commands = %v, %v; want nothing required", vm, err)
 	}
 }

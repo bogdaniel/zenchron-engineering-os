@@ -290,7 +290,7 @@ test('local Settings section shares the preview cards and marks its navigation a
 
   await expect(page.locator('.system-tabs a.active')).toHaveText(/Settings/);
   await expect(page.locator('.system-config-nav a[aria-current="location"]')).toHaveText('Organization Profile');
-  await expect(page.locator('.system-preview-settings-grid > .system-preview-card')).toHaveCount(8);
+  await expect(page.locator('.system-preview-settings-grid > .system-preview-card')).toHaveCount(9); // #873 adds Execution & Verification to Settings
   await expect(page.locator('.system-preview-service-grid')).toHaveCount(0);
   await expect(page).toHaveScreenshot('settings-mock-desktop.png', { animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 844 });

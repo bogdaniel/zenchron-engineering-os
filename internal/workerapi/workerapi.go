@@ -234,6 +234,9 @@ type AgentRunCommand struct {
 	Repository string `json:"repository,omitempty"`
 	// PublishCommit, when set, is the only commit this attempt may push: the reviewed candidate.
 	PublishCommit string `json:"publish_commit,omitempty"`
+	// VerificationPreference is the policy's request for this run's verification environment (#873): auto,
+	// host_confined or isolated_vm. The worker honors it within its own configuration and never falls back.
+	VerificationPreference string `json:"verification_preference,omitempty"`
 	// PublishOnly pushes the previously completed candidate without re-running its agent or integration.
 	PublishOnly bool `json:"publish_only,omitempty"`
 	// Merge makes this an integration run: the worker combines these local branches in order instead of

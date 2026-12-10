@@ -1,0 +1,209 @@
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
+)
+
+// Verification preferences (#873). A preference is a request within the worker's own ceiling: the workstation's
+// worker.json decides which environments exist, and a run that needs one its worker lacks fails before verification
+// instead of falling back.
+const (
+	verificationAuto = "auto"
+	verificationHost = workerapi.VerificationEnvironmentHostConfined
+	verificationVM   = workerapi.VerificationEnvironmentVM
+	// verificationInherit is a repository without its own preference.
+	verificationInherit = "inherit"
+
+	verificationSettingsFileName = "verification-settings.json"
+	maxVerificationHistory       = 50
+)
+
+// verificationSettings is the revisioned, audited verification policy: whether isolated VMs may be used at all, the
+// default preference, and per-repository (project id) overrides.
+type verificationSettings struct {
+	Revision          int                          `json:"revision"`
+	VMEnabled         bool                         `json:"vm_enabled"`
+	DefaultPreference string                       `json:"default_preference"`
+	Repositories      map[string]string            `json:"repositories,omitempty"`
+	UpdatedBy         string                       `json:"updated_by,omitempty"`
+	UpdatedAt         time.Time                    `json:"updated_at,omitzero"`
+	History           []verificationSettingsChange `json:"history,omitempty"`
+}
+
+// verificationSettingsChange is one audited revision.
+type verificationSettingsChange struct {
+	Revision int       `json:"revision"`
+	By       string    `json:"by"`
+	At       time.Time `json:"at"`
+	Summary  string    `json:"summary"`
+}
+
+// defaultVerificationSettings keeps today's behaviour until someone saves a policy: VMs allowed where a worker
+// configured one, chosen automatically.
+func defaultVerificationSettings() verificationSettings {
+	return verificationSettings{VMEnabled: true, DefaultPreference: verificationAuto}
+}
+
+func validVerificationPreference(preference string, repository bool) bool {
+	return preference == verificationAuto || preference == verificationHost || preference == verificationVM ||
+		repository && preference == verificationInherit
+}
+
+// effective resolves a repository's preference and says why.
+func (settings verificationSettings) effective(projectID string) (string, string) {
+	preference, source := settings.Repositories[projectID], "repository"
+	if preference == "" || preference == verificationInherit {
+		preference, source = cmp.Or(settings.DefaultPreference, verificationAuto), "organization default"
+	}
+	if !settings.VMEnabled && preference == verificationAuto {
+		return verificationHost, source + " auto, with isolated VMs disabled"
+	}
+	return preference, source + " " + preference
+}
+
+type verificationSettingsStore struct {
+	mu       sync.RWMutex
+	path     string
+	settings verificationSettings
+}
+
+func openVerificationSettingsStore(productsPath string) (*verificationSettingsStore, error) {
+	store := &verificationSettingsStore{settings: defaultVerificationSettings()}
+	if productsPath == "" {
+		return store, nil
+	}
+	store.path = filepath.Join(filepath.Dir(productsPath), verificationSettingsFileName)
+	var saved verificationSettings
+	exists, err := loadStateFile(store.path, &saved)
+	if err != nil {
+		return nil, fmt.Errorf("load verification settings: %w", err)
+	}
+	if exists {
+		problem := saved.problem()
+		if saved.Revision < 1 {
+			problem = "revision must be at least 1"
+		}
+		if problem != "" {
+			return nil, fmt.Errorf("load verification settings: invalid state: %s", problem)
+		}
+		store.settings = saved
+	}
+	return store, nil
+}
+
+func (settings verificationSettings) problem() string {
+	if !validVerificationPreference(settings.DefaultPreference, false) {
+		return "default_preference must be auto, host_confined or isolated_vm"
+	}
+	if !settings.VMEnabled && settings.DefaultPreference == verificationVM {
+		return "the default cannot be isolated_vm while isolated VMs are disabled"
+	}
+	if len(settings.Repositories) > 500 {
+		return "at most 500 repository preferences"
+	}
+	for id, preference := range settings.Repositories {
+		if !validHexID(id) || !validVerificationPreference(preference, true) {
+			return "repository preferences need a project id and inherit, auto, host_confined or isolated_vm"
+		}
+		if !settings.VMEnabled && preference == verificationVM {
+			return "a repository cannot require isolated_vm while isolated VMs are disabled"
+		}
+	}
+	return ""
+}
+
+func (store *verificationSettingsStore) current() verificationSettings {
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+	settings := store.settings
+	settings.Repositories = maps.Clone(settings.Repositories)
+	settings.History = slices.Clone(settings.History)
+	return settings
+}
+
+// get answers GET /api/v1/verification-settings with the policy and whether the caller may change it.
+func (store *verificationSettingsStore) get(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"settings": store.current(), "can_edit": mayChangeVerificationPolicy(r)})
+}
+
+// mayChangeVerificationPolicy allows the local operator, or a configured administrator under an access policy.
+func mayChangeVerificationPolicy(r *http.Request) bool {
+	access := accessFor(r)
+	if access.enforced {
+		return access.policy != nil && access.admin
+	}
+	return localOrAuthorizedClient(r)
+}
+
+// put answers PUT /api/v1/verification-settings: a whole new policy against the expected revision. Changes apply to
+// runs that have not started verification; a run keeps the preference it was first claimed with.
+func (store *verificationSettingsStore) put(w http.ResponseWriter, r *http.Request) {
+	if !mayChangeVerificationPolicy(r) {
+		http.Error(w, "only the local operator or a configured administrator may change the verification policy",
+			http.StatusForbidden)
+		return
+	}
+	var input struct {
+		ExpectedRevision  int               `json:"expected_revision"`
+		VMEnabled         bool              `json:"vm_enabled"`
+		DefaultPreference string            `json:"default_preference"`
+		Repositories      map[string]string `json:"repositories"`
+	}
+	if !decodeJSONBody(w, r, &input) {
+		return
+	}
+	next := verificationSettings{VMEnabled: input.VMEnabled, DefaultPreference: input.DefaultPreference,
+		Repositories: map[string]string{}}
+	for id, preference := range input.Repositories {
+		if preference != verificationInherit {
+			next.Repositories[id] = preference
+		} else if !validHexID(id) {
+			next.Repositories[id] = preference // reported invalid below
+		}
+	}
+	if problem := next.problem(); problem != "" {
+		http.Error(w, problem, http.StatusBadRequest)
+		return
+	}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if input.ExpectedRevision != store.settings.Revision {
+		http.Error(w, fmt.Sprintf("the verification policy changed; reload revision %d", store.settings.Revision),
+			http.StatusConflict)
+		return
+	}
+	by := cmp.Or(accessFor(r).user, localOperator)
+	next.Revision, next.UpdatedBy, next.UpdatedAt = store.settings.Revision+1, by, time.Now().UTC()
+	summary := fmt.Sprintf("VMs %s; default %s; %d repository preferences", map[bool]string{true: "enabled",
+		false: "disabled"}[next.VMEnabled], next.DefaultPreference, len(next.Repositories))
+	next.History = append(slices.Clone(store.settings.History),
+		verificationSettingsChange{Revision: next.Revision, By: by, At: next.UpdatedAt, Summary: summary})
+	if len(next.History) > maxVerificationHistory {
+		next.History = next.History[len(next.History)-maxVerificationHistory:]
+	}
+	if store.path != "" {
+		if err := writeStateFile(store.path, next); err != nil {
+			http.Error(w, "could not persist the verification policy", http.StatusInternalServerError)
+			return
+		}
+	}
+	store.settings = next
+	writeJSON(w, http.StatusOK, next)
+}
+
+// verificationPolicy is the policy runs are claimed under, or nil in stores wired without products.
+func (store *agentRunStore) verificationPolicy() *verificationSettingsStore {
+	if store.graphs == nil || store.graphs.objectives == nil || store.graphs.objectives.products == nil {
+		return nil
+	}
+	return store.graphs.objectives.products.verification
+}

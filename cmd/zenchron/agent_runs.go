@@ -104,10 +104,15 @@ type agentRun struct {
 	Attempts        int         `json:"attempts"`
 	// InfrastructureInterruptions counts claims lost to provider unavailability or an expired worker lease; they are
 	// included in Attempts but never in implementationAttempts.
-	InfrastructureInterruptions int       `json:"infrastructure_interruptions,omitempty"`
-	CreatedAt                   time.Time `json:"created_at"`
-	UpdatedAt                   time.Time `json:"updated_at"`
-	LeaseUntil                  time.Time `json:"-"`
+	InfrastructureInterruptions int `json:"infrastructure_interruptions,omitempty"`
+	// VerificationPreference is the verification policy's request for this run, frozen at its first claim with the
+	// policy revision and the reason, so later policy changes never alter work already started (#873).
+	VerificationPreference     string    `json:"verification_preference,omitempty"`
+	VerificationPolicyRevision int       `json:"verification_policy_revision,omitempty"`
+	VerificationPolicyReason   string    `json:"verification_policy_reason,omitempty"`
+	CreatedAt                  time.Time `json:"created_at"`
+	UpdatedAt                  time.Time `json:"updated_at"`
+	LeaseUntil                 time.Time `json:"-"`
 	// Publishing is set between a pushed result and GitHub's answer about the pull request. It is not
 	// persisted: after a restart an unanswered publication is a failed one that can be retried.
 	Publishing     bool              `json:"-"`
@@ -323,6 +328,8 @@ func validStoredAgentRun(item agentRun) bool {
 		validCommitSHA(item.BaseCommit) && validCommitSHA(item.StartCommit) && validCommitSHA(item.AdmitCommit) && (item.Repository == "" || validGitRemote(item.Repository)) &&
 		item.IssueNumber >= 0 && (item.BatchID == "" || validHexID(item.BatchID)) && len(item.IssueContext) <= maxIssueContextSize && len(item.IssueTitle) <= 300 &&
 		workerapi.ValidTerminationReason(item.TerminationReason) && workerapi.ValidVerification(item.Verification) &&
+		(item.VerificationPreference == "" || validVerificationPreference(item.VerificationPreference, false)) &&
+		len(item.VerificationPolicyReason) <= 200 && item.VerificationPolicyRevision >= 0 &&
 		len(item.AttemptLog) <= maxAgentRunAttempts+1+maxInfrastructureInterruptions && validPublication(item.Publication) &&
 		validRunObservations(item.Checks, item.GitHubReviews) && len(item.CreatedBy) <= 100 &&
 		validPublicationAuthorizations(item.PublicationAuthorizations, item.Attempts) &&
@@ -590,8 +597,8 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 		AdmitCommit: selected.AdmitCommit,
 		Prompt:      prompt, Attempts: selected.Attempts,
 		PublishPullRequest: selected.PublishOnly, Merge: selected.Merge, BuildOn: selected.BuildOn,
-		PublishCommit: store.publicationCommit(selected),
-		PublishOnly:   selected.PublishOnly,
+		PublishCommit: store.publicationCommit(selected), VerificationPreference: selected.VerificationPreference,
+		PublishOnly: selected.PublishOnly,
 		Profile: workerapi.AgentProfile{Provider: profile.Provider, Model: profile.Model,
 			SystemPrompt: profile.SystemPrompt + instructionText(profile.InstructionSnapshots), GoalPrompt: profile.GoalPrompt, Tools: profile.Tools,
 			Persona: func() *workerapi.AgentPersona {
@@ -662,6 +669,11 @@ func (store *agentRunStore) lease(worker workerRecord, access requestAccess, pla
 	}
 	previous := selected
 	selected.Status, selected.Attempts, selected.UpdatedAt, selected.LeaseUntil = "running", selected.Attempts+1, now, now.Add(agentRunLease)
+	if policy := store.verificationPolicy(); selected.VerificationPreference == "" && policy != nil {
+		settings := policy.current()
+		selected.VerificationPreference, selected.VerificationPolicyReason = settings.effective(selected.ProjectID)
+		selected.VerificationPolicyRevision = settings.Revision
+	}
 	selected.AttemptLog = append(slices.Clone(selected.AttemptLog), agentRunAttempt{
 		Attempt: selected.Attempts, WorkerID: worker.ID, StartedAt: now,
 	})

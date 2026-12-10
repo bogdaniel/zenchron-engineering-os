@@ -483,12 +483,14 @@ func (runner *agentRunner) publishCandidate(
 	}
 	result.CommitTreeSHA = strings.TrimSpace(tree)
 	reporter.clock.enter(workerapi.PhaseVerification)
-	result.Verification, err = verifyCandidate(ctx, project.Path, command, workspace,
-		runner.config.verificationCommands(project.Remote), runner.config.verificationVM(project.Remote),
-		runner.limits.verification, reporter.emit)
+	vm, err := runner.config.verificationVMFor(project.Remote, command.VerificationPreference)
+	if err == nil {
+		result.Verification, err = verifyCandidate(ctx, project.Path, command, workspace,
+			runner.config.verificationCommands(project.Remote), vm, runner.limits.verification, reporter.emit)
+	}
 	if err == nil {
 		// Only verification that ran has an environment to report (#873).
-		result.VerificationEnvironment = runner.config.verificationEnvironment(project.Remote)
+		result.VerificationEnvironment = runner.config.verificationEnvironment(project.Remote, vm)
 	}
 	if err != nil {
 		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
@@ -567,12 +569,14 @@ func (runner *agentRunner) deliver(
 	result.CommitTreeSHA = strings.TrimSpace(result.CommitTreeSHA)
 	reporter.emit("status", "Committed "+result.CommitSHA[:12]+" on the run branch.")
 	reporter.clock.enter(workerapi.PhaseVerification)
-	result.Verification, err = verifyCandidate(ctx, project.Path, command, workspace,
-		runner.config.verificationCommands(project.Remote), runner.config.verificationVM(project.Remote),
-		runner.limits.verification, reporter.emit)
+	vm, err := runner.config.verificationVMFor(project.Remote, command.VerificationPreference)
+	if err == nil {
+		result.Verification, err = verifyCandidate(ctx, project.Path, command, workspace,
+			runner.config.verificationCommands(project.Remote), vm, runner.limits.verification, reporter.emit)
+	}
 	if err == nil {
 		// Only verification that ran has an environment to report (#873).
-		result.VerificationEnvironment = runner.config.verificationEnvironment(project.Remote)
+		result.VerificationEnvironment = runner.config.verificationEnvironment(project.Remote, vm)
 	}
 	if err != nil {
 		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)

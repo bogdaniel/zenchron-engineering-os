@@ -230,9 +230,11 @@ test('settings and integrations routes show live runtime and honest provider sta
     .toContainText('Local workspace · GitHub sign-in not configured');
   await expect(controller.locator('.system-preview-controller-values').filter({ hasText: 'State storage' })).toContainText('Versioned JSON snapshots');
   await expect(page.getByText('Roles and permissions')).toBeVisible();
-  await expect(page).toHaveScreenshot('settings-live-desktop.png', { animations: 'disabled' });
+  // The Live verification policy's revision changes as other specs save it (#873); its own spec asserts it.
+  const livePolicy = [page.locator('#system-verification .verification-settings')];
+  await expect(page).toHaveScreenshot('settings-live-desktop.png', { animations: 'disabled', mask: livePolicy });
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page).toHaveScreenshot('settings-live-mobile.png', { animations: 'disabled' });
+  await expect(page).toHaveScreenshot('settings-live-mobile.png', { animations: 'disabled', mask: livePolicy });
   await page.setViewportSize({ width: 1672, height: 941 });
   await page.getByRole('button', { name: 'Manage Roles' }).click();
   const rolesDialog = page.getByRole('dialog', { name: 'Roles' });

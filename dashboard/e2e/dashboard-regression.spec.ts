@@ -64,7 +64,9 @@ test('every dashboard route renders without horizontal overflow in Mock and Live
         await expect(page.locator('.page-error-region')).toHaveCount(0);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
           `${mode} ${route} at ${viewport.width}px has no horizontal page overflow`).toBe(true);
-        await expect(page).toHaveScreenshot(`dashboard-${route}-${mode}-${viewport.width}.png`, { animations: 'disabled' });
+        // The Live verification policy's revision changes as other specs save it (#873); its own spec asserts it.
+        await expect(page).toHaveScreenshot(`dashboard-${route}-${mode}-${viewport.width}.png`, { animations: 'disabled',
+          mask: [page.locator('#system-verification .verification-settings')] });
       }
     }
   }
