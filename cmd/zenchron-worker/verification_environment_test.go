@@ -88,26 +88,26 @@ func TestVerificationPreferenceStaysWithinTheWorkerCeiling(t *testing.T) {
 		"github.com/acme/vm":   {Verify: [][]string{{"true"}}, VerificationVM: &verificationVM{Image: "/images/zenchron-verify-3"}},
 		"github.com/acme/host": {Verify: [][]string{{"true"}}},
 	}}
-	if vm, err := config.verificationVMFor("github.com/acme/vm", "auto"); err != nil || vm == nil {
+	if vm, err := config.verificationVMFor("github.com/acme/vm", "auto", nil); err != nil || vm == nil {
 		t.Fatalf("auto with a configured VM = %v, %v", vm, err)
 	}
-	if vm, err := config.verificationVMFor("github.com/acme/host", workerapi.VerificationEnvironmentVM); vm != nil ||
+	if vm, err := config.verificationVMFor("github.com/acme/host", workerapi.VerificationEnvironmentVM, nil); vm != nil ||
 		!errors.Is(err, errVerificationVMUnavailable) {
 		t.Fatalf("a required VM this worker lacks = %v, %v; want an unavailable error, not the host", vm, err)
 	}
-	vm, err := config.verificationVMFor("github.com/acme/vm", workerapi.VerificationEnvironmentHostConfined)
+	vm, err := config.verificationVMFor("github.com/acme/vm", workerapi.VerificationEnvironmentHostConfined, nil)
 	if runtime.GOOS == "darwin" && (vm != nil || err != nil) {
 		t.Fatalf("host-confined on macOS = %v, %v", vm, err)
 	}
 	if runtime.GOOS != "darwin" && !errors.Is(err, errVerificationSandboxUnavailable) {
 		t.Fatalf("host-confined without a sandbox = %v; want an error, never unconfined verification", err)
 	}
-	if _, err := config.verificationVMFor("github.com/acme/vm", "anything"); err == nil {
+	if _, err := config.verificationVMFor("github.com/acme/vm", "anything", nil); err == nil {
 		t.Fatal("an unknown preference was accepted")
 	}
 	// A repository without verify commands verifies nothing, so no environment is required of its worker.
 	config.Repositories["github.com/acme/none"] = repositoryConfig{}
-	if vm, err := config.verificationVMFor("github.com/acme/none", workerapi.VerificationEnvironmentVM); vm != nil || err != nil {
+	if vm, err := config.verificationVMFor("github.com/acme/none", workerapi.VerificationEnvironmentVM, nil); vm != nil || err != nil {
 		t.Fatalf("VM requirement without verify commands = %v, %v; want nothing required", vm, err)
 	}
 }

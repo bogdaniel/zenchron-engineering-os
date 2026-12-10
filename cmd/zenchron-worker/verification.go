@@ -243,10 +243,23 @@ func (config *workerConfig) verificationEnvironment(repository string, vm *verif
 // verificationVMFor applies the control plane's verification preference (#873) within this worker's own
 // configuration, which stays the ceiling: an isolated VM is used only where worker.json configures one, and a
 // preference this worker cannot meet is an error before verification, never a fallback.
-func (config *workerConfig) verificationVMFor(repository, preference string) (*verificationVM, error) {
+//
+// requirements are what the candidate declares (declaredVerificationRequirements). They may only raise isolation: a
+// loopback_listener requirement makes Auto choose the VM, and makes a host_confined preference an error instead of
+// verification without the isolation the repository says it needs.
+func (config *workerConfig) verificationVMFor(repository, preference string, requirements []string) (*verificationVM, error) {
 	vm := config.verificationVM(repository)
 	if len(config.verificationCommands(repository)) == 0 {
 		return nil, nil // nothing is verified, so no environment is required
+	}
+	needsVM := slices.Contains(requirements, requirementLoopbackListener)
+	switch {
+	case needsVM && preference == workerapi.VerificationEnvironmentHostConfined:
+		return nil, fmt.Errorf("%w: the repository declares %s, which only an isolated VM provides, but the "+
+			"verification policy requires host-confined verification", errVerificationVMUnavailable, requirementLoopbackListener)
+	case needsVM && vm == nil:
+		return nil, fmt.Errorf("%w: the repository declares %s, which only an isolated VM provides, and this worker "+
+			"has none configured for %s", errVerificationVMUnavailable, requirementLoopbackListener, repository)
 	}
 	switch preference {
 	case "", "auto":
