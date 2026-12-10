@@ -267,6 +267,24 @@ func (config *workerConfig) verificationVMFor(repository, preference string) (*v
 	return nil, fmt.Errorf("unknown verification preference %q", preference)
 }
 
+// verificationEnvironments lists the environments this worker can verify the repository in right now (#873), for
+// the control plane to refuse a run before dispatch instead of at verification.
+func (config *workerConfig) verificationEnvironments(repository string) []string {
+	if config == nil {
+		return []string{}
+	}
+	environments := []string{}
+	if launcher, err := verificationLauncher(runtime.GOOS, exec.LookPath); err == nil && launcher != "" {
+		environments = append(environments, workerapi.VerificationEnvironmentHostConfined)
+	}
+	if vm := config.verificationVM(repository); vm != nil {
+		if _, err := vmAvailability(vm, runtime.GOOS, runtime.GOARCH, exec.LookPath); err == nil {
+			environments = append(environments, workerapi.VerificationEnvironmentVM)
+		}
+	}
+	return environments
+}
+
 // reportedImageName is the image directory's name as evidence may carry it: letters, digits, '-', '_' and '.', at
 // most 64 bytes. Any other character becomes '_', so an operator's folder name never invalidates a result.
 func reportedImageName(image string) string {

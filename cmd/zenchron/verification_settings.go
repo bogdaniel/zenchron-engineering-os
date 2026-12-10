@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -222,4 +223,35 @@ func (store *agentRunStore) verificationPolicy() *verificationSettingsStore {
 		return nil
 	}
 	return store.graphs.objectives.products.verification
+}
+
+// verificationRefusal says why a run cannot be verified on its worker under its frozen preference, or "" (#873).
+// Only a worker that reports its environments for a repository with verify commands is judged; an older worker
+// still refuses an unmet preference itself, at verification.
+func verificationRefusal(run agentRun, workerName string, project projectRecord) string {
+	preference := run.VerificationPreference
+	if preference != verificationHost && preference != verificationVM || project.VerificationEnvironments == nil ||
+		project.Verification != workerapi.VerificationSetupConfigured ||
+		slices.Contains(project.VerificationEnvironments, preference) {
+		return ""
+	}
+	offered := "none"
+	if len(project.VerificationEnvironments) > 0 {
+		offered = strings.Join(project.VerificationEnvironments, ", ")
+	}
+	return fmt.Sprintf("Refused before dispatch: the verification policy requires %s (%s), but worker %s can verify "+
+		"this repository only in: %s.", preference, run.VerificationPolicyReason, workerName, offered)
+}
+
+// workerProjects returns the checkouts a worker registered, by project id.
+func (registry *workerRegistry) workerProjects(workerID string) map[string]projectRecord {
+	registry.mu.RLock()
+	defer registry.mu.RUnlock()
+	projects := map[string]projectRecord{}
+	for _, project := range registry.projects {
+		if project.WorkerID == workerID {
+			projects[project.ID] = project
+		}
+	}
+	return projects
 }

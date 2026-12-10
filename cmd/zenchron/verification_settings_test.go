@@ -104,3 +104,46 @@ func TestVerificationPolicyReadIsScopedToTheReadersRepositories(t *testing.T) {
 		t.Fatal("scoping a read changed the stored policy")
 	}
 }
+
+// #873: a worker that reports it cannot meet a run's verification preference is refused the run before dispatch,
+// with the reason; an older worker that reports nothing is still handed the run and refuses it itself.
+func TestUnmeetableVerificationPreferenceIsRefusedBeforeDispatch(t *testing.T) {
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	if code := harness.call(http.MethodPut, "/api/v1/verification-settings", `{"expected_revision":0,"vm_enabled":true,`+
+		`"default_preference":"auto","repositories":{"`+testProjectID+`":"isolated_vm"}}`).Code; code != http.StatusOK {
+		t.Fatalf("save policy = %d", code)
+	}
+	heartbeat := func(environments string) {
+		body := `{"name":"worker","providers":[{"id":"codex-cli","version":"1.2.3","ready":true,"sandboxed_commands":true}],` +
+			`"projects":[{"id":"` + testProjectID + `","name":"platform","branch":"main","git_remote":"github.com/acme/platform",` +
+			`"head":"` + commit(9) + `","verification":"configured"` + environments + `}]}`
+		if response := harness.call(http.MethodPut, "/api/v1/workers/"+testWorkerID+"/heartbeat", body); response.Code != http.StatusOK {
+			t.Fatalf("heartbeat = %d %s", response.Code, response.Body.String())
+		}
+	}
+	heartbeat(`,"verification_environments":["host_confined"]`)
+	run := harness.createIssueRun()
+	if response := harness.call(http.MethodPost, "/api/v1/workers/"+testWorkerID+"/agent-runs/claim", ""); response.Code != http.StatusNoContent {
+		t.Fatalf("claim of an unmeetable run = %d, want nothing handed out", response.Code)
+	}
+	refused, _ := harness.store.get(run.ID)
+	if refused.Status != "failed" || !strings.Contains(refused.Error, "Refused before dispatch") ||
+		!strings.Contains(refused.Error, "isolated_vm") || refused.Attempts != 0 {
+		t.Fatalf("refused run = %s %q attempts %d", refused.Status, refused.Error, refused.Attempts)
+	}
+
+	// A worker that can verify the repository nowhere sends an empty list on the wire and is refused too.
+	heartbeat(`,"verification_environments":[]`)
+	nowhere := harness.createIssueRun()
+	harness.call(http.MethodPost, "/api/v1/workers/"+testWorkerID+"/agent-runs/claim", "")
+	if refused, _ := harness.store.get(nowhere.ID); refused.Status != "failed" || !strings.Contains(refused.Error, "only in: none") {
+		t.Fatalf("run for a worker that can verify nowhere = %s %q", refused.Status, refused.Error)
+	}
+
+	// A worker that reports nothing (an older release) is still handed the run: it refuses an unmet preference itself.
+	heartbeat("")
+	second := harness.createIssueRun()
+	if command := harness.claim(); command.ID != second.ID || command.VerificationPreference != workerapi.VerificationEnvironmentVM {
+		t.Fatalf("claim from a worker that does not report environments = %#v", command)
+	}
+}

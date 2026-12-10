@@ -566,7 +566,8 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 		store.graphs.mu.Lock()
 		plannerRunIDs, heldGraphs = store.graphs.plannerRunIDsLocked(), store.graphs.heldGraphsLocked()
 	}
-	selected, status, message := store.lease(worker, accessFor(r), plannerRunIDs, heldGraphs)
+	selected, status, message := store.lease(worker, accessFor(r), plannerRunIDs, heldGraphs,
+		store.registry.workerProjects(worker.ID))
 	if store.graphs != nil {
 		store.graphs.mu.Unlock()
 	}
@@ -631,7 +632,8 @@ func (store *agentRunStore) publicationCommit(run agentRun) string {
 // lease hands the worker its oldest queued run, or a run with an empty id when nothing is queued for it.
 // lease hands the oldest eligible queued run to worker. Runs of a graph in heldGraphs wait: their item's dependency
 // reopened after they were queued.
-func (store *agentRunStore) lease(worker workerRecord, access requestAccess, plannerRunIDs, heldGraphs map[string]struct{}) (agentRun, int, string) {
+func (store *agentRunStore) lease(worker workerRecord, access requestAccess, plannerRunIDs, heldGraphs map[string]struct{},
+	projects map[string]projectRecord) (agentRun, int, string) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	now := time.Now().UTC()
@@ -668,12 +670,26 @@ func (store *agentRunStore) lease(worker workerRecord, access requestAccess, pla
 		return agentRun{}, 0, ""
 	}
 	previous := selected
-	selected.Status, selected.Attempts, selected.UpdatedAt, selected.LeaseUntil = "running", selected.Attempts+1, now, now.Add(agentRunLease)
 	if policy := store.verificationPolicy(); selected.VerificationPreference == "" && policy != nil {
 		settings := policy.current()
 		selected.VerificationPreference, selected.VerificationPolicyReason = settings.effective(selected.ProjectID)
 		selected.VerificationPolicyRevision = settings.Revision
 	}
+	if refusal := verificationRefusal(selected, worker.Name, projects[selected.ProjectID]); refusal != "" {
+		// #873: refused before dispatch, with the reason, instead of failing at verification on the worker. The
+		// graph sees the failure at the next claim's reconciliation. ponytail: one refusal per claim; refuse every
+		// unmeetable run in one pass if many queue up.
+		selected.Status, selected.Error, selected.TerminationReason, selected.UpdatedAt =
+			"failed", refusal, workerapi.TerminationWorkerError, now
+		store.items[selected.ID] = selected
+		if err := store.persistLocked(); err != nil {
+			store.items[selected.ID] = previous
+			return agentRun{}, http.StatusInternalServerError, "could not persist the verification refusal"
+		}
+		store.appendEventsLocked(selected.ID, selected.Attempts, workerapi.AgentRunEvent{Kind: "error", Message: refusal})
+		return agentRun{}, 0, ""
+	}
+	selected.Status, selected.Attempts, selected.UpdatedAt, selected.LeaseUntil = "running", selected.Attempts+1, now, now.Add(agentRunLease)
 	selected.AttemptLog = append(slices.Clone(selected.AttemptLog), agentRunAttempt{
 		Attempt: selected.Attempts, WorkerID: worker.ID, StartedAt: now,
 	})
