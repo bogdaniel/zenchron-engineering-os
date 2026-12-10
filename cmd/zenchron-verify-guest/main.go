@@ -15,6 +15,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -36,6 +38,8 @@ type manifest struct {
 	Commit   string     `json:"commit"`
 	Commands [][]string `json:"commands"`
 	Time     int64      `json:"time"`
+	// Environment is the repository's environment the worker passed (#869); the guest's own variables override it.
+	Environment []string `json:"environment"`
 }
 
 // result is one line on the result channel.
@@ -131,7 +135,7 @@ func verify(encoder *json.Encoder) error {
 		return fmt.Errorf("bring up loopback: %w", err)
 	}
 	for index, arguments := range plan.Commands {
-		exit, output := runCommand(arguments)
+		exit, output := runCommand(arguments, plan.Environment)
 		line := result{Nonce: plan.Nonce, Run: plan.Run, Commit: plan.Commit, Command: index, Exit: exit, Output: output}
 		if err := encoder.Encode(line); err != nil {
 			return err
@@ -224,7 +228,9 @@ func lookPath(name string) (string, error) {
 	return "", fmt.Errorf("%s: command not found", name)
 }
 
-func runCommand(arguments []string) (int, string) {
+var environmentName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+func runCommand(arguments, environment []string) (int, string) {
 	output := &tail{}
 	path, err := lookPath(arguments[0])
 	if err != nil {
@@ -236,13 +242,16 @@ func runCommand(arguments []string) (int, string) {
 	if info, err := os.Stat(newRoot + workDirectory + "/candidate/go.work"); err == nil && info.Mode().IsRegular() {
 		goFlags = "GOFLAGS="
 	}
-	command.Env = []string{
-		"PATH=" + guestPath,
+	// The guest's variables come last: exec keeps the last value of a repeated name, so none can be overridden.
+	command.Env = append(slices.Clone(environment),
+		"PATH="+guestPath,
 		"HOME=/home/verify", "USER=verify", "TMPDIR=/tmp", "LANG=C.UTF-8", "CI=true",
-		"GOTOOLCHAIN=local", "GOPROXY=off", goFlags, "GOMODCACHE=" + workDirectory + "/gomodcache",
+		"GOTOOLCHAIN=local", "GOPROXY=off", goFlags, "GOMODCACHE="+workDirectory+"/gomodcache",
 		"GOCACHE=/home/verify/.cache/go-build",
-		"npm_config_cache=" + workDirectory + "/npm-cache", "npm_config_offline=true", "npm_config_update_notifier=false",
-	}
+		// Git trusts only the candidate's root-owned, read-only repository, from command-line-level configuration.
+		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.directory", "GIT_CONFIG_VALUE_0="+workDirectory+"/candidate",
+		"npm_config_cache="+workDirectory+"/npm-cache", "npm_config_offline=true", "npm_config_update_notifier=false",
+	)
 	command.SysProcAttr = &syscall.SysProcAttr{
 		Chroot: newRoot, Setpgid: true,
 		Credential: &syscall.Credential{Uid: verifyUID, Gid: verifyUID, Groups: []uint32{}},
@@ -320,6 +329,12 @@ func extractInput(input io.Reader, directory string) (manifest, error) {
 	if plan.Nonce == "" || len(plan.Commands) == 0 {
 		return manifest{}, errors.New("the input has no manifest")
 	}
+	for _, entry := range plan.Environment {
+		name, _, found := strings.Cut(entry, "=")
+		if !found || !environmentName.MatchString(name) || strings.ContainsRune(entry, 0) {
+			return manifest{}, fmt.Errorf("the manifest's environment entry %q is invalid", name)
+		}
+	}
 	return plan, nil
 }
 
@@ -349,7 +364,8 @@ func extractEntry(root *os.Root, name string, header *tar.Header, content io.Rea
 	default:
 		return fmt.Errorf("unsupported entry type %q", header.Typeflag)
 	}
-	if strings.HasPrefix(name, "candidate") {
+	// The candidate's files belong to the unprivileged user; its Git directory stays root's, read-only to it (#868).
+	if strings.HasPrefix(name, "candidate") && name != "candidate/.git" && !strings.HasPrefix(name, "candidate/.git/") {
 		return root.Lchown(name, verifyUID, verifyUID)
 	}
 	return nil

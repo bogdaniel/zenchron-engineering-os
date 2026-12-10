@@ -21,8 +21,8 @@ import (
 	"time"
 )
 
-// writeVMInput writes the guest's read-only input disk: the manifest, the candidate as `git archive` produces it,
-// and offline dependencies: a Go module cache downloaded on the host from the candidate's go.mod and go.sum, and
+// writeVMInput writes the guest's read-only input disk: the manifest, the candidate as `git archive` produces it with
+// a minimal Git directory of the candidate commit alone (#868), and offline dependencies: a Go module cache downloaded on the host from the candidate's go.mod and go.sum, and
 // the project's npm cache. Nothing else from the host is in it.
 func writeVMInput(
 	ctx context.Context, path, directory, gitDir string, vm *verificationVM, manifest vmManifest, workspace runWorkspace,
@@ -42,6 +42,13 @@ func writeVMInput(
 	}
 	if err := writeCandidateArchive(ctx, writer, gitDir, manifest.Commit); err != nil {
 		return fmt.Errorf("archive the candidate: %w", err)
+	}
+	candidateGit, err := candidateGitDirectory(ctx, directory, gitDir, manifest.Commit)
+	if err != nil {
+		return err
+	}
+	if err := writeTarTree(writer, "candidate/.git", candidateGit); err != nil {
+		return fmt.Errorf("pack the candidate's Git directory: %w", err)
 	}
 	modules, err := downloadGoModules(ctx, workspace, directory, gitDir, vm, manifest.Commit)
 	if err != nil {

@@ -111,6 +111,8 @@ type vmManifest struct {
 	Commit   string     `json:"commit"`
 	Commands [][]string `json:"commands"`
 	Time     int64      `json:"time"`
+	// Environment is the repository's worker.json environment as the guest may use it (#869).
+	Environment []string `json:"environment,omitempty"`
 }
 
 type vmResult struct {
@@ -168,8 +170,12 @@ func runVMSession(
 	}
 	nonce := make([]byte, 16)
 	_, _ = rand.Read(nonce)
+	environment, withheld := guestEnvironment(workspace.repositoryEnvironment)
+	if len(withheld) > 0 {
+		emit("verification", "Not passed to the verification VM: "+strings.Join(withheld, ", ")+".")
+	}
 	manifest := vmManifest{Nonce: hex.EncodeToString(nonce), Run: filepath.Base(workspace.path),
-		Commit: strings.TrimSpace(head), Commands: commands, Time: time.Now().Unix()}
+		Commit: strings.TrimSpace(head), Commands: commands, Time: time.Now().Unix(), Environment: environment}
 	input := filepath.Join(directory, "input.tar")
 	if err := writeVMInput(ctx, input, directory, gitDir, vm, manifest, workspace); err != nil {
 		return "", err
