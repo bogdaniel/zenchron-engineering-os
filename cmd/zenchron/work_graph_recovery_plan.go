@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 // recoveryUnit says whether a recovery plan reuses a unit's accepted candidate or runs the unit again, and why.
@@ -58,6 +60,7 @@ func (store *workGraphStore) recoveryPlan(w http.ResponseWriter, r *http.Request
 	proposal := recoveryProposal{GraphID: graph.ID, ProjectID: graph.ProjectID, Plan: plan.planProposal}
 	proposal.Plan.Units = slices.Clone(plan.Units)
 	reused := store.reusableCandidates(access, graph)
+	unavailable := store.providerUnavailableUnitsLocked(graph)
 	store.mu.Unlock()
 	// A requirement revision that changed after approval makes every candidate of the plan stale (#632, #799).
 	if stale := store.staleRequirementOf(plan); stale != "" {
@@ -76,6 +79,16 @@ func (store *workGraphStore) recoveryPlan(w http.ResponseWriter, r *http.Request
 			decision.Reason = "combines the recovered candidates again"
 		case unitProduce:
 			decision.Reuse, decision.FromRun, decision.Reason = reused[unit.Key].Reuse, reused[unit.Key].FromRun, reused[unit.Key].Reason
+		}
+		// #73: a unit Zenchron routed whose provider stayed unavailable is routed again among the ready providers when
+		// the recovery is proposed: same eligibility, independence and approval as any routing. A pinned unit keeps its
+		// profile; a person changes it.
+		// The old profile's pins go too, or the routed profile would be refused as a changed assignment. A unit whose
+		// persona a person chose is not routed again: routing does not keep personas.
+		if !decision.Reuse && unavailable[unit.Key] && unit.AssignmentReason != "" && unit.PersonaID == "" {
+			unit.AgentID, unit.AssignmentReason, unit.ProfileVersion, unit.ProfileDigest, unit.PersonaVersion =
+				autoAgentID, "", 0, "", 0
+			decision.Reason += "; its provider was unavailable, so it is routed again among ready providers"
 		}
 		// A unit admitted by an earlier recovery keeps no from_run unless its candidate is reused again now.
 		unit.FromRun = ""
@@ -159,4 +172,21 @@ func (graph *workGraph) upstreamProducers(unit *workUnit) []*workUnit {
 		}
 	}
 	return producers
+}
+
+// providerUnavailableUnitsLocked names the units whose current run ended because its provider was unavailable after
+// the interruption budget (#73). The caller holds store.mu; only the run store is read under it.
+func (store *workGraphStore) providerUnavailableUnitsLocked(graph *workGraph) map[string]bool {
+	units := map[string]bool{}
+	for index := range graph.Units {
+		unit := &graph.Units[index]
+		if len(unit.RunIDs) == 0 {
+			continue
+		}
+		if run, exists := store.runs.get(unit.RunIDs[len(unit.RunIDs)-1]); exists &&
+			run.TerminationReason == workerapi.TerminationProviderUnavailable {
+			units[unit.Key] = true
+		}
+	}
+	return units
 }
