@@ -24,12 +24,27 @@ as the shop scenario's `TestShopperJourney` can run without reaching the host, t
 - **Per-run disk.** `cp -c` (APFS clone) of `root.img` into `<run>.tmp/vm/disk.img`; removed with the directory
   when the session ends. The base image is never attached writable.
 - **Inputs.** A tar on the read-only input disk, written by the worker and capped at 1 GiB: `manifest.json`
-  (commands, run, commit, nonce, host time; written first), `candidate/` (`git archive` of the exact commit
-  verification's Git copy names as HEAD: the committed candidate, or the authorized publication commit),
-  `gomodcache/` and `npm-cache/` (the project's existing offline npm cache, when there is one). Nothing else: no home
-  directory, checkout, `.git`, credentials, sockets, keychain or Docker socket.
+  (commands, run, commit, nonce, host time, and the repository's environment; written first), `candidate/` (`git
+  archive` of the exact commit verification's Git copy names as HEAD: the committed candidate, or the authorized
+  publication commit), `candidate/.git`, `gomodcache/` and `npm-cache/` (the project's existing offline npm cache,
+  when there is one). Nothing else: no home directory, checkout, the worker's `.git`, credentials, sockets, keychain
+  or Docker socket.
+- **Candidate Git (#868, image 3).** `candidate/.git` is a fresh repository built on the host with plumbing only
+  (`rev-list --objects --no-walk`, `pack-objects`, `index-pack`; no fetch, no upload-pack, hooks disabled). It holds
+  the candidate commit, its tree and blobs, shallow at that commit, on one branch named `candidate`. It has no
+  remotes, no hooks and Git's default configuration. In the guest it stays root-owned, so it is read-only to the
+  verify user, and it is trusted through `safe.directory` for that path alone. `git rev-parse`, `status`,
+  `ls-files` and `diff` against HEAD work; history and other branches are not there.
+- **Repository environment (#869, image 3).** The repository's `worker.json` `environment` reaches verify commands
+  in the guest, never the worker's own environment. Two kinds of entry are withheld and named in the run's events:
+  values that are host paths (starting with `/` or `~`), and variables the guest owns (`PATH`, `HOME`, `USER`,
+  `TMPDIR`, `LANG`, `CI`, `GO*`, `npm_config_*`). The guest re-validates every name and sets its own variables
+  last, so they cannot be overridden. Credential variables and `ZENCHRON_*` are already refused when `worker.json`
+  is loaded.
 - **Go module download (host).** The candidate's committed `go.mod` is untrusted, and the download it drives runs on
-  the host, so it is confined. It runs `go mod download` on `go.mod`/`go.sum` read from Git, under the same
+  the host, so it is confined. It runs `go mod download` for every module of the candidate, into one shared, size-capped
+  cache (#870). That covers the root and nested `go.mod` files, each with its `go.sum`, at most 32, and skips
+  `testdata`, `vendor` and directories starting with `.` or `_`. The files are read from Git, and the download runs under the same
   Seatbelt profile as host verification (home and confidential roots unreadable, writes only to the run's locations;
   the profile leaves networking as it is, so the proxy is reached without widening anything). Its environment is
   fixed and nothing is inherited from the worker:
@@ -83,11 +98,13 @@ as the shop scenario's `TestShopperJourney` can run without reaching the host, t
 ```json
 {"repositories": {"github.com/acme/shop": {
   "verify": [["go", "test", "./..."]],
-  "verification_vm": {"image": "/Library/Caches/zenchron-501/verification-images/zenchron-verify-2", "cpus": 2, "memory_mib": 2048}
+  "verification_vm": {"image": "/Library/Caches/zenchron-501/verification-images/zenchron-verify-3", "cpus": 2, "memory_mib": 2048}
 }}}
 ```
 
-`cpus` 1–8 (default 2), `memory_mib` 1024–8192 (default 2048). `vfkit` is found on the worker's `PATH`. Build an
+`cpus` 1–8 (default 2), `memory_mib` 1024–8192 (default 2048). Image 3 builds a candidate that has a root `go.work`
+in workspace mode, with `GOFLAGS` empty, because Go refuses `-mod=mod` there (#870). Image 2 still verifies
+repositories without a `go.work`. `vfkit` is found on the worker's `PATH`. Build an
 image with `scripts/build-verification-image.sh <images directory>` from the repository root; the images directory must
 be on the same APFS volume as the worktree root, or the per-run clone fails (reported, never a full copy).
 
@@ -173,11 +190,10 @@ that name a host path or an unknown kind are refused. Run Details show the envir
   runs unconfined (outstanding, #815). Windows is not supported.
 - Only Go and Node.js for Linux arm64. A candidate whose `go` directive is newer than the image's Go is reported
   unavailable; Node `engines` are not checked. macOS-only builds and tests cannot run in the guest.
-- The guest gets no Git metadata: verification commands that run `git` fail in the VM. The host Seatbelt profile still
-  provides verification's Git copy.
-- Repository `environment` settings are not passed into the guest (they name host paths).
-- Only the root `go.mod` is prepared offline; nested modules need their dependencies vendored. The npm cache is the
-  one the worker prepared from the base commit's lockfiles.
+- The guest's Git (image 3) is shallow at the candidate commit: commands that need history or other refs fail.
+- Repository `environment` entries whose values are host paths are withheld from the guest (image 3).
+- Up to 32 Go modules are prepared offline (image 3 for `go.work`). The npm cache is the one the worker prepared from
+  the base commit's lockfiles.
 - The result's integrity is the guest kernel's: a candidate that escalates to root inside the guest could forge its own
   run's result (never another run's: results are per-run files checked against a per-session nonce).
 - The Ubuntu `SHA256SUMS` signature is unverified (see Provenance).

@@ -208,7 +208,8 @@ func (runner *agentRunner) run(
 	}
 	stopReporting := reporter.start(ctx, cancel)
 	workspace := runWorkspace{path: worktree, environment: runner.config.processEnvironment(project.Remote),
-		readPaths: runner.config.readPaths(project.Remote), denyPaths: confidentialRoots(projects)}
+		repositoryEnvironment: runner.config.repositoryEnvironment(project.Remote),
+		readPaths:             runner.config.readPaths(project.Remote), denyPaths: confidentialRoots(projects)}
 	if provider != nil {
 		patterns, err := runIsolationPatterns(root, project.ID, command.ID)
 		if err == nil {

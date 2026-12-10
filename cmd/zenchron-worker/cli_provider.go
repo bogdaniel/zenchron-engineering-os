@@ -95,6 +95,9 @@ type runWorkspace struct {
 	// tempDir is the run's own temporary directory, writable in the sandbox; the shared temporary
 	// directory is not. Empty means the shared one.
 	tempDir string
+	// repositoryEnvironment is the operator's worker.json environment for the repository: the only environment a
+	// verification guest may receive (#869), never the worker's own.
+	repositoryEnvironment map[string]string
 	// owner holds the attempt's exclusive claim on the worktree and starts every process in it.
 	owner *worktreeOwner
 	// commandSandbox is set by the provider: its sandbox for repository commands exists on this machine.

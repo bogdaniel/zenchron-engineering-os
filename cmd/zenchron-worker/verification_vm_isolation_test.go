@@ -84,10 +84,23 @@ func TestProbe(t *testing.T) {
 			t.Errorf("host environment leaked: %%s", entry)
 		}
 	}
-	for _, path := range []string{"/Users", "/dev/vda", "/dev/vdb", "/dev/hvc0", "/dev/hvc1", ".git", "/var/run/docker.sock"} {
+	for _, path := range []string{"/Users", "/dev/vda", "/dev/vdb", "/dev/hvc0", "/dev/hvc1", "/var/run/docker.sock"} {
 		if _, err := os.Lstat(path); err == nil {
 			t.Errorf("%%s exists in the guest", path)
 		}
+	}
+	// #868: the guest's .git is the candidate's alone: no remotes, hooks or other branches, and not writable.
+	if config, err := os.ReadFile(".git/config"); err != nil || strings.Contains(string(config), "[remote") {
+		t.Errorf(".git/config = %%q, %%v; want the default configuration without remotes", config, err)
+	}
+	if branches, err := os.ReadDir(".git/refs/heads"); err != nil || len(branches) != 1 || branches[0].Name() != "candidate" {
+		t.Errorf(".git branches = %%v, %%v; want only candidate", branches, err)
+	}
+	if _, err := os.Lstat(".git/hooks"); err == nil {
+		t.Error(".git/hooks exists in the guest")
+	}
+	if err := os.WriteFile(".git/written", nil, 0o600); err == nil {
+		t.Error("the candidate's .git is writable in the guest")
 	}
 	mounts, _ := os.ReadFile("/proc/mounts")
 	for _, kind := range []string{"virtiofs", " 9p ", "nfs", "fuse", "cifs", "smb"} {
