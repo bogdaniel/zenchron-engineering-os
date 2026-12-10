@@ -69,9 +69,11 @@ type productConfigurationRevision struct {
 }
 
 type productStore struct {
-	mu                            sync.RWMutex
-	items                         map[string]product
-	organizationSettings          *organizationSettings
+	mu                   sync.RWMutex
+	items                map[string]product
+	organizationSettings *organizationSettings
+	// verification is the verification environment policy (#873), stored beside the products.
+	verification                  *verificationSettingsStore
 	organizationKnowledgeRevision int
 	organizationKnowledge         []productKnowledge
 	path                          string
@@ -164,7 +166,8 @@ func (store *productStore) accessRepositories(access requestAccess, projectIDs [
 }
 
 func newProductStore() *productStore {
-	return &productStore{items: make(map[string]product)}
+	return &productStore{items: make(map[string]product),
+		verification: &verificationSettingsStore{settings: defaultVerificationSettings()}}
 }
 
 func openProductStore(path string) (*productStore, error) {
@@ -212,6 +215,9 @@ func openProductStore(path string) (*productStore, error) {
 		return nil, fmt.Errorf("load organization settings: unsupported or invalid state")
 	}
 	store.organizationSettings = settingsState.Settings
+	if store.verification, err = openVerificationSettingsStore(path); err != nil {
+		return nil, err
+	}
 	return store, nil
 }
 

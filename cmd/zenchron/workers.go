@@ -184,6 +184,9 @@ func newMuxWithStores(
 	})
 	mux.HandleFunc("GET /api/v1/system/organization", products.organization)
 	mux.HandleFunc("PUT /api/v1/system/organization", products.updateOrganization)
+	// The policy is served from the store runs are claimed under, so the API and claims cannot disagree.
+	mux.HandleFunc("GET /api/v1/verification-settings", objectives.products.verification.get)
+	mux.HandleFunc("PUT /api/v1/verification-settings", objectives.products.verification.put)
 	mux.HandleFunc("GET /api/v1/system/update", systemUpdateStatus)
 	mux.HandleFunc("GET /api/v1/system/github-capabilities", registry.gitHubCapabilities)
 	mux.HandleFunc("GET /api/v1/system/update/active-runs", func(w http.ResponseWriter, r *http.Request) {

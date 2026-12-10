@@ -223,12 +223,12 @@ func (config *workerConfig) processEnvironment(repository string) []string {
 // verificationEnvironment says where verification for the repository runs (#873): the configured VM, which is never
 // replaced by the host when unavailable, or the host, confined where this platform has the verification sandbox. Nil
 // when the repository has no verify commands.
-func (config *workerConfig) verificationEnvironment(repository string) *workerapi.VerificationEnvironment {
+func (config *workerConfig) verificationEnvironment(repository string, vm *verificationVM) *workerapi.VerificationEnvironment {
 	if len(config.verificationCommands(repository)) == 0 {
 		return nil
 	}
 	environment := &workerapi.VerificationEnvironment{Platform: runtime.GOOS + "/" + runtime.GOARCH}
-	if vm := config.verificationVM(repository); vm != nil {
+	if vm != nil {
 		environment.Kind, environment.Image = workerapi.VerificationEnvironmentVM, reportedImageName(vm.Image)
 		environment.CPUs, environment.MemoryMiB = cmp.Or(vm.CPUs, defaultVMCPUs), cmp.Or(vm.MemoryMiB, defaultVMMemoryMiB)
 		return environment
@@ -238,6 +238,30 @@ func (config *workerConfig) verificationEnvironment(repository string) *workerap
 		environment.Kind = workerapi.VerificationEnvironmentHostConfined
 	}
 	return environment
+}
+
+// verificationVMFor applies the control plane's verification preference (#873) within this worker's own
+// configuration, which stays the ceiling: an isolated VM is used only where worker.json configures one, and a
+// preference this worker cannot meet is an error before verification, never a fallback.
+func (config *workerConfig) verificationVMFor(repository, preference string) (*verificationVM, error) {
+	vm := config.verificationVM(repository)
+	switch preference {
+	case "", "auto":
+		return vm, nil
+	case workerapi.VerificationEnvironmentVM:
+		if vm == nil {
+			return nil, fmt.Errorf("%w: the verification policy requires an isolated VM, but this worker has none "+
+				"configured for %s", errVerificationVMUnavailable, repository)
+		}
+		return vm, nil
+	case workerapi.VerificationEnvironmentHostConfined:
+		if launcher, err := verificationLauncher(runtime.GOOS, exec.LookPath); err != nil || launcher == "" {
+			return nil, fmt.Errorf("%w: the verification policy requires host-confined verification, which this "+
+				"platform cannot provide", errVerificationSandboxUnavailable)
+		}
+		return nil, nil
+	}
+	return nil, fmt.Errorf("unknown verification preference %q", preference)
 }
 
 // reportedImageName is the image directory's name as evidence may carry it: letters, digits, '-', '_' and '.', at
