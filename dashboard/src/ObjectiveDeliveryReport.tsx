@@ -39,7 +39,8 @@ export const reportSchema = z.object({
     // #815: usage coverage is measured over runs that call a model; older servers omit these and show as unknown.
     model_runs: z.number().optional(), cached_input_tokens: z.number().optional(), runs_with_cached_input: z.number().optional(),
     context_bytes: z.number().optional(), attempts_with_context: z.number().optional(), repeated_contexts: z.number().optional(),
-    attempts_with_context_pack: z.number().optional(), reused_context_packs: z.number().optional() }),
+    attempts_with_context_pack: z.number().optional(), reused_context_packs: z.number().optional(),
+    stage_seconds: z.record(z.string(), z.number()).optional(), attempts_with_phases: z.number().optional() }),
   unknown_evidence: z.array(z.string()).default([]),
   publication_authority: z.object({ source_run_id: z.string(), graph_id: z.string(), graph_revision: z.number(),
     plan_revision: z.number(), plan_hash: z.string(), commit_sha: z.string(), by: z.string(), at: z.string(), attempt: z.number() }).optional(),
@@ -80,7 +81,19 @@ const unknownMeasurementLabels: Record<string, string> = {
   cost_usd_for_some_runs: 'cost for some runs', input_tokens_for_some_runs: 'input tokens for some runs',
   output_tokens_for_some_runs: 'output tokens for some runs', cached_input_tokens: 'cached input tokens',
   cached_input_tokens_for_some_runs: 'cached input tokens for some runs', wall_clock_seconds: 'WorkGraph duration',
+  attempt_phase_seconds: 'time by stage', attempt_phase_seconds_for_some_attempts: 'time by stage for some attempts',
 };
+
+const stageLabels: Record<string, string> = {
+  queue_wait: 'queue wait', repository_preparation: 'repository preparation', provider_execution: 'provider execution',
+  integration: 'integration', candidate_commit: 'candidate commit', verification: 'verification', publication: 'publication',
+};
+
+// stageSummary lists measured stages, longest first, in whole seconds.
+function stageSummary(stages: Record<string, number>) {
+  return Object.entries(stages).sort(([, a], [, b]) => b - a)
+    .map(([stage, seconds]) => `${stageLabels[stage] ?? stage} ${Math.round(seconds)} s`).join(' · ');
+}
 
 type Measurements = Report['measurements'];
 
@@ -275,6 +288,8 @@ function ReportDetails({ loaded }: { loaded: LoadedReport }) {
       <dt>ContextPack reuse</dt><dd>{metrics.attempts_with_context_pack === undefined ? 'Unknown'
         : metrics.attempts_with_context_pack === 0 ? 'No attempt received a ContextPack'
           : `${metrics.reused_context_packs ?? 'unknown'} reused of ${metrics.attempts_with_context_pack} attempts with a pack`}</dd>
+      <dt>Time by stage</dt><dd>{metrics.stage_seconds === undefined ? 'Unknown'
+        : `${stageSummary(metrics.stage_seconds)} · phases reported on ${metrics.attempts_with_phases ?? 'unknown'} attempts`}</dd>
       <dt>Pull request</dt><dd>{report.pull_request_url ? <a href={report.pull_request_url} target="_blank" rel="noreferrer">{report.pull_request_url}</a> : 'Not observed'}</dd>
     </dl>
     {unknown.size > 0 && <p className="objective-delivery-unknown">Unknown or incomplete: {Array.from(unknown)

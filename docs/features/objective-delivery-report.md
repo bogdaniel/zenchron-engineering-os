@@ -17,6 +17,8 @@ flowchart LR
   Graphs --> Compute[work_graph_report.go<br/>pure computation]
   Runs --> Compute
   Claim["agent_runs.go claim<br/>runContext ContextPack"] -->|"attempt_log context_pack_digest, context_pack_reused"| Runs
+  Worker -->|"result phases: repository_preparation, provider_execution,<br/>integration, candidate_commit, verification, publication"| ResultAPI
+  Compute -->|"work_graph_report_stages.go sumStages"| Stages[stage_seconds + queue_wait]
   Compute --> Authority{Exact candidate has durable human authorization?}
   Authority -->|Yes| Recorded[Record actor, time, attempt, plan and graph revision, candidate SHA]
   Authority -->|No| UnknownAuthority[Publication authority remains unknown]
@@ -140,6 +142,13 @@ flowchart LR
     Child delivery rows carry the same sum with `cache_unknown_runs`.
   - `cost_usd`: sum from runs that reported a cost; `runs_with_cost` shows coverage. Missing cost for some runs is
     listed in `measurements.unknown`.
+  - `stage_seconds` (#276): the worker-measured wall time of each attempt phase, summed over the graph. The phases are
+    `repository_preparation`, `provider_execution`, `integration`, `candidate_commit`, `verification` and `publication`.
+    It also includes `queue_wait`, each run's time from creation to its first claim. `attempts_with_phases` is the
+    coverage. If no attempt reported phases, `attempt_phase_seconds` is listed in `unknown`. If some finished attempts
+    did not report them (an older worker, or a lost lease), `attempt_phase_seconds_for_some_attempts` is listed.
+    Queue waits after the first claim, planning time and authority waits are not measured yet. The dashboard shows the
+    stages longest first, as "Time by stage".
   - `wall_clock_seconds`: elapsed time from graph creation to update, present only when status is `completed`;
     otherwise it is omitted and listed in `measurements.unknown`.
   - `unknown`: always a sorted array. It includes unrecorded supervision duration and untracked human actions.
@@ -153,6 +162,9 @@ flowchart LR
 
 ## Verification
 
+- Stage time (#276): `go test ./cmd/zenchron -run 'TestAttemptPhasesArePersistedOnTheirAttempt|TestDeliveryReportSumsAttemptStages' -count=1`,
+  `go test ./cmd/zenchron-worker -run 'TestAttemptClock|TestValidAttemptPhases|TestCLIRunCommitsVerifiedChange' -count=1`,
+  and `cd dashboard && npm run test:e2e -- e2e/orchestration.spec.ts --grep 'delivery report shows an unknown result attempt|delivery report retries'`.
 - `go test ./cmd/zenchron -run TestDeliveryReportStatesEvidencePerCriterion -count=1` covers:
   - evidence kinds and statuses for producer, review and integrate criteria;
   - a browser criterion outstanding, still outstanding after a check of another commit, then failed after a failed
