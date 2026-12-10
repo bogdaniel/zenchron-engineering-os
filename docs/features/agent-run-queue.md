@@ -96,6 +96,11 @@ sequenceDiagram
   Worker->>API: Claim next attempt for the same run and branch
   API-->>Worker: Original task plus accumulated reviewer feedback
   Worker->>Branch: Continue edits in the existing worktree
+  alt Provider refuses for its own readiness (usage limit, rate limit, sign-in)
+    Worker->>Worker: Hold the provider unready until its reset time or a 5-minute backoff
+    Worker->>API: PUT .../agent-runs/{run} failed, provider_unavailable
+    API->>Store: Requeue without charging the attempt budget (at most 3 interruptions)
+  end
 ```
 
 The Agents page can queue an active profile for an online project and the dashboard polls real run history. A run can
@@ -194,9 +199,16 @@ and tool-activity limits, and 20,000 bytes of final output.
 - `cd dashboard && npm run test:e2e -- e2e/z_agents.spec.ts --grep 'active worker run'` verifies cancellation, waiting on the run's tool event from `GET /api/v1/agent-runs/{id}/events`, and partial-diff retention. Use `--grep 'agent profiles can be saved'` and `--grep 'queue dialog'` for profile CRUD, CLI readiness, and the blocked non-CLI profile.
 - `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'Reviews page'` covers local branch feedback and same-run requeue.
 
-Run history is capped at 200 records. An abandoned lease can be retried up to three times; after that the run fails.
-Diff sidecars are bounded by the same 200 runs and three execution attempts plus one authorized existing-PR update
-(at most 100 MiB before filesystem overhead).
+## Infrastructure interruptions (#73)
+
+- A provider that refuses a run because of its own readiness is reported as `provider_unavailable`, not as a task failure. This covers a usage limit, a rate limit, an overload, or a missing or expired sign-in. The worker recognizes these from the CLI's failure message and then holds that provider unready, so the control plane gives it no run until the hold passes. The hold lasts until the reset time Claude Code reports as `|<unix seconds>`, otherwise for five minutes, and never longer than 24 hours.
+- The control plane re-queues the run and does not charge it an implementation attempt. The same applies when the worker's lease expires, for example when the worker is lost or the control plane restarts. Each such claim counts in `infrastructure_interruptions`. A run may be interrupted at most three times; after that, an interruption is handled like a normal failure. The claim number (`attempts`) still increases, so stale results stay fenced.
+- `provider_unavailable` is never an implementation finding. A review run that ends this way is eligible for the existing single recovery.
+- Verify with `go test ./cmd/zenchron -run 'TestProviderUnavailabilityRequeuesWithoutUsingAnAttempt|TestRunLeaseRecoversAfterRestartAndFailsWhenAttemptsAreUsedUp' -count=1` and `go test ./cmd/zenchron-worker -run 'TestProviderUnavailableUntil|TestHeldProvider|TestProviderReportedFailureIsTheRunError' -count=1`.
+
+Run history is capped at 200 records. A lost lease is retried without charging an attempt up to three times. After that, it uses the run's three attempts, and then the run fails.
+Diff sidecars are bounded by the same 200 runs, with three execution attempts, three infrastructure interruptions and one
+authorized existing-PR update per run (at most 200 MiB before filesystem overhead).
 Worker presence is in-memory, so the worker must heartbeat again after a control-plane restart before claiming work.
 Each durable claim records whether it is a publish-only pass. Review remediation clears that intent and requires a new
 exact-candidate authorization before a changed commit can be pushed. Only a run that already has a pull request can use
