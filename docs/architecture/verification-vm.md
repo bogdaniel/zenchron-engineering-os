@@ -233,7 +233,17 @@ flowchart LR
   - A run that used both reports `verification_environment.kind = mixed`.
   - The host and VM parts each get the verification timeout. `ponytail:` one budget per environment; share one if
     total verification time matters.
-- Still to do: per-product defaults and the canonical two-repository demonstration.
+- **Product defaults (#873).** The policy also holds a default per product. Precedence for a repository:
+  - its own override;
+  - else its products' defaults, the most isolated one when the repository belongs to several products that
+    disagree (`isolated_vm` > `host_confined` > `auto`), so a second product never lowers isolation;
+  - else the organization default.
+
+  The resolved reason ("product default …") is frozen on the run. Readers who are not administrators see only the
+  products they may access. Settings lists products under Execution & Verification. Verify with
+  `go test ./cmd/zenchron -run TestVerificationPolicyProductDefaultsAndPrecedence` and
+  `npm run test:e2e -- e2e/verification-settings.spec.ts`.
+- Still to do: the canonical two-repository demonstration.
 - Verify with `go test ./cmd/zenchron -run TestVerificationPolicy -count=1`,
   `go test ./cmd/zenchron-worker -run TestVerificationPreference -count=1` and
   `cd dashboard && npm run test:e2e -- e2e/verification-settings.spec.ts`.

@@ -66,10 +66,10 @@ func TestVerificationPolicyIsAuditedAndFrozenAtClaim(t *testing.T) {
 func TestVerificationPolicyEffectivePreference(t *testing.T) {
 	settings := verificationSettings{VMEnabled: false, DefaultPreference: verificationAuto,
 		Repositories: map[string]string{"a": verificationHost}}
-	if preference, _ := settings.effective("b"); preference != verificationHost {
+	if preference, _ := settings.effective("b", nil); preference != verificationHost {
 		t.Errorf("auto with VMs disabled = %q, want host_confined, never a VM", preference)
 	}
-	if preference, reason := settings.effective("a"); preference != verificationHost || !strings.HasPrefix(reason, "repository") {
+	if preference, reason := settings.effective("a", nil); preference != verificationHost || !strings.HasPrefix(reason, "repository") {
 		t.Errorf("repository preference = %q (%s)", preference, reason)
 	}
 }
@@ -145,5 +145,29 @@ func TestUnmeetableVerificationPreferenceIsRefusedBeforeDispatch(t *testing.T) {
 	second := harness.createIssueRun()
 	if command := harness.claim(); command.ID != second.ID || command.VerificationPreference != workerapi.VerificationEnvironmentVM {
 		t.Fatalf("claim from a worker that does not report environments = %#v", command)
+	}
+}
+
+// #873 product defaults: a repository override wins; otherwise its products' defaults apply, the most isolated one when
+// they differ; otherwise the organization default.
+func TestVerificationPolicyProductDefaultsAndPrecedence(t *testing.T) {
+	shop, platform := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	settings := verificationSettings{VMEnabled: true, DefaultPreference: verificationAuto,
+		Products: map[string]string{shop: verificationHost, platform: verificationVM}, Repositories: map[string]string{"r": verificationHost}}
+	if preference, reason := settings.effective("x", []string{shop}); preference != verificationHost || !strings.HasPrefix(reason, "product") {
+		t.Errorf("product default = %q (%s)", preference, reason)
+	}
+	if preference, _ := settings.effective("x", []string{shop, platform}); preference != verificationVM {
+		t.Errorf("repository in two products = %q, want the most isolated default", preference)
+	}
+	if preference, reason := settings.effective("r", []string{platform}); preference != verificationHost || !strings.HasPrefix(reason, "repository") {
+		t.Errorf("repository override = %q (%s), want it to win over the product", preference, reason)
+	}
+	if preference, reason := settings.effective("x", nil); preference != verificationAuto || !strings.HasPrefix(reason, "organization") {
+		t.Errorf("no product default = %q (%s)", preference, reason)
+	}
+	disabled := verificationSettings{VMEnabled: false, DefaultPreference: verificationAuto, Products: map[string]string{shop: verificationVM}}
+	if disabled.problem() == "" {
+		t.Error("a product VM default was accepted while VMs are disabled")
 	}
 }

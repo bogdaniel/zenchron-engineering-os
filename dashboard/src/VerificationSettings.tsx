@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Button, Select, Switch, Text } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
+import { loadProducts } from './productEditor';
 import { projectsSchema } from './projects';
 import { storyRequest } from './storiesData';
 
@@ -15,12 +16,13 @@ const policySchema = z.object({
   settings: z.object({
     revision: z.number(), vm_enabled: z.boolean(), default_preference: z.string(),
     repositories: z.record(z.string(), z.string()).optional().transform((value) => value ?? {}),
+    products: z.record(z.string(), z.string()).optional().transform((value) => value ?? {}),
     updated_by: z.string().optional(), updated_at: z.string().optional(),
     history: z.array(z.object({ revision: z.number(), by: z.string(), at: z.string(), summary: z.string() })).optional()
       .transform((value) => value ?? []),
   }),
 });
-type Draft = { vmEnabled: boolean; preference: string; repositories: Record<string, string> };
+type Draft = { vmEnabled: boolean; preference: string; products: Record<string, string>; repositories: Record<string, string> };
 
 /**
  * Execution & Verification policy (#873). It chooses where verification runs within each worker's own worker.json,
@@ -33,6 +35,7 @@ export function VerificationSettings({ designPreview }: { designPreview: boolean
     queryFn: () => storyRequest('/api/v1/verification-settings', policySchema) });
   const projects = useQuery({ queryKey: ['projects'], enabled: !designPreview, retry: false,
     queryFn: () => storyRequest('/api/v1/projects', projectsSchema) });
+  const products = useQuery({ queryKey: ['verification-products'], enabled: !designPreview, retry: false, queryFn: loadProducts });
   const [draft, setDraft] = useState<Draft | null>(null);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -47,7 +50,9 @@ export function VerificationSettings({ designPreview }: { designPreview: boolean
   }
   const { settings, can_edit: canEdit } = policy.data;
   const current: Draft = draft ?? { vmEnabled: settings.vm_enabled, preference: settings.default_preference,
-    repositories: settings.repositories };
+    products: settings.products, repositories: settings.repositories };
+  const withoutVM = (values: Record<string, string>) => Object.fromEntries(Object.entries(values)
+    .filter(([, value]) => value !== 'isolated_vm'));
   const options = preferences.filter((option) => current.vmEnabled || option.value !== 'isolated_vm');
   const update = (change: Partial<Draft>) => { setMessage(null); setDraft({ ...current, ...change }); };
 
@@ -56,7 +61,7 @@ export function VerificationSettings({ designPreview }: { designPreview: boolean
     try {
       const response = await fetch('/api/v1/verification-settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ expected_revision: settings.revision, vm_enabled: current.vmEnabled,
-          default_preference: current.preference, repositories: current.repositories }) });
+          default_preference: current.preference, products: current.products, repositories: current.repositories }) });
       if (!response.ok) {
         const text = (await response.text()).trim();
         throw new Error(response.status === 409 ? `${text} Reload to see the newer policy.` : text || `Save failed (${response.status})`);
@@ -80,10 +85,29 @@ export function VerificationSettings({ designPreview }: { designPreview: boolean
         + '(Linux today) then fail verification instead of running it unconfined.'}
       onChange={(event) => update({ vmEnabled: event.currentTarget.checked, preference:
         !event.currentTarget.checked && current.preference === 'isolated_vm' ? 'auto' : current.preference,
-        repositories: event.currentTarget.checked ? current.repositories : Object.fromEntries(Object.entries(current.repositories)
-          .filter(([, value]) => value !== 'isolated_vm')) })} />
+        products: event.currentTarget.checked ? current.products : withoutVM(current.products),
+        repositories: event.currentTarget.checked ? current.repositories : withoutVM(current.repositories) })} />
     <Select size="xs" label="Default for repositories" data={options} value={current.preference} disabled={!canEdit}
       allowDeselect={false} onChange={(value) => value && update({ preference: value })} />
+    {products.isError ? <p role="alert">Products could not be loaded: {products.error.message}</p>
+      : (products.data ?? []).length > 0 && <details className="verification-settings-products">
+        <summary>Product defaults ({Object.keys(current.products).length} set of {(products.data ?? []).length})</summary>
+        <ul className="verification-settings-repositories" aria-label="Product verification defaults">
+        {(products.data ?? []).map((product) => <li key={product.id}>
+          <span>{product.name}</span>
+          <Select size="xs" aria-label={`Verification default for ${product.name}`} disabled={!canEdit} allowDeselect={false}
+            value={current.products[product.id] ?? 'inherit'} data={[{ value: 'inherit', label: 'Organization default' }, ...options]}
+            onChange={(value) => {
+              if (!value) return;
+              const next = { ...current.products };
+              if (value === 'inherit') delete next[product.id]; else next[product.id] = value;
+              update({ products: next });
+            }} />
+        </li>)}
+        </ul>
+      </details>}
+    <p className="story-requirements-note">A repository inherits its product's default; in several products, the most
+      isolated default applies.</p>
     {projects.isError ? <p role="alert">Repositories could not be loaded: {projects.error.message}</p>
       : (projects.data ?? []).length === 0 ? <p className="story-requirements-note">No repository is connected yet.</p>
         : <ul className="verification-settings-repositories" aria-label="Repository verification">

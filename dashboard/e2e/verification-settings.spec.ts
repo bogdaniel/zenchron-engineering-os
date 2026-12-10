@@ -61,3 +61,29 @@ test('Mock verification policy never calls the control plane', async ({ page }) 
   await expect(card).toContainText('Mock mode: the verification policy is read and changed in Live mode only.');
   expect(calls).toEqual([]);
 });
+
+// #873: a product default is saved with the policy and survives reload.
+test('Live verification policy saves a product default', async ({ page }) => {
+  await page.goto('/?mode=live#settings');
+  const productName = await page.evaluate(async () => {
+    const name = `zz Verified product ${Date.now()}`;
+    const response = await fetch('/api/v1/products', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      // No repositories: other specs share this control plane and expect their own products for them.
+      body: JSON.stringify({ name, description: '', repository_ids: [] }) });
+    if (!response.ok) throw new Error(`create product: HTTP ${response.status}`);
+    return name;
+  });
+  // The same URL is only a hash navigation; reload so the page reads the product created above.
+  await page.reload();
+  const section = (await openSettings(page, 'live')).getByRole('region', { name: 'Execution and verification' });
+  await section.getByText(/^Product defaults/).click();
+  const select = section.getByRole('combobox', { name: `Verification default for ${productName}` });
+  await select.click();
+  await page.getByRole('option', { name: 'Host, confined' }).click();
+  await section.getByRole('button', { name: 'Save verification policy' }).click();
+  await expect(section.getByRole('status')).toContainText('Verification policy saved');
+  await page.reload();
+  const reloaded = (await openSettings(page, 'live')).getByRole('region', { name: 'Execution and verification' });
+  await reloaded.getByText(/^Product defaults/).click();
+  await expect(reloaded.getByRole('combobox', { name: `Verification default for ${productName}` })).toHaveValue('Host, confined');
+});
