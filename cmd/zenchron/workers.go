@@ -193,6 +193,10 @@ func newMuxWithStores(
 		objectives.products.verification = &verificationSettingsStore{settings: defaultVerificationSettings()}
 	}
 	objectives.products.verification.repositoryOf = registry.repositoryOf
+	objectives.products.verification.productVisible = func(access requestAccess, productID string) bool {
+		item, exists := objectives.products.get(productID)
+		return exists && item.visible(access)
+	}
 	mux.HandleFunc("GET /api/v1/verification-settings", objectives.products.verification.get)
 	mux.HandleFunc("PUT /api/v1/verification-settings", objectives.products.verification.put)
 	mux.HandleFunc("GET /api/v1/system/update", systemUpdateStatus)

@@ -561,13 +561,18 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not persist run recovery before claiming work", http.StatusInternalServerError)
 		return
 	}
+	// Products are read before the graph lock is taken, so this adds no lock nesting.
+	var productsOf map[string][]string
+	if store.graphs != nil && store.graphs.objectives != nil && store.graphs.objectives.products != nil {
+		productsOf = store.graphs.objectives.products.productsOfRepositories()
+	}
 	var plannerRunIDs, heldGraphs map[string]struct{}
 	if store.graphs != nil {
 		store.graphs.mu.Lock()
 		plannerRunIDs, heldGraphs = store.graphs.plannerRunIDsLocked(), store.graphs.heldGraphsLocked()
 	}
 	selected, status, message := store.lease(worker, accessFor(r), plannerRunIDs, heldGraphs,
-		store.registry.workerProjects(worker.ID))
+		store.registry.workerProjects(worker.ID), productsOf)
 	if store.graphs != nil {
 		store.graphs.mu.Unlock()
 	}
@@ -633,7 +638,7 @@ func (store *agentRunStore) publicationCommit(run agentRun) string {
 // lease hands the oldest eligible queued run to worker. Runs of a graph in heldGraphs wait: their item's dependency
 // reopened after they were queued.
 func (store *agentRunStore) lease(worker workerRecord, access requestAccess, plannerRunIDs, heldGraphs map[string]struct{},
-	projects map[string]projectRecord) (agentRun, int, string) {
+	projects map[string]projectRecord, productsOf map[string][]string) (agentRun, int, string) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	now := time.Now().UTC()
@@ -672,7 +677,8 @@ func (store *agentRunStore) lease(worker workerRecord, access requestAccess, pla
 	previous := selected
 	if policy := store.verificationPolicy(); selected.VerificationPreference == "" && policy != nil {
 		settings := policy.current()
-		selected.VerificationPreference, selected.VerificationPolicyReason = settings.effective(selected.ProjectID)
+		selected.VerificationPreference, selected.VerificationPolicyReason = settings.effective(selected.ProjectID,
+			productsOf[selected.ProjectID])
 		selected.VerificationPolicyRevision = settings.Revision
 	}
 	if refusal := verificationRefusal(selected, worker.Name, projects[selected.ProjectID]); refusal != "" {

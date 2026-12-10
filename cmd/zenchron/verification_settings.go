@@ -31,13 +31,15 @@ const (
 // verificationSettings is the revisioned, audited verification policy: whether isolated VMs may be used at all, the
 // default preference, and per-repository (project id) overrides.
 type verificationSettings struct {
-	Revision          int                          `json:"revision"`
-	VMEnabled         bool                         `json:"vm_enabled"`
-	DefaultPreference string                       `json:"default_preference"`
-	Repositories      map[string]string            `json:"repositories,omitempty"`
-	UpdatedBy         string                       `json:"updated_by,omitempty"`
-	UpdatedAt         time.Time                    `json:"updated_at,omitzero"`
-	History           []verificationSettingsChange `json:"history,omitempty"`
+	Revision          int               `json:"revision"`
+	VMEnabled         bool              `json:"vm_enabled"`
+	DefaultPreference string            `json:"default_preference"`
+	Repositories      map[string]string `json:"repositories,omitempty"`
+	// Products are product defaults between the organization default and repository overrides (#873).
+	Products  map[string]string            `json:"products,omitempty"`
+	UpdatedBy string                       `json:"updated_by,omitempty"`
+	UpdatedAt time.Time                    `json:"updated_at,omitzero"`
+	History   []verificationSettingsChange `json:"history,omitempty"`
 }
 
 // verificationSettingsChange is one audited revision.
@@ -59,10 +61,21 @@ func validVerificationPreference(preference string, repository bool) bool {
 		repository && preference == verificationInherit
 }
 
-// effective resolves a repository's preference and says why.
-func (settings verificationSettings) effective(projectID string) (string, string) {
+// effective resolves a repository's preference and says why: its own override, else its products' defaults, else
+// the organization default. When the repository belongs to several products with different defaults, the most
+// isolated one applies, so belonging to a second product never lowers isolation.
+func (settings verificationSettings) effective(projectID string, productIDs []string) (string, string) {
 	preference, source := settings.Repositories[projectID], "repository"
 	if preference == "" || preference == verificationInherit {
+		preference, source = "", ""
+		for _, productID := range productIDs {
+			if candidate := settings.Products[productID]; candidate != "" &&
+				verificationIsolation(candidate) > verificationIsolation(preference) {
+				preference, source = candidate, "product default"
+			}
+		}
+	}
+	if preference == "" {
 		preference, source = cmp.Or(settings.DefaultPreference, verificationAuto), "organization default"
 	}
 	if !settings.VMEnabled && preference == verificationAuto {
@@ -75,8 +88,10 @@ type verificationSettingsStore struct {
 	mu       sync.RWMutex
 	path     string
 	settings verificationSettings
-	// repositoryOf resolves a project id to its repository, so readers see only repositories they may access.
-	repositoryOf func(projectID string) (string, bool)
+	// repositoryOf resolves a project id to its repository, so readers see only repositories they may access;
+	// productVisible says whether a reader may see a product.
+	repositoryOf   func(projectID string) (string, bool)
+	productVisible func(access requestAccess, productID string) bool
 }
 
 func openVerificationSettingsStore(productsPath string) (*verificationSettingsStore, error) {
@@ -103,6 +118,11 @@ func openVerificationSettingsStore(productsPath string) (*verificationSettingsSt
 	return store, nil
 }
 
+// verificationIsolation orders preferences by how much isolation they ask for.
+func verificationIsolation(preference string) int {
+	return map[string]int{verificationAuto: 1, verificationHost: 2, verificationVM: 3}[preference]
+}
+
 func (settings verificationSettings) problem() string {
 	if !validVerificationPreference(settings.DefaultPreference, false) {
 		return "default_preference must be auto, host_confined or isolated_vm"
@@ -110,8 +130,16 @@ func (settings verificationSettings) problem() string {
 	if !settings.VMEnabled && settings.DefaultPreference == verificationVM {
 		return "the default cannot be isolated_vm while isolated VMs are disabled"
 	}
-	if len(settings.Repositories) > 500 {
-		return "at most 500 repository preferences"
+	if len(settings.Repositories) > 500 || len(settings.Products) > 500 {
+		return "at most 500 repository and 500 product preferences"
+	}
+	for id, preference := range settings.Products {
+		if !validHexID(id) || !validVerificationPreference(preference, false) {
+			return "product defaults need a product id and auto, host_confined or isolated_vm"
+		}
+		if !settings.VMEnabled && preference == verificationVM {
+			return "a product cannot default to isolated_vm while isolated VMs are disabled"
+		}
 	}
 	for id, preference := range settings.Repositories {
 		if !validHexID(id) || !validVerificationPreference(preference, true) {
@@ -129,6 +157,7 @@ func (store *verificationSettingsStore) current() verificationSettings {
 	defer store.mu.RUnlock()
 	settings := store.settings
 	settings.Repositories = maps.Clone(settings.Repositories)
+	settings.Products = maps.Clone(settings.Products)
 	settings.History = slices.Clone(settings.History)
 	return settings
 }
@@ -146,6 +175,11 @@ func (store *verificationSettingsStore) get(w http.ResponseWriter, r *http.Reque
 			}
 			if !known || !access.allows(repository) {
 				delete(settings.Repositories, id)
+			}
+		}
+		for id := range settings.Products {
+			if store.productVisible == nil || !store.productVisible(access, id) {
+				delete(settings.Products, id)
 			}
 		}
 	}
@@ -174,12 +208,20 @@ func (store *verificationSettingsStore) put(w http.ResponseWriter, r *http.Reque
 		VMEnabled         bool              `json:"vm_enabled"`
 		DefaultPreference string            `json:"default_preference"`
 		Repositories      map[string]string `json:"repositories"`
+		Products          map[string]string `json:"products"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
 	}
 	next := verificationSettings{VMEnabled: input.VMEnabled, DefaultPreference: input.DefaultPreference,
-		Repositories: map[string]string{}}
+		Repositories: map[string]string{}, Products: map[string]string{}}
+	for id, preference := range input.Products {
+		if preference != verificationInherit {
+			next.Products[id] = preference
+		} else if !validHexID(id) {
+			next.Products[id] = preference // reported invalid below
+		}
+	}
 	for id, preference := range input.Repositories {
 		if preference != verificationInherit {
 			next.Repositories[id] = preference
@@ -200,8 +242,8 @@ func (store *verificationSettingsStore) put(w http.ResponseWriter, r *http.Reque
 	}
 	by := cmp.Or(accessFor(r).user, localOperator)
 	next.Revision, next.UpdatedBy, next.UpdatedAt = store.settings.Revision+1, by, time.Now().UTC()
-	summary := fmt.Sprintf("VMs %s; default %s; %d repository preferences", map[bool]string{true: "enabled",
-		false: "disabled"}[next.VMEnabled], next.DefaultPreference, len(next.Repositories))
+	summary := fmt.Sprintf("VMs %s; default %s; %d product and %d repository preferences", map[bool]string{true: "enabled",
+		false: "disabled"}[next.VMEnabled], next.DefaultPreference, len(next.Products), len(next.Repositories))
 	next.History = append(slices.Clone(store.settings.History),
 		verificationSettingsChange{Revision: next.Revision, By: by, At: next.UpdatedAt, Summary: summary})
 	if len(next.History) > maxVerificationHistory {
@@ -254,4 +296,20 @@ func (registry *workerRegistry) workerProjects(workerID string) map[string]proje
 		}
 	}
 	return projects
+}
+
+// productsOfRepositories maps each project id to the active products that include it.
+func (store *productStore) productsOfRepositories() map[string][]string {
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+	products := map[string][]string{}
+	for _, item := range store.items {
+		if item.ArchivedAt != nil {
+			continue
+		}
+		for _, repository := range item.RepositoryIDs {
+			products[repository] = append(products[repository], item.ID)
+		}
+	}
+	return products
 }
