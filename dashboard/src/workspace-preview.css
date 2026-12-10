@@ -425,3 +425,8 @@
 .issue-batch-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; align-items: end; }
 .issue-batch-status ul { display: grid; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; }
 .objective-github-import { display: grid; gap: 6px; max-width: 420px; }
+.verification-settings { display: grid; gap: 8px; }
+.verification-settings-repositories { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.verification-settings-repositories li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, 180px); gap: 8px; align-items: center; }
+.verification-settings-repositories span { min-width: 0; overflow-wrap: anywhere; font-size: var(--page-description-size); }
+.verification-settings-history { color: var(--text-muted); font-size: var(--panel-description-size); }

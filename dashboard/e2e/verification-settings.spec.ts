@@ -1,0 +1,63 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const environment = (globalThis as typeof globalThis & { process: { env: Record<string, string | undefined> } }).process.env;
+// Mock mode is offered only on a local address.
+const localDashboardURL = `http://127.0.0.1:${Number(environment.ZENCHRON_E2E_DASHBOARD_PORT) || 4173}`;
+type Policy = { settings: { revision: number } };
+const readPolicy = (page: Page) => page.evaluate(async () =>
+  (await fetch('/api/v1/verification-settings')).json()) as Promise<Policy>;
+
+// #873: the Live verification policy is saved with a revision, survives reload, refuses a stale save, never offers a VM
+// while VMs are disabled, and Mock mode neither reads nor changes it.
+async function openSettings(page: Page, mode: 'live' | 'mock') {
+  await page.goto(mode === 'mock' ? `${localDashboardURL}/?mode=mock#settings` : '/?mode=live#settings');
+  const card = page.locator('#system-verification');
+  await card.scrollIntoViewIfNeeded();
+  return card;
+}
+
+for (const viewport of [{ name: 'desktop', width: 1672, height: 941 }, { name: 'mobile', width: 390, height: 844 }]) {
+  test(`Live verification policy saves, reloads and refuses a stale revision (${viewport.name})`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const card = await openSettings(page, 'live');
+    const before = await readPolicy(page);
+    const section = card.getByRole('region', { name: 'Execution and verification' });
+    await expect(section).toContainText(`Revision ${before.settings.revision}`);
+    await section.getByRole('combobox', { name: 'Default for repositories' }).click();
+    await page.getByRole('option', { name: 'Host, confined' }).click();
+    await section.getByRole('button', { name: 'Save verification policy' }).click();
+    await expect(section.getByRole('status')).toContainText('Verification policy saved');
+    await page.reload();
+    const reloaded = (await openSettings(page, 'live')).getByRole('region', { name: 'Execution and verification' });
+    await expect(reloaded).toContainText(`Revision ${before.settings.revision + 1}`);
+    await expect(reloaded.getByRole('combobox', { name: 'Default for repositories' })).toHaveValue('Host, confined');
+
+    // Someone else saves meanwhile: this page's save is refused with the newer revision named, nothing overwritten.
+    const current = await readPolicy(page);
+    await page.evaluate(async (revision) => {
+      const response = await fetch('/api/v1/verification-settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expected_revision: revision, vm_enabled: true, default_preference: 'auto' }) });
+      if (!response.ok) throw new Error(`concurrent save: HTTP ${response.status}`);
+    }, current.settings.revision);
+    await reloaded.getByRole('switch', { name: 'Allow isolated VM verification' }).click();
+    await reloaded.getByRole('button', { name: 'Save verification policy' }).click();
+    await expect(reloaded.getByRole('alert')).toContainText('Reload to see the newer policy');
+
+    // With VMs disabled the default offers no VM.
+    await page.reload();
+    const fresh = (await openSettings(page, 'live')).getByRole('region', { name: 'Execution and verification' });
+    await fresh.getByRole('switch', { name: 'Allow isolated VM verification' }).click();
+    await fresh.getByRole('combobox', { name: 'Default for repositories' }).click();
+    await expect(page.getByRole('option', { name: 'Isolated VM' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+}
+
+test('Mock verification policy never calls the control plane', async ({ page }) => {
+  const calls: string[] = [];
+  page.on('request', (request) => { if (request.url().includes('/api/v1/verification-settings')) calls.push(request.method()); });
+  const card = await openSettings(page, 'mock');
+  await expect(card).toContainText('Mock mode: the verification policy is read and changed in Live mode only.');
+  expect(calls).toEqual([]);
+});

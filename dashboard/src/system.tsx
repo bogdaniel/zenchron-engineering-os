@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 're
 import { PageHeading } from './PageHeading';
 import { SystemStatusCompanionPanel } from './systemStatusCompanion';
 import { GitHubCapabilitiesPanel } from './GitHubCapabilitiesPanel';
+import { VerificationSettings } from './VerificationSettings';
 import { PanelCard } from './PanelCard';
 import { PanelHeading } from './PanelHeading';
 import { useMockSystem } from './system-preview-data';
@@ -312,7 +313,7 @@ export function SystemPage({ section, designPreview = false, canManageUpdates, a
         <AuditTable events={audit.events} className="system-preview-audit-table" />
       </Modal>
 
-      <SystemWorkspace section={section} source={source} onShowAudit={() => setAuditOpen(true)}
+      <SystemWorkspace section={section} source={source} designPreview={designPreview} onShowAudit={() => setAuditOpen(true)}
         profileConflict={profileConflict} canUseProfileRevision={organization.isSuccess && !organization.isFetching}
         currentProfile={storedProfile}
         onUseProfileRevision={() => {
@@ -346,7 +347,9 @@ function ManagedOAuthSetupPanel() {
   </PanelCard>;
 }
 
-function SystemWorkspace({ section, source, onShowAudit, profileConflict, canUseProfileRevision, currentProfile, onUseProfileRevision }: {
+function SystemWorkspace({ section, source, onShowAudit, profileConflict, canUseProfileRevision, currentProfile, onUseProfileRevision,
+  designPreview }: {
+  designPreview: boolean;
   section: SystemSection;
   source: SystemSource;
   onShowAudit: () => void;
@@ -602,6 +605,11 @@ function SystemWorkspace({ section, source, onShowAudit, profileConflict, canUse
           <div className="system-preview-toggles">{['Auto-scale Runners', 'Capture Evidence by Default'].map((name) => <span key={name}>
             <Toggle label={name} checked={source.switches[name]} onChange={actions && ((value) => actions.setSwitch(name, value))} />{name}</span>)}</div>
           {note('controller')}
+        </PanelCard>
+
+        <PanelCard id="system-verification" className="system-preview-card" withBorder>
+          <SettingsHeading title="Execution & Verification" icon={<IconShieldCheck size={15} />} />
+          <VerificationSettings designPreview={designPreview} />
         </PanelCard>
 
         <PanelCard id="system-preview-notifications" className="system-preview-card system-preview-notifications" withBorder>

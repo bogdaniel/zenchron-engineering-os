@@ -1,0 +1,112 @@
+import { useState } from 'react';
+import { Button, Select, Switch, Text } from '@mantine/core';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { z } from 'zod';
+import { projectsSchema } from './projects';
+import { storyRequest } from './storiesData';
+
+const preferences = [
+  { value: 'auto', label: 'Automatic' },
+  { value: 'host_confined', label: 'Host, confined' },
+  { value: 'isolated_vm', label: 'Isolated VM' },
+];
+const policySchema = z.object({
+  can_edit: z.boolean(),
+  settings: z.object({
+    revision: z.number(), vm_enabled: z.boolean(), default_preference: z.string(),
+    repositories: z.record(z.string(), z.string()).optional().transform((value) => value ?? {}),
+    updated_by: z.string().optional(), updated_at: z.string().optional(),
+    history: z.array(z.object({ revision: z.number(), by: z.string(), at: z.string(), summary: z.string() })).optional()
+      .transform((value) => value ?? []),
+  }),
+});
+type Draft = { vmEnabled: boolean; preference: string; repositories: Record<string, string> };
+
+/**
+ * Execution & Verification policy (#873). It chooses where verification runs within each worker's own worker.json,
+ * which stays the ceiling: a requirement a worker cannot meet fails before verification instead of falling back.
+ * Disabling VMs never disables verification. A run keeps the policy it was first claimed under.
+ */
+export function VerificationSettings({ designPreview }: { designPreview: boolean }) {
+  const queryClient = useQueryClient();
+  const policy = useQuery({ queryKey: ['verification-settings'], enabled: !designPreview, retry: false,
+    queryFn: () => storyRequest('/api/v1/verification-settings', policySchema) });
+  const projects = useQuery({ queryKey: ['projects'], enabled: !designPreview, retry: false,
+    queryFn: () => storyRequest('/api/v1/projects', projectsSchema) });
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  if (designPreview) {
+    return <p className="story-requirements-note">Mock mode: the verification policy is read and changed in Live mode only.</p>;
+  }
+  if (policy.isLoading) return <p role="status">Loading the verification policy…</p>;
+  if (policy.isError || !policy.data) {
+    return <div role="alert" className="product-backlog-error"><Text size="xs">{policy.error?.message ?? 'Unavailable.'}</Text>
+      <Button size="xs" variant="light" onClick={() => void policy.refetch()}>Retry</Button></div>;
+  }
+  const { settings, can_edit: canEdit } = policy.data;
+  const current: Draft = draft ?? { vmEnabled: settings.vm_enabled, preference: settings.default_preference,
+    repositories: settings.repositories };
+  const options = preferences.filter((option) => current.vmEnabled || option.value !== 'isolated_vm');
+  const update = (change: Partial<Draft>) => { setMessage(null); setDraft({ ...current, ...change }); };
+
+  async function save() {
+    setSaving(true);
+    try {
+      const response = await fetch('/api/v1/verification-settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expected_revision: settings.revision, vm_enabled: current.vmEnabled,
+          default_preference: current.preference, repositories: current.repositories }) });
+      if (!response.ok) {
+        const text = (await response.text()).trim();
+        throw new Error(response.status === 409 ? `${text} Reload to see the newer policy.` : text || `Save failed (${response.status})`);
+      }
+      setDraft(null);
+      setMessage({ text: 'Verification policy saved. It applies to runs that have not started.', error: false });
+      await queryClient.invalidateQueries({ queryKey: ['verification-settings'] });
+    } catch (cause) {
+      setMessage({ text: cause instanceof Error ? cause.message : 'Could not save the verification policy.', error: true });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <section className="verification-settings" aria-label="Execution and verification">
+    <p className="story-requirements-note">Revision {settings.revision}
+      {settings.updated_by ? ` · changed by ${settings.updated_by}` : ' · default policy, never changed'}.
+      {canEdit ? '' : ' Read-only: the local operator or a configured administrator may change it.'}</p>
+    <Switch size="xs" label="Allow isolated VM verification" checked={current.vmEnabled} disabled={!canEdit}
+      description="Off keeps verification on the host, confined; requirements for a VM are then refused before dispatch."
+      onChange={(event) => update({ vmEnabled: event.currentTarget.checked, preference:
+        !event.currentTarget.checked && current.preference === 'isolated_vm' ? 'auto' : current.preference,
+        repositories: event.currentTarget.checked ? current.repositories : Object.fromEntries(Object.entries(current.repositories)
+          .filter(([, value]) => value !== 'isolated_vm')) })} />
+    <Select size="xs" label="Default for repositories" data={options} value={current.preference} disabled={!canEdit}
+      allowDeselect={false} onChange={(value) => value && update({ preference: value })} />
+    {projects.isError ? <p role="alert">Repositories could not be loaded: {projects.error.message}</p>
+      : (projects.data ?? []).length === 0 ? <p className="story-requirements-note">No repository is connected yet.</p>
+        : <ul className="verification-settings-repositories" aria-label="Repository verification">
+          {(projects.data ?? []).map((project) => <li key={project.id}>
+            <span>{project.git_remote || project.name}</span>
+            <Select size="xs" aria-label={`Verification for ${project.git_remote || project.name}`} disabled={!canEdit}
+              allowDeselect={false} value={current.repositories[project.id] ?? 'inherit'}
+              data={[{ value: 'inherit', label: 'Inherit default' }, ...options]}
+              onChange={(value) => {
+                if (!value) return;
+                const repositories = { ...current.repositories };
+                if (value === 'inherit') delete repositories[project.id]; else repositories[project.id] = value;
+                update({ repositories });
+              }} />
+          </li>)}
+        </ul>}
+    {canEdit && <div className="objective-github-actions">
+      <Button size="xs" loading={saving} disabled={!draft} onClick={() => void save()}>Save verification policy</Button>
+      <Button size="xs" variant="light" disabled={!draft || saving} onClick={() => { setDraft(null); setMessage(null); }}>Discard</Button>
+    </div>}
+    {message && <Text size="xs" role={message.error ? 'alert' : 'status'}>{message.text}</Text>}
+    {settings.history.length > 0 && <details className="verification-settings-history"><summary>Changes</summary>
+      <ul>{[...settings.history].reverse().map((change) => <li key={change.revision}>
+        Revision {change.revision} · {change.by} · {new Date(change.at).toLocaleString()} · {change.summary}</li>)}</ul>
+    </details>}
+  </section>;
+}

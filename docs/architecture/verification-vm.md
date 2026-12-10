@@ -173,6 +173,39 @@ All with `ZENCHRON_TEST_VERIFICATION_IMAGE` set to the image, against real guest
 
 Without the image variable the VM tests skip, so CI (no vfkit, no image) runs only the unit tests.
 
+## Verification policy (#873)
+
+```mermaid
+flowchart LR
+  Person["Local operator or configured admin"] -->|"PUT /api/v1/verification-settings (expected_revision)"| Policy[(verification-settings.json<br/>revision, history)]
+  UI["Settings → Execution & Verification<br/>VerificationSettings.tsx"] -->|"GET /api/v1/verification-settings"| Policy
+  Claim["agent_runs.go lease: first claim"] -->|"freeze preference, revision, reason on the run"| Runs[(agent-runs.json)]
+  Policy --> Claim
+  Claim -->|"AgentRunCommand.verification_preference"| Worker["worker: verificationVMFor<br/>worker.json is the ceiling"]
+  Worker -->|"VM / host confined, or an error before verification"| Evidence["attempt verification_environment"]
+```
+
+- The policy has three parts: whether isolated VMs may be used at all, a default preference (`auto`,
+  `host_confined`, `isolated_vm`), and per-repository overrides, where `inherit` means the default. It is revisioned
+  and conflict-checked, keeps its last 50 changes with actor and time, and only the local operator or a configured
+  administrator may change it. With no saved policy the default is VMs allowed, chosen automatically, which is the
+  behaviour before #873.
+- `auto` uses the repository's VM when its worker configures one, otherwise the host, confined. With VMs disabled,
+  `auto` means the host, confined, and saving a policy that requires a VM is refused. Disabling VMs never disables
+  verification.
+- A run's effective preference, the policy revision and the reason are frozen at its first claim. A later change
+  affects only runs that have not been claimed yet.
+- The worker's `worker.json` is the ceiling. In two cases the run fails before verification with an explicit error
+  and never falls back: a required VM the worker has not configured for the repository, and host confinement on a
+  platform without the sandbox, such as Linux today (#872). The control plane cannot change worker commands,
+  images, paths or permissions.
+- Still to do: capability-driven Auto from declared test requirements (for example, listener tests choose a VM),
+  check groups, Delivery Report environment rows, per-product defaults, and refusing a run before dispatch when the
+  policy and the worker's reported capabilities conflict. Today such a conflict fails at the worker.
+- Verify with `go test ./cmd/zenchron -run TestVerificationPolicy -count=1`,
+  `go test ./cmd/zenchron-worker -run TestVerificationPreference -count=1` and
+  `cd dashboard && npm run test:e2e -- e2e/verification-settings.spec.ts`.
+
 ## Verification environment evidence (#873)
 
 Every attempt that runs verify commands reports where verification ran, and the control plane keeps it on the
