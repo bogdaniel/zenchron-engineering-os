@@ -94,3 +94,17 @@ func TestVerificationEnvironmentIsPersistedOnItsAttempt(t *testing.T) {
 		t.Fatalf("attempt environment = %#v", environment)
 	}
 }
+
+// #873: a delivery report row shows where the run's most recent verification that reported an environment ran.
+func TestLatestVerificationEnvironmentIsTheMostRecentReported(t *testing.T) {
+	vm := &workerapi.VerificationEnvironment{Kind: workerapi.VerificationEnvironmentVM, Platform: "darwin/arm64",
+		Image: "zenchron-verify-3", CPUs: 2, MemoryMiB: 2048}
+	host := &workerapi.VerificationEnvironment{Kind: workerapi.VerificationEnvironmentHostConfined, Platform: "darwin/arm64"}
+	run := agentRun{AttemptLog: []agentRunAttempt{{VerificationEnvironment: host}, {VerificationEnvironment: vm}, {}}}
+	if got := latestVerificationEnvironment(run); got != vm {
+		t.Fatalf("latest environment = %#v, want the VM of attempt 2", got)
+	}
+	if got := latestVerificationEnvironment(agentRun{}); got != nil {
+		t.Fatalf("no attempts = %#v", got)
+	}
+}

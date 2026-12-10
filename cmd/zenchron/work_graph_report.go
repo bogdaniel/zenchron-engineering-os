@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 // supervisionMinutes names the measurement no record can supply: nothing stores how long a person
@@ -238,6 +240,9 @@ type reportExecution struct {
 	Publication     string    `json:"publication,omitempty"`
 	PullRequestURL  string    `json:"pull_request_url,omitempty"`
 	FailureRecorded bool      `json:"failure_recorded,omitempty"`
+	// VerificationEnvironment is where the run's latest verification ran, and VerificationPolicy why (#873).
+	VerificationEnvironment *workerapi.VerificationEnvironment `json:"verification_environment,omitempty"`
+	VerificationPolicy      string                             `json:"verification_policy,omitempty"`
 }
 
 type reportHandoff struct {
@@ -476,7 +481,8 @@ func summarizeExecutions(unit workUnit, runs map[string]agentRun) []reportExecut
 			CandidateCommit: run.CommitSHA, BaseCommit: run.BaseCommit, CandidateTree: run.CommitTreeSHA,
 			Provider: run.Provider, ProviderVersion: run.ProviderVersion,
 			Verification: run.Verification, Publication: run.Publication, PullRequestURL: run.PullRequestURL,
-			FailureRecorded: run.Error != ""}
+			FailureRecorded: run.Error != "", VerificationEnvironment: latestVerificationEnvironment(run),
+			VerificationPolicy: run.VerificationPolicyReason}
 		if unit.Kind != unitIntegrate {
 			// Only the integrate unit publishes in a graph; another unit's run-level state would claim a pending publication.
 			execution.Publication = ""

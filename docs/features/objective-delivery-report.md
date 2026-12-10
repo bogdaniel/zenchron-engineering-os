@@ -149,6 +149,9 @@ flowchart LR
     did not report them (an older worker, or a lost lease), `attempt_phase_seconds_for_some_attempts` is listed.
     Queue waits after the first claim, planning time and authority waits are not measured yet. The dashboard shows the
     stages longest first, as "Time by stage".
+  - Each unit's `executions[]` row carries `verification_environment`, where that run's most recent reported
+    verification ran (#873), and `verification_policy`, the reason the policy gave when the run was first claimed.
+    The dashboard shows both on the run row.
   - `wall_clock_seconds`: elapsed time from graph creation to update, present only when status is `completed`;
     otherwise it is omitted and listed in `measurements.unknown`.
   - `unknown`: always a sorted array. It includes unrecorded supervision duration and untracked human actions.

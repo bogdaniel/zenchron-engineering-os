@@ -103,7 +103,7 @@ const label = (value: string | undefined, fallback: string) => (value ? labels[v
 const shortCommit = (value: string | undefined) => (value ? value.slice(0, 12) : 'None');
 
 // verificationEnvironmentLabel says where an attempt's verification ran, as its worker reported it (#873).
-function verificationEnvironmentLabel(environment: { kind: string; platform: string; image?: string; cpus?: number;
+export function verificationEnvironmentLabel(environment: { kind: string; platform: string; image?: string; cpus?: number;
   memory_mib?: number }) {
   if (environment.kind === 'isolated_vm') {
     return `Verification ran in an isolated VM · ${environment.image ?? 'unknown image'} · ${environment.cpus ?? '?'} CPUs, `
