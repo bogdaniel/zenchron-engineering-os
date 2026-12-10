@@ -228,7 +228,7 @@ func (config *workerConfig) verificationEnvironment(repository string) *workerap
 	}
 	environment := &workerapi.VerificationEnvironment{Platform: runtime.GOOS + "/" + runtime.GOARCH}
 	if vm := config.verificationVM(repository); vm != nil {
-		environment.Kind, environment.Image = workerapi.VerificationEnvironmentVM, filepath.Base(vm.Image)
+		environment.Kind, environment.Image = workerapi.VerificationEnvironmentVM, reportedImageName(vm.Image)
 		environment.CPUs, environment.MemoryMiB = cmp.Or(vm.CPUs, defaultVMCPUs), cmp.Or(vm.MemoryMiB, defaultVMMemoryMiB)
 		return environment
 	}
@@ -237,6 +237,19 @@ func (config *workerConfig) verificationEnvironment(repository string) *workerap
 		environment.Kind = workerapi.VerificationEnvironmentHostConfined
 	}
 	return environment
+}
+
+// reportedImageName is the image directory's name as evidence may carry it: letters, digits, '-', '_' and '.', at
+// most 64 bytes. Any other character becomes '_', so an operator's folder name never invalidates a result.
+func reportedImageName(image string) string {
+	name := []rune(filepath.Base(image))
+	for index, character := range name {
+		if !(character == '-' || character == '_' || character == '.' || character >= '0' && character <= '9' ||
+			character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z') {
+			name[index] = '_'
+		}
+	}
+	return string(name[:min(len(name), 64)])
 }
 
 func (config *workerConfig) readPaths(repository string) []string {

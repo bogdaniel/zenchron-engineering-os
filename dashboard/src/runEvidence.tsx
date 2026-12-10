@@ -106,10 +106,11 @@ const shortCommit = (value: string | undefined) => (value ? value.slice(0, 12) :
 function verificationEnvironmentLabel(environment: { kind: string; platform: string; image?: string; cpus?: number;
   memory_mib?: number }) {
   if (environment.kind === 'isolated_vm') {
-    return `Verified in an isolated VM · ${environment.image} · ${environment.cpus} CPUs, ${environment.memory_mib} MiB · ${environment.platform}`;
+    return `Verification ran in an isolated VM · ${environment.image ?? 'unknown image'} · ${environment.cpus ?? '?'} CPUs, `
+      + `${environment.memory_mib ?? '?'} MiB · ${environment.platform}`;
   }
-  if (environment.kind === 'host_confined') return `Verified on the host, confined · ${environment.platform}`;
-  if (environment.kind === 'host_unconfined') return `Verified on the host without confinement · ${environment.platform}`;
+  if (environment.kind === 'host_confined') return `Verification ran on the host, confined · ${environment.platform}`;
+  if (environment.kind === 'host_unconfined') return `Verification ran on the host without confinement · ${environment.platform}`;
   return `Verification environment ${environment.kind} · ${environment.platform}`;
 }
 

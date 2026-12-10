@@ -232,8 +232,8 @@ for (const viewport of viewports) {
     await expect(attempts.getByRole('listitem').nth(1)).toContainText('Attempt 2Succeeded · commit aaaaaaaaaaaa');
     // #873: the environment verification actually used is shown with its attempt; an attempt without one shows none.
     await expect(attempts.getByRole('listitem').nth(1)).toContainText(
-      'Verified in an isolated VM · zenchron-verify-3 · 2 CPUs, 2048 MiB · darwin/arm64');
-    await expect(attempts.getByRole('listitem').first()).not.toContainText('Verified');
+      'Verification ran in an isolated VM · zenchron-verify-3 · 2 CPUs, 2048 MiB · darwin/arm64');
+    await expect(attempts.getByRole('listitem').first()).not.toContainText('Verification ran');
     const events = page.getByRole('region', { name: 'Run events' }).getByRole('listitem');
     await expect(events).toHaveCount(4);
     await expect(events.nth(2)).toContainText('verificationpassed: go vet ./...');

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
@@ -43,5 +45,36 @@ func TestVerificationEnvironmentRejectsHostPathsAndUnknownKinds(t *testing.T) {
 		if environment.Valid() {
 			t.Errorf("accepted %#v", environment)
 		}
+	}
+}
+
+// An operator's image folder name with spaces or other characters still yields evidence the control plane accepts.
+func TestReportedImageNameIsAlwaysValid(t *testing.T) {
+	for image, want := range map[string]string{"/Users/x/VM Images/verify 3": "verify_3", "/opt/é-image": "_-image",
+		"/opt/" + strings.Repeat("a", 90): strings.Repeat("a", 64)} {
+		name := reportedImageName(image)
+		environment := workerapi.VerificationEnvironment{Kind: workerapi.VerificationEnvironmentVM, Platform: "darwin/arm64",
+			Image: name, CPUs: 2, MemoryMiB: 2048}
+		if name != want || !environment.Valid() {
+			t.Errorf("%q = %q (valid %v), want %q", image, name, environment.Valid(), want)
+		}
+	}
+}
+
+// A configured VM that cannot run leaves the attempt without an environment: verification did not run anywhere, and
+// the host is never used instead (#890 review).
+func TestUnavailableVMReportsNoVerificationEnvironment(t *testing.T) {
+	harness := newRunHarness(t, fakeChangeScript, [][]string{{"true"}})
+	settings := harness.runner.config.Repositories[""]
+	settings.VerificationVM = &verificationVM{Image: filepath.Join(t.TempDir(), "missing-image")}
+	harness.runner.config.Repositories[""] = settings
+	if err := harness.process(); err != nil {
+		t.Fatalf("process run: %v", err)
+	}
+	result := harness.result()
+	if result.Status != "failed" || result.TerminationReason != workerapi.TerminationWorkerError ||
+		result.VerificationEnvironment != nil || result.Verification == workerapi.VerificationPassed {
+		t.Fatalf("result with an unavailable VM = status %q reason %q environment %#v verification %q",
+			result.Status, result.TerminationReason, result.VerificationEnvironment, result.Verification)
 	}
 }
