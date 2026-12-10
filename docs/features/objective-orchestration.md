@@ -21,7 +21,7 @@ flowchart LR
   Plans -->|"approval: reserve and enqueue verify_source run<br/>bound to plan revision, hash, project, worker, branch"| Runs
   Plans -->|"approve only if check is fresh and origin == plan source_commit;<br/>create graph with base_commit pinned"| Graphs
   Plan -->|"POST /api/v1/work-graphs/{id}/cancel<br/>.../units/{key}/retry<br/>.../decisions/{message}"| Plans
-  Plan -->|"GET /api/v1/work-graphs/{id}/recovery-plan<br/>failed or cancelled graph, read-only"| Recovery["work_graph_recovery_plan.go<br/>accepted producer: from_run = its run;<br/>stale requirement, failed or unreviewed: re-run"]
+  Plan -->|"GET /api/v1/work-graphs/{id}/recovery-plan<br/>failed or cancelled graph, read-only"| Recovery["work_graph_recovery_plan.go<br/>accepted producer: from_run = its run;<br/>stale requirement, failed or unreviewed: re-run;<br/>routed unit whose provider was unavailable: agent_id auto"]
   Recovery -->|"approved plan + graph units + runs"| Graphs
   Plan -->|"recovery proposal sent as POST .../plans {plan}<br/>normal validation and approval"| Plans
   Views -->|"GET /api/v1/work-graphs"| Plans
@@ -353,6 +353,12 @@ sequenceDiagram
   integrate unit may start six runs.
 
 ### Targeted recovery (#279)
+
+- Provider fallback (#73). A unit that Zenchron routed (it has an `assignment_reason`), whose last run ended
+  `provider_unavailable` after the interruption budget, is proposed with `agent_id` set to `auto`. The recovery
+  proposal then routes it again among the providers that are ready now, with the normal eligibility, reviewer
+  independence and approval checks. The held provider is not ready, so it is not chosen. A pinned unit keeps the
+  profile a person chose. Verified by `TestRecoveryPlanReroutesARoutedUnitWhoseProviderWasUnavailable`.
 
 - `GET /api/v1/work-graphs/{id}/recovery-plan` answers only for a failed or cancelled graph (409 otherwise) and only to
   a caller who may read the graph (404 otherwise). It changes nothing.

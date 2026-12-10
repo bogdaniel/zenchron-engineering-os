@@ -320,3 +320,46 @@ func TestRecoveryPlanKeepsProposeAndApproveChecks(t *testing.T) {
 		t.Fatalf("approval as an ungranted delegate = %d, want 403", refused.Code)
 	}
 }
+
+// #73: a unit Zenchron routed whose provider stayed unavailable through the interruption budget is routed again in
+// the recovery plan; a pinned unit keeps the profile a person chose.
+func TestRecoveryPlanReroutesARoutedUnitWhoseProviderWasUnavailable(t *testing.T) {
+	for _, routed := range []bool{true, false} {
+		harness := newGraphHarness(t)
+		graph := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+			unitJSON("integrate", unitIntegrate, "", "api"), unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+		if routed {
+			harness.store.graphs.mu.Lock()
+			plans := harness.store.graphs.plans[graph.ObjectiveID]
+			for index := range plans[graph.PlanRevision-1].Units {
+				if plans[graph.PlanRevision-1].Units[index].Key == "api" {
+					plans[graph.PlanRevision-1].Units[index].AssignmentReason = "routed by recent outcomes"
+				}
+			}
+			harness.store.graphs.mu.Unlock()
+		}
+		for attempt := 1; attempt <= maxInfrastructureInterruptions+1; attempt++ {
+			command := harness.claimUnit("api")
+			harness.report(command, workerapi.AgentRunResult{Status: "failed", Error: "The provider reported: usage limit",
+				TerminationReason: workerapi.TerminationProviderUnavailable})
+		}
+		if status := harness.graph().Status; status != graphFailed {
+			t.Fatalf("graph after the interruption budget = %s, want failed", status)
+		}
+		proposal, response := harness.recoveryPlan(graph.ID)
+		if response.Code != http.StatusOK {
+			t.Fatalf("recovery plan = %d %s", response.Code, response.Body.String())
+		}
+		var api planUnit
+		for _, unit := range proposal.Plan.Units {
+			if unit.Key == "api" {
+				api = unit
+			}
+		}
+		decision := recoveryDecision(t, proposal, "api")
+		rerouted := api.AgentID == autoAgentID && strings.Contains(decision.Reason, "provider was unavailable")
+		if rerouted != routed || !routed && api.AgentID != harness.profile.ID {
+			t.Fatalf("routed=%v: api unit %#v, decision %q", routed, api, decision.Reason)
+		}
+	}
+}
