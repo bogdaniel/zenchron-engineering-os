@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -90,5 +91,60 @@ func TestDeclaredRequirementsOnlyRaiseIsolation(t *testing.T) {
 	}
 	if _, err := config.verificationVMFor("github.com/acme/vm", workerapi.VerificationEnvironmentHostConfined, listener); !errors.Is(err, errVerificationVMUnavailable) {
 		t.Fatalf("host-confined policy against a listener requirement = %v; want an error", err)
+	}
+}
+
+// #873 check groups: Auto runs each worker.json group in the least isolated environment it may use; a group that
+// requires a listener, or that the repository moves up, runs in the VM; the declaration never moves a group down.
+func TestVerifyGroupsSplitBetweenHostAndOneVMSession(t *testing.T) {
+	vm := &verificationVM{Image: "/images/zenchron-verify-3"}
+	config := &workerConfig{Repositories: map[string]repositoryConfig{"github.com/acme/shop": {VerificationVM: vm,
+		VerifyGroups: []verifyGroup{
+			{Name: "lint", Commands: [][]string{{"go", "vet", "./..."}}},
+			{Name: "unit", Commands: [][]string{{"go", "test", "./internal/..."}}},
+			{Name: "journey", Commands: [][]string{{"go", "test", "./e2e/..."}}, Requires: []string{requirementLoopbackListener}},
+		}}}}
+	split, err := config.verificationPlanFor("github.com/acme/shop", "auto", verificationDeclaration{})
+	moved, movedErr := config.verificationPlanFor("github.com/acme/shop", "auto",
+		verificationDeclaration{Groups: map[string][]string{"unit": {requirementLoopbackListener}}})
+	if runtime.GOOS == "darwin" {
+		if err != nil || len(split.host) != 2 || len(split.vm) != 1 || split.machine != vm ||
+			split.environment().Kind != workerapi.VerificationEnvironmentMixed {
+			t.Fatalf("auto split = %#v, %v", split, err)
+		}
+		if movedErr != nil || len(moved.host) != 1 || len(moved.vm) != 2 {
+			t.Fatalf("a group the repository moves up = %#v, %v", moved, movedErr)
+		}
+	} else if !errors.Is(err, errVerificationSandboxUnavailable) || !errors.Is(movedErr, errVerificationSandboxUnavailable) {
+		// Without the host verification sandbox grouped host verification is refused, never run unconfined.
+		t.Fatalf("grouped host verification without the sandbox = %v, %v; want refusals", err, movedErr)
+	}
+	if _, err := config.verificationPlanFor("github.com/acme/shop", "auto",
+		verificationDeclaration{Groups: map[string][]string{"nonexistent": {requirementLoopbackListener}}}); err == nil {
+		t.Fatal("a declaration naming an unknown group was accepted")
+	}
+	if _, err := config.verificationPlanFor("github.com/acme/shop", workerapi.VerificationEnvironmentHostConfined,
+		verificationDeclaration{}); !errors.Is(err, errVerificationVMUnavailable) {
+		t.Fatalf("host-confined policy with a listener group = %v; want an error, never host verification", err)
+	}
+	if all, err := config.verificationPlanFor("github.com/acme/shop", workerapi.VerificationEnvironmentVM,
+		verificationDeclaration{}); err != nil || len(all.host) != 0 || len(all.vm) != 3 {
+		t.Fatalf("isolated_vm policy = %#v, %v; want every group in the VM", all, err)
+	}
+}
+
+func TestVerifyGroupsAreValidatedInWorkerConfig(t *testing.T) {
+	for name, settings := range map[string]repositoryConfig{
+		"both":           {Verify: [][]string{{"true"}}, VerifyGroups: []verifyGroup{{Name: "a", Commands: [][]string{{"true"}}}}},
+		"duplicate":      {VerifyGroups: []verifyGroup{{Name: "a", Commands: [][]string{{"true"}}}, {Name: "a", Commands: [][]string{{"true"}}}}},
+		"empty":          {VerifyGroups: []verifyGroup{{Name: "a"}}},
+		"bad name":       {VerifyGroups: []verifyGroup{{Name: "A B", Commands: [][]string{{"true"}}}}},
+		"unknown needed": {VerifyGroups: []verifyGroup{{Name: "a", Commands: [][]string{{"true"}}, Requires: []string{"gpu"}}}},
+		"empty argv":     {VerifyGroups: []verifyGroup{{Name: "a", Commands: [][]string{{}}}}},
+		"blank program":  {VerifyGroups: []verifyGroup{{Name: "a", Commands: [][]string{{" "}}}}},
+	} {
+		if verifyGroupsProblem(settings) == "" {
+			t.Errorf("%s was accepted", name)
+		}
 	}
 }

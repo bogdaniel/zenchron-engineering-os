@@ -483,19 +483,9 @@ func (runner *agentRunner) publishCandidate(
 	}
 	result.CommitTreeSHA = strings.TrimSpace(tree)
 	reporter.clock.enter(workerapi.PhaseVerification)
-	requirements, err := declaredVerificationRequirements(ctx, workspace.path, result.CommitSHA)
-	var vm *verificationVM
-	if err == nil {
-		vm, err = runner.config.verificationVMFor(project.Remote, command.VerificationPreference, requirements)
-	}
-	if err == nil {
-		result.Verification, err = verifyCandidate(ctx, project.Path, command, workspace,
-			runner.config.verificationCommands(project.Remote), vm, runner.limits.verification, reporter.emit)
-	}
-	if err == nil {
-		// Only verification that ran has an environment to report (#873).
-		result.VerificationEnvironment = runner.config.verificationEnvironment(project.Remote, vm)
-	}
+	// Only verification that ran has an environment to report (#873).
+	result.Verification, result.VerificationEnvironment, err = runner.verify(ctx, project.Path, project.Remote,
+		result.CommitSHA, command, workspace, runner.limits.verification, reporter.emit)
 	if err != nil {
 		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
 		return failed(result, workerapi.TerminationWorkerError, "The isolated verification environment is unavailable or could not be prepared.")
@@ -573,19 +563,9 @@ func (runner *agentRunner) deliver(
 	result.CommitTreeSHA = strings.TrimSpace(result.CommitTreeSHA)
 	reporter.emit("status", "Committed "+result.CommitSHA[:12]+" on the run branch.")
 	reporter.clock.enter(workerapi.PhaseVerification)
-	requirements, err := declaredVerificationRequirements(ctx, workspace.path, result.CommitSHA)
-	var vm *verificationVM
-	if err == nil {
-		vm, err = runner.config.verificationVMFor(project.Remote, command.VerificationPreference, requirements)
-	}
-	if err == nil {
-		result.Verification, err = verifyCandidate(ctx, project.Path, command, workspace,
-			runner.config.verificationCommands(project.Remote), vm, runner.limits.verification, reporter.emit)
-	}
-	if err == nil {
-		// Only verification that ran has an environment to report (#873).
-		result.VerificationEnvironment = runner.config.verificationEnvironment(project.Remote, vm)
-	}
+	// Only verification that ran has an environment to report (#873).
+	result.Verification, result.VerificationEnvironment, err = runner.verify(ctx, project.Path, project.Remote,
+		result.CommitSHA, command, workspace, runner.limits.verification, reporter.emit)
 	if err != nil {
 		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
 		return failed(result, workerapi.TerminationWorkerError, "The isolated verification environment is unavailable or could not be prepared.")

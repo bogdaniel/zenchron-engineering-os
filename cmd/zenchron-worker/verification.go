@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -44,6 +43,8 @@ type workerConfig struct {
 
 type repositoryConfig struct {
 	Verify [][]string `json:"verify"`
+	// VerifyGroups split verify commands into named groups with their own requirements (#873); used instead of Verify.
+	VerifyGroups []verifyGroup `json:"verify_groups"`
 	// Environment is added to provider and verification processes, for example a build cache location
 	// that a sandboxed agent can write to.
 	Environment map[string]string `json:"environment"`
@@ -92,6 +93,9 @@ func loadWorkerConfig() (*workerConfig, error) {
 	for repository, settings := range config.Repositories {
 		if !validRepositoryKey(repository) || len(settings.Verify) > maxVerificationCommands {
 			return nil, fmt.Errorf("ZENCHRON_WORKER_CONFIG repository %q is invalid", repository)
+		}
+		if problem := verifyGroupsProblem(settings); problem != "" {
+			return nil, fmt.Errorf("ZENCHRON_WORKER_CONFIG repository %q: %s", repository, problem)
 		}
 		// GitHub treats owner/repo case-insensitively. Without rejecting duplicate grants,
 		// lookup from a map can choose different verify/env/read-path privileges on each run.
@@ -195,7 +199,38 @@ func (config *workerConfig) verificationCommands(repository string) [][]string {
 		return nil
 	}
 	settings, _ := config.settings(repository)
-	return settings.Verify
+	if len(settings.VerifyGroups) == 0 {
+		return settings.Verify
+	}
+	var commands [][]string
+	for _, group := range settings.VerifyGroups {
+		commands = append(commands, group.Commands...)
+	}
+	return commands
+}
+
+// verifyGroupsProblem says why a repository's verify groups are invalid, or "".
+func verifyGroupsProblem(settings repositoryConfig) string {
+	if len(settings.VerifyGroups) == 0 {
+		return ""
+	}
+	if len(settings.Verify) > 0 {
+		return "verify and verify_groups cannot both be set"
+	}
+	names, commands := map[string]bool{}, 0
+	for _, group := range settings.VerifyGroups {
+		if problem := group.problem(); problem != "" {
+			return problem
+		}
+		if names[group.Name] {
+			return fmt.Sprintf("verify group %q is defined twice", group.Name)
+		}
+		names[group.Name], commands = true, commands+len(group.Commands)
+	}
+	if commands > maxVerificationCommands {
+		return fmt.Sprintf("verify groups have %d commands; at most %d", commands, maxVerificationCommands)
+	}
+	return ""
 }
 
 // verificationVM is the repository's VM verification settings, or nil for host verification.
@@ -218,66 +253,6 @@ func (config *workerConfig) processEnvironment(repository string) []string {
 		environment = append(environment, name+"="+value)
 	}
 	return environment
-}
-
-// verificationEnvironment says where verification for the repository runs (#873): the configured VM, which is never
-// replaced by the host when unavailable, or the host, confined where this platform has the verification sandbox. Nil
-// when the repository has no verify commands.
-func (config *workerConfig) verificationEnvironment(repository string, vm *verificationVM) *workerapi.VerificationEnvironment {
-	if len(config.verificationCommands(repository)) == 0 {
-		return nil
-	}
-	environment := &workerapi.VerificationEnvironment{Platform: runtime.GOOS + "/" + runtime.GOARCH}
-	if vm != nil {
-		environment.Kind, environment.Image = workerapi.VerificationEnvironmentVM, reportedImageName(vm.Image)
-		environment.CPUs, environment.MemoryMiB = cmp.Or(vm.CPUs, defaultVMCPUs), cmp.Or(vm.MemoryMiB, defaultVMMemoryMiB)
-		return environment
-	}
-	environment.Kind = workerapi.VerificationEnvironmentUnconfined
-	if launcher, err := verificationLauncher(runtime.GOOS, exec.LookPath); err == nil && launcher != "" {
-		environment.Kind = workerapi.VerificationEnvironmentHostConfined
-	}
-	return environment
-}
-
-// verificationVMFor applies the control plane's verification preference (#873) within this worker's own
-// configuration, which stays the ceiling: an isolated VM is used only where worker.json configures one, and a
-// preference this worker cannot meet is an error before verification, never a fallback.
-//
-// requirements are what the candidate declares (declaredVerificationRequirements). They may only raise isolation: a
-// loopback_listener requirement makes Auto choose the VM, and makes a host_confined preference an error instead of
-// verification without the isolation the repository says it needs.
-func (config *workerConfig) verificationVMFor(repository, preference string, requirements []string) (*verificationVM, error) {
-	vm := config.verificationVM(repository)
-	if len(config.verificationCommands(repository)) == 0 {
-		return nil, nil // nothing is verified, so no environment is required
-	}
-	needsVM := slices.Contains(requirements, requirementLoopbackListener)
-	switch {
-	case needsVM && preference == workerapi.VerificationEnvironmentHostConfined:
-		return nil, fmt.Errorf("%w: the repository declares %s, which only an isolated VM provides, but the "+
-			"verification policy requires host-confined verification", errVerificationVMUnavailable, requirementLoopbackListener)
-	case needsVM && vm == nil:
-		return nil, fmt.Errorf("%w: the repository declares %s, which only an isolated VM provides, and this worker "+
-			"has none configured for %s", errVerificationVMUnavailable, requirementLoopbackListener, repository)
-	}
-	switch preference {
-	case "", "auto":
-		return vm, nil
-	case workerapi.VerificationEnvironmentVM:
-		if vm == nil {
-			return nil, fmt.Errorf("%w: the verification policy requires an isolated VM, but this worker has none "+
-				"configured for %s", errVerificationVMUnavailable, repository)
-		}
-		return vm, nil
-	case workerapi.VerificationEnvironmentHostConfined:
-		if launcher, err := verificationLauncher(runtime.GOOS, exec.LookPath); err != nil || launcher == "" {
-			return nil, fmt.Errorf("%w: the verification policy requires host-confined verification, which this "+
-				"platform cannot provide", errVerificationSandboxUnavailable)
-		}
-		return nil, nil
-	}
-	return nil, fmt.Errorf("unknown verification preference %q", preference)
 }
 
 // verificationEnvironments lists the environments this worker can verify the repository in right now (#873), for
@@ -352,11 +327,11 @@ func loadRunLimits() (runLimits, error) {
 // branches with the committed candidate, without the checkout's configuration, remotes or other objects. Verification
 // may read it, not write it, and the checkout's own Git directory stays unreadable (#865).
 func verifyCandidate(
-	ctx context.Context, checkout string, command workerapi.AgentRunCommand, workspace runWorkspace, commands [][]string,
-	vm *verificationVM, timeout time.Duration, emit func(kind, message string),
+	ctx context.Context, checkout string, command workerapi.AgentRunCommand, workspace runWorkspace,
+	split verificationSplit, timeout time.Duration, emit func(kind, message string),
 ) (string, error) {
-	if len(commands) == 0 {
-		return runVerification(ctx, workspace, commands, timeout, emit)
+	if len(split.host) == 0 && len(split.vm) == 0 {
+		return runVerification(ctx, workspace, nil, timeout, emit)
 	}
 	// A linked-worktree checkout keeps its common Git directory outside the checkout; it must be unreadable too.
 	common, err := gitOutput(ctx, "-C", checkout, "rev-parse", "--path-format=absolute", "--git-common-dir")
@@ -380,12 +355,19 @@ func verifyCandidate(
 			return "", fmt.Errorf("point verification's Git directory at the candidate: %w", err)
 		}
 	}
-	if vm != nil {
-		return runVMVerification(ctx, workspace, vm, agentGitDirectory(workspace.path), commands, timeout, emit)
+	// Host groups run first, confined; the VM groups then share one session (#873). A failure stops verification.
+	// ponytail: the host part and the VM session each get the verification timeout; share one budget if total time
+	// matters.
+	if len(split.host) > 0 {
+		host := workspace
+		host.environment = append(slices.Clone(workspace.environment), agentGitEnvironment(workspace.path)...)
+		host.readPaths = append(slices.Clone(workspace.readPaths), agentGitDirectory(workspace.path))
+		status, err := runVerification(ctx, host, split.host, timeout, emit)
+		if err != nil || status != workerapi.VerificationPassed || len(split.vm) == 0 {
+			return status, err
+		}
 	}
-	workspace.environment = append(slices.Clone(workspace.environment), agentGitEnvironment(workspace.path)...)
-	workspace.readPaths = append(slices.Clone(workspace.readPaths), agentGitDirectory(workspace.path))
-	return runVerification(ctx, workspace, commands, timeout, emit)
+	return runVMVerification(ctx, workspace, split.machine, agentGitDirectory(workspace.path), split.vm, timeout, emit)
 }
 
 // runVerification executes the operator's commands in the worktree, under the attempt's ownership so

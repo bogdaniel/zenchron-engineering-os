@@ -218,6 +218,21 @@ flowchart LR
   - `loopback_listener` makes Auto choose the isolated VM. With no VM configured, or with a `host_confined`
     policy, it is an explicit error, never host verification without the isolation the repository needs.
   - Verify with `go test ./cmd/zenchron-worker -run 'TestDeclared' -count=1`.
+- **Check groups (#873).** The operator may split a repository's verify commands into `verify_groups` in
+  `worker.json`, instead of `verify`. Each group has a name and its commands, and may list requirements, for
+  example `[{"name":"lint","commands":[["go","vet","./..."]]},{"name":"journey","commands":[...],
+  "requires":["loopback_listener"]}]`.
+  - Under Auto, groups that need the VM run in one VM session, and the rest run confined on the host first. A
+    failing host group stops verification before the VM starts.
+  - The repository's declaration may move named groups up with `{"groups":{"unit":["loopback_listener"]}}`. It may
+    not name a group the worker does not define, and it never moves one down.
+  - `isolated_vm` runs every group in the VM. `host_confined` refuses a run with a VM-only group.
+  - Host groups always run confined: on a platform without the verification sandbox (Linux today) grouped
+    verification is refused, so a `mixed` report always means a confined host part.
+  - A plain `verify` keeps its earlier meaning: Auto uses the configured VM for all of it.
+  - A run that used both reports `verification_environment.kind = mixed`.
+  - The host and VM parts each get the verification timeout. `ponytail:` one budget per environment; share one if
+    total verification time matters.
 - **Product defaults (#873).** The policy also holds a default per product. Precedence for a repository:
   - its own override;
   - else its products' defaults, the most isolated one when the repository belongs to several products that
@@ -228,8 +243,7 @@ flowchart LR
   products they may access. Settings lists products under Execution & Verification. Verify with
   `go test ./cmd/zenchron -run TestVerificationPolicyProductDefaultsAndPrecedence` and
   `npm run test:e2e -- e2e/verification-settings.spec.ts`.
-- Still to do: check groups (one VM session per check group) and the canonical
-  two-repository demonstration.
+- Still to do: the canonical two-repository demonstration.
 - Verify with `go test ./cmd/zenchron -run TestVerificationPolicy -count=1`,
   `go test ./cmd/zenchron-worker -run TestVerificationPreference -count=1` and
   `cd dashboard && npm run test:e2e -- e2e/verification-settings.spec.ts`.
