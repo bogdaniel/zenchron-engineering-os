@@ -42,3 +42,28 @@ func TestProviderUnavailabilityRequeuesWithoutUsingAnAttempt(t *testing.T) {
 		t.Fatalf("after the interruption bound: %#v, HTTP %d", exhausted, status)
 	}
 }
+
+// An interrupted pass leaves the run's previous candidate and diff as they were (#73 review).
+func TestProviderUnavailabilityKeepsTheEarlierCandidate(t *testing.T) {
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	run := harness.createIssueRun()
+	harness.claim()
+	unpublished := strings.Replace(pushedResult, `"branch_pushed":true`, `"branch_pushed":false`, 1)
+	first, status := harness.finish(run.ID, unpublished)
+	if status != http.StatusOK || first.CommitSHA != testCommit || !first.DiffAvailable {
+		t.Fatalf("first pass = %#v, HTTP %d", first, status)
+	}
+	if _, status, message := harness.store.requeueForUnit(run.ID, false); status != 0 {
+		t.Fatalf("requeue = %d %s", status, message)
+	}
+	harness.claim()
+	if _, status := harness.finish(run.ID, `{"status":"failed","error":"The provider reported: rate limit",`+
+		`"attempts":2,"termination_reason":"provider_unavailable","diff":""}`); status != http.StatusOK {
+		t.Fatalf("interruption = HTTP %d", status)
+	}
+	kept, _ := harness.store.get(run.ID)
+	if kept.Status != "queued" || kept.CommitSHA != testCommit || kept.DiffAttempt != 1 ||
+		kept.InfrastructureInterruptions != 1 || kept.implementationAttempts() != 1 {
+		t.Fatalf("run after the interruption = %#v", kept)
+	}
+}

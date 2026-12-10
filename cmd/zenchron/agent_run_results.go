@@ -135,6 +135,15 @@ func (store *agentRunStore) applyResult(item *agentRun, workerID string, input w
 	if input.Status == "cancelled" && !item.CancelRequested {
 		return http.StatusConflict, "agent run cancellation was not requested"
 	}
+	if input.Status == "failed" && input.TerminationReason == workerapi.TerminationProviderUnavailable && !publishOnly &&
+		item.InfrastructureInterruptions < maxInfrastructureInterruptions {
+		// #73: no implementation was judged, so the run's earlier result, commit and diff stay as they were, and it
+		// waits in the queue while the worker holds the provider unready.
+		item.LeaseUntil, item.UpdatedAt = time.Time{}, now
+		item.closeAttempt(now, input.Status, input.TerminationReason)
+		item.interruptedByInfrastructure()
+		return 0, ""
+	}
 	item.Status, item.Output, item.Error, item.CancelRequested, item.UpdatedAt, item.LeaseUntil, item.PublishOnly =
 		input.Status, input.Output, input.Error, false, now, time.Time{}, false
 	item.TerminationReason, item.Verification, item.Publication = input.TerminationReason, input.Verification, ""
@@ -175,10 +184,6 @@ func (store *agentRunStore) applyResult(item *agentRun, workerID string, input w
 		item.DiffAttempt, item.DiffAvailable, item.DiffTruncated = input.Attempts, true, input.DiffTruncated
 	}
 	item.closeAttempt(now, input.Status, input.TerminationReason)
-	if input.Status == "failed" && input.TerminationReason == workerapi.TerminationProviderUnavailable && !publishOnly {
-		// #73: the worker holds the provider unready until it can run again, so the run waits in the queue.
-		item.interruptedByInfrastructure()
-	}
 	return 0, ""
 }
 
