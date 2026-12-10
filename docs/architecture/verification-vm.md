@@ -29,7 +29,9 @@ as the shop scenario's `TestShopperJourney` can run without reaching the host, t
   `gomodcache/` and `npm-cache/` (the project's existing offline npm cache, when there is one). Nothing else: no home
   directory, checkout, `.git`, credentials, sockets, keychain or Docker socket.
 - **Go module download (host).** The candidate's committed `go.mod` is untrusted, and the download it drives runs on
-  the host, so it is confined. It runs `go mod download` on `go.mod`/`go.sum` read from Git, under the same
+  the host, so it is confined. It runs `go mod download` for every module of the candidate, into one shared, size-capped
+  cache (#870). That covers the root and nested `go.mod` files, each with its `go.sum`, at most 32, and skips
+  `testdata`, `vendor` and directories starting with `.` or `_`. The files are read from Git, and the download runs under the same
   Seatbelt profile as host verification (home and confidential roots unreadable, writes only to the run's locations;
   the profile leaves networking as it is, so the proxy is reached without widening anything). Its environment is
   fixed and nothing is inherited from the worker:
@@ -83,11 +85,13 @@ as the shop scenario's `TestShopperJourney` can run without reaching the host, t
 ```json
 {"repositories": {"github.com/acme/shop": {
   "verify": [["go", "test", "./..."]],
-  "verification_vm": {"image": "/Library/Caches/zenchron-501/verification-images/zenchron-verify-2", "cpus": 2, "memory_mib": 2048}
+  "verification_vm": {"image": "/Library/Caches/zenchron-501/verification-images/zenchron-verify-3", "cpus": 2, "memory_mib": 2048}
 }}}
 ```
 
-`cpus` 1–8 (default 2), `memory_mib` 1024–8192 (default 2048). `vfkit` is found on the worker's `PATH`. Build an
+`cpus` 1–8 (default 2), `memory_mib` 1024–8192 (default 2048). Image 3 builds a candidate that has a root `go.work`
+in workspace mode, with `GOFLAGS` empty, because Go refuses `-mod=mod` there (#870). Image 2 still verifies
+repositories without a `go.work`. `vfkit` is found on the worker's `PATH`. Build an
 image with `scripts/build-verification-image.sh <images directory>` from the repository root; the images directory must
 be on the same APFS volume as the worktree root, or the per-run clone fails (reported, never a full copy).
 

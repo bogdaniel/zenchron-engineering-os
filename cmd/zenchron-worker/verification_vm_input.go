@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/tar"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -162,22 +164,28 @@ func writeTarTree(writer *tar.Writer, prefix, root string) error {
 	})
 }
 
-// downloadGoModules fills a module cache from the candidate's root go.mod and go.sum, read from Git rather than the
-// worktree, and returns it; "" when the candidate has no go.mod. The go.mod is untrusted, so the download runs under
-// the verification Seatbelt profile with a fixed environment: only the public module proxy, checksums always checked
-// against the public checksum database, no VCS, no credentials (empty HOME, no netrc, no Git configuration, GOAUTH
-// off) and none of the worker's Go settings. The session deadline bounds it, and the cache size is capped. A go
-// directive newer than the image's Go is the environment's limit, so it is reported unavailable.
+// downloadGoModules fills one module cache from every go.mod in the candidate (#870), each with its go.sum, read from
+// Git rather than the worktree, and returns it; "" when the candidate has no go.mod. Modules under testdata, vendor
+// and directories the go command ignores are skipped. The go.mod files are untrusted, so each download runs under the
+// verification Seatbelt profile with a fixed environment: only the public module proxy, checksums always checked
+// against the public checksum database, no VCS, no workspace file, no credentials (empty HOME, no netrc, no Git
+// configuration, GOAUTH off) and none of the worker's Go settings. The session deadline bounds it, and the shared
+// cache size is capped. A go directive newer than the image's Go is the environment's limit, so it is reported
+// unavailable.
 func downloadGoModules(
 	ctx context.Context, workspace runWorkspace, directory, gitDir string, vm *verificationVM, commit string,
 ) (string, error) {
-	listed, err := gitOutput(ctx, "--git-dir="+gitDir, "ls-tree", "--name-only", commit, "--", "go.mod", "go.sum")
+	listed, err := gitOutput(ctx, "--git-dir="+gitDir, "ls-tree", "-r", "--name-only", commit)
 	if err != nil {
 		return "", fmt.Errorf("list the candidate's Go module files: %w", err)
 	}
-	files := strings.Fields(listed)
-	if !slices.Contains(files, "go.mod") {
+	modules, files := goModuleFiles(strings.Split(listed, "\n"))
+	if len(modules) == 0 {
 		return "", nil
+	}
+	if len(modules) > maxVMGoModules {
+		return "", fmt.Errorf("%w: the candidate has %d Go modules; at most %d are prepared", errVMInputRejected,
+			len(modules), maxVMGoModules)
 	}
 	imageGo, err := os.ReadFile(filepath.Join(vm.Image, "go-version"))
 	if err != nil {
@@ -191,23 +199,24 @@ func downloadGoModules(
 	if err != nil {
 		return "", err
 	}
-	module := filepath.Join(directory, "gomod")
-	if err := os.Mkdir(module, 0o700); err != nil {
-		return "", err
-	}
+	root := filepath.Join(directory, "gomod")
 	for _, name := range files {
 		content, err := gitOutput(ctx, "--git-dir="+gitDir, "show", commit+":"+name)
 		if err != nil {
 			return "", fmt.Errorf("read the candidate's %s: %w", name, err)
 		}
-		if err := os.WriteFile(filepath.Join(module, name), []byte(content), 0o600); err != nil {
+		target := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 			return "", err
 		}
-		if name != "go.mod" {
+		if err := os.WriteFile(target, []byte(content), 0o600); err != nil {
+			return "", err
+		}
+		if path.Base(name) != "go.mod" {
 			continue
 		}
 		if err := checkGoMod(content, strings.TrimSpace(string(imageGo)), hostGo); err != nil {
-			return "", err
+			return "", fmt.Errorf("%s: %w", name, err)
 		}
 	}
 	sandbox, err := isolatedVerificationPrefix(workspace)
@@ -219,38 +228,76 @@ func downloadGoModules(
 	if err != nil {
 		return "", err
 	}
-	var output *tailBuffer
-	download := func() error {
-		output = &tailBuffer{limit: verificationOutputTail}
-		command := workspace.owner.command(ctx, append(slices.Clone(sandbox), goBinary, "mod", "download"))
-		command.Dir, command.Env, command.Stdout, command.Stderr = module, environment, output, output
-		return runWithSizeCap(workspace.owner, command, cache, vmModuleCacheLimit)
-	}
-	// #871: a proxy outage that recovers before the probe would otherwise blame the candidate, so a failure the probe
-	// cannot attribute is retried exactly once. The output stays no evidence: only the worker's own probe can make it
-	// the environment's failure, so a candidate cannot buy more than this one retry.
-	for attempt := 1; ; attempt++ {
-		err := download()
-		if err == nil {
-			break
+	for _, module := range modules {
+		download := func(output *tailBuffer) error {
+			command := workspace.owner.command(ctx, append(slices.Clone(sandbox), goBinary, "mod", "download"))
+			command.Dir, command.Env, command.Stdout, command.Stderr = filepath.Join(root, filepath.FromSlash(module)),
+				environment, output, output
+			return runWithSizeCap(workspace.owner, command, cache, vmModuleCacheLimit)
 		}
-		if errors.Is(err, errVMInputRejected) || ctx.Err() != nil {
-			return "", errors.Join(err, ctx.Err())
-		}
-		if errors.Is(err, errModuleDownloadNotStarted) {
-			return "", fmt.Errorf("download the candidate's Go modules: %v: %s", err, output.String())
-		}
-		if probeErr := probeModuleSources(ctx); probeErr != nil {
-			return "", fmt.Errorf("download the candidate's Go modules: %v; %w: %s", err, probeErr, output.String())
-		}
-		if attempt == moduleDownloadAttempts {
-			return "", fmt.Errorf("%w: %s", errVMInputRejected, output.String())
+		if err := downloadWithOneRetry(ctx, download); err != nil {
+			return "", fmt.Errorf("module %s: %w", cmp.Or(module, "."), err)
 		}
 	}
 	if _, err := os.Stat(cache); errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}
 	return cache, nil
+}
+
+// maxVMGoModules bounds the modules one candidate may have prepared. ponytail: a fixed count; derive it from the
+// session deadline if repositories need more.
+const maxVMGoModules = 32
+
+// goModuleFiles returns the candidate's module directories ("" for the root) and the go.mod and go.sum files to read,
+// skipping the trees the go command never builds: testdata, vendor, and names starting with "." or "_".
+func goModuleFiles(paths []string) (modules, files []string) {
+	for _, name := range paths {
+		base := path.Base(name)
+		if base != "go.mod" && base != "go.sum" || ignoredGoTree(path.Dir(name)) {
+			continue
+		}
+		files = append(files, name)
+		if base == "go.mod" {
+			modules = append(modules, strings.TrimPrefix(path.Dir(name), "."))
+		}
+	}
+	return modules, files
+}
+
+func ignoredGoTree(directory string) bool {
+	for _, segment := range strings.Split(directory, "/") {
+		if segment == "testdata" || segment == "vendor" || segment != "." && (strings.HasPrefix(segment, ".") ||
+			strings.HasPrefix(segment, "_")) {
+			return true
+		}
+	}
+	return false
+}
+
+// downloadWithOneRetry runs one module download. #871: a proxy outage that recovers before the probe would otherwise
+// blame the candidate, so a failure the probe cannot attribute is retried exactly once. The output stays no evidence:
+// only the worker's own probe can make it the environment's failure, so a candidate cannot buy more than this retry.
+func downloadWithOneRetry(ctx context.Context, download func(*tailBuffer) error) error {
+	for attempt := 1; ; attempt++ {
+		output := &tailBuffer{limit: verificationOutputTail}
+		err := download(output)
+		if err == nil {
+			return nil
+		}
+		if errors.Is(err, errVMInputRejected) || ctx.Err() != nil {
+			return errors.Join(err, ctx.Err())
+		}
+		if errors.Is(err, errModuleDownloadNotStarted) {
+			return fmt.Errorf("download the candidate's Go modules: %v: %s", err, output.String())
+		}
+		if probeErr := probeModuleSources(ctx); probeErr != nil {
+			return fmt.Errorf("download the candidate's Go modules: %v; %w: %s", err, probeErr, output.String())
+		}
+		if attempt == moduleDownloadAttempts {
+			return fmt.Errorf("%w: %s", errVMInputRejected, output.String())
+		}
+	}
 }
 
 var errModuleDownloadNotStarted = errors.New("the module download did not start")

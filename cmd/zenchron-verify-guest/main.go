@@ -231,10 +231,15 @@ func runCommand(arguments []string) (int, string) {
 		return 127, err.Error()
 	}
 	command := &exec.Cmd{Path: path, Args: arguments, Dir: workDirectory + "/candidate", Stdout: output, Stderr: output}
+	// Workspace mode refuses -mod=mod (#870): a candidate with a go.work at its root builds read-only from the cache.
+	goFlags := "GOFLAGS=-mod=mod"
+	if info, err := os.Stat(newRoot + workDirectory + "/candidate/go.work"); err == nil && info.Mode().IsRegular() {
+		goFlags = "GOFLAGS="
+	}
 	command.Env = []string{
 		"PATH=" + guestPath,
 		"HOME=/home/verify", "USER=verify", "TMPDIR=/tmp", "LANG=C.UTF-8", "CI=true",
-		"GOTOOLCHAIN=local", "GOPROXY=off", "GOFLAGS=-mod=mod", "GOMODCACHE=" + workDirectory + "/gomodcache",
+		"GOTOOLCHAIN=local", "GOPROXY=off", goFlags, "GOMODCACHE=" + workDirectory + "/gomodcache",
 		"GOCACHE=/home/verify/.cache/go-build",
 		"npm_config_cache=" + workDirectory + "/npm-cache", "npm_config_offline=true", "npm_config_update_notifier=false",
 	}

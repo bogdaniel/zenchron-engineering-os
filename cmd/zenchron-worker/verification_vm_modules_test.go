@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -291,6 +292,36 @@ func TestVerificationVMRecoveredProxyOutageIsRetriedNotBlamedOnTheCandidate(t *t
 	if err != nil || status != workerapi.VerificationPassed || moduleRequests.Load() < 2 {
 		t.Fatalf("verification = %q, %v after %d module requests: %s", status, err, moduleRequests.Load(),
 			strings.Join(fixture.events, "\n"))
+	}
+	fixture.requireGuestGone(t)
+}
+
+// #870: every module of the candidate is prepared, skipping the trees the go command never builds.
+func TestGoModuleFilesFindsNestedModulesAndSkipsIgnoredTrees(t *testing.T) {
+	modules, files := goModuleFiles([]string{"go.mod", "go.sum", "go.work", "main.go", "tools/go.mod", "tools/go.sum",
+		"services/api/go.mod", "testdata/fixture/go.mod", "vendor/x/go.mod", ".github/go.mod", "_old/go.mod", ""})
+	if want := []string{"", "tools", "services/api"}; !slices.Equal(modules, want) {
+		t.Errorf("modules = %q, want %q", modules, want)
+	}
+	if want := []string{"go.mod", "go.sum", "tools/go.mod", "tools/go.sum", "services/api/go.mod"}; !slices.Equal(files, want) {
+		t.Errorf("files = %q, want %q", files, want)
+	}
+}
+
+// A nested module's dependencies reach the guest's offline cache, so a workspace that tests it passes.
+func TestVerificationVMPreparesNestedModulesAndGoWork(t *testing.T) {
+	fixture := newVMFixture(t, verificationRunID, map[string]string{
+		"go.mod":       "module example.com/root\n\ngo 1.22\n",
+		"go.work":      "go 1.22\n\nuse (\n\t.\n\t./tools\n)\n",
+		"root.go":      "package root\n",
+		"tools/go.mod": "module example.com/tools\n\ngo 1.22\n\nrequire golang.org/x/text v0.14.0\n",
+		"tools/go.sum": "golang.org/x/text v0.14.0 h1:ScX5w1eTa3QqT8oi6+ziP7dTV1S2+ALU0bI+0zXKWiQ=\n" +
+			"golang.org/x/text v0.14.0/go.mod h1:18ZOQIKpY8NJVqYksKHtTdi31H5itFRjB5/qKTNYzSU=\n",
+		"tools/tools_test.go": "package tools\n\nimport (\n\t\"testing\"\n\n\t_ \"golang.org/x/text/language\"\n)\n\n" +
+			"func TestTools(t *testing.T) {}\n"})
+	status, err := fixture.verify(context.Background(), 3*time.Minute, []string{"go", "test", "-count=1", "./tools/..."})
+	if err != nil || status != workerapi.VerificationPassed {
+		t.Fatalf("verification = %q, %v: %s", status, err, strings.Join(fixture.events, "\n"))
 	}
 	fixture.requireGuestGone(t)
 }
