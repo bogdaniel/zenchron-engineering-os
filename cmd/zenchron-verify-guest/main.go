@@ -237,16 +237,17 @@ func runCommand(arguments, environment []string) (int, string) {
 		return 127, err.Error()
 	}
 	command := &exec.Cmd{Path: path, Args: arguments, Dir: workDirectory + "/candidate", Stdout: output, Stderr: output}
-	// Workspace mode refuses -mod=mod (#870): a candidate with a go.work at its root builds read-only from the cache.
-	goFlags := "GOFLAGS=-mod=mod"
+	// Workspace mode refuses -mod=mod (#870): a candidate with a go.work at its root builds read-only from the cache;
+	// any other go.work, such as a nested one, is ignored, as on the host's module download.
+	goFlags, goWork := "GOFLAGS=-mod=mod", "GOWORK=off"
 	if info, err := os.Stat(newRoot + workDirectory + "/candidate/go.work"); err == nil && info.Mode().IsRegular() {
-		goFlags = "GOFLAGS="
+		goFlags, goWork = "GOFLAGS=", "GOWORK="+workDirectory+"/candidate/go.work"
 	}
 	// The guest's variables come last: exec keeps the last value of a repeated name, so none can be overridden.
 	command.Env = append(slices.Clone(environment),
 		"PATH="+guestPath,
 		"HOME=/home/verify", "USER=verify", "TMPDIR=/tmp", "LANG=C.UTF-8", "CI=true",
-		"GOTOOLCHAIN=local", "GOPROXY=off", goFlags, "GOMODCACHE="+workDirectory+"/gomodcache",
+		"GOTOOLCHAIN=local", "GOPROXY=off", goFlags, goWork, "GOMODCACHE="+workDirectory+"/gomodcache",
 		"GOCACHE=/home/verify/.cache/go-build",
 		// Git trusts only the candidate's root-owned, read-only repository, from command-line-level configuration.
 		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.directory", "GIT_CONFIG_VALUE_0="+workDirectory+"/candidate",

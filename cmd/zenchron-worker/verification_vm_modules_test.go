@@ -299,7 +299,7 @@ func TestVerificationVMRecoveredProxyOutageIsRetriedNotBlamedOnTheCandidate(t *t
 // #870: every module of the candidate is prepared, skipping the trees the go command never builds.
 func TestGoModuleFilesFindsNestedModulesAndSkipsIgnoredTrees(t *testing.T) {
 	modules, files := goModuleFiles([]string{"go.mod", "go.sum", "go.work", "main.go", "tools/go.mod", "tools/go.sum",
-		"services/api/go.mod", "testdata/fixture/go.mod", "vendor/x/go.mod", ".github/go.mod", "_old/go.mod", ""})
+		"services/api/go.mod", "a/../../../go.mod", "/abs/go.mod", "testdata/fixture/go.mod", "vendor/x/go.mod", ".github/go.mod", "_old/go.mod", ""})
 	if want := []string{"", "tools", "services/api"}; !slices.Equal(modules, want) {
 		t.Errorf("modules = %q, want %q", modules, want)
 	}

@@ -261,7 +261,8 @@ const maxVMGoModules = 32
 func goModuleFiles(paths []string) (modules, files []string) {
 	for _, name := range paths {
 		base := path.Base(name)
-		if base != "go.mod" && base != "go.sum" || ignoredGoTree(path.Dir(name)) {
+		// A crafted tree can list names such as a/../../go.mod; only local names are ever written under the session.
+		if base != "go.mod" && base != "go.sum" || !filepath.IsLocal(name) || ignoredGoTree(path.Dir(name)) {
 			continue
 		}
 		files = append(files, name)

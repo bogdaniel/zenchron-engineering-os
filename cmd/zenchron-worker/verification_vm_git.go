@@ -16,7 +16,10 @@ import (
 // when verify commands need history.
 func candidateGitDirectory(ctx context.Context, directory, gitDir, commit string) (string, error) {
 	repository := filepath.Join(directory, "candidate-git")
-	if _, err := gitOutput(ctx, "init", "-q", "--initial-branch=candidate", repository); err != nil {
+	// No template and no global or system configuration: nothing of the host's Git setup reaches the guest.
+	initialize := gitCommand(ctx, "init", "-q", "--template=", "--initial-branch=candidate", repository)
+	initialize.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+	if err := initialize.Run(); err != nil {
 		return "", fmt.Errorf("create the candidate's Git directory: %w", err)
 	}
 	git := filepath.Join(repository, ".git")
