@@ -219,22 +219,33 @@ func downloadGoModules(
 	if err != nil {
 		return "", err
 	}
-	output := &tailBuffer{limit: verificationOutputTail}
-	download := workspace.owner.command(ctx, append(slices.Clone(sandbox), goBinary, "mod", "download"))
-	download.Dir, download.Env, download.Stdout, download.Stderr = module, environment, output, output
-	if err := runWithSizeCap(workspace.owner, download, cache, vmModuleCacheLimit); err != nil {
+	var output *tailBuffer
+	download := func() error {
+		output = &tailBuffer{limit: verificationOutputTail}
+		command := workspace.owner.command(ctx, append(slices.Clone(sandbox), goBinary, "mod", "download"))
+		command.Dir, command.Env, command.Stdout, command.Stderr = module, environment, output, output
+		return runWithSizeCap(workspace.owner, command, cache, vmModuleCacheLimit)
+	}
+	// #871: a proxy outage that recovers before the probe would otherwise blame the candidate, so a failure the probe
+	// cannot attribute is retried exactly once. The output stays no evidence: only the worker's own probe can make it
+	// the environment's failure, so a candidate cannot buy more than this one retry.
+	for attempt := 1; ; attempt++ {
+		err := download()
+		if err == nil {
+			break
+		}
 		if errors.Is(err, errVMInputRejected) || ctx.Err() != nil {
 			return "", errors.Join(err, ctx.Err())
 		}
 		if errors.Is(err, errModuleDownloadNotStarted) {
 			return "", fmt.Errorf("download the candidate's Go modules: %v: %s", err, output.String())
 		}
-		// The output is no evidence: the proxy relays the module origin's errors, which the candidate chooses. Only
-		// the worker's own look at the proxy and the checksum database decides that the environment failed.
 		if probeErr := probeModuleSources(ctx); probeErr != nil {
 			return "", fmt.Errorf("download the candidate's Go modules: %v; %w: %s", err, probeErr, output.String())
 		}
-		return "", fmt.Errorf("%w: %s", errVMInputRejected, output.String())
+		if attempt == moduleDownloadAttempts {
+			return "", fmt.Errorf("%w: %s", errVMInputRejected, output.String())
+		}
 	}
 	if _, err := os.Stat(cache); errors.Is(err, fs.ErrNotExist) {
 		return "", nil
@@ -247,7 +258,14 @@ var errModuleDownloadNotStarted = errors.New("the module download did not start"
 // moduleChecksumDatabase is the checksum database the download verifies against (GOSUMDB=sum.golang.org).
 var moduleChecksumDatabase = "https://sum.golang.org/latest"
 
-const moduleSourceProbeTimeout = 15 * time.Second
+const (
+	moduleSourceProbeTimeout = 15 * time.Second
+	// moduleDownloadAttempts bounds the downloads of one preparation: the first and one retry (#871).
+	moduleDownloadAttempts = 2
+)
+
+// moduleSourceClient probes the module sources with its own timeout, unaffected by changes to http.DefaultClient (#871).
+var moduleSourceClient = &http.Client{Timeout: moduleSourceProbeTimeout}
 
 // probeModuleSources asks the proxy and the checksum database for a fixed, candidate-independent URL. An error means
 // the worker could not reach one of them: the environment's failure. Any answer below 500 means they are up.
@@ -259,7 +277,7 @@ func probeModuleSources(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		response, err := http.DefaultClient.Do(request)
+		response, err := moduleSourceClient.Do(request)
 		if err != nil {
 			return fmt.Errorf("the module source %s is unreachable: %w", url, err)
 		}

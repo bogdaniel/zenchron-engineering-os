@@ -254,3 +254,43 @@ func TestVerificationVMUnreachableProxyIsAWorkerError(t *testing.T) {
 	}
 	fixture.requireGuestGone(t)
 }
+
+// #871: a proxy outage that has recovered by the time the worker probes it is retried once instead of failing the
+// candidate. The relay answers the first module request with 502 and then forwards to the real proxy.
+func TestVerificationVMRecoveredProxyOutageIsRetriedNotBlamedOnTheCandidate(t *testing.T) {
+	var moduleRequests atomic.Int32
+	upstream := goModuleProxy
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			io.WriteString(w, "proxy")
+			return
+		}
+		if moduleRequests.Add(1) == 1 {
+			http.Error(w, "upstream outage", http.StatusBadGateway)
+			return
+		}
+		response, err := http.Get(strings.TrimSuffix(upstream, "/") + r.URL.Path)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		defer response.Body.Close()
+		w.WriteHeader(response.StatusCode)
+		io.Copy(w, response.Body)
+	}))
+	t.Cleanup(relay.Close)
+	previous := goModuleProxy
+	goModuleProxy = relay.URL
+	t.Cleanup(func() { goModuleProxy = previous })
+	fixture := newVMFixture(t, verificationRunID, map[string]string{
+		"go.mod": "module probe\n\ngo 1.22\n\nrequire golang.org/x/text v0.14.0\n",
+		"go.sum": "golang.org/x/text v0.14.0 h1:ScX5w1eTa3QqT8oi6+ziP7dTV1S2+ALU0bI+0zXKWiQ=\n" +
+			"golang.org/x/text v0.14.0/go.mod h1:18ZOQIKpY8NJVqYksKHtTdi31H5itFRjB5/qKTNYzSU=\n",
+		"probe_test.go": "package probe\n\nimport (\n\t\"testing\"\n\n\t_ \"golang.org/x/text/language\"\n)\n\nfunc TestModule(t *testing.T) {}\n"})
+	status, err := fixture.verify(context.Background(), 3*time.Minute, []string{"go", "test", "-count=1", "."})
+	if err != nil || status != workerapi.VerificationPassed || moduleRequests.Load() < 2 {
+		t.Fatalf("verification = %q, %v after %d module requests: %s", status, err, moduleRequests.Load(),
+			strings.Join(fixture.events, "\n"))
+	}
+	fixture.requireGuestGone(t)
+}
