@@ -51,8 +51,11 @@ as the shop scenario's `TestShopperJourney` can run without reaching the host, t
   chooses that origin.
   - **Environment errors:** the deadline or a cancellation, the download process failing to start, or, after a
     failed download, the worker's own probe of the proxy root and `https://sum.golang.org/latest` failing (a
-    transport error or a 5xx answer, 15 s limit).
-  - **Candidate failures (`failed`):** every other non-zero exit, such as a malformed `go.mod`, a module the proxy
+    transport error or a 5xx answer, 15 s limit, with its own HTTP client).
+  - **One retry (#871):** a failed download is retried exactly once when the probe finds both sources up. This means
+    a proxy outage that recovers before the probe is not blamed on the candidate. Only the worker's own probe makes a
+    failure the environment's, so a candidate cannot obtain more than this one retry.
+  - **Candidate failures (`failed`):** a second failure with the sources up, which is every other non-zero exit, such as a malformed `go.mod`, a module the proxy
     does not serve (whatever error it relays), or a checksum that does not verify.
 - **Guest.** The init mounts the clone, extracts the input through an `os.Root` (no entry escapes `/work`), keeps the
   manifest in memory, brings up `lo` (the kernel then assigns 127.0.0.1 and ::1), and runs each command chrooted into
