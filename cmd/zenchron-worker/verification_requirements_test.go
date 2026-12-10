@@ -105,21 +105,19 @@ func TestVerifyGroupsSplitBetweenHostAndOneVMSession(t *testing.T) {
 			{Name: "journey", Commands: [][]string{{"go", "test", "./e2e/..."}}, Requires: []string{requirementLoopbackListener}},
 		}}}}
 	split, err := config.verificationPlanFor("github.com/acme/shop", "auto", verificationDeclaration{})
-	if runtime.GOOS != "darwin" {
-		// Without the host verification sandbox grouped host verification is refused, never run unconfined.
-		if !errors.Is(err, errVerificationSandboxUnavailable) {
-			t.Fatalf("grouped verification without the sandbox = %v; want a refusal", err)
-		}
-		return
-	}
-	if err != nil || len(split.host) != 2 || len(split.vm) != 1 || split.machine != vm ||
-		split.environment().Kind != workerapi.VerificationEnvironmentMixed {
-		t.Fatalf("auto split = %#v, %v", split, err)
-	}
-	moved, err := config.verificationPlanFor("github.com/acme/shop", "auto",
+	moved, movedErr := config.verificationPlanFor("github.com/acme/shop", "auto",
 		verificationDeclaration{Groups: map[string][]string{"unit": {requirementLoopbackListener}}})
-	if err != nil || len(moved.host) != 1 || len(moved.vm) != 2 {
-		t.Fatalf("a group the repository moves up = %#v, %v", moved, err)
+	if runtime.GOOS == "darwin" {
+		if err != nil || len(split.host) != 2 || len(split.vm) != 1 || split.machine != vm ||
+			split.environment().Kind != workerapi.VerificationEnvironmentMixed {
+			t.Fatalf("auto split = %#v, %v", split, err)
+		}
+		if movedErr != nil || len(moved.host) != 1 || len(moved.vm) != 2 {
+			t.Fatalf("a group the repository moves up = %#v, %v", moved, movedErr)
+		}
+	} else if !errors.Is(err, errVerificationSandboxUnavailable) || !errors.Is(movedErr, errVerificationSandboxUnavailable) {
+		// Without the host verification sandbox grouped host verification is refused, never run unconfined.
+		t.Fatalf("grouped host verification without the sandbox = %v, %v; want refusals", err, movedErr)
 	}
 	if _, err := config.verificationPlanFor("github.com/acme/shop", "auto",
 		verificationDeclaration{Groups: map[string][]string{"nonexistent": {requirementLoopbackListener}}}); err == nil {
