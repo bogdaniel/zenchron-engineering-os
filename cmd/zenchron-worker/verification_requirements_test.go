@@ -134,6 +134,8 @@ func TestVerifyGroupsAreValidatedInWorkerConfig(t *testing.T) {
 		"empty":          {VerifyGroups: []verifyGroup{{Name: "a"}}},
 		"bad name":       {VerifyGroups: []verifyGroup{{Name: "A B", Commands: [][]string{{"true"}}}}},
 		"unknown needed": {VerifyGroups: []verifyGroup{{Name: "a", Commands: [][]string{{"true"}}, Requires: []string{"gpu"}}}},
+		"empty argv":     {VerifyGroups: []verifyGroup{{Name: "a", Commands: [][]string{{}}}}},
+		"blank program":  {VerifyGroups: []verifyGroup{{Name: "a", Commands: [][]string{{" "}}}}},
 	} {
 		if verifyGroupsProblem(settings) == "" {
 			t.Errorf("%s was accepted", name)

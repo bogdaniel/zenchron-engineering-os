@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
@@ -29,6 +30,11 @@ func (group verifyGroup) problem() string {
 		return fmt.Sprintf("verify group name %q must be 1 to 40 lowercase letters, digits or dashes", group.Name)
 	case len(group.Commands) == 0:
 		return fmt.Sprintf("verify group %q has no commands", group.Name)
+	}
+	for _, command := range group.Commands {
+		if len(command) == 0 || strings.TrimSpace(command[0]) == "" {
+			return fmt.Sprintf("verify group %q has an empty command", group.Name)
+		}
 	}
 	for _, requirement := range group.Requires {
 		if requirement != requirementLoopbackListener {
@@ -95,7 +101,9 @@ func (config *workerConfig) verificationPlanFor(repository, preference string, d
 			split.host = append(split.host, group.Commands...)
 		}
 	}
-	if preference == workerapi.VerificationEnvironmentHostConfined && len(split.host) > 0 {
+	// Host groups always run confined (#873 review): a platform without the verification sandbox refuses them, so
+	// evidence never claims confinement that did not happen. A plain verify keeps its earlier behaviour under Auto.
+	if len(split.host) > 0 && (preference == workerapi.VerificationEnvironmentHostConfined || grouped) {
 		if launcher, err := verificationLauncher(runtime.GOOS, exec.LookPath); err != nil || launcher == "" {
 			return verificationSplit{}, fmt.Errorf("%w: the verification policy requires host-confined verification, "+
 				"which this platform cannot provide", errVerificationSandboxUnavailable)

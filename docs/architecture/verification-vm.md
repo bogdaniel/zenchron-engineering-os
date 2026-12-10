@@ -227,6 +227,8 @@ flowchart LR
   - The repository's declaration may move named groups up with `{"groups":{"unit":["loopback_listener"]}}`. It may
     not name a group the worker does not define, and it never moves one down.
   - `isolated_vm` runs every group in the VM. `host_confined` refuses a run with a VM-only group.
+  - Host groups always run confined: on a platform without the verification sandbox (Linux today) grouped
+    verification is refused, so a `mixed` report always means a confined host part.
   - A plain `verify` keeps its earlier meaning: Auto uses the configured VM for all of it.
   - A run that used both reports `verification_environment.kind = mixed`.
   - The host and VM parts each get the verification timeout. `ponytail:` one budget per environment; share one if
