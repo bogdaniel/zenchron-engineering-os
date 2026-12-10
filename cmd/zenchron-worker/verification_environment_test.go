@@ -103,4 +103,9 @@ func TestVerificationPreferenceStaysWithinTheWorkerCeiling(t *testing.T) {
 	if _, err := config.verificationVMFor("github.com/acme/vm", "anything"); err == nil {
 		t.Fatal("an unknown preference was accepted")
 	}
+	// A repository without verify commands verifies nothing, so no environment is required of its worker.
+	config.Repositories["github.com/acme/none"] = repositoryConfig{}
+	if vm, err := config.verificationVMFor("github.com/acme/none", workerapi.VerificationEnvironmentVM); vm != nil || err != nil {
+		t.Fatalf("VM requirement without verify commands = %v, %v; want nothing required", vm, err)
+	}
 }
