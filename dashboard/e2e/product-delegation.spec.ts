@@ -31,6 +31,35 @@ test('Live product delegation is saved within limits and can be revoked', async 
   await pick('Repositories', /./);
   await card.getByRole('button', { name: 'Delegate plan approval' }).click();
   await expect(card).toContainText('Delegated by');
+  await expect(card.getByRole('region', { name: 'Approved backlog' })).toHaveCount(0);
+
+  // #59: opting in to backlog advancement lists the product's leaf items with the durable reason for each state.
+  await page.evaluate(async (id) => {
+    const response = await fetch('/api/v1/objectives', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'zz Backlog task', kind: 'task', product_id: id }) });
+    if (!response.ok) throw new Error(`create task: HTTP ${response.status}`);
+  }, productID);
+  await card.getByRole('switch', { name: 'Advance the approved backlog' }).click();
+  await card.getByRole('textbox', { name: 'Items active at once' }).fill('2');
+  await card.getByRole('button', { name: 'Save delegation' }).click();
+  const backlog = card.getByRole('region', { name: 'Approved backlog' });
+  const row = backlog.getByRole('listitem').filter({ hasText: 'zz Backlog task' });
+  await expect(row).toContainText('Deferred');
+  await expect(row).toContainText("the item's workflow is not delegated; plan it by hand");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(row).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1672, height: 941 });
+
+  // A failed read is an error with Retry, never an empty backlog.
+  await page.route(`**/api/v1/products/${productID}/backlog`, (route) => route.fulfill({ status: 500, body: 'store unavailable' }));
+  await page.reload();
+  await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Configuration' }).click();
+  await expect(card.getByRole('alert')).toContainText('store unavailable');
+  await expect(card.getByRole('button', { name: 'Retry' })).toBeVisible();
+  await page.unroute(`**/api/v1/products/${productID}/backlog`);
+
   await card.getByRole('button', { name: 'Revoke' }).click();
   await expect(card).toContainText('Not delegated: every plan is approved by a person.');
 });
