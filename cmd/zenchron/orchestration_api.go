@@ -19,6 +19,7 @@ const localOperator = "local operator"
 func (store *workGraphStore) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/objectives/{id}/plans", store.listPlans)
 	mux.HandleFunc("POST /api/v1/objectives/{id}/plans", store.proposePlan)
+	mux.HandleFunc("GET /api/v1/products/{id}/backlog", store.listBacklog)
 	mux.HandleFunc("POST /api/v1/objectives/{id}/plans/{revision}/approve", store.approvePlan)
 	mux.HandleFunc("GET /api/v1/objectives/{id}/delivery", store.objectiveDelivery)
 	mux.HandleFunc("GET /api/v1/work-graphs", store.listGraphs)

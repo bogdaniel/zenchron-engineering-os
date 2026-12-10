@@ -519,6 +519,8 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 	}
 	// A worker asking for work is what moves WorkGraphs forward: delegated plans are approved, finished units are
 	// admitted and the runnable frontier is queued before the oldest queued run is leased.
+	// #59: the approved backlog advances first, so a newly unblocked item is proposed and approved in the same pass.
+	store.graphs.advanceBacklog(accessFor(r))
 	store.graphs.approveDelegated(accessFor(r))
 	if !store.graphs.reconcileAll() {
 		http.Error(w, "could not persist run recovery before claiming work", http.StatusInternalServerError)

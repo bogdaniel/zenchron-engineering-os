@@ -109,7 +109,9 @@ type objectivePlan struct {
 	// Zero marks a plan proposed before this field existed, which is approved under the earlier rules.
 	ObjectiveRevision int `json:"objective_revision,omitempty"`
 	// AutoApprovedBy names the person whose delegation approved this plan; empty for a plan approved by hand.
-	AutoApprovedBy   string                  `json:"auto_approved_by,omitempty"`
+	AutoApprovedBy string `json:"auto_approved_by,omitempty"`
+	// AutoProposedBy names the person whose backlog delegation proposed this plan (#59); empty when a person did.
+	AutoProposedBy   string                  `json:"auto_proposed_by,omitempty"`
 	WorkflowGuidance string                  `json:"workflow_guidance,omitempty"`
 	ProfileSnapshots map[string]agentProfile `json:"profile_snapshots,omitempty"`
 	// Hash identifies the plan's content, so an unchanged plan is recognized and not approved twice.
