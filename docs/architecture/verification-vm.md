@@ -210,8 +210,16 @@ flowchart LR
   preference is not among them, the control plane refuses the run before dispatch with the reason, so it never
   starts. A worker that reports nothing, an older release, still refuses an unmet preference itself at
   verification. Verify with `go test ./cmd/zenchron -run TestUnmeetableVerificationPreferenceIsRefusedBeforeDispatch`.
-- Still to do: capability-driven Auto from declared test requirements (for example, listener tests choose a VM),
-  check groups and per-product defaults.
+- A repository declares what its verify commands need in the committed file `.zenchron/verification.json`, for
+  example `{"requires": ["loopback_listener"]}`. The file is candidate-controlled, so it may only raise isolation.
+  - The worker reads it from the candidate commit as a blob, never through a worktree path a symlink could
+    redirect, and only after checking its size (at most 4 KiB).
+  - Unknown fields, unknown requirements and malformed files fail verification instead of being ignored.
+  - `loopback_listener` makes Auto choose the isolated VM. With no VM configured, or with a `host_confined`
+    policy, it is an explicit error, never host verification without the isolation the repository needs.
+  - Verify with `go test ./cmd/zenchron-worker -run 'TestDeclared' -count=1`.
+- Still to do: check groups (one VM session per check group), per-product defaults, and the canonical
+  two-repository demonstration.
 - Verify with `go test ./cmd/zenchron -run TestVerificationPolicy -count=1`,
   `go test ./cmd/zenchron-worker -run TestVerificationPreference -count=1` and
   `cd dashboard && npm run test:e2e -- e2e/verification-settings.spec.ts`.
