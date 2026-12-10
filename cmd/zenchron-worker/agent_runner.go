@@ -204,6 +204,7 @@ func (runner *agentRunner) run(
 	reporter := &progressReporter{
 		client: runner.client, attempts: command.Attempts, redactor: newRedactor(worktree, runner.token),
 		endpoint: agentRunEndpoint(runner.baseURL, runner.workerID, command.ID, "/progress"),
+		clock:    attemptClock{now: time.Now},
 	}
 	stopReporting := reporter.start(ctx, cancel)
 	workspace := runWorkspace{path: worktree, environment: runner.config.processEnvironment(project.Remote),
@@ -220,6 +221,7 @@ func (runner *agentRunner) run(
 		workspace.denyPatterns = patterns
 	}
 	result := runner.attempt(activeCtx, command, project, root, workspace, provider, reporter)
+	result.Phases = reporter.clock.finish()
 	stopReporting()
 	if _, leaseLost := reporter.state(); leaseLost || ctx.Err() != nil {
 		return result, false
@@ -231,6 +233,7 @@ func (runner *agentRunner) attempt(
 	ctx context.Context, command workerapi.AgentRunCommand, project discoveredProject, root string,
 	workspace runWorkspace, provider *cliProvider, reporter *progressReporter,
 ) workerapi.AgentRunResult {
+	reporter.clock.enter(workerapi.PhaseRepositoryPreparation)
 	result := workerapi.AgentRunResult{}
 	if provider != nil {
 		result.ProviderVersion = provider.version
@@ -332,9 +335,11 @@ func (runner *agentRunner) attempt(
 	if command.PublishOnly {
 		gitCtx, cancelGit := context.WithTimeout(context.WithoutCancel(ctx), runner.limits.gitStage)
 		defer cancelGit()
+		reporter.clock.enter(workerapi.PhasePublication)
 		return runner.publishCandidate(ctx, gitCtx, command, project, workspace, result, reporter)
 	}
 	if len(command.Merge) > 0 {
+		reporter.clock.enter(workerapi.PhaseIntegration)
 		return runner.integrate(ctx, command, project, workspace, result, reporter)
 	}
 	if len(command.BuildOn) > 0 && !runner.buildOnUpstream(ctx, worktree, command.BuildOn, &result, reporter) {
@@ -383,8 +388,10 @@ func (runner *agentRunner) attempt(
 			"sandboxed commands cannot run npm until it is installed elsewhere.")
 	}
 	runCtx, cancelRun := context.WithTimeout(ctx, runner.limits.wallClock)
+	reporter.clock.enter(workerapi.PhaseProviderExecution)
 	execution, runErr := provider.execute(runCtx, command, workspace, runner.limits, reporter.emit)
 	cancelRun()
+	reporter.clock.enter(workerapi.PhaseCandidateCommit)
 	result.Usage, result.TerminationReason = execution.usage, execution.reason
 
 	// Git bookkeeping must still run after cancellation or a timeout, so it gets its own deadline that
@@ -549,6 +556,7 @@ func (runner *agentRunner) deliver(
 	}
 	result.CommitTreeSHA = strings.TrimSpace(result.CommitTreeSHA)
 	reporter.emit("status", "Committed "+result.CommitSHA[:12]+" on the run branch.")
+	reporter.clock.enter(workerapi.PhaseVerification)
 	result.Verification, err = verifyCandidate(ctx, project.Path, command, workspace,
 		runner.config.verificationCommands(project.Remote), runner.config.verificationVM(project.Remote),
 		runner.limits.verification, reporter.emit)
@@ -571,6 +579,7 @@ func (runner *agentRunner) deliver(
 		return failed(result, workerapi.TerminationWorkerError, "The commit differs from the reviewed candidate; nothing was pushed.")
 	}
 	if command.PublishPullRequest {
+		reporter.clock.enter(workerapi.PhasePublication)
 		push := runner.push
 		if push == nil {
 			push = pushAgentBranch

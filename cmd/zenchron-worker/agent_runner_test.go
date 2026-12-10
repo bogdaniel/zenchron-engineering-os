@@ -217,6 +217,20 @@ func TestCLIRunCommitsVerifiedChangeAndReportsRedactedEvidence(t *testing.T) {
 		result.Diff == nil || !strings.Contains(*result.Diff, "+changed by agent") {
 		t.Fatalf("result = %#v", result)
 	}
+	// #276: the attempt reports how long each of its phases took on the worker.
+	measured := map[string]bool{}
+	for _, phase := range result.Phases {
+		measured[phase.Name] = true
+	}
+	for _, phase := range []string{workerapi.PhaseRepositoryPreparation, workerapi.PhaseProviderExecution,
+		workerapi.PhaseCandidateCommit, workerapi.PhaseVerification} {
+		if !measured[phase] {
+			t.Errorf("phase %s was not measured: %#v", phase, result.Phases)
+		}
+	}
+	if !workerapi.ValidAttemptPhases(result.Phases) || measured[workerapi.PhasePublication] {
+		t.Errorf("phases = %#v, want valid phases and no publication for an unpublished run", result.Phases)
+	}
 	events := harness.eventText()
 	for _, want := range []string{"status: codex-cli fake 1.0 started", "tool: $ go test ./...", "tool: exit 0: go test ./...",
 		"verification: passed: grep -q changed by agent README.md", "usage: 120 input tokens, 30 output tokens"} {
