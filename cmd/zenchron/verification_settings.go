@@ -74,6 +74,8 @@ type verificationSettingsStore struct {
 	mu       sync.RWMutex
 	path     string
 	settings verificationSettings
+	// repositoryOf resolves a project id to its repository, so readers see only repositories they may access.
+	repositoryOf func(projectID string) (string, bool)
 }
 
 func openVerificationSettingsStore(productsPath string) (*verificationSettingsStore, error) {
@@ -130,9 +132,23 @@ func (store *verificationSettingsStore) current() verificationSettings {
 	return settings
 }
 
-// get answers GET /api/v1/verification-settings with the policy and whether the caller may change it.
+// get answers GET /api/v1/verification-settings with the policy and whether the caller may change it. Under an
+// access policy a reader who is not an administrator sees only the repositories they may access; a repository that
+// cannot be resolved is withheld.
 func (store *verificationSettingsStore) get(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"settings": store.current(), "can_edit": mayChangeVerificationPolicy(r)})
+	settings, access := store.current(), accessFor(r)
+	if access.enforced && !access.admin {
+		for id := range settings.Repositories {
+			repository, known := "", false
+			if store.repositoryOf != nil {
+				repository, known = store.repositoryOf(id)
+			}
+			if !known || !access.allows(repository) {
+				delete(settings.Repositories, id)
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"settings": settings, "can_edit": mayChangeVerificationPolicy(r)})
 }
 
 // mayChangeVerificationPolicy allows the local operator, or a configured administrator under an access policy.

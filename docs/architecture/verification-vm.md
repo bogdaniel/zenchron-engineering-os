@@ -199,7 +199,8 @@ flowchart LR
   #873 asks for repositories to be set differently. Turning VMs off makes `auto` mean `host_confined`, so workers
   without host confinement (Linux today, #872) fail verification instead of running it unconfined. The Settings
   switch says so.
-- Still to do: the read endpoint shows every repository override to any signed-in reader under a multi-user policy.
+- Under an access policy, a reader who is not an administrator sees only the overrides of repositories they may
+  access.
 - The worker's `worker.json` is the ceiling. In two cases the run fails before verification with an explicit error
   and never falls back: a required VM the worker has not configured for the repository, and host confinement on a
   platform without the sandbox, such as Linux today (#872). The control plane cannot change worker commands,

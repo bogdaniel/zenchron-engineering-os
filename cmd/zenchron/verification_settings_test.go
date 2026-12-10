@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -70,5 +71,36 @@ func TestVerificationPolicyEffectivePreference(t *testing.T) {
 	}
 	if preference, reason := settings.effective("a"); preference != verificationHost || !strings.HasPrefix(reason, "repository") {
 		t.Errorf("repository preference = %q (%s)", preference, reason)
+	}
+}
+
+// Under an access policy a reader who is not an administrator sees only the repositories they may access.
+func TestVerificationPolicyReadIsScopedToTheReadersRepositories(t *testing.T) {
+	visible, hidden := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	store := &verificationSettingsStore{settings: verificationSettings{Revision: 1, VMEnabled: true,
+		DefaultPreference: verificationAuto, Repositories: map[string]string{visible: verificationVM, hidden: verificationHost}},
+		repositoryOf: func(id string) (string, bool) {
+			return map[string]string{visible: "github.com/acme/api", hidden: "github.com/acme/secret"}[id], id == visible || id == hidden
+		}}
+	read := func(access requestAccess) map[string]string {
+		response := httptest.NewRecorder()
+		store.get(response, withRequestAccess(httptest.NewRequest(http.MethodGet, "/api/v1/verification-settings", nil), access))
+		var body struct {
+			Settings verificationSettings `json:"settings"`
+		}
+		if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		return body.Settings.Repositories
+	}
+	if repositories := read(requestAccess{enforced: true, user: "dev", repositories: []string{"github.com/acme/api"}}); len(repositories) != 1 ||
+		repositories[visible] != verificationVM {
+		t.Fatalf("reader sees %v, want only their repository", repositories)
+	}
+	if repositories := read(requestAccess{enforced: true, user: "root", admin: true}); len(repositories) != 2 {
+		t.Fatalf("administrator sees %v, want every repository", repositories)
+	}
+	if store.current().Repositories[hidden] == "" {
+		t.Fatal("scoping a read changed the stored policy")
 	}
 }

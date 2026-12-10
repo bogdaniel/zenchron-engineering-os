@@ -185,6 +185,7 @@ func newMuxWithStores(
 	mux.HandleFunc("GET /api/v1/system/organization", products.organization)
 	mux.HandleFunc("PUT /api/v1/system/organization", products.updateOrganization)
 	// The policy is served from the store runs are claimed under, so the API and claims cannot disagree.
+	objectives.products.verification.repositoryOf = registry.repositoryOf
 	mux.HandleFunc("GET /api/v1/verification-settings", objectives.products.verification.get)
 	mux.HandleFunc("PUT /api/v1/verification-settings", objectives.products.verification.put)
 	mux.HandleFunc("GET /api/v1/system/update", systemUpdateStatus)
