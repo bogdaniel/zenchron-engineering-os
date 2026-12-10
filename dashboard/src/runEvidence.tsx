@@ -17,6 +17,8 @@ export const runEvidenceFields = {
   attempt_log: z.array(z.object({
     attempt: z.number(), worker_id: z.string(), started_at: z.string(), finished_at: z.string().optional(),
     status: z.string().optional(), termination_reason: z.string().optional(), commit_sha: z.string().optional(),
+    verification_environment: z.object({ kind: z.string(), platform: z.string(), image: z.string().optional(),
+      cpus: z.number().optional(), memory_mib: z.number().optional() }).optional(),
   })).optional(),
   // Reported by GitHub webhooks for the run's published commit and pull request.
   checks: z.array(z.object({
@@ -99,6 +101,18 @@ const labels: Record<string, string> = {
 };
 const label = (value: string | undefined, fallback: string) => (value ? labels[value] ?? value : fallback);
 const shortCommit = (value: string | undefined) => (value ? value.slice(0, 12) : 'None');
+
+// verificationEnvironmentLabel says where an attempt's verification ran, as its worker reported it (#873).
+function verificationEnvironmentLabel(environment: { kind: string; platform: string; image?: string; cpus?: number;
+  memory_mib?: number }) {
+  if (environment.kind === 'isolated_vm') {
+    return `Verification ran in an isolated VM · ${environment.image ?? 'unknown image'} · ${environment.cpus ?? '?'} CPUs, `
+      + `${environment.memory_mib ?? '?'} MiB · ${environment.platform}`;
+  }
+  if (environment.kind === 'host_confined') return `Verification ran on the host, confined · ${environment.platform}`;
+  if (environment.kind === 'host_unconfined') return `Verification ran on the host without confinement · ${environment.platform}`;
+  return `Verification environment ${environment.kind} · ${environment.platform}`;
+}
 
 /** Execution evidence for one agent run: identities, verification, publication, CI checks, attempts, and events. */
 export function RunEvidence({ run }: { run: EvidenceRun }) {
@@ -207,6 +221,8 @@ export function RunEvidence({ run }: { run: EvidenceRun }) {
         <b>Attempt {attempt.attempt}</b>
         <span>{label(attempt.status, 'Running')}{attempt.commit_sha ? ` · commit ${shortCommit(attempt.commit_sha)}` : ''}
           {' · '}{new Date(attempt.started_at).toLocaleString()}</span>
+        {attempt.verification_environment && <span className="run-verification-environment">
+          {verificationEnvironmentLabel(attempt.verification_environment)}</span>}
       </li>)}</ul>
     </section>}
     <section aria-label="Run events">

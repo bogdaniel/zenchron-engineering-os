@@ -71,3 +71,26 @@ func TestDeliveryReportSumsAttemptStages(t *testing.T) {
 		t.Fatalf("no attempts = %#v, want stage seconds unknown", empty)
 	}
 }
+
+// #873: the reported verification environment is kept on its attempt; one naming a host path is refused.
+func TestVerificationEnvironmentIsPersistedOnItsAttempt(t *testing.T) {
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	run := harness.createIssueRun()
+	harness.claim()
+	unpublished := strings.Replace(pushedResult, `"branch_pushed":true`, `"branch_pushed":false`, 1)
+	leaky := strings.Replace(unpublished, `"attempts":1`, `"attempts":1,"verification_environment":{"kind":"isolated_vm",`+
+		`"platform":"darwin/arm64","image":"/Users/me/img","cpus":2,"memory_mib":2048}`, 1)
+	if _, status := harness.finish(run.ID, leaky); status != http.StatusBadRequest {
+		t.Fatalf("an environment naming a host path = HTTP %d, want 400", status)
+	}
+	reported := strings.Replace(unpublished, `"attempts":1`, `"attempts":1,"verification_environment":{"kind":"isolated_vm",`+
+		`"platform":"darwin/arm64","image":"zenchron-verify-3","cpus":2,"memory_mib":2048}`, 1)
+	if _, status := harness.finish(run.ID, reported); status != http.StatusOK {
+		t.Fatalf("finish = HTTP %d", status)
+	}
+	stored, _ := harness.store.get(run.ID)
+	if environment := stored.AttemptLog[0].VerificationEnvironment; environment == nil ||
+		environment.Kind != workerapi.VerificationEnvironmentVM || environment.Image != "zenchron-verify-3" {
+		t.Fatalf("attempt environment = %#v", environment)
+	}
+}

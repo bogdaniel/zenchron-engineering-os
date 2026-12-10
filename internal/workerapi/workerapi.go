@@ -290,6 +290,8 @@ type AgentRunResult struct {
 	// Result is the typed result of the attempt as JSON: the block an agent ended its final message with,
 	// or what the worker observed in an integration run. The control plane validates it.
 	Result string `json:"result,omitempty"`
+	// VerificationEnvironment is where the attempt's verification ran, when it ran any (#873).
+	VerificationEnvironment *VerificationEnvironment `json:"verification_environment,omitempty"`
 	// Phases is the measured wall time of the attempt's phases on the worker (#276).
 	Phases []AttemptPhase `json:"phases,omitempty"`
 }

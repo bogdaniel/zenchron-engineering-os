@@ -173,6 +173,17 @@ All with `ZENCHRON_TEST_VERIFICATION_IMAGE` set to the image, against real guest
 
 Without the image variable the VM tests skip, so CI (no vfkit, no image) runs only the unit tests.
 
+## Verification environment evidence (#873)
+
+Every attempt that runs verify commands reports where verification ran, and the control plane keeps it on the
+attempt as `attempt_log[].verification_environment`. The fields are:
+- `kind`: `isolated_vm`, `host_confined` or `host_unconfined`;
+- `platform`;
+- for a VM, the image's name (never its host path), CPUs and memory.
+
+A VM is never replaced by the host when it is unavailable, so the reported environment is the one used. Reports
+that name a host path or an unknown kind are refused. Run Details show the environment with each attempt.
+
 ## Limits and unsupported environments
 
 - Only Apple silicon macOS runs the VM. Linux and Intel macOS workers report it unavailable; Linux verification still

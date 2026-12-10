@@ -181,6 +181,8 @@ type agentRunAttempt struct {
 	ContextPackReused bool   `json:"context_pack_reused,omitempty"`
 	// Phases is the worker-measured wall time of the attempt's phases (#276).
 	Phases []workerapi.AttemptPhase `json:"phases,omitempty"`
+	// VerificationEnvironment is where the attempt's verification ran, as its worker reported it (#873).
+	VerificationEnvironment *workerapi.VerificationEnvironment `json:"verification_environment,omitempty"`
 }
 
 // publicAgentRun removes the fields that are only needed to build the worker command.
