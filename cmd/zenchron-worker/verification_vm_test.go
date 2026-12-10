@@ -120,7 +120,7 @@ func TestVerifyCandidateUsesTheVMTheRepositoryChose(t *testing.T) {
 	runGit(t, fixture.checkout, "worktree", "add", "-q", "-b", "run", fixture.workspace.path, "main")
 	command := workerapi.AgentRunCommand{Branch: "run", BaseBranch: "main"}
 	status, err := verifyCandidate(context.Background(), fixture.checkout, command, fixture.workspace,
-		verificationSplit{vm: [][]string{{"sh", "-c", "grep -x committed candidate.txt && test ! -e .git && test \"$(uname -s)\" = Linux"}},
+		verificationSplit{vm: [][]string{{"sh", "-c", "grep -x committed candidate.txt && test -d .git && ! touch .git/written 2>/dev/null && test \"$(uname -s)\" = Linux"}},
 			machine: fixture.vm},
 		time.Minute, func(_, message string) { fixture.events = append(fixture.events, message) })
 	if err != nil || status != workerapi.VerificationPassed {
