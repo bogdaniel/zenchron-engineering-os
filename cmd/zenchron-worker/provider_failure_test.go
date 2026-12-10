@@ -20,9 +20,16 @@ func TestProviderReportedFailureIsTheRunError(t *testing.T) {
 		t.Fatalf("process run: %v", err)
 	}
 	result := harness.lastResult()
-	if result.Status != "failed" || result.TerminationReason != workerapi.TerminationProviderExit ||
+	// #73: a usage limit is the provider's readiness, not the task: it is reported as such and the provider is held
+	// unready, so the control plane re-queues the run without charging an attempt.
+	if result.Status != "failed" || result.TerminationReason != workerapi.TerminationProviderUnavailable ||
 		!strings.Contains(result.Error, "The provider reported: You have hit your usage limit. Try again at 4:50 AM.") ||
 		len(result.Error) > workerapi.MaxRunErrorSize {
 		t.Fatalf("run result = status %q reason %q error %q", result.Status, result.TerminationReason, result.Error)
+	}
+	for _, provider := range harness.runner.providers {
+		if provider.readyForRuns() {
+			t.Fatalf("provider %s is still offered runs after its usage limit", provider.id)
+		}
 	}
 }
