@@ -290,6 +290,8 @@ type AgentRunResult struct {
 	// Result is the typed result of the attempt as JSON: the block an agent ended its final message with,
 	// or what the worker observed in an integration run. The control plane validates it.
 	Result string `json:"result,omitempty"`
+	// Phases is the measured wall time of the attempt's phases on the worker (#276).
+	Phases []AttemptPhase `json:"phases,omitempty"`
 }
 
 type AgentRunEvent struct {

@@ -74,6 +74,8 @@ type progressReporter struct {
 	inFlight  int
 	cancelled bool
 	leaseLost bool
+
+	clock attemptClock
 }
 
 func (reporter *progressReporter) emit(kind, message string) {

@@ -22,7 +22,7 @@ func validAgentRunResult(input workerapi.AgentRunResult) bool {
 		(input.CommitTreeSHA == "" || input.CommitSHA != "") &&
 		!(input.BranchPushed && input.BranchPushFailed) && len(input.ProviderVersion) <= 100 &&
 		workerapi.ValidTerminationReason(input.TerminationReason) && workerapi.ValidVerification(input.Verification) &&
-		len(input.Result) <= workerapi.MaxResultSize &&
+		workerapi.ValidAttemptPhases(input.Phases) && len(input.Result) <= workerapi.MaxResultSize &&
 		(input.Usage == nil || input.Usage.InputTokens >= 0 && input.Usage.OutputTokens >= 0 &&
 			(input.Usage.CostUSD == nil || *input.Usage.CostUSD >= 0) &&
 			(input.Usage.CachedInputTokens == nil || *input.Usage.CachedInputTokens >= 0 &&
@@ -182,6 +182,9 @@ func (store *agentRunStore) applyResult(item *agentRun, workerID string, input w
 			return http.StatusInternalServerError, "could not persist agent run diff"
 		}
 		item.DiffAttempt, item.DiffAvailable, item.DiffTruncated = input.Attempts, true, input.DiffTruncated
+	}
+	if last := len(item.AttemptLog) - 1; last >= 0 && item.AttemptLog[last].FinishedAt == nil {
+		item.AttemptLog[last].Phases = input.Phases
 	}
 	item.closeAttempt(now, input.Status, input.TerminationReason)
 	return 0, ""

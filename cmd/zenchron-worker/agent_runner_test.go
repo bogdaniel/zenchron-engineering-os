@@ -217,6 +217,20 @@ func TestCLIRunCommitsVerifiedChangeAndReportsRedactedEvidence(t *testing.T) {
 		result.Diff == nil || !strings.Contains(*result.Diff, "+changed by agent") {
 		t.Fatalf("result = %#v", result)
 	}
+	// #276: the attempt reports how long each of its phases took on the worker.
+	measured := map[string]bool{}
+	for _, phase := range result.Phases {
+		measured[phase.Name] = true
+	}
+	for _, phase := range []string{workerapi.PhaseRepositoryPreparation, workerapi.PhaseProviderExecution,
+		workerapi.PhaseCandidateCommit, workerapi.PhaseVerification} {
+		if !measured[phase] {
+			t.Errorf("phase %s was not measured: %#v", phase, result.Phases)
+		}
+	}
+	if !workerapi.ValidAttemptPhases(result.Phases) || measured[workerapi.PhasePublication] {
+		t.Errorf("phases = %#v, want valid phases and no publication for an unpublished run", result.Phases)
+	}
 	events := harness.eventText()
 	for _, want := range []string{"status: codex-cli fake 1.0 started", "tool: $ go test ./...", "tool: exit 0: go test ./...",
 		"verification: passed: grep -q changed by agent README.md", "usage: 120 input tokens, 30 output tokens"} {
@@ -299,6 +313,14 @@ func TestCLIPublishOnlyRunFindsExactCandidateAfterWorktreeCleanup(t *testing.T) 
 	if secondResult.Status != "succeeded" || secondResult.Attempts != 2 || !secondResult.BranchPushed ||
 		secondResult.CommitSHA != firstResult.CommitSHA || remoteCommit != firstResult.CommitSHA {
 		t.Fatalf("publication result = %#v; remote %q; candidate %q", secondResult, remoteCommit, firstResult.CommitSHA)
+	}
+	// #276: a publish-only pass re-verifies the candidate; that time is verification, not publication.
+	phases := map[string]bool{}
+	for _, phase := range secondResult.Phases {
+		phases[phase.Name] = true
+	}
+	if !phases[workerapi.PhaseVerification] || !phases[workerapi.PhasePublication] || phases[workerapi.PhaseProviderExecution] {
+		t.Fatalf("publish-only phases = %#v", secondResult.Phases)
 	}
 }
 

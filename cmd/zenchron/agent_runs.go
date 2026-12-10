@@ -179,6 +179,8 @@ type agentRunAttempt struct {
 	// were served from a pack compiled for identical inputs (#819).
 	ContextPackDigest string `json:"context_pack_digest,omitempty"`
 	ContextPackReused bool   `json:"context_pack_reused,omitempty"`
+	// Phases is the worker-measured wall time of the attempt's phases (#276).
+	Phases []workerapi.AttemptPhase `json:"phases,omitempty"`
 }
 
 // publicAgentRun removes the fields that are only needed to build the worker command.
