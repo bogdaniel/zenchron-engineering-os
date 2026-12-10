@@ -3,7 +3,17 @@ package main
 import (
 	"fmt"
 	"strings"
+	"time"
 )
+
+// maxExternalReviewBody bounds the reviewer's text so the framed finding, prefix and closing marker included, fits a
+// graph message without truncation cutting the frame open.
+const maxExternalReviewBody = 3500
+
+// awaitingMergeWindow is how long a completed graph's runs stay live for a possible change request after its pull
+// request was published (#272). ponytail: a fixed window, because a pull request closed or merged outside Zenchron
+// records nothing; release on the pull_request closed event if the window proves too short or too long.
+const awaitingMergeWindow = 14 * 24 * time.Hour
 
 // externalReviewFramePrefix frames a GitHub reviewer's text in the producers' prompts. The text is untrusted input
 // (#272): it describes requested changes, and can never widen what a pass may do.
@@ -34,6 +44,11 @@ func (store *workGraphStore) externalReviewFinding(run agentRun, review gitHubRe
 		return "recorded; the review names an older candidate than the current one", nil
 	case len(graph.Messages) >= maxGraphMessages:
 		return "recorded; the WorkGraph reached its message limit", nil
+	case status == graphCompleted && !store.awaitingMergeLocked(graph):
+		return "recorded; the WorkGraph's runs were archived, so plan a new revision to address the review", nil
+	case status == graphCompleted && store.historyFullLocked() != "":
+		// #743: a reopened graph grows again, so it needs the room every changing graph keeps.
+		return "recorded; " + store.historyFullLocked(), nil
 	}
 	title := fmt.Sprintf("GitHub change request %d by %s", review.ID, review.User.Login)
 	for _, message := range graph.Messages {
@@ -47,15 +62,19 @@ func (store *workGraphStore) externalReviewFinding(run agentRun, review gitHubRe
 	}
 	// A completed graph's runs stay live while its pull request awaits a merge (awaitingMergeLocked), so it can
 	// reopen: the next reconciliation projects the producers' remediation.
+	revision, updatedAt := graph.Revision, graph.UpdatedAt
 	if graph.Status == graphCompleted {
 		graph.Status = graphActive
 	}
+	graph.Revision, graph.UpdatedAt = graph.Revision+1, time.Now().UTC()
 	// The reviewer's text cannot close the frame early.
-	body := externalReviewFramePrefix + strings.ReplaceAll(strings.TrimSpace(review.Body), ">>>", "> > >") + "\n>>>"
+	text := truncateUTF8(strings.TrimSpace(review.Body), maxExternalReviewBody)
+	body := externalReviewFramePrefix + strings.ReplaceAll(text, ">>>", "> > >") + "\n>>>"
 	graph.add(graphMessage{Type: messageFinding, From: "github:" + review.User.Login, To: producers,
 		Commit: commit, Title: title, Body: body, Severity: "high"})
 	if err := store.persistLocked(); err != nil {
 		graph.Messages, graph.Status = graph.Messages[:len(graph.Messages)-1], status
+		graph.Revision, graph.UpdatedAt = revision, updatedAt
 		return "", fmt.Errorf("save the review finding: %w", err)
 	}
 	return "finding routed to the producers for a remediation pass", nil
@@ -70,5 +89,5 @@ func (store *workGraphStore) awaitingMergeLocked(graph *workGraph) bool {
 		return false
 	}
 	run, exists := store.runs.get(integrate.RunIDs[len(integrate.RunIDs)-1])
-	return exists && run.MergeAudit == nil
+	return exists && run.MergeAudit == nil && time.Since(run.UpdatedAt) < awaitingMergeWindow
 }

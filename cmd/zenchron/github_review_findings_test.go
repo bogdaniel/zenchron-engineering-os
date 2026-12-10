@@ -14,7 +14,7 @@ import (
 // A repeated delivery, a review of an older commit and an untrusted reviewer route nothing.
 func TestGitHubChangeRequestOnAPublishedGraphRoutesAFindingToTheProducers(t *testing.T) {
 	harness := newGraphHarness(t)
-	graph := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+	harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
 		unitJSON("integrate", unitIntegrate, "", "api"), unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
 	harness.handOff(harness.claimUnit("api"), commit(1), "api")
 	integration := harness.claimUnit("integrate")
@@ -47,6 +47,9 @@ func TestGitHubChangeRequestOnAPublishedGraphRoutesAFindingToTheProducers(t *tes
 	if outcome != "finding routed to the producers for a remediation pass" {
 		t.Fatalf("change request outcome = %q", outcome)
 	}
+	if stale := deliver(reviewEvent{id: 9, commit: commit(5)}); stale != deferredOutcome {
+		t.Fatalf("a review of another commit = %q, want it deferred", stale)
+	}
 	if again := deliver(reviewEvent{id: 8}); !strings.Contains(again, "already") {
 		t.Fatalf("repeated delivery = %q", again)
 	}
@@ -62,5 +65,40 @@ func TestGitHubChangeRequestOnAPublishedGraphRoutesAFindingToTheProducers(t *tes
 	if latest, _ := harness.store.get(integration.ID); harness.store.graphs.publicationReady(latest, commit(4)) {
 		t.Fatal("the candidate the reviewer rejected is still publishable")
 	}
-	_ = graph
+}
+
+// A closed or externally merged pull request is never remediated, and a long body cannot cut the frame open.
+func TestGitHubChangeRequestOnAClosedPullRequestRoutesNothing(t *testing.T) {
+	harness := newGraphHarness(t)
+	harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("integrate", unitIntegrate, "", "api"), unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+	harness.handOff(harness.claimUnit("api"), commit(1), "api")
+	integration := harness.claimUnit("integrate")
+	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Output: "Merged.",
+		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
+	harness.verdict(harness.claimUnit("check"), commit(4), `{"review":{"verdict":"accept"}}`)
+	harness.call(http.MethodPost, "/api/v1/agent-runs/"+integration.ID+"/publish", `{"candidate_sha":"`+commit(4)+`"}`)
+	harness.pullHead = commit(4)
+	harness.report(harness.claimUnit("integrate"), workerapi.AgentRunResult{CommitSHA: commit(4), BranchPushed: true,
+		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
+	run, _ := harness.store.get(integration.ID)
+	var closed gitHubWebhookEvent
+	if err := json.Unmarshal([]byte(strings.Replace(reviewEvent{id: 3}.json(run), `"state":"open"`, `"state":"closed"`, 1)),
+		&closed); err != nil {
+		t.Fatal(err)
+	}
+	closed.PullRequest.Merged = true
+	if outcome, _ := harness.store.applyReviewEvent(requestAccess{}, closed); outcome != "recorded; the pull request is no longer open" ||
+		harness.graph().Status != graphCompleted {
+		t.Fatalf("review of a merged pull request = %q, graph %s", outcome, harness.graph().Status)
+	}
+	long := gitHubReview{ID: 4, Body: strings.Repeat("x", 6000)}
+	long.User.Login = "maintainer"
+	if _, err := harness.store.graphs.externalReviewFinding(run, long, commit(4)); err != nil {
+		t.Fatal(err)
+	}
+	messages := harness.graph().Messages
+	if body := messages[len(messages)-1].Body; !strings.HasSuffix(body, "\n>>>") {
+		t.Fatalf("a long review cut the frame open: ...%q", body[len(body)-20:])
+	}
 }

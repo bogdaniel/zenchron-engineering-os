@@ -159,7 +159,9 @@ type gitHubWebhookEvent struct {
 		FullName string `json:"full_name"`
 	} `json:"repository"`
 	PullRequest struct {
-		Number int `json:"number"`
+		Number int    `json:"number"`
+		State  string `json:"state"`
+		Merged bool   `json:"merged"`
 		Head   struct {
 			Ref string `json:"ref"`
 			SHA string `json:"sha"`
@@ -277,9 +279,12 @@ func (store *agentRunStore) applyReviewEvent(access requestAccess, event gitHubW
 	creator := access.forUser(item.CreatedBy)
 	observationRecorded := false
 	switch {
-	case !requestsChanges || item.GraphID == "" && !reviewableAgentRun(item):
+	case !requestsChanges || (item.GraphID == "" || store.graphs == nil) && !reviewableAgentRun(item):
 	case !creator.allows(item.Repository) || !creator.mayDispatchTo(item.WorkerID):
 		outcome = "recorded; the run's creator may no longer queue work, import it with sync-reviews"
+	case item.GraphID != "" && store.graphs != nil && (event.PullRequest.State != "open" || event.PullRequest.Merged):
+		// A closed or merged pull request, also one merged outside Zenchron, is never remediated.
+		outcome = "recorded; the pull request is no longer open"
 	case item.GraphID != "" && store.graphs != nil:
 		// #272: a WorkGraph's published run integrates; its producers remediate, then review and integration rerun.
 		routed, err := store.graphs.externalReviewFinding(item, review.gitHubReview, review.CommitID)

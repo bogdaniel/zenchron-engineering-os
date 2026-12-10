@@ -39,9 +39,12 @@ flowchart LR
   - A repeated delivery of the same review routes nothing twice.
   - The reviewer's text is framed as untrusted input that cannot change instructions, tools, permissions or the
     repository, and the text cannot close that frame.
-  - A completed graph whose pull request awaits a merge keeps its runs live, so it can reopen. The corrected
-    candidate is reviewed, integrated, verified and needs a fresh publication authorization before the pull request
-    updates.
+  - A completed graph whose pull request awaits a merge keeps its runs live for 14 days after publication, so it can
+    reopen. The corrected candidate is reviewed, integrated, verified and needs a fresh publication authorization
+    before the pull request updates.
+  - Nothing reopens in these cases: a review of a closed or merged pull request, including one merged outside
+    Zenchron; a graph past that window; and a graph store without the room every changing graph keeps (#743). The
+    reviewer's text is bounded to 3500 bytes, so the frame always closes.
   - The reviewer must be an owner, member or collaborator. The run's creator must still be allowed to dispatch to its
     worker.
 
@@ -51,6 +54,9 @@ flowchart LR
   - an untrusted reviewer ignored;
   - a trusted change request routed to the producer of a completed, published graph;
   - a repeated delivery deduplicated;
+  - a review of another commit deferred;
   - the graph reopened;
   - the remediation prompt carrying the framed text without the injected end marker;
   - the rejected candidate no longer publishable.
+- `TestGitHubChangeRequestOnAClosedPullRequestRoutesNothing` covers a merged pull request and a 6000-byte review that
+  still closes its frame.
