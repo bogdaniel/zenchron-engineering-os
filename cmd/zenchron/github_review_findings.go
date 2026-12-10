@@ -68,8 +68,9 @@ func (store *workGraphStore) externalReviewFinding(run agentRun, review gitHubRe
 	}
 	graph.Revision, graph.UpdatedAt = graph.Revision+1, time.Now().UTC()
 	// The reviewer's text cannot close the frame early.
-	text := truncateUTF8(strings.TrimSpace(review.Body), maxExternalReviewBody)
-	body := externalReviewFramePrefix + strings.ReplaceAll(text, ">>>", "> > >") + "\n>>>"
+	// Escaped before it is bounded, so escaping cannot push the closing marker past the message limit.
+	text := truncateUTF8(strings.ReplaceAll(strings.TrimSpace(review.Body), ">>>", "> > >"), maxExternalReviewBody)
+	body := externalReviewFramePrefix + text + "\n>>>"
 	graph.add(graphMessage{Type: messageFinding, From: "github:" + review.User.Login, To: producers,
 		Commit: commit, Title: title, Body: body, Severity: "high"})
 	if err := store.persistLocked(); err != nil {
