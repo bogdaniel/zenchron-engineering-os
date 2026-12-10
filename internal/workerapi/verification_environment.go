@@ -5,9 +5,11 @@ import "strings"
 // Verification environments a worker reports (#873). A worker never replaces an unavailable VM with the host, so the
 // environment it reports is the one verification actually used.
 const (
-	VerificationEnvironmentVM            = "isolated_vm"
-	VerificationEnvironmentHostConfined  = "host_confined"
-	VerificationEnvironmentUnconfined    = "host_unconfined"
+	VerificationEnvironmentVM           = "isolated_vm"
+	VerificationEnvironmentHostConfined = "host_confined"
+	VerificationEnvironmentUnconfined   = "host_unconfined"
+	// VerificationEnvironmentMixed ran some verify groups confined on the host and the rest in one VM session.
+	VerificationEnvironmentMixed         = "mixed"
 	maxVerificationEnvironmentImageBytes = 64
 	maxVerificationPlatformBytes         = 40
 )
@@ -28,7 +30,7 @@ func (environment VerificationEnvironment) Valid() bool {
 		return false
 	}
 	switch environment.Kind {
-	case VerificationEnvironmentVM:
+	case VerificationEnvironmentVM, VerificationEnvironmentMixed:
 		return environment.Image != "" && len(environment.Image) <= maxVerificationEnvironmentImageBytes &&
 			environment.CPUs > 0 && environment.MemoryMiB > 0 && validImageName(environment.Image)
 	case VerificationEnvironmentHostConfined, VerificationEnvironmentUnconfined:

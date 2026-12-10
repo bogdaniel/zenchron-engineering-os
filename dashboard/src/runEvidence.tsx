@@ -109,6 +109,10 @@ export function verificationEnvironmentLabel(environment: { kind: string; platfo
     return `Verification ran in an isolated VM · ${environment.image ?? 'unknown image'} · ${environment.cpus ?? '?'} CPUs, `
       + `${environment.memory_mib ?? '?'} MiB · ${environment.platform}`;
   }
+  if (environment.kind === 'mixed') {
+    return `Verification ran on the host, confined, and in an isolated VM · ${environment.image ?? 'unknown image'} · `
+      + `${environment.platform}`;
+  }
   if (environment.kind === 'host_confined') return `Verification ran on the host, confined · ${environment.platform}`;
   if (environment.kind === 'host_unconfined') return `Verification ran on the host without confinement · ${environment.platform}`;
   return `Verification environment ${environment.kind} · ${environment.platform}`;

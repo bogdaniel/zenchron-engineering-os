@@ -68,3 +68,14 @@ test('delivery report shows the verification environment of each run', async ({ 
   await expect(report.locator('.objective-delivery-run')).toContainText(
     'Verification ran in an isolated VM · zenchron-verify-3 · 2 CPUs, 2048 MiB · darwin/arm64 · policy: repository isolated_vm');
 });
+
+// #873 check groups: a run whose groups ran on the host and in the VM says so.
+test('delivery report shows a mixed host and VM verification', async ({ page }) => {
+  const report = await openReport(page, { attempts_with_phases: 0, unknown: ['attempt_phase_seconds'] }, [{
+    key: 'integrate', kind: 'integrate', agent_name: '', state: 'completed', run_ids: ['66'.repeat(16)], attempts: 1,
+    providers: ['zenchron-merge'], executions: [{ run_id: '66'.repeat(16), updated_at: now, status: 'succeeded', attempts: 1,
+      verification: 'passed', verification_environment: { kind: 'mixed', platform: 'darwin/arm64',
+        image: 'zenchron-verify-3', cpus: 2, memory_mib: 2048 } }] }]);
+  await expect(report.locator('.objective-delivery-run')).toContainText(
+    'Verification ran on the host, confined, and in an isolated VM · zenchron-verify-3 · darwin/arm64');
+});
