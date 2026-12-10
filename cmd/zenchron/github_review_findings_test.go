@@ -92,13 +92,14 @@ func TestGitHubChangeRequestOnAClosedPullRequestRoutesNothing(t *testing.T) {
 		harness.graph().Status != graphCompleted {
 		t.Fatalf("review of a merged pull request = %q, graph %s", outcome, harness.graph().Status)
 	}
-	long := gitHubReview{ID: 4, Body: strings.Repeat(">>>", 2000)}
+	long := gitHubReview{ID: 4, Body: strings.Repeat(">>>>>", 1200)}
 	long.User.Login = "maintainer"
 	if _, err := harness.store.graphs.externalReviewFinding(run, long, commit(4)); err != nil {
 		t.Fatal(err)
 	}
 	messages := harness.graph().Messages
-	if body := messages[len(messages)-1].Body; !strings.HasSuffix(body, "\n>>>") {
-		t.Fatalf("a long review cut the frame open: ...%q", body[len(body)-20:])
+	body := messages[len(messages)-1].Body
+	if !strings.HasSuffix(body, "\n>>>") || strings.Contains(strings.TrimSuffix(body, "\n>>>"), ">>>") {
+		t.Fatalf("a long review cut the frame open or kept a marker: ...%q", body[len(body)-20:])
 	}
 }
