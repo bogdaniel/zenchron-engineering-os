@@ -481,7 +481,7 @@ func summarizeExecutions(unit workUnit, runs map[string]agentRun) []reportExecut
 			CandidateCommit: run.CommitSHA, BaseCommit: run.BaseCommit, CandidateTree: run.CommitTreeSHA,
 			Provider: run.Provider, ProviderVersion: run.ProviderVersion,
 			Verification: run.Verification, Publication: run.Publication, PullRequestURL: run.PullRequestURL,
-			FailureRecorded: run.Error != "", VerificationEnvironment: latestVerificationEnvironment(run),
+			FailureRecorded: run.Error != "", VerificationEnvironment: lastVerificationEnvironment(run),
 			VerificationPolicy: run.VerificationPolicyReason}
 		if unit.Kind != unitIntegrate {
 			// Only the integrate unit publishes in a graph; another unit's run-level state would claim a pending publication.
@@ -677,4 +677,13 @@ func countMessages(messages []graphMessage, messageType string) int {
 		}
 	}
 	return count
+}
+
+// lastVerificationEnvironment is where the run's last attempt verified (#873): the attempt behind run.Verification,
+// so the row never pairs one attempt's status with another's environment. Nil when that attempt reported none.
+func lastVerificationEnvironment(run agentRun) *workerapi.VerificationEnvironment {
+	if len(run.AttemptLog) == 0 {
+		return nil
+	}
+	return run.AttemptLog[len(run.AttemptLog)-1].VerificationEnvironment
 }
