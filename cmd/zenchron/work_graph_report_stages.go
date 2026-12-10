@@ -26,7 +26,8 @@ func (measured *deliveryMeasurements) sumStages(graph workGraph, runs map[string
 			}
 		}
 	}
-	if len(stages) > 0 {
+	// Queue wait alone is no stage breakdown; without any reported phase the stages stay unknown.
+	if measured.AttemptsWithPhases > 0 {
 		measured.StageSeconds = stages
 	}
 	if measured.AttemptsWithPhases == 0 {

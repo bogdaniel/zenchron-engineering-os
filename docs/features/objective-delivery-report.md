@@ -145,7 +145,7 @@ flowchart LR
   - `stage_seconds` (#276): the worker-measured wall time of each attempt phase, summed over the graph. The phases are
     `repository_preparation`, `provider_execution`, `integration`, `candidate_commit`, `verification` and `publication`.
     It also includes `queue_wait`, each run's time from creation to its first claim. `attempts_with_phases` is the
-    coverage. If no attempt reported phases, `attempt_phase_seconds` is listed in `unknown`. If some finished attempts
+    coverage. If no attempt reported phases, `stage_seconds` is omitted and `attempt_phase_seconds` is listed in `unknown`. If some finished attempts
     did not report them (an older worker, or a lost lease), `attempt_phase_seconds_for_some_attempts` is listed.
     Queue waits after the first claim, planning time and authority waits are not measured yet. The dashboard shows the
     stages longest first, as "Time by stage".

@@ -478,6 +478,7 @@ func (runner *agentRunner) publishCandidate(
 		return failed(result, workerapi.TerminationWorkerError, "Could not read the authorized candidate tree.")
 	}
 	result.CommitTreeSHA = strings.TrimSpace(tree)
+	reporter.clock.enter(workerapi.PhaseVerification)
 	result.Verification, err = verifyCandidate(ctx, project.Path, command, workspace,
 		runner.config.verificationCommands(project.Remote), runner.config.verificationVM(project.Remote),
 		runner.limits.verification, reporter.emit)
@@ -488,6 +489,7 @@ func (runner *agentRunner) publishCandidate(
 	if result.Verification == workerapi.VerificationFailed {
 		return failed(result, workerapi.TerminationVerification, "Verification failed; the authorized candidate was not pushed.")
 	}
+	reporter.clock.enter(workerapi.PhasePublication)
 	if _, leaseLost := reporter.state(); leaseLost || ctx.Err() != nil {
 		return result
 	}

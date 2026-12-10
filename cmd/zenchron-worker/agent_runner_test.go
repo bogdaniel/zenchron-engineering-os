@@ -314,6 +314,14 @@ func TestCLIPublishOnlyRunFindsExactCandidateAfterWorktreeCleanup(t *testing.T) 
 		secondResult.CommitSHA != firstResult.CommitSHA || remoteCommit != firstResult.CommitSHA {
 		t.Fatalf("publication result = %#v; remote %q; candidate %q", secondResult, remoteCommit, firstResult.CommitSHA)
 	}
+	// #276: a publish-only pass re-verifies the candidate; that time is verification, not publication.
+	phases := map[string]bool{}
+	for _, phase := range secondResult.Phases {
+		phases[phase.Name] = true
+	}
+	if !phases[workerapi.PhaseVerification] || !phases[workerapi.PhasePublication] || phases[workerapi.PhaseProviderExecution] {
+		t.Fatalf("publish-only phases = %#v", secondResult.Phases)
+	}
 }
 
 func TestOperatorEnvironmentReachesProviderAndVerificationButCannotRestoreCredentials(t *testing.T) {

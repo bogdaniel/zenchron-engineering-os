@@ -58,6 +58,14 @@ func TestDeliveryReportSumsAttemptStages(t *testing.T) {
 			t.Errorf("%s = %v, want %v", stage, measured.StageSeconds[stage], seconds)
 		}
 	}
+	// Queue wait alone, from runs whose workers reported no phases, is not a stage breakdown.
+	unmeasured := map[string]agentRun{"a": {CreatedAt: created, AttemptLog: []agentRunAttempt{
+		{StartedAt: created.Add(time.Second), FinishedAt: &finished}}}}
+	var older deliveryMeasurements
+	if older.sumStages(workGraph{Units: []workUnit{{RunIDs: []string{"a"}}}}, unmeasured); older.StageSeconds != nil ||
+		len(older.Unknown) != 1 || older.Unknown[0] != "attempt_phase_seconds" {
+		t.Fatalf("older workers = %#v, want stage seconds unknown", older)
+	}
 	var empty deliveryMeasurements
 	if empty.sumStages(workGraph{}, nil); empty.StageSeconds != nil || len(empty.Unknown) != 1 {
 		t.Fatalf("no attempts = %#v, want stage seconds unknown", empty)
