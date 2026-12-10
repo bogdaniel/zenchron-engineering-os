@@ -65,6 +65,26 @@ func TestDeliveryDelegationRecordsTheDelegateNotThePerson(t *testing.T) {
 		testCommit; !strings.Contains(events, want) || strings.Contains(events, "A person authorized") {
 		t.Fatalf("events = %s, want %q", events, want)
 	}
+	// #875: re-publishing the preauthorized candidate names its original authorizer, never the new caller.
+	harness.claim()
+	harness.mu.Lock()
+	harness.failPullCreate = true
+	harness.mu.Unlock()
+	if _, status := harness.finish(run.ID, strings.Replace(pushedResult, `"attempts":1`, `"attempts":2`, 1)); status != http.StatusOK {
+		t.Fatalf("pushed publication result = HTTP %d", status)
+	}
+	harness.mu.Lock()
+	harness.failPullCreate = false
+	harness.mu.Unlock()
+	if again := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/publish",
+		`{"candidate_sha":"`+testCommit+`"}`); again.Code != http.StatusOK {
+		t.Fatalf("re-publication = %d %s", again.Code, again.Body.String())
+	}
+	events = harness.call(http.MethodGet, "/api/v1/agent-runs/"+run.ID+"/events", "").Body.String()
+	if want := "Delegate Claude Code (agent) (delegated by " + localOperator + ") authorized pull request creation for candidate " +
+		testCommit; strings.Count(events, want) != 2 || strings.Contains(events, localOperator+" authorized pull request creation") {
+		t.Fatalf("events = %s, want the delegate named twice and never the caller", events)
+	}
 }
 
 // #632: a delegate approving a plan under the product's grant is recorded as the delegate acting for the person.
@@ -158,5 +178,21 @@ func TestRetriesAndCancellationsRecordTheirActor(t *testing.T) {
 	if code := harness.call(http.MethodPost, "/api/v1/objectives/"+harness.objectiveID+"/accept"+asAgent,
 		`{"expected_revision":1,"evidence":"Checked in a browser."}`).Code; code != http.StatusForbidden {
 		t.Fatalf("delegated acceptance = %d, want 403", code)
+	}
+}
+
+// #875: the gating record matches the exact plan binding, not merely the newest record for the commit.
+func TestGatingPublicationAuthorizationMatchesThePlanBinding(t *testing.T) {
+	graphID := strings.Repeat("e", 32)
+	run := agentRun{PublicationAuthorizations: []publicationAuthorization{
+		{CommitSHA: testCommit, GraphID: graphID, PlanRevision: 2, PlanHash: "h2", By: "current"},
+		{CommitSHA: testCommit, GraphID: graphID, PlanRevision: 2, PlanHash: "h2", By: "repeat"},
+		{CommitSHA: testCommit, GraphID: graphID, PlanRevision: 1, PlanHash: "h1", By: "stale"},
+	}}
+	if gating, ok := run.gatingPublicationAuthorization(testCommit, graphID, 2, "h2"); !ok || gating.By != "current" {
+		t.Fatalf("gating = %#v %v, want the first record for plan revision 2", gating, ok)
+	}
+	if _, ok := run.gatingPublicationAuthorization(testCommit, graphID, 3, "h3"); ok {
+		t.Fatal("a record for another plan revision authorized publication")
 	}
 }

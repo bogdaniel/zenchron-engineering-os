@@ -303,6 +303,7 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 	// Computed before the locks, since planOf takes the graph lock, and reported only after the access checks;
 	// publishResult re-checks just before GitHub is called.
 	staleProblem := store.staleCandidate(before)
+	var gating publicationAuthorization
 	update := func(item *agentRun) (int, string) {
 		switch {
 		case !access.allows(item.Repository):
@@ -336,10 +337,9 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 		if !graphReady {
 			return http.StatusConflict, "the WorkGraph candidate has not passed its current independent reviews"
 		}
-		preauthorized := item.publicationAuthorized(input.CandidateSHA)
-		if item.GraphID != "" {
-			preauthorized = item.publicationAuthorizedFor(input.CandidateSHA, item.GraphID, planRevision, planHash)
-		}
+		var preauthorized bool
+		gating, preauthorized = item.gatingPublicationAuthorization(input.CandidateSHA, item.GraphID, planRevision,
+			planHash)
 		if !preauthorized {
 			actor, delegatedBy := access.user, ""
 			if !access.enforced {
@@ -352,10 +352,11 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 			if actor == "" {
 				return http.StatusForbidden, "a signed-in person is required to authorize publication"
 			}
-			item.PublicationAuthorizations = append(item.PublicationAuthorizations, publicationAuthorization{
+			gating = publicationAuthorization{
 				CommitSHA: input.CandidateSHA, GraphID: item.GraphID, GraphRevision: graphRevision,
 				PlanRevision: planRevision, PlanHash: planHash, By: actor, DelegatedBy: delegatedBy, At: time.Now().UTC(),
-				Attempt: item.Attempts})
+				Attempt: item.Attempts}
+			item.PublicationAuthorizations = append(item.PublicationAuthorizations, gating)
 		}
 		if item.BranchPushed {
 			item.Publishing = true
@@ -387,7 +388,7 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	store.appendEvents(runID, item.Attempts, workerapi.AgentRunEvent{Kind: "status",
-		Message: publicationAuthorizedMessage(item, input.CandidateSHA)})
+		Message: publicationAuthorizedMessage(gating)})
 	if !item.BranchPushed {
 		if store.graphs != nil {
 			store.graphs.reconcileAll()
@@ -471,19 +472,12 @@ func firstLine(value string) string {
 	return strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(line), "# "))
 }
 
-// publicationAuthorizedMessage names who authorized the candidate, as its latest authorization records it: a delegate
-// is never presented as the person who granted the delegation.
-func publicationAuthorizedMessage(item agentRun, candidate string) string {
-	for index := len(item.PublicationAuthorizations) - 1; index >= 0; index-- {
-		authorization := item.PublicationAuthorizations[index]
-		if authorization.CommitSHA != candidate {
-			continue
-		}
-		actor := authorization.By
-		if delegate, isDelegate := strings.CutPrefix(actor, "delegate:"); isDelegate {
-			actor = "Delegate " + delegate + " (delegated by " + authorization.DelegatedBy + ")"
-		}
-		return actor + " authorized pull request creation for candidate " + candidate
+// publicationAuthorizedMessage names who authorized publication, as the gating record records it: a delegate is never
+// presented as the person who granted the delegation.
+func publicationAuthorizedMessage(authorization publicationAuthorization) string {
+	actor := authorization.By
+	if delegate, isDelegate := strings.CutPrefix(actor, "delegate:"); isDelegate {
+		actor = "Delegate " + delegate + " (delegated by " + authorization.DelegatedBy + ")"
 	}
-	return "Pull request creation for candidate " + candidate + " has no recorded authorization"
+	return actor + " authorized pull request creation for candidate " + authorization.CommitSHA
 }
