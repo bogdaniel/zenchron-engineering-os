@@ -90,7 +90,9 @@ export function VerificationSettings({ designPreview }: { designPreview: boolean
     <Select size="xs" label="Default for repositories" data={options} value={current.preference} disabled={!canEdit}
       allowDeselect={false} onChange={(value) => value && update({ preference: value })} />
     {products.isError ? <p role="alert">Products could not be loaded: {products.error.message}</p>
-      : (products.data ?? []).length > 0 && <ul className="verification-settings-repositories" aria-label="Product verification defaults">
+      : (products.data ?? []).length > 0 && <details className="verification-settings-products">
+        <summary>Product defaults ({Object.keys(current.products).length} set of {(products.data ?? []).length})</summary>
+        <ul className="verification-settings-repositories" aria-label="Product verification defaults">
         {(products.data ?? []).map((product) => <li key={product.id}>
           <span>{product.name}</span>
           <Select size="xs" aria-label={`Verification default for ${product.name}`} disabled={!canEdit} allowDeselect={false}
@@ -102,7 +104,8 @@ export function VerificationSettings({ designPreview }: { designPreview: boolean
               update({ products: next });
             }} />
         </li>)}
-      </ul>}
+        </ul>
+      </details>}
     <p className="story-requirements-note">A repository inherits its product's default; in several products, the most
       isolated default applies.</p>
     {projects.isError ? <p role="alert">Repositories could not be loaded: {projects.error.message}</p>

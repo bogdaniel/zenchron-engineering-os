@@ -67,15 +67,16 @@ test('Live verification policy saves a product default', async ({ page }) => {
   await page.goto('/?mode=live#settings');
   const productName = await page.evaluate(async () => {
     const name = `zz Verified product ${Date.now()}`;
-    const projects = await fetch('/api/v1/projects').then((response) => response.json());
     const response = await fetch('/api/v1/products', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, description: '', repository_ids: projects.map((project: { id: string }) => project.id) }) });
+      // No repositories: other specs share this control plane and expect their own products for them.
+      body: JSON.stringify({ name, description: '', repository_ids: [] }) });
     if (!response.ok) throw new Error(`create product: HTTP ${response.status}`);
     return name;
   });
   // The same URL is only a hash navigation; reload so the page reads the product created above.
   await page.reload();
   const section = (await openSettings(page, 'live')).getByRole('region', { name: 'Execution and verification' });
+  await section.getByText(/^Product defaults/).click();
   const select = section.getByRole('combobox', { name: `Verification default for ${productName}` });
   await select.click();
   await page.getByRole('option', { name: 'Host, confined' }).click();
@@ -83,5 +84,6 @@ test('Live verification policy saves a product default', async ({ page }) => {
   await expect(section.getByRole('status')).toContainText('Verification policy saved');
   await page.reload();
   const reloaded = (await openSettings(page, 'live')).getByRole('region', { name: 'Execution and verification' });
+  await reloaded.getByText(/^Product defaults/).click();
   await expect(reloaded.getByRole('combobox', { name: `Verification default for ${productName}` })).toHaveValue('Host, confined');
 });
