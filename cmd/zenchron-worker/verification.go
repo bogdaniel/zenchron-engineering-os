@@ -2,14 +2,17 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -212,6 +215,26 @@ func (config *workerConfig) processEnvironment(repository string) []string {
 	settings, _ := config.settings(repository)
 	for name, value := range settings.Environment {
 		environment = append(environment, name+"="+value)
+	}
+	return environment
+}
+
+// verificationEnvironment says where verification for the repository runs (#873): the configured VM, which is never
+// replaced by the host when unavailable, or the host, confined where this platform has the verification sandbox. Nil
+// when the repository has no verify commands.
+func (config *workerConfig) verificationEnvironment(repository string) *workerapi.VerificationEnvironment {
+	if len(config.verificationCommands(repository)) == 0 {
+		return nil
+	}
+	environment := &workerapi.VerificationEnvironment{Platform: runtime.GOOS + "/" + runtime.GOARCH}
+	if vm := config.verificationVM(repository); vm != nil {
+		environment.Kind, environment.Image = workerapi.VerificationEnvironmentVM, filepath.Base(vm.Image)
+		environment.CPUs, environment.MemoryMiB = cmp.Or(vm.CPUs, defaultVMCPUs), cmp.Or(vm.MemoryMiB, defaultVMMemoryMiB)
+		return environment
+	}
+	environment.Kind = workerapi.VerificationEnvironmentUnconfined
+	if launcher, err := verificationLauncher(runtime.GOOS, exec.LookPath); err == nil && launcher != "" {
+		environment.Kind = workerapi.VerificationEnvironmentHostConfined
 	}
 	return environment
 }

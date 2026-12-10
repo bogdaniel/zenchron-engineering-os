@@ -40,7 +40,9 @@ const evidenceRun = {
   pull_request_url: 'https://github.com/acme/platform/pull/23', usage: { input_tokens: 706042, output_tokens: 6570 },
   attempt_log: [
     { attempt: 1, worker_id: workerID, started_at: now, finished_at: now, status: 'lease_expired', termination_reason: 'lease_lost' },
-    { attempt: 2, worker_id: workerID, started_at: now, finished_at: now, status: 'succeeded', commit_sha: 'a'.repeat(40) },
+    { attempt: 2, worker_id: workerID, started_at: now, finished_at: now, status: 'succeeded', commit_sha: 'a'.repeat(40),
+      verification_environment: { kind: 'isolated_vm', platform: 'darwin/arm64', image: 'zenchron-verify-3', cpus: 2,
+        memory_mib: 2048 } },
   ],
 };
 
@@ -228,6 +230,10 @@ for (const viewport of viewports) {
     const attempts = page.getByRole('region', { name: 'Run attempts' });
     await expect(attempts.getByRole('listitem').first()).toContainText('Attempt 1Worker lease expired');
     await expect(attempts.getByRole('listitem').nth(1)).toContainText('Attempt 2Succeeded · commit aaaaaaaaaaaa');
+    // #873: the environment verification actually used is shown with its attempt; an attempt without one shows none.
+    await expect(attempts.getByRole('listitem').nth(1)).toContainText(
+      'Verified in an isolated VM · zenchron-verify-3 · 2 CPUs, 2048 MiB · darwin/arm64');
+    await expect(attempts.getByRole('listitem').first()).not.toContainText('Verified');
     const events = page.getByRole('region', { name: 'Run events' }).getByRole('listitem');
     await expect(events).toHaveCount(4);
     await expect(events.nth(2)).toContainText('verificationpassed: go vet ./...');

@@ -485,6 +485,7 @@ func (runner *agentRunner) publishCandidate(
 	result.Verification, err = verifyCandidate(ctx, project.Path, command, workspace,
 		runner.config.verificationCommands(project.Remote), runner.config.verificationVM(project.Remote),
 		runner.limits.verification, reporter.emit)
+	result.VerificationEnvironment = runner.config.verificationEnvironment(project.Remote)
 	if err != nil {
 		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
 		return failed(result, workerapi.TerminationWorkerError, "The isolated verification environment is unavailable or could not be prepared.")
@@ -565,6 +566,7 @@ func (runner *agentRunner) deliver(
 	result.Verification, err = verifyCandidate(ctx, project.Path, command, workspace,
 		runner.config.verificationCommands(project.Remote), runner.config.verificationVM(project.Remote),
 		runner.limits.verification, reporter.emit)
+	result.VerificationEnvironment = runner.config.verificationEnvironment(project.Remote)
 	if err != nil {
 		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
 		return failed(result, workerapi.TerminationWorkerError, "The isolated verification environment is unavailable or could not be prepared.")
