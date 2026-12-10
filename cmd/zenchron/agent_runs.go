@@ -676,7 +676,9 @@ func (store *agentRunStore) lease(worker workerRecord, access requestAccess, pla
 		selected.VerificationPolicyRevision = settings.Revision
 	}
 	if refusal := verificationRefusal(selected, worker.Name, projects[selected.ProjectID]); refusal != "" {
-		// #873: refused before dispatch, with the reason, instead of failing at verification on the worker.
+		// #873: refused before dispatch, with the reason, instead of failing at verification on the worker. The
+		// graph sees the failure at the next claim's reconciliation. ponytail: one refusal per claim; refuse every
+		// unmeetable run in one pass if many queue up.
 		selected.Status, selected.Error, selected.TerminationReason, selected.UpdatedAt =
 			"failed", refusal, workerapi.TerminationWorkerError, now
 		store.items[selected.ID] = selected

@@ -112,8 +112,9 @@ type Project struct {
 	// Empty means an older worker that does not say.
 	Verification string `json:"verification,omitempty"`
 	// VerificationEnvironments are the environments this worker can verify the repository in (#873):
-	// host_confined and isolated_vm. Nil means an older worker that does not say.
-	VerificationEnvironments []string `json:"verification_environments,omitempty"`
+	// host_confined and isolated_vm. Absent (null) means an older worker that does not say; an empty list means this
+	// worker can verify the repository nowhere, so it is not omitted.
+	VerificationEnvironments []string `json:"verification_environments"`
 }
 
 const (

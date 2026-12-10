@@ -132,6 +132,14 @@ func TestUnmeetableVerificationPreferenceIsRefusedBeforeDispatch(t *testing.T) {
 		t.Fatalf("refused run = %s %q attempts %d", refused.Status, refused.Error, refused.Attempts)
 	}
 
+	// A worker that can verify the repository nowhere sends an empty list on the wire and is refused too.
+	heartbeat(`,"verification_environments":[]`)
+	nowhere := harness.createIssueRun()
+	harness.call(http.MethodPost, "/api/v1/workers/"+testWorkerID+"/agent-runs/claim", "")
+	if refused, _ := harness.store.get(nowhere.ID); refused.Status != "failed" || !strings.Contains(refused.Error, "only in: none") {
+		t.Fatalf("run for a worker that can verify nowhere = %s %q", refused.Status, refused.Error)
+	}
+
 	// A worker that reports nothing (an older release) is still handed the run: it refuses an unmet preference itself.
 	heartbeat("")
 	second := harness.createIssueRun()

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"runtime"
@@ -126,5 +127,10 @@ func TestVerificationEnvironmentsReportsWhatThisWorkerCanVerifyIn(t *testing.T) 
 	}
 	if environments == nil {
 		t.Fatal("a reporting worker must send an empty list, not nil, when it can verify nowhere")
+	}
+	// On the wire an empty list stays a list: the control plane reads absence as an older worker.
+	wire, err := json.Marshal(workerapi.Project{ID: "p", VerificationEnvironments: []string{}})
+	if err != nil || !strings.Contains(string(wire), `"verification_environments":[]`) {
+		t.Fatalf("project on the wire = %s, %v", wire, err)
 	}
 }
