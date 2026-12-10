@@ -176,6 +176,11 @@ type workGraphStore struct {
 	workflows       *workflowStore
 	// knowledgePacks caches compiled engineering-knowledge sections by the digest of their inputs (#819).
 	knowledgePacks map[string][]contextSection
+	// backlogRefusals keeps why and when the last automatic proposal of an item was refused (#59); it is retried after
+	// backlogRetryAfter. ponytail: in memory, so a restart forgets it and the next pass simply tries again.
+	backlogRefusals map[string]backlogRefusal
+	// backlogPass serializes advanceBacklog, so concurrent worker claims never propose the same item twice.
+	backlogPass sync.Mutex
 }
 
 type workGraphState struct {

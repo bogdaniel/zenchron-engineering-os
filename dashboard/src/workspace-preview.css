@@ -412,6 +412,14 @@
 .story-actions:disabled { opacity: 0.72; }
 .product-delegation { display: grid; gap: 8px; }
 .product-delegation-limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.product-backlog { display: grid; gap: 6px; border-top: 1px solid var(--border-subtle); padding-top: 10px; }
+.product-backlog-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.product-backlog-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; }
+.product-backlog-title { display: flex; gap: 6px; align-items: baseline; min-width: 0; overflow-wrap: anywhere; }
+.product-backlog-title b { font-size: var(--page-description-size); font-weight: 600; }
+.product-backlog-title small, .product-backlog-reason { color: var(--text-muted); font-size: var(--panel-description-size); }
+.product-backlog-reason { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.product-backlog-error { display: flex; gap: 8px; align-items: center; }
 .design-reference-form { display: grid; gap: 8px; max-width: 520px; }
 .issue-batch { display: grid; gap: 6px; margin-top: 10px; }
 .issue-batch-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; align-items: end; }

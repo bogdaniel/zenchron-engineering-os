@@ -19,6 +19,7 @@ const localOperator = "local operator"
 func (store *workGraphStore) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/objectives/{id}/plans", store.listPlans)
 	mux.HandleFunc("POST /api/v1/objectives/{id}/plans", store.proposePlan)
+	mux.HandleFunc("GET /api/v1/products/{id}/backlog", store.listBacklog)
 	mux.HandleFunc("POST /api/v1/objectives/{id}/plans/{revision}/approve", store.approvePlan)
 	mux.HandleFunc("GET /api/v1/objectives/{id}/delivery", store.objectiveDelivery)
 	mux.HandleFunc("GET /api/v1/work-graphs", store.listGraphs)
@@ -297,17 +298,25 @@ func (store *workGraphStore) resolveDecision(w http.ResponseWriter, r *http.Requ
 	})
 }
 
-// unresolvedDependency names the first dependency of item that is not completed, or returns "". Plans are proposed
-// and approved only for items whose dependencies are done, so readiness is enforced here, not only displayed.
-func (store *workGraphStore) unresolvedDependency(item objective) string {
+// unresolvedDependencyID returns the id of the first dependency that is not completed, or "".
+func (store *workGraphStore) unresolvedDependencyID(item objective) string {
 	for _, id := range item.DependsOn {
-		dependency, exists := store.objectives.get(id)
-		if !exists {
-			return "an unavailable work item"
-		}
-		if dependency.Status != "completed" {
-			return strconv.Quote(dependency.Title)
+		if dependency, exists := store.objectives.get(id); !exists || dependency.Status != "completed" {
+			return id
 		}
 	}
 	return ""
+}
+
+// unresolvedDependency names the first dependency of item that is not completed, or returns "". Plans are proposed
+// and approved only for items whose dependencies are done, so readiness is enforced here, not only displayed.
+func (store *workGraphStore) unresolvedDependency(item objective) string {
+	id := store.unresolvedDependencyID(item)
+	if id == "" {
+		return ""
+	}
+	if dependency, exists := store.objectives.get(id); exists {
+		return strconv.Quote(dependency.Title)
+	}
+	return "an unavailable work item"
 }

@@ -32,6 +32,11 @@ type planDelegation struct {
 	MaxParallel     int `json:"max_parallel"`
 	MaxPlansPerItem int `json:"max_plans_per_item"`
 	MaxRunsPerMonth int `json:"max_runs_per_month"`
+	// AdvanceBacklog additionally lets Zenchron propose the plan of each eligible unplanned leaf item in scope, in
+	// priority order, so approved work advances without a person choosing the next item (#59). MaxActiveItems caps how
+	// many items in scope may have a plan in flight at once. Approval still goes through this delegation's limits.
+	AdvanceBacklog bool `json:"advance_backlog,omitempty"`
+	MaxActiveItems int  `json:"max_active_items,omitempty"`
 }
 
 func (delegation planDelegation) problem() error {
@@ -42,6 +47,8 @@ func (delegation planDelegation) problem() error {
 	case delegation.MaxParallel < 1 || delegation.MaxParallel > 20 || delegation.MaxPlansPerItem < 1 ||
 		delegation.MaxPlansPerItem > 10 || delegation.MaxRunsPerMonth < 1 || delegation.MaxRunsPerMonth > 10000:
 		return fmt.Errorf("max_parallel is 1 to 20, max_plans_per_item 1 to 10 and max_runs_per_month 1 to 10000")
+	case delegation.AdvanceBacklog != (delegation.MaxActiveItems > 0) || delegation.MaxActiveItems > 20:
+		return fmt.Errorf("advance_backlog needs max_active_items 1 to 20, and max_active_items needs advance_backlog")
 	}
 	return nil
 }
