@@ -277,9 +277,17 @@ func (store *agentRunStore) applyReviewEvent(access requestAccess, event gitHubW
 	creator := access.forUser(item.CreatedBy)
 	observationRecorded := false
 	switch {
-	case !requestsChanges || !reviewableAgentRun(item):
+	case !requestsChanges || item.GraphID == "" && !reviewableAgentRun(item):
 	case !creator.allows(item.Repository) || !creator.mayDispatchTo(item.WorkerID):
 		outcome = "recorded; the run's creator may no longer queue work, import it with sync-reviews"
+	case item.GraphID != "" && store.graphs != nil:
+		// #272: a WorkGraph's published run integrates; its producers remediate, then review and integration rerun.
+		routed, err := store.graphs.externalReviewFinding(item, review.gitHubReview, review.CommitID)
+		if err != nil {
+			return "could not record the review finding", http.StatusInternalServerError
+		}
+		outcome = routed
+		defer store.graphs.reconcileAll()
 	default:
 		queued, imported, status, message := store.importReview(creator, item, review.gitHubReview, true, &observation)
 		if status == http.StatusConflict {

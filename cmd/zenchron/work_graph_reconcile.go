@@ -79,7 +79,7 @@ func (store *workGraphStore) reconcileAll() bool {
 	// Runs of finished graphs leave live state, so admitted work always has room to finish (#743, #744).
 	finished, evidence := map[string]bool{}, map[string]unitEvidence{}
 	for _, graph := range graphs {
-		if graph.Status != graphCompleted && graph.Status != graphCancelled {
+		if graph.Status != graphCompleted && graph.Status != graphCancelled || store.awaitingMergeLocked(graph) {
 			continue
 		}
 		finished[graph.ID] = true

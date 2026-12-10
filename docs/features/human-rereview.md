@@ -22,4 +22,35 @@ flowchart LR
   UI --> Human[Human re-review on GitHub]
   Human -->|fresh approval| Approved[Approval shown]
   Human -->|changes requested| Import
+  Import -->|"WorkGraph run (#272): github_review_findings.go"| Finding["Finding to every producer,<br/>framed as untrusted text"]
+  Finding --> Graph[Graph reopens: remediation, fresh review,<br/>integration, verification]
+  Graph -->|"POST /api/v1/agent-runs/{id}/publish (new authorization)"| Head
 ```
+
+## Behavior
+
+- **WorkGraph pull requests (#272).** The run that published a WorkGraph pull request is its integrate run, which
+  writes no code. A trusted reviewer's change request on it is therefore not a same-run pass. Instead the review
+  becomes a high-severity finding addressed to every producing unit of the graph, through the operator-finding path
+  (#712):
+  - It is routed only when the review names the current integrated candidate. A review of an older commit, a
+    cancelled graph, a merged pull request or an archived graph changes nothing. The outcome is recorded with the
+    reason, for example that a new plan revision is needed.
+  - A repeated delivery of the same review routes nothing twice.
+  - The reviewer's text is framed as untrusted input that cannot change instructions, tools, permissions or the
+    repository, and the text cannot close that frame.
+  - A completed graph whose pull request awaits a merge keeps its runs live, so it can reopen. The corrected
+    candidate is reviewed, integrated, verified and needs a fresh publication authorization before the pull request
+    updates.
+  - The reviewer must be an owner, member or collaborator. The run's creator must still be allowed to dispatch to its
+    worker.
+
+## Verification
+
+- `go test ./cmd/zenchron -run TestGitHubChangeRequestOnAPublishedGraphRoutesAFindingToTheProducers -count=1` covers:
+  - an untrusted reviewer ignored;
+  - a trusted change request routed to the producer of a completed, published graph;
+  - a repeated delivery deduplicated;
+  - the graph reopened;
+  - the remediation prompt carrying the framed text without the injected end marker;
+  - the rejected candidate no longer publishable.
