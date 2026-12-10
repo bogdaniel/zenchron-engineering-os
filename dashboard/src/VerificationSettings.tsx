@@ -76,7 +76,8 @@ export function VerificationSettings({ designPreview }: { designPreview: boolean
       {settings.updated_by ? ` · changed by ${settings.updated_by}` : ' · default policy, never changed'}.
       {canEdit ? '' : ' Read-only: the local operator or a configured administrator may change it.'}</p>
     <Switch size="xs" label="Allow isolated VM verification" checked={current.vmEnabled} disabled={!canEdit}
-      description="Off keeps verification on the host, confined; requirements for a VM are then refused before dispatch."
+      description={'Off verifies on the host, confined, and refuses VM requirements. Workers without host confinement '
+        + '(Linux today) then fail verification instead of running it unconfined.'}
       onChange={(event) => update({ vmEnabled: event.currentTarget.checked, preference:
         !event.currentTarget.checked && current.preference === 'isolated_vm' ? 'auto' : current.preference,
         repositories: event.currentTarget.checked ? current.repositories : Object.fromEntries(Object.entries(current.repositories)

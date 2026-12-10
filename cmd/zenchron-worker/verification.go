@@ -245,6 +245,9 @@ func (config *workerConfig) verificationEnvironment(repository string, vm *verif
 // preference this worker cannot meet is an error before verification, never a fallback.
 func (config *workerConfig) verificationVMFor(repository, preference string) (*verificationVM, error) {
 	vm := config.verificationVM(repository)
+	if len(config.verificationCommands(repository)) == 0 {
+		return nil, nil // nothing is verified, so no environment is required
+	}
 	switch preference {
 	case "", "auto":
 		return vm, nil

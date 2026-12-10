@@ -88,7 +88,11 @@ func openVerificationSettingsStore(productsPath string) (*verificationSettingsSt
 		return nil, fmt.Errorf("load verification settings: %w", err)
 	}
 	if exists {
-		if problem := saved.problem(); problem != "" || saved.Revision < 1 {
+		problem := saved.problem()
+		if saved.Revision < 1 {
+			problem = "revision must be at least 1"
+		}
+		if problem != "" {
 			return nil, fmt.Errorf("load verification settings: invalid state: %s", problem)
 		}
 		store.settings = saved
