@@ -2,11 +2,11 @@ package main
 
 import (
 	"log"
-
-	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 	"net/http"
 	"slices"
 	"strings"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 // recoveryUnit says whether a recovery plan reuses a unit's accepted candidate or runs the unit again, and why.
@@ -83,8 +83,11 @@ func (store *workGraphStore) recoveryPlan(w http.ResponseWriter, r *http.Request
 		// #73: a unit Zenchron routed whose provider stayed unavailable is routed again among the ready providers when
 		// the recovery is proposed: same eligibility, independence and approval as any routing. A pinned unit keeps its
 		// profile; a person changes it.
-		if !decision.Reuse && unavailable[unit.Key] && unit.AssignmentReason != "" {
-			unit.AgentID, unit.AssignmentReason = autoAgentID, ""
+		// The old profile's pins go too, or the routed profile would be refused as a changed assignment. A unit whose
+		// persona a person chose is not routed again: routing does not keep personas.
+		if !decision.Reuse && unavailable[unit.Key] && unit.AssignmentReason != "" && unit.PersonaID == "" {
+			unit.AgentID, unit.AssignmentReason, unit.ProfileVersion, unit.ProfileDigest, unit.PersonaVersion =
+				autoAgentID, "", 0, "", 0
 			decision.Reason += "; its provider was unavailable, so it is routed again among ready providers"
 		}
 		// A unit admitted by an earlier recovery keeps no from_run unless its candidate is reused again now.

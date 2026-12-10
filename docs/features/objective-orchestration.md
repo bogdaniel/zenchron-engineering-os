@@ -357,8 +357,11 @@ sequenceDiagram
 - Provider fallback (#73). A unit that Zenchron routed (it has an `assignment_reason`), whose last run ended
   `provider_unavailable` after the interruption budget, is proposed with `agent_id` set to `auto`. The recovery
   proposal then routes it again among the providers that are ready now, with the normal eligibility, reviewer
-  independence and approval checks. The held provider is not ready, so it is not chosen. A pinned unit keeps the
-  profile a person chose. Verified by `TestRecoveryPlanReroutesARoutedUnitWhoseProviderWasUnavailable`.
+  independence and approval checks. The held provider is not ready, so it is not chosen. The old profile's pins
+  (version, digest, persona version) are cleared with it. Two kinds of unit keep their profile: a pinned unit,
+  whose profile a person chose, and a unit whose persona a person chose. Verified by
+  `TestRecoveryPlanReroutesARoutedUnitWhoseProviderWasUnavailable` and, end to end through the propose path,
+  `TestReroutedRecoveryIsProposedOnAReadyProvider`.
 
 - `GET /api/v1/work-graphs/{id}/recovery-plan` answers only for a failed or cancelled graph (409 otherwise) and only to
   a caller who may read the graph (404 otherwise). It changes nothing.

@@ -363,3 +363,48 @@ func TestRecoveryPlanReroutesARoutedUnitWhoseProviderWasUnavailable(t *testing.T
 		}
 	}
 }
+
+// #73 end to end: the re-routed recovery is accepted by the ordinary propose path and lands on a ready profile with
+// the same tools on another provider, never on the unavailable one.
+func TestReroutedRecoveryIsProposedOnAReadyProvider(t *testing.T) {
+	harness := newGraphHarness(t)
+	fallback := agentProfile{ID: strings.Repeat("d", 32), Name: "Claude engineer", Provider: workerapi.ProviderClaude,
+		Model: "default", Status: "active", Version: 1, UpdatedAt: harness.second.UpdatedAt, Tools: harness.profile.Tools}
+	harness.store.agents.mu.Lock()
+	harness.store.agents.items[fallback.ID] = fallback
+	harness.store.agents.mu.Unlock()
+	graph := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("integrate", unitIntegrate, "", "api"), unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+	harness.store.graphs.mu.Lock()
+	for index, unit := range harness.store.graphs.plans[graph.ObjectiveID][graph.PlanRevision-1].Units {
+		if unit.Key == "api" {
+			harness.store.graphs.plans[graph.ObjectiveID][graph.PlanRevision-1].Units[index].AssignmentReason = "routed"
+		}
+	}
+	harness.store.graphs.mu.Unlock()
+	for attempt := 1; attempt <= maxInfrastructureInterruptions+1; attempt++ {
+		harness.report(harness.claimUnit("api"), workerapi.AgentRunResult{Status: "failed", Error: "usage limit",
+			TerminationReason: workerapi.TerminationProviderUnavailable})
+	}
+	proposal, response := harness.recoveryPlan(graph.ID)
+	if response.Code != http.StatusOK {
+		t.Fatalf("recovery plan = %d %s", response.Code, response.Body.String())
+	}
+	// Codex is now unavailable on the worker; Claude Code is ready.
+	harness.heartbeat(testWorkerID, `[{"id":"codex-cli","version":"1.2.3","ready":false},`+
+		`{"id":"claude-code","version":"2.0.0","ready":true,"sandboxed_commands":true}]`)
+	body, _ := json.Marshal(map[string]any{"project_id": proposal.ProjectID, "plan": proposal.Plan})
+	posted := harness.call(http.MethodPost, "/api/v1/objectives/"+graph.ObjectiveID+"/plans", string(body))
+	if posted.Code != http.StatusCreated {
+		t.Fatalf("proposing the re-routed recovery = %d %s", posted.Code, posted.Body.String())
+	}
+	var plan objectivePlan
+	if err := json.NewDecoder(posted.Body).Decode(&plan); err != nil {
+		t.Fatal(err)
+	}
+	for _, unit := range plan.Units {
+		if unit.Key == "api" && (unit.AgentID != fallback.ID || unit.AssignmentReason == "") {
+			t.Fatalf("re-routed api unit = %#v, want the ready Claude profile with a recorded reason", unit)
+		}
+	}
+}
