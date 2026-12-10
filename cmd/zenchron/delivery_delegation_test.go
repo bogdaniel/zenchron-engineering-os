@@ -182,7 +182,7 @@ func TestRetriesAndCancellationsRecordTheirActor(t *testing.T) {
 }
 
 // #875: the gating record matches the exact plan binding, not merely the newest record for the commit.
-func skipGating(t *testing.T) {
+func TestGatingPublicationAuthorizationMatchesThePlanBinding(t *testing.T) {
 	graphID := strings.Repeat("e", 32)
 	run := agentRun{PublicationAuthorizations: []publicationAuthorization{
 		{CommitSHA: testCommit, GraphID: graphID, PlanRevision: 2, PlanHash: "h2", By: "current"},
