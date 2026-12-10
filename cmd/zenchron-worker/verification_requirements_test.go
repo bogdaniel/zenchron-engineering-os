@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -104,6 +105,13 @@ func TestVerifyGroupsSplitBetweenHostAndOneVMSession(t *testing.T) {
 			{Name: "journey", Commands: [][]string{{"go", "test", "./e2e/..."}}, Requires: []string{requirementLoopbackListener}},
 		}}}}
 	split, err := config.verificationPlanFor("github.com/acme/shop", "auto", verificationDeclaration{})
+	if runtime.GOOS != "darwin" {
+		// Without the host verification sandbox grouped host verification is refused, never run unconfined.
+		if !errors.Is(err, errVerificationSandboxUnavailable) {
+			t.Fatalf("grouped verification without the sandbox = %v; want a refusal", err)
+		}
+		return
+	}
 	if err != nil || len(split.host) != 2 || len(split.vm) != 1 || split.machine != vm ||
 		split.environment().Kind != workerapi.VerificationEnvironmentMixed {
 		t.Fatalf("auto split = %#v, %v", split, err)
