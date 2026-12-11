@@ -34,6 +34,7 @@ import { useLiveAgents, type Choice, type Figure } from './agentsView';
 import { useMockAgents } from './agents-preview-data';
 import './agents.css';
 import './agents-layout.css';
+import { executableProvider } from './executionProviders';
 
 function AgentToolBadges({ tools, limit }: { tools: string[]; limit?: number }) {
   if (!tools.length) return <span className="agent-tool-empty">None configured</span>;
@@ -110,7 +111,7 @@ type Worker = RunWorker;
 
 function responsibilityEligibility(agent: Agent, kind: 'produce' | 'review' | 'plan', persona?: AgentPersona) {
   if (agent.status !== 'active') return 'Ineligible: profile is disabled.';
-  if (!['codex-cli', 'claude-code'].includes(agent.provider)) return 'Ineligible: provider has no CLI adapter.';
+  if (!executableProvider(agent.provider)) return 'Ineligible: provider has no execution adapter.';
   if (agent.persona_id && persona?.status !== 'active') return 'Ineligible: linked persona is unavailable.';
   const canWrite = agent.tools.includes('code.write');
   if (kind === 'produce' && !canWrite) return 'Ineligible: profile lacks code.write.';

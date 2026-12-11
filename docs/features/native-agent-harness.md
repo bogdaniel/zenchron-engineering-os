@@ -94,10 +94,22 @@ flowchart LR
 - Redirects from an endpoint are refused, for the probe and for model calls. The worker calls only the declared base
   URL and never re-sends a prompt elsewhere.
 
+## Dashboard (#256 K6d)
+
+- Settings → Integrations shows one Models card for each native endpoint the online workers report: `local:<name>`,
+  with "Local model endpoint · <protocol> <model>". It shows Ready or Not ready, with the worker's reason, how many
+  workers declare it, whether it can change files, and that it is never a reviewer. There is no separate native-agent
+  interface, and nothing appears unless a worker declares an endpoint.
+- Each worker's provider line in Settings says "cannot change files" when the worker reports `no_file_edits`.
+- One rule decides which providers can run, in the dashboard as in the control plane (`src/executionProviders.ts`
+  mirrors `workerapi.ExecutableProvider`). It covers queueing, agent and workflow eligibility, and planner choice, so a
+  `local:<name>` profile is no longer called "no CLI adapter".
+- Verified by `npm run test:e2e -- e2e/native-endpoints.spec.ts` at 1672×941 and 390×844 (no horizontal overflow;
+  screenshots inspected).
+
 ## Outstanding
 
-K5 (typed result channel), K6d (native endpoints in the existing Live agent and readiness
-surfaces), K7 (admission-claim recovery), K8 (streamed transcript) and K9 (live
+K5 (typed result channel), K7 (admission-claim recovery), K8 (streamed transcript) and K9 (live
 conformance; blocked on approved credentials, providers and spending limits). See #256.
 
 ## Verification
