@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 // verificationRequirementsFile is the committed file in which a repository declares what its verify commands need
@@ -19,7 +21,7 @@ const verificationRequirementsFile = ".zenchron/verification.json"
 
 // requirementLoopbackListener says verify commands open listeners on loopback, which needs a run-owned network that
 // only the isolated VM provides (#862, #867).
-const requirementLoopbackListener = "loopback_listener"
+const requirementLoopbackListener = workerapi.VerificationRequirementLoopbackListener
 
 const maxVerificationRequirementsBytes = 4096
 

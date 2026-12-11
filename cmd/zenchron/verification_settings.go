@@ -292,6 +292,9 @@ func (store *agentRunStore) productsOfRepositories() map[string][]string {
 // still refuses an unmet preference itself, at verification.
 func verificationRefusal(run agentRun, workerName string, project projectRecord) string {
 	preference := run.VerificationPreference
+	if refusal := requirementRefusal(run, workerName, project); refusal != "" {
+		return refusal
+	}
 	if preference != verificationHost && preference != verificationVM || project.VerificationEnvironments == nil ||
 		project.Verification != workerapi.VerificationSetupConfigured ||
 		slices.Contains(project.VerificationEnvironments, preference) {
@@ -303,6 +306,28 @@ func verificationRefusal(run agentRun, workerName string, project projectRecord)
 	}
 	return fmt.Sprintf("Refused before dispatch: the verification policy requires %s (%s), but worker %s can verify "+
 		"this repository only in: %s.", preference, run.VerificationPolicyReason, workerName, offered)
+}
+
+// requirementRefusal refuses a policy the repository's declared verify groups cannot be verified under (#873): a
+// loopback listener needs the isolated VM, so host-confined, or Auto on a worker with no VM for the repository, would
+// fail only after the producer ran.
+func requirementRefusal(run agentRun, workerName string, project projectRecord) string {
+	if !slices.Contains(project.VerificationRequirements, workerapi.VerificationRequirementLoopbackListener) ||
+		project.Verification != workerapi.VerificationSetupConfigured {
+		return ""
+	}
+	switch run.VerificationPreference {
+	case verificationHost:
+	case verificationVM:
+		return ""
+	default:
+		if project.VerificationEnvironments == nil || slices.Contains(project.VerificationEnvironments, verificationVM) {
+			return ""
+		}
+	}
+	return fmt.Sprintf("Refused before dispatch: worker %s declares that this repository's verification needs %s, "+
+		"which only an isolated VM provides, but the verification policy (%s) cannot use one there.", workerName,
+		workerapi.VerificationRequirementLoopbackListener, run.VerificationPolicyReason)
 }
 
 // workerProjects returns the checkouts a worker registered, by project id.

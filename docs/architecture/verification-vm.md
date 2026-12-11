@@ -214,6 +214,11 @@ flowchart LR
   preference is not among them, the control plane refuses the run before dispatch with the reason, so it never
   starts. A worker that reports nothing, an older release, still refuses an unmet preference itself at
   verification. Verify with `go test ./cmd/zenchron -run TestUnmeetableVerificationPreferenceIsRefusedBeforeDispatch`.
+- Workers also report what their operator-declared verify groups require (`verification_requirements`, today only
+  `loopback_listener`). A listener needs the isolated VM, so a host-confined preference, or Auto on a worker that offers
+  no VM for the repository, is refused before dispatch instead of failing after the producer ran. A candidate's own
+  `.zenchron/verification.json` exists only at its commit and is still enforced at verification. Verify with
+  `go test ./cmd/zenchron -run TestDeclaredListenerRequirementIsRefusedBeforeDispatch`.
 - A repository declares what its verify commands need in the committed file `.zenchron/verification.json`, for
   example `{"requires": ["loopback_listener"]}`. The file is candidate-controlled, so it may only raise isolation.
   - The worker reads it from the candidate commit as a blob, never through a worktree path a symlink could
