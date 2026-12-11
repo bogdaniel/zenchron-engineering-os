@@ -32,6 +32,7 @@ import {
 import type { ComponentType, WorkflowData, WorkflowNode } from './workflowModel';
 import { runPreviewViews, useLiveWorkflows, workflowStatusLabels } from './workflowsView';
 import type { RunPreviewView, WorkflowDraft } from './workflowsView';
+import { executableProvider } from './executionProviders';
 
 function WorkflowBlock({ data }: NodeProps<WorkflowNode>) {
   const Icon = data.previewIcon ?? workflowNodeIcons[data.kind];
@@ -123,7 +124,7 @@ const errorMessage = (error: unknown, fallback: string) => error instanceof Erro
 function profileIneligibility(agent: Agent | undefined, kind: ComponentType, personas: AgentPersona[]) {
   if (!agent) return 'Choose a profile';
   if (agent.status !== 'active') return 'Disabled';
-  if (!['codex-cli', 'claude-code'].includes(agent.provider)) return 'No CLI adapter';
+  if (!executableProvider(agent.provider)) return 'No execution adapter';
   if (kind === 'code-reviewer' && agent.tools.includes('code.write')) return 'Reviewer must be read-only';
   if (kind !== 'code-reviewer' && !agent.tools.includes('code.write')) return 'Needs code.write';
   if (agent.persona_id && personas.find((persona) => persona.id === agent.persona_id)?.status !== 'active') return 'Linked persona unavailable';

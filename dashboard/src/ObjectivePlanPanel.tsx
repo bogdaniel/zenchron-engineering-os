@@ -10,6 +10,7 @@ import { GraphRecoveryProposal } from './GraphRecoveryProposal';
 import { livePageHref } from './livePageHref';
 import { AgentRouting } from './AgentRouting';
 import { sampleRouting } from './orchestration-preview-data';
+import { executableProvider } from './executionProviders';
 
 const strategyLabels: Record<string, string> = { single: 'single producer', sequential: 'sequential',
   parallel: 'parallel', multi_stage: 'multi-stage' };
@@ -170,7 +171,7 @@ function ProposeForm({ source }: { source: OrchestrationSource }) {
           .filter((agent) => agent.status === 'active' && !planners.some((option) => option.value === agent.id))
           .map((agent) => {
             const persona = source.options.personas.find((item) => item.id === agent.persona_id);
-            const reason = !['codex-cli', 'claude-code'].includes(agent.provider) ? 'no CLI adapter'
+            const reason = !executableProvider(agent.provider) ? 'no execution adapter'
               : agent.tools.includes('code.write') ? 'profile may write code'
                 : agent.persona_id && persona?.status !== 'active' ? 'linked persona unavailable' : 'not eligible';
             return `${agent.name}: ${reason}`;
