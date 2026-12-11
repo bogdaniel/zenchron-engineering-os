@@ -101,3 +101,19 @@ func TestNativeHarnessWallClockLimitIsATimeout(t *testing.T) {
 		t.Fatal("a timeout held the provider unready")
 	}
 }
+
+// #256 K8: a native attempt streams its progress through the run's ordinary event feed, as a CLI attempt does.
+func TestNativeHarnessStreamsProgressEvents(t *testing.T) {
+	harness, _, _ := kernelHarness(t, scripted.Step{Response: agentkernel.ProviderResponse{Text: "Checked the parser.",
+		Stop: agentkernel.StopEnd, Usage: agentkernel.TokenUsage{Input: agentkernel.Count(40), Output: agentkernel.Count(6),
+			CachedInput: agentkernel.Count(0), CacheWriteInput: agentkernel.Count(0)}}})
+	if err := harness.process(); err != nil {
+		t.Fatalf("process run: %v", err)
+	}
+	events := harness.eventText()
+	for _, want := range []string{"message: Checked the parser.", "usage: 40 input tokens, 6 output tokens"} {
+		if !strings.Contains(events, want) {
+			t.Fatalf("events lack %q:\n%s", want, events)
+		}
+	}
+}
