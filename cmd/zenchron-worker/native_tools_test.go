@@ -75,7 +75,8 @@ func TestNativeToolsCannotLeaveTheWorktree(t *testing.T) {
 	var secret string
 	escape := toolTurn(toolCall("up", "read_file", `{"path":"../x"}`), toolCall("abs", "read_file", `{"path":"/etc/hosts"}`),
 		toolCall("git", "read_file", `{"path":".git/config"}`), toolCall("link", "read_file", `{"path":"leak"}`),
-		toolCall("wgit", "write_file", `{"path":".git/hooks/pre-commit","content":"x"}`))
+		toolCall("wgit", "write_file", `{"path":".git/hooks/pre-commit","content":"x"}`),
+		toolCall("wlink", "write_file", `{"path":"outside/pwn","content":"x"}`))
 	harness, _, _ := kernelHarness(t)
 	model2 := scripted.New(scripted.Step{Response: escape.Response, Before: func() {
 		root := filepath.Dir(harness.worktree)
@@ -87,6 +88,10 @@ func TestNativeToolsCannotLeaveTheWorktree(t *testing.T) {
 			t.Error(err)
 		}
 		if err := os.Symlink(secret, filepath.Join(harness.worktree, "leak")); err != nil {
+			t.Error(err)
+		}
+		// A directory symlink out of the worktree: writing through it must be denied by the sandbox.
+		if err := os.Symlink(filepath.Dir(secret), filepath.Join(harness.worktree, "outside")); err != nil {
 			t.Error(err)
 		}
 	}}, finalTurn)
@@ -107,6 +112,12 @@ func TestNativeToolsCannotLeaveTheWorktree(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(harness.worktree, ".git", "hooks", "pre-commit")); err == nil {
 		t.Fatal("a tool wrote Git metadata")
+	}
+	if written := results["wlink"]; !written.IsError {
+		t.Errorf("a write through a symlinked directory was not refused: %+v", written)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(secret), "pwn")); err == nil {
+		t.Fatal("a tool wrote outside the worktree through a symlink")
 	}
 }
 
