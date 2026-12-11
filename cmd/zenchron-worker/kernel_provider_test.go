@@ -21,7 +21,8 @@ func kernelHarness(t *testing.T, steps ...scripted.Step) (*runHarness, *scripted
 		binding: agentkernel.Binding{Provider: nativeScripted, Model: defaultModel, MaxOutputTokens: 1000},
 		limits:  agentkernel.Limits{MaxIterations: 4, MaxRetries: 1, MaxOutputTokens: 1000}}
 	harness.runner.providers[nativeScripted] = provider
-	harness.command.Profile.Provider = nativeScripted
+	// No tools by default, so these tests run on any platform; tool tests ask for them (native_tools_test.go).
+	harness.command.Profile.Provider, harness.command.Profile.Tools = nativeScripted, nil
 	return harness, model, provider
 }
 
