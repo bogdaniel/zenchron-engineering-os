@@ -178,7 +178,8 @@ Without the image variable the VM tests skip, so CI (no vfkit, no image) runs on
 ```mermaid
 flowchart LR
   Person["Local operator or configured admin"] -->|"PUT /api/v1/verification-settings (expected_revision)"| Policy[(verification-settings.json<br/>revision, history)]
-  UI["Settings → Execution & Verification<br/>VerificationSettings.tsx"] -->|"GET /api/v1/verification-settings"| Policy
+  UI["Settings → Execution & Verification<br/>VerificationSettings.tsx"] -->|"GET /api/v1/verification-settings (settings, effective)"| Policy
+  Registry[(worker heartbeats: environments, requirements)] -->|"effective preference and would-be refusal per checkout"| UI
   Create["agent_runs.go enqueue: run created"] -->|"freeze preference, revision, reason on the run"| Runs[(agent-runs.json)]
   Policy --> Create
   Runs --> Claim["agent_runs.go lease: claim"]
@@ -214,6 +215,11 @@ flowchart LR
   preference is not among them, the control plane refuses the run before dispatch with the reason, so it never
   starts. A worker that reports nothing, an older release, still refuses an unmet preference itself at
   verification. Verify with `go test ./cmd/zenchron -run TestUnmeetableVerificationPreferenceIsRefusedBeforeDispatch`.
+- Before any run, `GET /api/v1/verification-settings` returns `effective`: for each checkout the reader may see,
+  the preference the saved policy resolves to, the reason, and the refusal a new run would get on that worker, from
+  the same rule the claim applies. Settings shows it under each repository. Verify with
+  `go test ./cmd/zenchron -run TestVerificationSettingsShowEffectivePreferenceBeforeAnyRun` and
+  `npm run test:e2e -- e2e/verification-settings.spec.ts --grep "effective policy"`.
 - Workers also report what their operator-declared verify groups require (`verification_requirements`, today only
   `loopback_listener`). A listener needs the isolated VM, so a host-confined preference, or Auto on a worker that offers
   no VM for the repository, is refused before dispatch instead of failing after the producer ran. A candidate's own

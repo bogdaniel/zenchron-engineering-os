@@ -195,6 +195,8 @@ func newMuxWithStores(
 		objectives.products.verification = &verificationSettingsStore{settings: defaultVerificationSettings()}
 	}
 	objectives.products.verification.repositoryOf = registry.repositoryOf
+	objectives.products.verification.projects = registry.verificationProjects
+	objectives.products.verification.productsOf = objectives.products.productsOfRepositories
 	objectives.products.verification.productVisible = func(access requestAccess, productID string) bool {
 		item, exists := objectives.products.get(productID)
 		return exists && item.visible(access)

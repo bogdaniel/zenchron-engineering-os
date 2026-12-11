@@ -238,3 +238,30 @@ func TestDeclaredListenerRequirementIsRefusedBeforeDispatch(t *testing.T) {
 		})
 	}
 }
+
+// Before any run, a reader sees each checkout's effective preference, why, and the refusal a run would get, from the
+// same rule the claim applies (#873).
+func TestVerificationSettingsShowEffectivePreferenceBeforeAnyRun(t *testing.T) {
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	if code := harness.call(http.MethodPut, "/api/v1/verification-settings", `{"expected_revision":0,"vm_enabled":true,`+
+		`"default_preference":"auto","repositories":{"`+testProjectID+`":"isolated_vm"}}`).Code; code != http.StatusOK {
+		t.Fatalf("save policy = %d", code)
+	}
+	body := `{"name":"worker","providers":[{"id":"codex-cli","version":"1.2.3","ready":true,"sandboxed_commands":true}],` +
+		`"projects":[{"id":"` + testProjectID + `","name":"platform","branch":"main","git_remote":"github.com/acme/platform",` +
+		`"head":"` + commit(9) + `","verification":"configured","verification_environments":["host_confined"]}]}`
+	if response := harness.call(http.MethodPut, "/api/v1/workers/"+testWorkerID+"/heartbeat", body); response.Code != http.StatusOK {
+		t.Fatalf("heartbeat = %d %s", response.Code, response.Body.String())
+	}
+	var read struct {
+		Effective []effectiveVerification `json:"effective"`
+	}
+	if err := json.NewDecoder(harness.call(http.MethodGet, "/api/v1/verification-settings", "").Body).Decode(&read); err != nil {
+		t.Fatal(err)
+	}
+	if len(read.Effective) != 1 || read.Effective[0].Preference != workerapi.VerificationEnvironmentVM ||
+		read.Effective[0].Reason != "repository isolated_vm" ||
+		!strings.Contains(read.Effective[0].Refusal, "Refused before dispatch") {
+		t.Fatalf("effective = %+v", read.Effective)
+	}
+}

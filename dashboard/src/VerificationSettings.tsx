@@ -21,13 +21,16 @@ const policySchema = z.object({
     history: z.array(z.object({ revision: z.number(), by: z.string(), at: z.string(), summary: z.string() })).optional()
       .transform((value) => value ?? []),
   }),
+  effective: z.array(z.object({ project_id: z.string(), worker_name: z.string(), preference: z.string(),
+    reason: z.string(), refusal: z.string().optional() })).optional().transform((value) => value ?? []),
 });
 type Draft = { vmEnabled: boolean; preference: string; products: Record<string, string>; repositories: Record<string, string> };
 
 /**
  * Execution & Verification policy (#873). It chooses where verification runs within each worker's own worker.json,
  * which stays the ceiling: a requirement a worker cannot meet fails before verification instead of falling back.
- * Disabling VMs never disables verification. A run keeps the policy it was first claimed under.
+ * Disabling VMs never disables verification. A run keeps the policy it was created under. Each repository shows what
+ * the saved policy resolves to on each worker that has it, and the refusal a new run would get there.
  */
 export function VerificationSettings({ designPreview }: { designPreview: boolean }) {
   const queryClient = useQueryClient();
@@ -48,7 +51,8 @@ export function VerificationSettings({ designPreview }: { designPreview: boolean
     return <div role="alert" className="product-backlog-error"><Text size="xs">{policy.error?.message ?? 'Unavailable.'}</Text>
       <Button size="xs" variant="light" onClick={() => void policy.refetch()}>Retry</Button></div>;
   }
-  const { settings, can_edit: canEdit } = policy.data;
+  const { settings, can_edit: canEdit, effective } = policy.data;
+  const label = (value: string) => preferences.find((option) => option.value === value)?.label ?? value;
   const current: Draft = draft ?? { vmEnabled: settings.vm_enabled, preference: settings.default_preference,
     products: settings.products, repositories: settings.repositories };
   const withoutVM = (values: Record<string, string>) => Object.fromEntries(Object.entries(values)
@@ -122,6 +126,11 @@ export function VerificationSettings({ designPreview }: { designPreview: boolean
                 if (value === 'inherit') delete repositories[project.id]; else repositories[project.id] = value;
                 update({ repositories });
               }} />
+            {effective.filter((item) => item.project_id === project.id && item.worker_name === project.worker_name)
+              .map((item) => <Text key={item.worker_name} size="xs" className="verification-settings-effective"
+                c={item.refusal ? 'yellow' : undefined}>
+                {item.refusal ? 'Refused · ' : ''}Saved policy on {item.worker_name}: {label(item.preference)} ({item.reason})
+                {item.refusal ? ` · ${item.refusal}` : ''}</Text>)}
           </li>)}
         </ul>}
     {canEdit && <div className="objective-github-actions">

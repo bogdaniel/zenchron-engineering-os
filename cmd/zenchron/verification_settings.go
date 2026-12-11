@@ -92,6 +92,53 @@ type verificationSettingsStore struct {
 	// productVisible says whether a reader may see a product.
 	repositoryOf   func(projectID string) (string, bool)
 	productVisible func(access requestAccess, productID string) bool
+	// projects lists the checkouts a reader may see, and productsOf maps repositories to products, so a reader sees
+	// each repository's effective preference and whether its worker could meet it before any run (#873).
+	projects   func(access requestAccess) []projectRecord
+	productsOf func() map[string][]string
+}
+
+// effectiveVerification is what a new run for a checkout would be verified under now, and the refusal it would get
+// before dispatch, if any. Refusal is computed by the same rule the claim applies.
+type effectiveVerification struct {
+	ProjectID  string `json:"project_id"`
+	WorkerName string `json:"worker_name"`
+	Preference string `json:"preference"`
+	Reason     string `json:"reason"`
+	Refusal    string `json:"refusal,omitempty"`
+}
+
+// effectiveFor resolves the effective preference of every checkout the reader may see, from the unfiltered policy:
+// what applies does not depend on who asks. Reasons name only sources, never product or repository ids.
+func (store *verificationSettingsStore) effectiveFor(settings verificationSettings,
+	access requestAccess) []effectiveVerification {
+	if store.projects == nil || store.productsOf == nil {
+		return []effectiveVerification{}
+	}
+	productsOf, effective := store.productsOf(), []effectiveVerification{}
+	for _, project := range store.projects(access) {
+		preference, reason := settings.effective(project.ID, productsOf[project.ID])
+		run := agentRun{ProjectID: project.ID, VerificationPreference: preference, VerificationPolicyReason: reason}
+		effective = append(effective, effectiveVerification{ProjectID: project.ID, WorkerName: project.WorkerName,
+			Preference: preference, Reason: reason, Refusal: verificationRefusal(run, project.WorkerName, project)})
+	}
+	return effective
+}
+
+// verificationProjects lists the checkouts a reader may see, in a stable order.
+func (registry *workerRegistry) verificationProjects(access requestAccess) []projectRecord {
+	registry.mu.RLock()
+	defer registry.mu.RUnlock()
+	projects := []projectRecord{}
+	for _, project := range registry.projects {
+		if access.allows(project.GitRemote) {
+			projects = append(projects, project)
+		}
+	}
+	slices.SortFunc(projects, func(a, b projectRecord) int {
+		return cmp.Or(cmp.Compare(a.ID, b.ID), cmp.Compare(a.WorkerName, b.WorkerName))
+	})
+	return projects
 }
 
 func openVerificationSettingsStore(productsPath string) (*verificationSettingsStore, error) {
@@ -167,6 +214,7 @@ func (store *verificationSettingsStore) current() verificationSettings {
 // cannot be resolved is withheld.
 func (store *verificationSettingsStore) get(w http.ResponseWriter, r *http.Request) {
 	settings, access := store.current(), accessFor(r)
+	effective := store.effectiveFor(settings, access)
 	if access.enforced && !access.admin {
 		for id := range settings.Repositories {
 			repository, known := "", false
@@ -183,7 +231,8 @@ func (store *verificationSettingsStore) get(w http.ResponseWriter, r *http.Reque
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"settings": settings, "can_edit": mayChangeVerificationPolicy(r)})
+	writeJSON(w, http.StatusOK, map[string]any{"settings": settings, "can_edit": mayChangeVerificationPolicy(r),
+		"effective": effective})
 }
 
 // mayChangeVerificationPolicy allows the local operator, or a configured administrator under an access policy.
