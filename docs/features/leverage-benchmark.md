@@ -180,3 +180,27 @@ compared with 2026-12-09):
   round. There is no reduction.
 - **Ratios within the date:** governed versus direct, the governed arm took 2.1–3.4× the wall time and 4.2×, 3.9× and
   2.4× the fresh input. The unfavorable 2026-12-09 and #815 results stand.
+
+## Review reuse (#54), 2026-12-11, governed arm n=3
+
+Raw records: `benchmarks/results/2026-12-11-review-reuse/` (9 files). These are governed runs on the same day, machine,
+fixture, cases and codex-cli 0.173.0 as the 2026-12-11 series above. Zenchron was built from `feat/54-review-reuse`
+`8930b971`. The later security fixes only narrow when reuse applies, and these plans meet every condition: no unit
+has acceptance, no requirements are confirmed, and every integrated tree equals the reviewed tree. All 9 runs passed
+hidden acceptance. The independent final Claude review was not run.
+
+| Case | Wall s median, before → reuse | Fresh input median, before → reuse | Model invocations |
+|---|---|---|---|
+| small-fix | 118 → 97 (−18%) | 109383 → 66081 (−40%) | 3 → 2 |
+| coupled-change | 157 → 109 (−31%) | 107147 → 70823 (−34%) | 3 → 2 |
+| security-change | 138 → 96 (−31%) | 111842 → 67740 (−39%) | 3 (one sample 6) → 2 |
+
+Reading against the #880 targets, comparing the same day so caching is held constant:
+- **Model invocations:** −33%. Producer, review and integrated review become producer and review; the integrate run
+  calls no model. The −25% target is met for these cases.
+- **Governed time:** the −30% target is met on two of three cases. Small-fix reached −18%.
+- **Fresh input:** −34% to −40%. The −40% target is met only on small-fix.
+
+The saving comes from one fewer reviewer invocation of identical code. Reviews are not otherwise faster or smaller.
+Plans with integrate acceptance, confirmed requirements or a moved base still run the second review and get no saving.
+Against direct on the same day, governed is still 1.5–2.8× the wall time and 1.5–2.5× the fresh input.
