@@ -68,13 +68,8 @@ func (store *workGraphStore) externalReviewFinding(run agentRun, review gitHubRe
 	}
 	graph.Revision, graph.UpdatedAt = graph.Revision+1, time.Now().UTC()
 	// The reviewer's text cannot close the frame early.
-	// Escaped until no >>> is left (one pass leaves it in >>>>>), then bounded, so escaping cannot push the closing
-	// marker past the message limit. Each pass shortens the longest run of >, so the loop ends.
-	text := strings.TrimSpace(review.Body)
-	for strings.Contains(text, ">>>") {
-		text = strings.ReplaceAll(text, ">>>", "> > >")
-	}
-	text = truncateUTF8(text, maxExternalReviewBody)
+	// Escaped, then bounded, so escaping cannot push the closing marker past the message limit.
+	text := truncateUTF8(escapeFrameClose(strings.TrimSpace(review.Body)), maxExternalReviewBody)
 	body := externalReviewFramePrefix + text + "\n>>>"
 	graph.add(graphMessage{Type: messageFinding, From: "github:" + review.User.Login, To: producers,
 		Commit: commit, Title: title, Body: body, Severity: "high"})
