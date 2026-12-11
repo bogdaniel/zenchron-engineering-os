@@ -105,8 +105,9 @@ type agentRun struct {
 	// InfrastructureInterruptions counts claims lost to provider unavailability or an expired worker lease; they are
 	// included in Attempts but never in implementationAttempts.
 	InfrastructureInterruptions int `json:"infrastructure_interruptions,omitempty"`
-	// VerificationPreference is the verification policy's request for this run, frozen at its first claim with the
-	// policy revision and the reason, so later policy changes never alter work already started (#873).
+	// VerificationPreference is the verification policy's request for this run, frozen when the run is created (at
+	// its first claim for runs queued before that rule) with the policy revision and the reason, so later policy
+	// changes never alter work already queued (#873).
 	VerificationPreference     string    `json:"verification_preference,omitempty"`
 	VerificationPolicyRevision int       `json:"verification_policy_revision,omitempty"`
 	VerificationPolicyReason   string    `json:"verification_policy_reason,omitempty"`
