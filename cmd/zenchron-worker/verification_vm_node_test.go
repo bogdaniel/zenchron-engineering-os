@@ -1,12 +1,16 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 // npmEnginesCases are npm semver's satisfies(version, range) results with default options: the compatibility contract
@@ -82,5 +86,34 @@ func TestCandidateNodeEnginesReadTheCommitAndTheImage(t *testing.T) {
 	}
 	if err := checkCandidateNodeEngines(t.Context(), gitDir, commit, vm); !errors.Is(err, errVerificationVMUnavailable) {
 		t.Fatalf("a candidate needing node >=99 on a v24 image = %v", err)
+	}
+}
+
+// #870 acceptance in the real guest (skipped without ZENCHRON_TEST_VERIFICATION_IMAGE): a compatible range verifies,
+// an incompatible one is the environment's limit before any guest starts, and a malformed or absent range is left to
+// the guest's own npm, so it never blocks or blames the candidate.
+func TestVerificationVMAppliesNodeEngines(t *testing.T) {
+	cases := []struct {
+		name, manifest string
+		unavailable    bool
+	}{
+		{"compatible", `{"engines":{"node":">=20 <30"}}`, false},
+		{"incompatible", `{"engines":{"node":">=99"}}`, true},
+		{"malformed", `{"engines":{"node":">=>18"}}`, false},
+		{"unknown", `{"name":"no-engines"}`, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fixture := newVMFixture(t, verificationRunID, map[string]string{"package.json": c.manifest})
+			status, err := fixture.verify(context.Background(), 5*time.Minute, []string{"node", "--version"})
+			if c.unavailable {
+				if status != "" || !errors.Is(err, errVerificationVMUnavailable) || !strings.Contains(err.Error(), "needs node") {
+					t.Fatalf("incompatible engines = %q, %v; want the environment reported unavailable", status, err)
+				}
+			} else if err != nil || status != workerapi.VerificationPassed {
+				t.Fatalf("%s engines = %q, %v: %s", c.name, status, err, strings.Join(fixture.events, "\n"))
+			}
+			fixture.requireGuestGone(t)
+		})
 	}
 }
