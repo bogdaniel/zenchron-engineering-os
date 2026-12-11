@@ -79,3 +79,10 @@ test('delivery report shows a mixed host and VM verification', async ({ page }) 
   await expect(report.locator('.objective-delivery-run')).toContainText(
     'Verification ran on the host, confined, and in an isolated VM · zenchron-verify-3 · darwin/arm64');
 });
+
+// #54: a review reused for an identical integrated tree is counted apart from the review runs.
+test('delivery report counts a reused review separately from review runs', async ({ page }) => {
+  const report = await openReport(page, { review_rounds: 1, reused_reviews: 1, attempts_with_phases: 0,
+    unknown: ['attempt_phase_seconds'] });
+  await expect(report.getByRole('definition').filter({ hasText: /^1 \(\+1 reused for an identical tree\) \/ 0 \/ 0$/ })).toBeVisible();
+});
