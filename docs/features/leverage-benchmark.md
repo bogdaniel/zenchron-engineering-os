@@ -154,7 +154,8 @@ three cases. n=3 cannot support leverage claims beyond these cases, and the sing
 Raw records: `benchmarks/results/2026-12-11-series/` (18 files). The 2026-12-09 series above is unchanged, and it
 remains the comparison point for the #880 targets.
 
-Methodology: the same as 2026-12-09, but run on main `55f4ea9c` with the same fixture, cases, drivers and codex-cli
+Methodology: the same as 2026-12-09, but run with Zenchron built from main `55f4ea9c` (the records' `base_commit` is
+the fixture repository's base, not the Zenchron revision), with the same fixture, cases, drivers and codex-cli
 0.173.0. That base includes #879–#898 (stage timing, provider interruption, backlog, verification policy). None of
 those changes is a token or invocation reduction: #54 and #57 had not landed. The independent Claude final review was
 **not** run for this series, so `final_review_findings` is unknown here.
@@ -177,5 +178,5 @@ compared with 2026-12-09):
   ratio within one date is.
 - **Invocations:** unchanged, 4 per governed run. One security-change sample needed 7 runs because of a remediation
   round. There is no reduction.
-- **Ratios within the date:** governed versus direct, the governed arm took 2.1–3.4× the wall time and 4.0×, 3.9× and
+- **Ratios within the date:** governed versus direct, the governed arm took 2.1–3.4× the wall time and 4.2×, 3.9× and
   2.4× the fresh input. The unfavorable 2026-12-09 and #815 results stand.
