@@ -122,7 +122,7 @@ Architecture views:
 
 Optional vfkit verification exists on supported Apple-silicon macOS workers (#866). Policy, capability-based selection,
 mixed host/VM groups and environment evidence have delivered slices under #873; remaining acceptance and hardening
-are tracked by that issue and #870/#872. The native API kernel and RTK integration remain proposed.
+are tracked by that issue and #870/#872. The native kernel (#256 K0–K8) is merged and verified offline, with opt-in `local:<name>` endpoints as its only backend. Real local-model acceptance is pending, K9 paid API execution is deferred, and RTK integration remains proposed.
 
 ## Focused checks
 

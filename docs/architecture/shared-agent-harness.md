@@ -572,7 +572,7 @@ show substantial isolated/offline implementation but unfinished production accep
 
 | Historical capability | Integration decision |
 | --- | --- |
-| Native bounded model/tool loop and OpenAI/Anthropic/local adapters | Recover behind existing worker seam (#275, #256, #294, #293); re-test security (#904) |
+| Native bounded model/tool loop and OpenAI/Anthropic/local adapters | Recovered behind the existing worker seam for the loop and the local OpenAI-compatible adapter (#256 K1–K8, #910–#923). Paid API adapters remain (#275, #294, #293); re-test security (#904). |
 | Capability broker, file and command tools | Recover useful primitives through current worker enforcement; no parallel authority |
 | Context, intelligence, memory and routing modules | Consolidate useful algorithms into existing owners (#57, #276, #54) |
 | Storage and session artifacts | Adapt to scoped evidence/artifact contracts; no competing run store or journal |
@@ -602,7 +602,7 @@ Keep CLI defaults and historical attempts unchanged. Do not create speculative p
 | Continuous backlog and successor loop | Bounded automatic proposal and delegated workflow execution implemented (#883); successor-linked live proof remains | #59, #269, #880 |
 | Agent collaboration and external review | Existing handoffs/findings/decisions, typed result-kind enforcement and partial framing; inline/edit/delete and remaining trust paths open | #271, #272, #887–#889, #907, PR #909 |
 | Provider readiness and recovery | Interruption requeue and eligible fallback delivered (#881/#896); full recovery acceptance remains | #73 |
-| Native API execution and capability negotiation | Proposed; historical offline evidence is not OS adoption | #256, #275, #294, #293, #89, #904 |
+| Native API execution and capability negotiation | Since this snapshot, K0–K8 are merged: a bounded loop with capability gates from trusted declarations and probes (#919) and opt-in local endpoints, verified offline only. Real local-model acceptance is pending; paid API (K9) is deferred. | #256, #275, #294, #293, #89, #904 |
 | API accounts, credentials and monetary accounting | Proposed extensions; CLI cost may be unknown and reporting-only; #277 owns UX only | #256, #293, #276 (coordinate with existing accounting owner) |
 | Runtime optimization and optional RTK | ContextPacks and guarded review reuse delivered; runtime filtering/compaction and native isolation proposed; fresh-input target not met | #276, #57, #904 |
 | Verification | Optional macOS vfkit, policy/defaults, capability selection and mixed host/VM evidence delivered; acceptance and hardening remain | #866, #873, #870, #872 |
