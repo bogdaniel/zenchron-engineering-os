@@ -110,10 +110,12 @@ control-plane and worker boundary, and what is not implemented,
 WorkGraphs, typed messages, and integration,
 [Adaptive execution](docs/architecture/adaptive-execution.md) for choosing the team shape of a plan and the #279
 execution-efficiency audit behind it, the
-[Verification-only VM investigation](docs/architecture/verification-vm.md) for why verification is not yet VM-isolated, and the
+[Verification-only VM investigation](docs/architecture/verification-vm.md) for the historical isolation investigation, and the
 [Control plane roadmap](docs/architecture/roadmap.md) for delivery phases and acceptance evidence.
 
-For the proposed shared execution architecture covering external CLI agents, native API agents and context optimization, see [Shared Agent Harness — target architecture](docs/architecture/shared-agent-harness.md).
+For the proposed unified CLI/API execution architecture, shared ownership and context optimization, see
+[Shared Agent Harness — target architecture](docs/architecture/shared-agent-harness.md). Optional vfkit verification
+already exists on supported Apple-silicon macOS workers (#866); broader configuration and evidence are tracked by #873.
 
 ## Focused checks
 
