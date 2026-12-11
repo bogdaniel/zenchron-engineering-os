@@ -24,7 +24,7 @@ flowchart LR
   Seam --> Kernel["kernelProvider<br/>kernel_provider.go"]
   Kernel -->|"cliPrompt(command)"| Loop["agentkernel.Run<br/>internal/agentkernel/loop.go<br/>bounded turns, retries, output bound"]
   Loop -->|"Complete(ProviderRequest)"| Model["agentkernel.Provider<br/>scripted (tests); live adapters: K6/K9"]
-  Loop -->|"Execute(ToolCall) (K4)"| Tools["worker tool executor<br/>under existing confinement"]
+  Loop -->|"Execute(ToolCall)"| Tools["confinedTools<br/>native_tools.go: read_file, search, write_file<br/>fixed argv, run under isolatedVerificationPrefix (Seatbelt)"]
   Kernel -->|"blocked → provider_unavailable + providerHold (#73)"| Runner
   Runner -->|"PUT …/agent-runs/{id}<br/>AgentRunResult, usage"| Control
 ```
@@ -36,8 +36,19 @@ flowchart LR
 - A native attempt sends the same task prompt a CLI receives (`cliPrompt`) as a single user message.
 - The loop bounds model turns (`MaxIterations`), retries of retryable provider failures (`MaxRetries`, across the
   execution) and per-call output tokens (the smaller of the binding's and the host's, never zero or less).
-- Only offered tools reach the host's executor; other proposals are refused back to the model. Until K4 the native
-  provider offers no tools, so it cannot change files.
+- Only offered tools reach the host's executor; other proposals are refused back to the model.
+- Tools by capability (#256 K4): `read_file` and `search` (extended regular expression) for `code.search` or
+  `code.write`; `write_file` only for `code.write`.
+  - The model supplies only data arguments; each tool's command is fixed (`cat`, `grep -rnIE`, a fixed `sh -c` that
+    writes stdin to the path).
+  - Paths must be local to the worktree and never name `.git`; others are refused before anything runs.
+  - Every call runs as a process in the host sandbox verification uses (`isolatedVerificationPrefix`, Seatbelt on
+    macOS), with the agent's filesystem limits, under the run's process owner. A symlink in the worktree therefore
+    cannot read another run's or a confidential file.
+  - Output is bounded (64 KiB, truncation marked), and each call times out after 2 minutes.
+  - Without the host sandbox (Linux today, #872) a native run that needs tools ends as `worker_error`; tools never run
+    unconfined.
+  - A native agent's writes become the attempt's committed candidate like a CLI agent's.
 - Outcomes map onto existing terminations:
   - completed → `completed`;
   - rate limited or unavailable → `provider_unavailable` with the shared hold, so the attempt is not charged;
@@ -50,7 +61,7 @@ flowchart LR
 
 ## Outstanding
 
-K4 (host-guarded tools), K5 (typed result channel), K6 (provider kinds and
+K5 (typed result channel), K6 (provider kinds and
 capability gates in place of `IsCLIProvider`), K7 (admission-claim recovery), K8 (streamed transcript) and K9 (live
 conformance; blocked on approved credentials, providers and spending limits). See #256.
 
@@ -59,6 +70,9 @@ conformance; blocked on approved credentials, providers and spending limits). Se
 - `go test -race ./internal/agentkernel/...`: tool round through the host executor, output bound never widened or zero,
   unoffered tools refused, call binding and truncation, missing executor, bounds and failure classes, retry allowance,
   unknown and implausible usage, host cancellation.
+- `go test ./cmd/zenchron-worker -run TestNativeTools` (macOS sandbox): writes and reads land in the committed candidate;
+  escaping paths and Git metadata are refused before running; a symlink cannot read another run's file; without the
+  sandbox the run is refused.
 - `go test ./cmd/zenchron-worker -run TestNativeHarness`: an attempt runs through the worker lifecycle with the worker's
   task prompt and reported usage; a rate limit takes the #73 path and holds the provider; a task failure ends as
   `provider_exit` without unknowable usage and without a hold.

@@ -12,7 +12,7 @@ import (
 // kernelProvider executes an attempt through the native harness (#256 K3): the bounded agentkernel loop against a
 // model Provider. It shares the CLI provider's run lifecycle, prompt, readiness hold and result handling; only one
 // attempt's execution differs. No worker registers it yet: the default backend stays the CLIs, and no metered API
-// provider exists until K6/K9 are approved. Tools arrive with K4; until then it offers none.
+// provider exists until K6/K9 are approved. Its tools run in the host sandbox (native_tools.go).
 type kernelProvider struct {
 	providerHold
 	id      string
@@ -36,11 +36,21 @@ func (provider *kernelProvider) status(context.Context) workerapi.ProviderStatus
 	return status
 }
 
-func (provider *kernelProvider) execute(ctx context.Context, command workerapi.AgentRunCommand, _ runWorkspace,
+func (provider *kernelProvider) execute(ctx context.Context, command workerapi.AgentRunCommand, workspace runWorkspace,
 	_ runLimits, emit func(kind, message string)) (executionResult, error) {
 	emit("status", provider.id+" "+provider.version+" started")
+	// Tools run only in the host sandbox (#256 K4); without it a run that needs tools is refused, never unconfined.
+	specs := nativeToolSpecs(command.Profile.Tools)
+	var tools agentkernel.ToolExecutor
+	if len(specs) > 0 {
+		confined, err := newConfinedTools(workspace)
+		if err != nil {
+			return executionResult{reason: workerapi.TerminationWorkerError}, err
+		}
+		tools = confined
+	}
 	result := agentkernel.Run(ctx, provider.model, provider.binding,
-		[]agentkernel.Message{{Role: agentkernel.RoleUser, Content: cliPrompt(command)}}, nil, nil, provider.limits)
+		[]agentkernel.Message{{Role: agentkernel.RoleUser, Content: cliPrompt(command)}}, specs, tools, provider.limits)
 	execution := executionResult{output: result.FinalText, usage: workerUsage(result.Usage)}
 	switch result.Outcome {
 	case agentkernel.OutcomeCompleted:
