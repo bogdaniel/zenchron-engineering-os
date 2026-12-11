@@ -28,7 +28,7 @@ The final benchmark series in [leverage benchmark](../features/leverage-benchmar
 | Responsibility | Existing work / reconciliation |
 | --- | --- |
 | Stable execution seam and external adapters | #275, #294, #89: align with the existing worker contract rather than a new orchestration port with independent state |
-| Native API kernel and production adoption | #256, #293, #904: recover useful historical primitives, keep host-owned isolation, prove mixed delivery; historical Gate A is not current OS adoption |
+| Native API kernel and production adoption | #256, #293, #904: recover useful historical primitives, keep host-owned isolation, prove mixed delivery; historical Gate A is not current OS adoption. **Progress:** K0–K8 merged offline (#910–#923). The local-endpoint backend is opt-in. Real local-model acceptance is pending a suitable authorized endpoint; K9 paid API is deferred. |
 | Runtime optimization | #276, #57, #54: one context compiler/intelligence owner; optimizer projects authorized context; optional RTK OSS, not a mandatory dependency |
 | Agent communication and trust | #271, #272, #289, #907, PR #909: extend WorkGraph messages; retire duplicate prose result path under the owning issue only after compatibility proof |
 | Durable execution and capacity | #270, #282, #286, #288: use existing run/WorkGraph owners; do not add independent queues or lease lifecycle |
