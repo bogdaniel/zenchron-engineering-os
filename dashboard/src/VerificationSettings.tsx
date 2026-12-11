@@ -128,8 +128,8 @@ export function VerificationSettings({ designPreview }: { designPreview: boolean
               }} />
             {effective.filter((item) => item.project_id === project.id && item.worker_name === project.worker_name)
               .map((item) => <Text key={item.worker_name} size="xs" className="verification-settings-effective"
-                role={item.refusal ? 'alert' : undefined} c={item.refusal ? 'yellow' : undefined}>
-                Saved policy on {item.worker_name}: {label(item.preference)} ({item.reason})
+                c={item.refusal ? 'yellow' : undefined}>
+                {item.refusal ? 'Refused · ' : ''}Saved policy on {item.worker_name}: {label(item.preference)} ({item.reason})
                 {item.refusal ? ` · ${item.refusal}` : ''}</Text>)}
           </li>)}
         </ul>}

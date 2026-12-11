@@ -111,7 +111,9 @@ for (const viewport of [{ name: 'desktop', width: 1672, height: 941 }, { name: '
     const section = (await openSettings(page, 'live')).getByRole('region', { name: 'Execution and verification' });
     const repositories = section.getByRole('list', { name: 'Repository verification' });
     await expect(repositories).toContainText('Saved policy on studio-mac: Automatic (organization default auto)');
-    const refusal = repositories.getByRole('alert');
+    // A would-be refusal is a visible label, not an alert: rows are state, not events to announce on load.
+    await expect(repositories.getByRole('alert')).toHaveCount(0);
+    const refusal = repositories.getByText(/^Refused · /);
     await expect(refusal).toHaveCount(1);
     await expect(refusal).toContainText('Saved policy on studio-mac: Isolated VM (repository isolated_vm)');
     await expect(refusal).toContainText('can verify this repository only in: host_confined');
