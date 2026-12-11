@@ -134,3 +134,21 @@ func TestVerificationEnvironmentsReportsWhatThisWorkerCanVerifyIn(t *testing.T) 
 		t.Fatalf("project on the wire = %s, %v", wire, err)
 	}
 }
+
+// #873: the worker reports what its operator-declared verify groups require, so the control plane can refuse a policy
+// that cannot meet them before a producer runs. Plain verify commands declare nothing.
+func TestVerificationRequirementsReportTheDeclaredGroups(t *testing.T) {
+	config := &workerConfig{Repositories: map[string]repositoryConfig{
+		"github.com/acme/groups": {VerifyGroups: []verifyGroup{{Name: "lint", Commands: [][]string{{"true"}}},
+			{Name: "tests", Commands: [][]string{{"true"}}, Requires: []string{requirementLoopbackListener}},
+			{Name: "e2e", Commands: [][]string{{"true"}}, Requires: []string{requirementLoopbackListener}}}},
+		"github.com/acme/plain": {Verify: [][]string{{"true"}}},
+	}}
+	if got := config.verificationRequirements("github.com/acme/groups"); !slices.Equal(got,
+		[]string{workerapi.VerificationRequirementLoopbackListener}) {
+		t.Fatalf("declared requirements = %q", got)
+	}
+	if got := config.verificationRequirements("github.com/acme/plain"); len(got) != 0 {
+		t.Fatalf("plain verify commands declared %q", got)
+	}
+}
