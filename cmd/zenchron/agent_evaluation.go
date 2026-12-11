@@ -65,7 +65,7 @@ func outcomeOf(run agentRun) (runOutcome, bool) {
 	}
 	outcome := runOutcome{Repository: run.Repository, Provider: run.Provider, ProviderVersion: run.ProviderVersion,
 		Role: runRole(run), Status: run.Status, TerminationReason: run.TerminationReason, Verification: run.Verification,
-		Attempts: run.Attempts, Usage: run.Usage, SettledAt: run.UpdatedAt}
+		Attempts: run.Attempts, Usage: run.totalUsage(), SettledAt: run.UpdatedAt}
 	if run.Profile != nil {
 		outcome.Model = run.Profile.Model
 		outcome.Provider = cmp.Or(outcome.Provider, run.Profile.Provider)

@@ -1,0 +1,51 @@
+package main
+
+import "github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
+
+// recordAttemptUsage keeps what the provider reported for the open attempt, so a later attempt's report does not
+// replace it (#276).
+func (item *agentRun) recordAttemptUsage(usage *workerapi.Usage) {
+	if last := len(item.AttemptLog) - 1; usage != nil && last >= 0 && item.AttemptLog[last].FinishedAt == nil {
+		reported := *usage
+		item.AttemptLog[last].Usage = &reported
+	}
+}
+
+// totalUsage is the run's usage over every attempt that reported some. Cached input and cost are known only when
+// every reporting attempt reported them; otherwise they are unknown, never a partial sum. Runs recorded before
+// attempts kept usage fall back to the run's last reported usage.
+func (item agentRun) totalUsage() *workerapi.Usage {
+	var total *workerapi.Usage
+	cachedKnown, costKnown := true, true
+	for _, attempt := range item.AttemptLog {
+		usage := attempt.Usage
+		if usage == nil {
+			continue
+		}
+		if total == nil {
+			total = &workerapi.Usage{CachedInputTokens: new(int64), CostUSD: new(float64)}
+		}
+		total.InputTokens += usage.InputTokens
+		total.OutputTokens += usage.OutputTokens
+		if usage.CachedInputTokens == nil {
+			cachedKnown = false
+		} else {
+			*total.CachedInputTokens += *usage.CachedInputTokens
+		}
+		if usage.CostUSD == nil {
+			costKnown = false
+		} else {
+			*total.CostUSD += *usage.CostUSD
+		}
+	}
+	if total == nil {
+		return item.Usage
+	}
+	if !cachedKnown {
+		total.CachedInputTokens = nil
+	}
+	if !costKnown {
+		total.CostUSD = nil
+	}
+	return total
+}

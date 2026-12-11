@@ -141,6 +141,7 @@ func (store *agentRunStore) applyResult(item *agentRun, workerID string, input w
 		// #73: no implementation was judged, so the run's earlier result, commit and diff stay as they were, and it
 		// waits in the queue while the worker holds the provider unready.
 		item.LeaseUntil, item.UpdatedAt = time.Time{}, now
+		item.recordAttemptUsage(input.Usage)
 		item.closeAttempt(now, input.Status, input.TerminationReason)
 		item.interruptedByInfrastructure()
 		return 0, ""
@@ -187,6 +188,7 @@ func (store *agentRunStore) applyResult(item *agentRun, workerID string, input w
 	if last := len(item.AttemptLog) - 1; last >= 0 && item.AttemptLog[last].FinishedAt == nil {
 		item.AttemptLog[last].Phases, item.AttemptLog[last].VerificationEnvironment = input.Phases, input.VerificationEnvironment
 	}
+	item.recordAttemptUsage(input.Usage)
 	item.closeAttempt(now, input.Status, input.TerminationReason)
 	return 0, ""
 }

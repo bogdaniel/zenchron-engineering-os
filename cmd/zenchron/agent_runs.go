@@ -188,6 +188,8 @@ type agentRunAttempt struct {
 	Phases []workerapi.AttemptPhase `json:"phases,omitempty"`
 	// VerificationEnvironment is where the attempt's verification ran, as its worker reported it (#873).
 	VerificationEnvironment *workerapi.VerificationEnvironment `json:"verification_environment,omitempty"`
+	// Usage is what the provider reported for this attempt alone (#276). The run's Usage is only its latest attempt's.
+	Usage *workerapi.Usage `json:"usage,omitempty"`
 }
 
 // publicAgentRun removes the fields that are only needed to build the worker command.
