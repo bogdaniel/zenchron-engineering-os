@@ -6,7 +6,7 @@
 # Usage, from the repository root: scripts/build-verification-image.sh <images directory>
 set -eu
 
-VERSION=3
+VERSION=4
 DISK_SIZE=4g
 IMAGES=${1:?usage: scripts/build-verification-image.sh <images directory>}
 DOWNLOADS=$IMAGES/downloads
@@ -65,6 +65,8 @@ if ! grep -q '"done":true' "$BUILD/prepare.log"; then
 	exit 1
 fi
 echo "$GO_VERSION" > "$BUILD/go-version"
+# The worker checks a candidate's engines.node against this (#870).
+echo "${NODE#node-}" | cut -d- -f1 > "$BUILD/node-version"
 {
 	echo "zenchron-verify-$VERSION built $(date -u +%Y-%m-%dT%H:%M:%SZ) by $(vfkit --version)"
 	echo "guest init built by $(go version)"
