@@ -148,3 +148,35 @@ All final-review findings were low severity; every verdict was accept. In this s
 1.9–2.6× the wall time and 2.6–2.9× the input tokens, with equal acceptance. It did not show a quality gain on these
 three cases. n=3 cannot support leverage claims beyond these cases, and the single-run knowledge-reuse result
 (direct arm shipped an auth bypass) is not repeated here.
+
+## Repeated series (2026-12-11, n=3 per arm, #880 milestone baseline)
+
+Raw records: `benchmarks/results/2026-12-11-series/` (18 files). The 2026-12-09 series above is unchanged, and it
+remains the comparison point for the #880 targets.
+
+Methodology: the same as 2026-12-09, but run with Zenchron built from main `55f4ea9c` (the records' `base_commit` is
+the fixture repository's base, not the Zenchron revision), with the same fixture, cases, drivers and codex-cli
+0.173.0. That base includes #879–#898 (stage timing, provider interruption, backlog, verification policy). None of
+those changes is a token or invocation reduction: #54 and #57 had not landed. The independent Claude final review was
+**not** run for this series, so `final_review_findings` is unknown here.
+
+| Case | Arm | n | Acceptance | Wall s, median (min–max) | Input tokens, median (min–max) | Fresh input (input − cached) | Agent runs |
+|---|---|---|---|---|---|---|---|
+| small-fix | direct | 3 | 3/3 | 35 (34–42) | 117800 (117700–138290) | 26308 (13746–27816) | 1 (1,1,1) |
+| small-fix | governed | 3 | 3/3 | 118 (96–140) | 543154 (501467–589767) | 109383 (100699–147378) | 4 (4,4,4) |
+| coupled-change | direct | 3 | 3/3 | 65 (62–96) | 236617 (211204–285167) | 27465 (17391–38276) | 1 (1,1,1) |
+| coupled-change | governed | 3 | 3/3 | 157 (151–160) | 647947 (643086–820661) | 107147 (97550–116277) | 4 (4,4,4) |
+| security-change | direct | 3 | 3/3 | 67 (48–73) | 211486 (190416–253257) | 46921 (31568–53150) | 1 (1,1,1) |
+| security-change | governed | 3 | 3/3 | 138 (133–281) | 637971 (593122–843191) | 111842 (98835–183095) | 4 (7,4,4) |
+
+Reading against the #880 targets (−30% governed time, −40% fresh input tokens, −25% avoidable invocations, each
+compared with 2026-12-09):
+- **Governed wall time:** −8%, 0% and −10% by median. The target is **not met**.
+- **Governed fresh input:** +36%, +52% and +73% by median. The **target is not met**, and the change cannot be
+  attributed to Zenchron. The direct arm, which Zenchron does not touch, also rose by +49%, +95% and +91%. Provider-side
+  caching changed between the two dates, so absolute fresh-token figures across dates are not comparable. Only the
+  ratio within one date is.
+- **Invocations:** unchanged, 4 per governed run. One security-change sample needed 7 runs because of a remediation
+  round. There is no reduction.
+- **Ratios within the date:** governed versus direct, the governed arm took 2.1–3.4× the wall time and 4.2×, 3.9× and
+  2.4× the fresh input. The unfavorable 2026-12-09 and #815 results stand.
