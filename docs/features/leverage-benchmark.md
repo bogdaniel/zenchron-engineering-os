@@ -199,7 +199,8 @@ Reading against the #880 targets, comparing the same day so caching is held cons
 - **Model invocations:** −33%. Producer, review and integrated review become producer and review; the integrate run
   calls no model. The −25% target is met for these cases.
 - **Governed time:** the −30% target is met on two of three cases. Small-fix reached −18%.
-- **Fresh input:** −34% to −40%. The −40% target is met only on small-fix.
+- **Fresh input:** −33.9%, −39.4% and −39.6%. The −40% target is **not met** on any case, though small-fix is within
+  half a point of it.
 
 The saving comes from one fewer reviewer invocation of identical code. Reviews are not otherwise faster or smaller.
 Plans with integrate acceptance, confirmed requirements or a moved base still run the second review and get no saving.
