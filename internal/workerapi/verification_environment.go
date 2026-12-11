@@ -24,12 +24,23 @@ type VerificationEnvironment struct {
 	Image     string `json:"image,omitempty"`
 	CPUs      int    `json:"cpus,omitempty"`
 	MemoryMiB int    `json:"memory_mib,omitempty"`
+	// HostGroups and VMGroups name the operator's verify groups each side ran, for a mixed run only (#873). Group
+	// names are worker.json identifiers; commands are never reported.
+	HostGroups []string `json:"host_groups,omitempty"`
+	VMGroups   []string `json:"vm_groups,omitempty"`
 }
+
+// maxVerificationGroupsReported bounds the group names one side of a mixed run reports.
+const maxVerificationGroupsReported = 32
 
 // Valid reports whether a reported environment is well formed.
 func (environment VerificationEnvironment) Valid() bool {
 	if environment.Platform == "" || len(environment.Platform) > maxVerificationPlatformBytes ||
 		!validImageName(strings.ReplaceAll(environment.Platform, "/", "_")) {
+		return false
+	}
+	if environment.Kind != VerificationEnvironmentMixed && (environment.HostGroups != nil || environment.VMGroups != nil) ||
+		!validGroupNames(environment.HostGroups) || !validGroupNames(environment.VMGroups) {
 		return false
 	}
 	switch environment.Kind {
@@ -40,6 +51,24 @@ func (environment VerificationEnvironment) Valid() bool {
 		return environment.Image == "" && environment.CPUs == 0 && environment.MemoryMiB == 0
 	}
 	return false
+}
+
+// validGroupNames accepts at most maxVerificationGroupsReported verify group names in worker.json's syntax.
+func validGroupNames(names []string) bool {
+	if len(names) > maxVerificationGroupsReported {
+		return false
+	}
+	for _, name := range names {
+		if name == "" || len(name) > 40 || name[0] == '-' {
+			return false
+		}
+		for _, character := range name {
+			if !(character == '-' || character >= '0' && character <= '9' || character >= 'a' && character <= 'z') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // validImageName accepts the characters reportedImageName produces.

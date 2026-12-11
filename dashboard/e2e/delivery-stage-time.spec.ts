@@ -75,9 +75,10 @@ test('delivery report shows a mixed host and VM verification', async ({ page }) 
     key: 'integrate', kind: 'integrate', agent_name: '', state: 'completed', run_ids: ['66'.repeat(16)], attempts: 1,
     providers: ['zenchron-merge'], executions: [{ run_id: '66'.repeat(16), updated_at: now, status: 'succeeded', attempts: 1,
       verification: 'passed', verification_environment: { kind: 'mixed', platform: 'darwin/arm64',
-        image: 'zenchron-verify-3', cpus: 2, memory_mib: 2048 } }] }]);
+        image: 'zenchron-verify-3', cpus: 2, memory_mib: 2048, host_groups: ['lint', 'unit'], vm_groups: ['journey'] } }] }]);
   await expect(report.locator('.objective-delivery-run')).toContainText(
-    'Verification ran on the host, confined, and in an isolated VM · zenchron-verify-3 · darwin/arm64');
+    'Verification ran on the host, confined, and in an isolated VM · zenchron-verify-3 · darwin/arm64'
+    + ' · host: lint, unit · VM: journey');
 });
 
 // #54: a review reused for an identical integrated tree is counted apart from the review runs.

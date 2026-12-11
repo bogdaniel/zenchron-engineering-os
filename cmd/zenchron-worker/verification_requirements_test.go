@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -111,6 +112,11 @@ func TestVerifyGroupsSplitBetweenHostAndOneVMSession(t *testing.T) {
 		if err != nil || len(split.host) != 2 || len(split.vm) != 1 || split.machine != vm ||
 			split.environment().Kind != workerapi.VerificationEnvironmentMixed {
 			t.Fatalf("auto split = %#v, %v", split, err)
+		}
+		// Mixed evidence names which groups ran where (#873), and is valid on the wire.
+		if environment := split.environment(); !slices.Equal(environment.HostGroups, []string{"lint", "unit"}) ||
+			!slices.Equal(environment.VMGroups, []string{"journey"}) || !environment.Valid() {
+			t.Fatalf("mixed placement = %+v", environment)
 		}
 		if movedErr != nil || len(moved.host) != 1 || len(moved.vm) != 2 {
 			t.Fatalf("a group the repository moves up = %#v, %v", moved, movedErr)

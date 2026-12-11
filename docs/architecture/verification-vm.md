@@ -246,7 +246,10 @@ flowchart LR
   - Host groups always run confined: on a platform without the verification sandbox (Linux today) grouped
     verification is refused, so a `mixed` report always means a confined host part.
   - A plain `verify` keeps its earlier meaning: Auto uses the configured VM for all of it.
-  - A run that used both reports `verification_environment.kind = mixed`.
+  - A run that used both reports `verification_environment.kind = mixed`, with `host_groups` and `vm_groups`
+    naming the worker.json verify groups each side ran. Commands are never reported; the control plane refuses names
+    outside the group syntax, more than 32 per side, or placement on a non-mixed attempt. The run evidence and the
+    delivery report show the placement. Verify with `go test ./cmd/zenchron -run TestMixedVerificationPlacement`.
   - The host and VM parts each get the verification timeout. `ponytail:` one budget per environment; share one if
     total verification time matters.
 - **Product defaults (#873).** The policy also holds a default per product. Precedence for a repository:

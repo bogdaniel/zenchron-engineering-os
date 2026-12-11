@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -108,5 +109,39 @@ func TestLastVerificationEnvironmentBelongsToTheLastAttempt(t *testing.T) {
 	}
 	if got := lastVerificationEnvironment(agentRun{}); got != nil {
 		t.Fatalf("no attempts = %#v", got)
+	}
+}
+
+// #873: a mixed attempt names which verify groups ran on the host and which in the VM; names outside worker.json's
+// group syntax, too many names, or placement on a non-mixed attempt are refused.
+func TestMixedVerificationPlacementIsPersistedAndValidated(t *testing.T) {
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	run := harness.createIssueRun()
+	harness.claim()
+	unpublished := strings.Replace(pushedResult, `"branch_pushed":true`, `"branch_pushed":false`, 1)
+	with := func(environment string) string {
+		return strings.Replace(unpublished, `"attempts":1`, `"attempts":1,"verification_environment":`+environment, 1)
+	}
+	mixed := func(host, vm string) string {
+		return `{"kind":"mixed","platform":"darwin/arm64","image":"zenchron-verify-3","cpus":2,"memory_mib":2048,` +
+			`"host_groups":` + host + `,"vm_groups":` + vm + `}`
+	}
+	for name, environment := range map[string]string{
+		"command text": mixed(`["go test ./..."]`, `["journey"]`),
+		"path":         mixed(`["lint"]`, `["../etc"]`),
+		"too many":     mixed(`[`+strings.Repeat(`"g",`, 32)+`"g"]`, `["journey"]`),
+		"not mixed":    `{"kind":"isolated_vm","platform":"darwin/arm64","image":"zenchron-verify-3","cpus":2,"memory_mib":2048,"vm_groups":["journey"]}`,
+	} {
+		if _, status := harness.finish(run.ID, with(environment)); status != http.StatusBadRequest {
+			t.Errorf("%s: HTTP %d, want 400", name, status)
+		}
+	}
+	if _, status := harness.finish(run.ID, with(mixed(`["lint","unit"]`, `["journey"]`))); status != http.StatusOK {
+		t.Fatalf("finish = HTTP %d", status)
+	}
+	stored, _ := harness.store.get(run.ID)
+	if environment := stored.AttemptLog[0].VerificationEnvironment; environment == nil ||
+		!slices.Equal(environment.HostGroups, []string{"lint", "unit"}) || !slices.Equal(environment.VMGroups, []string{"journey"}) {
+		t.Fatalf("attempt environment = %#v", environment)
 	}
 }

@@ -18,7 +18,8 @@ export const runEvidenceFields = {
     attempt: z.number(), worker_id: z.string(), started_at: z.string(), finished_at: z.string().optional(),
     status: z.string().optional(), termination_reason: z.string().optional(), commit_sha: z.string().optional(),
     verification_environment: z.object({ kind: z.string(), platform: z.string(), image: z.string().optional(),
-      cpus: z.number().optional(), memory_mib: z.number().optional() }).optional(),
+      cpus: z.number().optional(), memory_mib: z.number().optional(), host_groups: z.array(z.string()).optional(),
+      vm_groups: z.array(z.string()).optional() }).optional(),
   })).optional(),
   // Reported by GitHub webhooks for the run's published commit and pull request.
   checks: z.array(z.object({
@@ -104,14 +105,16 @@ const shortCommit = (value: string | undefined) => (value ? value.slice(0, 12) :
 
 // verificationEnvironmentLabel says where an attempt's verification ran, as its worker reported it (#873).
 export function verificationEnvironmentLabel(environment: { kind: string; platform: string; image?: string; cpus?: number;
-  memory_mib?: number }) {
+  memory_mib?: number; host_groups?: string[]; vm_groups?: string[] }) {
   if (environment.kind === 'isolated_vm') {
     return `Verification ran in an isolated VM · ${environment.image ?? 'unknown image'} · ${environment.cpus ?? '?'} CPUs, `
       + `${environment.memory_mib ?? '?'} MiB · ${environment.platform}`;
   }
   if (environment.kind === 'mixed') {
+    const placement = environment.host_groups?.length && environment.vm_groups?.length
+      ? ` · host: ${environment.host_groups.join(', ')} · VM: ${environment.vm_groups.join(', ')}` : '';
     return `Verification ran on the host, confined, and in an isolated VM · ${environment.image ?? 'unknown image'} · `
-      + `${environment.platform}`;
+      + `${environment.platform}${placement}`;
   }
   if (environment.kind === 'host_confined') return `Verification ran on the host, confined · ${environment.platform}`;
   if (environment.kind === 'host_unconfined') return `Verification ran on the host without confinement · ${environment.platform}`;

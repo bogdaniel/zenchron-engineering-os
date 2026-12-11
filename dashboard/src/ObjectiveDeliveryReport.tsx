@@ -17,7 +17,8 @@ const executionSchema = z.object({
   verification: z.string().optional(), publication: z.string().optional(), pull_request_url: z.string().optional(),
   failure_recorded: z.boolean().optional(),
   verification_environment: z.object({ kind: z.string(), platform: z.string(), image: z.string().optional(),
-    cpus: z.number().optional(), memory_mib: z.number().optional() }).optional(),
+    cpus: z.number().optional(), memory_mib: z.number().optional(), host_groups: z.array(z.string()).optional(),
+    vm_groups: z.array(z.string()).optional() }).optional(),
   verification_policy: z.string().optional(),
 });
 export const reportSchema = z.object({
