@@ -113,6 +113,8 @@ execution-efficiency audit behind it, the
 [Verification-only VM investigation](docs/architecture/verification-vm.md) for why verification is not yet VM-isolated, and the
 [Control plane roadmap](docs/architecture/roadmap.md) for delivery phases and acceptance evidence.
 
+For the proposed shared execution architecture covering external CLI agents, native API agents and context optimization, see [Shared Agent Harness — target architecture](docs/architecture/shared-agent-harness.md).
+
 ## Focused checks
 
 ```sh
