@@ -7,6 +7,18 @@ type Policy = { settings: { revision: number } };
 const readPolicy = (page: Page) => page.evaluate(async () =>
   (await fetch('/api/v1/verification-settings')).json()) as Promise<Policy>;
 
+// Specs share one control plane: each test leaves the default policy behind, so a later spec's page (and its
+// screenshots) never depends on which policy this spec saved last.
+test.afterEach(async ({ page }) => {
+  await page.evaluate(async () => {
+    const current = await (await fetch('/api/v1/verification-settings')).json();
+    const response = await fetch('/api/v1/verification-settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expected_revision: current.settings.revision, vm_enabled: true, default_preference: 'auto',
+        products: {}, repositories: {} }) });
+    if (!response.ok) throw new Error(`restore the default verification policy: HTTP ${response.status}`);
+  });
+});
+
 // #873: the Live verification policy is saved with a revision, survives reload, refuses a stale save, never offers a VM
 // while VMs are disabled, and Mock mode neither reads nor changes it.
 async function openSettings(page: Page, mode: 'live' | 'mock') {
