@@ -106,6 +106,8 @@ flowchart LR
 - One rule decides which providers can run, in the dashboard as in the control plane (`src/executionProviders.ts`
   mirrors `workerapi.ExecutableProvider`). It covers queueing, agent and workflow eligibility, and planner choice, so a
   `local:<name>` profile is no longer called "no CLI adapter".
+- The Agents page and the workflow builder show a `local:<name>` profile as unable to review, as routing decides:
+  a review runs Git and checks, and a native endpoint runs no commands.
 - Verified by `npm run test:e2e -- e2e/native-endpoints.spec.ts` at 1672×941 and 390×844 (no horizontal overflow;
   screenshots inspected).
 
