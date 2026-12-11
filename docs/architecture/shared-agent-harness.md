@@ -2,8 +2,15 @@
 
 **Status: proposed target architecture, not an implementation inventory.** This extends the existing
 [backend architecture](backend-architecture.md), [objective orchestration](../features/objective-orchestration.md)
-and [adaptive execution](adaptive-execution.md). Inventory baseline: PR #908 base `6e87a9d4`. Native API
+and [adaptive execution](adaptive-execution.md). Inventory baseline: main `5644e006` (2026-12-11), not the PR branch base. Native API
 execution and runtime optimization are proposed extensions, not authorization to enable paid providers.
+
+## Reading the architecture
+
+- [Current architecture](current-engineering-architecture.md) describes the inspected implementation and local deployment.
+- This document describes the target logical architecture; capability-dependent links and future capabilities do not imply production readiness.
+- [Migration and completion](architecture-migration.md) reconciles the target with existing issues, delivered slices and acceptance gates. Epic [#880](https://github.com/bogdaniel/zenchron-engineering-os/issues/880) remains the milestone progress owner; the reconciliation is a dated snapshot, not another live tracker.
+- [PR #902](https://github.com/bogdaniel/zenchron-engineering-os/pull/902) proposes the authoritative ownership map and AGENTS.md ownership rule. Once adopted, reference its map instead of maintaining competing registries; until then existing contracts and AGENTS.md govern.
 
 ## Architectural laws
 
@@ -54,11 +61,16 @@ flowchart TD
     subgraph PRODUCT["Product and experience"]
         UI["Unified Dashboard: Live / Mock"]
         PW["Product Workspace"]
-        REQ["Stories and Requirements"]
+        PE["Product Engineering Environment — scoped projection"]
+        REQ["Stories / discovery / versioned requirements"]
+        IMPACT["Requirement impact and revision decisions"]
+        TEAM["Product configuration, team and repository bindings"]
         OBJ["Objectives / Tasks / Subtasks"]
         BACKLOG["Roadmap and approved backlog"]
-        UI --> PW
+        UI --> PW --> PE
+        PE --> TEAM
         PW --> REQ --> OBJ --> BACKLOG
+        REQ --> IMPACT
     end
     subgraph CONTROL["Existing engineering control plane"]
         ELIG["Dependency and eligibility reconciliation"]
@@ -67,6 +79,8 @@ flowchart TD
         PLAN["Adaptive Planner"]
         COMPILE["Workflow compiler / plan normalization"]
         VALID["Policy, scope and plan admission"]
+        DEC["Authorized decisions and delegation"]
+        CAPACITY["Capacity, dependency holds and backpressure"]
         WG["Approved WorkGraph"]
         SCHED["Existing scheduler and reconciliation"]
         RUNS["Durable runs, leases, attempts and recovery"]
@@ -77,6 +91,8 @@ flowchart TD
         PLAN --> COMPILE --> VALID --> WG
         WG <--> SCHED
         SCHED <--> RUNS
+        CAPACITY --> SCHED
+        DEC --> VALID
     end
     subgraph SHARED["Shared engineering services"]
         REPO["Repository intelligence"]
@@ -85,6 +101,9 @@ flowchart TD
         CTX["Authoritative Context Compiler"]
         PACK["Revision-bound ContextPack"]
         REG["Agent registry and routing"]
+        PERSONA["Personas, profiles and versioned instruction packs"]
+        POLICY["Engineering / context policy and independence"]
+        TRUST["Context trust, provenance and framing"]
         ACCOUNT["Provider account and model bindings"]
         BUDGET["Budget and cost accounting"]
         MSG["Typed message admission"]
@@ -93,7 +112,9 @@ flowchart TD
         REPO --> CTX
         KNOW --> CTX
         LEARN --> KNOW
-        CTX --> PACK
+        TRUST --> CTX --> PACK
+        POLICY --> CTX
+        PERSONA --> REG
         ACCOUNT --> REG
         BUDGET --> REG
         MSG --> INBOX --> CTX
@@ -145,9 +166,13 @@ flowchart TD
         GIT["Git and candidate management"]
         CACHE["Scoped artifact / dependency caches"]
         RAW["Protected execution evidence"]
+        STATE["Canonical state and archive lifecycle"]
+        ART["Scoped artifacts and derivative caches"]
         BROKER --> SANDBOX --> WS --> GIT
         BROKER --> RAW
         GIT --> CACHE
+        RAW --> ART
+        STATE --> ART
     end
     subgraph DELIVERY["Shared assurance and delivery"]
         PRODUCED["Producer candidates"]
@@ -159,16 +184,17 @@ flowchart TD
         ENV{"Eligible verification environment"}
         HOST["Host-confined checks"]
         VM["Isolated VM checks"]
-        GATE{"Valid final evidence?"}
+        GATE{"All required final assurance valid?"}
         AUTH{"Current publication authorization?"}
         WAIT["Await authorized decision"]
         PUB["Governed PR publication"]
         EXT["External review and CI"]
-        MERGE["External merge authority"]
+        MERGE["Separate merge authority — person / bounded delegate"]
         TRUSTED["Merged revision and delivery reconciliation"]
         SELF{"Zenchron self-change?"}
         ADOPT["Trusted build and successor adoption"]
-        DONE["Authorized delivery acceptance"]
+        DELIVERED["Reconciled engineering delivery"]
+        DONE["Separate person-only business acceptance"]
         PRODUCED --> MID --> INTEGRATE --> FINAL
         FINAL --> REVIEW --> GATE
         FINAL --> VERIFY --> ENV
@@ -179,23 +205,39 @@ flowchart TD
         AUTH -->|No| WAIT
         WAIT -->|Authorized| AUTH
         EXT -->|Accepted and required checks pass| MERGE --> TRUSTED
+        TRUSTED --> DELIVERED --> DONE
         TRUSTED --> SELF
-        SELF -->|Yes| ADOPT --> DONE
-        SELF -->|No| DONE
+        SELF -->|Yes| ADOPT
+    end
+    subgraph INTEGRATIONS["External integration and event reconciliation"]
+        GH["GitHub connector — repos / issues / PRs"]
+        EVENTS["Authenticated webhooks and exact-head CI / review observations"]
+        SYNC["Idempotent issue, review and delivery reconciliation"]
+        GH <--> EVENTS
+        EVENTS --> SYNC
     end
     subgraph OBS["Shared observability and evaluation"]
         TELEMETRY["Provider / tool / execution observations"]
+        USAGE["Attempt-level usage and phase measurements"]
+        SAVINGS["Context savings / cache / quality metrics"]
         EVAL["Agent, model and workflow evaluation"]
         BENCH["Comparable benchmarks"]
         DEFECT["Post-merge defects"]
         REPORT["Delivery reports"]
-        TELEMETRY --> EVAL --> BENCH
+        TELEMETRY --> USAGE --> EVAL --> BENCH
+        TELEMETRY --> SAVINGS --> EVAL
         EVAL --> REPORT
         DEFECT --> EVAL
     end
     BACKLOG --> ELIG
     OBJ --> CTX
+    IMPACT --> VALID
+    IMPACT --> WG
+    TEAM --> SELECT
+    POLICY --> VALID
     VALID --> CTX
+    REG --> CAPACITY
+    BUDGET --> CAPACITY
     REG --> PORT
     RUNS --> PORT
     PACK --> OPT
@@ -207,16 +249,24 @@ flowchart TD
     BRIDGE --> RAW
     BRIDGE --> MSG
     INBOX --> WG
+    INBOX --> DEC
+    TRUST --> OPT
     RAW --> OPT
     RAW --> REVIEW
     GIT --> PRODUCED
     VERIFY --> RAW
+    RUNS --> STATE
+    WG --> STATE
+    STATE --> PE
+    PUB --> GH
+    SYNC --> EXT
+    SYNC --> TRUSTED
     GATE -->|Invalid evidence or finding| MSG
     EXT -->|Actionable finding| MSG
     SESSION --> TELEMETRY
     TRANSPORT --> TELEMETRY
     GATE --> TELEMETRY
-    TELEMETRY --> BUDGET
+    USAGE --> BUDGET
     TELEMETRY --> AUDIT
     TRUSTED --> DEFECT
     EVAL --> LEARN
@@ -224,7 +274,8 @@ flowchart TD
     EVAL --> SELECT
     EVAL --> OPT
     REPORT --> UI
-    DONE --> ELIG
+    DELIVERED --> ELIG
+    ADOPT --> ELIG
     classDef product fill:#1e3a8a,stroke:#60a5fa,color:#fff
     classDef control fill:#4c1d95,stroke:#a78bfa,color:#fff
     classDef shared fill:#164e63,stroke:#22d3ee,color:#fff
@@ -232,20 +283,108 @@ flowchart TD
     classDef infra fill:#334155,stroke:#94a3b8,color:#fff
     classDef delivery fill:#78350f,stroke:#fbbf24,color:#fff
     classDef obs fill:#831843,stroke:#f472b6,color:#fff
-    class UI,PW,REQ,OBJ,BACKLOG product
-    class ELIG,SELECT,WF,PLAN,COMPILE,VALID,WG,SCHED,RUNS control
-    class REPO,KNOW,LEARN,CTX,PACK,REG,ACCOUNT,BUDGET,MSG,INBOX,AUDIT shared
+    class UI,PW,PE,REQ,IMPACT,TEAM,OBJ,BACKLOG product
+    class ELIG,SELECT,WF,PLAN,COMPILE,VALID,DEC,CAPACITY,WG,SCHED,RUNS control
+    class REPO,KNOW,LEARN,CTX,PACK,REG,PERSONA,POLICY,TRUST,ACCOUNT,BUDGET,MSG,INBOX,AUDIT shared
     class PORT,CAPS,SESSION,OPT,FILTER,BRIDGE,CODEX,CLAUDE,OTHER,LOOP,TRANSPORT,OPENAI,ANTHROPIC,GOOGLE,LOCAL harness
-    class CRED,BROKER,SANDBOX,WS,GIT,CACHE,RAW infra
-    class PRODUCED,MID,INTEGRATE,FINAL,REVIEW,VERIFY,ENV,HOST,VM,GATE,AUTH,WAIT,PUB,EXT,MERGE,TRUSTED,SELF,ADOPT,DONE delivery
-    class TELEMETRY,EVAL,BENCH,DEFECT,REPORT obs
+    class CRED,BROKER,SANDBOX,WS,GIT,CACHE,RAW,STATE,ART,GH,EVENTS,SYNC infra
+    class PRODUCED,MID,INTEGRATE,FINAL,REVIEW,VERIFY,ENV,HOST,VM,GATE,AUTH,WAIT,PUB,EXT,MERGE,TRUSTED,SELF,ADOPT,DELIVERED,DONE delivery
+    class TELEMETRY,USAGE,SAVINGS,EVAL,BENCH,DEFECT,REPORT obs
 ```
 
-The diagram depicts logical dependencies, not a fixed sequence of model calls. Final assurance includes guarded
-review reuse. Final verification remains mandatory; different authorized check groups may need different
-environments. Authority waits, provider failures and stale evidence are explicit states.
+The diagram depicts logical dependencies, not a fixed sequence of model calls. The final gate is conjunctive:
+all applicable review and verification evidence must be valid; a single incoming edge cannot satisfy it.
+Final assurance includes guarded review reuse. Final verification remains mandatory; different authorized check
+groups may need different environments (including mixed host/VM). Authority waits, provider failures and stale
+evidence are explicit states. Delivery and business acceptance are distinct; a self-change additionally needs
+trusted successor adoption before claiming a completed self-building cycle. A GitHub merge observation alone
+is not sufficient to reconcile delivery. On current main, direct merges outside Zenchron are not reconciled
+as governed delivery; any future extension requires an explicit authority/evidence contract.
 
-## Authoritative ownership and persistence
+## Product engineering and change impact
+
+The Product Engineering Environment is a scoped projection over canonical records, not a second product or
+knowledge database (#274; release/incident references #559). Product configuration, team, design references,
+repositories, objectives, requirement coverage, decisions and delivery history feed the existing compiler,
+planner and dashboard.
+
+```mermaid
+flowchart TD
+    S["Client story and attachments"] --> D["Discovery and clarification"]
+    D --> R["Versioned requirement proposals"]
+    R --> H{"Authorized confirmation"}
+    H -->|Confirmed| O["Objective / Task / Subtask scope"]
+    O --> P["Pinned plan and WorkGraph"]
+    P --> C["Candidate and evidence"]
+    R -->|Proposed change| I["Requirement impact projection"]
+    I --> H
+    H -->|Confirmed change| X["Invalidate affected scope / evidence per existing rules"]
+    X --> P
+    C --> G["Regression obligations"]
+    G --> P
+```
+
+Impact analysis is read-only until an authorized revision decision; it must not invalidate work just because a
+proposal exists. Requirements, policy, source, workflow, persona and instruction revisions are pinned and
+rechecked at admission/dispatch as applicable. Withdrawn knowledge or incomplete dependencies can hold queued
+work; running work follows existing lifecycle rules. Extend existing story/objective/WorkGraph owners rather
+than introducing a separate change manager. See [Story Workspace](../features/story-workspace.md), [Objective v2](objective-v2-domain.md)
+and [regression obligations](../features/regression-obligations.md).
+
+## Cross-cutting governance, state and integrations
+
+Identity, repository grants, engineering policy, context policy, instruction packs, profiles, personas and
+delegations are different concepts. The policy owner compiles mandatory obligations and reviewer independence;
+persona and versioned instructions guide behavior; profiles describe eligibility; routing ranks or selects;
+the planner shapes work. None of those grants publication, merge or business acceptance authority. Human
+decision and delegation records remain the source of authority. Evidence corrections are append/supersede
+operations with actor, scope and exact candidate identity, not edits to history.
+
+Capacity is likewise shared: extend the existing scheduler, worker slots, dependency holds, run limits and
+budget owner. Represent provider readiness, independent verification capacity/backpressure (#282/#286), tool
+and request limits, and reservation/settlement without adding a second queue or resetting budgets. Hard API
+spend limits are proposed, not current CLI guarantees.
+
+Durable state, run/graph/plan/product archives, evidence and artifacts remain distinct from derived indexes,
+caches and read-only views. Keep access scope, immutable identity, completeness and restart semantics; missing
+archive evidence is not an empty history. See [run capacity and archive](../features/run-capacity-and-archive.md).
+A new protected evidence/artifact capability must extend these owners and explicitly define redaction, retention,
+access and invalidation; current records are not proof that all raw tool output is already captured.
+
+GitHub integration owns external repository/issue/PR operations, signed webhook admission, exact-head CI and
+review observations, idempotency, external finding routing and delivery reconciliation. The worker's Git
+credentials and the control plane's GitHub API credentials stay separate. See [GitHub webhooks](../features/github-webhooks.md),
+[GitHub review sync](../features/github-review-sync.md) and [delivery reconciliation](../features/delivery-reconciliation.md).
+
+## Future product lifecycle — beyond governed merge
+
+This is a product direction, not a committed implementation scope or permission to deploy anything. #559 covers
+only read-only authoritative release/incident references. Define contracts and issue owners before adding write
+capabilities or separate services.
+
+```mermaid
+flowchart TD
+    A["Verified / merged engineering candidate"] --> R["Release identity and approval"]
+    R --> E["Development / staging / production environment references"]
+    E --> D["Authorized deployment"]
+    D --> V["Deployment verification and health"]
+    V -->|Failure under policy| B["Authorized rollback"]
+    B --> V
+    V --> M["Application monitoring"]
+    M --> I["Incident investigation and evidence"]
+    I --> F["Product feedback / defect / change request"]
+    V --> C["Client feedback and acceptance"]
+    C --> F
+    F --> W["Product Workspace / requirements / backlog"]
+```
+
+Application monitoring is distinct from agent-run telemetry; trusted Zenchron successor updates are distinct
+from deployment of customer products. A merged PR proves neither deployment nor client acceptance. Future
+environment, release, observability and incident adapters must reuse existing identity, policy, evidence,
+budget and orchestration owners, with explicit external-system provenance. Do not invent a release or incident
+record when an authoritative source is missing.
+
+## Responsibility boundaries and persistence
 
 | Concern / canonical record | Owner or existing seam |
 | --- | --- |
@@ -265,7 +404,7 @@ environments. Authority waits, provider failures and stale evidence are explicit
 | Review, verification, publication and acceptance evidence | Existing assurance and authority services |
 | Usage observations, measurements and reporting | Existing telemetry, evaluation and dashboard projections |
 
-One owner does not require one physical database. Derivative indexes, caches and sessions reference canonical
+This table describes target responsibility boundaries, not an independent current owner registry. The map proposed in [#902](https://github.com/bogdaniel/zenchron-engineering-os/pull/902) should own the canonical mapping and retirement ledger once adopted. One owner does not require one physical database. Derivative indexes, caches and sessions reference canonical
 records, not a competing kernel database. Preserve immutable identity, revisions, access scope, provenance,
 bounded retention and archive rules; garbage collection must respect retained evidence and withdrawals.
 Schema migrations preserve historical identities, explicit unknowns and rollback compatibility. Missing required
@@ -331,6 +470,13 @@ credentials and spending bounds.
 
 ## Context optimization and evidence
 
+The trust boundary classifies policy, pinned contracts and authorized decisions separately from external
+repository/issue/comment text, agent-authored prose and tool results. The optimizer must preserve framing,
+provenance, access scope and authority distinctions through filtering and compaction; it never upgrades untrusted
+text to instruction authority. Extend the existing shared framing helper (`work_graph_untrusted.go`, #905) to
+the remaining ingress paths in #907. Framing is defense in depth, not a substitute for host enforcement. A
+typed message alone is not authorization.
+
 The existing Context Compiler selects and assembles mandatory and relevant engineering context: requirements,
 contracts, repository facts, findings, decisions, knowledge and regression obligations. The optimizer transforms
 authorized input and tool output by role/backend, not a second retrieval or memory system. Additional retrieval
@@ -351,6 +497,12 @@ Check scope and revisions on cache hits; never replay uncertain side effects. Do
 traffic or mutate private provider session stores. Provider-reported fresh/cached/output usage is separate from
 estimated byte/token savings and actual spend. Measure cache coverage, repeated context, request counts, latency,
 cost and accepted outcomes; fewer bytes alone do not prove savings.
+
+Native execution must enforce filesystem and tool isolation outside model prompts (#904, owned by #256).
+Keep the existing worker confinement and run-private roots; do not weaken the CLI isolation policy to reduce
+tokens. The measured Codex opening-message deny-glob overhead is documented in the final benchmark series;
+prove the native tool path passes the same adversarial isolation tests without embedding host policy text in
+the model request. This is a proposed native-harness acceptance gate, not implemented optimization.
 
 Native filters and optional **RTK OSS** are interchangeable presentation adapters, not enforcement mechanisms.
 The BUSL pipeline engine and proxy are outside this proposal. Pin and review dependencies and licenses before
@@ -399,13 +551,12 @@ its tree on publication. Otherwise run fresh independent review. No optimization
 Invalid/stale evidence returns to existing remediation/replanning. Missing publication authority is a durable wait,
 not a producer defect; revalidate evidence and authority after the wait. PR publication requires its own authority;
 external review and CI may produce typed exact-head findings for targeted remediation (#272). A corrected PR
-requires applicable fresh assurance. External merge authority remains separate. Only a trusted merged revision
+requires applicable fresh assurance. Separate merge authority remains with the authorized person or bounded delegate. Current delivery reconciliation requires a recorded governed merge; a direct GitHub merge is not currently reconciled as delivery. Business acceptance is a separate person-only decision. Only a trusted merged revision
 is eligible for successor adoption, and only for Zenchron self-changes. Delivery acceptance stays with its owner.
 
 Optional vfkit verification already exists on supported Apple-silicon macOS workers (#866), as recorded in
 [#815 acceptance](https://github.com/bogdaniel/zenchron-engineering-os/issues/815#issuecomment-7568585477).
-#873 owns broader Settings/project overrides, capability-based selection and actual environment evidence;
-#868–#872 track hardening. Do not claim equivalent Linux confinement without proof. Verification VM isolation
+Settings, product/repository overrides, selection, admission, mixed host/VM groups and environment evidence have delivered slices under #873 (#890–#898); remaining acceptance and #870/#872 hardening are open. #868, #869 and #871 are closed. Do not claim equivalent Linux confinement without proof. Verification VM isolation
 is distinct from agent isolation. A required unavailable environment fails closed, never silently unconfined.
 Persist candidate, environment/image/toolchain identity, selection reason, effective configuration and per-command
 results through shared verification evidence.
@@ -421,14 +572,14 @@ show substantial isolated/offline implementation but unfinished production accep
 
 | Historical capability | Integration decision |
 | --- | --- |
-| Native bounded model/tool loop and OpenAI/Anthropic/local adapters | Recover behind existing worker seam (#256, #294, #293); re-test security |
+| Native bounded model/tool loop and OpenAI/Anthropic/local adapters | Recover behind existing worker seam (#275, #256, #294, #293); re-test security (#904) |
 | Capability broker, file and command tools | Recover useful primitives through current worker enforcement; no parallel authority |
 | Context, intelligence, memory and routing modules | Consolidate useful algorithms into existing owners (#57, #276, #54) |
 | Storage and session artifacts | Adapt to scoped evidence/artifact contracts; no competing run store or journal |
 | Typed communication and admission tests | Extend current WorkGraph messaging (#271, #272) |
 | Historical scheduler, runtime and authority engine | Do not import; retain current canonical implementations |
 
-Imported #256/#293/#294 describe older module, file ownership and Gate A/B assumptions. Reconcile write scopes,
+Imported #256/#275/#293/#294 describe older module, file ownership and Gate A/B assumptions. Reconcile write scopes,
 dependencies, acceptance and component owners before implementing; preserve historical evidence and record a
 revised plan. Do not obey an old isolated-module mandate by constructing another context, memory or routing
 system. Reconcile #255 and #89 where relevant. The new OS intentionally removed a duplicate chat-completions
@@ -448,14 +599,14 @@ Keep CLI defaults and historical attempts unchanged. Do not create speculative p
 | Product Workspace, WorkGraph, workflow bindings, CLI lifecycle | Implemented slices; existing contracts authoritative | #619, #626, #270, #54 |
 | Adaptive planning, ContextPacks, knowledge, evaluation, targeted recovery | Implemented bounded slices; broader contracts and optimization remain to reconcile | #815, #57, #54, #276, #880 |
 | Review reuse | Implemented under current guards, not universal review elision | #54 |
-| Continuous backlog and successor loop | In progress; broader acceptance not established here | #59, #269, #880 |
-| Agent collaboration and external review | Existing handoffs/findings/decisions; reconcile remaining lifecycle | #271, #272 |
-| Provider readiness and recovery | Existing CLI lifecycle; complete cross-provider semantics separately | #73 |
-| Native API execution and capability negotiation | Proposed; historical offline evidence is not OS adoption | #256, #294, #293, #89 |
-| API accounts, credentials and monetary accounting | Proposed extensions; CLI cost may be unknown and reporting-only | #256, #293, #276, #277 |
-| Runtime optimization and optional RTK | Proposed capability-aware extension; ContextPacks alone do not prove savings | #276, #57 |
-| Verification | Optional macOS vfkit implemented; broader policy/evidence and hardening tracked | #866, #873, #868–#872 |
-| Benchmarks, defect evidence and UI | Existing #815 surfaces/corpus; continuous measurement and further Live views needed | #56, #880 |
+| Continuous backlog and successor loop | Bounded automatic proposal and delegated workflow execution implemented (#883); successor-linked live proof remains | #59, #269, #880 |
+| Agent collaboration and external review | Existing handoffs/findings/decisions, typed result-kind enforcement and partial framing; inline/edit/delete and remaining trust paths open | #271, #272, #887–#889, #907, PR #909 |
+| Provider readiness and recovery | Interruption requeue and eligible fallback delivered (#881/#896); full recovery acceptance remains | #73 |
+| Native API execution and capability negotiation | Proposed; historical offline evidence is not OS adoption | #256, #275, #294, #293, #89, #904 |
+| API accounts, credentials and monetary accounting | Proposed extensions; CLI cost may be unknown and reporting-only; #277 owns UX only | #256, #293, #276 (coordinate with existing accounting owner) |
+| Runtime optimization and optional RTK | ContextPacks and guarded review reuse delivered; runtime filtering/compaction and native isolation proposed; fresh-input target not met | #276, #57, #904 |
+| Verification | Optional macOS vfkit, policy/defaults, capability selection and mixed host/VM evidence delivered; acceptance and hardening remain | #866, #873, #870, #872 |
+| Benchmarks, defect evidence and UI | Existing #815 corpus/surfaces, attempt phase/usage and escaped-defect records; final benchmark series preserved; further acceptance tracked | #56, #880 |
 
 Issue references are reconciliation anchors, not assertions that imported issues are complete. Maintain the
 completion matrix in the owning issues; this documentation PR does not change their scope or state.
