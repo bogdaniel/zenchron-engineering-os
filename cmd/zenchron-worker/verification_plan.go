@@ -50,6 +50,8 @@ type verificationSplit struct {
 	vm   [][]string
 	// machine is the VM configuration when vm has commands.
 	machine *verificationVM
+	// hostGroups and vmGroups name the verify groups each side runs, for mixed evidence (#873).
+	hostGroups, vmGroups []string
 }
 
 // verificationPlanFor applies the policy's preference and the repository's declaration (#873) within this worker's
@@ -97,8 +99,10 @@ func (config *workerConfig) verificationPlanFor(repository, preference string, d
 		}
 		if inVM {
 			split.vm, split.machine = append(split.vm, group.Commands...), vm
+			split.vmGroups = appendGroupName(split.vmGroups, group.Name)
 		} else {
 			split.host = append(split.host, group.Commands...)
+			split.hostGroups = appendGroupName(split.hostGroups, group.Name)
 		}
 	}
 	// Host groups always run confined (#873 review): a platform without the verification sandbox refuses them, so
@@ -110,6 +114,14 @@ func (config *workerConfig) verificationPlanFor(repository, preference string, d
 		}
 	}
 	return split, nil
+}
+
+// appendGroupName adds a named verify group; plain verify commands have no name to report.
+func appendGroupName(names []string, name string) []string {
+	if name == "" {
+		return names
+	}
+	return append(names, name)
 }
 
 // environment says where a split verification ran (#873): the VM, the host, or both.
@@ -124,6 +136,7 @@ func (split verificationSplit) environment() *workerapi.VerificationEnvironment 
 		environment.MemoryMiB = cmp.Or(split.machine.MemoryMiB, defaultVMMemoryMiB)
 		if len(split.host) > 0 {
 			environment.Kind = workerapi.VerificationEnvironmentMixed
+			environment.HostGroups, environment.VMGroups = split.hostGroups, split.vmGroups
 		}
 		return environment
 	}
