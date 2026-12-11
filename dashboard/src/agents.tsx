@@ -34,7 +34,7 @@ import { useLiveAgents, type Choice, type Figure } from './agentsView';
 import { useMockAgents } from './agents-preview-data';
 import './agents.css';
 import './agents-layout.css';
-import { executableProvider } from './executionProviders';
+import { executableProvider, isNativeProvider } from './executionProviders';
 
 function AgentToolBadges({ tools, limit }: { tools: string[]; limit?: number }) {
   if (!tools.length) return <span className="agent-tool-empty">None configured</span>;
@@ -116,6 +116,8 @@ function responsibilityEligibility(agent: Agent, kind: 'produce' | 'review' | 'p
   const canWrite = agent.tools.includes('code.write');
   if (kind === 'produce' && !canWrite) return 'Ineligible: profile lacks code.write.';
   if (kind !== 'produce' && canWrite) return 'Ineligible: profile may write code.';
+  // A native endpoint runs no commands, and a review runs Git and checks; routing never makes it a reviewer (#256 K6).
+  if (kind === 'review' && isNativeProvider(agent.provider)) return 'Ineligible: a local endpoint runs no commands.';
   return 'Eligible by configured tools.';
 }
 

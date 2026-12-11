@@ -27,6 +27,8 @@ flowchart LR
   Loop -->|"Execute(ToolCall)"| Tools["confinedTools<br/>native_tools.go: read_file, search, write_file<br/>fixed argv, run under isolatedVerificationPrefix (Seatbelt)"]
   Kernel -->|"blocked → provider_unavailable + providerHold (#73)"| Runner
   Runner -->|"PUT …/agent-runs/{id}<br/>AgentRunResult, usage"| Control
+  Runner -->|"PUT …/workers/{id}/heartbeat<br/>ProviderStatus: ready, reason, no_file_edits"| Control
+  Dashboard["Settings → Integrations<br/>systemView.tsx, executionProviders.ts"] -->|"GET /api/v1/workers"| Control
 ```
 
 ## Behavior
