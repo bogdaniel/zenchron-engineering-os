@@ -198,7 +198,7 @@ func (graph *workGraph) adopt(runs map[string]agentRun) {
 		unit.RecoveryUsed = unit.RecoveryUsed || run.ReviewRecovery
 		if unit.Kind == unitReview {
 			// The adopted run is a new round; the verdict of the round before it no longer counts.
-			unit.Verdict = ""
+			unit.Verdict, unit.ReusedReview = "", ""
 		}
 		if unit.Kind == unitIntegrate {
 			unit.Inputs, unit.Candidate = run.Merge, ""
@@ -354,6 +354,11 @@ func (store *workGraphStore) publicationReady(run agentRun, candidate string) bo
 // A refusal by the run store fails the unit with the reason, so exhausted budgets are visible.
 func (store *workGraphStore) perform(graph *workGraph, action unitAction, runs map[string]agentRun) bool {
 	unit := graph.unit(action.key)
+	// #54: a review of an integrated tree identical to one already accepted reuses that review instead of a new run.
+	if earlier, reusable := store.reusableReview(graph, unit, runs); action.kind == actionStart && reusable {
+		graph.reuseReview(unit, earlier, runs)
+		return false
+	}
 	if action.kind != actionStart {
 		run, status, message := store.runs.requeueForUnit(unit.RunIDs[len(unit.RunIDs)-1], action.kind == actionPublish)
 		if status != 0 {
@@ -395,7 +400,7 @@ func (store *workGraphStore) perform(graph *workGraph, action unitAction, runs m
 	}
 	unit.RunIDs, unit.Seen, unit.Restart = append(unit.RunIDs, run.ID), len(graph.Messages), false
 	if unit.Kind == unitReview {
-		unit.Verdict = ""
+		unit.Verdict, unit.ReusedReview = "", ""
 	}
 	if unit.Kind == unitIntegrate {
 		unit.Inputs, unit.Candidate = run.Merge, ""

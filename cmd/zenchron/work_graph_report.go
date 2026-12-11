@@ -273,11 +273,13 @@ type reportOutstanding struct {
 // deliveryMeasurements holds counts that are always known and, as pointers, values that are present
 // only when something recorded them. Every absent one is named in Unknown.
 type deliveryMeasurements struct {
-	UnitCount            int  `json:"unit_count"`
-	RunCount             int  `json:"run_count"`
-	AttemptCount         int  `json:"attempt_count"`
-	FailedAttempts       int  `json:"failed_attempts"`
-	ReviewRounds         int  `json:"review_rounds"`
+	UnitCount      int `json:"unit_count"`
+	RunCount       int `json:"run_count"`
+	AttemptCount   int `json:"attempt_count"`
+	FailedAttempts int `json:"failed_attempts"`
+	ReviewRounds   int `json:"review_rounds"`
+	// ReusedReviews counts review units whose verdict reuses an accepted review of an identical tree (#54).
+	ReusedReviews        int  `json:"reused_reviews"`
 	Findings             int  `json:"findings"`
 	RemediationPasses    int  `json:"remediation_passes"`
 	DecisionsRequested   int  `json:"decisions_requested"`
@@ -387,6 +389,9 @@ func buildDeliveryReport(graph workGraph, runs map[string]agentRun, plan *object
 		switch unit.Kind {
 		case unitReview:
 			measured.ReviewRounds += len(unit.RunIDs)
+			if unit.ReusedReview != "" {
+				measured.ReusedReviews++
+			}
 		case unitProduce:
 			measured.RemediationPasses += remediationPasses(unit.Key, unitAttempts, graph.Messages)
 		case unitIntegrate:
