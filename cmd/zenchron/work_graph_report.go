@@ -562,7 +562,7 @@ func (measured *deliveryMeasurements) sumUsage(graph workGraph, runs map[string]
 				missingCost++
 				continue
 			}
-			usage := run.Usage
+			usage := run.totalUsage()
 			if usage == nil {
 				missingUsage++
 				missingCost++

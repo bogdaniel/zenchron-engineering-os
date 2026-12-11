@@ -125,6 +125,9 @@ flowchart LR
     `outstanding_steps` and `pull_request_url`.
   - `remediation_passes`: for each produce unit, each attempt after its first when a finding addressed to that unit
     was created between the previous attempt's start and its own start.
+  - Usage is recorded per attempt (#276), so a remediation pass or a retried attempt adds its tokens instead of
+    replacing the earlier attempt's. A run's cached input or cost is unknown when any of its reporting attempts did
+    not report it. Runs recorded before per-attempt usage count their last reported usage.
   - `input_tokens` and `output_tokens`: sums from runs that have usage; `runs_with_usage` shows coverage over
     `model_runs`, the runs that call a model (the integrate unit's runs do not). Missing usage for some model runs is
     listed in `measurements.unknown`.

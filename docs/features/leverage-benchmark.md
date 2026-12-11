@@ -205,3 +205,45 @@ Reading against the #880 targets, comparing the same day so caching is held cons
 The saving comes from one fewer reviewer invocation of identical code. Reviews are not otherwise faster or smaller.
 Plans with integrate acceptance, confirmed requirements or a moved base still run the second review and get no saving.
 Against direct on the same day, governed is still 1.4–2.8× the wall time and 1.4–2.6× the fresh input.
+
+## Bounded token cycle, final series (2026-12-11, governed n=3, with independent final review)
+
+Raw records: `benchmarks/results/2026-12-11-final-cycle/` (9 governed results, plus 18 final reviews in
+`final-review/`). Zenchron was built from `main` `82ba6a8d`, which includes review reuse (#900) and per-attempt usage
+(#901). The setup matches the other 2026-12-11 series: the same fixture, cases, codex-cli 0.173.0, bench plane and
+machine. The direct arm is the 2026-12-11 series; it was not rerun.
+
+**Final review.** It ran on all 18 candidates of both arms, with the same prompt and read-only tools. The prompt is
+committed as `benchmarks/final-review-prompt.md` and run by `benchmarks/final_review.py` through the signed-in Claude
+Code CLI. The #815-era prompt was not committed, so final-review counts are comparable only within this series.
+
+Changes from the 2026-12-11 governed baseline, by median:
+
+| Case | Governed time | Fresh input | Model invocations | Hidden acceptance | Final review (gov / direct) |
+|---|---|---|---|---|---|
+| small-fix | 118 → 125 s (+6.4%) | 109383 → 75467 (−31.0%) | 3 → 2 | 3/3 | all accept; low only (2,2,2 / 1,1,2) |
+| coupled-change | 157 → 116 s (−26.2%) | 107147 → 82807 (−22.7%) | 3 → 2 | 3/3 | all accept; low only (1,1,2 / 2,0,2) |
+| security-change | 138 → 97 s (−29.4%) | 111842 → 104859 (−6.2%) | 3 → 2 | 3/3 | all accept; low only (1,1,2 / 1,2,2) |
+
+Against the #880 targets:
+- **Invocations, −25% target: met.** `agent_runs` falls from 4 to 3 (−25%). Excluding the integrate run, which calls no
+  model, model invocations fall from 3 to 2 (−33%).
+- **Governed time, −30% target:** not met on any case.
+- **Fresh input, −40% target:** not met on any case.
+
+The earlier review-reuse series (−34% to −40% fresh input) and this one (−6% to −31%) differ more than the code does:
+between the two builds only #900's security fixes (which narrow reuse; these plans still meet every condition) and
+#901's accounting (which changes nothing without remediation) differ, and no sample in either series needed remediation.
+The difference is read as run-to-run variance at n=3; that was not tested statistically. The owner set a bounded cycle, so **the residual gap is accepted as
+measured.** On the same day, governed is still 1.5–3.6× the direct arm's time and 2.2–3.0× its fresh input.
+
+**Where the remaining fresh input goes.** This is session analysis of 63 local Codex transcripts and the sandbox
+experiment; it is not part of the committed records:
+- Governed agents explore less than direct ones: 3–5 tool calls against 9, and about 3k characters of tool output
+  against 7.7k. ContextPacks are about 0.7–1.1k tokens.
+- The largest Zenchron-caused cost is the sandbox isolation policy: 128 deny globs that Codex inlines into every
+  session's opening message. That is about 32 KB at the bench worktrees path; the canonical path is shorter.
+- Removing the `/**` half of each pattern pair lets a run read and write other runs' files
+  (`TestInstalledCodexSandbox*` fail). So it cannot be shortened safely through the CLI.
+- A native harness (#256) enforces isolation outside the prompt. That follow-up is the remaining lever, not further
+  CLI-specific tuning.

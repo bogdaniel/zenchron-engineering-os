@@ -1,0 +1,53 @@
+{
+ "case": "coupled-change",
+ "arm": "governed",
+ "sample": "2",
+ "candidate": "140dcaa53ce00d99fd87cddb27a8d6c4ecd92599",
+ "base": "b8c4a068c0be567e5174c44ef92670b66be5cd6d",
+ "review": {
+  "verdict": "accept",
+  "findings": [
+   {
+    "severity": "low",
+    "title": "No test for a single currency across several lines or for the discount path",
+    "file": "pricing/pricing_test.go",
+    "detail": "The tests cover no lines, one line with one currency, and two lines with different currencies. They don't cover several lines that share one currency, or a non-zero discount combined with currency checking. The code handles both correctly, since the first line's currency is compared against every later line. go vet and go test pass, and all callers compile."
+   }
+  ]
+ },
+ "usage": {
+  "input_tokens": 4,
+  "cache_creation_input_tokens": 30275,
+  "cache_read_input_tokens": 40490,
+  "output_tokens": 315,
+  "output_tokens_details": {
+   "thinking_tokens": 24
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 30275,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 187,
+    "cache_read_input_tokens": 27086,
+    "cache_creation_input_tokens": 16593,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 16593
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "cost_usd_reported": 0.256614
+}

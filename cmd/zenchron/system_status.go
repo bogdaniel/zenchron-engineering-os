@@ -237,7 +237,7 @@ func summarizeStoredRunUsage(runs *agentRunStore) *systemStatusUsage {
 	defer runs.mu.Unlock()
 	all := make([]*workerapi.Usage, 0, len(runs.items)+len(runs.archived))
 	for _, run := range runs.items {
-		all = append(all, run.Usage)
+		all = append(all, run.totalUsage())
 	}
 	for id, entry := range runs.archived {
 		if _, live := runs.items[id]; !live {

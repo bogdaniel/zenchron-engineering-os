@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "corpus_version": "2026-12-09.1",
+  "case_id": "small-fix",
+  "mode": "zenchron_single",
+  "stage": "candidate",
+  "base_commit": "b8c4a068c0be567e5174c44ef92670b66be5cd6d",
+  "providers": [
+    {
+      "id": "codex-cli",
+      "version": "codex-cli 0.173.0"
+    },
+    {
+      "id": "zenchron-merge",
+      "version": "git merge"
+    }
+  ],
+  "outcome": "completed; hidden acceptance pass",
+  "source": "work graph 4e4ca31438075510ef6e97a19e53197c delivery report",
+  "measurements": {
+    "wall_clock_seconds": 125.272614,
+    "active_seconds": null,
+    "waiting_seconds": null,
+    "outage_seconds": null,
+    "input_tokens": 552233,
+    "cached_input_tokens": 483968,
+    "output_tokens": 2905,
+    "total_tokens": null,
+    "cost_usd": null,
+    "runs_with_cost": 0,
+    "agent_runs": 3,
+    "attempts": 3,
+    "max_concurrency": 1,
+    "review_rounds": 1,
+    "findings": 0,
+    "remediation_passes": 0,
+    "full_graph_restarts": null,
+    "reused_candidates": null,
+    "integration_conflicts": null,
+    "final_review_findings": null,
+    "escaped_defects": null,
+    "human_actions": null,
+    "delegated_actions": null,
+    "worker_relays": null,
+    "supervision_minutes": null,
+    "acceptance_criteria": 1,
+    "acceptance_met": 1
+  },
+  "notes": [
+    "human_actions left unknown: 1 recorded, the report marks the count incomplete",
+    "report lists as unknown: cost_usd",
+    "report lists as unknown: supervision_minutes",
+    "report lists as unknown: unrecorded_human_actions"
+  ]
+}
