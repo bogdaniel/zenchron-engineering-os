@@ -56,6 +56,10 @@ func TestNativeToolsWriteAndReadInsideTheSandbox(t *testing.T) {
 		!strings.Contains(*result.Diff, "notes/a.txt") {
 		t.Fatalf("native write was not committed: status %q commit %q error %q", result.Status, result.CommitSHA, result.Error)
 	}
+	events := harness.eventText()
+	if !strings.Contains(events, "tool: write_file") || !strings.Contains(events, "tool: search") {
+		t.Fatalf("tool calls missing from the run's events:\n%s", events)
+	}
 	results := toolResults(model)
 	if read := results["r"]; read.IsError || read.Content != "hello\n" {
 		t.Fatalf("read_file = %+v", read)

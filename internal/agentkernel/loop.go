@@ -27,6 +27,25 @@ const (
 	OutcomeCancelled Outcome = "cancelled"
 )
 
+// EventKind is what an execution reports while it runs (#256 K8).
+type EventKind string
+
+const (
+	// EventTurn is a model turn: its text and the usage the provider reported for it.
+	EventTurn EventKind = "turn"
+	// EventTool is a proposed tool call about to be handled; Tool names it. Arguments are not carried, so progress never
+	// repeats repository content a tool would read or write.
+	EventTool EventKind = "tool"
+)
+
+// Event is one progress observation. The host turns it into its own progress events; it is never authority.
+type Event struct {
+	Kind  EventKind
+	Text  string
+	Tool  string
+	Usage TokenUsage
+}
+
 // Result is what one execution did. Usage is what providers reported, summed per dimension; unknown stays unknown.
 type Result struct {
 	Outcome       Outcome
@@ -45,7 +64,10 @@ type Result struct {
 // back to the model. Offering tools requires an executor. A cancellation during a tool round leaves the remaining calls
 // of that turn without results; the outcome is cancelled, so the transcript is not resumed.
 func Run(ctx context.Context, provider Provider, binding Binding, messages []Message, specs []ToolSpec,
-	executor ToolExecutor, limits Limits) Result {
+	executor ToolExecutor, limits Limits, observe func(Event)) Result {
+	if observe == nil {
+		observe = func(Event) {}
+	}
 	result := Result{Transcript: slices.Clone(messages), Usage: TokenUsage{Input: Count(0), Output: Count(0),
 		CachedInput: Count(0), CacheWriteInput: Count(0)}}
 	end := func(outcome Outcome, detail string) Result {
@@ -76,6 +98,7 @@ func Run(ctx context.Context, provider Provider, binding Binding, messages []Mes
 		}
 		result.Transcript = append(result.Transcript, Message{Role: RoleAssistant, Content: response.Text,
 			ToolCalls: response.ToolCalls, Replay: response.Replay})
+		observe(Event{Kind: EventTurn, Text: response.Text, Usage: response.Usage})
 		switch {
 		case response.Stop == StopRefused:
 			return end(OutcomeFailed, "the provider refused")
@@ -85,6 +108,7 @@ func Run(ctx context.Context, provider Provider, binding Binding, messages []Mes
 					return end(OutcomeCancelled, "the host cancelled the execution")
 				}
 				result.ToolCalls++
+				observe(Event{Kind: EventTool, Tool: call.Name})
 				outcome := ToolResult{Status: ToolRefused, Error: "tool " + call.Name + " was not offered"}
 				if slices.ContainsFunc(specs, func(spec ToolSpec) bool { return spec.Name == call.Name }) {
 					outcome = executor.Execute(ctx, call)

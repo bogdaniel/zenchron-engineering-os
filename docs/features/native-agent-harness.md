@@ -61,6 +61,13 @@ flowchart LR
   input makes that dimension unknown, never a smaller known number. Until K0 widens the wire, a native attempt with
   unknown input or output reports no usage rather than a wrong number.
 
+## Progress (#256 K8)
+
+- The loop reports each model turn (its text and reported usage) and each tool call (by name only, never its
+  arguments) to an observer. The worker sends them through the run's ordinary progress feed, in the same event kinds a
+  CLI run uses (`message`, `usage`, `tool`), so the run page shows a native attempt as it happens. The feed redacts and
+  bounds every message as before.
+
 ## Local endpoints and capabilities (#256 K6)
 
 - The operator authorizes model endpoints in `worker.json` `native_endpoints`. Each declares:
@@ -113,7 +120,7 @@ flowchart LR
 
 ## Outstanding
 
-K5 (typed result channel), K7 (admission-claim recovery), K8 (streamed transcript) and K9 (live
+K5 (typed result channel), K7 (admission-claim recovery) and K9 (live
 conformance; blocked on approved credentials, providers and spending limits). See #256.
 
 ## Verification

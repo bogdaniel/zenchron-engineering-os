@@ -55,7 +55,7 @@ func failure(class kernel.ProviderErrorClass, retryable bool) scripted.Step {
 
 func run(ctx context.Context, e kernel.ToolExecutor, steps ...scripted.Step) (kernel.Result, *scripted.Provider) {
 	provider := scripted.New(steps...)
-	return kernel.Run(ctx, provider, binding, prompt, tools, e, limits), provider
+	return kernel.Run(ctx, provider, binding, prompt, tools, e, limits, nil), provider
 }
 
 func TestRunCompletesAToolRoundThroughTheHostExecutor(t *testing.T) {
@@ -83,12 +83,12 @@ func TestRunNeverWidensTheOutputBound(t *testing.T) {
 	}
 	small := kernel.Binding{Provider: "scripted", Model: "test", MaxOutputTokens: 200}
 	provider = scripted.New(reply("Ok.", kernel.StopEnd))
-	kernel.Run(context.Background(), provider, small, prompt, nil, nil, limits)
+	kernel.Run(context.Background(), provider, small, prompt, nil, nil, limits, nil)
 	if got := provider.Requests()[0].MaxOutputTokens; got != 200 {
 		t.Fatalf("bound with a smaller binding limit = %d, want 200", got)
 	}
 	provider = scripted.New(reply("Ok.", kernel.StopEnd))
-	result := kernel.Run(context.Background(), provider, binding, prompt, nil, nil, kernel.Limits{MaxIterations: 4})
+	result := kernel.Run(context.Background(), provider, binding, prompt, nil, nil, kernel.Limits{MaxIterations: 4}, nil)
 	if result.Outcome != kernel.OutcomeExhausted || len(provider.Requests()) != 0 {
 		t.Fatalf("a zero output bound called the provider: %+v", result)
 	}
@@ -114,7 +114,7 @@ func TestRunRefusesToolsItDidNotOfferAndAnswersTheCallMade(t *testing.T) {
 
 func TestRunRequiresAnExecutorWhenToolsAreOffered(t *testing.T) {
 	provider := scripted.New(reply("Ok.", kernel.StopEnd))
-	result := kernel.Run(context.Background(), provider, binding, prompt, tools, nil, limits)
+	result := kernel.Run(context.Background(), provider, binding, prompt, tools, nil, limits, nil)
 	if result.Outcome != kernel.OutcomeFailed || len(provider.Requests()) != 0 {
 		t.Fatalf("offering tools without an executor = %+v", result)
 	}
@@ -192,5 +192,18 @@ func TestRunStopsWhenTheHostCancels(t *testing.T) {
 	result, _ = run(ctx, e, reply("", kernel.StopToolUse, read, kernel.ToolCall{ID: "3", Name: "read_file"}))
 	if result.Outcome != kernel.OutcomeCancelled || len(e.calls) != 1 {
 		t.Fatalf("cancelled tool round = %s after %d tools", result.Outcome, len(e.calls))
+	}
+}
+
+// #256 K8: the loop reports each model turn and each tool call as it happens, without tool arguments.
+func TestRunReportsTurnsAndToolCalls(t *testing.T) {
+	var events []kernel.Event
+	provider := scripted.New(reply("Reading.", kernel.StopToolUse, read), reply("Done.", kernel.StopEnd))
+	kernel.Run(context.Background(), provider, binding, prompt, tools, ok(), limits,
+		func(event kernel.Event) { events = append(events, event) })
+	if len(events) != 3 || events[0].Kind != kernel.EventTurn || events[0].Text != "Reading." ||
+		*events[0].Usage.Input != 100 || events[1].Kind != kernel.EventTool || events[1].Tool != "read_file" ||
+		events[2].Kind != kernel.EventTurn || events[2].Text != "Done." {
+		t.Fatalf("events = %+v", events)
 	}
 }

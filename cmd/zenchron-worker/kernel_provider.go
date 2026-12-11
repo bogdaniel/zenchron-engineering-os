@@ -102,7 +102,8 @@ func (provider *kernelProvider) execute(ctx context.Context, command workerapi.A
 		tools = confined
 	}
 	result := agentkernel.Run(ctx, provider.model, provider.binding,
-		[]agentkernel.Message{{Role: agentkernel.RoleUser, Content: prompt}}, specs, tools, provider.limits)
+		[]agentkernel.Message{{Role: agentkernel.RoleUser, Content: prompt}}, specs, tools, provider.limits,
+		func(event agentkernel.Event) { emitNativeEvent(event, emit) })
 	execution := executionResult{output: result.FinalText, usage: workerUsage(result.Usage)}
 	switch result.Outcome {
 	case agentkernel.OutcomeCompleted:
@@ -133,4 +134,18 @@ func workerUsage(usage agentkernel.TokenUsage) *workerapi.Usage {
 	}
 	return &workerapi.Usage{InputTokens: *usage.Input, OutputTokens: *usage.Output, CachedInputTokens: usage.CachedInput,
 		CacheWriteInputTokens: usage.CacheWriteInput}
+}
+
+// emitNativeEvent reports a native harness event through the run's progress feed, in the kinds a CLI run uses
+// (#256 K8): model text as a message, its usage, and each tool call by name. The run's reporter redacts and bounds them.
+func emitNativeEvent(event agentkernel.Event, emit func(kind, message string)) {
+	switch event.Kind {
+	case agentkernel.EventTurn:
+		emit("message", event.Text)
+		if event.Usage.Input != nil && event.Usage.Output != nil {
+			emit("usage", fmt.Sprintf("%d input tokens, %d output tokens", *event.Usage.Input, *event.Usage.Output))
+		}
+	case agentkernel.EventTool:
+		emit("tool", event.Tool)
+	}
 }

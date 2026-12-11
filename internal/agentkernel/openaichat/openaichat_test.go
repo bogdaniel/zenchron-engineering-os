@@ -156,7 +156,7 @@ func TestTheLoopRunsAToolRoundOverTheProtocol(t *testing.T) {
 	prompt := []kernel.Message{{Role: kernel.RoleUser, Content: "Go."}}
 	result := kernel.Run(context.Background(), provider, binding, prompt,
 		[]kernel.ToolSpec{{Name: "read_file", InputSchema: json.RawMessage(`{"type":"object"}`)}}, executor,
-		kernel.Limits{MaxIterations: 3, MaxOutputTokens: 512})
+		kernel.Limits{MaxIterations: 3, MaxOutputTokens: 512}, nil)
 	if result.Outcome != kernel.OutcomeCompleted || result.FinalText != "Done." || *result.Usage.Input != 30 {
 		t.Fatalf("result = %+v", result)
 	}
