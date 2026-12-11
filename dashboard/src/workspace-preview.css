@@ -429,4 +429,5 @@
 .verification-settings-repositories { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .verification-settings-repositories li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, 180px); gap: 8px; align-items: center; }
 .verification-settings-repositories span { min-width: 0; overflow-wrap: anywhere; font-size: var(--page-description-size); }
+.verification-settings-effective { grid-column: 1 / -1; color: var(--text-muted); overflow-wrap: anywhere; }
 .verification-settings-history { color: var(--text-muted); font-size: var(--panel-description-size); }

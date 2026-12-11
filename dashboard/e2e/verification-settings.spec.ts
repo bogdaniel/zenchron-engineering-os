@@ -87,3 +87,35 @@ test('Live verification policy saves a product default', async ({ page }) => {
   await reloaded.getByText(/^Product defaults/).click();
   await expect(reloaded.getByRole('combobox', { name: `Verification default for ${productName}` })).toHaveValue('Host, confined');
 });
+
+// #873: before any run, each repository shows what the saved policy resolves to on its worker, and the refusal a new
+// run would get there. Stubbed, so nothing is written to the shared control plane.
+for (const viewport of [{ name: 'desktop', width: 1672, height: 941 }, { name: 'mobile', width: 390, height: 844 }]) {
+  test(`Live verification shows each repository's effective policy and refusal (${viewport.name})`, async ({ page }) => {
+    const project = (id: string, remote: string) => ({ id, name: remote.split('/').pop(), branch: 'main', git_remote: remote,
+      worker_id: 'w'.repeat(32), worker_name: 'studio-mac', last_seen: '2026-12-12T09:00:00Z', worker_status: 'online' });
+    await page.route('**/api/v1/**', (route) => route.fulfill({ json: [] }));
+    await page.route('**/api/v1/auth/session', (route) => route.fulfill({ json: { authenticated: true, local: true, login: 'E2E' } }));
+    await page.route('**/api/v1/projects', (route) => route.fulfill({ json: [project('a'.repeat(32), 'github.com/acme/api'),
+      project('b'.repeat(32), 'github.com/acme/listener-service-with-a-long-repository-name')] }));
+    await page.route('**/api/v1/verification-settings', (route) => route.fulfill({ json: {
+      can_edit: true,
+      settings: { revision: 4, vm_enabled: true, default_preference: 'auto', repositories: { ['b'.repeat(32)]: 'isolated_vm' } },
+      effective: [
+        { project_id: 'a'.repeat(32), worker_name: 'studio-mac', preference: 'auto', reason: 'organization default auto' },
+        { project_id: 'b'.repeat(32), worker_name: 'studio-mac', preference: 'isolated_vm', reason: 'repository isolated_vm',
+          refusal: 'Refused before dispatch: the verification policy requires isolated_vm (repository isolated_vm), but ' +
+            'worker studio-mac can verify this repository only in: host_confined.' },
+      ] } }));
+    await page.setViewportSize(viewport);
+    const section = (await openSettings(page, 'live')).getByRole('region', { name: 'Execution and verification' });
+    const repositories = section.getByRole('list', { name: 'Repository verification' });
+    await expect(repositories).toContainText('Saved policy on studio-mac: Automatic (organization default auto)');
+    const refusal = repositories.getByRole('alert');
+    await expect(refusal).toHaveCount(1);
+    await expect(refusal).toContainText('Saved policy on studio-mac: Isolated VM (repository isolated_vm)');
+    await expect(refusal).toContainText('can verify this repository only in: host_confined');
+    await section.screenshot({ path: test.info().outputPath(`effective-${viewport.name}.png`) });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+}
