@@ -1,276 +1,472 @@
 # Unified engineering architecture — shared agent harness
 
-**Status: proposed target architecture, not an implementation inventory.** The current [backend architecture](backend-architecture.md) documents the existing CLI-only execution boundary. The native API kernel and optimization capabilities below are design targets. No runtime, provider, policy, or verification behavior changes in this document.
+**Status: proposed target architecture, not an implementation inventory.** This extends the existing
+[backend architecture](backend-architecture.md), [objective orchestration](../features/objective-orchestration.md)
+and [adaptive execution](adaptive-execution.md). Inventory baseline: PR #908 base `6e87a9d4`. Native API
+execution and runtime optimization are proposed extensions, not authorization to enable paid providers.
+
+## Architectural laws
+
+- One authoritative owner per engineering responsibility and canonical record. Multiple adapters are appropriate
+  for genuinely different providers, protocols and isolation environments.
+- Extend existing implementations first. Replacement requires compatibility, migration, rollback and retirement;
+  temporary coexistence needs a bounded exit criterion.
+- The control plane owns durable lifecycle, scheduling, authority and acceptance. The worker owns bounded attempt
+  execution and enforcement. No kernel, adapter, model or filter owns a second scheduler, policy or run database.
+- Workflows define reusable engineering processes; runtime validation and policy enforce mandatory invariants.
+- Integration is part of delivery, not deferred work. Isolated tests and merged PRs alone do not prove acceptance.
+- These layers are logical boundaries, not independent deployable services. Keep the existing local deployment.
 
 ## Agent execution at a glance
 
 ```mermaid
 flowchart TD
-    Z["Zenchron Engineering OS<br/>Objectives · WorkGraph · Orchestration"]
-    subgraph H["Shared Agent Harness"]
-        C["Shared Execution Contract<br/>Capabilities · Sessions · Dispatch · Lifecycle"]
-        subgraph O["Shared Context Optimization Layer"]
-            direction TB
-            I["Context assembly and token budgets"] --- F["Command and tool output filtering"]
-            D["Output deduplication and compaction"] --- R["Selective context retrieval"]
-            T["Usage measurement and cache coordination"] --- E["Authorized raw evidence recovery"]
-        end
-        C <--> O
-    end
-    Z --> C
-    O <-.-> A["Claude Code"]
-    O <-.-> B["Codex CLI"]
-    O <--> N["Native API agents"]
-    C --> A
-    C --> B
-    C --> N
-    classDef base fill:#334155,stroke:#94a3b8,color:#fff
-    classDef harness fill:#134e4a,stroke:#2dd4bf,color:#fff
-    classDef optimization fill:#365314,stroke:#bef264,color:#fff
-    class Z,A,B,N base
-    class C harness
-    class I,F,D,R,T,E optimization
+    RUN["Control plane: approved WorkGraph and fenced attempt"] --> PORT["Shared execution contract"]
+    PORT --> CAP["Capability negotiation and authorized binding"]
+    CTX["Existing Context Compiler"] --> PACK["Revision-bound ContextPack"]
+    PACK --> OPT["Shared context optimizer"]
+    BUD["Authoritative budget"] --> CAP
+    BUD --> OPT
+    CAP --> DISPATCH["Worker attempt execution"]
+    OPT --> DISPATCH
+    DISPATCH --> CLI["External CLI adapters: Codex / Claude"]
+    DISPATCH --> API["Native API model/tool loop"]
+    CLI <-.-> BRIDGE["Shared authorized tool and result interface"]
+    API <--> BRIDGE
+    BRIDGE --> TOOL["Host tool broker and sandbox"]
+    BRIDGE --> RAW["Protected evidence"]
+    RAW --> OPT
+    OPT <-.-> CLI
+    OPT <--> API
+    CLI --> OBS["Normalized execution observations"]
+    API --> OBS
+    OBS --> RUN
 ```
 
-Dotted links denote capability-dependent integrations: an external CLI may own its internal context and tool loop. Zenchron must not claim visibility or enforcement that an adapter cannot provide. The harness applies authoritative governance rather than owning a second policy or budget system.
+Dotted links are capability-dependent. An external CLI may own its internal context and tool loop; do not claim
+visibility or enforcement that its supported interface cannot provide. Host confinement remains mandatory.
+The native harness owns one bounded model/tool loop and provider translation, not engineering orchestration.
 
 ## Full target architecture
 
 ```mermaid
 flowchart TD
-    subgraph PRODUCT["Product & Experience Layer"]
-        UI["Unified Dashboard — Live / Mock"]
+    subgraph PRODUCT["Product and experience"]
+        UI["Unified Dashboard: Live / Mock"]
         PW["Product Workspace"]
-        STORIES["Stories & Requirements"]
-        OBJ["Objectives, Tasks & Subtasks"]
-        UI --> PW --> STORIES --> OBJ
+        REQ["Stories and Requirements"]
+        OBJ["Objectives / Tasks / Subtasks"]
+        BACKLOG["Roadmap and approved backlog"]
+        UI --> PW
+        PW --> REQ --> OBJ --> BACKLOG
     end
-
-    subgraph ORCHESTRATION["Engineering Orchestration Layer"]
-        PLANNER["Adaptive Engineering Planner"]
-        WF["Versioned Workflow Registry"]
-        COMPILER["Workflow Compiler"]
-        SCHEDULER["Shared Scheduler"]
-        WG["WorkGraph Execution Engine"]
-        PLANNER <--> WF
-        PLANNER --> COMPILER --> WG
-        WG <--> SCHEDULER
+    subgraph CONTROL["Existing engineering control plane"]
+        ELIG["Dependency and eligibility reconciliation"]
+        SELECT["Workflow binding and selection"]
+        WF["Versioned workflow registry"]
+        PLAN["Adaptive Planner"]
+        COMPILE["Workflow compiler / plan normalization"]
+        VALID["Policy, scope and plan admission"]
+        WG["Approved WorkGraph"]
+        SCHED["Existing scheduler and reconciliation"]
+        RUNS["Durable runs, leases, attempts and recovery"]
+        ELIG --> SELECT
+        WF --> SELECT
+        SELECT -->|Reusable workflow| COMPILE
+        SELECT -->|Planning needed| PLAN
+        PLAN --> COMPILE --> VALID --> WG
+        WG <--> SCHED
+        SCHED <--> RUNS
     end
-
-    subgraph SHARED["Shared Engineering Services — Single Authoritative Owners"]
-        direction LR
-        subgraph INTELLIGENCE["Engineering Intelligence"]
-            CONTEXT["Context Compiler"]
-            REPO["Repository Intelligence"]
-            KNOWLEDGE["Persistent Knowledge"]
-            LEARNING["Engineering Learning"]
-        end
-        subgraph COORDINATION["Coordination"]
-            REGISTRY["Agent Registry"]
-            ROUTING["Agent Routing"]
-            COMM["Typed Agent Communication"]
-            RECOVERY["Recovery Lifecycle"]
-        end
-        subgraph GOVERNANCE["Governance"]
-            POLICY["Policy & Authorization"]
-            BUDGET["Budget & Cost Accounting"]
-            AUDIT["Audit & Provenance"]
-        end
+    subgraph SHARED["Shared engineering services"]
+        REPO["Repository intelligence"]
+        KNOW["Persistent engineering knowledge"]
+        LEARN["Learning and regression obligations"]
+        CTX["Authoritative Context Compiler"]
+        PACK["Revision-bound ContextPack"]
+        REG["Agent registry and routing"]
+        ACCOUNT["Provider account and model bindings"]
+        BUDGET["Budget and cost accounting"]
+        MSG["Typed message admission"]
+        INBOX["Durable WorkGraph messages"]
+        AUDIT["Audit and provenance"]
+        REPO --> CTX
+        KNOW --> CTX
+        LEARN --> KNOW
+        CTX --> PACK
+        ACCOUNT --> REG
+        BUDGET --> REG
+        MSG --> INBOX --> CTX
     end
-
-    subgraph EXECUTION["Unified Agent Execution Layer"]
-        subgraph HARNESS["Shared Agent Harness"]
-            CONTRACT["Shared Agent Execution Contract"]
-            CAPS["Capability Negotiation"]
-            SESSION["Execution Session Management"]
-            LIFECYCLE["Run Lifecycle & Cancellation"]
-            DISPATCH["Unified Agent Dispatch"]
-            BRIDGE["Shared Tool & Result Interface"]
-            CONTRACT --> CAPS --> SESSION --> DISPATCH
-            SESSION <--> LIFECYCLE
-
-            subgraph OPTIMIZATION["Shared Context Optimization Layer"]
-                OPT["Context Optimization Engine"]
-                PROFILE["Role & Task Optimization Profiles"]
-                INPUT["Context Assembly & Token Budgeting"]
-                FILTER["Command & Tool Output Filtering"]
-                DEDUP["Context Deduplication"]
-                RETRIEVAL["Selective Context Retrieval"]
-                COMPACT["Session Context Compaction"]
-                PROMPTCACHE["Prompt Cache Coordination"]
-                RECALL["Raw Evidence Recovery"]
-                BACKEND["Replaceable Optimization Backends"]
-                RTK["RTK OSS Adapter — Optional"]
-                BUILTIN["Zenchron Native Filters"]
-                PROFILE --> OPT
-                OPT --> INPUT
-                OPT --> FILTER
-                OPT --> DEDUP
-                OPT --> RETRIEVAL
-                OPT --> COMPACT
-                OPT --> PROMPTCACHE
-                OPT --> RECALL
-                FILTER --> BACKEND
-                BACKEND --> RTK
-                BACKEND --> BUILTIN
-            end
-            SESSION <--> OPT
-            OPT <--> BRIDGE
-            INPUT --> DISPATCH
-        end
-
-        subgraph EXTERNAL["External Agent Harness Adapters"]
+    subgraph WORKER["Existing worker: shared agent harness"]
+        PORT["Unified execution contract"]
+        CAPS["Capability negotiation"]
+        SESSION["Session binding and bounded attempt execution"]
+        OPT["Shared context optimization"]
+        FILTER["Native filters / optional RTK OSS adapter"]
+        BRIDGE["Shared tool and typed result interface"]
+        PORT --> CAPS --> SESSION
+        SESSION <--> OPT
+        OPT --> FILTER
+        OPT <--> BRIDGE
+        subgraph CLI["External harness adapters"]
             CODEX["Codex CLI"]
             CLAUDE["Claude Code"]
-            OTHER["Other CLI Adapters"]
+            OTHER["Other supported CLI adapters"]
         end
         subgraph NATIVE["Native Agent Execution Kernel"]
-            LOOP["Bounded Model / Tool Loop"]
-            PROVIDER["Shared Model Provider Interface"]
+            LOOP["Bounded model/tool loop"]
+            TRANSPORT["Authorized provider transport"]
             OPENAI["OpenAI API"]
             ANTHROPIC["Anthropic API"]
             GOOGLE["Google API"]
-            LOCAL["Local Model APIs"]
-            LOOP <--> PROVIDER
-            PROVIDER --> OPENAI
-            PROVIDER --> ANTHROPIC
-            PROVIDER --> GOOGLE
-            PROVIDER --> LOCAL
+            LOCAL["Local model APIs"]
+            LOOP <--> TRANSPORT
+            TRANSPORT --> OPENAI
+            TRANSPORT --> ANTHROPIC
+            TRANSPORT --> GOOGLE
+            TRANSPORT --> LOCAL
         end
-        DISPATCH --> CODEX
-        DISPATCH --> CLAUDE
-        DISPATCH --> OTHER
-        DISPATCH --> LOOP
-        CODEX <-.->|"Supported hooks / tools"| BRIDGE
-        CLAUDE <-.->|"Supported hooks / tools"| BRIDGE
-        OTHER <-.->|"Adapter capabilities"| BRIDGE
+        SESSION --> CODEX
+        SESSION --> CLAUDE
+        SESSION --> OTHER
+        SESSION --> LOOP
+        CODEX <-.-> BRIDGE
+        CLAUDE <-.-> BRIDGE
+        OTHER <-.-> BRIDGE
         LOOP <--> BRIDGE
-        OPT <-.->|"Supported request optimization"| PROVIDER
+        OPT <-.-> TRANSPORT
     end
-
-    subgraph INFRA["Shared Execution Infrastructure"]
-        WORKSPACE["Isolated Workspaces"]
-        TOOLS["Authorized Tool Registry"]
-        SANDBOX["Sandbox & Capability Enforcement"]
-        GIT["Git & Candidate Management"]
-        CACHE["Artifact & Dependency Cache"]
-        EVIDENCE["Raw Execution Evidence Store"]
+    subgraph INFRA["Shared execution infrastructure"]
+        CRED["Trusted credential resolution"]
+        BROKER["Authorized tool broker"]
+        SANDBOX["Sandbox and capability enforcement"]
+        WS["Isolated workspaces"]
+        GIT["Git and candidate management"]
+        CACHE["Scoped artifact / dependency caches"]
+        RAW["Protected execution evidence"]
+        BROKER --> SANDBOX --> WS --> GIT
+        BROKER --> RAW
+        GIT --> CACHE
     end
-
-    subgraph DELIVERY["Shared Assurance & Delivery"]
-        CANDIDATE["Engineering Candidate"]
-        REVIEW["Independent Review"]
-        VERIFY["Verification Engine"]
-        ENV{"Verification Environment"}
-        HOST["Host-confined Verification"]
-        VM["Isolated VM Verification"]
-        INTEGRATE["Candidate Integration / Finalization"]
-        AUTHORITY["Publication & Merge Authority"]
-        PR["GitHub Pull Request"]
-        ADOPT["Trusted Successor Adoption"]
-        CANDIDATE --> REVIEW --> VERIFY --> ENV
-        ENV --> HOST --> INTEGRATE
-        ENV --> VM --> INTEGRATE
-        INTEGRATE --> AUTHORITY --> PR --> ADOPT
+    subgraph DELIVERY["Shared assurance and delivery"]
+        PRODUCED["Producer candidates"]
+        MID["Policy / workflow-required intermediate assurance"]
+        INTEGRATE["Deterministic integration / finalization"]
+        FINAL["Exact final candidate"]
+        REVIEW["Independent final assurance"]
+        VERIFY["Mandatory final verification"]
+        ENV{"Eligible verification environment"}
+        HOST["Host-confined checks"]
+        VM["Isolated VM checks"]
+        GATE{"Valid evidence and publication authority?"}
+        PUB["Governed PR publication"]
+        EXT["External review and CI"]
+        MERGE["External merge authority"]
+        TRUSTED["Merged revision and delivery reconciliation"]
+        SELF{"Zenchron self-change?"}
+        ADOPT["Trusted build and successor adoption"]
+        DONE["Authorized delivery acceptance"]
+        PRODUCED --> MID --> INTEGRATE --> FINAL
+        FINAL --> REVIEW --> GATE
+        FINAL --> VERIFY --> ENV
+        ENV --> HOST --> GATE
+        ENV --> VM --> GATE
+        GATE -->|Yes| PUB --> EXT
+        EXT -->|Accepted and required checks pass| MERGE --> TRUSTED
+        TRUSTED --> SELF
+        SELF -->|Yes| ADOPT --> DONE
+        SELF -->|No| DONE
     end
-
-    subgraph OBSERVABILITY["Shared Observability & Evaluation"]
-        TELEMETRY["Execution Telemetry"]
-        USAGE["Token Usage & Cost Telemetry"]
-        SAVINGS["Context Optimization Metrics"]
-        EVAL["Agent & Workflow Evaluation"]
-        BENCH["Performance Benchmarks"]
-        REPORT["Delivery Reports"]
-        TELEMETRY --> USAGE
-        TELEMETRY --> SAVINGS
-        TELEMETRY --> EVAL
-        USAGE --> BUDGET
-        SAVINGS --> EVAL
-        EVAL --> BENCH
+    subgraph OBS["Shared observability and evaluation"]
+        TELEMETRY["Provider / tool / execution observations"]
+        EVAL["Agent, model and workflow evaluation"]
+        BENCH["Comparable benchmarks"]
+        DEFECT["Post-merge defects"]
+        REPORT["Delivery reports"]
+        TELEMETRY --> EVAL --> BENCH
         EVAL --> REPORT
-        USAGE --> REPORT
-        SAVINGS --> REPORT
+        DEFECT --> EVAL
     end
-
-    OBJ --> PLANNER
-    ORCHESTRATION <--> SHARED
-    WG --> CONTRACT
-    SHARED <--> CONTRACT
-    REGISTRY --> CAPS
-    ROUTING --> DISPATCH
-    RECOVERY <--> LIFECYCLE
-    COMM <--> SESSION
-    CONTEXT --> INPUT
-    REPO --> RETRIEVAL
-    KNOWLEDGE --> RETRIEVAL
-    LEARNING --> PROFILE
-    POLICY --> HARNESS
-    POLICY --> SANDBOX
-    BUDGET --> HARNESS
-    AUDIT <--> HARNESS
-    BRIDGE <--> TOOLS
-    BRIDGE --> EVIDENCE
-    RECALL <--> EVIDENCE
-    RECALL --> BRIDGE
-    EXECUTION <--> INFRA
-    EXECUTION --> CANDIDATE
-    EXECUTION --> TELEMETRY
-    OPT --> SAVINGS
-    DELIVERY --> TELEMETRY
-    REVIEW -->|"Blocking finding"| COMM
-    COMM -->|"Targeted remediation"| WG
-    EVIDENCE -->|"Authorized full evidence"| REVIEW
-    VERIFY -->|"Authoritative verification evidence"| EVIDENCE
-    EVAL -->|"Performance evidence"| ROUTING
-    EVAL -->|"Lessons learned"| LEARNING
-    EVAL -->|"Optimization quality evidence"| OPT
-    LEARNING --> KNOWLEDGE
-    KNOWLEDGE --> CONTEXT
-    REPO --> CONTEXT
+    BACKLOG --> ELIG
+    OBJ --> CTX
+    VALID --> CTX
+    REG --> PORT
+    RUNS --> PORT
+    PACK --> OPT
+    ACCOUNT --> CRED --> TRANSPORT
+    BUDGET --> TRANSPORT
+    VALID --> BROKER
+    VALID --> SANDBOX
+    BRIDGE --> BROKER
+    BRIDGE --> RAW
+    BRIDGE --> MSG
+    INBOX --> WG
+    RAW --> OPT
+    RAW --> REVIEW
+    GIT --> PRODUCED
+    VERIFY --> RAW
+    GATE -->|Invalid evidence or finding| MSG
+    EXT -->|Actionable finding| MSG
+    SESSION --> TELEMETRY
+    TRANSPORT --> TELEMETRY
+    GATE --> TELEMETRY
+    TELEMETRY --> BUDGET
+    TELEMETRY --> AUDIT
+    TRUSTED --> DEFECT
+    EVAL --> LEARN
+    EVAL --> REG
+    EVAL --> SELECT
+    EVAL --> OPT
     REPORT --> UI
-    ADOPT -->|"Recalculate eligible work"| SCHEDULER
-
+    DONE --> ELIG
     classDef product fill:#1e3a8a,stroke:#60a5fa,color:#fff
-    classDef orchestration fill:#4c1d95,stroke:#a78bfa,color:#fff
+    classDef control fill:#4c1d95,stroke:#a78bfa,color:#fff
     classDef shared fill:#164e63,stroke:#22d3ee,color:#fff
-    classDef execution fill:#14532d,stroke:#4ade80,color:#fff
-    classDef harness fill:#134e4a,stroke:#2dd4bf,color:#fff
-    classDef optimization fill:#365314,stroke:#bef264,color:#fff
-    classDef infrastructure fill:#334155,stroke:#94a3b8,color:#fff
+    classDef harness fill:#14532d,stroke:#4ade80,color:#fff
+    classDef infra fill:#334155,stroke:#94a3b8,color:#fff
     classDef delivery fill:#78350f,stroke:#fbbf24,color:#fff
-    classDef observation fill:#831843,stroke:#f472b6,color:#fff
-    class UI,PW,STORIES,OBJ product
-    class PLANNER,WF,COMPILER,SCHEDULER,WG orchestration
-    class CONTEXT,REPO,KNOWLEDGE,LEARNING,REGISTRY,ROUTING,COMM,RECOVERY,POLICY,BUDGET,AUDIT shared
-    class CONTRACT,CAPS,SESSION,LIFECYCLE,DISPATCH,BRIDGE harness
-    class OPT,PROFILE,INPUT,FILTER,DEDUP,RETRIEVAL,COMPACT,PROMPTCACHE,RECALL,BACKEND,RTK,BUILTIN optimization
-    class CODEX,CLAUDE,OTHER,LOOP,PROVIDER,OPENAI,ANTHROPIC,GOOGLE,LOCAL execution
-    class WORKSPACE,TOOLS,SANDBOX,GIT,CACHE,EVIDENCE infrastructure
-    class CANDIDATE,REVIEW,VERIFY,ENV,HOST,VM,INTEGRATE,AUTHORITY,PR,ADOPT delivery
-    class TELEMETRY,USAGE,SAVINGS,EVAL,BENCH,REPORT observation
+    classDef obs fill:#831843,stroke:#f472b6,color:#fff
+    class UI,PW,REQ,OBJ,BACKLOG product
+    class ELIG,SELECT,WF,PLAN,COMPILE,VALID,WG,SCHED,RUNS control
+    class REPO,KNOW,LEARN,CTX,PACK,REG,ACCOUNT,BUDGET,MSG,INBOX,AUDIT shared
+    class PORT,CAPS,SESSION,OPT,FILTER,BRIDGE,CODEX,CLAUDE,OTHER,LOOP,TRANSPORT,OPENAI,ANTHROPIC,GOOGLE,LOCAL harness
+    class CRED,BROKER,SANDBOX,WS,GIT,CACHE,RAW infra
+    class PRODUCED,MID,INTEGRATE,FINAL,REVIEW,VERIFY,ENV,HOST,VM,GATE,PUB,EXT,MERGE,TRUSTED,SELF,ADOPT,DONE delivery
+    class TELEMETRY,EVAL,BENCH,DEFECT,REPORT obs
 ```
 
-## Ownership and invariants
+The diagram depicts logical dependencies, not a fixed sequence of model calls. Final assurance includes guarded
+review reuse. Final verification remains mandatory; different authorized check groups may need different
+environments. Authority waits, provider failures and stale evidence are explicit states.
 
-| Concern | Authoritative owner |
+## Authoritative ownership and persistence
+
+| Concern / canonical record | Owner or existing seam |
 | --- | --- |
-| Durable run state, leases, attempts and scheduling | Existing control-plane run and WorkGraph services |
-| Execution sessions and adapter dispatch | Shared Agent Harness on the execution side of the existing worker contract |
-| Initial engineering context | Context Compiler |
-| Runtime context optimization | Shared Context Optimization Engine |
-| Repository index and persistent knowledge | Repository Intelligence and Knowledge services |
-| Agent selection, communication and recovery policy | Existing shared coordination services |
-| Authorization, financial budgets and audit | Existing governance services |
-| Tool enforcement and evidence retention | Shared execution infrastructure |
-| Usage measurements and optimization estimates | Observability, feeding authoritative accounting |
-| Acceptance, verification and publication | Shared assurance and delivery |
+| Product intent, work approval and workflow revisions | Existing product, objective and workflow stores |
+| Plan, dependencies, message admission and runnable frontier | Existing WorkGraph services |
+| Run state, leases, attempts, durable retries, cancellation authority | Existing control-plane run services (`agent_runs*.go`) |
+| Bounded physical attempt, process lifetime and cancellation enforcement | Existing worker pipeline (`cli_provider.go`, `cli_adapters.go`, `cli_confinement.go`) |
+| Agent/model/account eligibility, independence and routing | Existing agent registry and routing (`plan_routing.go`) |
+| Revision-bound source structure, symbols and dependencies | Repository Intelligence (#57) |
+| Durable engineering facts, lessons and regression obligations | Existing knowledge, learning and evaluation owners |
+| Authorized context selection, retrieval, assembly and revision binding | Existing Context Compiler (`engineering_context.go`, `work_graph_context.go`) and ContextPacks |
+| Runtime projection, deduplication, compaction and presentation | Shared optimization functions over authorized context (#276) |
+| Provider conversation state | Worker session binding and scoped continuation artifacts; references in existing run evidence |
+| Credentials and endpoint authorization | Trusted configuration/credential boundary |
+| Budget, reservation and usage ledger | Existing governance/accounting owner, extended for API spend |
+| Tool enforcement, candidate identity and protected artifacts | Existing worker confinement and candidate management |
+| Review, verification, publication and acceptance evidence | Existing assurance and authority services |
+| Usage observations, measurements and reporting | Existing telemetry, evaluation and dashboard projections |
 
-- Extend the existing worker execution contract rather than introduce another queue, lease, cancellation, or authorization implementation.
-- Both CLI and API execution use the same orchestration, typed communication, evidence and delivery contracts. Native model providers implement a shared interface; they do not own independent agent orchestration.
-- Optimize only authorized context. Capture authorized original evidence before lossy filtering where supported, with redaction, access controls and bounded retention. Preserve command outcomes, failures and mandatory diagnostics. Reviewers can recover full authorized diffs and verification evidence; authoritative verification never depends on compressed summaries.
-- External CLI hooks are optional capabilities, not security boundaries. Unsupported observation or enforcement must be explicit. The existing worker confinement remains mandatory.
-- RTK OSS is a replaceable candidate backend, subject to version pinning, license review and regression tests. The BUSL pipeline engine and proxy are outside this proposed integration.
-- Keep provider-reported fresh, cached and output usage separate from estimated byte/token savings. Benchmark completion quality, missed defects and cost per correctly completed task, not compression percentage alone.
-- Preserve local operation and the existing control-plane/worker trust boundary. The VM branch is a target, not a claim that VM verification is available today; see [verification VM investigation](verification-vm.md).
+One owner does not require one physical database. Derivative indexes, caches and sessions reference canonical
+records, not a competing kernel database. Preserve immutable identity, revisions, access scope, provenance,
+bounded retention and archive rules; garbage collection must respect retained evidence and withdrawals.
+Schema migrations preserve historical identities, explicit unknowns and rollback compatibility. Missing required
+evidence fails closed, not as empty history.
 
-Related: [backend architecture](backend-architecture.md), [objective orchestration](objective-orchestration.md), [adaptive execution](adaptive-execution.md), [roadmap](roadmap.md).
+## Execution contracts and recovery
+
+An Objective is an engineering outcome. An approved plan revision defines a WorkGraph with WorkUnits. A
+WorkUnit may reference several AgentRuns; a run may have several fenced Attempts. An Attempt executes one
+bounded adapter invocation with a permitted Session binding. A Session is provider conversation or continuation
+state, not scheduling authority; it may span eligible attempts through supported continuation. Native API
+attempts may contain many ModelRequests and ToolInvocations. Artifacts and Candidates carry runtime-observed
+provenance, not model-declared acceptance.
+
+The control plane issues one envelope: run/attempt/lease identity, pinned plan/candidate context, worker,
+eligible agent/account/model binding, authorization, capabilities, deadline and remaining budget. The worker
+validates it, negotiates capabilities, dispatches one adapter and reports observations through existing progress
+and result paths. The adapter may settle only its bounded invocation; it cannot allocate engineering runs,
+decide acceptance or reset cumulative budgets. Keep one cancellation and lease/attempt fence; late results
+cannot overwrite newer attempts.
+
+Distinguish auth, rate limit, quota, network failure, sandbox denial, candidate failure and verification failure.
+Preserve accepted candidates via targeted recovery (#73). Resume only through supported eligible continuation,
+revalidate scope, and reconcile uncertain mutating calls or billed requests instead of blindly replaying them.
+Request-level retries do not create durable attempts or restore budget. Unavailable capability is explicit.
+
+## Workflow selection and continuous execution
+
+Extend #626's binding resolver: explicit subject binding, applicable ancestor defaults, product routing and
+authorized workspace defaults follow existing precedence and purpose rules. Pin workflow version and subject
+revision. An explicit but invalid binding is a refusal, not permission to silently choose another. Select the
+smallest eligible approved process using requirements, dependencies, risk, verification capability, provider
+readiness and budget. Invoke the Planner only if a reusable workflow or deterministic plan cannot satisfy the
+task. Pinned guidance is not a compiled workflow. All paths use the same admission and approval. Conditional
+stages and review reuse require explicit policy and supported semantics.
+
+For #59/#880, approved backlog, dependencies, priority and bounded delegation/campaign scope determine the
+runnable frontier. Extend existing scheduler reconciliation, respecting capacity, conflicts, budget,
+pause/stop/revocation and external-authority waits; prevent duplicate active execution. Recalculate after merge,
+acceptance or trusted successor adoption as applicable. A recorded issue is not execution permission. Blocked
+work must not prevent independent work. A self-change cannot authorize its own merge or adoption; trusted
+build/provenance checks, atomic adoption and rollback remain outside the candidate.
+
+## Provider accounts, credentials and billing
+
+Use existing agent configuration with explicit provider kind, account, model/version, capabilities, endpoint
+and billing mode (subscription CLI, metered API or local). The registry and account configuration provide
+eligible bindings; adapters translate provider requests and usage. Do not duplicate the agent registry.
+A trusted native transport resolves scoped credential handles, validates approved endpoints (including local),
+TLS/redirect rules, request bounds and cancellation, and sends only authorized context. Secrets never enter
+prompts, ContextPacks, tool environments, repository code, verification guests or dashboard evidence. Untrusted
+tools do not inherit API transport network access. Rotation and revocation invalidate affected bindings without
+silently changing pinned runs. CLI authentication retains supported mechanisms and host confinement; do not
+extract subscription credentials for direct API use.
+
+Financial budgets are checked before requests and settled against reported usage with versioned rate cards,
+currency and source; distinguish fresh/cache-read/cache-write/output/reasoning usage where applicable.
+Atomically reserve a conservative upper bound against the shared budget, including in-flight requests and retries.
+Refuse or require an explicit authorized exception if a hard monetary ceiling cannot be enforced. Unknown spend
+is not zero. Opaque CLIs may offer only reported usage and coarse run limits. Quota handling belongs to #73.
+Never silently switch subscriptions to paid APIs or widen account grants. Paid live testing needs approved
+credentials and spending bounds.
+
+## Context optimization and evidence
+
+The existing Context Compiler selects and assembles mandatory and relevant engineering context: requirements,
+contracts, repository facts, findings, decisions, knowledge and regression obligations. The optimizer transforms
+authorized input and tool output by role/backend, not a second retrieval or memory system. Additional retrieval
+uses the same revision-aware compiler/intelligence interfaces. Runtime compaction retains mandatory obligations
+and provenance or explicitly reports insufficient capacity. Summaries are not canonical facts.
+
+| Cache class | Validity / invalidation |
+| --- | --- |
+| Repository analysis | Repository identity, revision/tree, analyzer version; dirty workspace overlay separately bound |
+| ContextPack | Source, subject/requirements, policy, permissions, knowledge/withdrawal, role and compiler versions |
+| Retrieval result | Authorized query, source/index revisions and audience |
+| Tool result | Exact arguments, tool version, workspace/environment, cache class (pure, revision-bound, TTL or never) |
+| Handoff / artifact | Immutable digest, exact subject, admission state and current access scope |
+| Provider prompt/KV cache | Supported provider semantics, eligible account/model and request prefix |
+| Session continuation | Supported mechanism, pinned binding, permitted subject and current authority |
+
+Check scope and revisions on cache hits; never replay uncertain side effects. Do not intercept undocumented CLI
+traffic or mutate private provider session stores. Provider-reported fresh/cached/output usage is separate from
+estimated byte/token savings and actual spend. Measure cache coverage, repeated context, request counts, latency,
+cost and accepted outcomes; fewer bytes alone do not prove savings.
+
+Native filters and optional **RTK OSS** are interchangeable presentation adapters, not enforcement mechanisms.
+The BUSL pipeline engine and proxy are outside this proposal. Pin and review dependencies and licenses before
+adoption. Preserve exit status, failures, failed assertions, security diagnostics, mandatory evidence and
+truncation markers. For unknown formats use authorized original output or report explicit size/capability failure,
+never convert failure to success. Capture original authorized evidence before lossy transformation where supported,
+redact secrets before persistence, retain provenance and make authorized full evidence recoverable. Do not promise
+capture of opaque CLI internals or rerun mutating commands just to recover output. Reviewers retain relevant
+source, dependency, full diff and verification access; assurance never relies on compressed summaries.
+
+## Agent collaboration
+
+```mermaid
+flowchart LR
+    CLI["External CLI adapter"] <-.-> ADMIT["Shared message admission"]
+    API["Native API harness"] <--> ADMIT
+    HUMAN["Authorized human"] <--> ADMIT
+    ADMIT --> CHECK["Scope, provenance, exact subject and authority"]
+    CHECK --> LOG["Durable WorkGraph messages"]
+    LOG --> ROUTE["Authorized inbox / continuation"]
+    ROUTE -.-> CLI
+    ROUTE --> API
+    ROUTE --> HUMAN
+    LOG --> RECON["Existing WorkGraph reconciliation"]
+    RECON --> QUEUE["Existing run queue"]
+```
+
+Extend #271's current messaging, not an unrestricted chat bus: handoffs, collaboration requests and responses,
+findings, decision requests and authorized resolutions, state updates. Attribute sender, recipient, run, attempt
+and exact subject with runtime evidence. Admit bounded typed messages on runtime-owned channels; validate
+permissions at admission and delivery, persist immutable messages with supersession, deduplicate on replay and
+route within authorized scope. Messages and external comments cannot grant capabilities. Human-only decisions
+use existing authority resolution. Bound fan-out, payloads, continuations, retries and budgets. If an opaque CLI
+cannot receive live inbox updates, use supported subsequent execution, not a fictitious live conversation.
+
+## Assurance and delivery
+
+Deterministically finalize before final assurance. Intermediate reviews follow the approved plan and policy.
+Final review and mandatory verification bind to the exact final candidate and applicable requirements, policy
+and actual environment. Reuse earlier review evidence only through the current guarded reuse contract in
+[objective orchestration](../features/objective-orchestration.md): settled acceptance, identical tree, matching
+reviewer configuration and mandate, no frozen confirmed requirements, no distinct integration acceptance,
+no addressed finding/decision or prior final-review run that prohibits reuse. Record the reused review and enforce
+its tree on publication. Otherwise run fresh independent review. No optimization skips mandatory verification.
+
+Invalid/stale evidence returns to existing remediation/replanning. PR publication requires its own authority;
+external review and CI may produce typed exact-head findings for targeted remediation (#272). A corrected PR
+requires applicable fresh assurance. External merge authority remains separate. Only a trusted merged revision
+is eligible for successor adoption, and only for Zenchron self-changes. Delivery acceptance stays with its owner.
+
+Optional vfkit verification already exists on supported Apple-silicon macOS workers (#866), as recorded in
+[#815 acceptance](https://github.com/bogdaniel/zenchron-engineering-os/issues/815#issuecomment-7568585477).
+#873 owns broader Settings/project overrides, capability-based selection and actual environment evidence;
+#868–#872 track hardening. Do not claim equivalent Linux confinement without proof. Verification VM isolation
+is distinct from agent isolation. A required unavailable environment fails closed, never silently unconfined.
+Persist candidate, environment/image/toolchain identity, selection reason, effective configuration and per-command
+results through shared verification evidence.
+
+## Historical recovery and consolidation
+
+Use the original repository at
+[`d474cfc3`](https://github.com/bogdaniel/zenchron-engineering/tree/d474cfc335c536f1eb2a9eafc99eec7c060fd063)
+as implementation evidence, not a production dependency. Its
+[Agent Execution Kernel](https://github.com/bogdaniel/zenchron-engineering/tree/d474cfc335c536f1eb2a9eafc99eec7c060fd063/agentkernel)
+and [Gate B record](https://github.com/bogdaniel/zenchron-engineering/blob/d474cfc335c536f1eb2a9eafc99eec7c060fd063/docs/acceptance/agent-execution-kernel-gate-b.md)
+show substantial isolated/offline implementation but unfinished production acceptance.
+
+| Historical capability | Integration decision |
+| --- | --- |
+| Native bounded model/tool loop and OpenAI/Anthropic/local adapters | Recover behind existing worker seam (#256, #294, #293); re-test security |
+| Capability broker, file and command tools | Recover useful primitives through current worker enforcement; no parallel authority |
+| Context, intelligence, memory and routing modules | Consolidate useful algorithms into existing owners (#57, #276, #54) |
+| Storage and session artifacts | Adapt to scoped evidence/artifact contracts; no competing run store or journal |
+| Typed communication and admission tests | Extend current WorkGraph messaging (#271, #272) |
+| Historical scheduler, runtime and authority engine | Do not import; retain current canonical implementations |
+
+Imported #256/#293/#294 describe older module, file ownership and Gate A/B assumptions. Reconcile write scopes,
+dependencies, acceptance and component owners before implementing; preserve historical evidence and record a
+revised plan. Do not obey an old isolated-module mandate by constructing another context, memory or routing
+system. Reconcile #255 and #89 where relevant. The new OS intentionally removed a duplicate chat-completions
+loop (#346); restoring it as a parallel production path is not the migration plan. Update #880's dependency
+matrix rather than creating duplicate epics.
+
+Sequence adoption: inventory current seams and overlap; agree on versioned request/result and capability
+contracts; recover the smallest useful API loop/adapters; integrate with worker enforcement and canonical stores;
+prove offline parity and adversarial isolation; enable bounded opt-in paid dogfood only with approved accounts
+and budget; prove mixed CLI/API delivery; retire superseded paths with migration/rollback evidence.
+Keep CLI defaults and historical attempts unchanged. Do not create speculative packages or services from diagrams.
+
+## Implementation inventory and acceptance
+
+| Responsibility | Status at baseline / documented limitation | Existing issue owners |
+| --- | --- | --- |
+| Product Workspace, WorkGraph, workflow bindings, CLI lifecycle | Implemented slices; existing contracts authoritative | #619, #626, #270, #54 |
+| Adaptive planning, ContextPacks, knowledge, evaluation, targeted recovery | Implemented bounded slices; broader contracts and optimization remain to reconcile | #815, #57, #54, #276, #880 |
+| Review reuse | Implemented under current guards, not universal review elision | #54 |
+| Continuous backlog and successor loop | In progress; broader acceptance not established here | #59, #269, #880 |
+| Agent collaboration and external review | Existing handoffs/findings/decisions; reconcile remaining lifecycle | #271, #272 |
+| Provider readiness and recovery | Existing CLI lifecycle; complete cross-provider semantics separately | #73 |
+| Native API execution and capability negotiation | Proposed; historical offline evidence is not OS adoption | #256, #294, #293, #89 |
+| API accounts, credentials and monetary accounting | Proposed extensions; CLI cost may be unknown and reporting-only | #256, #293, #276, #277 |
+| Runtime optimization and optional RTK | Proposed capability-aware extension; ContextPacks alone do not prove savings | #276, #57 |
+| Verification | Optional macOS vfkit implemented; broader policy/evidence and hardening tracked | #866, #873, #868–#872 |
+| Benchmarks, defect evidence and UI | Existing #815 surfaces/corpus; continuous measurement and further Live views needed | #56, #880 |
+
+Issue references are reconciliation anchors, not assertions that imported issues are complete. Maintain the
+completion matrix in the owning issues; this documentation PR does not change their scope or state.
+
+Implementation acceptance requires:
+- A mixed CLI/API approved WorkGraph with typed messages without owner relay, exact candidate lineage,
+  independent assurance, required verification and governed publication. Demonstrate canonical Live evidence
+  and applicable Mock parity without Mock writes. Existing CLI workflows retain behavior.
+- Adversarial tests for cross-product context, endpoint/tool/credential authorization, stale leases/candidates,
+  forged handoffs, revoked bindings, budget races, duplicate delivery, uncertain mutations and evidence invalidation.
+- Restart/provider recovery preserving accepted work, applicable external-review remediation, and #59's separate
+  continuous self-building demonstration with external merge/adoption authority and automatic next-work selection.
+- Comparable direct/governed benchmarks at equivalent lifecycle/assurance boundaries; preserve unfavorable #815
+  results. Distinguish fresh/cached tokens, estimates, costs, invocation counts, latency, quality and supervision.
+- Independent review, exact-head CI, canonical acceptance, ownership-boundary regression tests and retirement
+  of superseded implementations (or a bounded tracked exception). Report missing evidence as partial/blocked.
+
+Related: [backend architecture](backend-architecture.md), [objective orchestration](../features/objective-orchestration.md),
+[adaptive execution](adaptive-execution.md), [roadmap](roadmap.md),
+[verification VM investigation](verification-vm.md), and [leverage benchmark](../features/leverage-benchmark.md).
