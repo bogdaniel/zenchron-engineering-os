@@ -462,9 +462,10 @@ func (store *agentRunStore) create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "agent profile or its linked persona is disabled", http.StatusConflict)
 		return
 	}
-	// Only the coding CLIs execute runs; any other profile would wait in the queue for ever.
-	if !workerapi.IsCLIProvider(profile.Provider) {
-		http.Error(w, "this agent profile's provider has no execution adapter; use codex-cli or claude-code", http.StatusConflict)
+	// Only providers a worker kind can execute are queued; any other profile would wait in the queue for ever.
+	if !workerapi.ExecutableProvider(profile.Provider) {
+		http.Error(w, "this agent profile's provider has no execution adapter; use codex-cli, claude-code or a "+
+			"local:<name> endpoint a worker declares", http.StatusConflict)
 		return
 	}
 	project, online := store.registry.onlineProject(input.ProjectID)

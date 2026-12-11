@@ -470,7 +470,8 @@ test('Agents queue dialog does not queue a profile whose provider cannot run', a
     return { status: response.status, runStatus: run.status, runError: (await run.text()).trim() };
   });
   expect(created).toEqual({ status: 201, runStatus: 409,
-    runError: "this agent profile's provider has no execution adapter; use codex-cli or claude-code" });
+    runError: "this agent profile's provider has no execution adapter; use codex-cli, claude-code or a local:<name> "
+      + 'endpoint a worker declares' });
   await page.reload();
   await page.getByRole('button', { name: 'Run Agent' }).click();
   const dialog = page.getByRole('dialog', { name: 'Queue agent run' });

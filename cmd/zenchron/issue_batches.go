@@ -56,8 +56,8 @@ func (store *agentRunStore) createIssueBatch(w http.ResponseWriter, r *http.Requ
 	if exists {
 		profile, exists = store.agents.activeSnapshot(profile)
 	}
-	if !exists || !workerapi.IsCLIProvider(profile.Provider) {
-		http.Error(w, "agent_id must name an active Codex or Claude Code profile", http.StatusConflict)
+	if !exists || !workerapi.ExecutableProvider(profile.Provider) {
+		http.Error(w, "agent_id must name an active profile whose provider a worker can execute", http.StatusConflict)
 		return
 	}
 	access := accessFor(r)

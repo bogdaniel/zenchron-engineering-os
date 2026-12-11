@@ -10,6 +10,7 @@ import (
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/agentkernel"
 	"github.com/bogdaniel/zenchron-engineering-os/internal/agentkernel/openaichat"
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 // nativeEndpoint is a model endpoint the operator authorizes in worker.json for the native harness (#256 K6). The
@@ -40,15 +41,14 @@ const (
 )
 
 var (
-	nativeEndpointIDPattern = regexp.MustCompile(`^local:[a-z0-9][a-z0-9-]{0,39}$`)
-	nativeModelPattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$`)
+	nativeModelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$`)
 )
 
 // problem refuses a declaration the worker could not use safely or exactly.
 func (endpoint nativeEndpoint) problem() string {
 	parsed, err := url.Parse(endpoint.BaseURL)
 	switch {
-	case !nativeEndpointIDPattern.MatchString(endpoint.ID):
+	case !workerapi.IsNativeProvider(endpoint.ID):
 		return "id must be local:<name> with 1 to 40 lowercase letters, digits or dashes"
 	case endpoint.Protocol != nativeProtocolOpenAIChat:
 		return fmt.Sprintf("protocol %q is not supported; use %q", endpoint.Protocol, nativeProtocolOpenAIChat)
