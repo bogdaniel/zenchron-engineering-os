@@ -69,5 +69,6 @@ func workerUsage(usage agentkernel.TokenUsage) *workerapi.Usage {
 	if usage.Input == nil || usage.Output == nil {
 		return nil
 	}
-	return &workerapi.Usage{InputTokens: *usage.Input, OutputTokens: *usage.Output, CachedInputTokens: usage.CachedInput}
+	return &workerapi.Usage{InputTokens: *usage.Input, OutputTokens: *usage.Output, CachedInputTokens: usage.CachedInput,
+		CacheWriteInputTokens: usage.CacheWriteInput}
 }

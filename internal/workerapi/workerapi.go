@@ -276,6 +276,24 @@ type Usage struct {
 	// CachedInputTokens is the part of InputTokens the provider served from its prompt cache (#276); nil when the
 	// provider did not report it, which is unknown, not zero.
 	CachedInputTokens *int64 `json:"cached_input_tokens,omitempty"`
+	// CacheWriteInputTokens is the part of InputTokens the provider wrote to its prompt cache, billed at its own rate by
+	// API providers (#256 K0); nil when the provider did not report it.
+	CacheWriteInputTokens *int64 `json:"cache_write_input_tokens,omitempty"`
+}
+
+// ValidUsage reports whether reported counts are possible: none negative, and the cached and cache-write parts within
+// the input they belong to.
+func (usage Usage) ValidUsage() bool {
+	cached, written := int64(0), int64(0)
+	if usage.CachedInputTokens != nil {
+		cached = *usage.CachedInputTokens
+	}
+	if usage.CacheWriteInputTokens != nil {
+		written = *usage.CacheWriteInputTokens
+	}
+	// Compared by subtraction so huge counts cannot overflow past the check.
+	return usage.InputTokens >= 0 && usage.OutputTokens >= 0 && (usage.CostUSD == nil || *usage.CostUSD >= 0) &&
+		cached >= 0 && written >= 0 && cached <= usage.InputTokens && written <= usage.InputTokens-cached
 }
 
 type AgentRunResult struct {
