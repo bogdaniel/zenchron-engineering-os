@@ -159,7 +159,9 @@ flowchart TD
         ENV{"Eligible verification environment"}
         HOST["Host-confined checks"]
         VM["Isolated VM checks"]
-        GATE{"Valid evidence and publication authority?"}
+        GATE{"Valid final evidence?"}
+        AUTH{"Current publication authorization?"}
+        WAIT["Await authorized decision"]
         PUB["Governed PR publication"]
         EXT["External review and CI"]
         MERGE["External merge authority"]
@@ -172,7 +174,10 @@ flowchart TD
         FINAL --> VERIFY --> ENV
         ENV --> HOST --> GATE
         ENV --> VM --> GATE
-        GATE -->|Yes| PUB --> EXT
+        GATE -->|Yes| AUTH
+        AUTH -->|Yes| PUB --> EXT
+        AUTH -->|No| WAIT
+        WAIT -->|Authorized| AUTH
         EXT -->|Accepted and required checks pass| MERGE --> TRUSTED
         TRUSTED --> SELF
         SELF -->|Yes| ADOPT --> DONE
@@ -232,7 +237,7 @@ flowchart TD
     class REPO,KNOW,LEARN,CTX,PACK,REG,ACCOUNT,BUDGET,MSG,INBOX,AUDIT shared
     class PORT,CAPS,SESSION,OPT,FILTER,BRIDGE,CODEX,CLAUDE,OTHER,LOOP,TRANSPORT,OPENAI,ANTHROPIC,GOOGLE,LOCAL harness
     class CRED,BROKER,SANDBOX,WS,GIT,CACHE,RAW infra
-    class PRODUCED,MID,INTEGRATE,FINAL,REVIEW,VERIFY,ENV,HOST,VM,GATE,PUB,EXT,MERGE,TRUSTED,SELF,ADOPT,DONE delivery
+    class PRODUCED,MID,INTEGRATE,FINAL,REVIEW,VERIFY,ENV,HOST,VM,GATE,AUTH,WAIT,PUB,EXT,MERGE,TRUSTED,SELF,ADOPT,DONE delivery
     class TELEMETRY,EVAL,BENCH,DEFECT,REPORT obs
 ```
 
@@ -391,7 +396,8 @@ reviewer configuration and mandate, no frozen confirmed requirements, no distinc
 no addressed finding/decision or prior final-review run that prohibits reuse. Record the reused review and enforce
 its tree on publication. Otherwise run fresh independent review. No optimization skips mandatory verification.
 
-Invalid/stale evidence returns to existing remediation/replanning. PR publication requires its own authority;
+Invalid/stale evidence returns to existing remediation/replanning. Missing publication authority is a durable wait,
+not a producer defect; revalidate evidence and authority after the wait. PR publication requires its own authority;
 external review and CI may produce typed exact-head findings for targeted remediation (#272). A corrected PR
 requires applicable fresh assurance. External merge authority remains separate. Only a trusted merged revision
 is eligible for successor adoption, and only for Zenchron self-changes. Delivery acceptance stays with its owner.
