@@ -35,7 +35,8 @@ export const reportSchema = z.object({
     resolution: z.string().optional(), resolved_by: z.string().optional(), resolved_at: z.string().optional() })),
   outstanding_steps: z.array(z.object({ key: z.string(), state: z.string(), reason: z.string().optional() })),
   measurements: z.object({ unit_count: z.number(), run_count: z.number(), attempt_count: z.number(),
-    failed_attempts: z.number(), review_rounds: z.number(), findings: z.number(), remediation_passes: z.number(),
+    failed_attempts: z.number(), review_rounds: z.number(),
+    reused_reviews: z.number().optional().transform((value) => value ?? 0), findings: z.number(), remediation_passes: z.number(),
     decisions_requested: z.number(), decisions_resolved: z.number(), human_actions: z.number(),
     human_actions_complete: z.boolean(), required_approvals_complete: z.boolean().optional(), max_concurrency: z.number(), wall_clock_seconds: z.number().optional(),
     input_tokens: z.number().optional(), output_tokens: z.number().optional(), cost_usd: z.number().optional(),
@@ -275,7 +276,7 @@ function ReportDetails({ loaded }: { loaded: LoadedReport }) {
       <dt>Failed attempts / max concurrent attempts</dt><dd>{metrics.failed_attempts}
         {unknown.has('failed_attempts_for_some_runs') ? ' (incomplete)' : ''} / {metrics.max_concurrency}
         {unknown.has('max_concurrency_for_some_runs') ? ' (incomplete)' : ''}</dd>
-      <dt>Reviews / findings / remediation passes</dt><dd>{metrics.review_rounds} / {metrics.findings} / {metrics.remediation_passes}
+      <dt>Reviews / findings / remediation passes</dt><dd>{metrics.review_rounds}{metrics.reused_reviews > 0 ? ` (+${metrics.reused_reviews} reused for an identical tree)` : ''} / {metrics.findings} / {metrics.remediation_passes}
         {unknown.has('remediation_passes_for_some_runs') ? ' (incomplete)' : ''}</dd>
       <dt>Required approvals</dt><dd>{metrics.required_approvals_complete === undefined ? 'Not reported'
         : metrics.required_approvals_complete ? 'All recorded' : 'Not all recorded'}</dd>

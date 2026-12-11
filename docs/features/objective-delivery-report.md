@@ -110,6 +110,8 @@ flowchart LR
   - `max_concurrency`: largest number of attempts overlapping in their half-open
     `[started_at, finished_at)` intervals. An unfinished attempt is open-ended.
   - `review_rounds`: number of run ids belonging to review units.
+  - `reused_reviews`: review units whose verdict reuses an accepted review of an identical integrated tree (#54);
+    they ran no review, so they are not in `review_rounds`.
   - `findings`, `decisions_requested`, and `decisions_resolved`: counts of messages of type `finding`,
     `decision_request`, and `decision_resolution`, respectively.
   - `human_actions`: resolved decisions, plan approvals proven by durable approver/time and graph/revision
