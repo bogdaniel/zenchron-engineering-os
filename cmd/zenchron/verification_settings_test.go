@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -169,6 +170,35 @@ func TestVerificationPolicyProductDefaultsAndPrecedence(t *testing.T) {
 	disabled := verificationSettings{VMEnabled: false, DefaultPreference: verificationAuto, Products: map[string]string{shop: verificationVM}}
 	if disabled.problem() == "" {
 		t.Error("a product VM default was accepted while VMs are disabled")
+	}
+}
+
+// A settings change applies to future work: a run already queued keeps the policy it was created under (#873).
+func TestQueuedRunKeepsThePolicyItWasCreatedUnder(t *testing.T) {
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	save := func(revision int, preference string) {
+		if code := harness.call(http.MethodPut, "/api/v1/verification-settings", `{"expected_revision":`+
+			strconv.Itoa(revision)+`,"vm_enabled":true,"default_preference":"`+preference+`"}`).Code; code != http.StatusOK {
+			t.Fatalf("save policy revision %d = %d", revision, code)
+		}
+	}
+	save(0, "host_confined")
+	queued := harness.createIssueRun()
+	save(1, "isolated_vm")
+	later := harness.createIssueRun()
+	first, _ := harness.store.get(queued.ID)
+	second, _ := harness.store.get(later.ID)
+	if first.VerificationPreference != workerapi.VerificationEnvironmentHostConfined || first.VerificationPolicyRevision != 1 {
+		t.Fatalf("queued run = %q revision %d, want the policy it was created under", first.VerificationPreference,
+			first.VerificationPolicyRevision)
+	}
+	if second.VerificationPreference != workerapi.VerificationEnvironmentVM || second.VerificationPolicyRevision != 2 {
+		t.Fatalf("new run = %q revision %d, want the new policy", second.VerificationPreference,
+			second.VerificationPolicyRevision)
+	}
+	if command := harness.claim(); command.ID != queued.ID ||
+		command.VerificationPreference != workerapi.VerificationEnvironmentHostConfined {
+		t.Fatalf("claimed = %#v, want the queued run under its own policy", command)
 	}
 }
 

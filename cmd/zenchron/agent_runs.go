@@ -105,8 +105,9 @@ type agentRun struct {
 	// InfrastructureInterruptions counts claims lost to provider unavailability or an expired worker lease; they are
 	// included in Attempts but never in implementationAttempts.
 	InfrastructureInterruptions int `json:"infrastructure_interruptions,omitempty"`
-	// VerificationPreference is the verification policy's request for this run, frozen at its first claim with the
-	// policy revision and the reason, so later policy changes never alter work already started (#873).
+	// VerificationPreference is the verification policy's request for this run, frozen when the run is created (at
+	// its first claim for runs queued before that rule) with the policy revision and the reason, so later policy
+	// changes never alter work already queued (#873).
 	VerificationPreference     string    `json:"verification_preference,omitempty"`
 	VerificationPolicyRevision int       `json:"verification_policy_revision,omitempty"`
 	VerificationPolicyReason   string    `json:"verification_policy_reason,omitempty"`
@@ -512,6 +513,9 @@ func (store *agentRunStore) enqueue(item agentRun) (agentRun, int, string) {
 	now := time.Now().UTC()
 	item.Status, item.CreatedAt, item.UpdatedAt = "queued", now, now
 	item.Branch = workerapi.AgentRunBranch(item.ID)
+	// #873: the policy is frozen when the work is created, so a settings change applies to future work and never to a
+	// run already queued. Read before the run lock; product and settings locks never take the graph lock.
+	store.freezeVerificationPolicy(&item, store.productsOfRepositories())
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	if store.quiesced {
@@ -678,12 +682,8 @@ func (store *agentRunStore) lease(worker workerRecord, access requestAccess, pla
 		return agentRun{}, 0, ""
 	}
 	previous := selected
-	if policy := store.verificationPolicy(); selected.VerificationPreference == "" && policy != nil {
-		settings := policy.current()
-		selected.VerificationPreference, selected.VerificationPolicyReason = settings.effective(selected.ProjectID,
-			productsOf[selected.ProjectID])
-		selected.VerificationPolicyRevision = settings.Revision
-	}
+	// A run queued before policies were frozen at creation is frozen at its first claim.
+	store.freezeVerificationPolicy(&selected, productsOf)
 	if refusal := verificationRefusal(selected, worker.Name, projects[selected.ProjectID]); refusal != "" {
 		// #873: refused before dispatch, with the reason, instead of failing at verification on the worker. The
 		// graph sees the failure at the next claim's reconciliation. ponytail: one refusal per claim; refuse every

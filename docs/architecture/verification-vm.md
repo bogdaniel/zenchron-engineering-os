@@ -179,8 +179,9 @@ Without the image variable the VM tests skip, so CI (no vfkit, no image) runs on
 flowchart LR
   Person["Local operator or configured admin"] -->|"PUT /api/v1/verification-settings (expected_revision)"| Policy[(verification-settings.json<br/>revision, history)]
   UI["Settings → Execution & Verification<br/>VerificationSettings.tsx"] -->|"GET /api/v1/verification-settings"| Policy
-  Claim["agent_runs.go lease: first claim"] -->|"freeze preference, revision, reason on the run"| Runs[(agent-runs.json)]
-  Policy --> Claim
+  Create["agent_runs.go enqueue: run created"] -->|"freeze preference, revision, reason on the run"| Runs[(agent-runs.json)]
+  Policy --> Create
+  Runs --> Claim["agent_runs.go lease: claim"]
   Claim -->|"AgentRunCommand.verification_preference"| Worker["worker: verificationVMFor<br/>worker.json is the ceiling"]
   Worker -->|"VM / host confined, or an error before verification"| Evidence["attempt verification_environment"]
 ```
@@ -193,8 +194,11 @@ flowchart LR
 - `auto` uses the repository's VM when its worker configures one, otherwise the host, confined. With VMs disabled,
   `auto` means the host, confined, and saving a policy that requires a VM is refused. Disabling VMs never disables
   verification.
-- A run's effective preference, the policy revision and the reason are frozen at its first claim. A later change
-  affects only runs that have not been claimed yet.
+- A run's effective preference, the policy revision and the reason are frozen when the run is created, so a later
+  change affects only work created afterwards, never a run already queued. A run queued before this rule is frozen
+  at its first claim. Verify with `go test ./cmd/zenchron -run TestQueuedRunKeepsThePolicyItWasCreatedUnder`. A plan
+  creates its runs as units become ready, so units started after a change use the new revision; plans do not yet
+  record a policy revision of their own.
 - `host_confined` for a repository whose worker configures a VM is honored: it is still confined verification, and
   #873 asks for repositories to be set differently. Turning VMs off makes `auto` mean `host_confined`, so workers
   without host confinement (Linux today, #872) fail verification instead of running it unconfined. The Settings
