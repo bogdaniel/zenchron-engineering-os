@@ -203,4 +203,4 @@ Reading against the #880 targets, comparing the same day so caching is held cons
 
 The saving comes from one fewer reviewer invocation of identical code. Reviews are not otherwise faster or smaller.
 Plans with integrate acceptance, confirmed requirements or a moved base still run the second review and get no saving.
-Against direct on the same day, governed is still 1.5–2.8× the wall time and 1.5–2.5× the fresh input.
+Against direct on the same day, governed is still 1.4–2.8× the wall time and 1.4–2.6× the fresh input.
