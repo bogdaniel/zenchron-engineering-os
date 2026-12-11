@@ -87,6 +87,8 @@ type workUnit struct {
 	// ReusedReview is the run of an accepted review of an identical tree that this review unit's verdict reuses (#54);
 	// a fresh review run clears it.
 	ReusedReview string `json:"reused_review,omitempty"`
+	// ReusedTree is the integrated tree the reused review covers; publication requires the published tree to equal it.
+	ReusedTree string `json:"reused_tree,omitempty"`
 	// AdmittedRun and AdmittedAttempt name the last attempt whose result was admitted, so none is admitted twice.
 	AdmittedRun     string `json:"admitted_run,omitempty"`
 	AdmittedAttempt int    `json:"admitted_attempt,omitzero"`

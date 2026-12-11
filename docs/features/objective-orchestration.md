@@ -139,11 +139,15 @@ flowchart LR
   - it is settled and accepted;
   - the integrated commit's tree is byte-identical to the tree of the produced candidate that review accepted;
   - it had the same reviewer profile (version and digest), persona, instructions, acceptance and capabilities;
-  - the plan froze no confirmed requirements, since the final review then has its own mandate.
+  - the plan froze no confirmed requirements, since the final review then has its own mandate;
+  - the integrate unit has no acceptance of its own, or the same acceptance as the reviewed producer;
+  - no finding or decision is addressed to the integrated review unit;
+  - that unit never ran a review itself, so its own verdict on a tree is never overruled.
 
   Its verdict is then reused. The reuse is recorded as a graph message naming the reviewed run, commit and tree, and
   on the unit as `reused_review`. The delivery report counts it as `reused_reviews`, and publication binds to it like
-  any accepted review. Any difference, including a merge onto a moved base or a resolved conflict, requires a fresh
+  any accepted review, except that the pull request is created only when the publishing pass's tree, recomputed from
+  the commit it pushed, equals the reused tree (`reused_tree`). Any difference, including a merge onto a moved base or a resolved conflict, requires a fresh
   review. A fresh review run clears `reused_review`.
 - A plan submitted in the body that is invalid is answered with 400 and stored nowhere. A planner's invalid plan is
   stored as an `invalid` revision with its problems.
@@ -440,7 +444,7 @@ Focused Go tests, through the HTTP API with a fake GitHub (`go test ./cmd/zenchr
 
 | Test | Proves |
 |---|---|
-| `TestIntegratedReviewReusesAnAcceptedReviewOfTheIdenticalTree`, `TestIntegratedReviewRunsWhenTheTreeDiffers`, `TestIntegratedReviewWithConfirmedRequirementsIsNeverReused` | An identical integrated tree reuses the accepted review with no reviewer run, records it, counts it in the report and is publishable; a different tree or confirmed requirements start a fresh review (#54). Dashboard: `npm run test:e2e -- e2e/delivery-stage-time.spec.ts` |
+| `TestIntegratedReviewReusesAnAcceptedReviewOfTheIdenticalTree`, `TestIntegratedReviewRunsWhenTheTreeDiffers`, `TestIntegratedReviewWithConfirmedRequirementsIsNeverReused`, `TestIntegratedReviewRunsWhenTheIntegrateUnitHasItsOwnAcceptance`, `TestIntegratedReviewRunsWhenTheReviewRequirementsDiffer`, `TestIntegratedReviewThatAlreadyRanIsNotOverruledByReuse`, `TestReusedReviewPublishesOnlyTheTreeItCovers` | An identical integrated tree reuses the accepted review with no reviewer run, records it, counts it in the report and is publishable; a different tree, confirmed requirements, integrate acceptance, other review requirements or an earlier own review start a fresh review; a published tree other than the reused one gets no pull request (#54). Dashboard: `npm run test:e2e -- e2e/delivery-stage-time.spec.ts` |
 | `TestConflictingFindingsAskAPersonInsteadOfSpendingAttempts`, `TestOnlyContradictingFindingsAreEscalated`, `TestFindingWithoutFileIsNotAContradictionByItself` | A second reviewer's finding after the producer addressed the first one raises a decision request instead of a remediation pass, spends no attempt, survives a restart, and after the resolution the producer and its reviewers work with the decision (#731); independent findings on the same unit or file, including graphs 8b3a56c2 -31 and 0901e207 -16, stay ordinary remediation while same-line or undo findings escalate (#785) |
 | `TestPlanApprovalRefusesWithoutVerificationOnTheWorker`, `TestPlanWithoutIntegrationIsApprovedWithoutVerification` | A worker reporting no verify commands refuses approval of an integrating plan with no run queued; a configured, unreported or unknown setup, or a plan without integration, is not refused (#703). The worker's report: `go test ./cmd/zenchron-worker -run TestHeartbeatReportsVerificationSetup` |
 | `TestPlanRefusesUnorderedProducersOwningTheSamePath` | Unordered producers owning the same file, a file in the other's directory, or a file matching the other's pattern are refused at proposal with no run queued; ordered, disjoint or undeclared ownership is accepted; escaping, absolute or over-200-byte paths, more than 32 paths, and ownership on a review unit are refused; `.` overlaps everything (#797) |

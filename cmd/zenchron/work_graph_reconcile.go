@@ -198,7 +198,7 @@ func (graph *workGraph) adopt(runs map[string]agentRun) {
 		unit.RecoveryUsed = unit.RecoveryUsed || run.ReviewRecovery
 		if unit.Kind == unitReview {
 			// The adopted run is a new round; the verdict of the round before it no longer counts.
-			unit.Verdict, unit.ReusedReview = "", ""
+			unit.Verdict, unit.ReusedReview, unit.ReusedTree = "", "", ""
 		}
 		if unit.Kind == unitIntegrate {
 			unit.Inputs, unit.Candidate = run.Merge, ""
@@ -325,15 +325,19 @@ func (store *workGraphStore) publicationBindingLocked(
 		return 0, 0, "", false
 	}
 	current, exists := graph.current(unit, runs)
-	if !exists || current.ID != run.ID || !graph.producersSettled(runs) || graph.integrationDue(unit) || !graph.publicationReviewed(unit) {
+	if !exists || current.ID != run.ID || !graph.producersSettled(runs) || graph.integrationDue(unit) ||
+		!graph.publicationReviewed(unit, run.CommitTreeSHA) {
 		return 0, 0, "", false
 	}
 	return graph.Revision, graph.PlanRevision, graph.PlanHash, true
 }
 
-func (graph *workGraph) publicationReviewed(unit *workUnit) bool {
+// publicationReviewed requires every review of the candidate to accept its current handoff. A reused review (#54)
+// also requires tree, the tree the publishing pass computed from the commit it pushed, to be the tree it covers.
+func (graph *workGraph) publicationReviewed(unit *workUnit, tree string) bool {
 	return !slices.ContainsFunc(graph.reviewersOf(unit.Key), func(reviewer *workUnit) bool {
-		return reviewer.Verdict != "accept" || reviewer.Seen < unit.HandoffAt
+		return reviewer.Verdict != "accept" || reviewer.Seen < unit.HandoffAt ||
+			reviewer.ReusedReview != "" && reviewer.ReusedTree != tree
 	})
 }
 
@@ -400,7 +404,7 @@ func (store *workGraphStore) perform(graph *workGraph, action unitAction, runs m
 	}
 	unit.RunIDs, unit.Seen, unit.Restart = append(unit.RunIDs, run.ID), len(graph.Messages), false
 	if unit.Kind == unitReview {
-		unit.Verdict, unit.ReusedReview = "", ""
+		unit.Verdict, unit.ReusedReview, unit.ReusedTree = "", "", ""
 	}
 	if unit.Kind == unitIntegrate {
 		unit.Inputs, unit.Candidate = run.Merge, ""
