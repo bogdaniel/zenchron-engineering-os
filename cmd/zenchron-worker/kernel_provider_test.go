@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/agentkernel"
 	"github.com/bogdaniel/zenchron-engineering-os/internal/agentkernel/scripted"
@@ -80,5 +81,21 @@ func TestNativeHarnessFailureEndsTheAttemptWithoutUsageItCannotKnow(t *testing.T
 	}
 	if !provider.readyForRuns() {
 		t.Fatal("a task failure held the provider unready")
+	}
+}
+
+// A native attempt stopped by the wall-clock limit is reported as such, not as a cancellation nobody asked for.
+func TestNativeHarnessWallClockLimitIsATimeout(t *testing.T) {
+	harness, _, provider := kernelHarness(t, scripted.Step{Block: true})
+	harness.runner.limits.wallClock = 200 * time.Millisecond
+	if err := harness.process(); err != nil {
+		t.Fatalf("process run: %v", err)
+	}
+	result := harness.lastResult()
+	if result.Status != "failed" || result.TerminationReason != workerapi.TerminationWallClock {
+		t.Fatalf("timed-out run = status %q reason %q error %q", result.Status, result.TerminationReason, result.Error)
+	}
+	if !provider.readyForRuns() {
+		t.Fatal("a timeout held the provider unready")
 	}
 }
