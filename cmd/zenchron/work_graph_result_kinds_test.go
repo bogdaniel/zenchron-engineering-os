@@ -29,7 +29,14 @@ func TestUnitResultsMayCarryOnlyTheirKindsMembers(t *testing.T) {
 	harness.handOff(harness.claimUnit("api"), commit(2), "api")
 	harness.verdict(harness.claimUnit("review-api"), commit(2),
 		`{"review":{"verdict":"accept"},"handoff":{"summary":"I also fixed it","notes":[]}}`)
-	if unit := harness.unit("review-api"); unit.Verdict == "accept" {
-		t.Fatalf("a reviewer result carrying a handoff was admitted as an accept: %#v", unit)
+	if unit := harness.unit("review-api"); unit.Verdict == "accept" || unit.Failure != "" || !unit.RecoveryUsed {
+		t.Fatalf("a reviewer result carrying a handoff was not refused with its one retry: %#v", unit)
+	}
+	// The retry carries the same foreign member and fails the unit, naming it.
+	harness.verdict(harness.claimUnit("review-api"), commit(2),
+		`{"review":{"verdict":"accept"},"handoff":{"summary":"I also fixed it","notes":[]}}`)
+	if unit := harness.unit("review-api"); unit.Verdict == "accept" ||
+		!strings.Contains(unit.Failure, `a review unit's result may not carry "handoff"`) {
+		t.Fatalf("the reviewer was not failed for the foreign member: %#v", unit)
 	}
 }
