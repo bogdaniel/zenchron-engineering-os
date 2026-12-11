@@ -67,6 +67,8 @@ type projectRecord struct {
 	// VerificationEnvironments are the environments the worker reports it can verify this checkout in (#873); nil when
 	// it does not report them.
 	VerificationEnvironments []string `json:"verification_environments,omitempty"`
+	// VerificationRequirements are what the worker's operator-declared verify groups need (#873).
+	VerificationRequirements []string `json:"verification_requirements,omitempty"`
 }
 
 type workerStatus struct {
@@ -561,6 +563,7 @@ func (registry *workerRegistry) heartbeat(w http.ResponseWriter, r *http.Request
 			Head: reportedHead(project.Head), WorkerID: id, WorkerName: request.Name, LastSeen: now,
 			Verification:             reportedVerification(project.Verification),
 			VerificationEnvironments: reportedVerificationEnvironments(project.VerificationEnvironments),
+			VerificationRequirements: reportedVerificationRequirements(project.VerificationRequirements),
 		}
 	}
 	registered := make([]projectRecord, 0, len(request.Projects))
@@ -692,6 +695,15 @@ func reportedVerificationEnvironments(values []string) []string {
 		}
 	}
 	return known
+}
+
+// reportedVerificationRequirements keeps the known requirements a worker reports. An unknown one is dropped: the
+// worker enforces its own declarations at verification regardless.
+func reportedVerificationRequirements(values []string) []string {
+	if slices.Contains(values, workerapi.VerificationRequirementLoopbackListener) {
+		return []string{workerapi.VerificationRequirementLoopbackListener}
+	}
+	return nil
 }
 
 func reportedVerification(value string) string {

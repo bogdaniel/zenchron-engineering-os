@@ -285,6 +285,20 @@ func (config *workerConfig) verificationEnvironments(repository string) []string
 	return environments
 }
 
+// verificationRequirements are the requirements of the repository's operator-declared verify groups (#873).
+func (config *workerConfig) verificationRequirements(repository string) []string {
+	// A worker without worker.json declares nothing, as verificationEnvironments allows.
+	if config == nil {
+		return nil
+	}
+	settings, _ := config.settings(repository)
+	var requirements []string
+	for _, group := range settings.VerifyGroups {
+		requirements = append(requirements, group.Requires...)
+	}
+	return slices.Compact(slices.Sorted(slices.Values(requirements)))
+}
+
 // reportedImageName is the image directory's name as evidence may carry it: letters, digits, '-', '_' and '.', at
 // most 64 bytes. Any other character becomes '_', so an operator's folder name never invalidates a result.
 func reportedImageName(image string) string {

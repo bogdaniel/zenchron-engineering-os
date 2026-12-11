@@ -133,6 +133,10 @@ type Project struct {
 	// host_confined and isolated_vm. Absent (null) means an older worker that does not say; an empty list means this
 	// worker can verify the repository nowhere, so it is not omitted.
 	VerificationEnvironments []string `json:"verification_environments"`
+	// VerificationRequirements are what this worker's operator-declared verify groups for the repository need (#873),
+	// so the control plane can refuse an unmeetable policy before dispatch. A candidate's own declaration is known
+	// only at its commit and is still enforced at verification.
+	VerificationRequirements []string `json:"verification_requirements,omitempty"`
 }
 
 const (
