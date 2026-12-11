@@ -164,6 +164,9 @@ func judgeCandidate(profile agentProfile, profiles map[string]agentProfile, work
 	case !worker.Providers[index].Ready:
 		candidate.Exclusions = append(candidate.Exclusions, fmt.Sprintf("provider %s is not ready on worker %s: %s",
 			profile.Provider, worker.Name, cmp.Or(worker.Providers[index].Reason, "no reason reported")))
+	case role == roleProducer && worker.Providers[index].NoFileEdits:
+		candidate.Exclusions = append(candidate.Exclusions, fmt.Sprintf("provider %s cannot change files on worker %s, "+
+			"which producing code needs", profile.Provider, worker.Name))
 	case role == roleReviewer && !worker.Providers[index].SandboxedCommands:
 		candidate.Exclusions = append(candidate.Exclusions, fmt.Sprintf("provider %s cannot run Git and checks in a "+
 			"sandbox on worker %s, which a review needs", profile.Provider, worker.Name))

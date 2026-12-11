@@ -59,9 +59,7 @@ type cliProvider struct {
 	reason               string
 	sandboxVerified      bool
 	commandSandboxProven bool
-	// unavailableUntil holds the provider unready after it refused a run for its own readiness (#73).
-	unavailableUntil  time.Time
-	unavailableReason string
+	providerHold
 }
 
 // cliEvent is one provider output line normalized to what the run lifecycle understands.

@@ -11,19 +11,20 @@ func (item *agentRun) recordAttemptUsage(usage *workerapi.Usage) {
 	}
 }
 
-// totalUsage is the run's usage over every attempt that reported some. Cached input and cost are known only when
-// every reporting attempt reported them; otherwise they are unknown, never a partial sum. Runs recorded before
+// totalUsage is the run's usage over every attempt that reported some. Cached and cache-write input and cost are known
+// only when every reporting attempt reported them; otherwise they are unknown, never a partial sum. Runs recorded before
 // attempts kept usage fall back to the run's last reported usage.
 func (item agentRun) totalUsage() *workerapi.Usage {
 	var total *workerapi.Usage
-	cachedKnown, costKnown := true, true
+	cachedKnown, writtenKnown, costKnown := true, true, true
 	for _, attempt := range item.AttemptLog {
 		usage := attempt.Usage
 		if usage == nil {
 			continue
 		}
 		if total == nil {
-			total = &workerapi.Usage{CachedInputTokens: new(int64), CostUSD: new(float64)}
+			total = &workerapi.Usage{CachedInputTokens: new(int64), CacheWriteInputTokens: new(int64),
+				CostUSD: new(float64)}
 		}
 		total.InputTokens += usage.InputTokens
 		total.OutputTokens += usage.OutputTokens
@@ -31,6 +32,11 @@ func (item agentRun) totalUsage() *workerapi.Usage {
 			cachedKnown = false
 		} else {
 			*total.CachedInputTokens += *usage.CachedInputTokens
+		}
+		if usage.CacheWriteInputTokens == nil {
+			writtenKnown = false
+		} else {
+			*total.CacheWriteInputTokens += *usage.CacheWriteInputTokens
 		}
 		if usage.CostUSD == nil {
 			costKnown = false
@@ -43,6 +49,9 @@ func (item agentRun) totalUsage() *workerapi.Usage {
 	}
 	if !cachedKnown {
 		total.CachedInputTokens = nil
+	}
+	if !writtenKnown {
+		total.CacheWriteInputTokens = nil
 	}
 	if !costKnown {
 		total.CostUSD = nil

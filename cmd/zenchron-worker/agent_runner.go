@@ -28,7 +28,7 @@ type agentRunner struct {
 	baseURL   *url.URL
 	workerID  string
 	token     string
-	providers map[string]*cliProvider
+	providers map[string]agentProvider
 	limits    runLimits
 	config    *workerConfig
 	// guard is the command prefix that stops provider and verification processes when this worker dies:
@@ -47,17 +47,19 @@ type agentRunner struct {
 }
 
 func (runner *agentRunner) providerStatuses(ctx context.Context) []workerapi.ProviderStatus {
-	providers := make([]*cliProvider, 0, len(runner.providers))
+	providers := make([]agentProvider, 0, len(runner.providers))
 	for _, provider := range runner.providers {
-		if provider.path != "" {
-			providers = append(providers, provider)
+		// A CLI that is not installed on this worker is not reported at all.
+		if cli, isCLI := provider.(*cliProvider); isCLI && cli.path == "" {
+			continue
 		}
+		providers = append(providers, provider)
 	}
 	statuses := make([]workerapi.ProviderStatus, len(providers))
 	var checks sync.WaitGroup
 	for i, provider := range providers {
 		checks.Add(1)
-		go func(index int, provider *cliProvider) {
+		go func(index int, provider agentProvider) {
 			defer checks.Done()
 			statuses[index] = provider.status(ctx)
 		}(i, provider)
@@ -182,7 +184,7 @@ func (runner *agentRunner) run(
 		return failedRun(workerapi.TerminationWorkerError, "Run branch is not the branch authorized for this run."), true
 	}
 	// An integration run combines branches with Git and starts no provider.
-	var provider *cliProvider
+	var provider agentProvider
 	if len(command.Merge) == 0 {
 		if !command.PublishOnly && !modelPattern.MatchString(command.Profile.Model) {
 			return failedRun(workerapi.TerminationWorkerError, "The agent profile's model name is not valid for a CLI provider."), true
@@ -232,12 +234,12 @@ func (runner *agentRunner) run(
 
 func (runner *agentRunner) attempt(
 	ctx context.Context, command workerapi.AgentRunCommand, project discoveredProject, root string,
-	workspace runWorkspace, provider *cliProvider, reporter *progressReporter,
+	workspace runWorkspace, provider agentProvider, reporter *progressReporter,
 ) workerapi.AgentRunResult {
 	reporter.clock.enter(workerapi.PhaseRepositoryPreparation)
 	result := workerapi.AgentRunResult{}
 	if provider != nil {
-		result.ProviderVersion = provider.version
+		result.ProviderVersion = provider.versionLabel()
 	} else if len(command.Merge) > 0 {
 		result.ProviderVersion = "git merge"
 	}

@@ -90,7 +90,7 @@ func newRunHarness(t *testing.T, script string, verify [][]string) *runHarness {
 		limits: runLimits{wallClock: time.Minute, inactivity: time.Minute, toolActivity: time.Minute, verification: time.Minute, gitStage: time.Minute},
 		config: &workerConfig{Repositories: map[string]repositoryConfig{"": {Verify: verify,
 			Environment: map[string]string{"ZC_TEST_CACHE": "/tmp/zc-cache"}}}},
-		providers: map[string]*cliProvider{workerapi.ProviderCodex: {
+		providers: map[string]agentProvider{workerapi.ProviderCodex: &cliProvider{
 			id: workerapi.ProviderCodex, path: binary, version: "fake 1.0", ready: true,
 			args:  func(workerapi.AgentRunCommand, runWorkspace) []string { return nil },
 			parse: func(line []byte) []cliEvent { return []cliEvent{parseCodexEvent(line)} },
@@ -869,12 +869,14 @@ func TestProviderEventParsersNormalizeRecordedOutput(t *testing.T) {
 		`"usage":{"input_tokens":2,"cache_creation_input_tokens":730,"cache_read_input_tokens":6970,"output_tokens":4}}`))[0]
 	if claude.output != "ok" || claude.failure != "" || claude.usage.InputTokens != 7702 || claude.usage.OutputTokens != 4 ||
 		claude.usage.CostUSD == nil || *claude.usage.CostUSD != 0.01325 ||
-		claude.usage.CachedInputTokens == nil || *claude.usage.CachedInputTokens != 6970 {
+		claude.usage.CachedInputTokens == nil || *claude.usage.CachedInputTokens != 6970 ||
+		claude.usage.CacheWriteInputTokens == nil || *claude.usage.CacheWriteInputTokens != 730 {
 		t.Fatalf("claude result = %#v, usage %#v", claude, claude.usage)
 	}
 	failed := parseClaudeEvent([]byte(`{"type":"result","subtype":"error_max_turns","is_error":true,"usage":{}}`))[0]
 	// Usage without a cache-read count leaves cached input unknown, not zero (#276).
-	if failed.failure != "error_max_turns" || failed.output != "" || failed.usage.CachedInputTokens != nil {
+	if failed.failure != "error_max_turns" || failed.output != "" || failed.usage.CachedInputTokens != nil ||
+		failed.usage.CacheWriteInputTokens != nil {
 		t.Fatalf("claude failure = %#v", failed)
 	}
 	tool := parseClaudeEvent([]byte(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/work/tree/a.txt"}}]}}`))[0]
@@ -929,7 +931,7 @@ func TestClaimedRunBodyIsBounded(t *testing.T) {
 
 func TestDispatchClaimsProviderFreeSourceCheck(t *testing.T) {
 	harness := newRunHarness(t, "exit 0", nil)
-	harness.runner.providers = map[string]*cliProvider{}
+	harness.runner.providers = map[string]agentProvider{}
 	harness.runner.slots = make(chan struct{}, 1)
 	harness.command.VerifySource = true
 	harness.queue = []workerapi.AgentRunCommand{harness.command}

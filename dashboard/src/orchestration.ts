@@ -7,6 +7,7 @@ import { projectsSchema } from './projects';
 import { workerProvidersSchema } from './agentRunQueue';
 import type { RunWorker } from './agentRunQueue';
 import { loadWorkflows } from './workflowModel';
+import { executableProvider } from './executionProviders';
 
 // The control plane encodes an empty Go slice as null.
 const list = <T extends z.ZodType>(item: T) => z.array(item).nullish().transform((value) => value ?? []);
@@ -170,7 +171,6 @@ export function useLiveOrchestration(enabled: boolean, objectiveID?: string, pro
       queryClient.invalidateQueries({ queryKey: ['action-required'] }),
       queryClient.invalidateQueries({ queryKey: ['agent-runs'] })]);
   };
-  const cliProviders = ['codex-cli', 'claude-code'];
   const product = products.data?.find((item) => item.id === productID);
   const productProjectIDs = product ? new Set(product.repository_ids) : undefined;
   const availableProjects = (projects.data ?? []).filter((project) => project.worker_status === 'online'
@@ -198,7 +198,7 @@ export function useLiveOrchestration(enabled: boolean, objectiveID?: string, pro
       projectWorkerIDs: Object.fromEntries((projects.data ?? []).map((project) => [project.id, project.worker_id])),
       projectNotice,
       // A planner only reads: a profile that may write code is refused by the control plane.
-      planners: (agents.data ?? []).filter((agent) => agent.status === 'active' && cliProviders.includes(agent.provider)
+      planners: (agents.data ?? []).filter((agent) => agent.status === 'active' && executableProvider(agent.provider)
         && !agent.tools.includes('code.write') && (!agent.persona_id || personas.data?.some((persona) =>
           persona.id === agent.persona_id && persona.status === 'active')))
         .map((agent) => ({ value: agent.id, label: `${agent.name} · ${agent.provider} · ${agent.model}${agent.persona_id

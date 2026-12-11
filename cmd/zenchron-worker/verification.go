@@ -34,6 +34,8 @@ type workerConfig struct {
 	// GitHubAccount optionally pins the account the worker may serve by default. When set, a Git sign-in to any
 	// other account grants nothing by default, so changing this Mac's GitHub sign-in cannot silently move access.
 	GitHubAccount string `json:"github_account"`
+	// NativeEndpoints are model endpoints the operator authorizes for the native harness (#256 K6); none by default.
+	NativeEndpoints []nativeEndpoint `json:"native_endpoints"`
 	// account is the GitHub login of this worker's own Git credentials (see resolveGitHubAccount). Repositories
 	// directly under it are served without a worker.json entry. It comes from this machine, never the control plane.
 	account string
@@ -89,6 +91,16 @@ func loadWorkerConfig() (*workerConfig, error) {
 	var githubKeys []string
 	if config.GitHubAccount != "" && !cloneOwnerPattern.MatchString(config.GitHubAccount) {
 		return nil, fmt.Errorf("ZENCHRON_WORKER_CONFIG github_account %q is not a GitHub account name", config.GitHubAccount)
+	}
+	seenEndpoints := map[string]bool{}
+	for _, endpoint := range config.NativeEndpoints {
+		if problem := endpoint.problem(); problem != "" {
+			return nil, fmt.Errorf("ZENCHRON_WORKER_CONFIG native endpoint %q: %s", endpoint.ID, problem)
+		}
+		if seenEndpoints[endpoint.ID] {
+			return nil, fmt.Errorf("ZENCHRON_WORKER_CONFIG declares native endpoint %q twice", endpoint.ID)
+		}
+		seenEndpoints[endpoint.ID] = true
 	}
 	for repository, settings := range config.Repositories {
 		if !validRepositoryKey(repository) || len(settings.Verify) > maxVerificationCommands {

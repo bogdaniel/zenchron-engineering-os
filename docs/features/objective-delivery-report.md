@@ -125,6 +125,9 @@ flowchart LR
     `outstanding_steps` and `pull_request_url`.
   - `remediation_passes`: for each produce unit, each attempt after its first when a finding addressed to that unit
     was created between the previous attempt's start and its own start.
+  - The wire also carries `cache_write_input_tokens` (#256 K0): the part of input written to a provider cache, reported
+    by Claude Code and the native harness and unknown for Codex. The worker boundary refuses impossible counts (negative,
+    or cached plus cache-write above input). Per-attempt totals treat it like cached input.
   - Usage is recorded per attempt (#276), so a remediation pass or a retried attempt adds its tokens instead of
     replacing the earlier attempt's. A run's cached input or cost is unknown when any of its reporting attempts did
     not report it. Runs recorded before per-attempt usage count their last reported usage.

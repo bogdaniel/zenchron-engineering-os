@@ -96,7 +96,16 @@ func run() error {
 	// Every subsystem below shares this one configuration, including the worker's own GitHub account.
 	config = withGitHubAccount(ctx, config, gitHubAPIURL)
 	runner := &agentRunner{client: newWorkerHTTPClient(workerToken), baseURL: baseURL, workerID: workerID,
-		token: workerToken, providers: newCLIProviders(), config: config}
+		token: workerToken, config: config}
+	clis := newCLIProviders()
+	runner.providers = agentProviders(clis)
+	native, err := nativeProviders(config)
+	if err != nil {
+		log.Fatal(err)
+	}
+	for id, provider := range native {
+		runner.providers[id] = provider
+	}
 	if runner.limits, err = loadRunLimits(); err != nil {
 		return err
 	}
@@ -113,7 +122,7 @@ func run() error {
 	runner.slots = make(chan struct{}, concurrency)
 	// Runs stop with ctx; the worker exits only after each has released its worktree.
 	defer runner.running.Wait()
-	providersDetected, sandboxesProved := detectProvidersAsync(ctx, runner.providers)
+	providersDetected, sandboxesProved := detectProvidersAsync(ctx, clis)
 	defer func() {
 		stop()
 		<-sandboxesProved
