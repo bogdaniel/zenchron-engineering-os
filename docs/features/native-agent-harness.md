@@ -87,6 +87,12 @@ flowchart LR
 - Plan approval and routing refuse a producer whose worker reports `no_file_edits`. Routing excludes a native provider
   from review for lacking sandboxed commands, as for any provider. An available model is not an implementer or a
   reviewer.
+- A native producer must be reported by the graph's worker and able to change files; a CLI producer keeps its earlier
+  behaviour.
+- `tool_calling` is a trusted operator declaration. The control plane cannot check that a model really calls tools. A
+  declared-capable model that ignores them produces no change and fails safely, with nothing pushed.
+- Redirects from an endpoint are refused, for the probe and for model calls. The worker calls only the declared base
+  URL and never re-sends a prompt elsewhere.
 
 ## Outstanding
 

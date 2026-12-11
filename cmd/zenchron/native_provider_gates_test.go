@@ -79,3 +79,23 @@ func TestRoutingExcludesNativeProvidersFromRolesTheyCannotPerform(t *testing.T) 
 		t.Fatalf("exclusion reasons = %q / %q", producers[0].Reason, reviewers[0].Reason)
 	}
 }
+
+// A native producer is approved only when the graph's worker reports it: absent is not capable.
+func TestPlanApprovalRefusesANativeProducerItsWorkerDoesNotReport(t *testing.T) {
+	harness := newGraphHarness(t)
+	harness.store.agents.mu.Lock()
+	producer := harness.store.agents.items[harness.profile.ID]
+	producer.Provider = "local:coder"
+	harness.store.agents.items[harness.profile.ID] = producer
+	harness.store.agents.mu.Unlock()
+	reviewer := `{"id":"codex-cli","version":"1.2.3","ready":true,"sandboxed_commands":true}`
+	if code := harness.call(http.MethodPut, "/api/v1/workers/"+testWorkerID+"/heartbeat",
+		heartbeatWith(reviewer)).Code; code != http.StatusOK {
+		t.Fatalf("heartbeat = %d", code)
+	}
+	plan, _ := harness.propose(harness.reviewedPlan())
+	if response := harness.call(http.MethodPost, harness.approvePath(plan.Revision), ""); !strings.Contains(
+		response.Body.String(), "cannot change files") {
+		t.Fatalf("an unreported native producer was approved: %d %s", response.Code, response.Body.String())
+	}
+}

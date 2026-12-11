@@ -103,7 +103,8 @@ func TestNativeEndpointReadinessFollowsTheModelList(t *testing.T) {
 	fixture := &endpointFixture{model: "qwen-coder"}
 	server := httptest.NewServer(fixture)
 	t.Cleanup(server.Close)
-	providers, err := nativeProviders(&workerConfig{NativeEndpoints: []nativeEndpoint{declaredEndpoint(server.URL+"/v1", true)}})
+	providers, err := nativeProviders(&workerConfig{NativeEndpoints: []nativeEndpoint{
+		declaredEndpoint(server.URL+"/v1", true)}})
 	if err != nil {
 		t.Fatal(err)
 	}

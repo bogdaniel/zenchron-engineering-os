@@ -153,11 +153,16 @@ func reviewerWorkspaceProblems(worker workerRecord, proposal planProposal, profi
 	for _, unit := range proposal.Units {
 		// A producer must be able to change files where it runs. A provider the worker reports as unable, such as a
 		// native endpoint not declared tool-capable, is refused; one available model is not an implementer (#256 K6).
+		// A native producer must be reported and capable; a CLI producer keeps its earlier, unchecked behaviour.
 		if unit.Kind == unitProduce {
 			profile := profiles[unit.AgentID]
-			if slices.ContainsFunc(worker.Providers, func(status workerapi.ProviderStatus) bool {
+			capable := slices.ContainsFunc(worker.Providers, func(status workerapi.ProviderStatus) bool {
+				return status.ID == profile.Provider && !status.NoFileEdits
+			})
+			incapable := slices.ContainsFunc(worker.Providers, func(status workerapi.ProviderStatus) bool {
 				return status.ID == profile.Provider && status.NoFileEdits
-			}) {
+			})
+			if incapable || workerapi.IsNativeProvider(profile.Provider) && !capable {
 				problems = append(problems, fmt.Sprintf("produce unit %q: %q's provider %s cannot change files on "+
 					"worker %s", unit.Key, profile.Name, profile.Provider, worker.Name))
 			}
