@@ -1,0 +1,53 @@
+{
+ "case": "small-fix",
+ "arm": "direct",
+ "sample": "2",
+ "candidate": "HEAD",
+ "base": "c64f2c0",
+ "review": {
+  "verdict": "accept",
+  "findings": [
+   {
+    "severity": "low",
+    "title": "discountPercent is not validated (existed before this change)",
+    "file": "pricing/pricing.go",
+    "detail": "Total accepts any discountPercent: a negative value raises the price and a value over 100 makes the total negative. This was already true before the change. Today the only caller is orders.TotalCents, which passes 0, so no current path is affected. Add a range check for 0\u2013100 before any caller passes a discount taken from user input."
+   }
+  ]
+ },
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 29563,
+  "cache_read_input_tokens": 71778,
+  "output_tokens": 359,
+  "output_tokens_details": {
+   "thinking_tokens": 34
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 29563,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 162,
+    "cache_read_input_tokens": 31454,
+    "cache_creation_input_tokens": 11513,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 11513
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "cost_usd_reported": 0.2580636
+}

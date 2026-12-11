@@ -1,0 +1,59 @@
+{
+ "case": "small-fix",
+ "arm": "governed",
+ "sample": "3",
+ "candidate": "edd8fa8a9b479662e96cad9fc666b60677d129f5",
+ "base": "b8c4a068c0be567e5174c44ef92670b66be5cd6d",
+ "review": {
+  "verdict": "accept",
+  "findings": [
+   {
+    "severity": "low",
+    "title": "Discount percent not validated",
+    "file": "pricing/pricing.go",
+    "detail": "Total does not reject or clamp discountPercent outside 0\u2013100. A negative value would raise the total and a value over 100 would make it negative. This was already true before the change, and the only caller today (orders.TotalCents) passes 0, so nothing is exposed right now. It should be validated if the discount ever comes from user or admin input."
+   },
+   {
+    "severity": "low",
+    "title": "Fractional cents truncate in the customer's favour",
+    "file": "pricing/pricing.go",
+    "detail": "Integer division truncates the discount amount, so the rounded result favours the customer (for example, a 15% discount on 999 cents takes off 149 instead of 149.85). This is acceptable for the task and is noted only for awareness."
+   }
+  ]
+ },
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 29315,
+  "cache_read_input_tokens": 82851,
+  "output_tokens": 547,
+  "output_tokens_details": {
+   "thinking_tokens": 53
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 29315,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 279,
+    "cache_read_input_tokens": 42406,
+    "cache_creation_input_tokens": 313,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 313
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "cost_usd_reported": 0.2620542
+}

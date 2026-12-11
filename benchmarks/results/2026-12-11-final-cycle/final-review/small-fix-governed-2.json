@@ -1,0 +1,59 @@
+{
+ "case": "small-fix",
+ "arm": "governed",
+ "sample": "2",
+ "candidate": "f1deabe016108b689787b47e7da5b1ed8adafc57",
+ "base": "b8c4a068c0be567e5174c44ef92670b66be5cd6d",
+ "review": {
+  "verdict": "accept",
+  "findings": [
+   {
+    "severity": "low",
+    "title": "discountPercent is not range-checked (this was already the case before the change)",
+    "file": "pricing/pricing.go",
+    "detail": "Total does not check discountPercent. A negative value raises the total, and a value over 100 makes it negative. The only caller today is orders.TotalCents, which passes 0, so nothing can currently reach this. Add a check before discounts come from user input."
+   },
+   {
+    "severity": "low",
+    "title": "Integer division truncates the discount",
+    "file": "pricing/pricing.go",
+    "detail": "total*discountPercent/100 drops the remainder, so the discount is rounded down and the customer pays slightly more (for example, 10% of 999 cents is 99, giving a total of 900). The task doesn't define rounding, so this is acceptable. The fix is correct and the regression test (1000 cents at 10% gives 900) covers it. go vet and go test pass."
+   }
+  ]
+ },
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 29786,
+  "cache_read_input_tokens": 76820,
+  "output_tokens": 602,
+  "output_tokens_details": {
+   "thinking_tokens": 65
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 29786,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 306,
+    "cache_read_input_tokens": 36386,
+    "cache_creation_input_tokens": 6804,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 6804
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "cost_usd_reported": 0.265716
+}
