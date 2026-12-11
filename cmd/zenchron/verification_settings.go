@@ -267,6 +267,26 @@ func (store *agentRunStore) verificationPolicy() *verificationSettingsStore {
 	return store.graphs.objectives.products.verification
 }
 
+// freezeVerificationPolicy records the policy a run is verified under, once (#873).
+func (store *agentRunStore) freezeVerificationPolicy(item *agentRun, productsOf map[string][]string) {
+	policy := store.verificationPolicy()
+	if item.VerificationPreference != "" || policy == nil {
+		return
+	}
+	settings := policy.current()
+	item.VerificationPreference, item.VerificationPolicyReason = settings.effective(item.ProjectID,
+		productsOf[item.ProjectID])
+	item.VerificationPolicyRevision = settings.Revision
+}
+
+// productsOfRepositories maps repositories to their products, or nil in stores wired without products.
+func (store *agentRunStore) productsOfRepositories() map[string][]string {
+	if store.verificationPolicy() == nil {
+		return nil
+	}
+	return store.graphs.objectives.products.productsOfRepositories()
+}
+
 // verificationRefusal says why a run cannot be verified on its worker under its frozen preference, or "" (#873).
 // Only a worker that reports its environments for a repository with verify commands is judged; an older worker
 // still refuses an unmet preference itself, at verification.
