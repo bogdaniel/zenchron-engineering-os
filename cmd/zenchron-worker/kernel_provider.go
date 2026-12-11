@@ -49,7 +49,8 @@ func (provider *kernelProvider) readyForRuns() bool {
 // status probes the endpoint, so readiness follows the endpoint's own model list on every heartbeat.
 func (provider *kernelProvider) status(ctx context.Context) workerapi.ProviderStatus {
 	if provider.probe != nil {
-		probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		// Short, so unreachable endpoints cannot hold the worker's heartbeat past its liveness window.
+		probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		err := provider.probe(probeCtx)
 		cancel()
 		provider.readinessMu.Lock()
