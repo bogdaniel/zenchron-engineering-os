@@ -128,7 +128,11 @@ func encode(call api.ProviderRequest) request {
 			var wireCall toolCall
 			wireCall.ID, wireCall.Type, wireCall.Function.Name = proposed.ID, "function", proposed.Name
 			// The protocol carries arguments as a JSON-encoded string.
-			arguments, _ := json.Marshal(string(proposed.Arguments))
+			raw := proposed.Arguments
+			if len(raw) == 0 {
+				raw = json.RawMessage("{}")
+			}
+			arguments, _ := json.Marshal(string(raw))
 			wireCall.Function.Arguments = arguments
 			item.ToolCalls = append(item.ToolCalls, wireCall)
 		}
@@ -156,15 +160,29 @@ func decode(raw []byte) (api.ProviderResponse, *api.ProviderError) {
 	if choice.Message.Content != nil {
 		result.Text = *choice.Message.Content
 	}
+	// Every call's result is matched back by id, so ids must be unique within the response: a duplicate the server sent
+	// is malformed, and an id the server left out gets one no other call in the response uses.
+	used := map[string]bool{}
+	for _, proposed := range choice.Message.ToolCalls {
+		if proposed.ID == "" {
+			continue
+		}
+		if used[proposed.ID] {
+			return api.ProviderResponse{}, wire.Malformed("tool call id %q appears twice", proposed.ID)
+		}
+		used[proposed.ID] = true
+	}
 	for index, proposed := range choice.Message.ToolCalls {
 		arguments, ok := objectArguments(proposed.Function.Arguments)
 		if proposed.Function.Name == "" || !ok {
 			return api.ProviderResponse{}, wire.Malformed("tool call %d needs a name and object arguments", index)
 		}
 		id := proposed.ID
-		if id == "" {
-			// Only correlates the transcript within this execution; the protocol does not guarantee one.
-			id = fmt.Sprintf("call_%d", index)
+		for suffix := index; id == ""; suffix++ {
+			// Correlates results within this execution only; the protocol does not guarantee an id.
+			if candidate := fmt.Sprintf("zenchron_call_%d", suffix); !used[candidate] {
+				id, used[candidate] = candidate, true
+			}
 		}
 		result.ToolCalls = append(result.ToolCalls, api.ToolCall{ID: id, Name: proposed.Function.Name,
 			Arguments: arguments})

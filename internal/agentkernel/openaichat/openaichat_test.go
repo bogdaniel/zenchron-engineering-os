@@ -80,7 +80,7 @@ func TestCompleteEncodesTheProtocolAndDecodesToolCalls(t *testing.T) {
 		t.Fatalf("request = %v", sent)
 	}
 	if response.Stop != kernel.StopToolUse || len(response.ToolCalls) != 2 || response.ToolCalls[0].ID != "c1" ||
-		string(response.ToolCalls[0].Arguments) != `{"path":"a.go"}` || response.ToolCalls[1].ID != "call_1" ||
+		string(response.ToolCalls[0].Arguments) != `{"path":"a.go"}` || response.ToolCalls[1].ID != "zenchron_call_1" ||
 		string(response.ToolCalls[1].Arguments) != `{"pattern":"x"}` || response.ModelVersionObserved != "qwen-coder:7b" {
 		t.Fatalf("response = %+v", response)
 	}
@@ -112,6 +112,8 @@ func TestCompleteRefusesMalformedResponsesAndClassifiesFailures(t *testing.T) {
 			`[{"function":{"name":"x","arguments":"[1]"}}]}}]}`), kernel.ProviderMalformed},
 		"unnamed tool": {reply(200, `{"choices":[{"message":{"tool_calls":`+
 			`[{"function":{"arguments":"{}"}}]}}]}`), kernel.ProviderMalformed},
+		"duplicate ids": {reply(200, `{"choices":[{"message":{"tool_calls":[{"id":"d","function":{"name":"x",`+
+			`"arguments":"{}"}},{"id":"d","function":{"name":"y","arguments":"{}"}}]}}]}`), kernel.ProviderMalformed},
 		"rate limited":     {reply(429, `{"error":{"message":"slow down"}}`), kernel.ProviderRateLimited},
 		"unauthorized":     {reply(401, `{}`), kernel.ProviderAuth},
 		"model not loaded": {reply(503, `{}`), kernel.ProviderUnavailable},
@@ -166,3 +168,21 @@ func TestTheLoopRunsAToolRoundOverTheProtocol(t *testing.T) {
 type toolFunc func(kernel.ToolCall) kernel.ToolResult
 
 func (f toolFunc) Execute(_ context.Context, call kernel.ToolCall) kernel.ToolResult { return f(call) }
+
+// A synthesized id never collides with one the server sent in the same response.
+func TestSynthesizedToolCallIDsDoNotCollide(t *testing.T) {
+	provider, _ := serve(t, reply(200, `{"choices":[{"message":{"tool_calls":[`+
+		`{"id":"zenchron_call_1","function":{"name":"a","arguments":"{}"}},{"function":{"name":"b","arguments":"{}"}},`+
+		`{"function":{"name":"c","arguments":"{}"}}]}}]}`))
+	response, err := provider.Complete(context.Background(), kernel.ProviderRequest{Binding: binding})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, call := range response.ToolCalls {
+		if seen[call.ID] || call.ID == "" {
+			t.Fatalf("tool call ids are not unique: %+v", response.ToolCalls)
+		}
+		seen[call.ID] = true
+	}
+}
