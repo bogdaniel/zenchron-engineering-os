@@ -47,3 +47,28 @@ test('Agents shows a local endpoint profile as ineligible to review', async ({ p
   await expect(eligibility).toContainText('Review: Ineligible: a local endpoint runs no commands.');
   await expect(eligibility).toContainText('Planning: Eligible by configured tools.');
 });
+
+// The workflow builder applies the same reviewer rule as the Agents page and routing (stubbed, nothing written).
+test('Workflow builder refuses a local endpoint profile as code reviewer', async ({ page }) => {
+  const profile = (id: string, name: string, provider: string) => ({ id, name, description: '', provider,
+    model: 'm', status: 'active', system_prompt: '', goal_prompt: '', tools: ['git.diff'], version: 1,
+    updated_at: '2026-12-11T10:00:00Z' });
+  const workflow = { id: 'b'.repeat(32), name: 'Native review', description: 'Review step.', status: 'draft', version: 1,
+    updated_at: '2026-12-11T10:00:00Z', edges: [],
+    nodes: [{ id: 'review', type: 'code-reviewer', position: { x: 200, y: 120 },
+      data: { label: 'Review candidate', description: 'Review', kind: 'code-reviewer' } }] };
+  await page.route('**/api/v1/**', (route) => route.fulfill(json([])));
+  await page.route('**/healthz', (route) => route.fulfill(json({ status: 'ok' })));
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill(json({ authenticated: true, local: true, login: 'E2E' })));
+  await page.route('**/api/v1/workflows', (route) => route.fulfill(json([workflow])));
+  await page.route('**/api/v1/agents', (route) => route.fulfill(json([profile('c'.repeat(32), 'Local reader', 'local:coder'),
+    profile('d'.repeat(32), 'CLI reader', 'codex-cli')])));
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto('/?mode=live#workflows');
+  await page.getByRole('group', { name: 'Review candidate', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Assigned CLI agent profile' }).click();
+  await expect(page.getByRole('option', { name: 'Local reader · local:coder · m · A local endpoint runs no commands' }))
+    .toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByRole('option', { name: 'CLI reader · codex-cli · m', exact: true })).not.toHaveAttribute(
+    'aria-disabled', 'true');
+});

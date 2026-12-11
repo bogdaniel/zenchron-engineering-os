@@ -32,7 +32,7 @@ import {
 import type { ComponentType, WorkflowData, WorkflowNode } from './workflowModel';
 import { runPreviewViews, useLiveWorkflows, workflowStatusLabels } from './workflowsView';
 import type { RunPreviewView, WorkflowDraft } from './workflowsView';
-import { executableProvider } from './executionProviders';
+import { executableProvider, isNativeProvider } from './executionProviders';
 
 function WorkflowBlock({ data }: NodeProps<WorkflowNode>) {
   const Icon = data.previewIcon ?? workflowNodeIcons[data.kind];
@@ -126,6 +126,8 @@ function profileIneligibility(agent: Agent | undefined, kind: ComponentType, per
   if (agent.status !== 'active') return 'Disabled';
   if (!executableProvider(agent.provider)) return 'No execution adapter';
   if (kind === 'code-reviewer' && agent.tools.includes('code.write')) return 'Reviewer must be read-only';
+  // A review runs Git and checks, which a native endpoint cannot; routing never makes it a reviewer (#256 K6).
+  if (kind === 'code-reviewer' && isNativeProvider(agent.provider)) return 'A local endpoint runs no commands';
   if (kind !== 'code-reviewer' && !agent.tools.includes('code.write')) return 'Needs code.write';
   if (agent.persona_id && personas.find((persona) => persona.id === agent.persona_id)?.status !== 'active') return 'Linked persona unavailable';
   return '';
