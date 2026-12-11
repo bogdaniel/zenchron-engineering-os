@@ -117,3 +117,17 @@ func TestNativeHarnessStreamsProgressEvents(t *testing.T) {
 		}
 	}
 }
+
+// #256 K5: a native attempt's typed result travels the one result channel every run uses: the fenced block its final
+// message ends with, extracted by the run path, not by the harness.
+func TestNativeHarnessFinalMessageCarriesTheTypedResult(t *testing.T) {
+	final := "Reviewed.\n```" + workerapi.ResultFence + "\n{\"verdict\":\"accept\"}\n```"
+	harness, _, _ := kernelHarness(t, scripted.Step{Response: agentkernel.ProviderResponse{Text: final,
+		Stop: agentkernel.StopEnd}})
+	if err := harness.process(); err != nil {
+		t.Fatalf("process run: %v", err)
+	}
+	if result := harness.lastResult(); result.Result != `{"verdict":"accept"}` {
+		t.Fatalf("native typed result = %q (status %q, error %q)", result.Result, result.Status, result.Error)
+	}
+}

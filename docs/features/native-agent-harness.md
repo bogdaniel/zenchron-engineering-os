@@ -61,6 +61,12 @@ flowchart LR
   input makes that dimension unknown, never a smaller known number. Until K0 widens the wire, a native attempt with
   unknown input or output reports no usage rather than a wrong number.
 
+## Typed result (#256 K5)
+
+- A native attempt returns its typed result the way every run does: as the fenced `zenchron-result` block that ends its
+  final message. The worker's run path extracts and bounds it for every provider, so there is one result channel. Handoffs,
+  plans and reviews read the same field whichever backend produced it.
+
 ## Progress (#256 K8)
 
 - The loop reports each model turn (its text and reported usage) and each tool call (by name only, never its
@@ -120,8 +126,12 @@ flowchart LR
 
 ## Outstanding
 
-K5 (typed result channel), K7 (admission-claim recovery) and K9 (live
-conformance; blocked on approved credentials, providers and spending limits). See #256.
+- K9, live conformance: blocked until credentials, providers and spending limits are approved.
+- K7, admission-claim recovery: not applicable. Its target, the kernel's own admission store, was deliberately not
+  recovered, because the control plane's run and attempt log owns admission and recovery (#902).
+- Real-model acceptance against a local endpoint: run only when a suitable model is available.
+
+See #256.
 
 ## Verification
 
