@@ -35,6 +35,7 @@ import { describeProvider, workerProvidersSchema } from './agentRunQueue';
 import './style.css';
 import './overview.css';
 import './monaco.css';
+import { cliProviders, localEndpoints } from './executionProviders';
 
 const pageIDs = [
   'overview', 'objectives', 'workflows', 'agents', 'projects', 'workspace', 'reviews', 'integrations', 'reports',
@@ -539,8 +540,9 @@ function App() {
               onlineWorkerCount={onlineWorkers.length}
               projectCount={liveProjects.length}
               gitHubProjectCount={liveProjects.filter((project) => project.git_remote.startsWith('github.com/')).length}
-              cliReadyWorkers={Object.fromEntries(['codex-cli', 'claude-code'].map((id) => [id,
+              cliReadyWorkers={Object.fromEntries(cliProviders.map((id) => [id,
                 onlineWorkers.filter((worker) => worker.providers?.some((item) => item.id === id && item.ready)).length]))}
+              localEndpoints={localEndpoints(onlineWorkers)}
               workerCLIs={onlineWorkers.map((worker): [string, string] => [worker.name,
                 worker.providers?.map(describeProvider).join(' · ') || 'None installed'])}
             />

@@ -107,7 +107,7 @@ func writeLocalSystemStatus(w http.ResponseWriter, r *http.Request, registry *wo
 		status.Workers.Online++
 		seenProviders := make(map[string]bool, len(worker.Providers))
 		for _, provider := range worker.Providers {
-			if !workerapi.IsCLIProvider(provider.ID) || seenProviders[provider.ID] {
+			if !workerapi.ExecutableProvider(provider.ID) || seenProviders[provider.ID] {
 				continue
 			}
 			seenProviders[provider.ID] = true

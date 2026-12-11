@@ -24,10 +24,7 @@ func validAgentRunResult(input workerapi.AgentRunResult) bool {
 		workerapi.ValidTerminationReason(input.TerminationReason) && workerapi.ValidVerification(input.Verification) &&
 		workerapi.ValidAttemptPhases(input.Phases) && len(input.Result) <= workerapi.MaxResultSize &&
 		(input.VerificationEnvironment == nil || input.VerificationEnvironment.Valid()) &&
-		(input.Usage == nil || input.Usage.InputTokens >= 0 && input.Usage.OutputTokens >= 0 &&
-			(input.Usage.CostUSD == nil || *input.Usage.CostUSD >= 0) &&
-			(input.Usage.CachedInputTokens == nil || *input.Usage.CachedInputTokens >= 0 &&
-				*input.Usage.CachedInputTokens <= input.Usage.InputTokens))
+		(input.Usage == nil || input.Usage.ValidUsage())
 }
 
 // finish records the result of the current attempt. Only the worker holding the current lease can

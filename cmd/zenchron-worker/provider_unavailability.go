@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -42,20 +43,27 @@ func providerUnavailableUntil(message string, now time.Time) (time.Time, bool) {
 	return until, true
 }
 
+// providerHold keeps a provider unready after it refused a run for its own readiness (#73). Every provider kind embeds
+// it, so CLI and native providers share one hold.
+type providerHold struct {
+	holdMu            sync.RWMutex
+	unavailableUntil  time.Time
+	unavailableReason string
+}
+
 // holdUnavailable keeps the provider unready until the given time, so no run is claimed for it before then.
-func (provider *cliProvider) holdUnavailable(until time.Time, message string) {
-	provider.readinessMu.Lock()
-	defer provider.readinessMu.Unlock()
-	provider.unavailableUntil, provider.unavailableReason = until, truncateText(message, 200)
+func (hold *providerHold) holdUnavailable(until time.Time, message string) {
+	hold.holdMu.Lock()
+	defer hold.holdMu.Unlock()
+	hold.unavailableUntil, hold.unavailableReason = until, truncateText(message, 200)
 }
 
 // unavailableHold returns the active hold's reason, or "" once it has passed.
-func (provider *cliProvider) unavailableHold(now time.Time) string {
-	provider.readinessMu.RLock()
-	defer provider.readinessMu.RUnlock()
-	if !now.Before(provider.unavailableUntil) {
+func (hold *providerHold) unavailableHold(now time.Time) string {
+	hold.holdMu.RLock()
+	defer hold.holdMu.RUnlock()
+	if !now.Before(hold.unavailableUntil) {
 		return ""
 	}
-	return "provider unavailable until " + provider.unavailableUntil.UTC().Format("15:04 UTC") + ": " +
-		provider.unavailableReason
+	return "provider unavailable until " + hold.unavailableUntil.UTC().Format("15:04 UTC") + ": " + hold.unavailableReason
 }

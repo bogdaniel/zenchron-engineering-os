@@ -1,6 +1,8 @@
 // Package workerapi is the single home of the wire contract between the control plane and local workers.
 package workerapi
 
+import "regexp"
+
 const (
 	// ProtocolVersion identifies the control-plane/worker contract recorded in managed releases.
 	ProtocolVersion = 1
@@ -60,6 +62,18 @@ func IsCLIProvider(provider string) bool {
 	return provider == ProviderCodex || provider == ProviderClaude
 }
 
+// nativeProviderPattern is the id of a native harness endpoint an operator declares in worker.json (#256 K6).
+var nativeProviderPattern = regexp.MustCompile(`^local:[a-z0-9][a-z0-9-]{0,39}$`)
+
+// IsNativeProvider reports whether a provider id names a native harness endpoint, such as "local:coder".
+func IsNativeProvider(provider string) bool { return nativeProviderPattern.MatchString(provider) }
+
+// ExecutableProvider reports whether some worker kind can execute a profile with this provider: a coding CLI or a
+// native harness endpoint. Whether one is installed, ready and capable for a role is the worker's report, not this.
+func ExecutableProvider(provider string) bool {
+	return IsCLIProvider(provider) || IsNativeProvider(provider)
+}
+
 // AgentRunBranch is the only branch a run may create, commit to, and push.
 func AgentRunBranch(runID string) string {
 	return agentRunBranchPrefix + runID
@@ -99,6 +113,10 @@ type ProviderStatus struct {
 	// SandboxedCommands reports that the provider can run repository commands, such as tests, inside
 	// its sandbox on this worker. Without it the provider edits files but cannot execute anything.
 	SandboxedCommands bool `json:"sandboxed_commands"`
+	// NoFileEdits reports that the provider cannot change repository files on this worker, for example a native
+	// endpoint the operator did not declare tool-capable (#256 K6). Absent means it can, as every coding CLI does, so
+	// an older worker's report keeps its meaning. A model being available is not the capability to implement.
+	NoFileEdits bool `json:"no_file_edits,omitempty"`
 }
 
 type Project struct {
@@ -276,6 +294,24 @@ type Usage struct {
 	// CachedInputTokens is the part of InputTokens the provider served from its prompt cache (#276); nil when the
 	// provider did not report it, which is unknown, not zero.
 	CachedInputTokens *int64 `json:"cached_input_tokens,omitempty"`
+	// CacheWriteInputTokens is the part of InputTokens the provider wrote to its prompt cache, billed at its own rate by
+	// API providers (#256 K0); nil when the provider did not report it.
+	CacheWriteInputTokens *int64 `json:"cache_write_input_tokens,omitempty"`
+}
+
+// ValidUsage reports whether reported counts are possible: none negative, and the cached and cache-write parts within
+// the input they belong to.
+func (usage Usage) ValidUsage() bool {
+	cached, written := int64(0), int64(0)
+	if usage.CachedInputTokens != nil {
+		cached = *usage.CachedInputTokens
+	}
+	if usage.CacheWriteInputTokens != nil {
+		written = *usage.CacheWriteInputTokens
+	}
+	// Compared by subtraction so huge counts cannot overflow past the check.
+	return usage.InputTokens >= 0 && usage.OutputTokens >= 0 && (usage.CostUSD == nil || *usage.CostUSD >= 0) &&
+		cached >= 0 && written >= 0 && cached <= usage.InputTokens && written <= usage.InputTokens-cached
 }
 
 type AgentRunResult struct {

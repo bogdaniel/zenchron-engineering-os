@@ -164,7 +164,7 @@ func TestRunnerChecksProviderReadinessConcurrently(t *testing.T) {
 		providers[id] = provider
 	}
 	defer os.WriteFile(releasePath, nil, 0o600)
-	runner := &agentRunner{providers: providers}
+	runner := &agentRunner{providers: agentProviders(providers)}
 	done := make(chan []workerapi.ProviderStatus, 1)
 	go func() { done <- runner.providerStatuses(context.Background()) }()
 
