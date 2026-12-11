@@ -2,8 +2,8 @@
  "case": "security-change",
  "arm": "direct",
  "sample": "1",
- "candidate": "HEAD",
- "base": "c64f2c0",
+ "candidate": "b41b29e1a9fc74eda8c23a170269c3516b9b9da3",
+ "base": "c64f2c0acb08a07bc839e3b2577a2974973bfb23",
  "review": {
   "verdict": "accept",
   "findings": [

@@ -226,15 +226,19 @@ Changes from the 2026-12-11 governed baseline, by median:
 | security-change | 138 → 97 s (−29.4%) | 111842 → 104859 (−6.2%) | 3 → 2 | 3/3 | all accept; low only (1,1,2 / 1,2,2) |
 
 Against the #880 targets:
-- **Invocations, −25% target:** −33%. **Met.**
+- **Invocations, −25% target: met.** `agent_runs` falls from 4 to 3 (−25%). Excluding the integrate run, which calls no
+  model, model invocations fall from 3 to 2 (−33%).
 - **Governed time, −30% target:** not met on any case.
 - **Fresh input, −40% target:** not met on any case.
 
-The earlier review-reuse series (−34% to −40% fresh input) and this one differ by run-to-run variance at n=3. No
+The earlier review-reuse series (−34% to −40% fresh input) and this one (−6% to −31%) differ more than the code does:
+the only change between them is #901's accounting, and no sample needed remediation. The difference is read as run-to-run
+variance at n=3; that was not tested statistically. No
 sample in either series needed remediation. The owner set a bounded cycle, so **the residual gap is accepted as
 measured.** On the same day, governed is still 1.5–3.6× the direct arm's time and 2.2–3.0× its fresh input.
 
-**Where the remaining fresh input goes** (trace analysis of 63 Codex sessions):
+**Where the remaining fresh input goes.** This is session analysis of 63 local Codex transcripts and the sandbox
+experiment; it is not part of the committed records:
 - Governed agents explore less than direct ones: 3–5 tool calls against 9, and about 3k characters of tool output
   against 7.7k. ContextPacks are about 0.7–1.1k tokens.
 - The largest Zenchron-caused cost is the sandbox isolation policy: 128 deny globs that Codex inlines into every

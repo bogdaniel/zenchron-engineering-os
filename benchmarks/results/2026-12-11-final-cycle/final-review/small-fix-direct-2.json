@@ -2,8 +2,8 @@
  "case": "small-fix",
  "arm": "direct",
  "sample": "2",
- "candidate": "HEAD",
- "base": "c64f2c0",
+ "candidate": "67b74329ac83d895bfeb53eca56c36c8af107aa8",
+ "base": "c64f2c0acb08a07bc839e3b2577a2974973bfb23",
  "review": {
   "verdict": "accept",
   "findings": [

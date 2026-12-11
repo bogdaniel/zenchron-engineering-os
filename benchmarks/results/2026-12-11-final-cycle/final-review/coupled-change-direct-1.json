@@ -2,8 +2,8 @@
  "case": "coupled-change",
  "arm": "direct",
  "sample": "1",
- "candidate": "HEAD",
- "base": "c64f2c0",
+ "candidate": "f8c1c95c31368a0e997a48c8eb75b44cd9e777f3",
+ "base": "c64f2c0acb08a07bc839e3b2577a2974973bfb23",
  "review": {
   "verdict": "accept",
   "findings": [
