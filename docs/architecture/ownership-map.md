@@ -29,9 +29,9 @@ heading and refers to this map as the canonical registry. Where the two differ, 
 | Verification contract | `cmd/zenchron-worker/verification*.go`, the policy in `cmd/zenchron/verification_settings.go` | One contract for host, VM and mixed runs. |
 | Candidate lifecycle and publication | `agent_run_results.go`, `agent_run_publication.go`, review reuse (`work_graph_review_reuse.go`) | |
 | Recovery | `work_graph_recovery_plan.go`, attempt and interruption accounting in `agent_runs.go` | |
-| Provider execution | `cmd/zenchron-worker` `cliProvider` (Codex, Claude Code) | The native harness (#256) becomes a second implementation behind one worker-local seam (K2). It owns only bounded model and tool execution and provider API calls. |
-| Usage and cost accounting, budget | `workerapi.Usage` per attempt, `agentRun.totalUsage()`, routing budgets (`agent_routing.go`), the delivery report | One accounting path for CLI and API runs, extended for API spend. The kernel's usage semantics extend it (K0). #277 owns presentation only. |
-| Credentials and endpoint authorization | Worker-side trusted configuration; no stored credential is read by the control plane | API credentials are not configured: K9 is blocked pending owner approval of credentials, providers and spending limits. |
+| Provider execution | `cmd/zenchron-worker` `agentProvider` seam: `cliProvider` (Codex, Claude Code) and `kernelProvider` (#256 K2, #911) | `internal/agentkernel` owns only the bounded model and tool loop and provider translation. Its first backend is operator-declared `local:<name>` endpoints (K6, #917–#921). Both implementations share the run path, result extraction, usage and provider holds. |
+| Usage and cost accounting, budget | `workerapi.Usage` per attempt, `agentRun.totalUsage()`, routing budgets (`agent_routing.go`), the delivery report | One accounting path for CLI and native runs. The kernel's usage semantics extend it (K0, #913: cache-write tokens, validated). It is extended for API spend only when K9 is authorized. #277 owns presentation only. |
+| Credentials and endpoint authorization | Worker-side trusted configuration (`worker.json` `native_endpoints` for local endpoints); no stored credential is read by the control plane | Local endpoints are opt-in: exact base URL, redirects refused, capabilities from the declaration and probe. API credentials are not configured; K9 is deferred pending owner approval of credentials, providers and spending limits. |
 | Provider conversation state | Worker session binding for the attempt; references in run evidence | No competing transcript store. |
 | Review, verification, publication and acceptance evidence | Assurance and authority services (candidate lifecycle, verification, delivery delegation) | |
 | Evaluation and benchmarks | `internal/benchmark`, `cmd/zenchron-benchmark`, `agent_evaluation.go` | |
@@ -43,9 +43,9 @@ heading and refers to this map as the canonical registry. Where the two differ, 
 |---|---|---|---|
 | Historical `agentkernel/context.Compile` and the current ContextPack | Not imported | #256 | Port per-provider token estimation into `context_pack.go`. Do not vendor the compiler as a second owner. |
 | Historical SQLite message store and the current WorkGraph state file | Not imported | #271 | Enforce insert-only and supersede semantics on `graph.Messages`. |
-| Historical `execution.Port` and the current `AgentRunCommand`/`AgentRunResult` plus `cliProvider` | Not imported | #256 | The worker-local seam (K2) maps the port onto the existing contract. |
+| Historical `execution.Port` and the current `AgentRunCommand`/`AgentRunResult` plus `cliProvider` | Retired by mapping (K1 #910, K2 #911) | #256 | The loop, adapter contract and usage semantics were recovered selectively. The port was not imported: the worker-local `agentProvider` seam maps it onto the existing contract. |
 | Fenced `unitResult` prose parsing and a typed result slot | Prose parsing in use; slot not built | #271 (C5) | A typed `messages` member on `AgentRunResult` replaces parsing. Prose parsing is retired after one release of coexistence. |
-| Historical kernel `storage` and session artifacts and the current run store | Not imported | #256 | Adapt to scoped evidence references in run records; no second run store or journal. |
+| Historical kernel `storage` and session artifacts and the current run store | Not imported | #256 | Adapt to scoped evidence references in run records; no second run store or journal. K7 (admission-claim recovery) is not applicable for this reason: the control plane's attempt log owns admission. |
 | Historical scheduler, runtime and authority engine | Not imported | — | Current owners are retained. |
 | Historical chat-completions loop removed by #346 | Retired | — | Not restored as a parallel production path. The native harness (#256) is the only API loop. |
 
