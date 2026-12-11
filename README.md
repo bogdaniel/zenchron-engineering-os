@@ -63,6 +63,7 @@ restarts. This snapshot store is single-process and capped at 16 MiB per file.
 
 Feature docs:
 
+- [Native agent harness](docs/features/native-agent-harness.md): the bounded model/tool loop behind the worker's execution seam; offline only (#256)
 - [Approved backlog execution](docs/features/approved-backlog.md): Zenchron proposes the next unblocked item under an opt-in delegation (#59, #269)
 - [Local worker presence](docs/features/local-worker-presence.md)
 - [Control plane overview](docs/features/control-plane-overview.md)
