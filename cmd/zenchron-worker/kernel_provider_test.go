@@ -39,7 +39,8 @@ func TestNativeHarnessRunsAnAttemptThroughTheWorkerLifecycle(t *testing.T) {
 			result.ProviderVersion, result.Output)
 	}
 	if result.Usage == nil || result.Usage.InputTokens != 120 || result.Usage.OutputTokens != 8 ||
-		result.Usage.CachedInputTokens == nil || *result.Usage.CachedInputTokens != 20 {
+		result.Usage.CachedInputTokens == nil || *result.Usage.CachedInputTokens != 20 ||
+		result.Usage.CacheWriteInputTokens == nil || *result.Usage.CacheWriteInputTokens != 0 {
 		t.Fatalf("usage = %+v", result.Usage)
 	}
 	// The model got the same task prompt a CLI agent gets: one owner of prompt construction.

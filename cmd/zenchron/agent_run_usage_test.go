@@ -48,3 +48,32 @@ func TestDeliveryReportCountsTokensOfEveryAttempt(t *testing.T) {
 		t.Fatalf("an attempt without cached input left cached %v (input %d); want unknown", total.CachedInputTokens, total.InputTokens)
 	}
 }
+
+// #256 K0: cache-write input is summed over attempts like cached input, and an attempt that did not report it makes
+// the total unknown. Impossible counts are refused at the worker boundary.
+func TestCacheWriteInputIsSummedAndValidated(t *testing.T) {
+	written := func(n int64) *int64 { return &n }
+	run := agentRun{AttemptLog: []agentRunAttempt{
+		{Usage: &workerapi.Usage{InputTokens: 100, OutputTokens: 1, CacheWriteInputTokens: written(30)}},
+		{Usage: &workerapi.Usage{InputTokens: 50, OutputTokens: 1, CacheWriteInputTokens: written(5)}},
+	}}
+	if total := run.totalUsage(); total.CacheWriteInputTokens == nil || *total.CacheWriteInputTokens != 35 {
+		t.Fatalf("cache-write total = %v, want 35", total.CacheWriteInputTokens)
+	}
+	run.AttemptLog = append(run.AttemptLog, agentRunAttempt{Usage: &workerapi.Usage{InputTokens: 5, OutputTokens: 1}})
+	if total := run.totalUsage(); total.CacheWriteInputTokens != nil {
+		t.Fatalf("an attempt without cache-write left the total known: %d", *total.CacheWriteInputTokens)
+	}
+	for name, usage := range map[string]workerapi.Usage{
+		"negative cache write":       {InputTokens: 10, CacheWriteInputTokens: written(-1)},
+		"cache write above input":    {InputTokens: 10, CacheWriteInputTokens: written(11)},
+		"cached and written > input": {InputTokens: 10, CachedInputTokens: written(6), CacheWriteInputTokens: written(5)},
+	} {
+		if usage.ValidUsage() {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	if !(workerapi.Usage{InputTokens: 10, CachedInputTokens: written(6), CacheWriteInputTokens: written(4)}).ValidUsage() {
+		t.Error("a possible usage was refused")
+	}
+}

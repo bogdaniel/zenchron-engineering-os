@@ -239,7 +239,7 @@ func parseClaudeEvent(line []byte) []cliEvent {
 		Cost    *float64 `json:"total_cost_usd"`
 		Usage   struct {
 			Input         int64  `json:"input_tokens"`
-			CacheCreation int64  `json:"cache_creation_input_tokens"`
+			CacheCreation *int64 `json:"cache_creation_input_tokens"`
 			CacheRead     *int64 `json:"cache_read_input_tokens"`
 			Output        int64  `json:"output_tokens"`
 		} `json:"usage"`
@@ -267,12 +267,14 @@ func parseClaudeEvent(line []byte) []cliEvent {
 			return []cliEvent{{kind: "status", message: "session started with model " + event.Model}}
 		}
 	case "result":
-		// Claude Code reports cache reads apart from input; cache writes are new input, not reuse. A missing count
-		// stays unknown (#276).
-		usage := &workerapi.Usage{InputTokens: event.Usage.Input + event.Usage.CacheCreation,
-			OutputTokens: event.Usage.Output, CostUSD: event.Cost, CachedInputTokens: event.Usage.CacheRead}
-		if event.Usage.CacheRead != nil {
-			usage.InputTokens += *event.Usage.CacheRead
+		// Claude Code reports cache reads and writes apart from input; both are part of the input. Writes are new input,
+		// not reuse. A missing count stays unknown (#276, #256 K0).
+		usage := &workerapi.Usage{InputTokens: event.Usage.Input, OutputTokens: event.Usage.Output, CostUSD: event.Cost,
+			CachedInputTokens: event.Usage.CacheRead, CacheWriteInputTokens: event.Usage.CacheCreation}
+		for _, part := range []*int64{event.Usage.CacheRead, event.Usage.CacheCreation} {
+			if part != nil {
+				usage.InputTokens += *part
+			}
 		}
 		result := cliEvent{usage: usage, kind: "usage",
 			message: fmt.Sprintf("%d input tokens, %d output tokens", usage.InputTokens, usage.OutputTokens)}

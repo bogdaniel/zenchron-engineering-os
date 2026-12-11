@@ -43,13 +43,14 @@ flowchart LR
   - rate limited or unavailable → `provider_unavailable` with the shared hold, so the attempt is not charged;
   - host cancellation → `cancelled` (`wall_clock_timeout` at the deadline);
   - refused, max-tokens, other stops and other provider errors → `provider_exit`.
-- Usage is the providers' reported counts summed per dimension. A failed call, a negative count or cached input above
+- Usage is the providers' reported counts summed per dimension, including cache-write input
+  (`cache_write_input_tokens` on the wire, #256 K0). A failed call, a negative count or cached input above
   input makes that dimension unknown, never a smaller known number. Until K0 widens the wire, a native attempt with
   unknown input or output reports no usage rather than a wrong number.
 
 ## Outstanding
 
-K0 (usage truthfulness on the wire), K4 (host-guarded tools), K5 (typed result channel), K6 (provider kinds and
+K4 (host-guarded tools), K5 (typed result channel), K6 (provider kinds and
 capability gates in place of `IsCLIProvider`), K7 (admission-claim recovery), K8 (streamed transcript) and K9 (live
 conformance; blocked on approved credentials, providers and spending limits). See #256.
 
