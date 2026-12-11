@@ -199,6 +199,8 @@ func TestQueuedRunKeepsThePolicyItWasCreatedUnder(t *testing.T) {
 	if command := harness.claim(); command.ID != queued.ID ||
 		command.VerificationPreference != workerapi.VerificationEnvironmentHostConfined {
 		t.Fatalf("claimed = %#v, want the queued run under its own policy", command)
+	}
+}
 
 // A verify group the worker declares as needing a loopback listener cannot run on shared host loopback, so a policy
 // that cannot use the VM is refused before a producer runs, not after (#873).
