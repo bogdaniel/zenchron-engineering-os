@@ -24,9 +24,9 @@ heading and refers to this map as the canonical registry. Where the two differ, 
 | Decisions and authority | `cmd/zenchron/run_decision.go` and the objective/story decision paths | Only a person or delegate resolves a decision. |
 | Context compilation | `cmd/zenchron/context_pack.go`, `work_graph_context.go`, `engineering_context.go` | The historical `agentkernel/context` is **not** adopted. Its token budgeting extends this compiler. |
 | Runtime context projection, deduplication, compaction | Shared optimization functions over authorized context (#276) | Not a second compiler. |
-| Repository intelligence and knowledge | Product repository models, knowledge records (#57, #824) | The historical `agentkernel/intelligence` and `memory` are deferred; they have no consumer yet. |
+| Repository intelligence and knowledge | Product repository models, knowledge records (#57, #824) | The historical `agentkernel/intelligence` and `memory` are not owners. Useful algorithms may be ported into these owners (#57, #276, #54); the modules themselves are deferred, since nothing consumes them yet. |
 | Policy, authorization, delegation | Access and delegation records (`plan_delegation.go`, delivery delegation) | |
-| Verification contract | `cmd/zenchron-worker/verification*.go`, the policy in `verification_settings.go` | One contract for host, VM and mixed runs. |
+| Verification contract | `cmd/zenchron-worker/verification*.go`, the policy in `cmd/zenchron/verification_settings.go` | One contract for host, VM and mixed runs. |
 | Candidate lifecycle and publication | `agent_run_results.go`, `agent_run_publication.go`, review reuse (`work_graph_review_reuse.go`) | |
 | Recovery | `work_graph_recovery_plan.go`, attempt and interruption accounting in `agent_runs.go` | |
 | Provider execution | `cmd/zenchron-worker` `cliProvider` (Codex, Claude Code) | The native harness (#256) becomes a second implementation behind one worker-local seam (K2). It owns only bounded model and tool execution and provider API calls. |
