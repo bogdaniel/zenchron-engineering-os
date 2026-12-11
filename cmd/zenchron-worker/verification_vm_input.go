@@ -50,6 +50,9 @@ func writeVMInput(
 	if err := writeTarTree(writer, "candidate/.git", candidateGit); err != nil {
 		return fmt.Errorf("pack the candidate's Git directory: %w", err)
 	}
+	if err := checkCandidateNodeEngines(ctx, gitDir, manifest.Commit, vm); err != nil {
+		return err
+	}
 	modules, err := downloadGoModules(ctx, workspace, directory, gitDir, vm, manifest.Commit)
 	if err != nil {
 		return err
