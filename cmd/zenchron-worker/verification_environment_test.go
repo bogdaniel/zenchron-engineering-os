@@ -151,4 +151,8 @@ func TestVerificationRequirementsReportTheDeclaredGroups(t *testing.T) {
 	if got := config.verificationRequirements("github.com/acme/plain"); len(got) != 0 {
 		t.Fatalf("plain verify commands declared %q", got)
 	}
+	var unconfigured *workerConfig
+	if got := unconfigured.verificationRequirements("github.com/acme/plain"); got != nil {
+		t.Fatalf("a worker without worker.json declared %q", got)
+	}
 }
