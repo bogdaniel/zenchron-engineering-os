@@ -131,6 +131,11 @@ type workGraph struct {
 	ObjectiveTitle string `json:"objective_title"`
 	PlanRevision   int    `json:"plan_revision"`
 	PlanHash       string `json:"plan_hash"`
+	// VerificationPreference, its reason and the policy revision are frozen when the plan is approved (#873), so a
+	// settings change never reaches units of an approved plan, including units that start later.
+	VerificationPreference     string `json:"verification_preference,omitempty"`
+	VerificationPolicyReason   string `json:"verification_policy_reason,omitempty"`
+	VerificationPolicyRevision int    `json:"verification_policy_revision,omitempty"`
 	// Revision counts every persisted change to the graph.
 	Revision    int    `json:"revision"`
 	Status      string `json:"status"`

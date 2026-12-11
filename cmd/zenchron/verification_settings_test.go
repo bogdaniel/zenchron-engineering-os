@@ -265,3 +265,30 @@ func TestVerificationSettingsShowEffectivePreferenceBeforeAnyRun(t *testing.T) {
 		t.Fatalf("effective = %+v", read.Effective)
 	}
 }
+
+// An approved plan keeps the policy it was approved under for every unit, including units that start after a
+// settings change; a plan approved afterwards uses the new revision (#873).
+func TestApprovedPlanKeepsThePolicyItWasApprovedUnder(t *testing.T) {
+	harness := newGraphHarness(t)
+	save := func(revision int, preference string) {
+		if code := harness.call(http.MethodPut, "/api/v1/verification-settings", `{"expected_revision":`+
+			strconv.Itoa(revision)+`,"vm_enabled":true,"default_preference":"`+preference+`"}`).Code; code != http.StatusOK {
+			t.Fatalf("save policy revision %d = %d", revision, code)
+		}
+	}
+	save(0, "host_confined")
+	graph := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("integrate", unitIntegrate, "", "api"), unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+	if graph.VerificationPreference != workerapi.VerificationEnvironmentHostConfined || graph.VerificationPolicyRevision != 1 {
+		t.Fatalf("approved graph = %q revision %d", graph.VerificationPreference, graph.VerificationPolicyRevision)
+	}
+	save(1, "isolated_vm")
+	harness.handOff(harness.claimUnit("api"), commit(1), "api")
+	// The integration run is created only now, after the change.
+	integration := harness.claimUnit("integrate")
+	run, _ := harness.store.get(integration.ID)
+	if integration.VerificationPreference != workerapi.VerificationEnvironmentHostConfined || run.VerificationPolicyRevision != 1 {
+		t.Fatalf("unit started after the change = %q revision %d, want the approved policy",
+			integration.VerificationPreference, run.VerificationPolicyRevision)
+	}
+}

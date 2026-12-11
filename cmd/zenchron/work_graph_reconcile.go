@@ -425,7 +425,9 @@ var integratorProfile = agentProfile{
 func (store *workGraphStore) newUnitRun(graph *workGraph, unit *workUnit, runs map[string]agentRun) (agentRun, string) {
 	item := agentRun{ProjectID: graph.ProjectID, ProjectName: graph.ProjectName, Repository: graph.Repository,
 		BaseBranch: graph.BaseBranch, WorkerID: graph.WorkerID, WorkerName: graph.WorkerName, CreatedBy: graph.CreatedBy,
-		GraphID: graph.ID, UnitKey: unit.Key, Prompt: unitPrompt(*unit)}
+		GraphID: graph.ID, UnitKey: unit.Key, Prompt: unitPrompt(*unit),
+		VerificationPreference: graph.VerificationPreference, VerificationPolicyReason: graph.VerificationPolicyReason,
+		VerificationPolicyRevision: graph.VerificationPolicyRevision}
 	profile := integratorProfile
 	switch unit.Kind {
 	case unitIntegrate:

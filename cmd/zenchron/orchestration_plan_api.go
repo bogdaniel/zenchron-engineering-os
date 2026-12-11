@@ -458,6 +458,10 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 		BaseCommit: baseCommit, WorkflowID: plan.WorkflowID, WorkflowVersion: plan.WorkflowVersion, WorkflowMode: plan.WorkflowMode,
 		MaxParallel: plan.graphParallel(), Messages: []graphMessage{},
 		CreatedBy: access.user, CreatedAt: now, UpdatedAt: now}
+	policy := agentRun{ProjectID: project.ID}
+	store.runs.freezeVerificationPolicy(&policy, store.runs.productsOfRepositories())
+	graph.VerificationPreference, graph.VerificationPolicyReason, graph.VerificationPolicyRevision =
+		policy.VerificationPreference, policy.VerificationPolicyReason, policy.VerificationPolicyRevision
 	for _, unit := range plan.Units {
 		graph.Units = append(graph.Units, workUnit{planUnit: unit, AgentName: profiles[unit.AgentID].Name,
 			State: unitWaiting, RunIDs: []string{}})

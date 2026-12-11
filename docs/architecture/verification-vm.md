@@ -197,9 +197,10 @@ flowchart LR
   verification.
 - A run's effective preference, the policy revision and the reason are frozen when the run is created, so a later
   change affects only work created afterwards, never a run already queued. A run queued before this rule is frozen
-  at its first claim. Verify with `go test ./cmd/zenchron -run TestQueuedRunKeepsThePolicyItWasCreatedUnder`. A plan
-  creates its runs as units become ready, so units started after a change use the new revision; plans do not yet
-  record a policy revision of their own.
+  at its first claim. Verify with `go test ./cmd/zenchron -run TestQueuedRunKeepsThePolicyItWasCreatedUnder`. An
+  approved plan freezes its repository's policy on its WorkGraph at approval, and every unit run copies it, including
+  units that start after a change; a plan approved afterwards uses the new revision. Verify with
+  `go test ./cmd/zenchron -run TestApprovedPlanKeepsThePolicyItWasApprovedUnder`.
 - `host_confined` for a repository whose worker configures a VM is honored: it is still confined verification, and
   #873 asks for repositories to be set differently. Turning VMs off makes `auto` mean `host_confined`, so workers
   without host confinement (Linux today, #872) fail verification instead of running it unconfined. The Settings
