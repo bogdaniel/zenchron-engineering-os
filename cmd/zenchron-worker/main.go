@@ -99,6 +99,13 @@ func run() error {
 		token: workerToken, config: config}
 	clis := newCLIProviders()
 	runner.providers = agentProviders(clis)
+	native, err := nativeProviders(config)
+	if err != nil {
+		log.Fatal(err)
+	}
+	for id, provider := range native {
+		runner.providers[id] = provider
+	}
 	if runner.limits, err = loadRunLimits(); err != nil {
 		return err
 	}

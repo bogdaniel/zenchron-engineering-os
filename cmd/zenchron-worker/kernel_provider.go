@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sync"
 	"time"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/agentkernel"
@@ -20,16 +22,47 @@ type kernelProvider struct {
 	model   agentkernel.Provider
 	binding agentkernel.Binding
 	limits  agentkernel.Limits
+	// contextWindow, when set, refuses a task prompt that cannot fit before any model call.
+	contextWindow int64
+	// toolCalling is the operator's declaration that the endpoint supports function calling; without it no tools are
+	// offered, whatever the profile asks for.
+	toolCalling bool
+	// probe, when set, is the endpoint's readiness check; a provider without one (tests) is ready.
+	probe func(ctx context.Context) error
+
+	readinessMu sync.RWMutex
+	probed      bool
+	probeError  string
 }
 
 func (provider *kernelProvider) versionLabel() string { return provider.version }
 
 func (provider *kernelProvider) readyForRuns() bool {
-	return provider.unavailableHold(time.Now()) == ""
+	if provider.unavailableHold(time.Now()) != "" {
+		return false
+	}
+	provider.readinessMu.RLock()
+	defer provider.readinessMu.RUnlock()
+	return provider.probe == nil || provider.probed && provider.probeError == ""
 }
 
-func (provider *kernelProvider) status(context.Context) workerapi.ProviderStatus {
-	status := workerapi.ProviderStatus{ID: provider.id, Version: provider.version, Ready: true}
+// status probes the endpoint, so readiness follows the endpoint's own model list on every heartbeat.
+func (provider *kernelProvider) status(ctx context.Context) workerapi.ProviderStatus {
+	if provider.probe != nil {
+		probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := provider.probe(probeCtx)
+		cancel()
+		provider.readinessMu.Lock()
+		provider.probed, provider.probeError = true, ""
+		if err != nil {
+			provider.probeError = truncateText(err.Error(), 100)
+		}
+		provider.readinessMu.Unlock()
+	}
+	status := workerapi.ProviderStatus{ID: provider.id, Version: provider.version, Ready: provider.readyForRuns()}
+	provider.readinessMu.RLock()
+	status.Reason = provider.probeError
+	provider.readinessMu.RUnlock()
 	if hold := provider.unavailableHold(time.Now()); hold != "" {
 		status.Ready, status.Reason = false, hold
 	}
@@ -39,8 +72,21 @@ func (provider *kernelProvider) status(context.Context) workerapi.ProviderStatus
 func (provider *kernelProvider) execute(ctx context.Context, command workerapi.AgentRunCommand, workspace runWorkspace,
 	_ runLimits, emit func(kind, message string)) (executionResult, error) {
 	emit("status", provider.id+" "+provider.version+" started")
+	prompt := cliPrompt(command)
+	// ponytail: about four bytes a token; a tokenizer-exact count needs the model's tokenizer, which the endpoint owns.
+	if estimate := int64(len(prompt)/4) + provider.binding.MaxOutputTokens; provider.contextWindow > 0 &&
+		estimate > provider.contextWindow {
+		// Reported as the run's error, without a readiness hold: the endpoint is fine, the task does not fit it.
+		return executionResult{reason: workerapi.TerminationWorkerError}, providerFailure{message: fmt.Sprintf(
+			"the task needs about %d tokens with its output, more than the %d-token context window of %s", estimate,
+			provider.contextWindow, provider.id)}
+	}
 	// Tools run only in the host sandbox (#256 K4); without it a run that needs tools is refused, never unconfined.
-	specs := nativeToolSpecs(command.Profile.Tools)
+	// A model the operator did not declare tool-capable is offered none.
+	var specs []agentkernel.ToolSpec
+	if provider.toolCalling || provider.probe == nil {
+		specs = nativeToolSpecs(command.Profile.Tools)
+	}
 	var tools agentkernel.ToolExecutor
 	if len(specs) > 0 {
 		confined, err := newConfinedTools(workspace)
@@ -50,7 +96,7 @@ func (provider *kernelProvider) execute(ctx context.Context, command workerapi.A
 		tools = confined
 	}
 	result := agentkernel.Run(ctx, provider.model, provider.binding,
-		[]agentkernel.Message{{Role: agentkernel.RoleUser, Content: cliPrompt(command)}}, specs, tools, provider.limits)
+		[]agentkernel.Message{{Role: agentkernel.RoleUser, Content: prompt}}, specs, tools, provider.limits)
 	execution := executionResult{output: result.FinalText, usage: workerUsage(result.Usage)}
 	switch result.Outcome {
 	case agentkernel.OutcomeCompleted:

@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -188,4 +189,36 @@ func objectArguments(raw json.RawMessage) (json.RawMessage, bool) {
 		return nil, false
 	}
 	return raw, true
+}
+
+// Ready reports whether the endpoint serves model, from its model list (GET <base>/models). It is the trusted
+// readiness probe: what a model says about itself never establishes readiness or capability.
+func (provider *Provider) Ready(ctx context.Context, model string) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, provider.config.BaseURL+"/models", nil)
+	if err != nil {
+		return fmt.Errorf("build the model list request: %w", err)
+	}
+	response, err := provider.config.Doer.Do(request)
+	if err != nil {
+		return fmt.Errorf("the endpoint is not reachable: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("the endpoint's model list answered HTTP %d", response.StatusCode)
+	}
+	var listed struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	body := io.LimitReader(response.Body, provider.config.MaxResponseBytes)
+	if err := json.NewDecoder(body).Decode(&listed); err != nil {
+		return fmt.Errorf("the endpoint's model list is not valid: %w", err)
+	}
+	for _, entry := range listed.Data {
+		if entry.ID == model {
+			return nil
+		}
+	}
+	return fmt.Errorf("the endpoint does not serve model %q", model)
 }
