@@ -232,9 +232,9 @@ Against the #880 targets:
 - **Fresh input, −40% target:** not met on any case.
 
 The earlier review-reuse series (−34% to −40% fresh input) and this one (−6% to −31%) differ more than the code does:
-the only change between them is #901's accounting, and no sample needed remediation. The difference is read as run-to-run
-variance at n=3; that was not tested statistically. No
-sample in either series needed remediation. The owner set a bounded cycle, so **the residual gap is accepted as
+between the two builds only #900's security fixes (which narrow reuse; these plans still meet every condition) and
+#901's accounting (which changes nothing without remediation) differ, and no sample in either series needed remediation.
+The difference is read as run-to-run variance at n=3; that was not tested statistically. The owner set a bounded cycle, so **the residual gap is accepted as
 measured.** On the same day, governed is still 1.5–3.6× the direct arm's time and 2.2–3.0× its fresh input.
 
 **Where the remaining fresh input goes.** This is session analysis of 63 local Codex transcripts and the sandbox
