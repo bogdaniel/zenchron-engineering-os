@@ -36,7 +36,13 @@ func TestDeliveryReportCountsTokensOfEveryAttempt(t *testing.T) {
 			measured.InputTokens, measured.CachedInputTokens, measured.OutputTokens)
 	}
 
-	run := harness.store.items[harness.unit("api").RunIDs[0]]
+	// Routing budgets and the objective view read the graph's usage index, which must carry the same total.
+	producerRun := harness.unit("api").RunIDs[0]
+	if indexed := harness.store.graphUsage(graph.ID)[producerRun].Usage; indexed == nil || indexed.InputTokens != 1700 {
+		t.Fatalf("graph usage index for the producer = %+v, want both attempts' 1700 input tokens", indexed)
+	}
+
+	run := harness.store.items[producerRun]
 	run.AttemptLog[0].Usage.CachedInputTokens = nil
 	if total := run.totalUsage(); total.CachedInputTokens != nil || total.InputTokens != 1700 {
 		t.Fatalf("an attempt without cached input left cached %v (input %d); want unknown", total.CachedInputTokens, total.InputTokens)

@@ -304,7 +304,7 @@ func (store *workGraphStore) productRunsThisMonthLocked(productID string) []arch
 	defer store.runs.mu.Unlock()
 	for _, run := range store.runs.items {
 		if graphIDs[run.GraphID] && !run.CreatedAt.Before(monthStart) {
-			runs = append(runs, archivedRun{GraphID: run.GraphID, CreatedAt: run.CreatedAt, Usage: run.Usage})
+			runs = append(runs, archivedRun{GraphID: run.GraphID, CreatedAt: run.CreatedAt, Usage: run.totalUsage()})
 		}
 	}
 	// Archived runs still count against the delegation's monthly budget (#744).
