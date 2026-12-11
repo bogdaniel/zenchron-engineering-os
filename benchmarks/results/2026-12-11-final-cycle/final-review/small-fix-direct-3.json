@@ -1,0 +1,59 @@
+{
+ "case": "small-fix",
+ "arm": "direct",
+ "sample": "3",
+ "candidate": "c48c8e94fb16f08001a692e59ec2852b4f23f8df",
+ "base": "c64f2c0acb08a07bc839e3b2577a2974973bfb23",
+ "review": {
+  "verdict": "accept",
+  "findings": [
+   {
+    "severity": "low",
+    "title": "discountPercent is never range-checked (this was already true before the change)",
+    "file": "pricing/pricing.go",
+    "detail": "A negative discount raises the price, and a discount over 100 makes the total negative. The only caller, orders.TotalCents, passes 0, so no untrusted input reaches this path today. Add validation before any caller passes a discount that comes from user input."
+   },
+   {
+    "severity": "low",
+    "title": "Integer division truncates the discount",
+    "file": "pricing/pricing.go",
+    "detail": "total*discountPercent/100 rounds the discount toward zero, so the customer pays a fraction of a cent more when the result isn't a whole number. This is acceptable for the task as specified, and the 1000-cent, 10% case gives exactly 900."
+   }
+  ]
+ },
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 29264,
+  "cache_read_input_tokens": 82585,
+  "output_tokens": 499,
+  "output_tokens_details": {
+   "thinking_tokens": 50
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 29264,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 267,
+    "cache_read_input_tokens": 42258,
+    "cache_creation_input_tokens": 410,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 410
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "cost_usd_reported": 0.260633
+}
