@@ -101,6 +101,7 @@ type ProviderError struct {
 	Detail    string             `json:"detail,omitempty"`
 }
 
+// Error describes the failure by class, status and redacted detail.
 func (e *ProviderError) Error() string {
 	return fmt.Sprintf("provider %s (status %d): %s", e.Class, e.Status, e.Detail)
 }

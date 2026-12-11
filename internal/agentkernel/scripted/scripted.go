@@ -44,7 +44,8 @@ func New(steps ...Step) *Provider { return &Provider{steps: steps} }
 func (p *Provider) Complete(ctx context.Context, req api.ProviderRequest) (api.ProviderResponse, error) {
 	step, ok := p.take(req)
 	if !ok {
-		return api.ProviderResponse{}, &api.ProviderError{Class: api.ProviderRejected, Detail: "scripted provider: script exhausted"}
+		return api.ProviderResponse{}, &api.ProviderError{Class: api.ProviderRejected,
+			Detail: "scripted provider: script exhausted"}
 	}
 	if step.Entered != nil {
 		close(step.Entered)

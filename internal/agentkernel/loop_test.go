@@ -6,108 +6,175 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bogdaniel/zenchron-engineering-os/internal/agentkernel"
+	kernel "github.com/bogdaniel/zenchron-engineering-os/internal/agentkernel"
 	"github.com/bogdaniel/zenchron-engineering-os/internal/agentkernel/scripted"
 )
 
 var (
-	binding  = agentkernel.Binding{Provider: "scripted", Model: "test", MaxOutputTokens: 1000}
-	limits   = agentkernel.Limits{MaxIterations: 4, MaxRetries: 1, MaxOutputTokens: 500}
-	readTool = agentkernel.ToolSpec{Name: "read_file", Description: "Read a file.", InputSchema: json.RawMessage(`{"type":"object"}`)}
-	prompt   = []agentkernel.Message{{Role: agentkernel.RoleUser, Content: "Fix the bug."}}
+	binding  = kernel.Binding{Provider: "scripted", Model: "test", MaxOutputTokens: 1000}
+	limits   = kernel.Limits{MaxIterations: 4, MaxRetries: 1, MaxOutputTokens: 500}
+	readTool = kernel.ToolSpec{Name: "read_file", Description: "Read a file.",
+		InputSchema: json.RawMessage(`{"type":"object"}`)}
+	tools  = []kernel.ToolSpec{readTool}
+	prompt = []kernel.Message{{Role: kernel.RoleUser, Content: "Fix the bug."}}
+	read   = kernel.ToolCall{ID: "1", Name: "read_file", Arguments: json.RawMessage(`{"path":"a.go"}`)}
 )
 
-type recordingExecutor struct{ calls []agentkernel.ToolCall }
-
-func (executor *recordingExecutor) Execute(_ context.Context, call agentkernel.ToolCall) agentkernel.ToolResult {
-	executor.calls = append(executor.calls, call)
-	return agentkernel.ToolResult{Status: agentkernel.ToolOK, Output: "package main"}
+// executor records calls and answers each with result; onCall, when set, runs first.
+type executor struct {
+	calls  []kernel.ToolCall
+	result kernel.ToolResult
+	onCall func()
 }
 
-func reply(text string, stop agentkernel.StopReason, calls ...agentkernel.ToolCall) scripted.Step {
-	return scripted.Step{Response: agentkernel.ProviderResponse{Text: text, Stop: stop, ToolCalls: calls,
-		Usage: agentkernel.TokenUsage{Input: agentkernel.Count(100), Output: agentkernel.Count(10),
-			CachedInput: agentkernel.Count(40), CacheWriteInput: agentkernel.Count(0)}}}
+func (e *executor) Execute(_ context.Context, call kernel.ToolCall) kernel.ToolResult {
+	e.calls = append(e.calls, call)
+	if e.onCall != nil {
+		e.onCall()
+	}
+	return e.result
+}
+
+func ok() *executor {
+	return &executor{result: kernel.ToolResult{Status: kernel.ToolOK, Output: "package main"}}
+}
+
+func usage(input, cached, output int64) kernel.TokenUsage {
+	return kernel.TokenUsage{Input: kernel.Count(input), Output: kernel.Count(output),
+		CachedInput: kernel.Count(cached), CacheWriteInput: kernel.Count(0)}
+}
+
+func reply(text string, stop kernel.StopReason, calls ...kernel.ToolCall) scripted.Step {
+	return scripted.Step{Response: kernel.ProviderResponse{Text: text, Stop: stop, ToolCalls: calls,
+		Usage: usage(100, 40, 10)}}
+}
+
+func failure(class kernel.ProviderErrorClass, retryable bool) scripted.Step {
+	return scripted.Step{Err: &kernel.ProviderError{Class: class, Retryable: retryable}}
+}
+
+func run(ctx context.Context, e kernel.ToolExecutor, steps ...scripted.Step) (kernel.Result, *scripted.Provider) {
+	provider := scripted.New(steps...)
+	return kernel.Run(ctx, provider, binding, prompt, tools, e, limits), provider
 }
 
 func TestRunCompletesAToolRoundThroughTheHostExecutor(t *testing.T) {
-	provider := scripted.New(
-		reply("", agentkernel.StopToolUse, agentkernel.ToolCall{ID: "1", Name: "read_file", Arguments: json.RawMessage(`{"path":"a.go"}`)}),
-		reply("Done.", agentkernel.StopEnd))
-	executor := &recordingExecutor{}
-	result := agentkernel.Run(context.Background(), provider, binding, prompt, []agentkernel.ToolSpec{readTool}, executor, limits)
-	if result.Outcome != agentkernel.OutcomeCompleted || result.FinalText != "Done." || len(executor.calls) != 1 ||
+	e := ok()
+	result, provider := run(context.Background(), e, reply("", kernel.StopToolUse, read), reply("Done.", kernel.StopEnd))
+	if result.Outcome != kernel.OutcomeCompleted || result.FinalText != "Done." || len(e.calls) != 1 ||
 		result.Iterations != 2 || result.ProviderCalls != 2 || result.ToolCalls != 1 {
-		t.Fatalf("result = %+v, executed %d", result, len(executor.calls))
+		t.Fatalf("result = %+v, executed %d", result, len(e.calls))
 	}
 	if *result.Usage.Input != 200 || *result.Usage.Output != 20 || *result.Usage.CachedInput != 80 {
 		t.Fatalf("usage = %+v", result.Usage)
 	}
-	// The second request carries the whole transcript, including the tool result.
 	requests := provider.Requests()
-	if last := requests[1].Messages[len(requests[1].Messages)-1]; last.Role != agentkernel.RoleTool || last.Content != "package main" {
+	last := requests[1].Messages[len(requests[1].Messages)-1]
+	if last.Role != kernel.RoleTool || last.Content != "package main" || last.ToolCallID != "1" {
 		t.Fatalf("second request did not carry the tool result: %+v", requests[1].Messages)
-	}
-	if requests[0].MaxOutputTokens != 500 {
-		t.Fatalf("the per-call output bound widened past the host limit: %d", requests[0].MaxOutputTokens)
 	}
 }
 
-func TestRunRefusesToolsItDidNotOffer(t *testing.T) {
-	provider := scripted.New(reply("", agentkernel.StopToolUse, agentkernel.ToolCall{ID: "1", Name: "run_shell"}),
-		reply("Ok.", agentkernel.StopEnd))
-	executor := &recordingExecutor{}
-	result := agentkernel.Run(context.Background(), provider, binding, prompt, []agentkernel.ToolSpec{readTool}, executor, limits)
-	if len(executor.calls) != 0 || result.Outcome != agentkernel.OutcomeCompleted {
-		t.Fatalf("an unoffered tool reached the executor: %+v", executor.calls)
+// The per-call output bound is the smaller of the binding's and the host's, and never zero or less.
+func TestRunNeverWidensTheOutputBound(t *testing.T) {
+	_, provider := run(context.Background(), ok(), reply("Ok.", kernel.StopEnd))
+	if got := provider.Requests()[0].MaxOutputTokens; got != 500 {
+		t.Fatalf("bound with a smaller host limit = %d, want 500", got)
 	}
-	toolReply := provider.Requests()[1].Messages[2]
-	if !toolReply.IsError || !strings.Contains(toolReply.Content, "was not offered") {
-		t.Fatalf("the refusal was not reported to the model: %+v", toolReply)
+	small := kernel.Binding{Provider: "scripted", Model: "test", MaxOutputTokens: 200}
+	provider = scripted.New(reply("Ok.", kernel.StopEnd))
+	kernel.Run(context.Background(), provider, small, prompt, nil, nil, limits)
+	if got := provider.Requests()[0].MaxOutputTokens; got != 200 {
+		t.Fatalf("bound with a smaller binding limit = %d, want 200", got)
+	}
+	provider = scripted.New(reply("Ok.", kernel.StopEnd))
+	result := kernel.Run(context.Background(), provider, binding, prompt, nil, nil, kernel.Limits{MaxIterations: 4})
+	if result.Outcome != kernel.OutcomeExhausted || len(provider.Requests()) != 0 {
+		t.Fatalf("a zero output bound called the provider: %+v", result)
+	}
+}
+
+func TestRunRefusesToolsItDidNotOfferAndAnswersTheCallMade(t *testing.T) {
+	shell := kernel.ToolCall{ID: "2", Name: "run_shell"}
+	e := &executor{result: kernel.ToolResult{CallID: "forged", Status: kernel.ToolOK, Output: "big", Truncated: true}}
+	result, provider := run(context.Background(), e, reply("", kernel.StopToolUse, shell, read),
+		reply("Ok.", kernel.StopEnd))
+	if len(e.calls) != 1 || e.calls[0].Name != "read_file" || result.Outcome != kernel.OutcomeCompleted {
+		t.Fatalf("executed %+v", e.calls)
+	}
+	messages := provider.Requests()[1].Messages
+	refused, answered := messages[2], messages[3]
+	if !refused.IsError || refused.ToolCallID != "2" || !strings.Contains(refused.Content, "was not offered") {
+		t.Fatalf("the refusal was not reported for the call made: %+v", refused)
+	}
+	if answered.ToolCallID != "1" || !strings.HasSuffix(answered.Content, "[output truncated]") {
+		t.Fatalf("the result was not bound to its call or lost its truncation mark: %+v", answered)
+	}
+}
+
+func TestRunRequiresAnExecutorWhenToolsAreOffered(t *testing.T) {
+	provider := scripted.New(reply("Ok.", kernel.StopEnd))
+	result := kernel.Run(context.Background(), provider, binding, prompt, tools, nil, limits)
+	if result.Outcome != kernel.OutcomeFailed || len(provider.Requests()) != 0 {
+		t.Fatalf("offering tools without an executor = %+v", result)
 	}
 }
 
 func TestRunEndsAtItsBoundsAndClassifiesFailures(t *testing.T) {
-	loop := func(steps ...scripted.Step) agentkernel.Result {
-		return agentkernel.Run(context.Background(), scripted.New(steps...), binding, prompt, []agentkernel.ToolSpec{readTool},
-			&recordingExecutor{}, limits)
+	outcome := func(steps ...scripted.Step) kernel.Result {
+		result, _ := run(context.Background(), ok(), steps...)
+		return result
 	}
-	tool := agentkernel.ToolCall{ID: "1", Name: "read_file"}
+	tool := reply("", kernel.StopToolUse, read)
+	retryable := failure(kernel.ProviderServer, true)
 	cases := []struct {
 		name   string
-		result agentkernel.Result
-		want   agentkernel.Outcome
+		result kernel.Result
+		want   kernel.Outcome
 	}{
-		{"iteration bound", loop(reply("", agentkernel.StopToolUse, tool), reply("", agentkernel.StopToolUse, tool),
-			reply("", agentkernel.StopToolUse, tool), reply("", agentkernel.StopToolUse, tool)), agentkernel.OutcomeExhausted},
-		{"output bound", loop(reply("partial", agentkernel.StopMaxTokens)), agentkernel.OutcomeExhausted},
-		{"refused", loop(reply("", agentkernel.StopRefused)), agentkernel.OutcomeFailed},
-		{"unknown stop", loop(reply("", agentkernel.StopOther)), agentkernel.OutcomeFailed},
-		{"rate limited", loop(scripted.Step{Err: &agentkernel.ProviderError{Class: agentkernel.ProviderRateLimited}}),
-			agentkernel.OutcomeBlocked},
-		{"auth", loop(scripted.Step{Err: &agentkernel.ProviderError{Class: agentkernel.ProviderAuth}}), agentkernel.OutcomeFailed},
-		{"retry once then succeed", loop(scripted.Step{Err: &agentkernel.ProviderError{Class: agentkernel.ProviderServer, Retryable: true}},
-			reply("Ok.", agentkernel.StopEnd)), agentkernel.OutcomeCompleted},
-		{"retry allowance spent", loop(scripted.Step{Err: &agentkernel.ProviderError{Class: agentkernel.ProviderServer, Retryable: true}},
-			scripted.Step{Err: &agentkernel.ProviderError{Class: agentkernel.ProviderServer, Retryable: true}}), agentkernel.OutcomeFailed},
+		{"iteration bound", outcome(tool, tool, tool, tool), kernel.OutcomeExhausted},
+		{"output bound", outcome(reply("partial", kernel.StopMaxTokens)), kernel.OutcomeExhausted},
+		{"refused", outcome(reply("", kernel.StopRefused)), kernel.OutcomeFailed},
+		{"unknown stop", outcome(reply("", kernel.StopOther)), kernel.OutcomeFailed},
+		{"rate limited", outcome(failure(kernel.ProviderRateLimited, false)), kernel.OutcomeBlocked},
+		{"unavailable", outcome(failure(kernel.ProviderUnavailable, false)), kernel.OutcomeBlocked},
+		{"auth", outcome(failure(kernel.ProviderAuth, false)), kernel.OutcomeFailed},
+		{"provider deadline with the host alive", outcome(failure(kernel.ProviderDeadline, false)), kernel.OutcomeFailed},
+		{"retry once then succeed", outcome(retryable, reply("Ok.", kernel.StopEnd)), kernel.OutcomeCompleted},
+		{"retry allowance spent", outcome(retryable, retryable), kernel.OutcomeFailed},
 	}
-	for _, testCase := range cases {
-		if testCase.result.Outcome != testCase.want {
-			t.Errorf("%s: outcome %s (%s), want %s", testCase.name, testCase.result.Outcome, testCase.result.Detail, testCase.want)
+	for _, c := range cases {
+		if c.result.Outcome != c.want {
+			t.Errorf("%s: outcome %s (%s), want %s", c.name, c.result.Outcome, c.result.Detail, c.want)
 		}
 	}
-	if spent := cases[7].result; spent.Retries != 1 || spent.ProviderCalls != 2 {
+	if spent := cases[9].result; spent.Retries != 1 || spent.ProviderCalls != 2 {
 		t.Errorf("retry allowance: %d retries over %d calls, want 1 over 2", spent.Retries, spent.ProviderCalls)
 	}
 }
 
-// A failed call may have used tokens nobody reported, so the account turns unknown rather than undercounting.
-func TestRunNeverReportsAPartialUsageSumAsATotal(t *testing.T) {
-	result := agentkernel.Run(context.Background(), scripted.New(
-		scripted.Step{Err: &agentkernel.ProviderError{Class: agentkernel.ProviderServer, Retryable: true}},
-		reply("Ok.", agentkernel.StopEnd)), binding, prompt, nil, &recordingExecutor{}, limits)
-	if result.Outcome != agentkernel.OutcomeCompleted || result.Usage.Input != nil || result.Usage.Output != nil {
+// Usage never reports a wrong known number: a failed call makes it unknown, and so do impossible counts.
+func TestRunNeverReportsAPartialOrImpossibleUsageAsKnown(t *testing.T) {
+	result, _ := run(context.Background(), ok(), failure(kernel.ProviderServer, true), reply("Ok.", kernel.StopEnd))
+	if result.Outcome != kernel.OutcomeCompleted || result.Usage.Input != nil || result.Usage.Output != nil {
 		t.Fatalf("usage after an unreported failed call = %+v, want unknown", result.Usage)
+	}
+	for name, reported := range map[string]kernel.TokenUsage{
+		"negative input":       usage(-5, 0, 10),
+		"cached beyond input":  usage(10, 40, 10),
+		"negative output only": {Input: kernel.Count(10), Output: kernel.Count(-1), CachedInput: kernel.Count(0)},
+	} {
+		step := scripted.Step{Response: kernel.ProviderResponse{Text: "Ok.", Stop: kernel.StopEnd, Usage: reported}}
+		result, _ := run(context.Background(), ok(), step)
+		if name == "negative output only" {
+			if result.Usage.Output != nil || result.Usage.Input == nil || *result.Usage.Input != 10 {
+				t.Errorf("%s: usage = %+v", name, result.Usage)
+			}
+			continue
+		}
+		if result.Usage.Input != nil || result.Usage.CachedInput != nil {
+			t.Errorf("%s: usage = %+v, want input unknown", name, result.Usage)
+		}
 	}
 }
 
@@ -115,9 +182,15 @@ func TestRunStopsWhenTheHostCancels(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	entered := make(chan struct{})
 	go func() { <-entered; cancel() }()
-	result := agentkernel.Run(ctx, scripted.New(scripted.Step{Block: true, Entered: entered}), binding, prompt, nil,
-		&recordingExecutor{}, limits)
-	if result.Outcome != agentkernel.OutcomeCancelled {
+	result, _ := run(ctx, ok(), scripted.Step{Block: true, Entered: entered})
+	if result.Outcome != kernel.OutcomeCancelled {
 		t.Fatalf("outcome after host cancellation = %s (%s)", result.Outcome, result.Detail)
+	}
+	// A cancellation during a tool round stops before the next tool runs.
+	ctx, cancel = context.WithCancel(context.Background())
+	e := &executor{result: kernel.ToolResult{Status: kernel.ToolOK}, onCall: cancel}
+	result, _ = run(ctx, e, reply("", kernel.StopToolUse, read, kernel.ToolCall{ID: "3", Name: "read_file"}))
+	if result.Outcome != kernel.OutcomeCancelled || len(e.calls) != 1 {
+		t.Fatalf("cancelled tool round = %s after %d tools", result.Outcome, len(e.calls))
 	}
 }

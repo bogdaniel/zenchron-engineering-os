@@ -42,7 +42,8 @@ type Result struct {
 
 // Run alternates provider turns and tool rounds until the provider stops proposing tools, or a bound, a failure or a
 // cancellation ends it. Only tools in specs are executed, through the host's executor; any other proposal is refused
-// back to the model.
+// back to the model. Offering tools requires an executor. A cancellation during a tool round leaves the remaining calls
+// of that turn without results; the outcome is cancelled, so the transcript is not resumed.
 func Run(ctx context.Context, provider Provider, binding Binding, messages []Message, specs []ToolSpec,
 	executor ToolExecutor, limits Limits) Result {
 	result := Result{Transcript: slices.Clone(messages), Usage: TokenUsage{Input: Count(0), Output: Count(0),
@@ -51,6 +52,12 @@ func Run(ctx context.Context, provider Provider, binding Binding, messages []Mes
 		result.Outcome, result.Detail = outcome, detail
 		return result
 	}
+	if len(specs) > 0 && executor == nil {
+		return end(OutcomeFailed, "tools were offered without a host executor")
+	}
+	// The per-call output bound is the smaller of the binding's and the host's; a bound of zero or less would read as
+	// "provider default" to many adapters, which widens it, so the provider is never called with one.
+	maxOutput := min(binding.MaxOutputTokens, limits.MaxOutputTokens)
 	for {
 		if ctx.Err() != nil {
 			return end(OutcomeCancelled, "the host cancelled the execution")
@@ -58,9 +65,12 @@ func Run(ctx context.Context, provider Provider, binding Binding, messages []Mes
 		if result.Iterations >= limits.MaxIterations {
 			return end(OutcomeExhausted, "no model turns remain")
 		}
+		if maxOutput <= 0 {
+			return end(OutcomeExhausted, "no output tokens remain")
+		}
 		result.Iterations++
 		response, outcome, detail := turn(ctx, provider, ProviderRequest{Binding: binding, Messages: result.Transcript,
-			Tools: specs, MaxOutputTokens: min(binding.MaxOutputTokens, limits.MaxOutputTokens)}, limits, &result)
+			Tools: specs, MaxOutputTokens: maxOutput}, limits, &result)
 		if outcome != "" {
 			return end(outcome, detail)
 		}
@@ -75,11 +85,12 @@ func Run(ctx context.Context, provider Provider, binding Binding, messages []Mes
 					return end(OutcomeCancelled, "the host cancelled the execution")
 				}
 				result.ToolCalls++
-				outcome := ToolResult{CallID: call.ID, Status: ToolRefused, Error: "tool " + call.Name + " was not offered"}
+				outcome := ToolResult{Status: ToolRefused, Error: "tool " + call.Name + " was not offered"}
 				if slices.ContainsFunc(specs, func(spec ToolSpec) bool { return spec.Name == call.Name }) {
 					outcome = executor.Execute(ctx, call)
-					outcome.CallID = call.ID
 				}
+				// The result answers the call that was made, whatever the executor reported.
+				outcome.CallID = call.ID
 				result.Transcript = append(result.Transcript, toolMessage(outcome))
 			}
 		case response.Stop == StopMaxTokens:
@@ -101,7 +112,7 @@ func turn(ctx context.Context, provider Provider, request ProviderRequest, limit
 		result.ProviderCalls++
 		response, err := provider.Complete(ctx, request)
 		if err == nil {
-			result.Usage = result.Usage.add(response.Usage)
+			result.Usage = result.Usage.add(response.Usage.plausible())
 			return response, "", ""
 		}
 		// A failed call may still have used tokens the provider did not report, so the account becomes unknown.
@@ -110,8 +121,10 @@ func turn(ctx context.Context, provider Provider, request ProviderRequest, limit
 		if !errors.As(err, &failure) {
 			return ProviderResponse{}, OutcomeFailed, "the provider returned an untyped error: " + err.Error()
 		}
-		if ctx.Err() != nil || failure.Class == ProviderCancelled || failure.Class == ProviderDeadline {
-			return ProviderResponse{}, OutcomeCancelled, "the provider call was cancelled: " + failure.Detail
+		// Only the host's own cancellation is a cancelled execution; a provider-side deadline or cancellation while the
+		// host still wants the run is a provider failure, retried like any other when it is retryable.
+		if ctx.Err() != nil {
+			return ProviderResponse{}, OutcomeCancelled, "the host cancelled the execution"
 		}
 		if failure.Retryable && result.Retries < limits.MaxRetries {
 			result.Retries++
@@ -125,6 +138,7 @@ func turn(ctx context.Context, provider Provider, request ProviderRequest, limit
 	}
 }
 
+// toolMessage renders a tool result for the model: errors replace output, and truncation is always marked.
 func toolMessage(outcome ToolResult) Message {
 	content := outcome.Output
 	if outcome.Error != "" {
