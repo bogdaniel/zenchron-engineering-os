@@ -35,18 +35,14 @@ for (const viewport of [{ name: 'desktop', width: 1672, height: 941 }, { name: '
 // A local endpoint profile is shown as unable to review: a review runs Git and checks, and a native endpoint runs no
 // commands, so routing never makes it a reviewer.
 test('Agents shows a local endpoint profile as ineligible to review', async ({ page }) => {
+  // Stubbed: the E2E control plane is shared by every spec and has no profile deletion, so this test adds nothing to it.
   await page.route('**/api/v1/auth/session', (route) => route.fulfill(json({ authenticated: true, local: true, login: 'E2E' })));
+  await page.route('**/api/v1/agents', (route) => route.fulfill(json([{ id: 'a'.repeat(32), name: 'Local reviewer',
+    description: 'Reads code through a local model.', provider: 'local:coder', model: 'qwen-coder', status: 'active',
+    system_prompt: '', goal_prompt: '', tools: [], version: 1, updated_at: new Date().toISOString() }])));
   await page.setViewportSize({ width: 1672, height: 941 });
   await page.goto('/?mode=live#agents');
-  await page.getByRole('button', { name: 'Create Agent' }).click();
-  const create = page.getByRole('dialog', { name: 'Create agent profile' });
-  const name = `Local reviewer ${Date.now()}`;
-  await create.getByLabel('Profile name').fill(name);
-  await create.getByLabel('Description').fill('Reads code through a local model.');
-  await create.getByLabel('Provider identifier').fill('local:coder');
-  await create.getByLabel('Model identifier').fill('qwen-coder');
-  await create.getByRole('button', { name: 'Create profile' }).click();
-  await expect(page.getByRole('heading', { name })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Local reviewer' })).toBeVisible();
   const eligibility = page.getByLabel('Responsibility eligibility');
   await expect(eligibility).toContainText('Review: Ineligible: a local endpoint runs no commands.');
   await expect(eligibility).toContainText('Planning: Eligible by configured tools.');
