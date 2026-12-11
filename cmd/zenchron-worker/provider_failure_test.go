@@ -27,9 +27,9 @@ func TestProviderReportedFailureIsTheRunError(t *testing.T) {
 		len(result.Error) > workerapi.MaxRunErrorSize {
 		t.Fatalf("run result = status %q reason %q error %q", result.Status, result.TerminationReason, result.Error)
 	}
-	for _, provider := range harness.runner.providers {
+	for id, provider := range harness.runner.providers {
 		if provider.readyForRuns() {
-			t.Fatalf("provider %s is still offered runs after its usage limit", provider.id)
+			t.Fatalf("provider %s is still offered runs after its usage limit", id)
 		}
 	}
 }

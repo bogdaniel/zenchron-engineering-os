@@ -90,7 +90,7 @@ func newRunHarness(t *testing.T, script string, verify [][]string) *runHarness {
 		limits: runLimits{wallClock: time.Minute, inactivity: time.Minute, toolActivity: time.Minute, verification: time.Minute, gitStage: time.Minute},
 		config: &workerConfig{Repositories: map[string]repositoryConfig{"": {Verify: verify,
 			Environment: map[string]string{"ZC_TEST_CACHE": "/tmp/zc-cache"}}}},
-		providers: map[string]*cliProvider{workerapi.ProviderCodex: {
+		providers: map[string]agentProvider{workerapi.ProviderCodex: &cliProvider{
 			id: workerapi.ProviderCodex, path: binary, version: "fake 1.0", ready: true,
 			args:  func(workerapi.AgentRunCommand, runWorkspace) []string { return nil },
 			parse: func(line []byte) []cliEvent { return []cliEvent{parseCodexEvent(line)} },
@@ -929,7 +929,7 @@ func TestClaimedRunBodyIsBounded(t *testing.T) {
 
 func TestDispatchClaimsProviderFreeSourceCheck(t *testing.T) {
 	harness := newRunHarness(t, "exit 0", nil)
-	harness.runner.providers = map[string]*cliProvider{}
+	harness.runner.providers = map[string]agentProvider{}
 	harness.runner.slots = make(chan struct{}, 1)
 	harness.command.VerifySource = true
 	harness.queue = []workerapi.AgentRunCommand{harness.command}
