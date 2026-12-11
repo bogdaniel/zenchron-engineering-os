@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/bogdaniel/zenchron-engineering-os/internal/agentkernel"
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
@@ -193,5 +194,33 @@ func TestNativeEndpointReportsFileEditCapabilityFromItsDeclaration(t *testing.T)
 		if want := !toolCalling || launcher == ""; status.NoFileEdits != want {
 			t.Errorf("tool calling %v, sandbox %q: no_file_edits = %v, want %v", toolCalling, launcher, status.NoFileEdits, want)
 		}
+	}
+}
+
+// A redirect is refused, for the probe and for a model call: the worker calls exactly the declared base URL and never
+// re-sends a prompt to wherever an endpoint points it.
+func TestNativeEndpointRefusesRedirects(t *testing.T) {
+	var elsewhere int
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { elsewhere++ }))
+	t.Cleanup(other.Close)
+	redirecting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+r.URL.Path, http.StatusPermanentRedirect)
+	}))
+	t.Cleanup(redirecting.Close)
+	providers, err := nativeProviders(&workerConfig{NativeEndpoints: []nativeEndpoint{
+		declaredEndpoint(redirecting.URL+"/v1", false)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := providers["local:coder"].(*kernelProvider)
+	if status := provider.status(t.Context()); status.Ready {
+		t.Fatal("a redirecting endpoint was ready")
+	}
+	if _, err := provider.model.Complete(t.Context(), agentkernel.ProviderRequest{Binding: provider.binding,
+		Messages: []agentkernel.Message{{Role: agentkernel.RoleUser, Content: "secret task"}}}); err == nil {
+		t.Fatal("a redirected model call succeeded")
+	}
+	if elsewhere != 0 {
+		t.Fatalf("the worker followed a redirect %d times", elsewhere)
 	}
 }

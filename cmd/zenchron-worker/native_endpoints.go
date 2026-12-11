@@ -78,8 +78,13 @@ func nativeProviders(config *workerConfig) (map[string]agentProvider, error) {
 		if timeout == 0 {
 			timeout = 5 * time.Minute
 		}
-		adapter, err := openaichat.New(openaichat.Config{BaseURL: endpoint.BaseURL,
-			Doer: &http.Client{Timeout: timeout}, MaxResponseBytes: maxNativeResponseBytes})
+		// Redirects are refused: the authorization is this exact base URL, so a redirect, which would re-send the
+		// prompt elsewhere, is an endpoint failure instead.
+		client := &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}}
+		adapter, err := openaichat.New(openaichat.Config{BaseURL: endpoint.BaseURL, Doer: client,
+			MaxResponseBytes: maxNativeResponseBytes})
 		if err != nil {
 			return nil, fmt.Errorf("native endpoint %s: %w", endpoint.ID, err)
 		}
