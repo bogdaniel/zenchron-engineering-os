@@ -90,8 +90,8 @@ func TestCandidateNodeEnginesReadTheCommitAndTheImage(t *testing.T) {
 }
 
 // #870 acceptance in the real guest (skipped without ZENCHRON_TEST_VERIFICATION_IMAGE): a compatible range verifies,
-// an incompatible one is the environment's limit before any guest starts, and a malformed or absent range is left to
-// the guest's own npm, so it never blocks or blames the candidate.
+// an incompatible one is the environment's limit before any guest starts, and a malformed or absent range is not
+// judged by the worker, so it never blocks the run. (The command is node --version: npm does not run here.)
 func TestVerificationVMAppliesNodeEngines(t *testing.T) {
 	cases := []struct {
 		name, manifest string
