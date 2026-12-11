@@ -41,6 +41,7 @@ flowchart LR
   Reconcile -->|enqueue, requeueForUnit, batch cancel| Runs[(agent-runs.json<br/>the only queue)]
   Plans -->|persist cancellation intent first| Graphs
   Reconcile -->|retry cancelled graph run stops before lease| Runs
+  Reconcile -->|"integrated tree == accepted reviewed tree, same reviewer requirements,<br/>no confirmed requirements: reuse the review, no run (#54)"| Graphs
   subgraph Worker["zenchron-worker (ZENCHRON_WORKER_CONCURRENCY slots)"]
     Dispatch[dispatch] --> BaseChoice{"Pinned startCommit, agent-run base,<br/>or no origin configured and none required?"}
     BaseChoice -->|no| BaseGuard["product-base guard<br/>compare the base with origin for this attempt<br/>new branch uses verified commit; existing run branch keeps its commit"]
@@ -133,6 +134,17 @@ flowchart LR
   depends on the integrate unit. Every plan's integrate unit is the one that publishes, and publication needs an
   accepted independent review of the integrated candidate, so a plan without that review is refused at proposal (400)
   and at approval (409) instead of running to completion and then being refused publication.
+- Review reuse (#54, owner decision 2026-12-11). A review of the integrated candidate is not run when an earlier
+  review satisfies all of these:
+  - it is settled and accepted;
+  - the integrated commit's tree is byte-identical to the tree of the produced candidate that review accepted;
+  - it had the same reviewer profile (version and digest), persona, instructions, acceptance and capabilities;
+  - the plan froze no confirmed requirements, since the final review then has its own mandate.
+
+  Its verdict is then reused. The reuse is recorded as a graph message naming the reviewed run, commit and tree, and
+  on the unit as `reused_review`. The delivery report counts it as `reused_reviews`, and publication binds to it like
+  any accepted review. Any difference, including a merge onto a moved base or a resolved conflict, requires a fresh
+  review. A fresh review run clears `reused_review`.
 - A plan submitted in the body that is invalid is answered with 400 and stored nowhere. A planner's invalid plan is
   stored as an `invalid` revision with its problems.
 - An objective keeps at most 20 plan revisions. Plans and graphs are returned only to callers who may see the
@@ -428,6 +440,7 @@ Focused Go tests, through the HTTP API with a fake GitHub (`go test ./cmd/zenchr
 
 | Test | Proves |
 |---|---|
+| `TestIntegratedReviewReusesAnAcceptedReviewOfTheIdenticalTree`, `TestIntegratedReviewRunsWhenTheTreeDiffers`, `TestIntegratedReviewWithConfirmedRequirementsIsNeverReused` | An identical integrated tree reuses the accepted review with no reviewer run, records it, counts it in the report and is publishable; a different tree or confirmed requirements start a fresh review (#54). Dashboard: `npm run test:e2e -- e2e/delivery-stage-time.spec.ts` |
 | `TestConflictingFindingsAskAPersonInsteadOfSpendingAttempts`, `TestOnlyContradictingFindingsAreEscalated`, `TestFindingWithoutFileIsNotAContradictionByItself` | A second reviewer's finding after the producer addressed the first one raises a decision request instead of a remediation pass, spends no attempt, survives a restart, and after the resolution the producer and its reviewers work with the decision (#731); independent findings on the same unit or file, including graphs 8b3a56c2 -31 and 0901e207 -16, stay ordinary remediation while same-line or undo findings escalate (#785) |
 | `TestPlanApprovalRefusesWithoutVerificationOnTheWorker`, `TestPlanWithoutIntegrationIsApprovedWithoutVerification` | A worker reporting no verify commands refuses approval of an integrating plan with no run queued; a configured, unreported or unknown setup, or a plan without integration, is not refused (#703). The worker's report: `go test ./cmd/zenchron-worker -run TestHeartbeatReportsVerificationSetup` |
 | `TestPlanRefusesUnorderedProducersOwningTheSamePath` | Unordered producers owning the same file, a file in the other's directory, or a file matching the other's pattern are refused at proposal with no run queued; ordered, disjoint or undeclared ownership is accepted; escaping, absolute or over-200-byte paths, more than 32 paths, and ownership on a review unit are refused; `.` overlaps everything (#797) |
