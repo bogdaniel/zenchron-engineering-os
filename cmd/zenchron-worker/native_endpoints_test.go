@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -172,5 +174,24 @@ func TestLocalEndpointRefusesATaskBeyondItsContextWindow(t *testing.T) {
 	if result := harness.lastResult(); result.Status != "failed" || !strings.Contains(result.Error, "context window") ||
 		len(fixture.requests) != 0 {
 		t.Fatalf("oversized task = status %q error %q requests %d", result.Status, result.Error, len(fixture.requests))
+	}
+}
+
+// The worker reports file-edit capability from the operator's declaration and the host sandbox, never from the model.
+func TestNativeEndpointReportsFileEditCapabilityFromItsDeclaration(t *testing.T) {
+	fixture := &endpointFixture{model: "qwen-coder"}
+	server := httptest.NewServer(fixture)
+	t.Cleanup(server.Close)
+	launcher, _ := verificationLauncher(runtime.GOOS, exec.LookPath)
+	for _, toolCalling := range []bool{false, true} {
+		providers, err := nativeProviders(&workerConfig{NativeEndpoints: []nativeEndpoint{
+			declaredEndpoint(server.URL+"/v1", toolCalling)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		status := providers["local:coder"].status(t.Context())
+		if want := !toolCalling || launcher == ""; status.NoFileEdits != want {
+			t.Errorf("tool calling %v, sandbox %q: no_file_edits = %v, want %v", toolCalling, launcher, status.NoFileEdits, want)
+		}
 	}
 }

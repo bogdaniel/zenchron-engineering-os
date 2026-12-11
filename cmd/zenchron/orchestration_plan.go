@@ -315,7 +315,7 @@ func assignmentProblem(unit planUnit, agents map[string]agentProfile, writes boo
 		return fmt.Sprintf("is assigned to %q with persona %q, expected %q", profile.Name, profile.PersonaID, unit.PersonaID)
 	case unit.PersonaVersion != 0 && (profile.PersonaSnapshot == nil || unit.PersonaVersion != profile.PersonaSnapshot.Version):
 		return fmt.Sprintf("is assigned to %q at persona version %d, current version differs", profile.Name, unit.PersonaVersion)
-	case !workerapi.IsCLIProvider(profile.Provider):
+	case !workerapi.ExecutableProvider(profile.Provider):
 		return fmt.Sprintf("is assigned to %q, whose provider has no execution adapter", profile.Name)
 	case writes && !slices.Contains(profile.Tools, "code.write"):
 		return fmt.Sprintf("produces code but %q may not write code", profile.Name)

@@ -233,9 +233,11 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusCreated, publicPlan(plan))
 }
 
-// readOnlyCLIProfile reports whether a profile may run a non-code pass: active, a local CLI, and unable to write code.
+// readOnlyCLIProfile reports whether a profile may run a non-code pass: active, executable by a worker, and unable to
+// write code. A native endpoint stays read-only too: its tools offer writing only to code.write profiles (#256 K4).
 func readOnlyCLIProfile(profile agentProfile) bool {
-	return profile.Status == "active" && workerapi.IsCLIProvider(profile.Provider) && !slices.Contains(profile.Tools, "code.write")
+	return profile.Status == "active" && workerapi.ExecutableProvider(profile.Provider) &&
+		!slices.Contains(profile.Tools, "code.write")
 }
 
 // queuePlanner queues the run in which a read-only agent proposes a plan for the objective.

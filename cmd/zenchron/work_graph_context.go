@@ -344,7 +344,7 @@ func (store *workGraphStore) plannerContext(runID, repository string) string {
 			context.WriteString("\nAgent profiles you may assign:\n")
 			store.agents.mu.RLock()
 			for _, profile := range store.agents.items {
-				if profile.Status == "active" && workerapi.IsCLIProvider(profile.Provider) {
+				if profile.Status == "active" && workerapi.ExecutableProvider(profile.Provider) {
 					fmt.Fprintf(&context, "- agent_id %s: %s (%s; tools: %s). %s\n", profile.ID, profile.Name, profile.Provider,
 						strings.Join(profile.Tools, ", "), profile.Description)
 				}

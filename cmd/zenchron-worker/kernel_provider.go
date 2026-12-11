@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
+	"runtime"
 	"sync"
 	"time"
 
@@ -59,7 +61,10 @@ func (provider *kernelProvider) status(ctx context.Context) workerapi.ProviderSt
 		}
 		provider.readinessMu.Unlock()
 	}
-	status := workerapi.ProviderStatus{ID: provider.id, Version: provider.version, Ready: provider.readyForRuns()}
+	// File edits need both the operator's tool-calling declaration and the host sandbox the tools run in (#256 K6).
+	launcher, sandboxErr := verificationLauncher(runtime.GOOS, exec.LookPath)
+	status := workerapi.ProviderStatus{ID: provider.id, Version: provider.version, Ready: provider.readyForRuns(),
+		NoFileEdits: !(provider.toolCalling || provider.probe == nil) || launcher == "" || sandboxErr != nil}
 	provider.readinessMu.RLock()
 	status.Reason = provider.probeError
 	provider.readinessMu.RUnlock()

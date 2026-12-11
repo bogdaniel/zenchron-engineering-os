@@ -59,10 +59,39 @@ flowchart LR
   input makes that dimension unknown, never a smaller known number. Until K0 widens the wire, a native attempt with
   unknown input or output reports no usage rather than a wrong number.
 
+## Local endpoints and capabilities (#256 K6)
+
+- The operator authorizes model endpoints in `worker.json` `native_endpoints`. Each declares:
+  - an id `local:<name>` and the protocol `openai-chat`, served by Ollama, llama.cpp server, vLLM and LM Studio;
+  - an exact `base_url`, with no credentials, query or fragment;
+  - a `model`, `context_window` and `max_output_tokens`;
+  - `tool_calling`, and `timeout_seconds`.
+
+  An invalid or duplicate declaration stops the worker at startup. Without declarations there are no native
+  providers, so local execution is opt-in.
+- The worker calls only the declared base URL, through its own transport. Tools still run in the host sandbox, and a
+  model never widens either.
+- Readiness comes from the endpoint's model list (`GET <base>/models` must list the declared model). It is re-probed
+  on every heartbeat.
+- A task whose prompt plus output cannot fit the declared context window is refused before any model call, by an
+  estimate of about four bytes a token.
+- Capabilities come from the declaration and the worker, never from a model:
+  - tools are offered only to a `tool_calling` endpoint;
+  - the worker reports `no_file_edits` when an endpoint was not declared tool-capable or the platform has no host
+    sandbox;
+  - a native provider reports no `sandboxed_commands`, because it has no command tool.
+- The control plane treats a provider as executable when it is a coding CLI or a `local:<name>` endpoint
+  (`workerapi.ExecutableProvider`). The heartbeat accepts only such ids. Each former CLI-only gate was replaced for
+  the invariant it protects: runs, batches, plan units, planners, workflow assignment, the planner's profile list and
+  system status.
+- Plan approval and routing refuse a producer whose worker reports `no_file_edits`. Routing excludes a native provider
+  from review for lacking sandboxed commands, as for any provider. An available model is not an implementer or a
+  reviewer.
+
 ## Outstanding
 
-K5 (typed result channel), K6 (provider kinds and
-capability gates in place of `IsCLIProvider`), K7 (admission-claim recovery), K8 (streamed transcript) and K9 (live
+K5 (typed result channel), K6d (native endpoints in the existing Live agent and readiness
+surfaces), K7 (admission-claim recovery), K8 (streamed transcript) and K9 (live
 conformance; blocked on approved credentials, providers and spending limits). See #256.
 
 ## Verification
