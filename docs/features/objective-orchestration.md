@@ -176,6 +176,10 @@ flowchart LR
   Both markers are escaped inside the text, so it can neither close its frame early nor open a forged one. Decisions
   by people stay unframed, because they are authority. One helper, `work_graph_untrusted.go`, owns the framing; the
   #886 external-review frame reuses its escaping. Verified by `TestAgentWrittenMessagesCannotForgeTheirPromptFrame`.
+- Result members by unit kind (#271 C1). A producer's result carries a handoff or a decision request, plus optional
+  collaboration requests and state updates; a reviewer's carries only a review. A member another kind owns rejects the
+  whole result instead of being ignored. The producer gets a finding naming the member. A reviewer's result is treated
+  as an inadmissible verdict: one retry, then failure. Verified by `TestUnitResultsMayCarryOnlyTheirKindsMembers`.
 - Conflicting findings (#731): a review finding is not sent back as another remediation pass when all of these
   hold:
   - the producer's latest pass addressed a finding from a different reviewer, the final review or the operator
