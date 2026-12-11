@@ -165,6 +165,10 @@ flowchart LR
 - A producer run whose commit fails the worker's verification commands does not fail the graph while its run has
   attempts left. Zenchron sends the failing output back as a high-severity finding ("Verification failed on your
   commit") and the run gets another pass on the same isolated branch. On its last attempt the unit fails as before.
+- Result members by unit kind (#271 C1). A producer's result carries a handoff or a decision request, plus optional
+  collaboration requests and state updates; a reviewer's carries only a review. A member another kind owns rejects the
+  whole result instead of being ignored. The producer gets a finding naming the member. A reviewer's result is treated
+  as an inadmissible verdict: one retry, then failure. Verified by `TestUnitResultsMayCarryOnlyTheirKindsMembers`.
 - Conflicting findings (#731): a review finding is not sent back as another remediation pass when all of these
   hold:
   - the producer's latest pass addressed a finding from a different reviewer, the final review or the operator
