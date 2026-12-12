@@ -283,7 +283,9 @@ that name a host path or an unknown kind are refused. Run Details show the envir
 - Only Apple silicon macOS runs the VM. Linux and Intel macOS workers report it unavailable; Linux verification still
   runs unconfined (outstanding, #815). Windows is not supported.
 - Only Go and Node.js for Linux arm64. A candidate whose `go` directive is newer than the image's Go is reported
-  unavailable; Node `engines` are not checked. macOS-only builds and tests cannot run in the guest.
+  unavailable, and so is one whose root `package.json` `engines.node` excludes the Node an image from version 4 records
+  (#870, npm range semantics; an absent, empty or malformed range, or an older image, is left to the guest's npm).
+  Workspace `package.json` files are not checked. macOS-only builds and tests cannot run in the guest.
 - The guest's Git (image 3) is shallow at the candidate commit: commands that need history or other refs fail.
 - Repository `environment` entries whose values are host paths are withheld from the guest (image 3).
 - Up to 32 Go modules are prepared offline (image 3 for `go.work`). The npm cache is the one the worker prepared from
