@@ -293,7 +293,10 @@ that name a host path or an unknown kind are refused. Run Details show the envir
 - The guest's Git (image 3) is shallow at the candidate commit: commands that need history or other refs fail.
 - Repository `environment` entries whose values are host paths are withheld from the guest (image 3).
 - Up to 32 Go modules are prepared offline (image 3 for `go.work`). The npm cache is the one the worker prepared from
-  the base commit's lockfiles.
+  the base commit's lockfiles; for a repository with a verification VM it also holds the Linux guest's
+  platform-specific packages (`npm ci --os=linux --cpu=<host arch> --libc=glibc`), such as esbuild's binary (#873).
+  Verify with `ZENCHRON_TEST_VERIFICATION_IMAGE=<image> go test ./cmd/zenchron-worker -run
+  TestVerificationVMInstallsTheGuestPlatformPackagesOffline -count=1`.
 - The result's integrity is the guest kernel's: a candidate that escalates to root inside the guest could forge its own
   run's result (never another run's: results are per-run files checked against a per-session nonce).
 - The Ubuntu `SHA256SUMS` signature is unverified (see Provenance).
