@@ -209,13 +209,6 @@ func TestBacklogReportsTheMonthlyRunLimit(t *testing.T) {
 	item := objectives.items[harness.objectiveID]
 	item.ProductID = productID
 	objectives.items[harness.objectiveID] = item
-	harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
-		unitJSON("integrate", unitIntegrate, "", "api"),
-		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
-	harness.claimUnit("api")
-	if runs := graphs.monthRunsOfProduct(productID); runs != 1 {
-		t.Fatalf("monthly runs = %d, want 1", runs)
-	}
 	body, _ := json.Marshal(map[string]any{"title": "Docs", "kind": "task", "product_id": productID})
 	var docs objective
 	if response := harness.call(http.MethodPost, "/api/v1/objectives", string(body)); response.Code != http.StatusCreated ||
@@ -250,9 +243,28 @@ func TestBacklogReportsTheMonthlyRunLimit(t *testing.T) {
 		return len(graphs.plans[docs.ID])
 	}
 
+	harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("integrate", unitIntegrate, "", "api"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
+	api := harness.claimUnit("api")
+	delegate(2)
+	snapshot := graphs.backlogEntries(productID)
+	// A run starting after the snapshot, as another worker's claim would, makes its eligibility stale.
+	runs := harness.store
+	runs.mu.Lock()
+	runs.items[strings.Repeat("e", 32)] = runs.items[api.ID]
+	runs.mu.Unlock()
+	if count := graphs.monthRunsOfProduct(productID); count != 2 {
+		t.Fatalf("monthly runs = %d, want 2", count)
+	}
+	graphs.proposeEligible(requestAccess{}, snapshot)
+	if plansOf() != 0 {
+		t.Fatal("a stale eligible snapshot proposed docs past the monthly run limit")
+	}
+
 	delegate(1)
 	graphs.advanceBacklog(requestAccess{})
-	if entry := docsEntry(); entry.State != backlogDeferred || entry.Reason != "the delegation's monthly run limit is reached (1 of 1)" ||
+	if entry := docsEntry(); entry.State != backlogDeferred || entry.Reason != "the delegation's monthly run limit is reached (2 of 1)" ||
 		plansOf() != 0 {
 		t.Fatalf("capped docs = %#v with %d plans", entry, plansOf())
 	}

@@ -238,7 +238,10 @@ func (store *workGraphStore) approveDelegated(base requestAccess) {
 			continue
 		}
 		delegation := store.objectives.effectiveDelegation(item)
-		if delegatedRefusal(delegation, next.plan, next.approvedBefore) != "" || store.monthRunsOfProduct(item.ProductID) >= delegation.MaxRunsPerMonth {
+		if delegatedRefusal(delegation, next.plan, next.approvedBefore) != "" {
+			continue
+		}
+		if _, reached := store.monthlyRunLimit(item.ProductID, delegation); reached {
 			continue
 		}
 		if store.objectives.staleRequirementUnlocked(item) != "" {
@@ -268,6 +271,13 @@ func (store *workGraphStore) markAutoApproved(itemID string, revision int, by st
 	if err := store.persistLocked(); err != nil {
 		plans[revision-1].AutoApprovedBy = ""
 	}
+}
+
+// monthlyRunLimit returns the product's runs this month and whether they reach the delegation's monthly limit; it is
+// the one place that rule is decided.
+func (store *workGraphStore) monthlyRunLimit(productID string, delegation *planDelegation) (int, bool) {
+	runs := store.monthRunsOfProduct(productID)
+	return runs, runs >= delegation.MaxRunsPerMonth
 }
 
 // monthRunsOfProduct counts agent runs of the product's WorkGraphs created in the current UTC month.
