@@ -44,7 +44,8 @@ flowchart LR
     merge.
   - `blocked`: a dependency is not completed.
   - `deferred`: the reason is stated, for example the delegation is paused, it names several checkouts, the item's
-    workflow is not delegated, or the last automatic proposal was refused.
+    workflow is not delegated, the last automatic proposal was refused, or the product has used the delegation's
+    monthly run limit (shown as "used of limit").
   - `needs_person`: the latest plan failed, was cancelled, is invalid or was archived unfinished.
   - `eligible`
 - Selection order: due date (undated last), then creation time, then id. An eligible item is proposed only while its
@@ -64,13 +65,15 @@ priorities beyond due date, several checkouts per scope, and dependency-cycle re
 
 ## Verification
 
-- `go test ./cmd/zenchron -run 'TestApprovedBacklogAdvancesInPriorityOrderAndUnblocksDependents|TestBacklogLeavesFailedPlansToAPerson' -count=1`
+- `go test ./cmd/zenchron -run 'TestApprovedBacklogAdvancesInPriorityOrderAndUnblocksDependents|TestBacklogLeavesFailedPlansToAPerson|TestBacklogReportsTheMonthlyRunLimit' -count=1`
   covers:
   - nothing is selected without the opt-in;
   - limit validation;
   - priority order and the active-item limit;
   - no duplicate proposal;
   - a dependent selected after its dependency completes;
+  - an item held back by the monthly run limit is deferred with that reason and proposed once the limit is raised
+    (`TestBacklogReportsTheMonthlyRunLimit`);
   - the claim carrying the proposal through delegated approval to the first build;
   - the planned-state mapping.
 - `cd dashboard && npm run test:e2e -- e2e/product-delegation.spec.ts` drives the Live delegation editor against the
