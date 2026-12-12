@@ -139,6 +139,35 @@ func TestVerifyGroupsSplitBetweenHostAndOneVMSession(t *testing.T) {
 	}
 }
 
+// #873: a worker.json group may need the VM image's toolchain (Node.js the host keeps under the denied home directory).
+// Auto runs only that group in the VM; a policy or worker that cannot use the VM refuses instead of running it on the
+// host, and a candidate's own declaration cannot name the requirement.
+func TestGuestToolchainGroupRunsOnlyInTheVM(t *testing.T) {
+	groups := []verifyGroup{{Name: "go", Commands: [][]string{{"go", "vet", "./..."}}},
+		{Name: "dashboard", Commands: [][]string{{"npm", "ci"}}, Requires: []string{requirementGuestToolchain}}}
+	vm := &verificationVM{Image: "/images/zenchron-verify-4"}
+	config := &workerConfig{Repositories: map[string]repositoryConfig{
+		"github.com/acme/vm":   {VerifyGroups: groups, VerificationVM: vm},
+		"github.com/acme/host": {VerifyGroups: groups},
+	}}
+	if problem := verifyGroupsProblem(config.Repositories["github.com/acme/vm"]); problem != "" {
+		t.Fatalf("guest_toolchain group rejected: %s", problem)
+	}
+	split, err := config.verificationPlanFor("github.com/acme/vm", "auto", verificationDeclaration{})
+	if runtime.GOOS == "darwin" && (err != nil || !slices.Equal(split.environment().HostGroups, []string{"go"}) ||
+		!slices.Equal(split.environment().VMGroups, []string{"dashboard"})) {
+		t.Fatalf("auto split = %#v, %v; want go on the host and dashboard in the VM", split, err)
+	}
+	if _, err := config.verificationPlanFor("github.com/acme/vm", workerapi.VerificationEnvironmentHostConfined,
+		verificationDeclaration{}); !errors.Is(err, errVerificationVMUnavailable) {
+		t.Fatalf("host-confined policy with a toolchain group = %v; want a refusal", err)
+	}
+	if _, err := config.verificationPlanFor("github.com/acme/host", "auto", verificationDeclaration{}); !errors.Is(err,
+		errVerificationVMUnavailable) {
+		t.Fatalf("toolchain group without a VM = %v; want a refusal, never host verification", err)
+	}
+}
+
 func TestVerifyGroupsAreValidatedInWorkerConfig(t *testing.T) {
 	for name, settings := range map[string]repositoryConfig{
 		"both":           {Verify: [][]string{{"true"}}, VerifyGroups: []verifyGroup{{Name: "a", Commands: [][]string{{"true"}}}}},

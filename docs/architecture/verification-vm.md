@@ -238,6 +238,10 @@ flowchart LR
   `worker.json`, instead of `verify`. Each group has a name and its commands, and may list requirements, for
   example `[{"name":"lint","commands":[["go","vet","./..."]]},{"name":"journey","commands":[...],
   "requires":["loopback_listener"]}]`.
+  - A worker.json group may also require `guest_toolchain`: it needs the VM image's toolchain, for example
+    Node.js that the host installs only under the home directory, which the confined host sandbox denies. Only
+    worker.json may set it; a repository's declaration may not. It is refused before dispatch like a listener
+    requirement when the policy or worker cannot use the VM.
   - Under Auto, groups that need the VM run in one VM session, and the rest run confined on the host first. A
     failing host group stops verification before the VM starts.
   - The repository's declaration may move named groups up with `{"groups":{"unit":["loopback_listener"]}}`. It may

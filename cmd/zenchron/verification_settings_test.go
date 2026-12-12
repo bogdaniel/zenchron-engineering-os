@@ -206,13 +206,17 @@ func TestQueuedRunKeepsThePolicyItWasCreatedUnder(t *testing.T) {
 // that cannot use the VM is refused before a producer runs, not after (#873).
 func TestDeclaredListenerRequirementIsRefusedBeforeDispatch(t *testing.T) {
 	for name, c := range map[string]struct {
-		preference, environments string
-		refused                  bool
+		preference, environments, requirement string
+		refused                               bool
 	}{
-		"explicit host":   {"host_confined", `["host_confined","isolated_vm"]`, true},
-		"auto without vm": {"auto", `["host_confined"]`, true},
-		"auto with vm":    {"auto", `["host_confined","isolated_vm"]`, false},
-		"explicit vm":     {"isolated_vm", `["host_confined","isolated_vm"]`, false},
+		"explicit host":   {"host_confined", `["host_confined","isolated_vm"]`, "loopback_listener", true},
+		"auto without vm": {"auto", `["host_confined"]`, "loopback_listener", true},
+		"auto with vm":    {"auto", `["host_confined","isolated_vm"]`, "loopback_listener", false},
+		"explicit vm":     {"isolated_vm", `["host_confined","isolated_vm"]`, "loopback_listener", false},
+		// A group that needs the guest image's toolchain is refused the same way (#873).
+		"toolchain, explicit host":   {"host_confined", `["host_confined","isolated_vm"]`, "guest_toolchain", true},
+		"toolchain, auto without vm": {"auto", `["host_confined"]`, "guest_toolchain", true},
+		"toolchain, auto with vm":    {"auto", `["host_confined","isolated_vm"]`, "guest_toolchain", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			harness := newDeliveryHarness(t, workerapi.ProviderCodex)
@@ -224,14 +228,14 @@ func TestDeclaredListenerRequirementIsRefusedBeforeDispatch(t *testing.T) {
 			body := `{"name":"worker","providers":[{"id":"codex-cli","version":"1.2.3","ready":true,` +
 				`"sandboxed_commands":true}],"projects":[{"id":"` + testProjectID + `","name":"platform","branch":"main",` +
 				`"git_remote":"github.com/acme/platform","head":"` + commit(9) + `","verification":"configured",` +
-				`"verification_environments":` + c.environments + `,"verification_requirements":["loopback_listener"]}]}`
+				`"verification_environments":` + c.environments + `,"verification_requirements":["` + c.requirement + `"]}]}`
 			if response := harness.call(http.MethodPut, "/api/v1/workers/"+testWorkerID+"/heartbeat", body); response.Code != http.StatusOK {
 				t.Fatalf("heartbeat = %d %s", response.Code, response.Body.String())
 			}
 			run := harness.createIssueRun()
 			harness.call(http.MethodPost, "/api/v1/workers/"+testWorkerID+"/agent-runs/claim", "")
 			stored, _ := harness.store.get(run.ID)
-			refused := stored.Status == "failed" && strings.Contains(stored.Error, "loopback_listener") && stored.Attempts == 0
+			refused := stored.Status == "failed" && strings.Contains(stored.Error, c.requirement) && stored.Attempts == 0
 			if refused != c.refused {
 				t.Fatalf("run = %s %q attempts %d, want refused %v", stored.Status, stored.Error, stored.Attempts, c.refused)
 			}

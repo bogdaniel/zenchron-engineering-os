@@ -702,10 +702,14 @@ func reportedVerificationEnvironments(values []string) []string {
 // reportedVerificationRequirements keeps the known requirements a worker reports. An unknown one is dropped: the
 // worker enforces its own declarations at verification regardless.
 func reportedVerificationRequirements(values []string) []string {
-	if slices.Contains(values, workerapi.VerificationRequirementLoopbackListener) {
-		return []string{workerapi.VerificationRequirementLoopbackListener}
+	var known []string
+	for _, requirement := range []string{workerapi.VerificationRequirementGuestToolchain,
+		workerapi.VerificationRequirementLoopbackListener} {
+		if slices.Contains(values, requirement) {
+			known = append(known, requirement)
+		}
 	}
-	return nil
+	return known
 }
 
 func reportedVerification(value string) string {

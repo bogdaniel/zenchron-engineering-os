@@ -358,11 +358,10 @@ func verificationRefusal(run agentRun, workerName string, project projectRecord)
 }
 
 // requirementRefusal refuses a policy the repository's declared verify groups cannot be verified under (#873): a
-// loopback listener needs the isolated VM, so host-confined, or Auto on a worker with no VM for the repository, would
-// fail only after the producer ran.
+// loopback listener or a guest toolchain needs the isolated VM, so host-confined, or Auto on a worker with no VM for
+// the repository, would fail only after the producer ran.
 func requirementRefusal(run agentRun, workerName string, project projectRecord) string {
-	if !slices.Contains(project.VerificationRequirements, workerapi.VerificationRequirementLoopbackListener) ||
-		project.Verification != workerapi.VerificationSetupConfigured {
+	if len(project.VerificationRequirements) == 0 || project.Verification != workerapi.VerificationSetupConfigured {
 		return ""
 	}
 	switch run.VerificationPreference {
@@ -376,7 +375,7 @@ func requirementRefusal(run agentRun, workerName string, project projectRecord) 
 	}
 	return fmt.Sprintf("Refused before dispatch: worker %s declares that this repository's verification needs %s, "+
 		"which only an isolated VM provides, but the verification policy (%s) cannot use one there.", workerName,
-		workerapi.VerificationRequirementLoopbackListener, run.VerificationPolicyReason)
+		strings.Join(project.VerificationRequirements, " and "), run.VerificationPolicyReason)
 }
 
 // workerProjects returns the checkouts a worker registered, by project id.
