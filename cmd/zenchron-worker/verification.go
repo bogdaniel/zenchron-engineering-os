@@ -321,6 +321,15 @@ func (config *workerConfig) repositoryEnvironment(repository string) map[string]
 	return maps.Clone(settings.Environment)
 }
 
+// hasVerificationVM reports whether the operator configured a verification VM for the repository.
+func (config *workerConfig) hasVerificationVM(repository string) bool {
+	if config == nil {
+		return false
+	}
+	settings, _ := config.settings(repository)
+	return settings.VerificationVM != nil
+}
+
 func (config *workerConfig) readPaths(repository string) []string {
 	if config == nil {
 		return nil

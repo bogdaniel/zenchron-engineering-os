@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -25,7 +26,10 @@ var errNpmCacheUnavailable = errors.New("offline npm cache unavailable")
 // cache, and install scripts do not run. A lockfile already cached is skipped.
 // ponytail: a lockfile that needs a private registry cannot be cached; add per-repository registry
 // configuration if one does.
-func prepareOfflineNpmCache(ctx context.Context, checkout, baseCommit, cache string) error {
+//
+// A repository verified in the VM also gets the Linux guest's platform-specific packages (#873): npm installs only the
+// host's optional binaries, such as esbuild's, and the network-less guest cannot download its own.
+func prepareOfflineNpmCache(ctx context.Context, checkout, baseCommit, cache string, forGuest bool) error {
 	listing, err := gitOutput(ctx, "-C", checkout, "ls-tree", "-r", "-z", "--name-only", baseCommit)
 	if err != nil {
 		return fmt.Errorf("%w: list the base commit: %v", errNpmCacheUnavailable, err)
@@ -34,14 +38,24 @@ func prepareOfflineNpmCache(ctx context.Context, checkout, baseCommit, cache str
 		if path.Base(name) != npmLockfileName || strings.Contains("/"+name, "/node_modules/") {
 			continue
 		}
-		if err := cacheNpmLockfile(ctx, checkout, baseCommit, path.Dir(name), cache); err != nil {
-			return fmt.Errorf("%w: %s: %v", errNpmCacheUnavailable, name, err)
+		platforms := [][]string{nil}
+		if forGuest {
+			platforms = append(platforms, guestNpmPlatform)
+		}
+		for _, platform := range platforms {
+			if err := cacheNpmLockfile(ctx, checkout, baseCommit, path.Dir(name), cache, platform); err != nil {
+				return fmt.Errorf("%w: %s: %v", errNpmCacheUnavailable, name, err)
+			}
 		}
 	}
 	return nil
 }
 
-func cacheNpmLockfile(ctx context.Context, checkout, baseCommit, directory, cache string) error {
+// guestNpmPlatform selects the verification VM's packages: a glibc Linux guest on the host's architecture.
+var guestNpmPlatform = []string{"--os=linux", "--cpu=" + runtime.GOARCH, "--libc=glibc"}
+
+// cacheNpmLockfile caches one lockfile's packages for the host, or for the platform its npm flags select.
+func cacheNpmLockfile(ctx context.Context, checkout, baseCommit, directory, cache string, platform []string) error {
 	files := map[string]string{}
 	for _, name := range []string{"package.json", npmLockfileName} {
 		content, err := gitOutput(ctx, "-C", checkout, "show", baseCommit+":"+path.Join(directory, name))
@@ -52,6 +66,9 @@ func cacheNpmLockfile(ctx context.Context, checkout, baseCommit, directory, cach
 	}
 	digest := sha256.Sum256([]byte(files[npmLockfileName]))
 	marker := filepath.Join(cache, ".zenchron-cached-"+hex.EncodeToString(digest[:]))
+	if platform != nil {
+		marker += "-guest"
+	}
 	if _, err := os.Stat(marker); err == nil {
 		return nil
 	}
@@ -71,9 +88,10 @@ func cacheNpmLockfile(ctx context.Context, checkout, baseCommit, directory, cach
 			return fmt.Errorf("write %s: %w", name, err)
 		}
 	}
-	install := exec.CommandContext(ctx, "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline",
+	arguments := append([]string{"ci", "--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline",
 		"--cache", cache, "--userconfig", filepath.Join(scratch, "empty-user.npmrc"),
-		"--globalconfig", filepath.Join(scratch, "empty-global.npmrc"))
+		"--globalconfig", filepath.Join(scratch, "empty-global.npmrc")}, platform...)
+	install := exec.CommandContext(ctx, "npm", arguments...)
 	install.Dir, install.Env = scratch, npmProvisionEnvironment(os.Environ())
 	if output, err := install.CombinedOutput(); err != nil {
 		return fmt.Errorf("npm ci: %w: %s", err, strings.TrimSpace(truncateText(string(output), 2000)))
