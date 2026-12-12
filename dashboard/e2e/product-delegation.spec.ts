@@ -21,6 +21,8 @@ test('Live product delegation is saved within limits and can be revoked', async 
   await page.getByRole('navigation', { name: 'Product sections' }).getByRole('button', { name: 'Configuration' }).click();
   const card = page.getByRole('region', { name: 'Plan approval delegation' });
   await expect(card).toContainText('Not delegated: every plan is approved by a person.');
+  // Configuration has no primary cards, so its panels sit beside the product list, not below an empty band.
+  expect(await page.locator('.workspace-mock-bottom').evaluate((element) => getComputedStyle(element).gridColumnStart)).toBe('2');
   const pick = async (label: string, option: RegExp) => {
     await card.getByRole('combobox', { name: label }).click();
     await page.getByRole('listbox').getByRole('option', { name: option }).first().click();
