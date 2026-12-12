@@ -13,8 +13,11 @@ const (
 	// VerificationRequirementLoopbackListener says verify commands open listeners on loopback, which needs the
 	// run-owned network only the isolated VM provides (#862, #867).
 	VerificationRequirementLoopbackListener = "loopback_listener"
-	maxVerificationEnvironmentImageBytes    = 64
-	maxVerificationPlatformBytes            = 40
+	// VerificationRequirementGuestToolchain says an operator's verify group needs the VM image's toolchain, for
+	// example Node.js installed on the host only inside a location the confined sandbox denies (#873).
+	VerificationRequirementGuestToolchain = "guest_toolchain"
+	maxVerificationEnvironmentImageBytes  = 64
+	maxVerificationPlatformBytes          = 40
 )
 
 // VerificationEnvironment says where an attempt's verification ran. Image is the image's name only, never a host path.

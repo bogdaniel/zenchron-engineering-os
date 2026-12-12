@@ -22,6 +22,9 @@ type verifyGroup struct {
 	Requires []string   `json:"requires"`
 }
 
+// requirementGuestToolchain is only for worker.json groups; a repository's own declaration cannot set it.
+const requirementGuestToolchain = workerapi.VerificationRequirementGuestToolchain
+
 var verifyGroupNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 
 func (group verifyGroup) problem() string {
@@ -37,7 +40,7 @@ func (group verifyGroup) problem() string {
 		}
 	}
 	for _, requirement := range group.Requires {
-		if requirement != requirementLoopbackListener {
+		if requirement != requirementLoopbackListener && requirement != requirementGuestToolchain {
 			return fmt.Sprintf("verify group %q requires the unknown %q", group.Name, requirement)
 		}
 	}
@@ -76,6 +79,7 @@ func (config *workerConfig) verificationPlanFor(repository, preference string, d
 	split := verificationSplit{}
 	for _, group := range groups {
 		needsVM := slices.Contains(group.Requires, requirementLoopbackListener) ||
+			slices.Contains(group.Requires, requirementGuestToolchain) ||
 			slices.Contains(declared.Requires, requirementLoopbackListener) ||
 			slices.Contains(declared.Groups[group.Name], requirementLoopbackListener)
 		inVM := false
@@ -84,9 +88,9 @@ func (config *workerConfig) verificationPlanFor(repository, preference string, d
 			inVM = true
 		case workerapi.VerificationEnvironmentHostConfined:
 			if needsVM {
-				return verificationSplit{}, fmt.Errorf("%w: a verify command requires %s, which only an isolated VM "+
-					"provides, but the verification policy requires host-confined verification",
-					errVerificationVMUnavailable, requirementLoopbackListener)
+				return verificationSplit{}, fmt.Errorf("%w: verify group %q needs what only an isolated VM provides (%s "+
+					"or %s), but the verification policy requires host-confined verification",
+					errVerificationVMUnavailable, group.Name, requirementLoopbackListener, requirementGuestToolchain)
 			}
 		case "", "auto":
 			inVM = needsVM || !grouped && vm != nil
