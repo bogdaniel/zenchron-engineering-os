@@ -27,6 +27,9 @@ flowchart LR
   UI[Product Workspace → Configuration<br/>ProductDelegation.tsx, ProductBacklog.tsx] -->|"GET /api/v1/products/{id}/backlog"| Backlog[backlog.go listBacklog]
   Backlog -->|reads| Items
   Backlog -->|reads| Plans
+  Advance -->|"monthlyRunLimit, fresh before each proposal"| Runs[(agent runs of the product, this UTC month)]
+  Backlog -->|"monthlyRunLimit"| Runs
+  Approve -->|monthlyRunLimit| Runs
 ```
 
 ## Behavior
@@ -44,12 +47,14 @@ flowchart LR
     merge.
   - `blocked`: a dependency is not completed.
   - `deferred`: the reason is stated, for example the delegation is paused, it names several checkouts, the item's
-    workflow is not delegated, or the last automatic proposal was refused.
+    workflow is not delegated, the last automatic proposal was refused, or the product has used the delegation's
+    monthly run limit (shown as "used of limit").
   - `needs_person`: the latest plan failed, was cancelled, is invalid or was archived unfinished.
   - `eligible`
 - Selection order: due date (undated last), then creation time, then id. An eligible item is proposed only while its
-  delegation has fewer than `max_active_items` active items and the product is under `max_runs_per_month`. A blocked
-  item never holds back unrelated eligible items.
+  delegation has fewer than `max_active_items` active items and the product is under `max_runs_per_month`. The run limit is checked again right before each proposal, because a
+  run can start after the pass classified the item. An item held back only by `max_active_items` is still listed as
+  `eligible` without a reason (outstanding, #956). A blocked item never holds back unrelated eligible items.
 - Only never-planned items are proposed automatically. A failed or cancelled plan waits for a person, through
   recovery or a new plan, so there is no automatic retry loop. Passes are serialized, so concurrent claims never
   propose an item twice.
@@ -64,13 +69,15 @@ priorities beyond due date, several checkouts per scope, and dependency-cycle re
 
 ## Verification
 
-- `go test ./cmd/zenchron -run 'TestApprovedBacklogAdvancesInPriorityOrderAndUnblocksDependents|TestBacklogLeavesFailedPlansToAPerson' -count=1`
+- `go test ./cmd/zenchron -run 'TestApprovedBacklogAdvancesInPriorityOrderAndUnblocksDependents|TestBacklogLeavesFailedPlansToAPerson|TestBacklogReportsTheMonthlyRunLimit' -count=1`
   covers:
   - nothing is selected without the opt-in;
   - limit validation;
   - priority order and the active-item limit;
   - no duplicate proposal;
   - a dependent selected after its dependency completes;
+  - an item held back by the monthly run limit is deferred with that reason and proposed once the limit is raised
+    (`TestBacklogReportsTheMonthlyRunLimit`);
   - the claim carrying the proposal through delegated approval to the first build;
   - the planned-state mapping.
 - `cd dashboard && npm run test:e2e -- e2e/product-delegation.spec.ts` drives the Live delegation editor against the

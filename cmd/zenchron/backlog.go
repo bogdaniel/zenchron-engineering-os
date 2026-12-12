@@ -117,6 +117,8 @@ func (store *workGraphStore) classifyBacklogEntry(entry *backlogEntry) {
 		entry.State, entry.Reason = backlogPlannedState(latest, graphStatus)
 		return
 	}
+	// ponytail: walks the product's runs once per unplanned item; count once per product if backlogs grow large.
+	monthRuns, runLimitReached := store.monthlyRunLimit(item.ProductID, delegation)
 	switch blocker := store.unresolvedDependencyID(item); {
 	case blocker != "":
 		entry.State, entry.Reason, entry.blockedBy = backlogBlocked, "waits for another work item", blocker
@@ -130,6 +132,9 @@ func (store *workGraphStore) classifyBacklogEntry(entry *backlogEntry) {
 	case refusal.reason != "":
 		entry.State, entry.Reason, entry.refusal = backlogDeferred,
 			"the last automatic proposal was refused; it is retried after "+backlogRetryAfter.String(), refusal.reason
+	case runLimitReached:
+		entry.State, entry.Reason = backlogDeferred, fmt.Sprintf("the delegation's monthly run limit is reached (%d of %d)",
+			monthRuns, delegation.MaxRunsPerMonth)
 	default:
 		entry.State, entry.Reason = backlogEligible, "dependencies completed and no plan yet"
 	}
@@ -169,7 +174,12 @@ func (store *workGraphStore) advanceBacklog(base requestAccess) {
 		return
 	}
 	defer store.backlogPass.Unlock()
-	entries := store.backlogEntries("")
+	store.proposeEligible(base, store.backlogEntries(""))
+}
+
+// proposeEligible proposes the eligible entries of one classification snapshot. The monthly run limit is checked
+// again before each proposal because runs can start after the snapshot was taken.
+func (store *workGraphStore) proposeEligible(base requestAccess, entries []backlogEntry) {
 	active := map[string]int{}
 	for _, entry := range entries {
 		if entry.State == backlogActive {
@@ -178,8 +188,10 @@ func (store *workGraphStore) advanceBacklog(base requestAccess) {
 	}
 	for _, entry := range entries {
 		key := delegationKey(entry.delegation)
-		if entry.State != backlogEligible || active[key] >= entry.delegation.MaxActiveItems ||
-			store.monthRunsOfProduct(entry.ProductID) >= entry.delegation.MaxRunsPerMonth {
+		if entry.State != backlogEligible || active[key] >= entry.delegation.MaxActiveItems {
+			continue
+		}
+		if _, reached := store.monthlyRunLimit(entry.ProductID, entry.delegation); reached {
 			continue
 		}
 		revision, refusal := store.proposeForBacklog(base, entry)
