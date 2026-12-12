@@ -130,6 +130,10 @@ func (store *workGraphStore) classifyBacklogEntry(entry *backlogEntry) {
 	case refusal.reason != "":
 		entry.State, entry.Reason, entry.refusal = backlogDeferred,
 			"the last automatic proposal was refused; it is retried after "+backlogRetryAfter.String(), refusal.reason
+	case store.monthRunsOfProduct(item.ProductID) >= delegation.MaxRunsPerMonth:
+		// ponytail: walks the product's runs once per unplanned item; count once per product if backlogs grow large.
+		entry.State, entry.Reason = backlogDeferred, fmt.Sprintf("the delegation's monthly run limit is reached (%d of %d)",
+			store.monthRunsOfProduct(item.ProductID), delegation.MaxRunsPerMonth)
 	default:
 		entry.State, entry.Reason = backlogEligible, "dependencies completed and no plan yet"
 	}
@@ -178,8 +182,8 @@ func (store *workGraphStore) advanceBacklog(base requestAccess) {
 	}
 	for _, entry := range entries {
 		key := delegationKey(entry.delegation)
-		if entry.State != backlogEligible || active[key] >= entry.delegation.MaxActiveItems ||
-			store.monthRunsOfProduct(entry.ProductID) >= entry.delegation.MaxRunsPerMonth {
+		// The monthly run limit is part of the entry's state (deferred), so only the in-pass active count is checked.
+		if entry.State != backlogEligible || active[key] >= entry.delegation.MaxActiveItems {
 			continue
 		}
 		revision, refusal := store.proposeForBacklog(base, entry)

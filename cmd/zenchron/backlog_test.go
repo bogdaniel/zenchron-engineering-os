@@ -193,3 +193,75 @@ func TestBacklogRefusalIsRetriedAndShownOnlyToTheDelegator(t *testing.T) {
 		t.Fatalf("after the retry delay = %#v, want eligible again", retried)
 	}
 }
+
+// #956: an item held back by the delegation's monthly run limit is reported as deferred with that limit, not as
+// eligible, and is proposed once the limit is raised.
+func TestBacklogReportsTheMonthlyRunLimit(t *testing.T) {
+	harness := newGraphHarness(t)
+	flow := saveCompilableWorkflow(t, harness, "Backlog flow")
+	graphs := harness.store.graphs
+	objectives := graphs.objectives
+	objectives.products.workflows = graphs.workflows
+	productID := strings.Repeat("d", 32)
+	now := time.Now().UTC()
+	objectives.products.items[productID] = product{ID: productID, Name: "Shop", RepositoryIDs: []string{testProjectID},
+		DefaultWorkflowID: flow.ID, CreatedAt: now, UpdatedAt: now}
+	item := objectives.items[harness.objectiveID]
+	item.ProductID = productID
+	objectives.items[harness.objectiveID] = item
+	harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("integrate", unitIntegrate, "", "api"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
+	harness.claimUnit("api")
+	if runs := graphs.monthRunsOfProduct(productID); runs != 1 {
+		t.Fatalf("monthly runs = %d, want 1", runs)
+	}
+	body, _ := json.Marshal(map[string]any{"title": "Docs", "kind": "task", "product_id": productID})
+	var docs objective
+	if response := harness.call(http.MethodPost, "/api/v1/objectives", string(body)); response.Code != http.StatusCreated ||
+		json.NewDecoder(response.Body).Decode(&docs) != nil {
+		t.Fatalf("create docs: HTTP %d", response.Code)
+	}
+	delegate := func(maxRuns int) {
+		body, _ := json.Marshal(planDelegation{WorkflowIDs: []string{flow.ID}, AgentIDs: []string{harness.profile.ID,
+			harness.reviewer.ID}, RepositoryIDs: []string{testProjectID}, MaxParallel: 1, MaxPlansPerItem: 1,
+			MaxRunsPerMonth: maxRuns, AdvanceBacklog: true, MaxActiveItems: 2})
+		if code := harness.call(http.MethodPut, "/api/v1/products/"+productID+"/delegation", string(body)).Code; code != http.StatusOK {
+			t.Fatalf("delegate = %d", code)
+		}
+	}
+	docsEntry := func() backlogEntry {
+		var entries []backlogEntry
+		response := harness.call(http.MethodGet, "/api/v1/products/"+productID+"/backlog", "")
+		if err := json.NewDecoder(response.Body).Decode(&entries); err != nil || response.Code != http.StatusOK {
+			t.Fatalf("backlog: HTTP %d %v", response.Code, err)
+		}
+		for _, entry := range entries {
+			if entry.ItemID == docs.ID {
+				return entry
+			}
+		}
+		t.Fatal("docs is not in the backlog")
+		return backlogEntry{}
+	}
+	plansOf := func() int {
+		graphs.mu.Lock()
+		defer graphs.mu.Unlock()
+		return len(graphs.plans[docs.ID])
+	}
+
+	delegate(1)
+	graphs.advanceBacklog(requestAccess{})
+	if entry := docsEntry(); entry.State != backlogDeferred || entry.Reason != "the delegation's monthly run limit is reached (1 of 1)" ||
+		plansOf() != 0 {
+		t.Fatalf("capped docs = %#v with %d plans", entry, plansOf())
+	}
+	delegate(5)
+	if entry := docsEntry(); entry.State != backlogEligible {
+		t.Fatalf("docs under a raised limit = %#v", entry)
+	}
+	graphs.advanceBacklog(requestAccess{})
+	if plansOf() != 1 {
+		t.Fatal("docs was not proposed after the limit was raised")
+	}
+}
