@@ -282,7 +282,7 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
       </nav>
 
       <div className={`workspace-mock-grid ${activeTab.toLowerCase()}`
-        + `${activeTab === 'Decisions' || activeTab === 'Stories' ? ' no-primary-cards' : ''}${designPreview ? '' : ' workspace-live-grid'}`}>
+        + `${activeTab === 'Decisions' || activeTab === 'Stories' || activeTab === 'Configuration' ? ' no-primary-cards' : ''}${designPreview ? '' : ' workspace-live-grid'}`}>
         <Card className="roadmap" title="Product Roadmap" description="Strategic delivery plan and key milestones" icon={<IconMap2 size={15} />}
           hidden={cardIsHidden('roadmap', ['Overview', 'Objectives'])}
           action={<span className="workspace-mock-roadmap-tabs">
