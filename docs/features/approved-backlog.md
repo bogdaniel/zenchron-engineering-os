@@ -27,6 +27,9 @@ flowchart LR
   UI[Product Workspace → Configuration<br/>ProductDelegation.tsx, ProductBacklog.tsx] -->|"GET /api/v1/products/{id}/backlog"| Backlog[backlog.go listBacklog]
   Backlog -->|reads| Items
   Backlog -->|reads| Plans
+  Advance -->|"monthlyRunLimit, fresh before each proposal"| Runs[(agent runs of the product, this UTC month)]
+  Backlog -->|"monthlyRunLimit"| Runs
+  Approve -->|monthlyRunLimit| Runs
 ```
 
 ## Behavior
@@ -49,8 +52,9 @@ flowchart LR
   - `needs_person`: the latest plan failed, was cancelled, is invalid or was archived unfinished.
   - `eligible`
 - Selection order: due date (undated last), then creation time, then id. An eligible item is proposed only while its
-  delegation has fewer than `max_active_items` active items and the product is under `max_runs_per_month`. A blocked
-  item never holds back unrelated eligible items.
+  delegation has fewer than `max_active_items` active items and the product is under `max_runs_per_month`. The run limit is checked again right before each proposal, because a
+  run can start after the pass classified the item. An item held back only by `max_active_items` is still listed as
+  `eligible` without a reason (outstanding, #956). A blocked item never holds back unrelated eligible items.
 - Only never-planned items are proposed automatically. A failed or cancelled plan waits for a person, through
   recovery or a new plan, so there is no automatic retry loop. Passes are serialized, so concurrent claims never
   propose an item twice.
