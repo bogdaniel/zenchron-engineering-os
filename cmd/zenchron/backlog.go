@@ -117,6 +117,8 @@ func (store *workGraphStore) classifyBacklogEntry(entry *backlogEntry) {
 		entry.State, entry.Reason = backlogPlannedState(latest, graphStatus)
 		return
 	}
+	// ponytail: walks the product's runs once per unplanned item; count once per product if backlogs grow large.
+	monthRuns := store.monthRunsOfProduct(item.ProductID)
 	switch blocker := store.unresolvedDependencyID(item); {
 	case blocker != "":
 		entry.State, entry.Reason, entry.blockedBy = backlogBlocked, "waits for another work item", blocker
@@ -130,10 +132,9 @@ func (store *workGraphStore) classifyBacklogEntry(entry *backlogEntry) {
 	case refusal.reason != "":
 		entry.State, entry.Reason, entry.refusal = backlogDeferred,
 			"the last automatic proposal was refused; it is retried after "+backlogRetryAfter.String(), refusal.reason
-	case store.monthRunsOfProduct(item.ProductID) >= delegation.MaxRunsPerMonth:
-		// ponytail: walks the product's runs once per unplanned item; count once per product if backlogs grow large.
+	case monthRuns >= delegation.MaxRunsPerMonth:
 		entry.State, entry.Reason = backlogDeferred, fmt.Sprintf("the delegation's monthly run limit is reached (%d of %d)",
-			store.monthRunsOfProduct(item.ProductID), delegation.MaxRunsPerMonth)
+			monthRuns, delegation.MaxRunsPerMonth)
 	default:
 		entry.State, entry.Reason = backlogEligible, "dependencies completed and no plan yet"
 	}
