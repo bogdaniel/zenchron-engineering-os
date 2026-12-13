@@ -386,9 +386,16 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 			admitted = &review
 		}
 		knownEvent := slices.IndexFunc(item.ReviewCommentEvents, func(previous reviewCommentEvent) bool { return previous.ID == comment.ID })
-		if knownEvent >= 0 && (updatedAt.IsZero() || !updatedAt.After(item.ReviewCommentEvents[knownEvent].UpdatedAt) ||
-			item.ReviewCommentEvents[knownEvent].Deleted && !deleted) {
-			return http.StatusConflict, "recorded; duplicate or stale review comment revision"
+		if knownEvent >= 0 {
+			previous := item.ReviewCommentEvents[knownEvent]
+			stale := updatedAt.IsZero() || !updatedAt.After(previous.UpdatedAt) || previous.Deleted && !deleted
+			if stale {
+				if event.Action == "created" && admitted != nil && !previous.Deleted {
+					outcome = "recorded; duplicate or stale review comment revision"
+					return 0, ""
+				}
+				return http.StatusConflict, "recorded; duplicate or stale review comment revision"
+			}
 		}
 		if knownEvent >= 0 {
 			item.ReviewCommentEvents = slices.Clone(item.ReviewCommentEvents)
@@ -467,6 +474,24 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 	}
 	outcome, retryable, err := store.graphs.externalReviewCommentFinding(updated, *admitted, comment.ID, comment.Path, *line, comment.Body, updatedAt)
 	if err != nil {
+		_, restoreStatus, restoreMessage := store.update(runID, func(item *agentRun) (int, string) {
+			index := slices.IndexFunc(item.ReviewCommentEvents, func(previous reviewCommentEvent) bool {
+				return previous.ID == comment.ID && previous.UpdatedAt.Equal(updatedAt)
+			})
+			if index < 0 {
+				return 0, ""
+			}
+			item.ReviewCommentEvents = slices.Clone(item.ReviewCommentEvents)
+			if previousEventIndex >= 0 {
+				item.ReviewCommentEvents[index] = previousEvent
+			} else {
+				item.ReviewCommentEvents = slices.Delete(item.ReviewCommentEvents, index, index+1)
+			}
+			return 0, ""
+		})
+		if restoreStatus != 0 {
+			return "could not restore the review comment event after a graph write failure: " + restoreMessage, http.StatusInternalServerError
+		}
 		return "could not record the review comment", http.StatusInternalServerError
 	}
 	if retryable {
