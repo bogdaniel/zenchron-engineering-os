@@ -472,6 +472,9 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 				existing.CommitSHA == comment.CommitID && existing.UpdatedAt.After(updatedAt)
 		})
 		if latestIndex < 0 {
+			if store.graphs.hasExternalReviewCommentFinding(updated, *admitted, comment.ID) {
+				return "recorded; the inline comment was already routed to the producers", 0
+			}
 			return outcome, 0
 		}
 		pending = updated.PendingReviewComments[latestIndex]
