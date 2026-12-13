@@ -171,6 +171,19 @@ type gitHubWebhookEvent struct {
 		gitHubReview
 		CommitID string `json:"commit_id"`
 	} `json:"review"`
+	Comment struct {
+		ID                  int64  `json:"id"`
+		PullRequestReviewID int64  `json:"pull_request_review_id"`
+		Body                string `json:"body"`
+		Path                string `json:"path"`
+		Line                *int   `json:"line"`
+		OriginalLine        int    `json:"original_line"`
+		CommitID            string `json:"commit_id"`
+		AuthorAssociation   string `json:"author_association"`
+		User                struct {
+			Login string `json:"login"`
+		} `json:"user"`
+	} `json:"comment"`
 	CheckRun struct {
 		gitHubCheckRun
 		HeadSHA      string    `json:"head_sha"`
@@ -219,6 +232,8 @@ func (store *agentRunStore) gitHubWebhook(w http.ResponseWriter, r *http.Request
 		outcome = "pong"
 	case "pull_request_review":
 		outcome, status = store.applyReviewEvent(accessFor(r), event)
+	case "pull_request_review_comment":
+		outcome, status = store.applyReviewCommentEvent(accessFor(r), event)
 	case "check_run":
 		outcome, status = store.applyCheckRunEvent(event)
 	}
@@ -249,7 +264,10 @@ func (store *agentRunStore) applyReviewEvent(access requestAccess, event gitHubW
 	if event.Action != "submitted" || review.ID < 1 {
 		return "ignored: not a submitted review", 0
 	}
-	runID, found := store.findByPullRequest(webhookRepository(event), event.PullRequest.Number)
+	runID, found := store.findWorkGraphRunByPullRequestCommit(webhookRepository(event), event.PullRequest.Number, review.CommitID)
+	if !found {
+		runID, found = store.findByPullRequest(webhookRepository(event), event.PullRequest.Number)
+	}
 	if !found {
 		return "ignored: no run published this pull request", 0
 	}
@@ -271,7 +289,9 @@ func (store *agentRunStore) applyReviewEvent(access requestAccess, event gitHubW
 	}
 	observation := runReview{ID: review.ID, State: truncateUTF8(strings.ToLower(review.State), maxObservationWord), Author: truncateUTF8(review.User.Login, 100),
 		CommitSHA: review.CommitID, SubmittedAt: review.SubmittedAt}
-	requestsChanges := observation.State == "changes_requested" && strings.TrimSpace(review.Body) != ""
+	inline := matchingReviewComments(item, review.ID, review.User.Login, review.CommitID)
+	requestsChanges := observation.State == "changes_requested" &&
+		(strings.TrimSpace(review.Body) != "" || item.GraphID != "" && len(inline) > 0)
 	outcome := "recorded"
 	// The follow-up runs under the authority of whoever started the run, checked against today's policy:
 	// a creator who lost the repository or the worker can no longer have work queued in their name. Such a
@@ -280,14 +300,14 @@ func (store *agentRunStore) applyReviewEvent(access requestAccess, event gitHubW
 	observationRecorded := false
 	switch {
 	case !requestsChanges || (item.GraphID == "" || store.graphs == nil) && !reviewableAgentRun(item):
-	case !creator.allows(item.Repository) || !creator.mayDispatchTo(item.WorkerID):
+	case !reviewCreatorMayRoute(creator, item):
 		outcome = "recorded; the run's creator may no longer queue work, import it with sync-reviews"
 	case item.GraphID != "" && store.graphs != nil && (event.PullRequest.State != "open" || event.PullRequest.Merged):
 		// A closed or merged pull request, also one merged outside Zenchron, is never remediated.
 		outcome = "recorded; the pull request is no longer open"
 	case item.GraphID != "" && store.graphs != nil:
 		// #272: a WorkGraph's published run integrates; its producers remediate, then review and integration rerun.
-		routed, err := store.graphs.externalReviewFinding(item, review.gitHubReview, review.CommitID)
+		routed, err := store.graphs.externalReviewFinding(item, review.gitHubReview, review.CommitID, inline)
 		if err != nil {
 			return "could not record the review finding", http.StatusInternalServerError
 		}
@@ -327,6 +347,12 @@ func (store *agentRunStore) applyReviewEvent(access requestAccess, event gitHubW
 		}
 		if !observationRecorded {
 			return "ignored: the review is already recorded", 0
+		}
+	}
+	if item.GraphID != "" && requestsChanges && reviewCreatorMayRoute(creator, item) &&
+		(event.PullRequest.State == "open" && !event.PullRequest.Merged) {
+		if _, status, message := store.reconcileInlineReviewComments(creator, runID, review.ID); status != 0 {
+			return message, status
 		}
 	}
 	store.appendEvents(runID, item.Attempts, workerapi.AgentRunEvent{Kind: "status",

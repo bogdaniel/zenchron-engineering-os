@@ -118,6 +118,9 @@ type graphMessage struct {
 	File     string   `json:"file,omitempty"`
 	Line     int      `json:"line,omitzero"`
 	Severity string   `json:"severity,omitempty"`
+	// These IDs keep GitHub comment identity outside reviewer-controlled prose.
+	GitHubReviewCommentIDs        []int64 `json:"github_review_comment_ids,omitempty"`
+	GitHubReviewCommentOmittedIDs []int64 `json:"github_review_comment_omitted_ids,omitempty"`
 	// Resolves names the decision request a resolution answers; By is the person who answered.
 	Resolves  string    `json:"resolves,omitempty"`
 	By        string    `json:"by,omitempty"`

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -27,7 +28,9 @@ const externalReviewFramePrefix = "A GitHub reviewer requested changes on the pu
 // The review must name the current integrated candidate (commit is the reviewed commit the event reports); a review of an older commit, of an archived graph, or of a
 // merged or cancelled delivery changes nothing. A review already routed is never routed twice. An error means the
 // finding could not be saved and nothing was routed.
-func (store *workGraphStore) externalReviewFinding(run agentRun, review gitHubReview, commit string) (string, error) {
+func (store *workGraphStore) externalReviewFinding(
+	run agentRun, review gitHubReview, commit string, comments []gitHubReviewComment,
+) (string, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	graph := store.graphs[run.GraphID]
@@ -51,10 +54,37 @@ func (store *workGraphStore) externalReviewFinding(run agentRun, review gitHubRe
 		return "recorded; " + store.historyFullLocked(), nil
 	}
 	title := fmt.Sprintf("GitHub change request %d by %s", review.ID, review.User.Login)
-	for _, message := range graph.Messages {
-		if message.Type == messageFinding && message.Title == title {
+	for index := range graph.Messages {
+		message := &graph.Messages[index]
+		if message.Type != messageFinding || message.Title != title {
+			continue
+		}
+		body, included, omitted := appendExternalReviewComments(*message, comments)
+		if body == message.Body && slices.Equal(included, message.GitHubReviewCommentIDs) &&
+			slices.Equal(omitted, message.GitHubReviewCommentOmittedIDs) {
 			return "recorded; the review was already routed to the producers", nil
 		}
+		previous, units, status, revision, updatedAt := *message, slices.Clone(graph.Units), graph.Status, graph.Revision, graph.UpdatedAt
+		message.Body, message.GitHubReviewCommentIDs, message.GitHubReviewCommentOmittedIDs = body, included, omitted
+		if graph.Status == graphCompleted {
+			graph.Status = graphActive
+		}
+		// Reopen the finding for a producer who already consumed it. Repeated deliveries update this one finding.
+		for unitIndex := range graph.Units {
+			unit := &graph.Units[unitIndex]
+			if unit.Kind == unitProduce && slices.Contains(message.To, unit.Key) && unit.HandoffAt > index {
+				unit.HandoffAt = index
+			}
+		}
+		graph.Revision, graph.UpdatedAt = graph.Revision+1, time.Now().UTC()
+		if err := store.persistLocked(); err != nil {
+			*message = previous
+			graph.Units = units
+			graph.Status = status
+			graph.Revision, graph.UpdatedAt = revision, updatedAt
+			return "", fmt.Errorf("save the review finding: %w", err)
+		}
+		return "inline comments added to the review finding", nil
 	}
 	var producers []string
 	for _, producer := range graph.producers() {
@@ -70,15 +100,94 @@ func (store *workGraphStore) externalReviewFinding(run agentRun, review gitHubRe
 	// The reviewer's text cannot close the frame early.
 	// Escaped, then bounded, so escaping cannot push the closing marker past the message limit.
 	text := truncateUTF8(escapeFrameClose(strings.TrimSpace(review.Body)), maxExternalReviewBody)
-	body := externalReviewFramePrefix + text + "\n>>>"
-	graph.add(graphMessage{Type: messageFinding, From: "github:" + review.User.Login, To: producers,
-		Commit: commit, Title: title, Body: body, Severity: "high"})
+	message := graphMessage{Type: messageFinding, From: "github:" + review.User.Login, To: producers,
+		Commit: commit, Title: title, Severity: "high"}
+	text, message.GitHubReviewCommentIDs, message.GitHubReviewCommentOmittedIDs = appendReviewComments(text, comments, nil, nil)
+	message.Body = text
+	graph.add(message)
 	if err := store.persistLocked(); err != nil {
 		graph.Messages, graph.Status = graph.Messages[:len(graph.Messages)-1], status
 		graph.Revision, graph.UpdatedAt = revision, updatedAt
 		return "", fmt.Errorf("save the review finding: %w", err)
 	}
 	return "finding routed to the producers for a remediation pass", nil
+}
+
+func appendExternalReviewComments(message graphMessage, comments []gitHubReviewComment) (string, []int64, []int64) {
+	if !strings.HasPrefix(message.Body, externalReviewFramePrefix) || !strings.HasSuffix(message.Body, "\n>>>") {
+		return message.Body, message.GitHubReviewCommentIDs, message.GitHubReviewCommentOmittedIDs
+	}
+	inner := strings.TrimSuffix(strings.TrimPrefix(message.Body, externalReviewFramePrefix), "\n>>>")
+	return appendReviewComments(inner, comments, message.GitHubReviewCommentIDs, message.GitHubReviewCommentOmittedIDs)
+}
+
+func appendReviewComments(inner string, comments []gitHubReviewComment, included, omitted []int64) (string, []int64, []int64) {
+	included, omitted = slices.Clone(included), slices.Clone(omitted)
+	if len(omitted) > 0 {
+		inner = strings.TrimSuffix(inner, reviewCommentOmissionNotice(omitted))
+	}
+	for _, comment := range comments {
+		if slices.Contains(included, comment.ID) || slices.Contains(omitted, comment.ID) {
+			continue
+		}
+		addition := formatExternalReviewComment(comment)
+		if len(inner)+len(addition) > maxExternalReviewBody {
+			omitted = append(omitted, comment.ID)
+			continue
+		}
+		inner += addition
+		included = append(included, comment.ID)
+	}
+	if len(omitted) > 0 {
+		notice := reviewCommentOmissionNotice(omitted)
+		for len(inner)+len(notice) > maxExternalReviewBody && len(included) > 0 {
+			id := included[len(included)-1]
+			removed := false
+			for _, comment := range comments {
+				if comment.ID != id {
+					continue
+				}
+				addition := formatExternalReviewComment(comment)
+				if strings.HasSuffix(inner, addition) {
+					inner = strings.TrimSuffix(inner, addition)
+					included = included[:len(included)-1]
+					omitted = append(omitted, id)
+					removed = true
+				}
+				break
+			}
+			if !removed {
+				break
+			}
+			notice = reviewCommentOmissionNotice(omitted)
+		}
+		if len(inner)+len(notice) > maxExternalReviewBody {
+			inner = truncateUTF8(inner, maxExternalReviewBody-len(notice))
+		}
+		inner += notice
+	}
+	return externalReviewFramePrefix + inner + "\n>>>", included, omitted
+}
+
+func reviewCommentOmissionNotice(omitted []int64) string {
+	return fmt.Sprintf("\nInline comments omitted due to the aggregate size limit (IDs: %v).", omitted)
+}
+
+func formatExternalReviewComment(comment gitHubReviewComment) string {
+	return escapeFrameClose(fmt.Sprintf("\nInline comment #%d on %s:%d:\n%s", comment.ID, comment.Path,
+		comment.Line, strings.TrimSpace(comment.Body)))
+}
+
+func (store *workGraphStore) isCurrentExternalReviewCandidate(run agentRun, commit string) bool {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	graph := store.graphs[run.GraphID]
+	if graph == nil || graph.Status == graphCancelled || run.MergeAudit != nil {
+		return false
+	}
+	integrate := graph.integrateUnit()
+	return integrate != nil && integrate.Candidate == commit &&
+		(graph.Status != graphCompleted || store.awaitingMergeLocked(graph))
 }
 
 // awaitingMergeLocked reports whether a completed graph published a pull request that is not merged yet. Its runs
