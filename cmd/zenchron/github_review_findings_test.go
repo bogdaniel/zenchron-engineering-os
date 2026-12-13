@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
@@ -127,6 +128,82 @@ func TestGitHubInlineReviewCommentsRouteToProducersAsUntrustedFindings(t *testin
 	graph = harness.graph()
 	if len(messagesOf(graph, messageFinding)) != 3 {
 		t.Fatalf("late inline comment did not create its own finding: %#v", graph.Messages)
+	}
+}
+
+func TestGitHubInlineReviewCommentEditsAndDeletionsStayOnOneFinding(t *testing.T) {
+	t.Setenv("ZENCHRON_GITHUB_WEBHOOK_SECRET", webhookSecret)
+	harness := newGraphHarness(t)
+	harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("integrate", unitIntegrate, "", "api"), unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+	harness.handOff(harness.claimUnit("api"), commit(1), "api")
+	integration := harness.claimUnit("integrate")
+	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Output: "Merged.",
+		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
+	harness.verdict(harness.claimUnit("check"), commit(4), `{"review":{"verdict":"accept"}}`)
+	harness.call(http.MethodPost, "/api/v1/agent-runs/"+integration.ID+"/publish", `{"candidate_sha":"`+commit(4)+`"}`)
+	harness.report(harness.claimUnit("integrate"), workerapi.AgentRunResult{CommitSHA: commit(4), BranchPushed: true,
+		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
+	run, _ := harness.store.get(integration.ID)
+	created, _ := time.Parse(time.RFC3339, "2026-12-10T10:00:00Z")
+	commentEvent := func(action string, id int64, body string, updatedAt time.Time) string {
+		return fmt.Sprintf(`{"action":%q,"repository":{"full_name":"acme/platform"},`+
+			`"pull_request":{"number":23,"state":"open","head":{"ref":%q,"sha":%q}},`+
+			`"comment":{"id":%d,"pull_request_review_id":901,"commit_id":%q,"path":"pkg/export.go",`+
+			`"line":23,"body":%q,"author_association":"MEMBER","updated_at":%q,"user":{"login":"maintainer"}}}`,
+			action, run.Branch, run.CommitSHA, id, run.CommitSHA, body, updatedAt.Format(time.RFC3339))
+	}
+	deliverComment := func(action, delivery string, id int64, body string, updatedAt time.Time) {
+		t.Helper()
+		response := deliver(harness.server, webhookSecret, "pull_request_review_comment", delivery,
+			commentEvent(action, id, body, updatedAt))
+		if response.Code != http.StatusOK {
+			t.Fatalf("%s comment %d: HTTP %d %s", action, id, response.Code, response.Body.String())
+		}
+	}
+	deliverComment("created", "edit-before", 910, "Old wording.", created)
+	deliverComment("edited", "edit-before-pass", 910, "Revised before the pass.", created.Add(time.Minute))
+	deliverComment("created", "delete-before", 911, "Withdrawn before the pass.", created)
+	deliverComment("deleted", "delete-before-pass", 911, "", created.Add(2*time.Minute))
+	parent := strings.Replace(reviewEvent{id: 901, body: ""}.json(run), `"body":"Handle the empty body too."`, `"body":""`, 1)
+	if response := deliver(harness.server, webhookSecret, "pull_request_review", "comments-parent", parent); response.Code != http.StatusOK {
+		t.Fatalf("admit parent review: HTTP %d %s", response.Code, response.Body.String())
+	}
+	graph := harness.graph()
+	inline := func() []graphMessage {
+		var findings []graphMessage
+		for _, message := range graph.Messages {
+			if strings.Contains(message.Title, "inline comment #") {
+				findings = append(findings, message)
+			}
+		}
+		return findings
+	}
+	if findings := inline(); len(findings) != 1 || !strings.Contains(findings[0].Body, "Revised before the pass") {
+		t.Fatalf("pre-pass edit or deletion changed the wrong finding: %#v", findings)
+	}
+	producer := harness.claimUnit("api")
+	producerGraph := harness.graph()
+	producerRuns := len(producerGraph.unit("api").RunIDs)
+	if !strings.Contains(producer.Prompt, "Revised before the pass") || strings.Contains(producer.Prompt, "Withdrawn before the pass") {
+		t.Fatalf("producer context did not reflect the comment revisions: %s", producer.Prompt)
+	}
+	deliverComment("edited", "edit-after-pass", 910, "Revised after the pass started.", created.Add(3*time.Minute))
+	deliverComment("edited", "edit-duplicate", 910, "Revised after the pass started.", created.Add(3*time.Minute))
+	// An older create delivery after the edit must not restore stale text.
+	deliverComment("created", "edit-out-of-order", 910, "Old wording.", created)
+	deliverComment("deleted", "delete-after-pass", 910, "", created.Add(4*time.Minute))
+	graph = harness.graph()
+	findings := inline()
+	if len(findings) != 1 || findings[0].ReviewCommentRevision != 3 || !findings[0].ReviewCommentWithdrawn ||
+		!strings.Contains(findings[0].Body, "withdrew") || strings.Contains(producer.Prompt, "Revised after the pass started") {
+		t.Fatalf("post-pass revision created another finding or was not withdrawn: %#v", findings)
+	}
+	if len(messagesOf(graph, messageFinding)) != 1 {
+		t.Fatalf("comment edits or deletions queued another remediation finding: %#v", graph.Messages)
+	}
+	if got := len(graph.unit("api").RunIDs); got != producerRuns {
+		t.Fatalf("comment edits or deletions queued %d additional producer runs", got-producerRuns)
 	}
 }
 
@@ -333,7 +410,7 @@ func TestInlineChangeRequestCannotReopenGraphWithoutReservedHistoryCapacity(t *t
 	graphs.mu.Unlock()
 	review := runReview{ID: 901, State: "changes_requested", Author: "maintainer", CommitSHA: commit(4)}
 	before := harness.graph()
-	outcome, retryable, err := graphs.externalReviewCommentFinding(run, review, 910, "pkg/export.go", 23, "Handle the empty case.")
+	outcome, retryable, err := graphs.externalReviewCommentFinding(run, review, 910, "pkg/export.go", 23, "Handle the empty case.", time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
 	}
