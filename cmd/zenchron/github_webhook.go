@@ -307,6 +307,9 @@ func (store *agentRunStore) gitHubWebhook(w http.ResponseWriter, r *http.Request
 
 // applyReviewCommentEvent saves trusted-candidate comments until their parent review is admitted.
 func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event gitHubWebhookEvent) (string, int) {
+	store.reviewCommentMu.Lock()
+	defer store.reviewCommentMu.Unlock()
+
 	comment := event.Comment
 	if (event.Action != "created" && event.Action != "edited" && event.Action != "deleted") || comment.ID < 1 || comment.PullRequestReviewID < 1 {
 		return "ignored: invalid or unsupported review comment", 0
@@ -388,7 +391,8 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 		knownEvent := slices.IndexFunc(item.ReviewCommentEvents, func(previous reviewCommentEvent) bool { return previous.ID == comment.ID })
 		if knownEvent >= 0 {
 			previous := item.ReviewCommentEvents[knownEvent]
-			stale := updatedAt.IsZero() || !updatedAt.After(previous.UpdatedAt) || previous.Deleted && !deleted
+			stale := updatedAt.IsZero() || previous.Deleted && !deleted ||
+				!updatedAt.After(previous.UpdatedAt) && !(deleted && updatedAt.Equal(previous.UpdatedAt))
 			if stale {
 				if event.Action == "created" && admitted != nil && !previous.Deleted {
 					outcome = "recorded; duplicate or stale review comment revision"
@@ -523,6 +527,9 @@ func webhookRepository(event gitHubWebhookEvent) string {
 }
 
 func (store *agentRunStore) reconcilePendingReviewComments(access requestAccess, runID string, review runReview) (string, int) {
+	store.reviewCommentMu.Lock()
+	defer store.reviewCommentMu.Unlock()
+
 	item, exists := store.get(runID)
 	if !exists {
 		return "agent run not found", http.StatusNotFound

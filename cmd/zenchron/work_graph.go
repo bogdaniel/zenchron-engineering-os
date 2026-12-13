@@ -336,7 +336,7 @@ func (graph *workGraph) add(message graphMessage) int {
 // work was last queued, which means the unit owes another pass.
 func (graph *workGraph) pending(unit *workUnit) bool {
 	return slices.ContainsFunc(graph.Messages[min(unit.Seen, len(graph.Messages)):], func(message graphMessage) bool {
-		return (message.Type == messageFinding || message.Type == messageDecisionResolution) &&
+		return (message.Type == messageDecisionResolution || message.Type == messageFinding && !message.ReviewCommentWithdrawn) &&
 			slices.Contains(message.To, unit.Key)
 	})
 }

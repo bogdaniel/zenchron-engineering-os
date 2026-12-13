@@ -46,6 +46,25 @@ func TestOperatorFindingSendsAReviewedCandidateBackForRemediation(t *testing.T) 
 	}
 }
 
+func TestWithdrawnInlineFindingDoesNotRequeueCompletedProducer(t *testing.T) {
+	producer := workUnit{planUnit: planUnit{Key: "api", Kind: unitProduce}, Seen: 0, RunIDs: []string{"run"}}
+	graph := workGraph{Units: []workUnit{producer}, Messages: []graphMessage{
+		{Type: messageFinding, To: []string{"api"}, ReviewCommentWithdrawn: true},
+	}}
+	runs := map[string]agentRun{"run": {ID: "run", UnitKey: "api", Status: "running"}}
+	if actions := graph.frontier(runs, false); len(actions) != 0 {
+		t.Fatalf("active producer has a frontier action: %#v", actions)
+	}
+	runs["run"] = agentRun{ID: "run", UnitKey: "api", Status: "succeeded"}
+	if actions := graph.frontier(runs, false); len(actions) != 0 {
+		t.Fatalf("withdrawn finding scheduled another pass after completion: %#v", actions)
+	}
+	graph.Messages = append(graph.Messages, graphMessage{Type: messageFinding, To: []string{"api"}})
+	if actions := graph.frontier(runs, false); len(actions) != 1 || actions[0] != (unitAction{"api", actionRequeue}) {
+		t.Fatalf("unrelated open finding was not retained in the frontier: %#v", actions)
+	}
+}
+
 // #704: a reviewed WorkGraph candidate whose combined verification was not configured is not publishable.
 func TestUnverifiedCandidateIsNotPublishable(t *testing.T) {
 	harness := newGraphHarness(t)

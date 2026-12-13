@@ -164,7 +164,8 @@ func TestGitHubInlineReviewCommentEditsAndDeletionsStayOnOneFinding(t *testing.T
 	deliverComment("created", "edit-before", 910, "Old wording.", created)
 	deliverComment("edited", "edit-before-pass", 910, "Revised before the pass.", created.Add(time.Minute))
 	deliverComment("created", "delete-before", 911, "Withdrawn before the pass.", created)
-	deliverComment("deleted", "delete-before-pass", 911, "", created.Add(2*time.Minute))
+	deliverComment("deleted", "delete-before-pass", 911, "", created)
+	deliverComment("created", "delete-before-replay", 911, "Withdrawn before the pass.", created)
 	parent := strings.Replace(reviewEvent{id: 901, body: ""}.json(run), `"body":"Handle the empty body too."`, `"body":""`, 1)
 	if response := deliver(harness.server, webhookSecret, "pull_request_review", "comments-parent", parent); response.Code != http.StatusOK {
 		t.Fatalf("admit parent review: HTTP %d %s", response.Code, response.Body.String())
@@ -192,7 +193,7 @@ func TestGitHubInlineReviewCommentEditsAndDeletionsStayOnOneFinding(t *testing.T
 	deliverComment("edited", "edit-duplicate", 910, "Revised after the pass started.", created.Add(3*time.Minute))
 	// An older create delivery after the edit must not restore stale text.
 	deliverComment("created", "edit-out-of-order", 910, "Old wording.", created)
-	deliverComment("deleted", "delete-after-pass", 910, "", created.Add(4*time.Minute))
+	deliverComment("deleted", "delete-after-pass", 910, "", created.Add(3*time.Minute))
 	graph = harness.graph()
 	findings := inline()
 	if len(findings) != 1 || findings[0].ReviewCommentRevision != 3 || !findings[0].ReviewCommentWithdrawn ||
@@ -204,6 +205,12 @@ func TestGitHubInlineReviewCommentEditsAndDeletionsStayOnOneFinding(t *testing.T
 	}
 	if got := len(graph.unit("api").RunIDs); got != producerRuns {
 		t.Fatalf("comment edits or deletions queued %d additional producer runs", got-producerRuns)
+	}
+	harness.handOff(producer, commit(5), "api")
+	afterPass := harness.graph()
+	if got := len(afterPass.unit("api").RunIDs); got != producerRuns {
+		t.Fatalf("withdrawn comment queued another pass after the active producer completed: %d -> %d",
+			producerRuns, got)
 	}
 }
 

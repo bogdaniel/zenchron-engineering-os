@@ -169,7 +169,8 @@ func (store *workGraphStore) externalReviewCommentRevision(
 		if message.Type != messageFinding || message.Title != title {
 			continue
 		}
-		if !updatedAt.IsZero() && !updatedAt.After(message.ReviewCommentUpdatedAt) {
+		if message.ReviewCommentWithdrawn || !updatedAt.IsZero() && !updatedAt.After(message.ReviewCommentUpdatedAt) &&
+			!(withdrawn && updatedAt.Equal(message.ReviewCommentUpdatedAt)) {
 			return "recorded; the review comment revision is already current", nil
 		}
 		previous, revision, graphUpdatedAt := *message, graph.Revision, graph.UpdatedAt
