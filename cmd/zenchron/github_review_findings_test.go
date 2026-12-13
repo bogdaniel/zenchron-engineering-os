@@ -88,13 +88,14 @@ func TestSyncReviewsRoutesAWorkGraphChangeRequestToTheProducers(t *testing.T) {
 		response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+integration.ID+"/sync-reviews", "")
 		return response.Code, response.Body.String()
 	}
-	if code, body := sync(); code != http.StatusOK || !strings.Contains(body, "review 21: finding routed to the producers") {
+	if code, body := sync(); code != http.StatusOK || !strings.Contains(body, "review 21: finding routed to the producers") ||
+		!strings.Contains(body, `"imported":1`) {
 		t.Fatalf("sync-reviews = %d %s", code, body)
 	}
 	if run, _ := harness.store.get(integration.ID); run.Status == "queued" {
 		t.Fatal("sync-reviews re-ran the integration run on its own instead of routing the finding")
 	}
-	if _, again := sync(); !strings.Contains(again, "already") {
+	if _, again := sync(); !strings.Contains(again, "already") || !strings.Contains(again, `"imported":0`) {
 		t.Fatalf("a second sync = %s, want the review recognised", again)
 	}
 	if harness.graph().Status != graphActive {

@@ -285,7 +285,7 @@ func (store *agentRunStore) syncGraphReviews(
 		return
 	}
 	open := pull.State == "open" && pull.MergedAt == nil
-	outcomes := make([]string, 0, len(reviews))
+	outcomes, routed := make([]string, 0, len(reviews)), 0
 	for _, review := range reviews {
 		if review.State != "CHANGES_REQUESTED" {
 			continue
@@ -296,14 +296,19 @@ func (store *agentRunStore) syncGraphReviews(
 			return
 		}
 		outcomes = append(outcomes, fmt.Sprintf("review %d: %s", review.ID, outcome))
+		if strings.HasPrefix(outcome, "finding routed") {
+			routed++
+		}
 	}
 	store.mu.Lock()
 	updated := store.items[item.ID]
 	store.mu.Unlock()
+	// imported keeps the response the dashboard already reads: here it counts the change requests routed to producers.
 	writeJSON(w, http.StatusOK, struct {
+		Imported int      `json:"imported"`
 		Outcomes []string `json:"outcomes"`
 		Run      agentRun `json:"run"`
-	}{outcomes, publicAgentRun(updated)})
+	}{routed, outcomes, publicAgentRun(updated)})
 }
 
 // findByPullRequest returns the run that published a pull request, using the stored identity rather
