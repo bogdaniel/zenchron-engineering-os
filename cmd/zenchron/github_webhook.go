@@ -422,9 +422,24 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 			item.ReviewCommentEvents = append(slices.Clone(item.ReviewCommentEvents), reviewCommentEvent{ID: comment.ID,
 				ReviewID: comment.PullRequestReviewID, UpdatedAt: updatedAt, Deleted: deleted})
 		}
-		item.PendingReviewComments = slices.DeleteFunc(slices.Clone(item.PendingReviewComments), func(existing pendingReviewComment) bool {
-			return existing.ID == comment.ID
-		})
+		if event.Action == "edited" && admitted != nil {
+			pendingIndex := slices.IndexFunc(item.PendingReviewComments, func(existing pendingReviewComment) bool {
+				return existing.ID == comment.ID
+			})
+			if pendingIndex >= 0 {
+				item.PendingReviewComments = slices.Clone(item.PendingReviewComments)
+				item.PendingReviewComments[pendingIndex] = pending
+			} else {
+				if len(item.PendingReviewComments) >= maxExternalReviewComments {
+					return http.StatusConflict, "recorded; the pending inline comment limit was reached"
+				}
+				item.PendingReviewComments = append(slices.Clone(item.PendingReviewComments), pending)
+			}
+		} else {
+			item.PendingReviewComments = slices.DeleteFunc(slices.Clone(item.PendingReviewComments), func(existing pendingReviewComment) bool {
+				return existing.ID == comment.ID
+			})
+		}
 		if deleted {
 			outcome = "recorded; the inline review comment was withdrawn"
 			return 0, ""
@@ -472,6 +487,17 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 				return "could not restore the review comment revision after a graph write failure: " + restoreMessage, http.StatusInternalServerError
 			}
 			return "could not update the review comment finding", http.StatusInternalServerError
+		}
+		if event.Action == "edited" && outcome != "recorded; no routed finding exists for this inline comment" {
+			_, status, message := store.update(runID, func(item *agentRun) (int, string) {
+				item.PendingReviewComments = slices.DeleteFunc(slices.Clone(item.PendingReviewComments), func(existing pendingReviewComment) bool {
+					return existing.ID == comment.ID
+				})
+				return 0, ""
+			})
+			if status != 0 {
+				return message, status
+			}
 		}
 		defer store.graphs.reconcileAll()
 		return outcome, 0
