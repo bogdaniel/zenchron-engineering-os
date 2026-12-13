@@ -244,6 +244,10 @@ func (store *agentRunStore) syncReviews(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "GitHub reviews are unavailable", http.StatusBadGateway)
 		return
 	}
+	if item.GraphID != "" && store.graphs != nil {
+		store.syncGraphReviews(w, r, item, owner, repository, reviews)
+		return
+	}
 	pending := slices.DeleteFunc(reviews, func(review gitHubReview) bool {
 		return review.ID <= item.ImportedReviewID || review.State != "CHANGES_REQUESTED" ||
 			strings.TrimSpace(review.Body) == "" || !trustedGitHubAuthor(review.AuthorAssociation)
@@ -268,6 +272,43 @@ func (store *agentRunStore) syncReviews(w http.ResponseWriter, r *http.Request) 
 		Imported int      `json:"imported"`
 		Run      agentRun `json:"run"`
 	}{importedCount, publicAgentRun(item)})
+}
+
+// syncGraphReviews admits a WorkGraph run's GitHub reviews through the same admission a webhook delivery uses, so a
+// change request reaches the graph's producers (#272) instead of re-running the integration run on its own.
+func (store *agentRunStore) syncGraphReviews(
+	w http.ResponseWriter, r *http.Request, item agentRun, owner, repository string, reviews []gitHubReview,
+) {
+	pull, err := store.registry.github.pullRequest(r.Context(), owner, repository, item.PullRequestNumber)
+	if err != nil {
+		http.Error(w, "GitHub pull request is unavailable", http.StatusBadGateway)
+		return
+	}
+	open := pull.State == "open" && pull.MergedAt == nil
+	outcomes, routed := make([]string, 0, len(reviews)), 0
+	for _, review := range reviews {
+		if review.State != "CHANGES_REQUESTED" {
+			continue
+		}
+		outcome, status := store.admitPullRequestReview(accessFor(r), item.ID, pull.Head.Ref, open, review)
+		if status != 0 {
+			http.Error(w, outcome, status)
+			return
+		}
+		outcomes = append(outcomes, fmt.Sprintf("review %d: %s", review.ID, outcome))
+		if strings.HasPrefix(outcome, "finding routed") {
+			routed++
+		}
+	}
+	store.mu.Lock()
+	updated := store.items[item.ID]
+	store.mu.Unlock()
+	// imported keeps the response the dashboard already reads: here it counts the change requests routed to producers.
+	writeJSON(w, http.StatusOK, struct {
+		Imported int      `json:"imported"`
+		Outcomes []string `json:"outcomes"`
+		Run      agentRun `json:"run"`
+	}{routed, outcomes, publicAgentRun(updated)})
 }
 
 // findByPullRequest returns the run that published a pull request, using the stored identity rather

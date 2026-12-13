@@ -253,10 +253,22 @@ func (store *agentRunStore) applyReviewEvent(access requestAccess, event gitHubW
 	if !found {
 		return "ignored: no run published this pull request", 0
 	}
+	submitted := review.gitHubReview
+	submitted.CommitID = review.CommitID
+	open := event.PullRequest.State == "open" && !event.PullRequest.Merged
+	return store.admitPullRequestReview(access, runID, event.PullRequest.Head.Ref, open, submitted)
+}
+
+// admitPullRequestReview applies one submitted review of a run's pull request, whether a webhook delivered it or
+// sync-reviews read it from GitHub: the branch, exact commit, reviewer trust, deduplication and the run creator's
+// current access are checked once here, and a WorkGraph's change request is routed to its producers (#272).
+func (store *agentRunStore) admitPullRequestReview(
+	access requestAccess, runID, headRef string, open bool, review gitHubReview,
+) (string, int) {
 	store.mu.Lock()
 	item := store.items[runID]
 	store.mu.Unlock()
-	if event.PullRequest.Head.Ref != item.Branch || !validCommitSHA(review.CommitID) {
+	if headRef != item.Branch || !validCommitSHA(review.CommitID) {
 		return "ignored: the review is not for the run's branch", 0
 	}
 	if review.CommitID == "" || review.CommitID != item.CommitSHA {
@@ -282,19 +294,19 @@ func (store *agentRunStore) applyReviewEvent(access requestAccess, event gitHubW
 	case !requestsChanges || (item.GraphID == "" || store.graphs == nil) && !reviewableAgentRun(item):
 	case !creator.allows(item.Repository) || !creator.mayDispatchTo(item.WorkerID):
 		outcome = "recorded; the run's creator may no longer queue work, import it with sync-reviews"
-	case item.GraphID != "" && store.graphs != nil && (event.PullRequest.State != "open" || event.PullRequest.Merged):
+	case item.GraphID != "" && store.graphs != nil && !open:
 		// A closed or merged pull request, also one merged outside Zenchron, is never remediated.
 		outcome = "recorded; the pull request is no longer open"
 	case item.GraphID != "" && store.graphs != nil:
 		// #272: a WorkGraph's published run integrates; its producers remediate, then review and integration rerun.
-		routed, err := store.graphs.externalReviewFinding(item, review.gitHubReview, review.CommitID)
+		routed, err := store.graphs.externalReviewFinding(item, review, review.CommitID)
 		if err != nil {
 			return "could not record the review finding", http.StatusInternalServerError
 		}
 		outcome = routed
 		defer store.graphs.reconcileAll()
 	default:
-		queued, imported, status, message := store.importReview(creator, item, review.gitHubReview, true, &observation)
+		queued, imported, status, message := store.importReview(creator, item, review, true, &observation)
 		if status == http.StatusConflict {
 			// A full feedback history is a normal end state, not a failure GitHub should see.
 			outcome = "recorded; " + message
