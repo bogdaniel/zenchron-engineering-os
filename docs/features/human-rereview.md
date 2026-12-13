@@ -23,6 +23,7 @@ flowchart LR
   Human -->|fresh approval| Approved[Approval shown]
   Human -->|changes requested| Import
   Import -->|"WorkGraph run (#272): github_review_findings.go"| Finding["Finding to every producer,<br/>framed as untrusted text"]
+  Comment["GitHub inline comment (#887)"] -->|"trusted admitted change request + current candidate"| Finding
   Finding --> Graph[Graph reopens: remediation, fresh review,<br/>integration, verification]
   Graph -->|"POST /api/v1/agent-runs/{id}/publish (new authorization)"| Head
 ```
@@ -47,6 +48,10 @@ flowchart LR
     reviewer's text is bounded to 3500 bytes, so the frame always closes.
   - The reviewer must be an owner, member or collaborator. The run's creator must still be allowed to dispatch to its
     worker.
+  - A created inline comment on that change request is an additional immutable finding for the same producers, with
+    its file and line. The review author, PR branch and head, and comment commit must match the admitted review and
+    current candidate. Its text is bounded and stays inside the untrusted frame; edited and deleted comments are not
+    imported.
 
 ## Verification
 

@@ -171,6 +171,19 @@ type gitHubWebhookEvent struct {
 		gitHubReview
 		CommitID string `json:"commit_id"`
 	} `json:"review"`
+	Comment struct {
+		ID                  int64  `json:"id"`
+		PullRequestReviewID int64  `json:"pull_request_review_id"`
+		CommitID            string `json:"commit_id"`
+		Path                string `json:"path"`
+		Line                *int   `json:"line"`
+		OriginalLine        *int   `json:"original_line"`
+		Body                string `json:"body"`
+		AuthorAssociation   string `json:"author_association"`
+		User                struct {
+			Login string `json:"login"`
+		} `json:"user"`
+	} `json:"comment"`
 	CheckRun struct {
 		gitHubCheckRun
 		HeadSHA      string    `json:"head_sha"`
@@ -219,6 +232,8 @@ func (store *agentRunStore) gitHubWebhook(w http.ResponseWriter, r *http.Request
 		outcome = "pong"
 	case "pull_request_review":
 		outcome, status = store.applyReviewEvent(accessFor(r), event)
+	case "pull_request_review_comment":
+		outcome, status = store.applyReviewCommentEvent(accessFor(r), event)
 	case "check_run":
 		outcome, status = store.applyCheckRunEvent(event)
 	}
@@ -236,6 +251,63 @@ func (store *agentRunStore) gitHubWebhook(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": outcome})
+}
+
+// applyReviewCommentEvent admits only a new inline comment attached to an already trusted change-request review.
+func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event gitHubWebhookEvent) (string, int) {
+	comment := event.Comment
+	if event.Action != "created" || comment.ID < 1 || comment.PullRequestReviewID < 1 || comment.Path == "" || comment.User.Login == "" ||
+		len(comment.Path) > maxMessageFile || len(comment.Body) == 0 {
+		return "ignored: invalid or unsupported review comment", 0
+	}
+	line := comment.Line
+	if line == nil {
+		line = comment.OriginalLine
+	}
+	if line == nil || *line < 1 {
+		return "ignored: review comment has no line", 0
+	}
+	runID, found := store.findByPullRequest(webhookRepository(event), event.PullRequest.Number)
+	if !found {
+		return "ignored: no run published this pull request", 0
+	}
+	item, exists := store.get(runID)
+	if !exists || event.PullRequest.Head.Ref != item.pullRequestBranch() || event.PullRequest.Head.SHA != item.CommitSHA ||
+		comment.CommitID != item.CommitSHA {
+		return "ignored: review comment is not for the run's current candidate", 0
+	}
+	if !trustedGitHubAuthor(comment.AuthorAssociation) {
+		return "ignored: the commenter is not an owner, member, or collaborator", 0
+	}
+	reviewIndex := slices.IndexFunc(item.GitHubReviews, func(review runReview) bool {
+		return review.ID == comment.PullRequestReviewID
+	})
+	if reviewIndex < 0 {
+		return "ignored: the comment is not part of an admitted change-request review", 0
+	}
+	review := item.GitHubReviews[reviewIndex]
+	if review.Author == "" || review.State != "changes_requested" || review.CommitSHA != item.CommitSHA ||
+		!strings.EqualFold(review.Author, comment.User.Login) {
+		return "ignored: the comment is not part of an admitted change-request review", 0
+	}
+	creator := access.forUser(item.CreatedBy)
+	if !creator.allows(item.Repository) || !creator.mayDispatchTo(item.WorkerID) {
+		return "ignored: the run's creator may no longer queue work", 0
+	}
+	if event.PullRequest.State != "open" || event.PullRequest.Merged {
+		return "ignored: the pull request is no longer open", 0
+	}
+	if item.GraphID == "" || store.graphs == nil {
+		return "ignored: the pull request is not owned by a WorkGraph", 0
+	}
+	outcome, err := store.graphs.externalReviewCommentFinding(item, review, comment.ID, comment.Path, *line, comment.Body)
+	if err != nil {
+		return "could not record the review comment", http.StatusInternalServerError
+	}
+	if strings.HasPrefix(outcome, "finding routed") {
+		defer store.graphs.reconcileAll()
+	}
+	return outcome, 0
 }
 
 func webhookRepository(event gitHubWebhookEvent) string {
