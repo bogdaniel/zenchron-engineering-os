@@ -1,11 +1,14 @@
 package main
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 const (
@@ -37,10 +40,37 @@ func providerUnavailableUntil(message string, now time.Time) (time.Time, bool) {
 			}
 		}
 	}
+	if reset, found := clockResetTime(message, now); found {
+		until = reset
+	}
 	if limit := now.Add(maxProviderUnavailableHold); until.After(limit) {
 		until = limit
 	}
 	return until, true
+}
+
+// codexResetPattern finds the reset Codex names on the worker's clock, as in "try again at 4:08 PM" (#990).
+var codexResetPattern = regexp.MustCompile(`(?i)try again at (1[0-2]|0?[1-9]):([0-5][0-9]) ?([AP]M)`)
+
+// clockResetTime returns the next local time a refusal names, so the hold lasts until the provider's own reset instead
+// of the short default that spends a run's infrastructure interruptions during a long outage.
+func clockResetTime(message string, now time.Time) (time.Time, bool) {
+	match := codexResetPattern.FindStringSubmatch(message)
+	if match == nil {
+		return time.Time{}, false
+	}
+	hour, _ := strconv.Atoi(match[1])
+	minute, _ := strconv.Atoi(match[2])
+	hour %= 12
+	if strings.EqualFold(match[3], "PM") {
+		hour += 12
+	}
+	local := now.Local()
+	reset := time.Date(local.Year(), local.Month(), local.Day(), hour, minute, 0, 0, time.Local)
+	if !reset.After(now) {
+		reset = reset.AddDate(0, 0, 1)
+	}
+	return reset, true
 }
 
 // providerHold keeps a provider unready after it refused a run for its own readiness (#73). Every provider kind embeds
@@ -65,5 +95,7 @@ func (hold *providerHold) unavailableHold(now time.Time) string {
 	if !now.Before(hold.unavailableUntil) {
 		return ""
 	}
-	return "provider unavailable until " + hold.unavailableUntil.UTC().Format("15:04 UTC") + ": " + hold.unavailableReason
+	// The heartbeat carries this reason; one longer than the wire allows would take the whole worker offline (#990).
+	reason := "provider unavailable until " + hold.unavailableUntil.UTC().Format("15:04 UTC") + ": " + hold.unavailableReason
+	return truncateText(strings.Join(strings.Fields(reason), " "), workerapi.MaxProviderReasonSize)
 }

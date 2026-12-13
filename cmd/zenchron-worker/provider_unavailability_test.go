@@ -2,8 +2,12 @@ package main
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 func TestProviderUnavailableUntilClassifiesReadinessRefusals(t *testing.T) {
@@ -42,5 +46,33 @@ func TestHeldProviderIsUnreadyUntilTheHoldPasses(t *testing.T) {
 	provider.holdUnavailable(time.Now().Add(-time.Second), "usage limit reached")
 	if status := provider.status(context.Background()); !status.Ready || !provider.readyForRuns() {
 		t.Fatalf("provider after its hold = %#v", status)
+	}
+}
+
+// #990: Codex names its reset on the worker's clock; the hold lasts until then (the next occurrence), not 5 minutes.
+func TestProviderUnavailableUntilReadsCodexClockReset(t *testing.T) {
+	now := time.Date(2026, 12, 13, 13, 37, 0, 0, time.Local)
+	message := "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), " +
+		"visit https://chatgpt.com/settings/usage to purchase more credits or try again at 4:08 PM."
+	if until, ok := providerUnavailableUntil(message, now); !ok || !until.Equal(time.Date(2026, 12, 13, 16, 8, 0, 0, time.Local)) {
+		t.Fatalf("hold = %v %t, want until 16:08 the same day", until, ok)
+	}
+	if until, _ := providerUnavailableUntil("usage limit reached, try again at 12:30 am", now); !until.Equal(time.Date(2026, 12, 14, 0, 30, 0, 0, time.Local)) {
+		t.Fatalf("a past clock time = %v, want its next occurrence", until)
+	}
+	if until, _ := providerUnavailableUntil("usage limit, try again at 9:99 PM", now); !until.Equal(now.Add(providerUnavailableBackoff)) {
+		t.Fatalf("an invalid clock time = %v, want the default backoff", until)
+	}
+}
+
+// #990: a held provider's reason fits the heartbeat's limit, so a long refusal never takes the worker offline.
+func TestHeldProviderReasonFitsTheHeartbeat(t *testing.T) {
+	now := time.Now()
+	var hold providerHold
+	hold.holdUnavailable(now.Add(time.Hour), "You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), "+
+		"visit https://chatgpt.com/settings/usage\nto purchase more credits or try again at 4:08 PM.")
+	reason := hold.unavailableHold(now)
+	if reason == "" || len(reason) > workerapi.MaxProviderReasonSize || strings.ContainsAny(reason, "\r\n") || !utf8.ValidString(reason) {
+		t.Fatalf("held provider reason = %q (%d bytes)", reason, len(reason))
 	}
 }
