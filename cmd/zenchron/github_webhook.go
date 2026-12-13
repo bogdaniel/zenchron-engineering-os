@@ -307,6 +307,7 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 		return "ignored: the pull request is no longer open", 0
 	}
 	var admitted *runReview
+	outcome := ""
 	pending := pendingReviewComment{ID: comment.ID, ReviewID: comment.PullRequestReviewID,
 		Author: truncateUTF8(comment.User.Login, 100), CommitSHA: comment.CommitID, Path: comment.Path,
 		Line: *line, Body: truncateUTF8(strings.TrimSpace(comment.Body), maxExternalReviewCommentBody)}
@@ -338,7 +339,8 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 				return http.StatusConflict, "recorded; the pending inline comment limit was reached"
 			}
 			item.PendingReviewComments = append(slices.Clone(item.PendingReviewComments), pending)
-			return 0, "recorded; waiting for the parent change-request review"
+			outcome = "recorded; waiting for the parent change-request review"
+			return 0, outcome
 		}
 		review := item.GitHubReviews[reviewIndex]
 		if review.Author == "" || review.State != "changes_requested" || review.CommitSHA != item.CommitSHA ||
@@ -346,6 +348,7 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 			return http.StatusConflict, "ignored: the comment is not part of an admitted change-request review"
 		}
 		admitted = &review
+		outcome = "finding routed to the producers for a remediation pass"
 		return 0, ""
 	})
 	if status != 0 {
@@ -355,7 +358,7 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 		return message, status
 	}
 	if admitted == nil {
-		return message, 0
+		return outcome, 0
 	}
 	outcome, retryable, err := store.graphs.externalReviewCommentFinding(updated, *admitted, comment.ID, comment.Path, *line, comment.Body)
 	if err != nil {
@@ -389,11 +392,16 @@ func webhookRepository(event gitHubWebhookEvent) string {
 	return "github.com/" + event.Repository.FullName
 }
 
-func (store *agentRunStore) reconcilePendingReviewComments(runID string, review runReview) (string, int) {
+func (store *agentRunStore) reconcilePendingReviewComments(access requestAccess, runID string, review runReview) (string, int) {
 	item, exists := store.get(runID)
 	if !exists {
 		return "agent run not found", http.StatusNotFound
 	}
+	creator := access.forUser(item.CreatedBy)
+	if review.State == "changes_requested" && (!creator.allows(item.Repository) || !creator.mayDispatchTo(item.WorkerID)) {
+		return "pending inline review comments were retained because the run's creator may no longer queue work", 0
+	}
+	defer store.graphs.reconcileAll()
 	for _, comment := range item.PendingReviewComments {
 		if comment.ReviewID != review.ID {
 			continue
@@ -444,9 +452,10 @@ func (store *agentRunStore) applyReviewEvent(access requestAccess, event gitHubW
 func (store *agentRunStore) admitPullRequestReview(
 	access requestAccess, runID, headRef string, open bool, review gitHubReview,
 ) (string, int) {
-	store.mu.Lock()
-	item := store.items[runID]
-	store.mu.Unlock()
+	item, exists := store.get(runID)
+	if !exists {
+		return "ignored: no run published this pull request", 0
+	}
 	if headRef != item.pullRequestBranch() || !validCommitSHA(review.CommitID) {
 		return "ignored: the review is not for the run's branch", 0
 	}
@@ -459,24 +468,14 @@ func (store *agentRunStore) admitPullRequestReview(
 	observation := runReview{ID: review.ID, State: truncateUTF8(strings.ToLower(review.State), maxObservationWord), Author: truncateUTF8(review.User.Login, 100),
 		CommitSHA: review.CommitID, SubmittedAt: review.SubmittedAt}
 	hasReviewBody := strings.TrimSpace(review.Body) != ""
-	hasPendingComments := slices.ContainsFunc(item.PendingReviewComments, func(comment pendingReviewComment) bool {
-		return comment.ReviewID == review.ID
-	})
-	requestsChanges := observation.State == "changes_requested" && (hasReviewBody || hasPendingComments)
+	requestsChanges := observation.State == "changes_requested" && hasReviewBody
 	creator := access.forUser(item.CreatedBy)
-	if requestsChanges && (!creator.allows(item.Repository) || !creator.mayDispatchTo(item.WorkerID)) {
-		if slices.ContainsFunc(item.GitHubReviews, func(known runReview) bool { return known.ID == review.ID }) ||
-			review.ID <= item.ImportedReviewID {
-			return "ignored: the review is already recorded", 0
-		}
-		return "recorded; the run's creator may no longer queue work, import it with sync-reviews", 0
-	}
 	if slices.ContainsFunc(item.GitHubReviews, func(known runReview) bool { return known.ID == review.ID }) ||
 		review.ID <= item.ImportedReviewID {
-		if requestsChanges && open && item.GraphID != "" && store.graphs != nil {
+		if (observation.State != "changes_requested" || open) && item.GraphID != "" && store.graphs != nil {
 			known := slices.IndexFunc(item.GitHubReviews, func(existing runReview) bool { return existing.ID == review.ID })
 			if known >= 0 {
-				if _, status := store.reconcilePendingReviewComments(item.ID, item.GitHubReviews[known]); status != 0 {
+				if _, status := store.reconcilePendingReviewComments(access, item.ID, item.GitHubReviews[known]); status != 0 {
 					return "could not record the pending review comments", status
 				}
 			}
@@ -498,7 +497,7 @@ func (store *agentRunStore) admitPullRequestReview(
 		outcome = "recorded; the pull request is no longer open"
 	case item.GraphID != "" && store.graphs != nil:
 		// #272: a WorkGraph's published run integrates; its producers remediate, then review and integration rerun.
-		if hasReviewBody {
+		if hasReviewBody && creator.allows(item.Repository) && creator.mayDispatchTo(item.WorkerID) {
 			routed, err := store.graphs.externalReviewFinding(item, review, review.CommitID)
 			if err != nil {
 				return "could not record the review finding", http.StatusInternalServerError
@@ -542,12 +541,12 @@ func (store *agentRunStore) admitPullRequestReview(
 			return "ignored: the review is already recorded", 0
 		}
 	}
-	if requestsChanges && open && item.GraphID != "" && store.graphs != nil {
+	if (observation.State != "changes_requested" || open) && item.GraphID != "" && store.graphs != nil {
 		latest, exists := store.get(runID)
 		if exists {
 			index := slices.IndexFunc(latest.GitHubReviews, func(known runReview) bool { return known.ID == review.ID })
 			if index >= 0 {
-				if _, status := store.reconcilePendingReviewComments(runID, latest.GitHubReviews[index]); status != 0 {
+				if _, status := store.reconcilePendingReviewComments(access, runID, latest.GitHubReviews[index]); status != 0 {
 					return "could not record the pending review comments", status
 				}
 			}

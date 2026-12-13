@@ -130,6 +130,55 @@ func TestGitHubInlineReviewCommentsRouteToProducersAsUntrustedFindings(t *testin
 	}
 }
 
+func TestGitHubInlineCommentsOfNonChangeReviewsAreCleared(t *testing.T) {
+	t.Setenv("ZENCHRON_GITHUB_WEBHOOK_SECRET", webhookSecret)
+	harness, run, _ := publishedCandidate(t, false)
+	commentEvent := func(id, reviewID int64) string {
+		return fmt.Sprintf(`{"action":"created","repository":{"full_name":"acme/platform"},`+
+			`"pull_request":{"number":23,"state":"open","head":{"ref":%q,"sha":%q}},`+
+			`"comment":{"id":%d,"pull_request_review_id":%d,"commit_id":%q,"path":"pkg/discussion.go",`+
+			`"line":17,"body":"Consider this edge case.","author_association":"MEMBER","user":{"login":"maintainer"}}}`,
+			run.Branch, run.CommitSHA, id, reviewID, run.CommitSHA)
+	}
+	for index := range maxExternalReviewComments + 1 {
+		reviewID := 3000 + index
+		state := "commented"
+		if index%2 != 0 {
+			state = "approved"
+		}
+		comment := deliver(harness.server, webhookSecret, "pull_request_review_comment", fmt.Sprintf("discussion-%d", index),
+			commentEvent(int64(2000+index), int64(reviewID)))
+		if comment.Code != http.StatusOK || !strings.Contains(comment.Body.String(), "waiting for the parent") {
+			t.Fatalf("record discussion comment %d: HTTP %d %s", index, comment.Code, comment.Body.String())
+		}
+		parent := deliver(harness.server, webhookSecret, "pull_request_review", fmt.Sprintf("discussion-review-%d", index),
+			(reviewEvent{id: reviewID, state: state}).json(run))
+		if parent.Code != http.StatusOK {
+			t.Fatalf("record commented review %d: HTTP %d %s", index, parent.Code, parent.Body.String())
+		}
+		if after, _ := harness.store.get(run.ID); len(after.PendingReviewComments) != 0 {
+			t.Fatalf("commented review %d left pending comments: %#v", reviewID, after.PendingReviewComments)
+		}
+	}
+	changeComment := deliver(harness.server, webhookSecret, "pull_request_review_comment", "change-comment",
+		commentEvent(4000, 4001))
+	if changeComment.Code != http.StatusOK {
+		t.Fatalf("record change-request comment: HTTP %d %s", changeComment.Code, changeComment.Body.String())
+	}
+	changeReview := deliver(harness.server, webhookSecret, "pull_request_review", "change-review",
+		(reviewEvent{id: 4001, body: "Please address the file-specific request."}).json(run))
+	if changeReview.Code != http.StatusOK {
+		t.Fatalf("admit change-request review after discussion: HTTP %d %s", changeReview.Code, changeReview.Body.String())
+	}
+	if after, _ := harness.store.get(run.ID); len(after.PendingReviewComments) != 0 {
+		t.Fatalf("admitted change request left pending comments: %#v", after.PendingReviewComments)
+	}
+	producer := harness.claimUnit("api")
+	if !strings.Contains(producer.Prompt, "pkg/discussion.go:17") || !strings.Contains(producer.Prompt, "Consider this edge case.") {
+		t.Fatalf("later change-request comment did not reach the producer: %s", producer.Prompt)
+	}
+}
+
 // #272: a trusted GitHub change request on a published WorkGraph candidate reaches the producers as a finding, framed as
 // untrusted text; the graph reopens for remediation and the corrected work must be reviewed and authorized afresh.
 // A repeated delivery, a review of an older commit and an untrusted reviewer route nothing.
