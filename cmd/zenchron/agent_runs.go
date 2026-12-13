@@ -145,8 +145,10 @@ type agentRun struct {
 const maxStoredPrompt = 5000
 
 type agentRunStore struct {
-	mu    sync.Mutex
-	items map[string]agentRun
+	mu sync.Mutex
+	// reviewCommentMu serializes inline-comment ledger and WorkGraph writes across this run store.
+	reviewCommentMu sync.Mutex
+	items           map[string]agentRun
 	// persistedBytes is the size of the last saved state.
 	persistedBytes int64
 	// archiveDir holds settled runs moved out of live state (#744); archived indexes them by run to WorkGraph, and
