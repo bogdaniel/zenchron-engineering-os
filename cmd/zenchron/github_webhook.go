@@ -344,6 +344,7 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 	}
 	var admitted *runReview
 	outcome := ""
+	staleCreate := false
 	updatedAt := comment.UpdatedAt
 	if updatedAt.IsZero() {
 		updatedAt = comment.CreatedAt
@@ -395,6 +396,7 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 				!updatedAt.After(previous.UpdatedAt) && !(deleted && updatedAt.Equal(previous.UpdatedAt))
 			if stale {
 				if event.Action == "created" && admitted != nil && !previous.Deleted {
+					staleCreate = true
 					outcome = "recorded; duplicate or stale review comment revision"
 					return 0, ""
 				}
@@ -464,6 +466,16 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 	if admitted == nil {
 		return outcome, 0
 	}
+	if staleCreate {
+		latestIndex := slices.IndexFunc(updated.PendingReviewComments, func(existing pendingReviewComment) bool {
+			return existing.ID == comment.ID && existing.ReviewID == comment.PullRequestReviewID &&
+				existing.CommitSHA == comment.CommitID && existing.UpdatedAt.After(updatedAt)
+		})
+		if latestIndex < 0 {
+			return outcome, 0
+		}
+		pending = updated.PendingReviewComments[latestIndex]
+	}
 	if event.Action == "edited" || event.Action == "deleted" {
 		outcome, err := store.graphs.externalReviewCommentRevision(updated, *admitted, comment.ID, updatedAt,
 			comment.Path, pending.Line, comment.Body, deleted)
@@ -502,8 +514,12 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 		defer store.graphs.reconcileAll()
 		return outcome, 0
 	}
-	outcome, retryable, err := store.graphs.externalReviewCommentFinding(updated, *admitted, comment.ID, comment.Path, *line, comment.Body, updatedAt)
+	outcome, retryable, err := store.graphs.externalReviewCommentFinding(updated, *admitted, comment.ID, pending.Path,
+		pending.Line, pending.Body, pending.UpdatedAt)
 	if err != nil {
+		if staleCreate {
+			return "could not record the review comment", http.StatusInternalServerError
+		}
 		_, restoreStatus, restoreMessage := store.update(runID, func(item *agentRun) (int, string) {
 			index := slices.IndexFunc(item.ReviewCommentEvents, func(previous reviewCommentEvent) bool {
 				return previous.ID == comment.ID && previous.UpdatedAt.Equal(updatedAt)
@@ -542,7 +558,18 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 		}
 		return outcome, http.StatusServiceUnavailable
 	}
-	if strings.HasPrefix(outcome, "finding routed") {
+	if staleCreate {
+		_, status, message := store.update(runID, func(item *agentRun) (int, string) {
+			item.PendingReviewComments = slices.DeleteFunc(slices.Clone(item.PendingReviewComments), func(existing pendingReviewComment) bool {
+				return existing.ID == comment.ID
+			})
+			return 0, ""
+		})
+		if status != 0 {
+			return message, status
+		}
+	}
+	if staleCreate || strings.HasPrefix(outcome, "finding routed") {
 		defer store.graphs.reconcileAll()
 	}
 	return outcome, 0

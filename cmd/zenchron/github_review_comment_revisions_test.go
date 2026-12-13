@@ -149,6 +149,55 @@ func TestPendingInlineEditAfterReviewObservationReconcilesLatestRevision(t *test
 	}
 }
 
+func TestDelayedInlineCreateUsesRetainedEditedRevision(t *testing.T) {
+	t.Setenv("ZENCHRON_GITHUB_WEBHOOK_SECRET", webhookSecret)
+	harness, run, _ := publishedCandidate(t, false)
+	createdAt := time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC)
+	updatedAt := createdAt.Add(time.Minute)
+	commentEvent := func(action, body, delivery string, timestamp time.Time) *httptest.ResponseRecorder {
+		payload := fmt.Sprintf(`{"action":%q,"repository":{"full_name":"acme/platform"},`+
+			`"pull_request":{"number":23,"state":"open","head":{"ref":%q,"sha":%q}},`+
+			`"comment":{"id":910,"pull_request_review_id":901,"commit_id":%q,"path":"pkg/export.go",`+
+			`"line":23,"body":%q,"author_association":"MEMBER","updated_at":%q,"user":{"login":"maintainer"}}}`,
+			action, run.Branch, run.CommitSHA, run.CommitSHA, body, timestamp.Format(time.RFC3339))
+		return deliver(harness.server, webhookSecret, "pull_request_review_comment", delivery, payload)
+	}
+	parent := reviewEvent{id: 901, body: "Please address the inline finding."}.json(run)
+	if response := deliver(harness.server, webhookSecret, "pull_request_review", "parent-admission", parent); response.Code != http.StatusOK {
+		t.Fatalf("admit parent review: HTTP %d %s", response.Code, response.Body.String())
+	}
+	if response := commentEvent("edited", "Latest edited text.", "edit-before-create", updatedAt); response.Code != http.StatusOK {
+		t.Fatalf("receive edit before create: HTTP %d %s", response.Code, response.Body.String())
+	}
+	if messages := inlineReviewFindings(harness.graph()); len(messages) != 0 {
+		t.Fatalf("edit before create routed an inline finding: %#v", messages)
+	}
+	if response := commentEvent("created", "Original text.", "delayed-create", createdAt); response.Code != http.StatusOK {
+		t.Fatalf("receive delayed create: HTTP %d %s", response.Code, response.Body.String())
+	}
+	if response := commentEvent("created", "Original text.", "delayed-create-replay", createdAt); response.Code != http.StatusOK {
+		t.Fatalf("replay delayed create: HTTP %d %s", response.Code, response.Body.String())
+	}
+	messages := inlineReviewFindings(harness.graph())
+	if len(messages) != 1 || !strings.Contains(messages[0].Body, "Latest edited text.") ||
+		strings.Contains(messages[0].Body, "Original text.") {
+		t.Fatalf("delayed create did not route exactly one finding with the latest text: %#v", messages)
+	}
+	if pending, _ := harness.store.get(run.ID); len(pending.PendingReviewComments) != 0 {
+		t.Fatalf("applied comment remains pending: %#v", pending.PendingReviewComments)
+	}
+}
+
+func inlineReviewFindings(graph workGraph) []graphMessage {
+	var findings []graphMessage
+	for _, message := range graph.Messages {
+		if message.Type == messageFinding && strings.Contains(message.Title, "inline comment #") {
+			findings = append(findings, message)
+		}
+	}
+	return findings
+}
+
 func assertWithdrawn(t *testing.T, harness *graphHarness) {
 	t.Helper()
 	for _, message := range harness.graph().Messages {

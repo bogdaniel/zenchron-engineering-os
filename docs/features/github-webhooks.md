@@ -33,6 +33,7 @@ sequenceDiagram
   alt Parent review is already admitted
     API->>Runs: Require its trusted CHANGES_REQUESTED state and matching author
     API->>Runs: Persist comment revision or terminal deletion tombstone
+    API->>Runs: A delayed create uses a newer pending edit; without one, keep the stale event settled
     API->>API: Create or revise one untrusted finding; a deletion withdraws it
   else Parent review has not arrived
     API->>Runs: Persist up to 20 bounded candidate comments and comment revision state
@@ -93,9 +94,10 @@ sequenceDiagram
   and worker access. A bodyless change request can admit its inline comments. The comment author must match the review author, and
   its pull-request branch, head, and comment commit must name the run's current integrated candidate. Each comment is
   a finding tied to the review id, with its path and line; text is escaped and framed as untrusted. Edits revise that
-  finding, and deletion withdraws it. Deletion is terminal even when GitHub gives it the same update timestamp as the
-  last text revision. Comment event handling and pending reconciliation are serialized across the run ledger and
-  WorkGraph writes, so a newer edit or deletion cannot be overwritten by a stale pending snapshot. The tombstone
+  finding, and deletion withdraws it. A delayed initial-create event uses a newer durable pending edit, or is ignored
+  when that revision is already applied or withdrawn. Deletion is terminal even when GitHub gives it the same update
+  timestamp as the last text revision. Comment event handling and pending reconciliation are serialized across the run
+  ledger and WorkGraph writes, so a newer edit or deletion cannot be overwritten by a stale pending snapshot. The tombstone
   survives restart and rejects delayed creates or edits. A withdrawn finding does not schedule another producer pass,
   while unrelated findings still do. The review observation is persisted before pending comments are reconciled, so a
   replay uses durable review and pending-comment state. Pending comments of approved and comment-only reviews are
