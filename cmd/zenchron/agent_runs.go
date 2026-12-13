@@ -92,16 +92,17 @@ type agentRun struct {
 	// CreatedBy is the GitHub login that started the run under an access policy.
 	CreatedBy string `json:"created_by,omitempty"`
 	// Checks and GitHubReviews are what GitHub webhooks reported for the published commit and pull request.
-	Checks          []runCheck  `json:"checks,omitempty"`
-	GitHubReviews   []runReview `json:"github_reviews,omitempty"`
-	WorkerID        string      `json:"worker_id"`
-	WorkerName      string      `json:"worker_name"`
-	Prompt          string      `json:"prompt"`
-	Output          string      `json:"output,omitempty"`
-	Error           string      `json:"error,omitempty"`
-	Status          string      `json:"status"`
-	CancelRequested bool        `json:"cancel_requested,omitempty"`
-	Attempts        int         `json:"attempts"`
+	Checks                []runCheck             `json:"checks,omitempty"`
+	GitHubReviews         []runReview            `json:"github_reviews,omitempty"`
+	PendingReviewComments []pendingReviewComment `json:"pending_review_comments,omitempty"`
+	WorkerID              string                 `json:"worker_id"`
+	WorkerName            string                 `json:"worker_name"`
+	Prompt                string                 `json:"prompt"`
+	Output                string                 `json:"output,omitempty"`
+	Error                 string                 `json:"error,omitempty"`
+	Status                string                 `json:"status"`
+	CancelRequested       bool                   `json:"cancel_requested,omitempty"`
+	Attempts              int                    `json:"attempts"`
 	// InfrastructureInterruptions counts claims lost to provider unavailability or an expired worker lease; they are
 	// included in Attempts but never in implementationAttempts.
 	InfrastructureInterruptions int `json:"infrastructure_interruptions,omitempty"`
@@ -199,7 +200,7 @@ type agentRunAttempt struct {
 
 // publicAgentRun removes the fields that are only needed to build the worker command.
 func publicAgentRun(item agentRun) agentRun {
-	item.Profile, item.IssueContext, item.Result, item.PublishOnly = nil, "", "", false
+	item.Profile, item.IssueContext, item.Result, item.PublishOnly, item.PendingReviewComments = nil, "", "", false, nil
 	return item
 }
 
@@ -339,6 +340,7 @@ func validStoredAgentRun(item agentRun) bool {
 		len(item.VerificationPolicyReason) <= 200 && item.VerificationPolicyRevision >= 0 &&
 		len(item.AttemptLog) <= maxAgentRunAttempts+1+maxInfrastructureInterruptions && validPublication(item.Publication) &&
 		validRunObservations(item.Checks, item.GitHubReviews) && len(item.CreatedBy) <= 100 &&
+		validPendingReviewComments(item.PendingReviewComments) &&
 		validPublicationAuthorizations(item.PublicationAuthorizations, item.Attempts) &&
 		(!item.PublishOnly || (item.Status == "queued" || item.Status == "running") && item.PullRequestEnabled &&
 			item.publicationAuthorized(item.CommitSHA)) &&
