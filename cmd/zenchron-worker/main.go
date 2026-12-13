@@ -170,7 +170,7 @@ func run() error {
 			}
 			heartbeat := workerapi.Heartbeat{Name: name, Projects: wireProjects(projects, config), Providers: providers,
 				ProtocolVersion: workerapi.ProtocolVersion, ReleaseRevision: os.Getenv("ZENCHRON_RELEASE_REVISION"),
-				Features:     []string{workerapi.FeatureAdmitCommit},
+				Features:     []string{workerapi.FeatureAdmitCommit, workerapi.FeaturePublishBranch},
 				CloneResults: cloneResults, DeletionResults: deletionResults}
 			reply, err := sendHeartbeat(ctx, runner.client, baseURL, workerID, heartbeat)
 			if err != nil {
