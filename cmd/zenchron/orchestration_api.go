@@ -223,7 +223,11 @@ func (store *workGraphStore) cancelGraph(w http.ResponseWriter, r *http.Request)
 		if graph.Status == graphCompleted || graph.Status == graphCancelled {
 			return http.StatusConflict, "the work graph has already finished"
 		}
-		if store.runs.graphPublicationInProgress(graph.ID) {
+		// #992: a failed graph has already ended, so closing it only records that and frees its objective for a governed
+		// recovery. Its published pull request is left untouched, for a person or the recovery to supersede; only a
+		// publication still in flight blocks. An unfinished graph keeps the old rule: its pull request would be orphaned.
+		if store.runs.graphPublicationAttemptActive(graph.ID) ||
+			graph.Status != graphFailed && store.runs.graphPublicationInProgress(graph.ID) {
 			return http.StatusConflict, "an authorized publication pass or pull request is in progress or already exists"
 		}
 		graph.Status = graphCancelled

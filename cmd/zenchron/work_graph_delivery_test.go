@@ -139,3 +139,32 @@ func TestASecondChangeRequestOnTheUpdatedPullRequestIsRemediatedOnIt(t *testing.
 		t.Fatalf("second round published to %q as %#v after %d creations", publish.PublishBranch, published, harness.pullCreates)
 	}
 }
+
+// #992: a graph that published a pull request and then failed can be closed, so its objective can be recovered through
+// the governed recovery path; the pull request is left untouched. An unfinished published graph still cannot be closed.
+func TestAFailedPublishedGraphCanBeClosedForRecovery(t *testing.T) {
+	harness, _, _ := remediationReadyToPublish(t)
+	graphID := harness.graph().ID
+	cancel := func() int { return harness.call(http.MethodPost, "/api/v1/work-graphs/"+graphID+"/cancel", "").Code }
+	if code := cancel(); code != http.StatusConflict {
+		t.Fatalf("closing an unfinished graph with a pull request = HTTP %d, want 409", code)
+	}
+	// A unit failure the graph cannot retry past, as when the integrate unit used all of its runs.
+	harness.store.graphs.mu.Lock()
+	graph := harness.store.graphs.graphs[graphID]
+	graph.unit("integrate").Failure = "Verification of the combined candidate failed."
+	harness.store.graphs.mu.Unlock()
+	harness.store.graphs.reconcileAll()
+	if failed := harness.graph(); failed.Status != graphFailed {
+		t.Fatalf("graph = %s, want failed", failed.Status)
+	}
+	if code := cancel(); code != http.StatusOK {
+		t.Fatalf("closing a failed graph with a pull request = HTTP %d, want 200", code)
+	}
+	if closed := harness.graph(); closed.Status != graphCancelled || harness.pullCloseCalls != 0 {
+		t.Fatalf("closed graph = %s after %d pull request closes, want cancelled and the pull request untouched", closed.Status, harness.pullCloseCalls)
+	}
+	if response := harness.call(http.MethodGet, "/api/v1/work-graphs/"+graphID+"/recovery-plan", ""); response.Code != http.StatusOK {
+		t.Fatalf("recovery plan of the closed graph = HTTP %d: %s", response.Code, response.Body.String())
+	}
+}
