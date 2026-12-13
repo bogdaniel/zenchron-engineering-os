@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 const (
@@ -93,5 +95,7 @@ func (hold *providerHold) unavailableHold(now time.Time) string {
 	if !now.Before(hold.unavailableUntil) {
 		return ""
 	}
-	return "provider unavailable until " + hold.unavailableUntil.UTC().Format("15:04 UTC") + ": " + hold.unavailableReason
+	// The heartbeat carries this reason; one longer than the wire allows would take the whole worker offline (#990).
+	reason := "provider unavailable until " + hold.unavailableUntil.UTC().Format("15:04 UTC") + ": " + hold.unavailableReason
+	return truncateText(strings.Join(strings.Fields(reason), " "), workerapi.MaxProviderReasonSize)
 }

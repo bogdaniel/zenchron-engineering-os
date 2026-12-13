@@ -2,8 +2,12 @@ package main
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 func TestProviderUnavailableUntilClassifiesReadinessRefusals(t *testing.T) {
@@ -58,5 +62,17 @@ func TestProviderUnavailableUntilReadsCodexClockReset(t *testing.T) {
 	}
 	if until, _ := providerUnavailableUntil("usage limit, try again at 9:99 PM", now); !until.Equal(now.Add(providerUnavailableBackoff)) {
 		t.Fatalf("an invalid clock time = %v, want the default backoff", until)
+	}
+}
+
+// #990: a held provider's reason fits the heartbeat's limit, so a long refusal never takes the worker offline.
+func TestHeldProviderReasonFitsTheHeartbeat(t *testing.T) {
+	now := time.Now()
+	var hold providerHold
+	hold.holdUnavailable(now.Add(time.Hour), "You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), "+
+		"visit https://chatgpt.com/settings/usage\nto purchase more credits or try again at 4:08 PM.")
+	reason := hold.unavailableHold(now)
+	if reason == "" || len(reason) > workerapi.MaxProviderReasonSize || strings.ContainsAny(reason, "\r\n") || !utf8.ValidString(reason) {
+		t.Fatalf("held provider reason = %q (%d bytes)", reason, len(reason))
 	}
 }

@@ -609,7 +609,7 @@ func validProviderStatuses(providers []workerapi.ProviderStatus) bool {
 	}
 	for _, provider := range providers {
 		// The trust boundary: a worker reports only provider ids a worker kind can execute, never arbitrary names.
-		if !workerapi.ExecutableProvider(provider.ID) || len(provider.Version) > 100 || len(provider.Reason) > 100 ||
+		if !workerapi.ExecutableProvider(provider.ID) || len(provider.Version) > 100 || len(provider.Reason) > workerapi.MaxProviderReasonSize ||
 			strings.ContainsAny(provider.Version+provider.Reason, "\r\n") {
 			return false
 		}

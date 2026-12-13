@@ -117,7 +117,8 @@ type ProviderStatus struct {
 	ID      string `json:"id"`
 	Version string `json:"version,omitempty"`
 	Ready   bool   `json:"ready"`
-	// Reason says why an installed provider is not ready, for example a failed sandbox self-test.
+	// Reason says why an installed provider is not ready, for example a failed sandbox self-test. At most
+	// MaxProviderReasonSize bytes on one line: the control plane refuses a heartbeat that carries a longer one.
 	Reason string `json:"reason,omitempty"`
 	// SandboxedCommands reports that the provider can run repository commands, such as tests, inside
 	// its sandbox on this worker. Without it the provider edits files but cannot execute anything.
@@ -244,6 +245,9 @@ type AgentPersona struct {
 	ReviewSpecialization string   `json:"review_specialization"`
 	Version              int      `json:"version"`
 }
+
+// MaxProviderReasonSize is the longest provider reason the control plane accepts in a heartbeat.
+const MaxProviderReasonSize = 100
 
 // MaxRunErrorSize is the longest failure message the control plane accepts in a run result.
 const MaxRunErrorSize = 255
