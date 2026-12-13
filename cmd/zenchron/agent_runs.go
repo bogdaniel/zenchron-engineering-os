@@ -95,6 +95,7 @@ type agentRun struct {
 	Checks                []runCheck             `json:"checks,omitempty"`
 	GitHubReviews         []runReview            `json:"github_reviews,omitempty"`
 	PendingReviewComments []pendingReviewComment `json:"pending_review_comments,omitempty"`
+	ReviewCommentEvents   []reviewCommentEvent   `json:"review_comment_events,omitempty"`
 	WorkerID              string                 `json:"worker_id"`
 	WorkerName            string                 `json:"worker_name"`
 	Prompt                string                 `json:"prompt"`
@@ -144,8 +145,10 @@ type agentRun struct {
 const maxStoredPrompt = 5000
 
 type agentRunStore struct {
-	mu    sync.Mutex
-	items map[string]agentRun
+	mu sync.Mutex
+	// reviewCommentMu serializes inline-comment ledger and WorkGraph writes across this run store.
+	reviewCommentMu sync.Mutex
+	items           map[string]agentRun
 	// persistedBytes is the size of the last saved state.
 	persistedBytes int64
 	// archiveDir holds settled runs moved out of live state (#744); archived indexes them by run to WorkGraph, and
@@ -201,6 +204,7 @@ type agentRunAttempt struct {
 // publicAgentRun removes the fields that are only needed to build the worker command.
 func publicAgentRun(item agentRun) agentRun {
 	item.Profile, item.IssueContext, item.Result, item.PublishOnly, item.PendingReviewComments = nil, "", "", false, nil
+	item.ReviewCommentEvents = nil
 	return item
 }
 
@@ -340,7 +344,7 @@ func validStoredAgentRun(item agentRun) bool {
 		len(item.VerificationPolicyReason) <= 200 && item.VerificationPolicyRevision >= 0 &&
 		len(item.AttemptLog) <= maxAgentRunAttempts+1+maxInfrastructureInterruptions && validPublication(item.Publication) &&
 		validRunObservations(item.Checks, item.GitHubReviews) && len(item.CreatedBy) <= 100 &&
-		validPendingReviewComments(item.PendingReviewComments) &&
+		validPendingReviewComments(item.PendingReviewComments) && validReviewCommentEvents(item.ReviewCommentEvents) &&
 		validPublicationAuthorizations(item.PublicationAuthorizations, item.Attempts) &&
 		(!item.PublishOnly || (item.Status == "queued" || item.Status == "running") && item.PullRequestEnabled &&
 			item.publicationAuthorized(item.CommitSHA)) &&

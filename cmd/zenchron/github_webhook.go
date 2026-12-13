@@ -54,13 +54,34 @@ type runReview struct {
 
 // pendingReviewComment preserves a trusted inline comment until its parent review is admitted.
 type pendingReviewComment struct {
-	ID        int64  `json:"id"`
-	ReviewID  int64  `json:"review_id"`
-	Author    string `json:"author"`
-	CommitSHA string `json:"commit_sha"`
-	Path      string `json:"path"`
-	Line      int    `json:"line"`
-	Body      string `json:"body"`
+	ID        int64     `json:"id"`
+	ReviewID  int64     `json:"review_id"`
+	Author    string    `json:"author"`
+	CommitSHA string    `json:"commit_sha"`
+	Path      string    `json:"path"`
+	Line      int       `json:"line"`
+	Body      string    `json:"body"`
+	UpdatedAt time.Time `json:"updated_at,omitempty"`
+}
+
+type reviewCommentEvent struct {
+	ID        int64     `json:"id"`
+	ReviewID  int64     `json:"review_id"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Deleted   bool      `json:"deleted,omitempty"`
+}
+
+func validReviewCommentEvents(events []reviewCommentEvent) bool {
+	if len(events) > maxGraphMessages {
+		return false
+	}
+	for index, event := range events {
+		if event.ID < 1 || event.ReviewID < 1 || event.UpdatedAt.IsZero() ||
+			slices.ContainsFunc(events[:index], func(previous reviewCommentEvent) bool { return previous.ID == event.ID }) {
+			return false
+		}
+	}
+	return true
 }
 
 func validPendingReviewComments(comments []pendingReviewComment) bool {
@@ -201,14 +222,16 @@ type gitHubWebhookEvent struct {
 		CommitID string `json:"commit_id"`
 	} `json:"review"`
 	Comment struct {
-		ID                  int64  `json:"id"`
-		PullRequestReviewID int64  `json:"pull_request_review_id"`
-		CommitID            string `json:"commit_id"`
-		Path                string `json:"path"`
-		Line                *int   `json:"line"`
-		OriginalLine        *int   `json:"original_line"`
-		Body                string `json:"body"`
-		AuthorAssociation   string `json:"author_association"`
+		ID                  int64     `json:"id"`
+		PullRequestReviewID int64     `json:"pull_request_review_id"`
+		CommitID            string    `json:"commit_id"`
+		Path                string    `json:"path"`
+		Line                *int      `json:"line"`
+		OriginalLine        *int      `json:"original_line"`
+		Body                string    `json:"body"`
+		CreatedAt           time.Time `json:"created_at"`
+		UpdatedAt           time.Time `json:"updated_at"`
+		AuthorAssociation   string    `json:"author_association"`
 		User                struct {
 			Login string `json:"login"`
 		} `json:"user"`
@@ -284,33 +307,58 @@ func (store *agentRunStore) gitHubWebhook(w http.ResponseWriter, r *http.Request
 
 // applyReviewCommentEvent saves trusted-candidate comments until their parent review is admitted.
 func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event gitHubWebhookEvent) (string, int) {
+	store.reviewCommentMu.Lock()
+	defer store.reviewCommentMu.Unlock()
+
 	comment := event.Comment
-	if event.Action != "created" || comment.ID < 1 || comment.PullRequestReviewID < 1 || comment.Path == "" || comment.User.Login == "" ||
-		len(comment.Path) > maxMessageFile || strings.TrimSpace(comment.Body) == "" {
+	if (event.Action != "created" && event.Action != "edited" && event.Action != "deleted") || comment.ID < 1 || comment.PullRequestReviewID < 1 {
 		return "ignored: invalid or unsupported review comment", 0
+	}
+	if event.Action != "deleted" && (comment.Path == "" || comment.User.Login == "" || len(comment.Path) > maxMessageFile ||
+		strings.TrimSpace(comment.Body) == "") {
+		return "ignored: invalid or unsupported review comment", 0
+	}
+	if event.Action != "deleted" && (!trustedGitHubAuthor(comment.AuthorAssociation) || len(comment.User.Login) > 100) {
+		return "ignored: the commenter is not an owner, member, or collaborator", 0
 	}
 	line := comment.Line
 	if line == nil {
 		line = comment.OriginalLine
 	}
-	if line == nil || *line < 1 {
+	if event.Action != "deleted" && (line == nil || *line < 1) {
 		return "ignored: review comment has no line", 0
 	}
 	runID, found := store.findByPullRequest(webhookRepository(event), event.PullRequest.Number)
 	if !found {
 		return "ignored: no run published this pull request", 0
 	}
-	if !trustedGitHubAuthor(comment.AuthorAssociation) || len(comment.User.Login) > 100 {
-		return "ignored: the commenter is not an owner, member, or collaborator", 0
+	previousRun, _ := store.get(runID)
+	previousEventIndex := slices.IndexFunc(previousRun.ReviewCommentEvents,
+		func(previous reviewCommentEvent) bool { return previous.ID == comment.ID })
+	var previousEvent reviewCommentEvent
+	if previousEventIndex >= 0 {
+		previousEvent = previousRun.ReviewCommentEvents[previousEventIndex]
 	}
 	if event.PullRequest.State != "open" || event.PullRequest.Merged {
 		return "ignored: the pull request is no longer open", 0
 	}
 	var admitted *runReview
 	outcome := ""
+	updatedAt := comment.UpdatedAt
+	if updatedAt.IsZero() {
+		updatedAt = comment.CreatedAt
+	}
+	if updatedAt.IsZero() && event.Action != "created" {
+		return "ignored: review comment revision has no update timestamp", 0
+	}
+	updatedAt = updatedAt.UTC()
 	pending := pendingReviewComment{ID: comment.ID, ReviewID: comment.PullRequestReviewID,
 		Author: truncateUTF8(comment.User.Login, 100), CommitSHA: comment.CommitID, Path: comment.Path,
-		Line: *line, Body: truncateUTF8(strings.TrimSpace(comment.Body), maxExternalReviewCommentBody)}
+		Body: truncateUTF8(strings.TrimSpace(comment.Body), maxExternalReviewCommentBody), UpdatedAt: updatedAt}
+	if line != nil {
+		pending.Line = *line
+	}
+	deleted := event.Action == "deleted"
 	updated, status, message := store.update(runID, func(item *agentRun) (int, string) {
 		if event.PullRequest.Head.Ref != item.pullRequestBranch() || event.PullRequest.Head.SHA != item.CommitSHA ||
 			comment.CommitID != item.CommitSHA {
@@ -329,12 +377,59 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 		reviewIndex := slices.IndexFunc(item.GitHubReviews, func(review runReview) bool {
 			return review.ID == comment.PullRequestReviewID
 		})
-		if reviewIndex < 0 {
-			if slices.ContainsFunc(item.PendingReviewComments, func(existing pendingReviewComment) bool {
-				return existing.ID == comment.ID
-			}) {
-				return http.StatusConflict, "recorded; the inline comment is already pending its parent review"
+		if deleted && reviewIndex >= 0 {
+			admitted = &item.GitHubReviews[reviewIndex]
+		}
+		if !deleted && reviewIndex >= 0 {
+			review := item.GitHubReviews[reviewIndex]
+			if review.Author == "" || review.State != "changes_requested" || review.CommitSHA != item.CommitSHA ||
+				!strings.EqualFold(review.Author, comment.User.Login) {
+				return http.StatusConflict, "ignored: the comment is not part of an admitted change-request review"
 			}
+			admitted = &review
+		}
+		knownEvent := slices.IndexFunc(item.ReviewCommentEvents, func(previous reviewCommentEvent) bool { return previous.ID == comment.ID })
+		if knownEvent >= 0 {
+			previous := item.ReviewCommentEvents[knownEvent]
+			stale := updatedAt.IsZero() || previous.Deleted && !deleted ||
+				!updatedAt.After(previous.UpdatedAt) && !(deleted && updatedAt.Equal(previous.UpdatedAt))
+			if stale {
+				if event.Action == "created" && admitted != nil && !previous.Deleted {
+					outcome = "recorded; duplicate or stale review comment revision"
+					return 0, ""
+				}
+				return http.StatusConflict, "recorded; duplicate or stale review comment revision"
+			}
+		}
+		if knownEvent >= 0 {
+			item.ReviewCommentEvents = slices.Clone(item.ReviewCommentEvents)
+			item.ReviewCommentEvents[knownEvent] = reviewCommentEvent{ID: comment.ID, ReviewID: comment.PullRequestReviewID,
+				UpdatedAt: updatedAt, Deleted: deleted}
+		} else {
+			if updatedAt.IsZero() {
+				updatedAt = time.Now().UTC()
+				pending.UpdatedAt = updatedAt
+			}
+			commentCount := 0
+			for _, previous := range item.ReviewCommentEvents {
+				if previous.ReviewID == comment.PullRequestReviewID {
+					commentCount++
+				}
+			}
+			if len(item.ReviewCommentEvents) >= maxGraphMessages || commentCount >= maxExternalReviewComments {
+				return http.StatusConflict, "recorded; the review comment revision limit was reached"
+			}
+			item.ReviewCommentEvents = append(slices.Clone(item.ReviewCommentEvents), reviewCommentEvent{ID: comment.ID,
+				ReviewID: comment.PullRequestReviewID, UpdatedAt: updatedAt, Deleted: deleted})
+		}
+		item.PendingReviewComments = slices.DeleteFunc(slices.Clone(item.PendingReviewComments), func(existing pendingReviewComment) bool {
+			return existing.ID == comment.ID
+		})
+		if deleted {
+			outcome = "recorded; the inline review comment was withdrawn"
+			return 0, ""
+		}
+		if reviewIndex < 0 {
 			if len(item.PendingReviewComments) >= maxExternalReviewComments {
 				return http.StatusConflict, "recorded; the pending inline comment limit was reached"
 			}
@@ -342,12 +437,6 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 			outcome = "recorded; waiting for the parent change-request review"
 			return 0, outcome
 		}
-		review := item.GitHubReviews[reviewIndex]
-		if review.Author == "" || review.State != "changes_requested" || review.CommitSHA != item.CommitSHA ||
-			!strings.EqualFold(review.Author, comment.User.Login) {
-			return http.StatusConflict, "ignored: the comment is not part of an admitted change-request review"
-		}
-		admitted = &review
 		outcome = "finding routed to the producers for a remediation pass"
 		return 0, ""
 	})
@@ -360,8 +449,53 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 	if admitted == nil {
 		return outcome, 0
 	}
-	outcome, retryable, err := store.graphs.externalReviewCommentFinding(updated, *admitted, comment.ID, comment.Path, *line, comment.Body)
+	if event.Action == "edited" || event.Action == "deleted" {
+		outcome, err := store.graphs.externalReviewCommentRevision(updated, *admitted, comment.ID, updatedAt,
+			comment.Path, pending.Line, comment.Body, deleted)
+		if err != nil {
+			_, restoreStatus, restoreMessage := store.update(runID, func(item *agentRun) (int, string) {
+				index := slices.IndexFunc(item.ReviewCommentEvents, func(previous reviewCommentEvent) bool {
+					return previous.ID == comment.ID && previous.UpdatedAt.Equal(updatedAt)
+				})
+				if index < 0 {
+					return 0, ""
+				}
+				item.ReviewCommentEvents = slices.Clone(item.ReviewCommentEvents)
+				if previousEventIndex >= 0 {
+					item.ReviewCommentEvents[index] = previousEvent
+				} else {
+					item.ReviewCommentEvents = slices.Delete(item.ReviewCommentEvents, index, index+1)
+				}
+				return 0, ""
+			})
+			if restoreStatus != 0 {
+				return "could not restore the review comment revision after a graph write failure: " + restoreMessage, http.StatusInternalServerError
+			}
+			return "could not update the review comment finding", http.StatusInternalServerError
+		}
+		defer store.graphs.reconcileAll()
+		return outcome, 0
+	}
+	outcome, retryable, err := store.graphs.externalReviewCommentFinding(updated, *admitted, comment.ID, comment.Path, *line, comment.Body, updatedAt)
 	if err != nil {
+		_, restoreStatus, restoreMessage := store.update(runID, func(item *agentRun) (int, string) {
+			index := slices.IndexFunc(item.ReviewCommentEvents, func(previous reviewCommentEvent) bool {
+				return previous.ID == comment.ID && previous.UpdatedAt.Equal(updatedAt)
+			})
+			if index < 0 {
+				return 0, ""
+			}
+			item.ReviewCommentEvents = slices.Clone(item.ReviewCommentEvents)
+			if previousEventIndex >= 0 {
+				item.ReviewCommentEvents[index] = previousEvent
+			} else {
+				item.ReviewCommentEvents = slices.Delete(item.ReviewCommentEvents, index, index+1)
+			}
+			return 0, ""
+		})
+		if restoreStatus != 0 {
+			return "could not restore the review comment event after a graph write failure: " + restoreMessage, http.StatusInternalServerError
+		}
 		return "could not record the review comment", http.StatusInternalServerError
 	}
 	if retryable {
@@ -393,6 +527,9 @@ func webhookRepository(event gitHubWebhookEvent) string {
 }
 
 func (store *agentRunStore) reconcilePendingReviewComments(access requestAccess, runID string, review runReview) (string, int) {
+	store.reviewCommentMu.Lock()
+	defer store.reviewCommentMu.Unlock()
+
 	item, exists := store.get(runID)
 	if !exists {
 		return "agent run not found", http.StatusNotFound
@@ -408,7 +545,7 @@ func (store *agentRunStore) reconcilePendingReviewComments(access requestAccess,
 		}
 		if review.State == "changes_requested" && review.CommitSHA == item.CommitSHA && comment.CommitSHA == review.CommitSHA &&
 			strings.EqualFold(review.Author, comment.Author) {
-			_, retryable, err := store.graphs.externalReviewCommentFinding(item, review, comment.ID, comment.Path, comment.Line, comment.Body)
+			_, retryable, err := store.graphs.externalReviewCommentFinding(item, review, comment.ID, comment.Path, comment.Line, comment.Body, comment.UpdatedAt)
 			if err != nil {
 				return "could not record the inline review finding", http.StatusInternalServerError
 			}
