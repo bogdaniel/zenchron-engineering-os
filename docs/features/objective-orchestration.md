@@ -438,7 +438,10 @@ sequenceDiagram
 - No round opens a second pull request. Publication is refused with 409 when the pull request is closed or merged, no
   longer comes from its run branch, or shows a commit other than `delivery_head` (changed outside Zenchron); a push
   GitHub does not show yet is a retryable publication failure. Bringing in a newer main stays a governed recovery or
-  re-plan. Lookups by pull request number (review intake, delegated merge) resolve to the newest run on it, and review
+  re-plan. A graph that published a pull request can be cancelled only once it has failed (#992): cancelling then
+  records the end and frees the objective for a recovery plan, leaves the pull request untouched for an explicit
+  supersession, and is still refused while a publication is in flight; an unfinished published graph cannot be
+  cancelled. Lookups by pull request number (review intake, delegated merge) resolve to the newest run on it, and review
   admission (webhook and `sync-reviews`) checks the pull request's branch against the delivery's branch, so a further
   change request on the updated head is admitted and remediated on the same pull request.
 
