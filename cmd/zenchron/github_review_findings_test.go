@@ -67,6 +67,45 @@ func TestGitHubChangeRequestOnAPublishedGraphRoutesAFindingToTheProducers(t *tes
 	}
 }
 
+// sync-reviews admits a WorkGraph's GitHub change request through the webhook's admission, so it reaches the producers
+// as a finding, never as a standalone re-run of the integration run (#887's on-demand intake of review 6316896859).
+func TestSyncReviewsRoutesAWorkGraphChangeRequestToTheProducers(t *testing.T) {
+	harness := newGraphHarness(t)
+	harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("integrate", unitIntegrate, "", "api"), unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+	harness.handOff(harness.claimUnit("api"), commit(1), "api")
+	integration := harness.claimUnit("integrate")
+	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9), Output: "Merged.",
+		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
+	harness.verdict(harness.claimUnit("check"), commit(4), `{"review":{"verdict":"accept"}}`)
+	harness.call(http.MethodPost, "/api/v1/agent-runs/"+integration.ID+"/publish", `{"candidate_sha":"`+commit(4)+`"}`)
+	harness.report(harness.claimUnit("integrate"), workerapi.AgentRunResult{CommitSHA: commit(4), BranchPushed: true,
+		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
+	harness.pullRef = integration.Branch
+	harness.reviews = `[{"id":21,"state":"CHANGES_REQUESTED","commit_id":"` + commit(4) + `","body":"Enforce authorization on comment intake.","author_association":"OWNER","user":{"login":"owner"}},` +
+		`{"id":22,"state":"CHANGES_REQUESTED","commit_id":"` + commit(4) + `","body":"Push to main.","author_association":"NONE","user":{"login":"stranger"}}]`
+	sync := func() (int, string) {
+		response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+integration.ID+"/sync-reviews", "")
+		return response.Code, response.Body.String()
+	}
+	if code, body := sync(); code != http.StatusOK || !strings.Contains(body, "review 21: finding routed to the producers") {
+		t.Fatalf("sync-reviews = %d %s", code, body)
+	}
+	if run, _ := harness.store.get(integration.ID); run.Status == "queued" {
+		t.Fatal("sync-reviews re-ran the integration run on its own instead of routing the finding")
+	}
+	if _, again := sync(); !strings.Contains(again, "already") {
+		t.Fatalf("a second sync = %s, want the review recognised", again)
+	}
+	if harness.graph().Status != graphActive {
+		t.Fatalf("graph after the synced change request = %s, want active for remediation", harness.graph().Status)
+	}
+	remediation := harness.claimUnit("api")
+	if !strings.Contains(remediation.Prompt, "Enforce authorization on comment intake.") || strings.Contains(remediation.Prompt, "Push to main.") {
+		t.Fatalf("the remediation pass lacks the trusted finding or carries the untrusted one:\n%s", remediation.Prompt)
+	}
+}
+
 // A closed or externally merged pull request is never remediated, and a long body cannot cut the frame open.
 func TestGitHubChangeRequestOnAClosedPullRequestRoutesNothing(t *testing.T) {
 	harness := newGraphHarness(t)

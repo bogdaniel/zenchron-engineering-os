@@ -34,6 +34,7 @@ type deliveryHarness struct {
 	failPullClose        bool
 	pulls                []string
 	pullHead             string
+	pullRef              string
 	// pullNumber is the number the fake GitHub gives a created pull request.
 	pullNumber     int
 	pullCloseCalls int
@@ -144,7 +145,7 @@ func (harness *deliveryHarness) serveGitHub(w http.ResponseWriter, r *http.Reque
 			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
-		_, _ = fmt.Fprintf(w, `{"number":%d,"state":"open","draft":true,"merged_at":null,"html_url":"https://github.com/acme/platform/pull/%d","head":{"sha":%q}}`, harness.pullNumber, harness.pullNumber, harness.pullHead)
+		_, _ = fmt.Fprintf(w, `{"number":%d,"state":"open","draft":true,"merged_at":null,"html_url":"https://github.com/acme/platform/pull/%d","head":{"ref":%q,"sha":%q}}`, harness.pullNumber, harness.pullNumber, harness.pullRef, harness.pullHead)
 	case r.Method == http.MethodGet && r.URL.Path == fmt.Sprintf("%s/pulls/%d/reviews", repository, harness.pullNumber):
 		_, _ = io.WriteString(w, harness.reviews)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, repository+"/commits/") && strings.HasSuffix(r.URL.Path, "/check-runs"):
