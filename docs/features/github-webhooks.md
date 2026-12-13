@@ -87,10 +87,11 @@ sequenceDiagram
   `CHANGES_REQUESTED` review for the current candidate is admitted and the run creator still has repository and worker
   access. A bodyless change request can admit its inline comments. The comment author must match the review author, and
   its pull-request branch, head, and comment commit must name the run's current integrated candidate. Each comment is
-  an immutable finding tied to the review id, with its path and line; text is escaped and framed as untrusted. Comment
-  text is limited to 1,000 bytes and each review to 20 comments. Completed graphs use the same history-capacity guard
-  as top-level review findings before reopening. Outsider comments, old commits, and comments for closed, merged,
-  cancelled or archived graphs route nothing. Edited and deleted comments are not ingested.
+  an immutable finding tied to the review id, with its path and line; text is escaped and framed as untrusted. The
+  review observation is persisted before pending comments are reconciled, so a replay uses durable review and
+  pending-comment state. Comment text is limited to 1,000 bytes and each review to 20 comments. Completed graphs use
+  the same history-capacity guard as top-level review findings before reopening. Outsider comments, old commits, and
+  comments for closed, merged, cancelled or archived graphs route nothing. Edited and deleted comments are not ingested.
 - A review that arrives while an attempt is still running is stored but not imported; `sync-reviews` imports it later.
 - **Check runs.** A completed check run for the run's published commit is stored on the run by name; a later result
   for the same check replaces an earlier one, an earlier one arriving late is ignored, and results for a commit the
