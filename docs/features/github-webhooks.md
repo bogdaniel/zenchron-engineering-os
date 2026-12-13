@@ -45,7 +45,11 @@ sequenceDiagram
 3. GitHub must be able to reach the webhook endpoint. If using a tunnel, forward only
    `/api/v1/github/webhook`; do not expose the rest of the control plane. A tunnelled control plane needs
    authentication and an access policy. Deliveries can also be replayed by hand with a signed request;
-   `POST /api/v1/agent-runs/{id}/sync-reviews` remains the fallback that imports change requests on demand.
+   `POST /api/v1/agent-runs/{id}/sync-reviews` remains the fallback that imports change requests on demand. For a
+   WorkGraph's published run it reads the pull request from GitHub and admits each change request through the same
+   admission as a webhook delivery (branch, exact commit, trusted reviewer, the creator's current access, an open pull
+   request, deduplication), so the request reaches the producers as a finding (#272). It never re-runs the
+   integration run on its own. Verify with `go test ./cmd/zenchron -run TestSyncReviewsRoutesAWorkGraphChangeRequestToTheProducers -count=1`.
 
 ## Behavior
 
