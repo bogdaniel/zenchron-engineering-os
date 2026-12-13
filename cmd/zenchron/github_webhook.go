@@ -268,7 +268,7 @@ func (store *agentRunStore) admitPullRequestReview(
 	store.mu.Lock()
 	item := store.items[runID]
 	store.mu.Unlock()
-	if headRef != item.Branch || !validCommitSHA(review.CommitID) {
+	if headRef != item.pullRequestBranch() || !validCommitSHA(review.CommitID) {
 		return "ignored: the review is not for the run's branch", 0
 	}
 	if review.CommitID == "" || review.CommitID != item.CommitSHA {

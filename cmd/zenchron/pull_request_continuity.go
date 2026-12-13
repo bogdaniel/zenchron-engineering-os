@@ -52,12 +52,21 @@ func (store *agentRunStore) newestRunForPullRequestLocked(repository string, num
 	return newest, found
 }
 
-// publishBranch is the branch a publication pushes to: the delivery's, when the run continues one.
+// pullRequestBranch is the branch the run's pull request comes from: its delivery's when the run continues one (#988),
+// otherwise its own.
+func (run agentRun) pullRequestBranch() string {
+	if run.DeliveryRunID == "" {
+		return run.Branch
+	}
+	return workerapi.AgentRunBranch(run.DeliveryRunID)
+}
+
+// publishBranch is the branch a publication pushes to when it is not the run's own: the delivery's.
 func publishBranch(run agentRun) string {
 	if !run.PublishOnly || run.DeliveryRunID == "" {
 		return ""
 	}
-	return workerapi.AgentRunBranch(run.DeliveryRunID)
+	return run.pullRequestBranch()
 }
 
 // continuePullRequest records the pushed candidate on the pull request it continues, once GitHub shows it there.

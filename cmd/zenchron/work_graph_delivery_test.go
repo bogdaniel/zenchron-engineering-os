@@ -102,3 +102,40 @@ func TestRemediationRefusesAPullRequestItMayNoLongerUpdate(t *testing.T) {
 		t.Fatalf("a refused continuation was authorized or opened a pull request: %d creations", harness.pullCreates)
 	}
 }
+
+// #988, two rounds: after a remediation updated the pull request, a second change request on its new head is
+// admitted (the pull request still comes from the opener's branch, not the newest run's), routed, remediated from that
+// head and published onto the same pull request again.
+func TestASecondChangeRequestOnTheUpdatedPullRequestIsRemediatedOnIt(t *testing.T) {
+	harness, opener, first := remediationReadyToPublish(t)
+	harness.heartbeatWithFeatures(workerapi.FeaturePublishBranch)
+	harness.authorizePublication(first.ID, commit(5))
+	harness.pullHead = commit(5)
+	harness.report(harness.claimUnit("integrate"), workerapi.AgentRunResult{CommitSHA: commit(5), BranchPushed: true,
+		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
+	harness.reviews = `[{"id":31,"state":"CHANGES_REQUESTED","commit_id":"` + commit(5) +
+		`","body":"Bound the export size.","author_association":"OWNER","user":{"login":"owner"}}]`
+	response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+first.ID+"/sync-reviews", "")
+	if body := response.Body.String(); response.Code != http.StatusOK || !strings.Contains(body, "review 31: finding routed") {
+		t.Fatalf("second change request on the updated pull request = %d %s", response.Code, body)
+	}
+	harness.handOff(harness.claimUnit("api"), commit(3), "api")
+	second := harness.claimUnit("integrate")
+	if run, _ := harness.store.get(second.ID); run.DeliveryRunID != opener.ID || run.DeliveryHead != commit(5) ||
+		second.Merge[0] != (workerapi.MergeInput{Branch: workerapi.AgentRunBranch(first.ID), Commit: commit(5)}) {
+		t.Fatalf("second round does not continue from the updated head: %#v merging %#v", run, second.Merge)
+	}
+	harness.report(second, workerapi.AgentRunResult{CommitSHA: commit(6), BaseCommit: commit(9), Output: "Merged.",
+		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
+	harness.verdict(harness.claimUnit("check"), commit(6), `{"review":{"verdict":"accept"}}`)
+	harness.authorizePublication(second.ID, commit(6))
+	publish := harness.claimUnit("integrate")
+	harness.pullHead = commit(6)
+	harness.report(publish, workerapi.AgentRunResult{CommitSHA: commit(6), BranchPushed: true,
+		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
+	published, _ := harness.store.get(second.ID)
+	if publish.PublishBranch != opener.Branch || published.Publication != publicationPublished ||
+		published.PullRequestNumber != opener.PullRequestNumber || harness.pullCreates != 1 {
+		t.Fatalf("second round published to %q as %#v after %d creations", publish.PublishBranch, published, harness.pullCreates)
+	}
+}
