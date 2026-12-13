@@ -214,6 +214,7 @@ func (store *agentRunStore) update(runID string, change func(item *agentRun) (in
 	}
 	item := previous
 	item.AttemptLog = slices.Clone(previous.AttemptLog)
+	item.GitHubReviewComments = slices.Clone(previous.GitHubReviewComments)
 	item.PublicationAuthorizations = slices.Clone(previous.PublicationAuthorizations)
 	if status, message := change(&item); status != 0 {
 		return agentRun{}, status, message
