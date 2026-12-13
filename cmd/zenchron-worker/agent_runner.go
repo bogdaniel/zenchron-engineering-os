@@ -180,6 +180,9 @@ func (runner *agentRunner) run(
 	if command.PublishOnly && !command.PublishPullRequest {
 		return failedRun(workerapi.TerminationWorkerError, "A publish-only run must carry an authorized publication request."), true
 	}
+	if command.PublishBranch != "" && (!command.PublishOnly || !workerapi.IsAgentRunBranch(command.PublishBranch)) {
+		return failedRun(workerapi.TerminationWorkerError, "The delivery branch is not a run branch a publication may update."), true
+	}
 	if command.Branch != workerapi.AgentRunBranch(command.ID) {
 		return failedRun(workerapi.TerminationWorkerError, "Run branch is not the branch authorized for this run."), true
 	}
@@ -528,7 +531,9 @@ func (runner *agentRunner) publishCandidate(
 	}
 	pushCtx, cancelPush := context.WithTimeout(context.WithoutCancel(ctx), runner.limits.gitStage)
 	defer cancelPush()
-	if err := push(pushCtx, workspace.path, project.Remote, command.Branch, result.CommitSHA); err != nil {
+	// #988: a remediation round updates its pull request's branch. The push is never forced, so GitHub accepts it only
+	// as a fast-forward of what the pull request shows; a branch changed outside Zenchron refuses it.
+	if err := push(pushCtx, workspace.path, project.Remote, cmp.Or(command.PublishBranch, command.Branch), result.CommitSHA); err != nil {
 		result.BranchPushFailed = true
 		reporter.emit("error", "Git could not push the authorized candidate.")
 	} else {

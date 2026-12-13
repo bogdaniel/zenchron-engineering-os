@@ -431,6 +431,12 @@ func (store *workGraphStore) newUnitRun(graph *workGraph, unit *workUnit, runs m
 	profile := integratorProfile
 	switch unit.Kind {
 	case unitIntegrate:
+		// #988: a later round starts from what the published pull request shows, so its candidate can update that pull
+		// request by a fast-forward instead of opening a second one.
+		if delivery, continues := graph.delivery(unit, runs); continues {
+			item.DeliveryRunID, item.DeliveryHead = delivery.opener.ID, delivery.head.CommitSHA
+			item.Merge = append(item.Merge, workerapi.MergeInput{Branch: delivery.head.Branch, Commit: delivery.head.CommitSHA})
+		}
 		for _, producer := range graph.producers() {
 			run, _ := graph.current(producer, runs)
 			item.Merge = append(item.Merge, workerapi.MergeInput{Branch: run.Branch, Commit: producer.Candidate})

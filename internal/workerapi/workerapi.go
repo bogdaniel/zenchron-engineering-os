@@ -9,6 +9,8 @@ const (
 
 	// FeatureAdmitCommit is advertised by workers that apply AgentRunCommand.AdmitCommit (#723).
 	FeatureAdmitCommit = "admit_commit"
+	// FeaturePublishBranch is advertised by workers that push to AgentRunCommand.PublishBranch (#988).
+	FeaturePublishBranch = "publish_branch"
 
 	ProviderCodex  = "codex-cli"
 	ProviderClaude = "claude-code"
@@ -78,6 +80,13 @@ func ExecutableProvider(provider string) bool {
 func AgentRunBranch(runID string) string {
 	return agentRunBranchPrefix + runID
 }
+
+// IsAgentRunBranch reports whether branch is some run's branch: the only kind a delivery may be pushed to.
+func IsAgentRunBranch(branch string) bool {
+	return agentRunBranchPattern.MatchString(branch)
+}
+
+var agentRunBranchPattern = regexp.MustCompile("^" + regexp.QuoteMeta(agentRunBranchPrefix) + "[0-9a-f]{32}$")
 
 func ValidTerminationReason(reason string) bool {
 	switch reason {
@@ -260,6 +269,9 @@ type AgentRunCommand struct {
 	Repository string `json:"repository,omitempty"`
 	// PublishCommit, when set, is the only commit this attempt may push: the reviewed candidate.
 	PublishCommit string `json:"publish_commit,omitempty"`
+	// PublishBranch, when set, is the run branch of the pull request a WorkGraph already published (#988): the
+	// candidate is pushed there, never forced, so a remediation round updates the reviewed pull request.
+	PublishBranch string `json:"publish_branch,omitempty"`
 	// VerificationPreference is the policy's request for this run's verification environment (#873): auto,
 	// host_confined or isolated_vm. The worker honors it within its own configuration and never falls back.
 	VerificationPreference string `json:"verification_preference,omitempty"`

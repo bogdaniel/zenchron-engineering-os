@@ -128,6 +128,10 @@ type agentRun struct {
 	ReviewRecovery bool `json:"review_recovery,omitempty"`
 	// Merge makes this an integration run that combines admitted candidates instead of starting a provider.
 	Merge []workerapi.MergeInput `json:"merge,omitempty"`
+	// DeliveryRunID and DeliveryHead are the delivery this integration continues (#988), kept apart from the candidate:
+	// the run that opened the WorkGraph's pull request, and the commit that pull request showed when this run began.
+	DeliveryRunID string `json:"delivery_run_id,omitempty"`
+	DeliveryHead  string `json:"delivery_head,omitempty"`
 	// BuildOn are the accepted upstream candidates a producer's run starts from, combined in this order.
 	BuildOn []workerapi.MergeInput `json:"build_on,omitempty"`
 	// Result is the typed result reported by attempt ResultAttempt; the WorkGraph admits it.
@@ -341,7 +345,9 @@ func validStoredAgentRun(item agentRun) bool {
 		len(item.Provider) <= 100 && len(item.ProviderVersion) <= 100 && item.DiffAttempt >= 0 && item.DiffAttempt <= item.Attempts &&
 		(item.GraphID == "" || validHexID(item.GraphID)) && len(item.UnitKey) <= maxUnitKeySize &&
 		len(item.Result) <= workerapi.MaxResultSize && item.ResultAttempt >= 0 && item.ResultAttempt <= item.Attempts &&
-		validMergeInputs(item.Merge) && validMergeInputs(item.BuildOn)
+		validMergeInputs(item.Merge) && validMergeInputs(item.BuildOn) &&
+		(item.DeliveryRunID == "") == (item.DeliveryHead == "") && (item.DeliveryRunID == "" || validHexID(item.DeliveryRunID)) &&
+		validCommitSHA(item.DeliveryHead)
 }
 
 func validMergeInputs(inputs []workerapi.MergeInput) bool {
@@ -610,8 +616,9 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 		AdmitCommit: selected.AdmitCommit,
 		Prompt:      prompt, Attempts: selected.Attempts,
 		PublishPullRequest: selected.PublishOnly, Merge: selected.Merge, BuildOn: selected.BuildOn,
-		PublishCommit: store.publicationCommit(selected), VerificationPreference: selected.VerificationPreference,
-		PublishOnly: selected.PublishOnly,
+		PublishCommit: store.publicationCommit(selected), PublishBranch: publishBranch(selected),
+		VerificationPreference: selected.VerificationPreference,
+		PublishOnly:            selected.PublishOnly,
 		Profile: workerapi.AgentProfile{Provider: profile.Provider, Model: profile.Model,
 			SystemPrompt: profile.SystemPrompt + instructionText(profile.InstructionSnapshots), GoalPrompt: profile.GoalPrompt, Tools: profile.Tools,
 			Persona: func() *workerapi.AgentPersona {
@@ -668,6 +675,7 @@ func (store *agentRunStore) lease(worker workerRecord, access requestAccess, pla
 		if item.WorkerID == worker.ID && !held && item.Status == "queued" && (!item.ObjectivePlanner || plannerLinked) &&
 			(len(item.Merge) > 0 || item.VerifySource || workerRunsProfile(worker, *item.Profile)) &&
 			(item.AdmitCommit == "" || slices.Contains(worker.Features, workerapi.FeatureAdmitCommit)) &&
+			(item.DeliveryRunID == "" || !item.PublishOnly || slices.Contains(worker.Features, workerapi.FeaturePublishBranch)) &&
 			access.allows(item.Repository) &&
 			(selected.ID == "" || item.CreatedAt.Before(selected.CreatedAt)) {
 			selected = item

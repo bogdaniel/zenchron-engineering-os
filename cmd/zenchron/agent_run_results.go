@@ -221,6 +221,9 @@ func (store *agentRunStore) publishResult(ctx context.Context, runID string, pus
 	case refusal != "":
 		// The push outcome above is recorded first; the refusal only replaces the pull request creation.
 		publication, publishError = publicationAwaitingAuthority, refusal
+	case item.DeliveryRunID != "":
+		// #988: the candidate went to the branch of the pull request already under review; that one is the publication.
+		publication, publishError, number, pullURL = store.continuePullRequest(ctx, item)
 	default:
 		pull, err := store.createPullRequest(ctx, item)
 		if err != nil {
@@ -312,6 +315,13 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 		}
 		if !granted {
 			http.Error(w, "no active delivery delegation lets "+input.AsDelegate+" publish from this repository", http.StatusForbidden)
+			return
+		}
+	}
+	// #988: a candidate continuing a published pull request is authorized only while that pull request may be updated.
+	if before.DeliveryRunID != "" && access.allows(before.Repository) {
+		if _, refusal := store.deliveryPullRequest(r.Context(), before); refusal != "" {
+			http.Error(w, refusal, http.StatusConflict)
 			return
 		}
 	}

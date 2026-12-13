@@ -254,12 +254,7 @@ func (store *agentRunStore) recorderFor(access requestAccess, asDelegate, projec
 func (store *agentRunStore) runForPullRequest(repository string, number int) (agentRun, bool) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	for _, item := range store.items {
-		if sameRepository(item.Repository, repository) && item.PullRequestNumber == number && item.Publication == publicationPublished {
-			return item, true
-		}
-	}
-	return agentRun{}, false
+	return store.newestRunForPullRequestLocked(repository, number, true)
 }
 
 // delegatedMergeCheck decides whether a delegate may merge pull request number of repository at head. Every
