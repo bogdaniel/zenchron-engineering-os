@@ -44,3 +44,19 @@ func TestHeldProviderIsUnreadyUntilTheHoldPasses(t *testing.T) {
 		t.Fatalf("provider after its hold = %#v", status)
 	}
 }
+
+// #990: Codex names its reset on the worker's clock; the hold lasts until then (the next occurrence), not 5 minutes.
+func TestProviderUnavailableUntilReadsCodexClockReset(t *testing.T) {
+	now := time.Date(2026, 12, 13, 13, 37, 0, 0, time.Local)
+	message := "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), " +
+		"visit https://chatgpt.com/settings/usage to purchase more credits or try again at 4:08 PM."
+	if until, ok := providerUnavailableUntil(message, now); !ok || !until.Equal(time.Date(2026, 12, 13, 16, 8, 0, 0, time.Local)) {
+		t.Fatalf("hold = %v %t, want until 16:08 the same day", until, ok)
+	}
+	if until, _ := providerUnavailableUntil("usage limit reached, try again at 12:30 am", now); !until.Equal(time.Date(2026, 12, 14, 0, 30, 0, 0, time.Local)) {
+		t.Fatalf("a past clock time = %v, want its next occurrence", until)
+	}
+	if until, _ := providerUnavailableUntil("usage limit, try again at 9:99 PM", now); !until.Equal(now.Add(providerUnavailableBackoff)) {
+		t.Fatalf("an invalid clock time = %v, want the default backoff", until)
+	}
+}
