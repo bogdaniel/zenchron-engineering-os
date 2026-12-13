@@ -470,8 +470,11 @@ func (store *workGraphStore) newUnitRun(graph *workGraph, unit *workUnit, runs m
 			}
 		}
 		// A producer's retry continues its previous branch, unless that run started from a base other than the
-		// graph's pinned one: its work was rejected for that, so the retry starts over from the pinned base.
-		if started && unit.Kind == unitProduce && previous.CommitSHA != "" && !graph.rejectsBase(previous) {
+		// graph's pinned one: its work was rejected for that, so the retry starts over from the pinned base. A
+		// commit that failed verification is never inherited either: an agent finding that work already there
+		// changes nothing, which leaves no candidate to verify again, so the retry starts fresh as it promises.
+		if started && unit.Kind == unitProduce && previous.CommitSHA != "" && !graph.rejectsBase(previous) &&
+			previous.Verification != workerapi.VerificationFailed {
 			item.BaseBranch = previous.Branch
 		}
 	}

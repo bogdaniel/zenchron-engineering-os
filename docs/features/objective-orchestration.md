@@ -267,6 +267,9 @@ flowchart LR
 - A retried producer that already has a commit continues its previous branch and also gets the current upstream
   candidates as `build_on`: the worker merges them on top, so the candidate keeps the earlier work plus the fresh
   upstream, and the run's base (and diff) starts at the commit that combines them, showing only that attempt's work.
+  A commit that failed verification is not continued: the retry starts from the graph's pinned base, because an agent
+  that finds that work already present changes nothing and leaves no candidate to verify again (#887). Verify with
+  `go test ./cmd/zenchron -run TestRetryAfterFailedVerificationStartsFromThePinnedBase -count=1`.
 - An upstream remediation accepted after a dependent producer already handed off does not rebuild the dependent: its
   candidate keeps the upstream commit it was built on, and the integrate unit merges the new upstream candidate
   alongside it, where any conflict goes to its owner as an integration finding.
