@@ -67,6 +67,13 @@ func (store *agentRunStore) graphPublicationAttemptActiveLocked(graphID string) 
 	return false
 }
 
+// graphPublicationAttemptActive reports a publication pass or pull request creation still in flight for the graph.
+func (store *agentRunStore) graphPublicationAttemptActive(graphID string) bool {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	return store.graphPublicationAttemptActiveLocked(graphID)
+}
+
 // graphPublicationInProgress reports an external PR operation that graph cancellation cannot undo.
 func (store *agentRunStore) graphPublicationInProgress(graphID string) bool {
 	store.mu.Lock()
