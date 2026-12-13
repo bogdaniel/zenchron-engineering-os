@@ -38,7 +38,11 @@ sequenceDiagram
     GH->>API: pull_request_review
     API->>Policy: Recheck the run creator's current repository and worker access
     API->>Runs: Admit matching trusted change request, including an empty review body
-    API->>API: Reconcile matching pending comments once
+    alt Review is a change request
+      API->>API: Reconcile matching pending comments once
+    else Review is approved or commented
+      API->>Runs: Delete its pending comments without routing them
+    end
   end
   API->>API: Reconcile the WorkGraph so producers receive the finding
   API->>Deliveries: Remember the delivery id
@@ -89,7 +93,9 @@ sequenceDiagram
   its pull-request branch, head, and comment commit must name the run's current integrated candidate. Each comment is
   an immutable finding tied to the review id, with its path and line; text is escaped and framed as untrusted. The
   review observation is persisted before pending comments are reconciled, so a replay uses durable review and
-  pending-comment state. Comment text is limited to 1,000 bytes and each review to 20 comments. Completed graphs use
+  pending-comment state. Pending comments of approved and comment-only reviews are deleted when their parent review is
+  recorded, so ordinary discussion does not consume the per-run pending limit. Comment text is limited to 1,000 bytes
+  and each review to 20 comments. Completed graphs use
   the same history-capacity guard as top-level review findings before reopening. Outsider comments, old commits, and
   comments for closed, merged, cancelled or archived graphs route nothing. Edited and deleted comments are not ingested.
 - A review that arrives while an attempt is still running is stored but not imported; `sync-reviews` imports it later.
@@ -118,4 +124,7 @@ sequenceDiagram
   concurrent deduplication, and verifies the producer prompt includes both paths, lines, and untrusted framing while
   rejecting an outsider and an old commit. It also checks that a late comment routes after the producer consumed the
   earlier findings and that a completed graph cannot reopen without reserved history capacity.
+- `go test ./cmd/zenchron -run TestGitHubInlineCommentsOfNonChangeReviewsAreCleared -count=1`
+  delivers more comment-only reviews than the pending-comment limit and confirms their inline comments are cleared;
+  it then admits a change-request comment and verifies it reaches the producer.
 - Concurrent duplicate-webhook and webhook-versus-`sync-reviews` regressions run with `-race`.

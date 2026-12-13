@@ -398,7 +398,7 @@ func (store *agentRunStore) reconcilePendingReviewComments(access requestAccess,
 		return "agent run not found", http.StatusNotFound
 	}
 	creator := access.forUser(item.CreatedBy)
-	if !creator.allows(item.Repository) || !creator.mayDispatchTo(item.WorkerID) {
+	if review.State == "changes_requested" && (!creator.allows(item.Repository) || !creator.mayDispatchTo(item.WorkerID)) {
 		return "pending inline review comments were retained because the run's creator may no longer queue work", 0
 	}
 	defer store.graphs.reconcileAll()
@@ -472,7 +472,7 @@ func (store *agentRunStore) admitPullRequestReview(
 	creator := access.forUser(item.CreatedBy)
 	if slices.ContainsFunc(item.GitHubReviews, func(known runReview) bool { return known.ID == review.ID }) ||
 		review.ID <= item.ImportedReviewID {
-		if observation.State == "changes_requested" && open && item.GraphID != "" && store.graphs != nil {
+		if (observation.State != "changes_requested" || open) && item.GraphID != "" && store.graphs != nil {
 			known := slices.IndexFunc(item.GitHubReviews, func(existing runReview) bool { return existing.ID == review.ID })
 			if known >= 0 {
 				if _, status := store.reconcilePendingReviewComments(access, item.ID, item.GitHubReviews[known]); status != 0 {
@@ -541,7 +541,7 @@ func (store *agentRunStore) admitPullRequestReview(
 			return "ignored: the review is already recorded", 0
 		}
 	}
-	if observation.State == "changes_requested" && open && item.GraphID != "" && store.graphs != nil {
+	if (observation.State != "changes_requested" || open) && item.GraphID != "" && store.graphs != nil {
 		latest, exists := store.get(runID)
 		if exists {
 			index := slices.IndexFunc(latest.GitHubReviews, func(known runReview) bool { return known.ID == review.ID })
