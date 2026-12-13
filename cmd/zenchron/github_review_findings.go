@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -152,6 +153,19 @@ func (store *workGraphStore) externalReviewCommentFinding(
 		return "", false, fmt.Errorf("save the inline review finding: %w", err)
 	}
 	return "finding routed to the producers for a remediation pass", false, nil
+}
+
+func (store *workGraphStore) hasExternalReviewCommentFinding(run agentRun, review runReview, commentID int64) bool {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	graph := store.graphs[run.GraphID]
+	if graph == nil {
+		return false
+	}
+	title := fmt.Sprintf("GitHub change request %d by %s inline comment #%d", review.ID, review.Author, commentID)
+	return slices.ContainsFunc(graph.Messages, func(message graphMessage) bool {
+		return message.Type == messageFinding && message.Title == title
+	})
 }
 
 func (store *workGraphStore) externalReviewCommentRevision(
