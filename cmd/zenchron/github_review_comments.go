@@ -13,6 +13,13 @@ const (
 	maxInlineCommentPath    = 500
 )
 
+func reviewCreatorMayRoute(access requestAccess, item agentRun) bool {
+	if access.enforced && access.policy == nil {
+		return false
+	}
+	return access.allows(item.Repository) && access.mayDispatchTo(item.WorkerID)
+}
+
 // gitHubReviewComment is a bounded inline comment held until its parent review is submitted.
 type gitHubReviewComment struct {
 	ID                int64  `json:"id"`
@@ -45,7 +52,7 @@ func validGitHubReviewComments(comments []gitHubReviewComment) bool {
 	return true
 }
 
-func (store *agentRunStore) applyReviewCommentEvent(event gitHubWebhookEvent) (string, int) {
+func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event gitHubWebhookEvent) (string, int) {
 	comment := event.Comment
 	if event.Action != "created" || comment.ID < 1 || comment.PullRequestReviewID < 1 {
 		return "ignored: not a created review comment", 0
@@ -123,30 +130,48 @@ func (store *agentRunStore) applyReviewCommentEvent(event gitHubWebhookEvent) (s
 		func(known gitHubReviewComment) bool { return known.ID == comment.ID }) {
 		return "ignored: the review comment is already recorded", 0
 	}
+	knownReview = findRunReview(updated.GitHubReviews, comment.PullRequestReviewID)
 	if knownReview == nil {
 		return "recorded pending review submission", 0
 	}
-	if !store.graphs.isCurrentExternalReviewCandidate(updated, comment.CommitID) {
-		return "ignored: the WorkGraph no longer accepts review findings", 0
+	if knownReview.State != "changes_requested" || knownReview.CommitSHA != comment.CommitID || knownReview.Author != comment.User.Login {
+		return "ignored: the comment is not part of a trusted change request", 0
 	}
-	inline := matchingReviewComments(updated, knownReview.ID, knownReview.Author, knownReview.CommitSHA)
-	if len(inline) == 0 {
-		return "ignored: the review comment is already recorded", 0
-	}
-	review := gitHubReview{ID: knownReview.ID}
-	review.User.Login = knownReview.Author
-	if _, err := store.graphs.externalReviewFinding(updated, review, knownReview.CommitSHA, inline); err != nil {
-		return "could not record the review finding", http.StatusInternalServerError
-	}
-	_, status, message = store.update(runID, func(item *agentRun) (int, string) {
-		item.GitHubReviewComments = withoutReviewComments(item.GitHubReviewComments, knownReview.ID)
-		return 0, ""
-	})
+	outcome, status, message := store.reconcileInlineReviewComments(access, runID, knownReview.ID)
 	if status != 0 {
 		return message, status
 	}
 	defer store.graphs.reconcileAll()
-	return "inline review comment added to the finding", 0
+	return outcome, 0
+}
+
+func (store *agentRunStore) reconcileInlineReviewComments(access requestAccess, runID string, reviewID int64) (string, int, string) {
+	item, exists := store.get(runID)
+	if !exists {
+		return "ignored: the run is no longer available", 0, ""
+	}
+	review := findRunReview(item.GitHubReviews, reviewID)
+	if review == nil || review.State != "changes_requested" {
+		return "ignored: the review is not a trusted change request", 0, ""
+	}
+	if !reviewCreatorMayRoute(access.forUser(item.CreatedBy), item) {
+		return "recorded; the run's creator may no longer queue work", 0, ""
+	}
+	if !store.graphs.isCurrentExternalReviewCandidate(item, review.CommitSHA) {
+		return "ignored: the WorkGraph no longer accepts review findings", 0, ""
+	}
+	inline := matchingReviewComments(item, review.ID, review.Author, review.CommitSHA)
+	if len(inline) == 0 {
+		return "recorded; no inline comments are available", 0, ""
+	}
+	var external gitHubReview
+	external.ID = review.ID
+	external.User.Login = review.Author
+	outcome, err := store.graphs.externalReviewFinding(item, external, review.CommitSHA, inline)
+	if err != nil {
+		return "could not record the review finding", http.StatusInternalServerError, err.Error()
+	}
+	return outcome, 0, ""
 }
 
 func findRunReview(reviews []runReview, id int64) *runReview {
@@ -178,10 +203,6 @@ func matchingReviewComments(item agentRun, reviewID int64, author, commit string
 		}
 	}
 	return comments
-}
-
-func withoutReviewComments(comments []gitHubReviewComment, reviewID int64) []gitHubReviewComment {
-	return slices.DeleteFunc(comments, func(comment gitHubReviewComment) bool { return comment.ReviewID == reviewID })
 }
 
 func countReviewComments(comments []gitHubReviewComment, reviewID int64) int {

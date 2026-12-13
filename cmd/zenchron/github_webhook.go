@@ -233,7 +233,7 @@ func (store *agentRunStore) gitHubWebhook(w http.ResponseWriter, r *http.Request
 	case "pull_request_review":
 		outcome, status = store.applyReviewEvent(accessFor(r), event)
 	case "pull_request_review_comment":
-		outcome, status = store.applyReviewCommentEvent(event)
+		outcome, status = store.applyReviewCommentEvent(accessFor(r), event)
 	case "check_run":
 		outcome, status = store.applyCheckRunEvent(event)
 	}
@@ -300,7 +300,7 @@ func (store *agentRunStore) applyReviewEvent(access requestAccess, event gitHubW
 	observationRecorded := false
 	switch {
 	case !requestsChanges || (item.GraphID == "" || store.graphs == nil) && !reviewableAgentRun(item):
-	case !creator.allows(item.Repository) || !creator.mayDispatchTo(item.WorkerID):
+	case !reviewCreatorMayRoute(creator, item):
 		outcome = "recorded; the run's creator may no longer queue work, import it with sync-reviews"
 	case item.GraphID != "" && store.graphs != nil && (event.PullRequest.State != "open" || event.PullRequest.Merged):
 		// A closed or merged pull request, also one merged outside Zenchron, is never remediated.
@@ -339,7 +339,6 @@ func (store *agentRunStore) applyReviewEvent(access requestAccess, event gitHubW
 				return 0, ""
 			}
 			appendRunReview(item, observation)
-			item.GitHubReviewComments = withoutReviewComments(item.GitHubReviewComments, review.ID)
 			observationRecorded = true
 			return 0, ""
 		})
@@ -348,6 +347,12 @@ func (store *agentRunStore) applyReviewEvent(access requestAccess, event gitHubW
 		}
 		if !observationRecorded {
 			return "ignored: the review is already recorded", 0
+		}
+	}
+	if item.GraphID != "" && requestsChanges && reviewCreatorMayRoute(creator, item) &&
+		(event.PullRequest.State == "open" && !event.PullRequest.Merged) {
+		if _, status, message := store.reconcileInlineReviewComments(creator, runID, review.ID); status != 0 {
+			return message, status
 		}
 	}
 	store.appendEvents(runID, item.Attempts, workerapi.AgentRunEvent{Kind: "status",

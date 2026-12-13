@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -58,15 +59,28 @@ func (store *workGraphStore) externalReviewFinding(
 		if message.Type != messageFinding || message.Title != title {
 			continue
 		}
-		body := appendExternalReviewComments(message.Body, comments)
-		if body == message.Body {
+		body, included, omitted := appendExternalReviewComments(*message, comments)
+		if body == message.Body && slices.Equal(included, message.GitHubReviewCommentIDs) &&
+			slices.Equal(omitted, message.GitHubReviewCommentOmittedIDs) {
 			return "recorded; the review was already routed to the producers", nil
 		}
-		previousBody, revision, updatedAt := message.Body, graph.Revision, graph.UpdatedAt
-		message.Body = body
+		previous, units, status, revision, updatedAt := *message, slices.Clone(graph.Units), graph.Status, graph.Revision, graph.UpdatedAt
+		message.Body, message.GitHubReviewCommentIDs, message.GitHubReviewCommentOmittedIDs = body, included, omitted
+		if graph.Status == graphCompleted {
+			graph.Status = graphActive
+		}
+		// Reopen the finding for a producer who already consumed it. Repeated deliveries update this one finding.
+		for unitIndex := range graph.Units {
+			unit := &graph.Units[unitIndex]
+			if unit.Kind == unitProduce && slices.Contains(message.To, unit.Key) && unit.HandoffAt > index {
+				unit.HandoffAt = index
+			}
+		}
 		graph.Revision, graph.UpdatedAt = graph.Revision+1, time.Now().UTC()
 		if err := store.persistLocked(); err != nil {
-			message.Body = previousBody
+			*message = previous
+			graph.Units = units
+			graph.Status = status
 			graph.Revision, graph.UpdatedAt = revision, updatedAt
 			return "", fmt.Errorf("save the review finding: %w", err)
 		}
@@ -85,14 +99,12 @@ func (store *workGraphStore) externalReviewFinding(
 	graph.Revision, graph.UpdatedAt = graph.Revision+1, time.Now().UTC()
 	// The reviewer's text cannot close the frame early.
 	// Escaped, then bounded, so escaping cannot push the closing marker past the message limit.
-	text := escapeFrameClose(strings.TrimSpace(review.Body))
-	for _, comment := range comments {
-		text += formatExternalReviewComment(comment)
-	}
-	text = truncateUTF8(text, maxExternalReviewBody)
-	body := externalReviewFramePrefix + text + "\n>>>"
-	graph.add(graphMessage{Type: messageFinding, From: "github:" + review.User.Login, To: producers,
-		Commit: commit, Title: title, Body: body, Severity: "high"})
+	text := truncateUTF8(escapeFrameClose(strings.TrimSpace(review.Body)), maxExternalReviewBody)
+	message := graphMessage{Type: messageFinding, From: "github:" + review.User.Login, To: producers,
+		Commit: commit, Title: title, Severity: "high"}
+	text, message.GitHubReviewCommentIDs, message.GitHubReviewCommentOmittedIDs = appendReviewComments(text, comments, nil, nil)
+	message.Body = text
+	graph.add(message)
 	if err := store.persistLocked(); err != nil {
 		graph.Messages, graph.Status = graph.Messages[:len(graph.Messages)-1], status
 		graph.Revision, graph.UpdatedAt = revision, updatedAt
@@ -101,24 +113,64 @@ func (store *workGraphStore) externalReviewFinding(
 	return "finding routed to the producers for a remediation pass", nil
 }
 
-func appendExternalReviewComments(body string, comments []gitHubReviewComment) string {
-	if !strings.HasPrefix(body, externalReviewFramePrefix) || !strings.HasSuffix(body, "\n>>>") {
-		return body
+func appendExternalReviewComments(message graphMessage, comments []gitHubReviewComment) (string, []int64, []int64) {
+	if !strings.HasPrefix(message.Body, externalReviewFramePrefix) || !strings.HasSuffix(message.Body, "\n>>>") {
+		return message.Body, message.GitHubReviewCommentIDs, message.GitHubReviewCommentOmittedIDs
 	}
-	inner := strings.TrimSuffix(strings.TrimPrefix(body, externalReviewFramePrefix), "\n>>>")
+	inner := strings.TrimSuffix(strings.TrimPrefix(message.Body, externalReviewFramePrefix), "\n>>>")
+	return appendReviewComments(inner, comments, message.GitHubReviewCommentIDs, message.GitHubReviewCommentOmittedIDs)
+}
+
+func appendReviewComments(inner string, comments []gitHubReviewComment, included, omitted []int64) (string, []int64, []int64) {
+	included, omitted = slices.Clone(included), slices.Clone(omitted)
+	if len(omitted) > 0 {
+		inner = strings.TrimSuffix(inner, reviewCommentOmissionNotice(omitted))
+	}
 	for _, comment := range comments {
-		marker := fmt.Sprintf("Inline comment #%d", comment.ID)
-		if strings.Contains(inner, marker) {
+		if slices.Contains(included, comment.ID) || slices.Contains(omitted, comment.ID) {
 			continue
 		}
 		addition := formatExternalReviewComment(comment)
-		remaining := maxExternalReviewBody - len(inner)
-		if remaining <= 0 {
-			break
+		if len(inner)+len(addition) > maxExternalReviewBody {
+			omitted = append(omitted, comment.ID)
+			continue
 		}
-		inner += truncateUTF8(addition, remaining)
+		inner += addition
+		included = append(included, comment.ID)
 	}
-	return externalReviewFramePrefix + inner + "\n>>>"
+	if len(omitted) > 0 {
+		notice := reviewCommentOmissionNotice(omitted)
+		for len(inner)+len(notice) > maxExternalReviewBody && len(included) > 0 {
+			id := included[len(included)-1]
+			removed := false
+			for _, comment := range comments {
+				if comment.ID != id {
+					continue
+				}
+				addition := formatExternalReviewComment(comment)
+				if strings.HasSuffix(inner, addition) {
+					inner = strings.TrimSuffix(inner, addition)
+					included = included[:len(included)-1]
+					omitted = append(omitted, id)
+					removed = true
+				}
+				break
+			}
+			if !removed {
+				break
+			}
+			notice = reviewCommentOmissionNotice(omitted)
+		}
+		if len(inner)+len(notice) > maxExternalReviewBody {
+			inner = truncateUTF8(inner, maxExternalReviewBody-len(notice))
+		}
+		inner += notice
+	}
+	return externalReviewFramePrefix + inner + "\n>>>", included, omitted
+}
+
+func reviewCommentOmissionNotice(omitted []int64) string {
+	return fmt.Sprintf("\nInline comments omitted due to the aggregate size limit (IDs: %v).", omitted)
 }
 
 func formatExternalReviewComment(comment gitHubReviewComment) string {

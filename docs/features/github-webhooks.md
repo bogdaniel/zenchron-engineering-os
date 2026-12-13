@@ -17,6 +17,7 @@ sequenceDiagram
   participant Deliveries as agent-runs.json.deliveries
   participant Runs as agent-runs.json + events
   participant Policy as Access policy
+  participant Graph as WorkGraph store
   participant Worker as zenchron-worker
   Reviewer->>GH: Submit review "Request changes" on the run's pull request
   GH->>Tunnel: pull_request_review (X-Hub-Signature-256, X-GitHub-Delivery)
@@ -29,6 +30,10 @@ sequenceDiagram
   API->>API: Reviewer must be OWNER, MEMBER, or COLLABORATOR
   API->>Policy: May the user who started the run still touch the repository and the worker?
   API->>Runs: Under one update, re-check the review id; append observation and, when imported, feedback + import id
+  API->>Runs: Retain each bounded inline comment by exact ID; reconcile after either event is saved
+  API->>Policy: Recheck the run creator's current repository and worker access before routing late comments
+  API->>Graph: Update one framed finding with exact included and omitted comment IDs
+  API->>Graph: Reconcile; reset a producer's handoff boundary when the finding was consumed
   API->>Runs: Queue attempt N+1 when eligible (at most 3 attempts)
   API->>Deliveries: Remember the delivery id
   Worker->>API: POST /api/v1/workers/{id}/agent-runs/claim
@@ -69,10 +74,14 @@ sequenceDiagram
   kept as feedback only. Approvals and comment reviews are stored as observations.
 - A review that arrives while an attempt is still running is stored but not imported; `sync-reviews` imports it later.
 - **Inline review comments.** Created comments are bounded to 2,000 bytes each and 20 per review. Trusted comments on
-  the current WorkGraph candidate are held until their parent review is submitted; only comments by the submitting
-  author join a trusted `CHANGES_REQUESTED` finding. The prompt includes each comment's file path and line inside
-  the same untrusted-input frame. Comments by outsiders, on older commits, or on closed, merged, cancelled, or archived
-  graphs route nothing. Edited and deleted inline comments are not imported.
+  the current WorkGraph candidate are retained with exact IDs until their parent review is submitted; whichever event
+  arrives second reconciles the complete stored set. Only comments by the submitting author join a trusted
+  `CHANGES_REQUESTED` finding, and creator repository and worker access is checked again when late comments arrive.
+  The prompt includes each included comment's file path and line inside the same untrusted-input frame. Comments that
+  exceed the finding's aggregate size are listed as omitted by ID, and their IDs remain in the finding record. A late
+  comment updates the existing finding and makes its producers see the update on their next pass. Comments by outsiders,
+  on older commits, or on closed, merged, cancelled, or archived graphs route nothing. Edited and deleted inline
+  comments are not imported.
 - **Check runs.** A completed check run for the run's published commit is stored on the run by name; a later result
   for the same check replaces an earlier one, an earlier one arriving late is ignored, and results for a commit the
   run has replaced are dropped. A conclusion other than success, neutral, or skipped is also written to the run's
