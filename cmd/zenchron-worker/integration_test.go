@@ -99,6 +99,35 @@ func TestIntegrationRunMergesExactCandidatesVerifiesTheCombinationAndPublishesOn
 	}
 }
 
+// An integration run verifies its combination like any run, so it prepares the project's offline npm cache as a
+// producer does: a VM verification installs from that cache, and without it the guest's npm ci fails (#887).
+func TestIntegrationRunPreparesTheOfflineNpmCache(t *testing.T) {
+	harness := newRunHarness(t, "exit 9\n", [][]string{{"true"}})
+	for name, content := range map[string]string{"package.json": `{"name":"fixture","version":"1.0.0"}`,
+		"package-lock.json": emptyLockfile} {
+		if err := os.WriteFile(filepath.Join(harness.repository, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGit(t, harness.repository, "add", ".")
+	runGit(t, harness.repository, "commit", "-q", "-m", "lockfile")
+	// npm is the external tool here: a stand-in records that the cache was prepared.
+	bin, calls := t.TempDir(), filepath.Join(t.TempDir(), "calls")
+	if err := os.WriteFile(filepath.Join(bin, "npm"), []byte("#!/bin/sh\necho \"$*\" >> "+calls+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	harness.command.Merge = []workerapi.MergeInput{harness.candidate(firstCandidateRun, "a.txt", "from a\n")}
+	harness.command.Profile = workerapi.AgentProfile{Provider: "zenchron-merge", Model: "none"}
+	if err := harness.process(); err != nil {
+		t.Fatalf("process integration: %v", err)
+	}
+	recorded, _ := os.ReadFile(calls)
+	if result := harness.lastResult(); result.Status != "succeeded" || !strings.Contains(string(recorded), "ci ") {
+		t.Fatalf("integration result = %s %q; npm calls %q, want the offline cache prepared", result.Status, result.Error, recorded)
+	}
+}
+
 func TestIntegrationRunReportsConflictsAndStaleInputsWithoutCombiningThem(t *testing.T) {
 	harness := newRunHarness(t, "exit 9\n", nil)
 	conflictPath := "release notes.md"

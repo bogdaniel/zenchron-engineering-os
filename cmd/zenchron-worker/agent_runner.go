@@ -335,6 +335,22 @@ func (runner *agentRunner) attempt(
 		result.BaseCommit = base
 	}
 	reporter.emit("status", fmt.Sprintf("Isolated worktree ready on %s from %s", command.Branch, command.BaseBranch))
+	// Integration and publication verify too: a VM verification installs from this offline cache, so every run kind
+	// prepares it, not only a producer (#887).
+	npmCache := filepath.Join(npmCacheRoot(root), project.ID)
+	// The cache root sits beside the worktrees root, which may be in a directory other users can write.
+	for _, directory := range []string{npmCacheRoot(root), npmCache} {
+		if err := ensurePrivateDirectory(directory); err != nil {
+			log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
+			return failed(result, workerapi.TerminationWorkerError, "Refused to start: "+reporter.redactor.clean(err.Error())+".")
+		}
+	}
+	if err := prepareOfflineNpmCache(ctx, project.Path, cmp.Or(result.BaseCommit, command.BaseBranch), npmCache,
+		runner.config.hasVerificationVM(project.Remote)); err != nil {
+		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
+		return failed(result, workerapi.TerminationWorkerError, "Refused to start: "+reporter.redactor.clean(err.Error())+".")
+	}
+	workspace.agentEnvironment = agentEnvironment(worktree, npmCache)
 	if command.PublishOnly {
 		gitCtx, cancelGit := context.WithTimeout(context.WithoutCancel(ctx), runner.limits.gitStage)
 		defer cancelGit()
@@ -372,20 +388,6 @@ func (runner *agentRunner) attempt(
 		return failed(result, workerapi.TerminationWorkerError, "Could not prepare the agent's Git directory.")
 	}
 	defer os.RemoveAll(agentGitDirectory(worktree))
-	npmCache := filepath.Join(npmCacheRoot(root), project.ID)
-	// The cache root sits beside the worktrees root, which may be in a directory other users can write.
-	for _, directory := range []string{npmCacheRoot(root), npmCache} {
-		if err := ensurePrivateDirectory(directory); err != nil {
-			log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
-			return failed(result, workerapi.TerminationWorkerError, "Refused to start: "+reporter.redactor.clean(err.Error())+".")
-		}
-	}
-	if err := prepareOfflineNpmCache(ctx, project.Path, cmp.Or(result.BaseCommit, command.BaseBranch), npmCache,
-		runner.config.hasVerificationVM(project.Remote)); err != nil {
-		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
-		return failed(result, workerapi.TerminationWorkerError, "Refused to start: "+reporter.redactor.clean(err.Error())+".")
-	}
-	workspace.agentEnvironment = agentEnvironment(worktree, npmCache)
 	workspace.readPaths = append(workspace.readPaths, agentGitDirectory(worktree), npmCache)
 	if cached, _ := filepath.Glob(filepath.Join(npmCache, ".zenchron-cached-*")); len(cached) > 0 && nodeInsideConfidentialLocation(workspace.denyPaths) {
 		reporter.emit("status", "Node.js is installed inside a confidential location such as the home directory; "+
