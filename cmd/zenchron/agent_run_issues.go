@@ -316,12 +316,8 @@ func (store *agentRunStore) syncGraphReviews(
 func (store *agentRunStore) findByPullRequest(repository string, number int) (string, bool) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	for id, item := range store.items {
-		if sameRepository(item.Repository, repository) && item.PullRequestNumber == number && number > 0 {
-			return id, true
-		}
-	}
-	return "", false
+	run, found := store.newestRunForPullRequestLocked(repository, number, false)
+	return run.ID, found
 }
 
 func issuePromptSection(item agentRun) string {
