@@ -27,7 +27,9 @@ const externalReviewFramePrefix = "A GitHub reviewer requested changes on the pu
 // The review must name the current integrated candidate (commit is the reviewed commit the event reports); a review of an older commit, of an archived graph, or of a
 // merged or cancelled delivery changes nothing. A review already routed is never routed twice. An error means the
 // finding could not be saved and nothing was routed.
-func (store *workGraphStore) externalReviewFinding(run agentRun, review gitHubReview, commit string) (string, error) {
+func (store *workGraphStore) externalReviewFinding(
+	run agentRun, review gitHubReview, commit string, comments []gitHubReviewComment,
+) (string, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	graph := store.graphs[run.GraphID]
@@ -51,10 +53,24 @@ func (store *workGraphStore) externalReviewFinding(run agentRun, review gitHubRe
 		return "recorded; " + store.historyFullLocked(), nil
 	}
 	title := fmt.Sprintf("GitHub change request %d by %s", review.ID, review.User.Login)
-	for _, message := range graph.Messages {
-		if message.Type == messageFinding && message.Title == title {
+	for index := range graph.Messages {
+		message := &graph.Messages[index]
+		if message.Type != messageFinding || message.Title != title {
+			continue
+		}
+		body := appendExternalReviewComments(message.Body, comments)
+		if body == message.Body {
 			return "recorded; the review was already routed to the producers", nil
 		}
+		previousBody, revision, updatedAt := message.Body, graph.Revision, graph.UpdatedAt
+		message.Body = body
+		graph.Revision, graph.UpdatedAt = graph.Revision+1, time.Now().UTC()
+		if err := store.persistLocked(); err != nil {
+			message.Body = previousBody
+			graph.Revision, graph.UpdatedAt = revision, updatedAt
+			return "", fmt.Errorf("save the review finding: %w", err)
+		}
+		return "inline comments added to the review finding", nil
 	}
 	var producers []string
 	for _, producer := range graph.producers() {
@@ -69,7 +85,11 @@ func (store *workGraphStore) externalReviewFinding(run agentRun, review gitHubRe
 	graph.Revision, graph.UpdatedAt = graph.Revision+1, time.Now().UTC()
 	// The reviewer's text cannot close the frame early.
 	// Escaped, then bounded, so escaping cannot push the closing marker past the message limit.
-	text := truncateUTF8(escapeFrameClose(strings.TrimSpace(review.Body)), maxExternalReviewBody)
+	text := escapeFrameClose(strings.TrimSpace(review.Body))
+	for _, comment := range comments {
+		text += formatExternalReviewComment(comment)
+	}
+	text = truncateUTF8(text, maxExternalReviewBody)
 	body := externalReviewFramePrefix + text + "\n>>>"
 	graph.add(graphMessage{Type: messageFinding, From: "github:" + review.User.Login, To: producers,
 		Commit: commit, Title: title, Body: body, Severity: "high"})
@@ -79,6 +99,43 @@ func (store *workGraphStore) externalReviewFinding(run agentRun, review gitHubRe
 		return "", fmt.Errorf("save the review finding: %w", err)
 	}
 	return "finding routed to the producers for a remediation pass", nil
+}
+
+func appendExternalReviewComments(body string, comments []gitHubReviewComment) string {
+	if !strings.HasPrefix(body, externalReviewFramePrefix) || !strings.HasSuffix(body, "\n>>>") {
+		return body
+	}
+	inner := strings.TrimSuffix(strings.TrimPrefix(body, externalReviewFramePrefix), "\n>>>")
+	for _, comment := range comments {
+		marker := fmt.Sprintf("Inline comment #%d", comment.ID)
+		if strings.Contains(inner, marker) {
+			continue
+		}
+		addition := formatExternalReviewComment(comment)
+		remaining := maxExternalReviewBody - len(inner)
+		if remaining <= 0 {
+			break
+		}
+		inner += truncateUTF8(addition, remaining)
+	}
+	return externalReviewFramePrefix + inner + "\n>>>"
+}
+
+func formatExternalReviewComment(comment gitHubReviewComment) string {
+	return escapeFrameClose(fmt.Sprintf("\nInline comment #%d on %s:%d:\n%s", comment.ID, comment.Path,
+		comment.Line, strings.TrimSpace(comment.Body)))
+}
+
+func (store *workGraphStore) isCurrentExternalReviewCandidate(run agentRun, commit string) bool {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	graph := store.graphs[run.GraphID]
+	if graph == nil || graph.Status == graphCancelled || run.MergeAudit != nil {
+		return false
+	}
+	integrate := graph.integrateUnit()
+	return integrate != nil && integrate.Candidate == commit &&
+		(graph.Status != graphCompleted || store.awaitingMergeLocked(graph))
 }
 
 // awaitingMergeLocked reports whether a completed graph published a pull request that is not merged yet. Its runs

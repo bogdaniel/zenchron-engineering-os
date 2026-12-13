@@ -1,9 +1,10 @@
 # GitHub webhooks: reviews and CI results
 
-GitHub tells the control plane when a review is submitted on a run's pull request and when a check run finishes on
-its commit. A change request from someone who can push to the repository queues a follow-up attempt of the same run,
-on the same branch and pull request, without anyone copying the review into Zenchron. Check results are stored with
-the run as evidence. Nothing is merged, and a failed check never starts work by itself.
+GitHub tells the control plane when a review or inline review comment is submitted on a run's pull request and when a
+check run finishes on its commit. A change request from someone who can push to the repository queues a follow-up
+attempt of the same run, on the same branch and pull request, without anyone copying the review into Zenchron. On a
+WorkGraph pull request, inline comments from that trusted change request join its untrusted finding with file and line.
+Check results are stored with the run as evidence. Nothing is merged, and a failed check never starts work by itself.
 
 ## Feature diagram
 
@@ -19,6 +20,7 @@ sequenceDiagram
   participant Worker as zenchron-worker
   Reviewer->>GH: Submit review "Request changes" on the run's pull request
   GH->>Tunnel: pull_request_review (X-Hub-Signature-256, X-GitHub-Delivery)
+  GH->>Tunnel: pull_request_review_comment (created)
   Tunnel->>API: Forward only /api/v1/github/webhook
   API->>API: HMAC-SHA256 of the raw body with ZENCHRON_GITHUB_WEBHOOK_SECRET
   API->>Deliveries: Delivery id seen before? then answer "duplicate"
@@ -41,7 +43,8 @@ sequenceDiagram
 1. Choose a secret of at least 16 bytes and set `ZENCHRON_GITHUB_WEBHOOK_SECRET` on the control plane. Without it the
    endpoint answers 404.
 2. In the repository or the GitHub App, add a webhook to `<control plane origin>/api/v1/github/webhook` with content
-   type `application/json`, the same secret, and the events **Pull request reviews** and **Check runs**.
+   type `application/json`, the same secret, and the events **Pull request reviews**, **Pull request review comments**,
+   and **Check runs**.
 3. GitHub must be able to reach the webhook endpoint. If using a tunnel, forward only
    `/api/v1/github/webhook`; do not expose the rest of the control plane. A tunnelled control plane needs
    authentication and an access policy. Deliveries can also be replayed by hand with a signed request;
@@ -65,6 +68,11 @@ sequenceDiagram
   nothing is queued. A run started without an access policy has no recorded creator; under a policy its reviews are
   kept as feedback only. Approvals and comment reviews are stored as observations.
 - A review that arrives while an attempt is still running is stored but not imported; `sync-reviews` imports it later.
+- **Inline review comments.** Created comments are bounded to 2,000 bytes each and 20 per review. Trusted comments on
+  the current WorkGraph candidate are held until their parent review is submitted; only comments by the submitting
+  author join a trusted `CHANGES_REQUESTED` finding. The prompt includes each comment's file path and line inside
+  the same untrusted-input frame. Comments by outsiders, on older commits, or on closed, merged, cancelled, or archived
+  graphs route nothing. Edited and deleted inline comments are not imported.
 - **Check runs.** A completed check run for the run's published commit is stored on the run by name; a later result
   for the same check replaces an earlier one, an earlier one arriving late is ignored, and results for a commit the
   run has replaced are dropped. A conclusion other than success, neutral, or skipped is also written to the run's
@@ -79,8 +87,8 @@ sequenceDiagram
 
 ## Verification
 
-- `go test ./cmd/zenchron -run TestWebhook -count=1` uses signed fixtures against the real control-plane handlers and
-  a fake GitHub API: unsigned, wrongly signed, and tampered deliveries; a disabled endpoint; a change request that
+- `go test ./cmd/zenchron -run 'TestWebhook|TestGitHubInlineCommentsJoinTheirTrustedCurrentChangeRequest' -count=1`
+  uses signed fixtures against the real control-plane handlers and a fake GitHub API: unsigned, wrongly signed, and tampered deliveries; a disabled endpoint; a change request that
   queues exactly one follow-up and whose replay changes nothing; the follow-up prompt and the new commit on the same
   pull request; a stale review of the previous commit; the three-attempt limit; reviews for another repository, pull
   request, branch, or commit and from outsiders; approvals and comments; failed, out-of-order, foreign, and rerun
