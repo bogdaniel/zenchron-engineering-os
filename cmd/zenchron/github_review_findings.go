@@ -89,27 +89,30 @@ func (store *workGraphStore) externalReviewFinding(run agentRun, review gitHubRe
 // externalReviewCommentFinding appends one immutable, review-linked finding for an inline GitHub comment.
 func (store *workGraphStore) externalReviewCommentFinding(
 	run agentRun, review runReview, commentID int64, path string, line int, body string,
-) (string, error) {
+) (string, bool, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	graph := store.graphs[run.GraphID]
 	if graph == nil {
-		return "recorded; the WorkGraph is archived, so plan a new revision to address the review", nil
+		return "recorded; the WorkGraph is archived, so plan a new revision to address the review", false, nil
 	}
 	integrate := graph.integrateUnit()
 	switch {
 	case graph.Status == graphCancelled:
-		return "recorded; the WorkGraph was cancelled", nil
+		return "recorded; the WorkGraph was cancelled", false, nil
 	case run.MergeAudit != nil:
-		return "recorded; the pull request was already merged", nil
+		return "recorded; the pull request was already merged", false, nil
 	case integrate == nil || integrate.Candidate != review.CommitSHA:
-		return "recorded; the comment names an older candidate than the current one", nil
+		return "recorded; the comment names an older candidate than the current one", false, nil
 	case graph.Status == graphCompleted && !store.awaitingMergeLocked(graph):
-		return "recorded; the WorkGraph's runs were archived, so plan a new revision to address the review", nil
+		return "recorded; the WorkGraph's runs were archived, so plan a new revision to address the review", false, nil
+	case graph.Status == graphCompleted && store.historyFullLocked() != "":
+		// #743: a reopened graph grows again, so it needs the room every changing graph keeps.
+		return "recorded; " + store.historyFullLocked(), true, nil
 	case len(graph.Messages) >= maxGraphMessages:
-		return "recorded; the WorkGraph reached its message limit", nil
+		return "recorded; the WorkGraph reached its message limit", false, nil
 	case len(path) == 0 || len(path) > maxMessageFile || line < 1 || commentID < 1 || strings.TrimSpace(body) == "":
-		return "ignored: invalid review comment", nil
+		return "ignored: invalid review comment", false, nil
 	}
 	title := fmt.Sprintf("GitHub change request %d by %s", review.ID, review.Author)
 	commentTitlePrefix := title + " inline comment #"
@@ -119,12 +122,12 @@ func (store *workGraphStore) externalReviewCommentFinding(
 			continue
 		}
 		if message.Title == fmt.Sprintf("%s%d", commentTitlePrefix, commentID) {
-			return "recorded; the inline comment was already routed to the producers", nil
+			return "recorded; the inline comment was already routed to the producers", false, nil
 		}
 		count++
 	}
 	if count >= maxExternalReviewComments {
-		return "recorded; the review reached its inline comment limit", nil
+		return "recorded; the review reached its inline comment limit", false, nil
 	}
 	var producers []string
 	for _, producer := range graph.producers() {
@@ -143,9 +146,9 @@ func (store *workGraphStore) externalReviewCommentFinding(
 		graph.Messages = graph.Messages[:len(graph.Messages)-1]
 		graph.Status = status
 		graph.Revision, graph.UpdatedAt = revision, updatedAt
-		return "", fmt.Errorf("save the inline review finding: %w", err)
+		return "", false, fmt.Errorf("save the inline review finding: %w", err)
 	}
-	return "finding routed to the producers for a remediation pass", nil
+	return "finding routed to the producers for a remediation pass", false, nil
 }
 
 // awaitingMergeLocked reports whether a completed graph published a pull request that is not merged yet. Its runs
