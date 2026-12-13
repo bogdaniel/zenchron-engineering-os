@@ -217,7 +217,7 @@ func (graph *workGraph) inbox(unit *workUnit, withHandoffs bool) string {
 		case !slices.Contains(message.To, unit.Key):
 		case message.Type == messageDecisionResolution:
 			fmt.Fprintf(&inbox, "\nDecision by %s: %s\nThis decision stands; work with it and do not ask again.\n", message.By, message.Body)
-		case message.Type == messageFinding && index >= unit.HandoffAt && unit.Kind != unitProduce:
+		case message.Type == messageFinding && !message.ReviewCommentWithdrawn && index >= unit.HandoffAt && unit.Kind != unitProduce:
 			inbox.WriteString(findingLine(index, message))
 		}
 	}
@@ -231,7 +231,7 @@ func (graph *workGraph) inbox(unit *workUnit, withHandoffs bool) string {
 func (graph *workGraph) openFindings(unit *workUnit) string {
 	var findings strings.Builder
 	for index, message := range graph.Messages {
-		if message.Type == messageFinding && index >= unit.HandoffAt && slices.Contains(message.To, unit.Key) {
+		if message.Type == messageFinding && !message.ReviewCommentWithdrawn && index >= unit.HandoffAt && slices.Contains(message.To, unit.Key) {
 			findings.WriteString(findingLine(index, message))
 		}
 	}
