@@ -438,7 +438,9 @@ sequenceDiagram
 - No round opens a second pull request. Publication is refused with 409 when the pull request is closed or merged, no
   longer comes from its run branch, or shows a commit other than `delivery_head` (changed outside Zenchron); a push
   GitHub does not show yet is a retryable publication failure. Bringing in a newer main stays a governed recovery or
-  re-plan. Lookups by pull request number (review intake, delegated merge) resolve to the newest run on it.
+  re-plan. Lookups by pull request number (review intake, delegated merge) resolve to the newest run on it, and review
+  admission (webhook and `sync-reviews`) checks the pull request's branch against the delivery's branch, so a further
+  change request on the updated head is admitted and remediated on the same pull request.
 
 ### Decisions
 
@@ -497,7 +499,7 @@ Focused Go tests, through the HTTP API with a fake GitHub (`go test ./cmd/zenchr
 | `TestDecisionRequestBlocksItsUnitUntilAPersonResolvesIt`, `TestOnlyAnAuthorizedPersonCanResolveADecision` | Durable decisions, resume, and who may resolve; `TestConflictingFindingsAskAPersonInsteadOfSpendingAttempts` also checks that a delegate (`as_delegate`) or an unauthenticated remote caller is refused with 403 |
 | `TestCancellingAGraphStopsItsRunsAndFailedUnitsBlockTheirDependents`, `TestCancelledGraphFollowsItsRunningRunUntilItStops` | Cancellation and failure propagation |
 | `TestPublicationPassIsBoundToTheReviewedCommitAndAFailedPushIsRetried` | Only the reviewed commit is published; a failed push is retried |
-| `TestRemediationUpdatesTheReviewedPullRequest`, `TestRemediationRefusesAPullRequestItMayNoLongerUpdate`, `TestPublishOnlyPushesToTheDeliveryBranch` (worker) | #988: change request → remediation → integration from the delivery head → review → publication pushes to the same branch and records the same pull request, with one creation; a worker without `publish_branch` is not given it; an unshown push is retried; an externally changed, closed or merged pull request is refused and nothing new is opened |
+| `TestRemediationUpdatesTheReviewedPullRequest`, `TestASecondChangeRequestOnTheUpdatedPullRequestIsRemediatedOnIt`, `TestRemediationRefusesAPullRequestItMayNoLongerUpdate`, `TestPublishOnlyPushesToTheDeliveryBranch` (worker) | #988: change request → remediation → integration from the delivery head → review → publication pushes to the same branch and records the same pull request, with one creation; a worker without `publish_branch` is not given it; an unshown push is retried; an externally changed, closed or merged pull request is refused and nothing new is opened |
 | `TestAdoptedReviewRunDoesNotInheritTheVerdictOfTheRoundBeforeIt` | A verdict from before a crash cannot approve a newer candidate |
 | `TestPlanHistoryIsBoundedAndAPlanNeedsAProducer`, `TestPlansAndGraphsNeedTheRepositoryGrantNotOnlyTheObjective` | Bounded plan history; repository grant on every plan and graph read |
 | `TestRecoveryPlanReusesAcceptedProducersAndRerunsTheRest`, `TestRecoveryPlanDoesNotReuseCandidatesOfAStaleRequirement` | A failed graph's recovery plan admits the accepted producer by `from_run` and re-runs the failed producer, reviews and integration; an active graph gets 409, a caller without the repository grant 404; the proposal is accepted by the normal propose path; a changed requirement revision reuses nothing (#279) |
