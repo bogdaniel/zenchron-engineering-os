@@ -97,9 +97,6 @@ func acceptance(repository, commit string, item benchmark.CaseFile) (benchmark.A
 	if err := item.WriteHiddenTests(dir); err != nil {
 		return benchmark.Acceptance{}, err
 	}
-	if err := requireHiddenTestsSelected(dir, item); err != nil {
-		return benchmark.Acceptance{}, err
-	}
 	output, err := command(dir, "gofmt", "-l", ".")
 	if err != nil || len(strings.TrimSpace(string(output))) > 0 {
 		return benchmark.Acceptance{Output: "gofmt -l: " + string(output)}, nil
@@ -108,6 +105,10 @@ func acceptance(repository, commit string, item benchmark.CaseFile) (benchmark.A
 		if output, err := command(dir, "go", args...); err != nil {
 			return benchmark.Acceptance{Output: "go " + strings.Join(args, " ") + ": " + string(output)}, nil
 		}
+	}
+	// Only a pass needs proof that the hidden tests ran; go test passing means every package loaded.
+	if err := requireHiddenTestsSelected(dir, item); err != nil {
+		return benchmark.Acceptance{}, err
 	}
 	return benchmark.Acceptance{Passed: true}, nil
 }

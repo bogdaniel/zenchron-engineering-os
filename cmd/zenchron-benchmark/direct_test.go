@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -60,5 +61,28 @@ func TestAcceptanceRefusesHiddenTestsTheToolchainIgnores(t *testing.T) {
 	}
 	if outcome, err := acceptance(repository, base, item); err == nil {
 		t.Fatalf("acceptance = %+v, want an error naming the ignored test", outcome)
+	}
+}
+
+// A candidate whose packages do not load fails acceptance; it does not abort the benchmark run.
+func TestAcceptanceRecordsABrokenCandidateAsFailed(t *testing.T) {
+	item, err := benchmark.ReadCaseFile(filepath.Join("..", "..", "benchmarks", "cases-v1", "small-fix.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repository := filepath.Join(t.TempDir(), "repo")
+	if _, err := freshRepository(filepath.Join("..", "..", "benchmarks", "fixtures", "shop-v1"), repository); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repository, "pricing", "zz.go"), []byte("package other\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	candidate, err := commitAll(repository, "broken")
+	if err != nil {
+		t.Fatal(err)
+	}
+	outcome, err := acceptance(repository, candidate, item)
+	if err != nil || outcome.Passed {
+		t.Fatalf("acceptance = %+v, %v; want a recorded failure", outcome, err)
 	}
 }
