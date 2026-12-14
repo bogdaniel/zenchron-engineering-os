@@ -221,15 +221,24 @@ func (store *pullRequestObservationStore) reconcile(ctx context.Context) {
 // is online, and pins the GitHub ID of a repository entering scope.
 func (store *pullRequestObservationStore) refreshScope(ctx context.Context, tick *observationTick) {
 	linked := store.products.linkedProjects()
+	for projectID, remote := range linked {
+		if remote == "" {
+			remote, _ = store.runs.registry.repositoryOf(projectID)
+		}
+		linked[projectID] = strings.ToLower(remote)
+	}
 	store.mu.Lock()
 	current := maps.Clone(store.repositories)
 	store.mu.Unlock()
 	next := map[string]observedRepository{}
 	covered := map[string]bool{}
 	for remote, repository := range current {
+		// A project leaves a repository when it is unlinked or now resolves to another remote; one that resolves to no
+		// remote (its worker is gone) stays. ponytail: a project linked by an alias of the covering remote (a renamed
+		// repository) is resolved again every tick for one call; record the linked remote per project if that shows.
 		repository.ProjectIDs = slices.DeleteFunc(slices.Clone(repository.ProjectIDs), func(id string) bool {
-			_, kept := linked[id]
-			return !kept
+			want, kept := linked[id]
+			return !kept || (want != "" && want != remote)
 		})
 		if len(repository.ProjectIDs) == 0 {
 			continue
@@ -244,10 +253,6 @@ func (store *pullRequestObservationStore) refreshScope(ctx context.Context, tick
 			continue
 		}
 		remote := linked[projectID]
-		if remote == "" {
-			remote, _ = store.runs.registry.repositoryOf(projectID)
-		}
-		remote = strings.ToLower(remote)
 		owner, name, isGitHub := githubRepositoryParts(remote)
 		if !isGitHub {
 			continue
@@ -286,6 +291,9 @@ func (store *pullRequestObservationStore) refreshScope(ctx context.Context, tick
 	items := maps.Clone(store.items)
 	for remote, repository := range store.repositories {
 		if _, kept := next[remote]; kept {
+			continue
+		}
+		if remoteWithGitHubID(next, repository.GitHubID) != "" {
 			continue
 		}
 		prefix := strconv.FormatInt(repository.GitHubID, 10) + "/"

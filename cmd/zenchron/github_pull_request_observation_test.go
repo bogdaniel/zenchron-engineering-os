@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +21,7 @@ const (
 	observedProduct  = "fedcba9876543210fedcba9876543210"
 	observedRemote   = "github.com/acme/widget"
 	observedGitHubID = 42
+	otherGitHubID    = 77
 )
 
 func sha(character string) string { return strings.Repeat(character, 40) }
@@ -34,6 +37,7 @@ type fakeObservedPull struct {
 type observationGitHub struct {
 	mu         sync.Mutex
 	repoID     int64
+	otherID    int64
 	pullRepoID int64
 	pulls      []fakeObservedPull
 	finished   map[int]string
@@ -50,6 +54,11 @@ func mergeBaseOf(head string) string { return "d" + head[1:] }
 func (fake *observationGitHub) serve(w http.ResponseWriter, r *http.Request) {
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
+	if r.URL.Path == "/repos/acme/other" {
+		fake.calls["repository"]++
+		_ = json.NewEncoder(w).Encode(map[string]int64{"id": fake.otherID})
+		return
+	}
 	path := strings.TrimPrefix(r.URL.Path, "/repos/acme/widget")
 	switch {
 	case path == "":
@@ -124,7 +133,7 @@ type observationHarness struct {
 
 func newObservationHarness(t *testing.T) *observationHarness {
 	t.Helper()
-	fake := &observationGitHub{repoID: observedGitHubID, pullRepoID: observedGitHubID, finished: map[int]string{},
+	fake := &observationGitHub{repoID: observedGitHubID, otherID: otherGitHubID, pullRepoID: observedGitHubID, finished: map[int]string{},
 		branches: map[string]string{"main": sha("a")}, oversized: map[string]bool{}, unrelated: map[string]bool{},
 		calls: map[string]int{}}
 	server := httptest.NewServer(http.HandlerFunc(fake.serve))
@@ -516,6 +525,39 @@ func TestObservationScopeFollowsProductLinksNotWorkerLiveness(t *testing.T) {
 	}
 	if _, found := harness.item(1); found {
 		t.Fatal("records of an unlinked repository were kept")
+	}
+}
+
+func TestObservationScopeFollowsARelinkedProject(t *testing.T) {
+	harness := newObservationHarness(t)
+	harness.setPulls(fakeObservedPull{number: 1, head: sha("b"), target: "main"})
+	harness.tick()
+	relinked := harness.products.items[observedProduct]
+	relinked.AccessRepositories = map[string]string{observedProject: "github.com/acme/other"}
+	harness.products.items[observedProduct] = relinked
+	harness.tick()
+	harness.store.mu.Lock()
+	repositories := maps.Clone(harness.store.repositories)
+	harness.store.mu.Unlock()
+	other, observed := repositories["github.com/acme/other"]
+	if _, stale := repositories[observedRemote]; stale || !observed || other.GitHubID != otherGitHubID ||
+		!slices.Equal(other.ProjectIDs, []string{observedProject}) {
+		t.Fatalf("scope after relink = %#v", repositories)
+	}
+}
+
+func TestObservationKeepsRecordsWhenAProjectIsRelinkedToAnAlias(t *testing.T) {
+	harness := newObservationHarness(t)
+	harness.setPulls(fakeObservedPull{number: 1, head: sha("b"), target: "main"})
+	harness.tick()
+	// acme/other is the same GitHub repository under an old name, so its records must survive the move.
+	harness.withFake(func(fake *observationGitHub) { fake.otherID = observedGitHubID })
+	relinked := harness.products.items[observedProduct]
+	relinked.AccessRepositories = map[string]string{observedProject: "github.com/acme/other"}
+	harness.products.items[observedProduct] = relinked
+	harness.tick()
+	if _, found := harness.item(1); !found {
+		t.Fatal("records of a repository still in scope under another remote were deleted")
 	}
 }
 

@@ -37,8 +37,11 @@ sequenceDiagram
   repository comes from the link record (`access_repositories`) or, failing that, from any registered worker,
   online or not. Once in scope the repository stays in scope until no active product links its projects, so a worker
   going offline or a control-plane restart does not stop observation. Records of a repository that leaves scope are
-  deleted. Repositories are keyed by lowercase `github.com/owner/name`; two spellings, or two remotes with one GitHub
-  ID, are observed once.
+  deleted. A project whose link now resolves to another remote leaves its old repository and is resolved again, so a
+  relink moves observation without an unlink; a project that resolves to no remote (its worker is gone) stays where it
+  is. Repositories are keyed by lowercase `github.com/owner/name`; two spellings, or two remotes with one GitHub ID,
+  are observed once, and records are kept while their GitHub ID stays in scope under any remote. A project linked by
+  an old name of the repository that covers it is resolved again each tick, for one call of the budget.
 - **Repository identity.** The GitHub repository ID is pinned with `repositoryID()` when the repository enters scope.
   Every listed pull request, and every pull request read to infer a closure, must target that ID; otherwise the
   repository records an error and no record of it is closed or merged, even when its open list is empty.
@@ -64,8 +67,9 @@ sequenceDiagram
 - **Closure.** A stored open pull request missing from the open list is read once with `GET /pulls/{n}` and recorded
   closed or merged, only when the list was complete and within the budget. An incomplete list (more than 5 pages, or the
   budget spent while listing) never closes anything.
-- **Budget and deadline.** Every GitHub request of a tick spends from one budget of 30 calls (at most 1,800 an hour of
-  the shared quota); a tick also stops after 30 s. A change the budget cannot pay for stays pending until a later tick.
+- **Budget and deadline.** Every REST request of a tick spends from one budget of 30 calls (at most 1,800 an hour of
+  the shared quota); a tick also stops after 30 s. With GitHub App authentication, minting an installation token is not
+  counted: the token is cached until a minute before it expires, so this adds at most one request about once an hour. A change the budget cannot pay for stays pending until a later tick.
   Each tick starts at the next repository, and pull requests whose last resolution failed go last, so neither one
   repository nor one failing pull request starves the others. There are no conditional requests and no `Retry-After`
   handling.
@@ -112,5 +116,6 @@ sequenceDiagram
   head reads, and refusal of each incomplete fact.
 - `go test ./cmd/zenchron -run TestObservation -count=1`: first observation, coalescing, head and base changes,
   every transition, delivery only for published runs, per-PR error isolation (oversized and 404 compare), 401/403/500
-  keeping records, no closure from an incomplete list, changed repository ID, the per-tick call budget, scope
-  independent of worker liveness, no calls without auth, restart, corrupt state, the item cap and the state size bound.
+  keeping records, no closure from an incomplete list, changed repository ID (on a listed pull request and on a closure
+  read with an empty list), the per-tick call budget, scope independent of worker liveness, scope following a relink
+  and keeping records under an alias of the same repository, no calls without auth, restart, corrupt state, the item cap and the state size bound.
