@@ -51,8 +51,9 @@ flowchart LR
   acceptance; a hidden file that declares its own `TestMain` is refused (#970). This is a benchmark test-discovery
   control that catches hidden tests that did not really run, not an adversarial oracle: candidate code shares the
   test process, so code that reads the evidence variable can write the file itself.
-- `benchmarks/final_review.py` removes any earlier file at its output path before it runs and always writes this
-  attempt's outcome: `"outcome": "reviewed"` with the review, or `"outcome": "failed"` with the error and no review.
+- `benchmarks/final_review.py` moves any earlier file at its output path aside, to `<out>.<n>.previous` with the next
+  free `n`, before any setup that can fail (reading the case or the prompt, cloning), and always writes this
+  attempt's outcome, a setup failure included: `"outcome": "reviewed"` with the review, or `"outcome": "failed"` with the error and no review.
   It needs a complete successful Claude Code envelope whose result is exactly one JSON verdict, and it refuses a
   verdict that contradicts its findings: the prompt asks for `block` exactly when a high or medium finding exists. The
   18 recorded 2026-12-11 final reviews all satisfy that rule (#962). Run its checks with

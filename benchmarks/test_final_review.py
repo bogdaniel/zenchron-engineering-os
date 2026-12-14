@@ -95,6 +95,39 @@ class FinalReviewTest(unittest.TestCase):
             self.assertNotIn("review", record, name)
             self.assertTrue(record["error"], name)
 
+    def review_case(self, case):
+        env = dict(os.environ, PATH=self.bin + os.pathsep + os.environ["PATH"])
+        return subprocess.run([sys.executable, SCRIPT, case, "direct", "1", self.repo, self.commit, self.commit,
+                               self.out], env=env, capture_output=True, text=True)
+
+    # A setup failure (here an unreadable case) is this attempt's failure: the earlier verdict leaves the output path
+    # and is kept beside it as a previous attempt.
+    def test_setup_failure_replaces_the_previous_review_and_keeps_it_aside(self):
+        accept = json.dumps({"verdict": "accept", "findings": []})
+        first = self.review(self.envelope(accept))
+        self.assertEqual(first.returncode, 0, first.stderr)
+        run = self.review_case("no-such-case")
+        self.assertNotEqual(run.returncode, 0)
+        record = self.recorded()
+        self.assertEqual(record["outcome"], "failed")
+        self.assertNotIn("review", record)
+        self.assertTrue(record["error"])
+        with open(self.out + ".1.previous") as handle:
+            self.assertEqual(json.load(handle)["review"]["verdict"], "accept")
+
+    # Every earlier attempt is kept, in order, whatever the next attempt's outcome.
+    def test_reviewer_failure_keeps_every_previous_attempt(self):
+        accept = json.dumps({"verdict": "accept", "findings": []})
+        self.assertEqual(self.review(self.envelope(accept)).returncode, 0)
+        self.assertNotEqual(self.review("garbage").returncode, 0)
+        self.assertNotEqual(self.review("garbage").returncode, 0)
+        self.assertEqual(self.recorded()["outcome"], "failed")
+        outcomes = []
+        for index in (1, 2):
+            with open("%s.%d.previous" % (self.out, index)) as handle:
+                outcomes.append(json.load(handle)["outcome"])
+        self.assertEqual(outcomes, ["reviewed", "failed"])
+
 
 if __name__ == "__main__":
     unittest.main()
