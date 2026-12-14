@@ -8,7 +8,8 @@ mod review;
 mod subject;
 
 pub use review::{
-    Classification, Decision, Finding, ReviewError, ReviewInput, Role, Severity, Verdict, decide,
+    Classification, Decision, Evidence, EvidenceKind, Finding, ReviewError, ReviewInput, Role,
+    Severity, Verdict, decide,
 };
 pub use subject::{
     Commit, Observation, RepositoryId, ReviewSubject, Revision, SubjectError, SubjectMode,

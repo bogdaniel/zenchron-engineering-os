@@ -1,7 +1,8 @@
 //! Deterministic reconciliation of findings from independent review roles (#1022, #1041).
 //!
 //! Pure: the host admits findings, verifies evidence receipts against the exact subject and persists everything.
-//! This module only decides what the admitted facts mean. No vote and no last writer can clear a confirmed defect.
+//! This module only decides what the admitted facts mean. No vote, no last writer and no reviewer assertion can clear
+//! a confirmed defect: only a re-executed check on the current head can.
 
 use std::collections::BTreeMap;
 
@@ -39,15 +40,31 @@ pub enum Classification {
     NoCounterexampleFound,
 }
 
+/// What kind of receipt backs a claim. The host verifies the receipt against the exact subject before admitting it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EvidenceKind {
+    /// An independent machine executor ran a reproduction or test against this exact subject.
+    IndependentExecution,
+    /// A checkable static demonstration, verified by the host.
+    StaticProof,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Evidence {
+    pub receipt: String,
+    pub kind: EvidenceKind,
+}
+
 /// One admitted report. `id` is the stable finding lineage the host assigns, so the same defect keeps its id across
-/// roles, heads and restarts. `evidence` names a receipt the host verified against the current subject.
+/// roles, heads and restarts. Findings in `ReviewInput::findings` must carry evidence for the current head only; the
+/// host puts earlier heads' findings in `carried`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
     pub id: String,
     pub role: Role,
     pub severity: Severity,
     pub claimed: Classification,
-    pub evidence: Option<String>,
+    pub evidence: Option<Evidence>,
 }
 
 /// Facts the host supplies for one decision. `carried` are unresolved findings from earlier heads of the same subject.
@@ -58,15 +75,15 @@ pub struct ReviewInput<'a> {
     pub completed_roles: &'a [Role],
     pub findings: &'a [Finding],
     pub carried: &'a [Finding],
-    /// An unverified finding at or above this severity blocks pending investigation (host policy).
-    pub unverified_blocks_at: Severity,
+    /// An unverified or untested finding at or above this severity blocks pending investigation (host policy).
+    pub unknown_blocks_at: Severity,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
     Approve,
     RequestChanges,
-    /// Advisory only: the subject cannot be approved, for example a merged revision.
+    /// Advisory only: the subject cannot be approved, for example a merged revision. `blocking` still lists defects.
     Comment,
     /// A required role did not complete. Never an approval.
     Inconclusive,
@@ -88,22 +105,29 @@ pub struct Decision {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReviewError {
     InvalidFindingId,
+    /// No role is required, so nothing would have to run before approval.
+    NoRequiredRoles,
 }
 
-/// The classification the evidence supports. A claim of proof without an admitted receipt is only unverified.
-fn effective(finding: &Finding) -> Classification {
+/// The classification the evidence supports, or `None` when a claim of no defect has no machine evidence. A defect
+/// claimed without its required kind of receipt is only unverified: a reviewer's word is not a machine fact.
+fn effective(finding: &Finding) -> Option<Classification> {
+    let kind = finding.evidence.as_ref().map(|e| e.kind);
+    let executed = kind == Some(EvidenceKind::IndependentExecution);
     match finding.claimed {
-        Classification::Confirmed | Classification::Proven | Classification::Disproven
-            if finding.evidence.is_none() =>
-        {
-            Classification::Unverified
-        }
-        claimed => claimed,
+        Classification::Confirmed if !executed => Some(Classification::Unverified),
+        Classification::Proven if kind.is_none() => Some(Classification::Unverified),
+        // Only re-running the check can disprove a defect; an assertion that it is gone is ignored.
+        Classification::Disproven if !executed => None,
+        claimed => Some(claimed),
     }
 }
 
 /// Reconciles every admitted finding for the subject into one decision.
 pub fn decide(input: &ReviewInput<'_>) -> Result<Decision, ReviewError> {
+    if input.required_roles.is_empty() {
+        return Err(ReviewError::NoRequiredRoles);
+    }
     let all = input.carried.iter().chain(input.findings);
     if all.clone().any(|f| !is_valid_identifier(&f.id)) {
         return Err(ReviewError::InvalidFindingId);
@@ -121,7 +145,7 @@ pub fn decide(input: &ReviewInput<'_>) -> Result<Decision, ReviewError> {
             .unwrap_or_default();
         if !current
             .iter()
-            .any(|f| effective(f) == Classification::Disproven)
+            .any(|f| effective(f) == Some(Classification::Disproven))
         {
             groups.entry(&finding.id).or_default().push(finding);
         }
@@ -135,7 +159,7 @@ pub fn decide(input: &ReviewInput<'_>) -> Result<Decision, ReviewError> {
         reporters: BTreeMap::new(),
     };
     for (id, reports) in &groups {
-        classify_group(id, reports, input.unverified_blocks_at, &mut decision);
+        classify_group(id, reports, input.unknown_blocks_at, &mut decision);
         let mut roles: Vec<Role> = reports.iter().map(|f| f.role).collect();
         roles.sort();
         roles.dedup();
@@ -160,16 +184,19 @@ fn missing_roles(input: &ReviewInput<'_>) -> Vec<Role> {
 fn classify_group(
     id: &str,
     reports: &[&Finding],
-    unverified_blocks_at: Severity,
+    unknown_blocks_at: Severity,
     decision: &mut Decision,
 ) {
-    let has = |class: Classification| reports.iter().any(|f| effective(f) == class);
+    let has = |class: Classification| reports.iter().any(|f| effective(f) == Some(class));
+    if has(Classification::ExternalAssumption) {
+        decision.assumptions.push(id.to_owned());
+    }
     let defect_shown = has(Classification::Confirmed) || has(Classification::Proven);
     if defect_shown && has(Classification::Disproven) {
         decision.contradictions.push(id.to_owned());
         return;
     }
-    // Evidence that the defect does not hold on this subject resolves every unproven report of it.
+    // A re-executed check showing the defect does not hold on this subject resolves every unproven report of it.
     if has(Classification::Disproven) {
         return;
     }
@@ -178,19 +205,22 @@ fn classify_group(
         .map(|f| f.severity)
         .max()
         .unwrap_or(Severity::Low);
+    let unknown = has(Classification::Unverified) || has(Classification::NotTested);
     let blocks = if defect_shown {
         severity >= Severity::Medium
     } else {
-        has(Classification::Unverified) && severity >= unverified_blocks_at
+        unknown && severity >= unknown_blocks_at
     };
     if blocks {
         decision.blocking.push(id.to_owned());
-    } else if has(Classification::ExternalAssumption) {
-        decision.assumptions.push(id.to_owned());
     }
 }
 
 fn verdict(subject: &ReviewSubject, decision: &Decision) -> Verdict {
+    // A merged revision gets advisory output only; its blocking list becomes defect reports, not a review verdict.
+    if !subject.can_be_approved() {
+        return Verdict::Comment;
+    }
     if !decision.blocking.is_empty() {
         return Verdict::RequestChanges;
     }
@@ -199,9 +229,6 @@ fn verdict(subject: &ReviewSubject, decision: &Decision) -> Verdict {
     }
     if !decision.missing_roles.is_empty() {
         return Verdict::Inconclusive;
-    }
-    if !subject.can_be_approved() {
-        return Verdict::Comment;
     }
     Verdict::Approve
 }
