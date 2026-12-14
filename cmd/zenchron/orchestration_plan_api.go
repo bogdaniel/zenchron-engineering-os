@@ -440,6 +440,16 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 		http.Error(w, problem, http.StatusConflict)
 		return
 	}
+	var recovered *workGraph
+	if plan.RecoversGraphID != "" {
+		// #992: a recovery continues one failed or cancelled graph of the same objective, and nothing else.
+		if recovered = store.findGraphLocked(plan.RecoversGraphID); recovered == nil || recovered.ObjectiveID != item.ID ||
+			recovered.Status != graphFailed && recovered.Status != graphCancelled {
+			store.mu.Unlock()
+			http.Error(w, "the plan recovers a work graph that is not a failed or cancelled graph of this objective", http.StatusConflict)
+			return
+		}
+	}
 	baseCommit := ""
 	if plan.Repository != "" {
 		var verdict sourceVerdict
@@ -465,6 +475,12 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 	for _, unit := range plan.Units {
 		graph.Units = append(graph.Units, workUnit{planUnit: unit, AgentName: profiles[unit.AgentID].Name,
 			State: unitWaiting, RunIDs: []string{}})
+	}
+	if recovered != nil {
+		graph.RecoversGraphID = recovered.ID
+		for _, finding := range carriedFindings(recovered, graph) {
+			graph.add(finding)
+		}
 	}
 	for index := range plans {
 		if plans[index].Status == planApproved {
