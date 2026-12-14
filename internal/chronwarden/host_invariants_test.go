@@ -93,6 +93,10 @@ func TestDecideRejectsVerdictsTheRequestForbids(t *testing.T) {
 		"contradiction never sent":         {review(race, nil), "verdict escalate\ncontradiction ghost\n"},
 		"assumption never sent":            {retro, "verdict comment\nassumption ghost\n"},
 		"carried blocker silently dropped": {review(nil, carried), "verdict approve\n"},
+		"contested disproof clears a carried obligation": {review([]Finding{
+			executedFinding("leak", "refutation", "high", "confirmed", "h2a"),
+			executedFinding("leak", "independent-test", "high", "disproven", "h2b"),
+		}, carried), "verdict escalate\ncontradiction leak\n"},
 	} {
 		if got, err := decideWith(t, test.review, test.body); err == nil {
 			t.Errorf("%s: accepted %+v", name, got)

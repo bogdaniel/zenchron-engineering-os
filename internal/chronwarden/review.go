@@ -233,18 +233,22 @@ func (review Review) admits(decision Decision) error {
 		}
 	}
 	for _, obligation := range review.Carried {
-		if !review.reExecutedDisproof(obligation.ID) && !slices.Contains(decision.Blocking, obligation.ID) &&
-			!slices.Contains(decision.Contradictions, obligation.ID) {
-			return fmt.Errorf("chronwarden: carried obligation %q vanished without a re-executed disproof", obligation.ID)
+		if !review.clears(obligation.ID) && !slices.Contains(decision.Blocking, obligation.ID) {
+			return fmt.Errorf("chronwarden: carried obligation %q left blocking without an uncontested disproof", obligation.ID)
 		}
 	}
 	return nil
 }
 
-// reExecutedDisproof reports whether this head sent an execution-backed
-// disproof of id, the only thing that may clear a carried obligation.
-func (review Review) reExecutedDisproof(id string) bool {
-	return slices.ContainsFunc(review.Findings, func(f Finding) bool {
-		return f.ID == id && f.Classification == "disproven" && f.EvidenceKind == "execution"
-	})
+// clears reports whether this head sent an execution-backed disproof of id
+// that no current finding contests: the only thing that may clear a carried
+// obligation. A confirmed claim counts only with execution evidence and a
+// proven one with any evidence, as in the core.
+func (review Review) clears(id string) bool {
+	has := func(class, kind string) bool {
+		return slices.ContainsFunc(review.Findings, func(f Finding) bool {
+			return f.ID == id && f.Classification == class && (kind == "" && f.EvidenceKind != "" || f.EvidenceKind == kind)
+		})
+	}
+	return has("disproven", "execution") && !has("confirmed", "execution") && !has("proven", "")
 }
