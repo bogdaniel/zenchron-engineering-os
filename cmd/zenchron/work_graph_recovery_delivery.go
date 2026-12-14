@@ -77,3 +77,46 @@ func (store *workGraphStore) deliveryOfLocked(graph *workGraph, runs map[string]
 func (delivery graphDelivery) headInput() workerapi.MergeInput {
 	return workerapi.MergeInput{Branch: delivery.head.Branch, Commit: delivery.head.CommitSHA}
 }
+
+// recoveryProblemLocked refuses a recovery that would not continue the newest state of its delivery (#992): the
+// recovered graph must be a failed or cancelled graph of the objective that no other graph already recovers, so a
+// second recovery cannot fall back to a stale delivery head or drop the first recovery's findings. A producer the plan
+// reuses through from_run may not be one a carried finding addresses: admitting its older candidate would count the
+// finding as resolved. It sets recovered when the recovery is allowed. It requires the graph lock.
+func (store *workGraphStore) recoveryProblemLocked(objectiveID string, plan planProposal, recovered **workGraph) string {
+	graph := store.findGraphLocked(plan.RecoversGraphID)
+	if graph == nil || graph.ObjectiveID != objectiveID || graph.Status != graphFailed && graph.Status != graphCancelled {
+		return "the plan recovers a work graph that is not a failed or cancelled graph of this objective"
+	}
+	if successor := store.successorLocked(graph.ID); successor != "" {
+		return "work graph " + graph.ID + " was already recovered by " + successor + "; recover that graph instead"
+	}
+	successor := &workGraph{ID: graph.ID}
+	for _, unit := range plan.Units {
+		successor.Units = append(successor.Units, workUnit{planUnit: unit})
+	}
+	for _, finding := range carriedFindings(graph, successor) {
+		for _, key := range finding.To {
+			if unit := successor.unit(key); unit != nil && unit.FromRun != "" {
+				return "unit " + key + " reuses an earlier candidate through from_run, but an unresolved finding addresses it; run it again"
+			}
+		}
+	}
+	*recovered = graph
+	return ""
+}
+
+// successorLocked is the graph that recovers id, or "" when none does. It requires the graph lock.
+func (store *workGraphStore) successorLocked(id string) string {
+	for _, graph := range store.graphs {
+		if graph.RecoversGraphID == id {
+			return graph.ID
+		}
+	}
+	for archivedID, entry := range store.archived {
+		if entry.RecoversGraphID == id {
+			return archivedID
+		}
+	}
+	return ""
+}

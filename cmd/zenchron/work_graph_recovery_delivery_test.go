@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -51,6 +52,12 @@ func TestRecoveryContinuesThePullRequestAndItsUnresolvedFindings(t *testing.T) {
 	if recovery.RecoversGraphID != failed.ID {
 		t.Fatalf("recovery graph recovers %q, want %s", recovery.RecoversGraphID, failed.ID)
 	}
+	// A recovered graph is not recovered twice, and an active graph is not recovered at all: either would continue a
+	// stale delivery head and drop the newer graph's findings.
+	if response := harness.call(http.MethodGet, "/api/v1/work-graphs/"+failed.ID+"/recovery-plan", ""); response.Code != http.StatusConflict ||
+		!strings.Contains(response.Body.String(), "already recovered by "+recovery.ID) {
+		t.Fatalf("second recovery plan = %d %s", response.Code, response.Body.String())
+	}
 	carried := func(graph workGraph) bool {
 		for _, message := range graph.Messages {
 			if message.Type == messageFinding && strings.Contains(message.Body, "Reject empty CSV rows.") && len(message.Notes) > 0 &&
@@ -93,6 +100,19 @@ func TestRecoveryContinuesThePullRequestAndItsUnresolvedFindings(t *testing.T) {
 		published.PullRequestNumber != opener.PullRequestNumber || harness.pullCreates != 1 {
 		t.Fatalf("recovery published to %q as %#v after %d creations, want #%d updated", publish.PublishBranch, published,
 			harness.pullCreates, opener.PullRequestNumber)
+	}
+	for target, want := range map[string]string{failed.ID: "already recovered by " + recovery.ID, recovery.ID: "not a failed or cancelled graph"} {
+		again := proposal.Plan
+		again.RecoversGraphID = target
+		again.Summary += " (recovering " + target + ")"
+		body, _ := json.Marshal(map[string]any{"project_id": proposal.ProjectID, "plan": again})
+		plan, response := harness.propose(string(body))
+		if response.StatusCode != http.StatusCreated {
+			t.Fatalf("propose recovery of %s = HTTP %d", target, response.StatusCode)
+		}
+		if refused := harness.call(http.MethodPost, fmt.Sprintf("/api/v1/objectives/%s/plans/%d/approve", harness.objectiveID, plan.Revision), ""); refused.Code != http.StatusConflict || !strings.Contains(refused.Body.String(), want) {
+			t.Fatalf("approve recovery of %s = %d %s, want %q", target, refused.Code, refused.Body.String(), want)
+		}
 	}
 }
 

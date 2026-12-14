@@ -443,10 +443,9 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 	var recovered *workGraph
 	if plan.RecoversGraphID != "" {
 		// #992: a recovery continues one failed or cancelled graph of the same objective, and nothing else.
-		if recovered = store.findGraphLocked(plan.RecoversGraphID); recovered == nil || recovered.ObjectiveID != item.ID ||
-			recovered.Status != graphFailed && recovered.Status != graphCancelled {
+		if problem := store.recoveryProblemLocked(item.ID, plan.planProposal, &recovered); problem != "" {
 			store.mu.Unlock()
-			http.Error(w, "the plan recovers a work graph that is not a failed or cancelled graph of this objective", http.StatusConflict)
+			http.Error(w, problem, http.StatusConflict)
 			return
 		}
 	}
