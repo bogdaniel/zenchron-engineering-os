@@ -7,7 +7,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -54,23 +53,12 @@ func runManagedGitHubAppCommand(args []string) error {
 }
 
 func configureManagedGitHubApp(home string, args []string) error {
-	flags := flag.NewFlagSet("auth github-app configure", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	flags.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: zenchron-engineering auth github-app configure --app-id ID --installation-id ID --private-key FILE")
+	role, values, err := parseConfigureGitHubAppArguments(args)
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
 	}
-	appID := flags.String("app-id", "", "GitHub App ID")
-	installationID := flags.String("installation-id", "", "GitHub App installation ID")
-	privateKey := flags.String("private-key", "", "local GitHub App PEM file")
-	if err := flags.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
-		return errors.New("GitHub App configuration arguments are invalid")
-	}
-	if flags.NArg() != 0 || strings.TrimSpace(*appID) == "" || strings.TrimSpace(*installationID) == "" ||
-		strings.TrimSpace(*privateKey) == "" {
-		return errors.New("usage: zenchron-engineering auth github-app configure --app-id ID --installation-id ID --private-key FILE")
+	if err != nil {
+		return err
 	}
 	if _, err := updater.ActiveRelease(home); err != nil {
 		return errors.New("configure GitHub App access from the existing managed installation")
@@ -84,17 +72,27 @@ func configureManagedGitHubApp(home string, args []string) error {
 			return err
 		}
 	}
-	appEnvironment, configured, err := normalizeManagedGitHubAppEnvironment(home, map[string]string{
-		"ZENCHRON_GITHUB_APP_ID": *appID, "ZENCHRON_GITHUB_INSTALLATION_ID": *installationID,
-		"ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH": *privateKey,
-	})
+	roleEnvironment, configured, err := normalizeManagedGitHubAppEnvironment(home, values)
 	if err != nil || !configured {
 		return errors.New("GitHub App settings could not be validated; no managed configuration was changed")
+	}
+	appEnvironment, err := savedManagedGitHubAppEnvironment()
+	if err != nil {
+		return errors.New("saved GitHub App settings could not be read; no managed configuration was changed")
+	}
+	for key, value := range roleEnvironment {
+		appEnvironment[key] = value
+	}
+	if err := validateGitHubAppRoles(func(key string) string { return appEnvironment[key] }); err != nil {
+		return fmt.Errorf("GitHub App settings were not changed: %w", err)
 	}
 	configuredAt := time.Now().UTC()
 	changed, err := persistManagedGitHubAppEnvironment(home, appEnvironment)
 	if err != nil {
 		return errors.New("GitHub App settings could not be saved; existing managed configuration was preserved")
+	}
+	if role != gitHubRoleEngineering {
+		return activateManagedGitHubAppRole(home, role, loaded, changed)
 	}
 	if !changed {
 		diagnostic, err := inspectManagedGitHubAppStatus(home)
@@ -284,7 +282,13 @@ func managedGitHubAppSetupPreflight(home string) error {
 
 func printManagedGitHubAppStatus(home string) error {
 	diagnostic, err := inspectManagedGitHubAppStatus(home)
+	fmt.Println("Engineering GitHub App")
 	printGitHubAppDiagnostic(diagnostic)
+	for _, role := range inspectManagedGitHubAppRoles() {
+		if role.Role != gitHubRoleEngineering {
+			fmt.Print("\n" + formatGitHubAppRoleDiagnostic(role))
+		}
+	}
 	return err
 }
 
@@ -327,36 +331,14 @@ func inspectManagedGitHubAppStatusAfter(home string, requestedAt time.Time) (man
 		diagnostic.Configuration = "invalid"
 		return diagnostic, nil
 	}
-	configured := 0
-	for _, key := range managedGitHubAppEnvironmentKeys {
-		if strings.TrimSpace(settings[key]) != "" {
-			configured++
-		}
-	}
-	if configured == 0 {
+	diagnostic.Configuration, diagnostic.Key = managedGitHubAppRoleState(settings, gitHubRoleEngineering)
+	if diagnostic.Configuration == "missing" {
 		diagnostic.Updater = "missing_configuration"
 		return diagnostic, nil
 	}
-	if configured != len(managedGitHubAppEnvironmentKeys) || !validGitHubID(settings["ZENCHRON_GITHUB_APP_ID"]) ||
-		!validGitHubID(settings["ZENCHRON_GITHUB_INSTALLATION_ID"]) {
-		diagnostic.Configuration, diagnostic.Key = "invalid", "unreadable"
+	if diagnostic.Key != "readable" {
 		return diagnostic, nil
 	}
-	diagnostic.Configuration = "present"
-	keyInfo, err := os.Stat(settings["ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH"])
-	if err != nil {
-		diagnostic.Key = "unreadable"
-		return diagnostic, nil
-	}
-	if !keyInfo.Mode().IsRegular() || keyInfo.Mode().Perm()&0o077 != 0 || !managedOAuthPathOwnedByCurrentUser(keyInfo) {
-		diagnostic.Key = "unreadable"
-		return diagnostic, nil
-	}
-	if _, err := loadGitHubAppPrivateKey(settings["ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH"]); err != nil {
-		diagnostic.Key = "unreadable"
-		return diagnostic, nil
-	}
-	diagnostic.Key = "readable"
 	if _, err := updater.ActiveRelease(home); err != nil {
 		diagnostic.Updater = "invalid_installation"
 		return diagnostic, nil

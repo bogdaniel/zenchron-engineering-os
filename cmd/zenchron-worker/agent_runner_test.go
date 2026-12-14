@@ -805,9 +805,16 @@ func TestProviderEnvironmentInheritsOnlyNamedVariables(t *testing.T) {
 		"GOOGLE_APPLICATION_CREDENTIALS=/home/dev/key.json",
 		// Secrets under names no denylist could anticipate must not be inherited either.
 		"NPM_TOKEN=secret", "DATABASE_URL=postgres://user:secret@db/app", "MY_COMPANY_DEPLOY_KEY=secret",
+		"ZENCHRON_GITHUB_REVIEW_APP_PRIVATE_KEY_PATH=/keys/review.pem",
+		"ZENCHRON_GITHUB_INTEGRATION_APP_PRIVATE_KEY_PATH=/keys/integration.pem",
 		"LC_ALL=en_US.UTF-8", "HTTPS_PROXY=http://proxy:3128"})
 	if strings.Join(environment, " ") != "PATH=/bin HOME=/home/dev LC_ALL=en_US.UTF-8 HTTPS_PROXY=http://proxy:3128" {
 		t.Fatalf("provider environment = %v", environment)
+	}
+	for _, name := range []string{"ZENCHRON_GITHUB_REVIEW_APP_PRIVATE_KEY_PATH", "ZENCHRON_GITHUB_INTEGRATION_APP_PRIVATE_KEY_PATH"} {
+		if !reservedEnvironmentName(name) {
+			t.Fatalf("an operator may set %s for a repository", name)
+		}
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -14,9 +15,15 @@ import (
 	"syscall"
 )
 
-var managedGitHubAppEnvironmentKeys = []string{
-	"ZENCHRON_GITHUB_APP_ID", "ZENCHRON_GITHUB_INSTALLATION_ID", "ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH",
-}
+// managedGitHubAppEnvironmentKeys are every role's App settings, in role order.
+var managedGitHubAppEnvironmentKeys = func() []string {
+	var keys []string
+	for _, role := range gitHubRoles {
+		appID, installationID, privateKeyPath := role.environmentKeys()
+		keys = append(keys, appID, installationID, privateKeyPath)
+	}
+	return keys
+}()
 
 type managedGitHubAppError struct {
 	message string
@@ -31,32 +38,37 @@ func valueFreeGitHubAppError(message string, cause error) error {
 	return managedGitHubAppError{message: message, cause: cause}
 }
 
+// normalizeManagedGitHubAppEnvironment validates every configured role and copies its key into the managed home. It
+// returns only configured roles' settings, and refuses a partial role or two roles sharing an App, installation or key.
 func normalizeManagedGitHubAppEnvironment(home string, environment map[string]string) (map[string]string, bool, error) {
-	configured := 0
-	for _, key := range managedGitHubAppEnvironmentKeys {
-		if strings.TrimSpace(environment[key]) != "" {
-			configured++
+	normalized := map[string]string{}
+	for _, role := range gitHubRoles {
+		appIDKey, installationIDKey, privateKeyPathKey := role.environmentKeys()
+		appID := strings.TrimSpace(environment[appIDKey])
+		installationID := strings.TrimSpace(environment[installationIDKey])
+		keySource := strings.TrimSpace(environment[privateKeyPathKey])
+		if appID == "" && installationID == "" && keySource == "" {
+			continue
 		}
+		if appID == "" || installationID == "" || keySource == "" {
+			return nil, false, fmt.Errorf("%s GitHub App setup requires the App ID, installation ID, and private-key file", role)
+		}
+		if !validGitHubID(appID) || !validGitHubID(installationID) {
+			return nil, false, fmt.Errorf("%s GitHub App ID and installation ID must be positive integers", role)
+		}
+		keyPath, err := copyManagedGitHubAppKey(home, keySource)
+		if err != nil {
+			return nil, false, err
+		}
+		normalized[appIDKey], normalized[installationIDKey], normalized[privateKeyPathKey] = appID, installationID, keyPath
 	}
-	if configured == 0 {
+	if len(normalized) == 0 {
 		return nil, false, nil
 	}
-	if configured != len(managedGitHubAppEnvironmentKeys) {
-		return nil, false, errors.New("GitHub App setup requires the App ID, installation ID, and private-key file")
-	}
-	appID := strings.TrimSpace(environment["ZENCHRON_GITHUB_APP_ID"])
-	installationID := strings.TrimSpace(environment["ZENCHRON_GITHUB_INSTALLATION_ID"])
-	if !validGitHubID(appID) || !validGitHubID(installationID) {
-		return nil, false, errors.New("GitHub App ID and installation ID must be positive integers")
-	}
-	keyPath, err := copyManagedGitHubAppKey(home, environment["ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH"])
-	if err != nil {
+	if err := validateGitHubAppRoles(func(key string) string { return normalized[key] }); err != nil {
 		return nil, false, err
 	}
-	return map[string]string{
-		"ZENCHRON_GITHUB_APP_ID": appID, "ZENCHRON_GITHUB_INSTALLATION_ID": installationID,
-		"ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH": keyPath,
-	}, true, nil
+	return normalized, true, nil
 }
 
 func copyManagedGitHubAppKey(home, sourcePath string) (string, error) {
