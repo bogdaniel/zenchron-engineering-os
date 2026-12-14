@@ -89,7 +89,10 @@ Both commands print one result as JSON on stdout; save it under `benchmarks/resu
   It copies the fixture into a fresh git repository and commits it (the base), runs
   `codex exec --json --sandbox workspace-write --skip-git-repo-check "<task> Follow AGENTS.md. Run go vet ./... and go test ./... before finishing."`
   with stdin closed, times it, sums `turn.completed` usage (input, cached input, output tokens; each counter is
-  unknown when any turn omits it, a turn's usage is null, or a started turn never completes), and commits the agent's changes. Protocol by case file: one `task` is one run;
+  unknown when any turn omits it or reports it negative, the sum would overflow, a turn's usage is null, a started turn
+  never completes, or the stream's completeness is lost: an unreadable `{` line, a `turn.completed` whose usage does
+  not decode, or a read error such as a line over 64 MiB; plain-text diagnostics and other event types are skipped),
+  and commits the agent's changes. Protocol by case file: one `task` is one run;
   `initial_task` then `changed_task` run in the same repository and both are measured (requirement change);
   `first_task` and `second_task` run in two fresh repositories and only the second is measured (knowledge reuse).
 - Governed arm, automated for single-producer cases only:

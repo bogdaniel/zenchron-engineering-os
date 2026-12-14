@@ -224,3 +224,31 @@ func TestDirectResultKeepsMissingProviderUsageUnknown(t *testing.T) {
 		t.Errorf("missing input: %v", problems)
 	}
 }
+
+// #955: once the stream's completeness is lost after a measured turn, the earlier sum must not look complete.
+func TestParseCodexUsageFailsClosedOnLostCompleteness(t *testing.T) {
+	measured := `{"type":"turn.completed","usage":{"input_tokens":11,"cached_input_tokens":4,"output_tokens":2}}` + "\n"
+	for name, jsonl := range map[string]string{
+		"line over the scanner limit": measured + strings.Repeat("x", maxCodexEventLine+1) + "\n",
+		"counter of the wrong type": measured +
+			`{"type":"turn.completed","usage":{"input_tokens":"5","cached_input_tokens":0,"output_tokens":1}}` + "\n",
+		"truncated event":   measured + `{"type":"turn.completed","usage":{"input_` + "\n",
+		"type not a string": measured + `{"type":7,"usage":{"input_tokens":5}}` + "\n",
+		"negative counters": measured +
+			`{"type":"turn.completed","usage":{"input_tokens":-20,"cached_input_tokens":-5,"output_tokens":-3}}` + "\n",
+		"overflowing sum": measured + `{"type":"turn.completed","usage":{"input_tokens":9223372036854775807,` +
+			`"cached_input_tokens":9223372036854775807,"output_tokens":9223372036854775807}}` + "\n",
+	} {
+		got := ParseCodexUsage([]byte(jsonl))
+		if got.InputTokens != nil || got.CachedInputTokens != nil || got.OutputTokens != nil {
+			t.Errorf("%s: reported %s/%s/%s tokens", name, show(got.InputTokens), show(got.CachedInputTokens),
+				show(got.OutputTokens))
+		}
+	}
+	// Plain-text diagnostics and irrelevant events, even with an unexpected usage shape, are still skipped.
+	got := ParseCodexUsage([]byte("Reading prompt from stdin...\n[2026-12-15] warning: slow\n" +
+		`{"type":"item.completed","usage":"n/a"}` + "\n" + measured))
+	if got.InputTokens == nil || *got.InputTokens != 11 || got.OutputTokens == nil || *got.OutputTokens != 2 {
+		t.Errorf("diagnostics made usage unknown: %s/%s", show(got.InputTokens), show(got.OutputTokens))
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -113,12 +114,13 @@ type Usage struct {
 	Turns                                        int
 }
 
-// addMeasured adds value to *total, and makes the total unknown for good once a turn does not report the counter.
+// addMeasured adds value to *total, and makes the total unknown for good once a turn does not report the counter,
+// reports it negative, or the sum would overflow.
 func addMeasured(total **int64, value *int64) {
 	if *total == nil {
 		return
 	}
-	if value == nil {
+	if value == nil || *value < 0 || *value > math.MaxInt64-**total {
 		*total = nil
 		return
 	}
@@ -126,33 +128,48 @@ func addMeasured(total **int64, value *int64) {
 	*total = &sum
 }
 
+// maxCodexEventLine is the longest codex exec --json line read; a longer one ends the stream as incomplete.
+const maxCodexEventLine = 64 << 20
+
 // ParseCodexUsage sums the usage of every turn.completed event of codex exec --json output. Lines that are not JSON
-// (Codex prints some diagnostics) are skipped. A turn that started but never completed makes every counter unknown.
+// objects (Codex prints some diagnostics) and events of other types are skipped. Every counter is unknown when a turn
+// started but never completed, or when the stream's completeness is lost: an object line that cannot be read (it may
+// have been a turn), a turn.completed whose usage does not decode, or a read error such as an over-limit line (#955).
 func ParseCodexUsage(jsonl []byte) Usage {
 	zero := func() *int64 { return new(int64) }
 	usage := Usage{InputTokens: zero(), CachedInputTokens: zero(), OutputTokens: zero()}
-	started := 0
+	started, complete := 0, true
 	scanner := bufio.NewScanner(bytes.NewReader(jsonl))
-	scanner.Buffer(make([]byte, 0, 1<<20), 64<<20)
+	scanner.Buffer(make([]byte, 0, 1<<20), maxCodexEventLine)
 	for scanner.Scan() {
+		line := bytes.TrimSpace(scanner.Bytes())
+		var head struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(line, &head) != nil {
+			if bytes.HasPrefix(line, []byte("{")) {
+				complete = false
+			}
+			continue
+		}
+		if head.Type == "turn.started" {
+			started++
+		}
+		if head.Type != "turn.completed" {
+			continue
+		}
+		usage.Turns++
 		var event struct {
-			Type  string `json:"type"`
 			Usage *struct {
 				InputTokens       *int64 `json:"input_tokens"`
 				CachedInputTokens *int64 `json:"cached_input_tokens"`
 				OutputTokens      *int64 `json:"output_tokens"`
 			} `json:"usage"`
 		}
-		if json.Unmarshal(scanner.Bytes(), &event) != nil {
+		if json.Unmarshal(line, &event) != nil {
+			complete = false
 			continue
 		}
-		if event.Type == "turn.started" {
-			started++
-		}
-		if event.Type != "turn.completed" {
-			continue
-		}
-		usage.Turns++
 		if event.Usage == nil {
 			usage.InputTokens, usage.CachedInputTokens, usage.OutputTokens = nil, nil, nil
 			continue
@@ -161,7 +178,7 @@ func ParseCodexUsage(jsonl []byte) Usage {
 		addMeasured(&usage.CachedInputTokens, event.Usage.CachedInputTokens)
 		addMeasured(&usage.OutputTokens, event.Usage.OutputTokens)
 	}
-	if usage.Turns == 0 || started > usage.Turns {
+	if scanner.Err() != nil || !complete || usage.Turns == 0 || started > usage.Turns {
 		usage.InputTokens, usage.CachedInputTokens, usage.OutputTokens = nil, nil, nil
 	}
 	return usage
