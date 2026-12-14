@@ -86,3 +86,70 @@ func TestAcceptanceRecordsABrokenCandidateAsFailed(t *testing.T) {
 		t.Fatalf("acceptance = %+v, %v; want a recorded failure", outcome, err)
 	}
 }
+
+// controlCase is the small-fix case with its hidden tests replaced, for acceptance controls on the unfixed fixture.
+func controlCase(t *testing.T, hidden string) benchmark.CaseFile {
+	t.Helper()
+	item, err := benchmark.ReadCaseFile(filepath.Join("..", "..", "benchmarks", "cases-v1", "small-fix.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	item.HiddenTests = map[string]string{"pricing/hidden_acceptance_test.go": hidden}
+	return item
+}
+
+// controlCandidate commits extra files onto a fresh fixture repository and returns it with the candidate commit.
+func controlCandidate(t *testing.T, files map[string]string) (string, string) {
+	t.Helper()
+	repository := filepath.Join(t.TempDir(), "repo")
+	if _, err := freshRepository(filepath.Join("..", "..", "benchmarks", "fixtures", "shop-v1"), repository); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(repository, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	candidate, err := commitAll(repository, "candidate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return repository, candidate
+}
+
+const hiddenHeader = "package pricing\n\nimport \"testing\"\n\n"
+
+// #970: a pass needs a pass event for every protected hidden test, not only a green go test ./....
+func TestAcceptanceRequiresEveryHiddenTestToPass(t *testing.T) {
+	passing := hiddenHeader + "func TestHiddenControl(t *testing.T) {\n\tif Total(nil, 0) != 0 {\n\t\tt.Fatal(\"total\")\n\t}\n}\n"
+	for name, control := range map[string]struct {
+		hidden    string
+		candidate map[string]string
+		passed    bool
+		why       string
+	}{
+		"positive control": {hidden: passing, passed: true},
+		"skipped": {hidden: hiddenHeader + "func TestHiddenControl(t *testing.T) {\n\tt.Skip(\"later\")\n}\n",
+			why: "pricing/TestHiddenControl: skip"},
+		"failing": {hidden: hiddenHeader + "func TestHiddenControl(t *testing.T) {\n\tt.Fatal(\"no\")\n}\n",
+			why: "FAIL"},
+		"TestMain without m.Run": {hidden: passing, candidate: map[string]string{
+			"pricing/main_test.go": hiddenHeader + "func TestMain(m *testing.M) {}\n"},
+			why: "pricing/TestHiddenControl: did not run"},
+	} {
+		repository, candidate := controlCandidate(t, control.candidate)
+		outcome, err := acceptance(repository, candidate, controlCase(t, control.hidden))
+		if err != nil || outcome.Passed != control.passed || !strings.Contains(outcome.Output, control.why) {
+			t.Errorf("%s: acceptance = %+v, %v; want passed %v", name, outcome, err, control.passed)
+		}
+	}
+}
+
+// #970: a hidden file that declares no test protects nothing, so the case is invalid.
+func TestAcceptanceRefusesHiddenFilesWithoutTests(t *testing.T) {
+	helper := hiddenHeader + "func helper(t *testing.T) {\n\tt.Helper()\n}\n"
+	repository, candidate := controlCandidate(t, nil)
+	if outcome, err := acceptance(repository, candidate, controlCase(t, helper)); err == nil {
+		t.Fatalf("acceptance = %+v, want an error naming the file without tests", outcome)
+	}
+}

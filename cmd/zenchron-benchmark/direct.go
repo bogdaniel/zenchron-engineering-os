@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"cmp"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -109,6 +112,49 @@ func acceptance(repository, commit string, item benchmark.CaseFile) (benchmark.A
 	// Only a pass needs proof that the hidden tests ran; go test passing means every package loaded.
 	if err := requireHiddenTestsSelected(dir, item); err != nil {
 		return benchmark.Acceptance{}, err
+	}
+	return hiddenTestsOutcome(dir, item)
+}
+
+// hiddenTestsOutcome runs the case's protected hidden tests with go test -json and passes only when every one of them
+// reports a pass event: a skip, a failure or no event at all (a candidate TestMain that never calls m.Run) is a
+// failed acceptance (#970). go test passing only proves the hidden files compiled.
+// ponytail: trusts test2json's framing of the test binary's output; a candidate that forges the framing markers on
+// stdout could fake a pass. Run the hidden tests from a harness-built binary with a private result channel if that
+// threat becomes real.
+func hiddenTestsOutcome(dir string, item benchmark.CaseFile) (benchmark.Acceptance, error) {
+	tests, err := item.HiddenTestNames()
+	if err != nil {
+		return benchmark.Acceptance{}, err
+	}
+	var problems []string
+	for directory, names := range tests {
+		earlier := len(problems)
+		run := exec.Command("go", "test", "-json", "-count=1", "-run", "^("+strings.Join(names, "|")+")$",
+			"./"+directory)
+		run.Dir = dir
+		// The exit status is judged by the events below; a run that could not start reports no events.
+		output, runErr := run.Output()
+		outcomes := map[string]string{}
+		for line := range bytes.Lines(output) {
+			var event struct{ Action, Test string }
+			if json.Unmarshal(line, &event) != nil || !slices.Contains([]string{"pass", "fail", "skip"}, event.Action) {
+				continue
+			}
+			outcomes[event.Test] = event.Action
+		}
+		for _, name := range names {
+			if outcome := outcomes[name]; outcome != "pass" {
+				problems = append(problems, fmt.Sprintf("%s/%s: %s", directory, name, cmp.Or(outcome, "did not run")))
+			}
+		}
+		if len(problems) > earlier && runErr != nil {
+			problems = append(problems, fmt.Sprintf("go test %s: %v", directory, runErr))
+		}
+	}
+	if len(problems) > 0 {
+		slices.Sort(problems)
+		return benchmark.Acceptance{Output: "hidden tests: " + strings.Join(problems, "; ")}, nil
 	}
 	return benchmark.Acceptance{Passed: true}, nil
 }

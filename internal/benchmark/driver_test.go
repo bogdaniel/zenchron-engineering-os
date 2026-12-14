@@ -183,6 +183,8 @@ func TestReadCaseFileRefusesHiddenTestsGoWouldIgnore(t *testing.T) {
 		"build constraint":  {"pricing/hidden_acceptance_test.go", "//go:build ignore\n\n" + body, false},
 		"underscore dir":    {"_pricing/hidden_acceptance_test.go", body, false},
 		"testdata dir":      {"pricing/testdata/hidden_acceptance_test.go", body, false},
+		"no test function":  {"pricing/hidden_acceptance_test.go", "package pricing\n\nfunc helper() {}\n", false},
+		"lower-case name":   {"pricing/hidden_acceptance_test.go", strings.Replace(body, "TestHidden", "Testhidden", 1), false},
 	} {
 		data, err := json.Marshal(map[string]any{"case_id": "c", "corpus_version": "v1", "task": "t",
 			"hidden_acceptance_tests": map[string]string{test.file: test.content}})

@@ -40,7 +40,10 @@ flowchart LR
   attempts). A test pins their SHA-256; a correction is a new file with a note.
 - Hidden acceptance tests must be compiled by `go test ./...`: a case naming one the toolchain would ignore (an `_` or
   `.` prefix, another GOOS/GOARCH, an unsatisfied build constraint, a `testdata` directory) is refused when it is
-  read, and acceptance asks `go list` that each hidden file is selected before it grants a pass (#970).
+  read, and acceptance asks `go list` that each hidden file is selected. A hidden file must declare at least one
+  `TestXxx` function, found by parsing the trusted case file; after `go test ./...` passes, acceptance runs those
+  tests with `go test -json` and grants a pass only on a `pass` event for each. A skip, a failure, or no event at all
+  (such as a candidate `TestMain` that never calls `m.Run`) is a failed acceptance (#970).
 
 ## Live results, 2026-12-09 (n = 1 per case)
 
