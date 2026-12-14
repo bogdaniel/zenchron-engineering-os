@@ -122,3 +122,21 @@ func TestRunAPIReportsUsageOverEveryAttempt(t *testing.T) {
 	}
 	t.Fatalf("producer run %s not listed", producerRun)
 }
+
+// #947: through the API, an attempt without a cost makes the run's cost unknown instead of a partial sum, and a run
+// recorded before attempts kept usage reports its last usage.
+func TestRunAPIUsageKeepsUnknownCostAndLegacyRuns(t *testing.T) {
+	cost := 1.25
+	unknownCost := publicAgentRun(agentRun{AttemptLog: []agentRunAttempt{
+		{Usage: &workerapi.Usage{InputTokens: 100, OutputTokens: 10, CostUSD: &cost}},
+		{Usage: &workerapi.Usage{InputTokens: 50, OutputTokens: 5}},
+	}})
+	if unknownCost.Usage == nil || unknownCost.Usage.CostUSD != nil || unknownCost.Usage.InputTokens != 150 {
+		t.Fatalf("usage with one unknown cost = %+v, want 150 input tokens and an unknown cost", unknownCost.Usage)
+	}
+	legacy := publicAgentRun(agentRun{Usage: &workerapi.Usage{InputTokens: 70, OutputTokens: 7, CostUSD: &cost},
+		AttemptLog: []agentRunAttempt{{Attempt: 1}}})
+	if legacy.Usage == nil || legacy.Usage.InputTokens != 70 || legacy.Usage.CostUSD == nil || *legacy.Usage.CostUSD != 1.25 {
+		t.Fatalf("legacy run usage = %+v, want its last reported usage", legacy.Usage)
+	}
+}
