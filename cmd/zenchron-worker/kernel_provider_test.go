@@ -131,3 +131,23 @@ func TestNativeHarnessFinalMessageCarriesTheTypedResult(t *testing.T) {
 		t.Fatalf("native typed result = %q (status %q, error %q)", result.Result, result.Status, result.Error)
 	}
 }
+
+// #1000: a native attempt stopped after streamed turns reports what those turns used as a partial lower bound, so the
+// control plane keeps it instead of recording no usage.
+func TestNativeHarnessInterruptedAttemptReportsPartialUsage(t *testing.T) {
+	harness, _, _ := kernelHarness(t, scripted.Step{Response: agentkernel.ProviderResponse{Text: "Reading.",
+		Stop: agentkernel.StopToolUse, ToolCalls: []agentkernel.ToolCall{{ID: "1", Name: "read_file"}},
+		Usage: agentkernel.TokenUsage{Input: agentkernel.Count(90), Output: agentkernel.Count(9),
+			CachedInput: agentkernel.Count(30), CacheWriteInput: agentkernel.Count(0)}}}, scripted.Step{Block: true})
+	harness.runner.limits.wallClock = 200 * time.Millisecond
+	if err := harness.process(); err != nil {
+		t.Fatalf("process run: %v", err)
+	}
+	result := harness.lastResult()
+	if result.TerminationReason != workerapi.TerminationWallClock || result.Usage == nil || !result.Usage.Partial ||
+		result.Usage.InputTokens != 90 || result.Usage.OutputTokens != 9 || result.Usage.CachedInputTokens == nil ||
+		*result.Usage.CachedInputTokens != 30 {
+		t.Fatalf("interrupted native run = reason %q usage %+v, want 90/9 tokens marked partial", result.TerminationReason,
+			result.Usage)
+	}
+}

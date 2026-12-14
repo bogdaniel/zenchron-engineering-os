@@ -133,7 +133,7 @@ func workerUsage(usage agentkernel.TokenUsage) *workerapi.Usage {
 		return nil
 	}
 	return &workerapi.Usage{InputTokens: *usage.Input, OutputTokens: *usage.Output, CachedInputTokens: usage.CachedInput,
-		CacheWriteInputTokens: usage.CacheWriteInput}
+		CacheWriteInputTokens: usage.CacheWriteInput, Partial: usage.Partial}
 }
 
 // emitNativeEvent reports a native harness event through the run's progress feed, in the kinds a CLI run uses

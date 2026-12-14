@@ -3,6 +3,8 @@ package agentkernel_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -153,11 +155,14 @@ func TestRunEndsAtItsBoundsAndClassifiesFailures(t *testing.T) {
 	}
 }
 
-// Usage never reports a wrong known number: a failed call makes it unknown, and so do impossible counts.
+// Usage never reports a wrong known number: a failed call makes the account a partial lower bound (#1000), and
+// impossible counts make it unknown.
 func TestRunNeverReportsAPartialOrImpossibleUsageAsKnown(t *testing.T) {
 	result, _ := run(context.Background(), ok(), failure(kernel.ProviderServer, true), reply("Ok.", kernel.StopEnd))
-	if result.Outcome != kernel.OutcomeCompleted || result.Usage.Input != nil || result.Usage.Output != nil {
-		t.Fatalf("usage after an unreported failed call = %+v, want unknown", result.Usage)
+	want := usage(100, 40, 10)
+	want.Partial = true
+	if result.Outcome != kernel.OutcomeCompleted || !sameUsage(result.Usage, want) {
+		t.Fatalf("usage after an unreported failed call = %s, want %s", describe(result.Usage), describe(want))
 	}
 	for name, reported := range map[string]kernel.TokenUsage{
 		"negative input":       usage(-5, 0, 10),
@@ -206,4 +211,51 @@ func TestRunReportsTurnsAndToolCalls(t *testing.T) {
 		events[2].Kind != kernel.EventTurn || events[2].Text != "Done." {
 		t.Fatalf("events = %+v", events)
 	}
+}
+
+// #1000: a cancellation or failure after streamed turns keeps what those turns reported as a lower bound, marked
+// partial, instead of dropping it; an execution that never had a call answered reports no usage at all.
+func TestRunKeepsReportedUsageOfAnInterruptedExecutionAsPartial(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	entered := make(chan struct{})
+	go func() { <-entered; cancel() }()
+	result, _ := run(ctx, ok(), reply("Reading.", kernel.StopToolUse, read), reply("Again.", kernel.StopToolUse, read),
+		scripted.Step{Block: true, Entered: entered})
+	want := usage(200, 80, 20)
+	want.Partial = true
+	if result.Outcome != kernel.OutcomeCancelled || !sameUsage(result.Usage, want) {
+		t.Fatalf("cancelled after two turns: outcome %s usage %s, want %s", result.Outcome, describe(result.Usage),
+			describe(want))
+	}
+	result, _ = run(context.Background(), ok(), reply("Reading.", kernel.StopToolUse, read),
+		failure(kernel.ProviderServer, false))
+	want = usage(100, 40, 10)
+	want.Partial = true
+	if result.Outcome != kernel.OutcomeFailed || !sameUsage(result.Usage, want) {
+		t.Fatalf("failed after one turn: outcome %s usage %s, want %s", result.Outcome, describe(result.Usage), describe(want))
+	}
+	// A measured zero is complete, not partial.
+	zero := scripted.Step{Response: kernel.ProviderResponse{Text: "Ok.", Stop: kernel.StopEnd, Usage: usage(0, 0, 0)}}
+	if result, _ = run(context.Background(), ok(), zero); !sameUsage(result.Usage, usage(0, 0, 0)) {
+		t.Fatalf("measured zero = %s, want a complete zero", describe(result.Usage))
+	}
+	result, _ = run(context.Background(), ok(), failure(kernel.ProviderAuth, false))
+	if result.Usage.Input != nil || result.Usage.Output != nil {
+		t.Fatalf("no call answered, usage = %s, want unknown", describe(result.Usage))
+	}
+}
+
+func sameUsage(got, want kernel.TokenUsage) bool {
+	return describe(got) == describe(want)
+}
+
+func describe(usage kernel.TokenUsage) string {
+	count := func(n *int64) string {
+		if n == nil {
+			return "unknown"
+		}
+		return strconv.FormatInt(*n, 10)
+	}
+	return fmt.Sprintf("input %s cached %s written %s output %s partial %t", count(usage.Input), count(usage.CachedInput),
+		count(usage.CacheWriteInput), count(usage.Output), usage.Partial)
 }

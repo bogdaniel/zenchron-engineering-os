@@ -317,6 +317,9 @@ type Usage struct {
 	// CacheWriteInputTokens is the part of InputTokens the provider wrote to its prompt cache, billed at its own rate by
 	// API providers (#256 K0); nil when the provider did not report it.
 	CacheWriteInputTokens *int64 `json:"cache_write_input_tokens,omitempty"`
+	// Partial says the attempt used more than it could report, such as a provider call cut off by a cancellation, an
+	// interruption or a failure (#1000): every count is then a lower bound. Absent means the report is complete.
+	Partial bool `json:"partial,omitempty"`
 }
 
 // ValidUsage reports whether reported counts are possible: none negative, and the cached and cache-write parts within
