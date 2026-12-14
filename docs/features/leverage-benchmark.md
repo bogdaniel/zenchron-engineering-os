@@ -111,7 +111,8 @@ Both commands print one result as JSON on stdout; save it under `benchmarks/resu
 - Both arms then get the same hidden acceptance: a scratch clone at the candidate commit (the direct repository, or
   the integrated candidate in `-checkout`), the case's hidden tests written in, then `gofmt -l .`, `go vet ./...`,
   `go test -count=1 ./...`. Only `go test` is time-bounded, by its default 10-minute limit per test binary; the git
-  clone and checkout, `gofmt` and `go vet` have no deadline. It is one criterion: `acceptance_met` is 1 when all pass, else 0 with the output in a note.
+  clone and checkout, `gofmt` and `go vet` have no deadline. It is one criterion: `acceptance_met` is 1 when all
+  pass, else 0 with the output in a note.
 - Not automated, still manual: the governed arm of two-task cases (requirement change, knowledge reuse; `governed`
   refuses them), the adaptive and parallel governed plans, the provider-failure interruption, and the independent
   final Claude review and its finding counts, escaped defects and supervision time.
