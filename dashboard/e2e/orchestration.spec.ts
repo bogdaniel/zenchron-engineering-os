@@ -281,27 +281,6 @@ for (const viewport of viewports) {
   });
 }
 
-// #1000: a run cut off before reporting all its usage makes the sums a lower bound, even when every run reported some.
-test('delivery report shows partial usage and cost as a lower bound', async ({ page }) => {
-  await mockOrchestration(page, { graphs: [graph], plans: [plan] });
-  await page.route(`**/api/v1/work-graphs/${graphID}/report`, (route) => route.fulfill(json({
-    graph_id: graphID, graph_revision: 3, objective_id: objectiveID, objective_title: objective.title, plan_revision: 1,
-    status: 'completed', units: [], handoffs: [], decisions: [], outstanding_steps: [],
-    measurements: { unit_count: 1, run_count: 1, attempt_count: 2, failed_attempts: 1, review_rounds: 0, findings: 0,
-      remediation_passes: 0, decisions_requested: 0, decisions_resolved: 0, human_actions: 0,
-      human_actions_complete: false, max_concurrency: 1, input_tokens: 900, output_tokens: 90, cost_usd: 0.1,
-      runs_with_usage: 1, runs_with_cost: 1, model_runs: 1,
-      unknown: ['cost_usd_for_some_runs', 'input_tokens_for_some_runs', 'output_tokens_for_some_runs'] },
-  })));
-  await page.goto(`/?mode=live&objective=${objectiveID}#objectives`);
-  await page.getByRole('tab', { name: 'Plan', exact: true }).click();
-  const report = page.getByRole('region', { name: 'Objective delivery report' });
-  await report.getByRole('button', { name: 'View delivery report' }).click();
-  await expect(report).toContainText('at least 900 input / 90 output · usage on 1 of 1 model runs');
-  await expect(report).toContainText('at least $0.1000 · cost reported on 1 of 1 model runs');
-  await expect(report).not.toContainText('not every model run reported a cost');
-});
-
 test('delivery report shows an unknown result attempt while a run is active', async ({ page }) => {
   await mockOrchestration(page, { graphs: [graph], plans: [plan] });
   await page.route(`**/api/v1/work-graphs/${graphID}/report`, (route) => route.fulfill(json({

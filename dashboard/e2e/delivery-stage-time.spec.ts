@@ -87,3 +87,13 @@ test('delivery report counts a reused review separately from review runs', async
     unknown: ['attempt_phase_seconds'] });
   await expect(report.getByRole('definition').filter({ hasText: /^1 \(\+1 reused for an identical tree\) \/ 0 \/ 0$/ })).toBeVisible();
 });
+
+// #1000: a run cut off before reporting all its usage makes the sums a lower bound, even when every run reported some.
+test('delivery report shows partial usage and cost as a lower bound', async ({ page }) => {
+  const report = await openReport(page, { failed_attempts: 1, human_actions: 0, input_tokens: 900, output_tokens: 90,
+    cost_usd: 0.1, runs_with_usage: 1, runs_with_cost: 1, model_runs: 1,
+    unknown: ['cost_usd_for_some_runs', 'input_tokens_for_some_runs', 'output_tokens_for_some_runs'] });
+  await expect(report).toContainText('at least 900 input / 90 output · usage on 1 of 1 model runs');
+  await expect(report).toContainText('at least $0.1000 · cost reported on 1 of 1 model runs');
+  await expect(report).not.toContainText('not every model run reported a cost');
+});
