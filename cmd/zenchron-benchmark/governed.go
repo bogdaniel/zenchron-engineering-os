@@ -114,9 +114,12 @@ func governed(args []string) error {
 	}
 	approvePath := fmt.Sprintf("/api/v1/objectives/%s/plans/%d/approve", objective.ID, plan.Revision)
 	graphID, err := approve(ctx, client, approvePath)
-	if err != nil {
+	if ctx.Err() != nil {
 		return fmt.Errorf("objective %s plan %d was created and may have been approved; check it before rerunning: %w",
 			objective.ID, plan.Revision, err)
+	}
+	if err != nil {
+		return fmt.Errorf("objective %s plan %d: %w", objective.ID, plan.Revision, err)
 	}
 	graph, err := awaitGraph(ctx, client, graphID)
 	if err != nil {
@@ -124,7 +127,7 @@ func governed(args []string) error {
 	}
 	_, report, err := client.call(ctx, http.MethodGet, "/api/v1/work-graphs/"+graphID+"/report", nil, http.StatusOK)
 	if err != nil {
-		return err
+		return fmt.Errorf("work graph %s is %s; reading its report: %w", graphID, graph.Status, err)
 	}
 	return governedResult(report, item, graph, *checkout)
 }

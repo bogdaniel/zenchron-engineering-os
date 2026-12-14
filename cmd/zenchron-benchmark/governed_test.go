@@ -19,18 +19,20 @@ func TestGovernedCallsStopAtTheDeadline(t *testing.T) {
 			_, _ = w.Write([]byte(`{"id":"g1"}`))
 		},
 		"stalled headers": func(_ http.ResponseWriter, r *http.Request) {
-			select {
+			select { // bounded, so a regression fails the test instead of hanging it
 			case <-r.Context().Done():
 			case <-release:
+			case <-time.After(2 * time.Second):
 			}
 		},
 		"partial body": func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"id":`))
 			w.(http.Flusher).Flush()
-			select {
+			select { // bounded, so a regression fails the test instead of hanging it
 			case <-r.Context().Done():
 			case <-release:
+			case <-time.After(2 * time.Second):
 			}
 		},
 		"accepted just before expiry": func(w http.ResponseWriter, _ *http.Request) {
