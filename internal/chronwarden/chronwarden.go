@@ -74,6 +74,9 @@ func (subject Subject) fields() ([][2]string, error) {
 	fields := [][2]string{
 		{"request", subject.Request}, {"repository", subject.Repository}, {"target", subject.Target}, {"mode", subject.Mode},
 	}
+	if err := subject.checkProvenance(); err != nil {
+		return nil, err
+	}
 	switch subject.Mode {
 	case "delivery":
 		fields = append(fields, [2]string{"run", subject.Run}, [2]string{"run-head", subject.RunHead})
@@ -90,6 +93,17 @@ func (subject Subject) fields() ([][2]string, error) {
 		[2]string{"observed-target", subject.ObservedTarget},
 		[2]string{"observed-head", subject.ObservedHead}, [2]string{"observed-base", subject.ObservedBase})
 	return fields, nil
+}
+
+// checkProvenance refuses fields the mode does not have instead of dropping
+// them: a standalone subject that names a run is a host bug, and the core must
+// not be asked a cleaner question than the host holds.
+func (subject Subject) checkProvenance() error {
+	hasRun, hasPull := subject.Run != "" || subject.RunHead != "", subject.PullRequest != 0
+	if subject.Mode != "delivery" && hasRun || subject.Mode != "standalone" && hasPull {
+		return fmt.Errorf("chronwarden: a %s subject carries provenance of another mode", subject.Mode)
+	}
+	return nil
 }
 
 // encode renders single-token fields, then pre-validated multi-token lines.
@@ -192,6 +206,10 @@ func CheckSubject(ctx context.Context, binary string, subject Subject) (Result, 
 	if statusExit[result.Status] != exitCode {
 		return Result{}, fmt.Errorf("chronwarden: exit %d contradicts status %s", exitCode, result.Status)
 	}
+	// Only a merged (retrospective) revision is never approvable; an accepted current subject always is.
+	if result.Status == "accepted" && result.Approvable != (subject.Mode != "retrospective") {
+		return Result{}, fmt.Errorf("chronwarden: approvable %t contradicts a %s subject", result.Approvable, subject.Mode)
+	}
 	return result, nil
 }
 
@@ -215,6 +233,9 @@ func run(ctx context.Context, binary string, args []string, request []byte) ([]b
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return nil, 0, "", fmt.Errorf("chronwarden: %s stopped: %w", strings.Join(args, " "), ctxErr)
 	}
+	if stdout.overflowed {
+		return nil, 0, "", fmt.Errorf("chronwarden: %s wrote more than %d bytes", strings.Join(args, " "), maxResponseBytes)
+	}
 	var exitErr *exec.ExitError
 	switch {
 	case errors.As(runErr, &exitErr):
@@ -226,16 +247,20 @@ func run(ctx context.Context, binary string, args []string, request []byte) ([]b
 }
 
 // limitedBuffer keeps at most limit bytes and discards the rest, so the child
-// never blocks on a full pipe. A truncated response fails ParseResponse. It
-// deliberately does not embed bytes.Buffer: that would expose ReadFrom, which
-// io.Copy prefers over Write, bypassing the limit.
+// never blocks on a full pipe, and records that it did: stdout past the bound
+// is rejected even when the kept prefix parses. Truncated stderr is only a
+// diagnostic and is kept as is. It deliberately does not embed bytes.Buffer:
+// that would expose ReadFrom, which io.Copy prefers over Write, bypassing the
+// limit.
 type limitedBuffer struct {
-	buffer bytes.Buffer
-	limit  int
+	buffer     bytes.Buffer
+	limit      int
+	overflowed bool
 }
 
 func (limited *limitedBuffer) Write(data []byte) (int, error) {
 	room := max(limited.limit-limited.buffer.Len(), 0)
+	limited.overflowed = limited.overflowed || len(data) > room
 	limited.buffer.Write(data[:min(len(data), room)])
 	return len(data), nil
 }

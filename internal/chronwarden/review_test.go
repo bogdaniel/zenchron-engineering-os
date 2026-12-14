@@ -35,6 +35,8 @@ func validReviews() map[string]Review {
 	stale := review(nil, nil)
 	stale.Subject = validFixtures()["stale-head"]
 	carried := []Finding{executedFinding("race", "refutation", "critical", "confirmed", "h1")}
+	raised := review(nil, []Finding{{ID: "leak", Role: "code-reviewer", Severity: "high", Classification: "unverified"}})
+	raised.UnknownBlocksAt = "critical"
 	return map[string]Review{
 		"clean-approve": review([]Finding{{ID: "n1", Role: "refutation", Severity: "low",
 			Classification: "no-counterexample-found"}}, nil),
@@ -50,10 +52,11 @@ func validReviews() map[string]Review {
 			executedFinding("clamp", "code-reviewer", "medium", "confirmed", "a"),
 			executedFinding("clamp", "refutation", "medium", "disproven", "b"),
 		}, nil),
-		"missing-role-inconclusive": missing,
-		"retrospective-comments":    retro,
-		"no-required-roles":         none,
-		"stale-subject-rejected":    stale,
+		"missing-role-inconclusive":                    missing,
+		"carried-obligation-survives-raised-threshold": raised,
+		"retrospective-comments":                       retro,
+		"no-required-roles":                            none,
+		"stale-subject-rejected":                       stale,
 	}
 }
 

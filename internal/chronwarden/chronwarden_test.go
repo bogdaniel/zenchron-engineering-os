@@ -181,6 +181,16 @@ func fake(behavior string) int {
 	case "version-v2":
 		fmt.Print("chronwarden/2\nproduct-tree " + fakeTree + "\nend\n")
 		return 0
+	case "echo":
+		// Prints a response the test wrote, after reading the whole request like the core does.
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		data, err := os.ReadFile(os.Getenv("CHRONWARDEN_FAKE_OUTPUT"))
+		if err != nil {
+			return 6
+		}
+		code, _ := strconv.Atoi(os.Getenv("CHRONWARDEN_FAKE_EXIT"))
+		_, _ = os.Stdout.Write(data)
+		return code
 	case "crash":
 		fmt.Fprint(os.Stderr, "boom")
 		return 3

@@ -21,7 +21,8 @@ type Finding struct {
 }
 
 // Review is a review-decide request: a current subject plus admitted
-// findings. Carried holds unresolved findings from earlier heads.
+// findings. Carried holds the blocking obligations of earlier decisions on the
+// subject: exactly the findings an earlier decision listed as blocking.
 type Review struct {
 	Subject
 	RequiredRoles   []string
@@ -198,5 +199,52 @@ func Decide(ctx context.Context, binary string, review Review) (Decision, error)
 	if statusExit[decision.Status] != exitCode {
 		return Decision{}, fmt.Errorf("chronwarden: exit %d contradicts status %s", exitCode, decision.Status)
 	}
+	if decision.Status == "accepted" {
+		if err := review.admits(decision); err != nil {
+			return Decision{}, err
+		}
+	}
 	return decision, nil
+}
+
+// admits checks an accepted decision against facts the request fixes, so a
+// buggy or substituted binary cannot approve what the request forbids. It
+// checks the contract, not the core's policy.
+func (review Review) admits(decision Decision) error {
+	if (decision.Verdict == "comment") != (review.Mode == "retrospective") {
+		return fmt.Errorf("chronwarden: verdict %s contradicts a %s subject", decision.Verdict, review.Mode)
+	}
+	var missing []string
+	for _, role := range roles {
+		if slices.Contains(review.RequiredRoles, role) && !slices.Contains(review.CompletedRoles, role) {
+			missing = append(missing, role)
+		}
+	}
+	if !slices.Equal(missing, decision.MissingRoles) {
+		return fmt.Errorf("chronwarden: decision lists missing roles %v, want %v", decision.MissingRoles, missing)
+	}
+	sent := func(id string) bool {
+		has := func(f Finding) bool { return f.ID == id }
+		return slices.ContainsFunc(review.Findings, has) || slices.ContainsFunc(review.Carried, has)
+	}
+	for _, id := range slices.Concat(decision.Blocking, decision.Contradictions, decision.Assumptions) {
+		if !sent(id) {
+			return fmt.Errorf("chronwarden: decision names finding %q the request never sent", id)
+		}
+	}
+	for _, obligation := range review.Carried {
+		if !review.reExecutedDisproof(obligation.ID) && !slices.Contains(decision.Blocking, obligation.ID) &&
+			!slices.Contains(decision.Contradictions, obligation.ID) {
+			return fmt.Errorf("chronwarden: carried obligation %q vanished without a re-executed disproof", obligation.ID)
+		}
+	}
+	return nil
+}
+
+// reExecutedDisproof reports whether this head sent an execution-backed
+// disproof of id, the only thing that may clear a carried obligation.
+func (review Review) reExecutedDisproof(id string) bool {
+	return slices.ContainsFunc(review.Findings, func(f Finding) bool {
+		return f.ID == id && f.Classification == "disproven" && f.EvidenceKind == "execution"
+	})
 }
