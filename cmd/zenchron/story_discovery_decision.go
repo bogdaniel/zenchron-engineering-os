@@ -2,11 +2,39 @@ package main
 
 import (
 	"cmp"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 )
+
+const discoveryDecisionEntryPrefix = "Discovery question: "
+
+// discoveryDecisionEntryOverflow returns the count of trailing discovery decision entries that older
+// builds could append past maxStoryEntries (#958). Accepting only those entries on load recovers existing
+// 1,001-entry snapshots without losing earlier conversations or the decision, while still rejecting other overflows.
+func discoveryDecisionEntryOverflow(item story) int {
+	if len(item.Entries) <= maxStoryEntries {
+		return 0
+	}
+	decided := 0
+	for _, pass := range item.Discoveries {
+		if pass.Status == decisionDecided && pass.Decision != nil {
+			decided++
+		}
+	}
+	overflow := len(item.Entries) - maxStoryEntries
+	if overflow > decided {
+		return 0
+	}
+	for _, entry := range item.Entries[maxStoryEntries:] {
+		if entry.Kind != "decision" || entry.RepliesTo != "" || !strings.HasPrefix(entry.Text, discoveryDecisionEntryPrefix) {
+			return 0
+		}
+	}
+	return overflow
+}
 
 // waitForDecision records a valid decision request on the pass, or fails the pass with the reason.
 func (pass *storyDiscovery) waitForDecision(question string, options []string) {
@@ -60,6 +88,10 @@ func (store *storyStore) resolveDiscoveryDecision(w http.ResponseWriter, r *http
 		http.Error(w, message, code)
 		return
 	}
+	if len(item.Entries) >= maxStoryEntries {
+		http.Error(w, fmt.Sprintf("a story holds at most %d entries", maxStoryEntries), http.StatusConflict)
+		return
+	}
 	if store.runs == nil {
 		http.Error(w, "agent runs are unavailable", http.StatusServiceUnavailable)
 		return
@@ -85,7 +117,7 @@ func (store *storyStore) resolveDiscoveryDecision(w http.ResponseWriter, r *http
 	item.Discoveries = slices.Clone(item.Discoveries)
 	item.Discoveries[index] = waiting
 	item.Entries = append(slices.Clone(item.Entries), storyEntry{ID: entryID, Kind: "decision", Author: by, CreatedAt: now,
-		Text: truncateUTF8("Discovery question: "+decision.Question+"\nDecision: "+decision.Answer, maxStoryEntry)})
+		Text: truncateUTF8(discoveryDecisionEntryPrefix+decision.Question+"\nDecision: "+decision.Answer, maxStoryEntry)})
 	item.UpdatedAt = now
 	store.startDiscoveryLocked(w, r, item, previous, profile, project, storyDiscovery{Resumes: waiting.RunID,
 		WorkflowID: waiting.WorkflowID, WorkflowVersion: waiting.WorkflowVersion, Guidance: waiting.Guidance})
