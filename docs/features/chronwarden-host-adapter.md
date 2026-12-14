@@ -90,10 +90,12 @@ sequenceDiagram
 - Real binary, run locally from a chronwarden checkout at the pinned commit:
 
   ```sh
-  (cd ../chronwarden && CHRONWARDEN_PRODUCT_TREE=$(git rev-parse HEAD^{tree}) cargo build --locked)
-  CHRONWARDEN_BIN=$PWD/../chronwarden/target/debug/chronwarden \
-  CHRONWARDEN_PRODUCT_TREE=$(git -C ../chronwarden rev-parse HEAD^{tree}) \
+  CORE=$(cd ../chronwarden && pwd -P)
+  (cd "$CORE" && CHRONWARDEN_PRODUCT_TREE=$(git rev-parse HEAD^{tree}) cargo build --locked)
+  CHRONWARDEN_BIN=$CORE/target/debug/chronwarden \
+  CHRONWARDEN_PRODUCT_TREE=$(git -C "$CORE" rev-parse HEAD^{tree}) \
     go test -tags chronwarden_integration ./internal/chronwarden -run 'TestRealBinary' -count=1
   ```
 
-  `CHRONWARDEN_BIN` must be an absolute path whose ancestors pass the ownership checks above.
+  `CHRONWARDEN_BIN` must be a clean absolute path (no `..`, hence `pwd -P`) whose ancestors pass the ownership
+  checks above.
