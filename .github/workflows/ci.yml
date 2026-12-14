@@ -44,6 +44,8 @@ jobs:
           grep -Eq 'test result: ok\. [1-9][0-9]* passed' test.log
           if grep -Eq '[1-9][0-9]* ignored|[1-9][0-9]* filtered out' test.log; then exit 1; fi
       - run: cargo test --workspace --doc --locked
+      # The release binary embeds the product tree it was built from; chronwarden version reports it (#1038).
+      - run: echo "CHRONWARDEN_PRODUCT_TREE=$(git rev-parse HEAD:products/chronwarden)" >> "$GITHUB_ENV"
       - run: cargo build --workspace --release --locked
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -53,7 +55,8 @@ jobs:
         working-directory: .
         run: |
           CHRONWARDEN_BIN=$PWD/products/chronwarden/target/release/chronwarden go test -tags chronwarden_integration ./internal/chronwarden -run TestRealBinary -count=1 -v | tee go-real.log
-          grep -q -- '--- PASS: TestRealBinary' go-real.log
+          grep -q -- '--- PASS: TestRealBinary ' go-real.log
+          grep -q -- '--- PASS: TestRealBinaryIdentity ' go-real.log
         shell: bash # -eo pipefail
 
   dashboard:

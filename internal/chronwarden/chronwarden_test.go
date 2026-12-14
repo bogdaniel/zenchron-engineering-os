@@ -166,6 +166,15 @@ func fake(behavior string) int {
 	case "wrong-exit":
 		fmt.Print(accepted)
 		return 1
+	case "version":
+		fmt.Print("chronwarden/1\nproduct-tree " + fakeTree + "\nend\n")
+		return 0
+	case "version-unknown":
+		fmt.Print("chronwarden/1\nproduct-tree unknown\nend\n")
+		return 0
+	case "version-v2":
+		fmt.Print("chronwarden/2\nproduct-tree " + fakeTree + "\nend\n")
+		return 0
 	case "crash":
 		fmt.Fprint(os.Stderr, "boom")
 		return 3

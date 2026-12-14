@@ -42,6 +42,14 @@ followed by zero or more lines, in this order: `blocking <id>`, `contradiction <
 unproven reports of the same id whatever their severity, and a confirmed `low` defect does not block. The finding id `-`
 is reserved.
 
+## `version`
+
+`chronwarden version` reads nothing and prints `chronwarden/1`, `product-tree <tree>` and `end`, then exits 0. Release
+builds set `CHRONWARDEN_PRODUCT_TREE` to the git tree id of `products/chronwarden` at the accepted commit. Any other
+build reports `unknown`. Before trusting a distributed binary, the host's `internal/chronwarden.VerifyBinary` checks,
+in order: the target, that the file is a regular executable file, the sha256, and this handshake. It refuses with
+`ErrBinaryIncompatible`, `ErrBinaryMissing`, `ErrBinaryCorrupted` or `ErrBinaryUntrusted`.
+
 ## Response
 
 ```

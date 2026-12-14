@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -46,5 +47,23 @@ func TestRealBinary(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("decide %s: got %+v, fixture %+v (%v)", name, got, want, err)
 		}
+	}
+}
+
+// TestRealBinaryIdentity verifies the built binary against its own digest and
+// the product tree CI embedded (CHRONWARDEN_PRODUCT_TREE).
+func TestRealBinaryIdentity(t *testing.T) {
+	binary, tree := os.Getenv("CHRONWARDEN_BIN"), os.Getenv("CHRONWARDEN_PRODUCT_TREE")
+	if binary == "" || tree == "" {
+		t.Fatal("CHRONWARDEN_BIN and CHRONWARDEN_PRODUCT_TREE must be set")
+	}
+	digest, err := fileDigest(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := VerifyBinary(ctx, binary, Identity{Target: runtime.GOOS + "/" + runtime.GOARCH, ProductTree: tree, SHA256: digest}); err != nil {
+		t.Fatal(err)
 	}
 }

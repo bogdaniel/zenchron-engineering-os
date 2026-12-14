@@ -75,3 +75,13 @@ fn review_decide_runs_through_the_binary() {
     let out = run(&["review", "decide"], &read("request"));
     assert_eq!((out.status.code(), out.stdout), (Some(0), read("response")));
 }
+
+#[test]
+fn version_reports_the_protocol_and_the_embedded_product_tree() {
+    let output = run(&["version"], b"");
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap_or_else(|e| unreachable!("{e}"));
+    let tree = option_env!("CHRONWARDEN_PRODUCT_TREE").unwrap_or("unknown");
+    assert_eq!(text, format!("chronwarden/1\nproduct-tree {tree}\nend\n"));
+    assert!(!run(&["version", "extra"], b"").status.success());
+}

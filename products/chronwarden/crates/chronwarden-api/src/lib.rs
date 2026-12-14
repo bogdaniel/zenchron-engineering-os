@@ -96,6 +96,16 @@ fn write_decision(f: &mut fmt::Formatter<'_>, decision: &Decision) -> fmt::Resul
     Ok(())
 }
 
+/// The `chronwarden version` handshake: the protocol and the product tree this binary was built from. Release builds
+/// set `CHRONWARDEN_PRODUCT_TREE` to `git rev-parse <commit>:products/chronwarden`; any other build reports
+/// `unknown`, which a host verifying a distributed binary refuses.
+pub fn version() -> String {
+    let tree = option_env!("CHRONWARDEN_PRODUCT_TREE")
+        .filter(|tree| Commit::parse(tree).is_ok())
+        .unwrap_or("unknown");
+    format!("{PROTOCOL}\nproduct-tree {tree}\nend\n")
+}
+
 /// Evaluates one `subject check` request. It never panics, whatever the input.
 pub fn check_subject(input: &[u8]) -> Response {
     respond(input, &[], |request| {
