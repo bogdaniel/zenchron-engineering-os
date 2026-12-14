@@ -9,13 +9,15 @@ import (
 // objectiveDelivery records the governed merge that delivered an item's current scope (#721). It is separate from
 // Acceptance: delivery is a fact Zenchron observed, acceptance is a person's decision.
 type objectiveDelivery struct {
-	RunID          string    `json:"run_id"`
-	GraphID        string    `json:"graph_id"`
-	PullRequestURL string    `json:"pull_request_url"`
-	MergeCommit    string    `json:"merge_commit"`
-	MergedBy       string    `json:"merged_by"`
-	MergedAt       time.Time `json:"merged_at"`
-	RecordedAt     time.Time `json:"recorded_at"`
+	RunID          string `json:"run_id"`
+	GraphID        string `json:"graph_id"`
+	PullRequestURL string `json:"pull_request_url"`
+	MergeCommit    string `json:"merge_commit"`
+	MergedBy       string `json:"merged_by"`
+	// MergedAs is the GitHub identity that performed the merge; deliveries recorded before identities have none.
+	MergedAs   *gitHubActionActor `json:"merged_as,omitempty"`
+	MergedAt   time.Time          `json:"merged_at"`
+	RecordedAt time.Time          `json:"recorded_at"`
 }
 
 type mergedCandidate struct {
@@ -104,6 +106,9 @@ func (store *objectiveStore) markDelivered() {
 		item.Delivery = &objectiveDelivery{RunID: candidate.run.ID, GraphID: candidate.run.GraphID,
 			PullRequestURL: candidate.run.PullRequestURL, MergeCommit: audit.MergeCommit, MergedBy: audit.By,
 			MergedAt: audit.At, RecordedAt: now}
+		if audit.Role != "" {
+			item.Delivery.MergedAs = &gitHubActionActor{Role: audit.Role, ActorLogin: audit.ActorLogin}
+		}
 		// The merge is recorded either way; an item with an open descendant stays in progress until it closes (#624).
 		if store.openDescendantLocked(item.ID, 0) == "" {
 			item.Status, item.Progress = "completed", 100

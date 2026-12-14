@@ -67,7 +67,12 @@ func TestOperatorMergeDeliversTheObjective(t *testing.T) {
 		t.Fatalf("operator merge audit = %#v", audited.MergeAudit)
 	}
 	item, _ := harness.store.graphs.objectives.get(harness.graph().ObjectiveID)
-	if item.Status != "completed" || item.Delivery == nil || item.Delivery.MergedBy != localOperator || item.Acceptance != nil {
+	if audited.MergeAudit.Role != legacyEngineeringBinding || audited.MergeAudit.ActorLogin != "maya-operator" ||
+		audited.MergeAudit.Outcome != gitHubActionSucceeded || !strings.Contains(audited.MergeAudit.Authorization, "review 1 by owner") {
+		t.Fatalf("operator merge identity = %#v", audited.MergeAudit)
+	}
+	if item.Status != "completed" || item.Delivery == nil || item.Delivery.MergedBy != localOperator || item.Acceptance != nil ||
+		item.Delivery.MergedAs == nil || *item.Delivery.MergedAs != (gitHubActionActor{legacyEngineeringBinding, "maya-operator"}) {
 		t.Fatalf("objective = %s, delivery %#v", item.Status, item.Delivery)
 	}
 }
