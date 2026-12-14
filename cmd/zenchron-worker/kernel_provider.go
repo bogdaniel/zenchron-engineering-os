@@ -126,14 +126,28 @@ func (provider *kernelProvider) execute(ctx context.Context, command workerapi.A
 	}
 }
 
-// workerUsage carries the harness's account onto the wire. The wire's input and output counts cannot say unknown yet
-// (K0 widens them), so an account with either unknown is reported as no usage rather than as a wrong number.
+// workerUsage carries the harness's account onto the wire. The wire's input and output counts cannot say unknown, so
+// an account that knows only one of them reports it marked partial, the other as a lower bound of zero (#1000); an
+// account that knows neither is no usage.
 func workerUsage(usage agentkernel.TokenUsage) *workerapi.Usage {
-	if usage.Input == nil || usage.Output == nil {
+	if usage.Input == nil && usage.Output == nil {
 		return nil
 	}
-	return &workerapi.Usage{InputTokens: *usage.Input, OutputTokens: *usage.Output, CachedInputTokens: usage.CachedInput,
-		CacheWriteInputTokens: usage.CacheWriteInput, Partial: usage.Partial}
+	reported := &workerapi.Usage{InputTokens: knownOrZero(usage.Input), OutputTokens: knownOrZero(usage.Output),
+		CachedInputTokens: usage.CachedInput, CacheWriteInputTokens: usage.CacheWriteInput,
+		Partial: usage.Partial || usage.Input == nil || usage.Output == nil}
+	// Cached and cache-write input are parts of the input; beyond a lower-bound input they are unknown, never refused.
+	if !reported.ValidUsage() {
+		reported.CachedInputTokens, reported.CacheWriteInputTokens = nil, nil
+	}
+	return reported
+}
+
+func knownOrZero(count *int64) int64 {
+	if count == nil {
+		return 0
+	}
+	return *count
 }
 
 // emitNativeEvent reports a native harness event through the run's progress feed, in the kinds a CLI run uses

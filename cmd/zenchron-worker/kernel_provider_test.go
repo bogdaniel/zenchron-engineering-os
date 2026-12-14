@@ -151,3 +151,28 @@ func TestNativeHarnessInterruptedAttemptReportsPartialUsage(t *testing.T) {
 			result.Usage)
 	}
 }
+
+// #1000: a native account that knows only some counts still reports them, marked partial, instead of dropping the whole
+// report; the wire's unknown output count is then a lower bound of zero, never a measured zero.
+func TestNativeHarnessReportsAnIncompleteAccountAsPartial(t *testing.T) {
+	harness, _, _ := kernelHarness(t, scripted.Step{Response: agentkernel.ProviderResponse{Text: "Done.",
+		Stop: agentkernel.StopEnd, Usage: agentkernel.TokenUsage{Input: agentkernel.Count(90)}}})
+	if err := harness.process(); err != nil {
+		t.Fatalf("process run: %v", err)
+	}
+	result := harness.lastResult()
+	if result.Usage == nil || !result.Usage.Partial || result.Usage.InputTokens != 90 || result.Usage.OutputTokens != 0 ||
+		result.Usage.CachedInputTokens != nil {
+		t.Fatalf("native run with an unknown output count = usage %+v, want 90 input tokens marked partial", result.Usage)
+	}
+	harness, _, _ = kernelHarness(t, scripted.Step{Response: agentkernel.ProviderResponse{Text: "Done.",
+		Stop: agentkernel.StopEnd, Usage: agentkernel.TokenUsage{Output: agentkernel.Count(7), CachedInput: agentkernel.Count(30)}}})
+	if err := harness.process(); err != nil {
+		t.Fatalf("process run: %v", err)
+	}
+	result = harness.lastResult()
+	if result.Usage == nil || !result.Usage.Partial || result.Usage.InputTokens != 0 || result.Usage.OutputTokens != 7 ||
+		result.Usage.CachedInputTokens != nil || result.Status == "" {
+		t.Fatalf("native run with an unknown input count = usage %+v, want 7 output tokens marked partial", result.Usage)
+	}
+}

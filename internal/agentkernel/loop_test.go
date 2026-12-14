@@ -245,6 +245,39 @@ func TestRunKeepsReportedUsageOfAnInterruptedExecutionAsPartial(t *testing.T) {
 	}
 }
 
+// #1000: an answered call that omits a count keeps what earlier calls observed for it as a partial lower bound instead
+// of dropping it, and a count never observed stays unknown rather than becoming zero. A cancellation after such a call
+// keeps the same lower bound.
+func TestRunKeepsObservedCountsWhenAnAnsweredCallOmitsThem(t *testing.T) {
+	missing := scripted.Step{Response: kernel.ProviderResponse{Text: "Again.", Stop: kernel.StopToolUse,
+		ToolCalls: []kernel.ToolCall{read}}}
+	inputOnly := scripted.Step{Response: kernel.ProviderResponse{Text: "Done.", Stop: kernel.StopEnd,
+		Usage: kernel.TokenUsage{Input: kernel.Count(50)}}}
+	result, _ := run(context.Background(), ok(), reply("Reading.", kernel.StopToolUse, read), missing, inputOnly)
+	want := usage(150, 40, 10)
+	want.Partial = true
+	if result.Outcome != kernel.OutcomeCompleted || !sameUsage(result.Usage, want) {
+		t.Fatalf("usage with omitted counts = %s, want %s", describe(result.Usage), describe(want))
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	entered := make(chan struct{})
+	go func() { <-entered; cancel() }()
+	result, _ = run(ctx, ok(), reply("Reading.", kernel.StopToolUse, read), missing,
+		scripted.Step{Block: true, Entered: entered})
+	want = usage(100, 40, 10)
+	want.Partial = true
+	if result.Outcome != kernel.OutcomeCancelled || !sameUsage(result.Usage, want) {
+		t.Fatalf("cancelled after an omitted count: outcome %s usage %s, want %s", result.Outcome,
+			describe(result.Usage), describe(want))
+	}
+	first := scripted.Step{Response: kernel.ProviderResponse{Text: "Done.", Stop: kernel.StopEnd,
+		Usage: kernel.TokenUsage{Input: kernel.Count(10)}}}
+	if result, _ = run(context.Background(), ok(), first); result.Usage.Input == nil || *result.Usage.Input != 10 ||
+		result.Usage.Output != nil || result.Usage.CachedInput != nil {
+		t.Fatalf("first call without output = %s, want input 10 and the rest unknown", describe(result.Usage))
+	}
+}
+
 func sameUsage(got, want kernel.TokenUsage) bool {
 	return describe(got) == describe(want)
 }

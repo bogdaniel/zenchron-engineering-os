@@ -101,6 +101,15 @@ func Run(ctx context.Context, provider Provider, binding Binding, messages []Mes
 		if outcome != "" {
 			return end(outcome, detail)
 		}
+		// The first answered call is the account's first observation: a count it omits stays unknown, never zero. Later
+		// calls add to it; a failed call before it already marked the account partial.
+		reported := response.Usage.plausible()
+		if answered {
+			result.Usage = result.Usage.add(reported)
+		} else {
+			reported.Partial = reported.Partial || result.Usage.Partial
+			result.Usage = reported
+		}
 		answered = true
 		result.Transcript = append(result.Transcript, Message{Role: RoleAssistant, Content: response.Text,
 			ToolCalls: response.ToolCalls, Replay: response.Replay})
@@ -142,7 +151,6 @@ func turn(ctx context.Context, provider Provider, request ProviderRequest, limit
 		result.ProviderCalls++
 		response, err := provider.Complete(ctx, request)
 		if err == nil {
-			result.Usage = result.Usage.add(response.Usage.plausible())
 			return response, "", ""
 		}
 		// A failed call may still have used tokens the provider did not report, so what earlier calls reported stays as
