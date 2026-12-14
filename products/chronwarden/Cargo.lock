@@ -3,5 +3,12 @@
 version = 4
 
 [[package]]
+name = "chronwarden-api"
+version = "0.1.0"
+dependencies = [
+ "chronwarden-core",
+]
+
+[[package]]
 name = "chronwarden-core"
 version = "0.1.0"

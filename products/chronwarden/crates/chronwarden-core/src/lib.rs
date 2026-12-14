@@ -6,4 +6,7 @@
 
 mod subject;
 
-pub use subject::{Commit, Observation, RepositoryId, ReviewSubject, SubjectError, SubjectMode};
+pub use subject::{
+    Commit, Observation, RepositoryId, ReviewSubject, SubjectError, SubjectMode,
+    is_valid_identifier,
+};

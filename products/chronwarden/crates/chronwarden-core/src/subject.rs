@@ -40,7 +40,7 @@ pub struct RepositoryId(String);
 
 impl RepositoryId {
     pub fn parse(text: &str) -> Result<Self, SubjectError> {
-        if !valid_id(text) {
+        if !is_valid_identifier(text) {
             return Err(SubjectError::InvalidRepositoryId);
         }
         Ok(Self(text.to_owned()))
@@ -104,9 +104,25 @@ impl fmt::Display for SubjectError {
     }
 }
 
+impl SubjectError {
+    /// Stable wire code for this error. Codes are part of the protocol and never change meaning.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::InvalidCommit => "invalid-commit",
+            Self::InvalidRepositoryId => "invalid-repository-id",
+            Self::InvalidRunId => "invalid-run-id",
+            Self::ZeroPullRequestNumber => "zero-pull-request-number",
+            Self::ProducerMismatch => "producer-mismatch",
+            Self::WrongRepository => "wrong-repository",
+            Self::Stale => "stale",
+        }
+    }
+}
+
 impl std::error::Error for SubjectError {}
 
-fn valid_id(text: &str) -> bool {
+/// The shared identifier rule: 1-200 visible ASCII characters, no whitespace.
+pub fn is_valid_identifier(text: &str) -> bool {
     !text.is_empty() && text.len() <= MAX_ID_LEN && text.bytes().all(|b| b.is_ascii_graphic())
 }
 
@@ -119,7 +135,7 @@ impl ReviewSubject {
         mode: SubjectMode,
     ) -> Result<Self, SubjectError> {
         match &mode {
-            SubjectMode::Delivery { run, .. } if !valid_id(run) => {
+            SubjectMode::Delivery { run, .. } if !is_valid_identifier(run) => {
                 return Err(SubjectError::InvalidRunId);
             }
             SubjectMode::Delivery { run_head, .. } if *run_head != head => {

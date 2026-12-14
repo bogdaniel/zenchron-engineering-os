@@ -1,0 +1,18 @@
+[package]
+name = "chronwarden-api"
+description = "Versioned wire contract between a host and Chronwarden, and the chronwarden CLI."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "chronwarden"
+path = "src/main.rs"
+
+[dependencies]
+chronwarden-core = { path = "../chronwarden-core" }
+
+[lints]
+workspace = true

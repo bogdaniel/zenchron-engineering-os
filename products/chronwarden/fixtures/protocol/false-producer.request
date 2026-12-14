@@ -1,0 +1,13 @@
+chronwarden/1
+request req-1
+repository 123
+mode delivery
+head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+tree cccccccccccccccccccccccccccccccccccccccc
+observed-repository 123
+observed-head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observed-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+run run-7
+run-head dddddddddddddddddddddddddddddddddddddddd
+end

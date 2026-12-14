@@ -30,6 +30,8 @@ flowchart LR
   It requires exact 40-character commit ids. It refuses a delivery whose producing run did not produce the head,
   refuses approval of a retrospective revision, and fails closed when the observed repository, head or base differs. Merge base, target, integration subject and
   workflow/policy versions from #1013 are not modelled yet, so #1013 stays open.
+- `chronwarden-api` and the `chronwarden subject check` command: the `chronwarden/1` line protocol (`docs/protocol.md`)
+  with golden fixtures. It is line-based so that it needs no dependencies; `serde` is not approved.
 - No dependencies.
 
 ## Not yet built
