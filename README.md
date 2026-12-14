@@ -92,6 +92,7 @@ Feature docs:
 - [GitHub issue sync and pull-request reviews](docs/features/github-review-sync.md)
 - [GitHub webhooks: reviews and CI results](docs/features/github-webhooks.md)
 - [Objective orchestration: plan, parallel agents, review, integration, one pull request](docs/features/objective-orchestration.md)
+- [Chronwarden host adapter](docs/features/chronwarden-host-adapter.md): verified execution of the separate Chronwarden review core; candidate, not wired (#1038)
 - [Objective delivery report](docs/features/objective-delivery-report.md)
 
 Product Workspace Live exposes read-only engineering projections: `GET /api/v1/products/{id}/repository-intelligence`
