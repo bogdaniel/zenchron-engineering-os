@@ -84,6 +84,11 @@ type workUnit struct {
 	Seen int `json:"seen,omitzero"`
 	// Verdict is a review unit's verdict on the candidate it last examined.
 	Verdict string `json:"verdict,omitempty"`
+	// ReusedReview is the run of an accepted review of an identical tree that this review unit's verdict reuses (#54);
+	// a fresh review run clears it.
+	ReusedReview string `json:"reused_review,omitempty"`
+	// ReusedTree is the integrated tree the reused review covers; publication requires the published tree to equal it.
+	ReusedTree string `json:"reused_tree,omitempty"`
 	// AdmittedRun and AdmittedAttempt name the last attempt whose result was admitted, so none is admitted twice.
 	AdmittedRun     string `json:"admitted_run,omitempty"`
 	AdmittedAttempt int    `json:"admitted_attempt,omitzero"`
@@ -104,15 +109,18 @@ type graphMessage struct {
 	From string   `json:"from"`
 	To   []string `json:"to,omitempty"`
 	// RunID and Attempt name the execution that produced the message; a person's message has neither.
-	RunID    string   `json:"run_id,omitempty"`
-	Attempt  int      `json:"attempt,omitzero"`
-	Commit   string   `json:"commit,omitempty"`
-	Title    string   `json:"title,omitempty"`
-	Body     string   `json:"body,omitempty"`
-	Notes    []string `json:"notes,omitempty"`
-	File     string   `json:"file,omitempty"`
-	Line     int      `json:"line,omitzero"`
-	Severity string   `json:"severity,omitempty"`
+	RunID                  string    `json:"run_id,omitempty"`
+	Attempt                int       `json:"attempt,omitzero"`
+	Commit                 string    `json:"commit,omitempty"`
+	Title                  string    `json:"title,omitempty"`
+	Body                   string    `json:"body,omitempty"`
+	Notes                  []string  `json:"notes,omitempty"`
+	File                   string    `json:"file,omitempty"`
+	Line                   int       `json:"line,omitzero"`
+	Severity               string    `json:"severity,omitempty"`
+	ReviewCommentRevision  int       `json:"review_comment_revision,omitempty"`
+	ReviewCommentUpdatedAt time.Time `json:"review_comment_updated_at,omitempty"`
+	ReviewCommentWithdrawn bool      `json:"review_comment_withdrawn,omitempty"`
 	// OutputDigest is the SHA-256 of a verification finding's full output, whose Body is truncated for display.
 	OutputDigest string `json:"output_digest,omitempty"`
 	// Resolves names the decision request a resolution answers; By is the person who answered.
@@ -128,6 +136,11 @@ type workGraph struct {
 	ObjectiveTitle string `json:"objective_title"`
 	PlanRevision   int    `json:"plan_revision"`
 	PlanHash       string `json:"plan_hash"`
+	// VerificationPreference, its reason and the policy revision are frozen when the plan is approved (#873), so a
+	// settings change never reaches units of an approved plan, including units that start later.
+	VerificationPreference     string `json:"verification_preference,omitempty"`
+	VerificationPolicyReason   string `json:"verification_policy_reason,omitempty"`
+	VerificationPolicyRevision int    `json:"verification_policy_revision,omitempty"`
 	// Revision counts every persisted change to the graph.
 	Revision    int    `json:"revision"`
 	Status      string `json:"status"`
@@ -178,6 +191,11 @@ type workGraphStore struct {
 	workflows       *workflowStore
 	// knowledgePacks caches compiled engineering-knowledge sections by the digest of their inputs (#819).
 	knowledgePacks map[string][]contextSection
+	// backlogRefusals keeps why and when the last automatic proposal of an item was refused (#59); it is retried after
+	// backlogRetryAfter. ponytail: in memory, so a restart forgets it and the next pass simply tries again.
+	backlogRefusals map[string]backlogRefusal
+	// backlogPass serializes advanceBacklog, so concurrent worker claims never propose the same item twice.
+	backlogPass sync.Mutex
 }
 
 type workGraphState struct {
@@ -320,7 +338,7 @@ func (graph *workGraph) add(message graphMessage) int {
 // work was last queued, which means the unit owes another pass.
 func (graph *workGraph) pending(unit *workUnit) bool {
 	return slices.ContainsFunc(graph.Messages[min(unit.Seen, len(graph.Messages)):], func(message graphMessage) bool {
-		return (message.Type == messageFinding || message.Type == messageDecisionResolution) &&
+		return (message.Type == messageDecisionResolution || message.Type == messageFinding && !message.ReviewCommentWithdrawn) &&
 			slices.Contains(message.To, unit.Key)
 	})
 }

@@ -2,19 +2,23 @@ import { useState } from 'react';
 import { Button, Select, Text, Textarea, TextInput } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
+import { executableProvider } from './executionProviders';
 
-const cliProviders = ['codex-cli', 'claude-code'];
 const providerSchema = z.object({
   id: z.string(), version: z.string().optional(), ready: z.boolean(),
   // Why an installed CLI is not ready, and whether it can run commands such as tests inside its sandbox.
   reason: z.string().optional(), sandboxed_commands: z.boolean().optional(),
+  // A provider that cannot change repository files where it runs, such as a native endpoint not declared tool-capable.
+  no_file_edits: z.boolean().optional(),
 });
 
 /** One worker's coding CLI as Settings lists it: version, readiness, and what limits it. */
 export function describeProvider(provider: z.infer<typeof providerSchema>) {
   const name = provider.version || provider.id;
   if (!provider.ready) return `${name} not ready${provider.reason ? ` (${provider.reason})` : ''}`;
-  return provider.sandboxed_commands === false ? `${name} ready, cannot run commands` : `${name} ready`;
+  const limits = [provider.sandboxed_commands === false && 'cannot run commands', provider.no_file_edits && 'cannot change files']
+    .filter(Boolean);
+  return limits.length ? `${name} ready, ${limits.join(', ')}` : `${name} ready`;
 }
 export const workerProvidersSchema = z.array(providerSchema).optional();
 const issueOptionSchema = z.object({ number: z.number(), title: z.string() });
@@ -27,9 +31,9 @@ export type RunWorker = { id: string; name: string; status?: 'online' | 'offline
  * CLIs execute runs, and a run cannot start until its worker reports the CLI ready, so queueing needs `ready`.
  */
 export function runReadiness(provider: string | undefined, worker: RunWorker | undefined) {
-  if (!provider || !cliProviders.includes(provider)) {
+  if (!provider || !executableProvider(provider)) {
     return { ready: false, label: 'cannot run',
-      note: 'Only Codex CLI (codex-cli) and Claude Code (claude-code) profiles can run.' };
+      note: 'Only Codex CLI (codex-cli), Claude Code (claude-code) and local:<name> endpoint profiles can run.' };
   }
   const status = worker?.providers?.find((item) => item.id === provider);
   if (status?.ready) {

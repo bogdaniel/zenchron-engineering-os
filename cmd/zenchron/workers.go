@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -63,6 +64,11 @@ type projectRecord struct {
 	LastSeen   time.Time `json:"last_seen"`
 	// Verification is the worker's verify-command setup for this checkout; empty when the worker does not report it.
 	Verification string `json:"verification,omitempty"`
+	// VerificationEnvironments are the environments the worker reports it can verify this checkout in (#873); nil when
+	// it does not report them.
+	VerificationEnvironments []string `json:"verification_environments,omitempty"`
+	// VerificationRequirements are what the worker's operator-declared verify groups need (#873).
+	VerificationRequirements []string `json:"verification_requirements,omitempty"`
 }
 
 type workerStatus struct {
@@ -184,6 +190,19 @@ func newMuxWithStores(
 	})
 	mux.HandleFunc("GET /api/v1/system/organization", products.organization)
 	mux.HandleFunc("PUT /api/v1/system/organization", products.updateOrganization)
+	// The policy is served from the store runs are claimed under, so the API and claims cannot disagree.
+	if objectives.products.verification == nil {
+		objectives.products.verification = &verificationSettingsStore{settings: defaultVerificationSettings()}
+	}
+	objectives.products.verification.repositoryOf = registry.repositoryOf
+	objectives.products.verification.projects = registry.verificationProjects
+	objectives.products.verification.productsOf = objectives.products.productsOfRepositories
+	objectives.products.verification.productVisible = func(access requestAccess, productID string) bool {
+		item, exists := objectives.products.get(productID)
+		return exists && item.visible(access)
+	}
+	mux.HandleFunc("GET /api/v1/verification-settings", objectives.products.verification.get)
+	mux.HandleFunc("PUT /api/v1/verification-settings", objectives.products.verification.put)
 	mux.HandleFunc("GET /api/v1/system/update", systemUpdateStatus)
 	mux.HandleFunc("GET /api/v1/system/github-capabilities", registry.gitHubCapabilities)
 	mux.HandleFunc("GET /api/v1/system/update/active-runs", func(w http.ResponseWriter, r *http.Request) {
@@ -281,6 +300,9 @@ func newMuxWithStores(
 	mux.HandleFunc("GET /api/v1/agent-runs/{id}/pull-request", runs.authorized(runs.pullRequestStatus))
 	mux.HandleFunc("POST /api/v1/agent-runs/{id}/publish", runs.authorized(runs.publish))
 	mux.HandleFunc("POST /api/v1/agent-runs/{id}/evidence", runs.authorized(runs.recordEvidence))
+	// Not wrapped in runs.authorized, which sees only live runs: defects are mostly found after a delivered run is
+	// archived, so the handler checks repository access on the live or archived run itself.
+	mux.HandleFunc("POST /api/v1/agent-runs/{id}/escaped-defects", runs.recordEscapedDefect)
 	mux.HandleFunc("POST /api/v1/agent-runs/{id}/sync-reviews", runs.authorized(runs.syncReviews))
 	mux.HandleFunc("POST "+gitHubWebhookPath, runs.gitHubWebhook)
 	mux.HandleFunc("POST /api/v1/projects/{id}/issues", registry.createGitHubIssue)
@@ -541,7 +563,9 @@ func (registry *workerRegistry) heartbeat(w http.ResponseWriter, r *http.Request
 		registry.projects[key] = projectRecord{
 			ID: project.ID, Name: project.Name, Branch: project.Branch, GitRemote: project.Remote,
 			Head: reportedHead(project.Head), WorkerID: id, WorkerName: request.Name, LastSeen: now,
-			Verification: reportedVerification(project.Verification),
+			Verification:             reportedVerification(project.Verification),
+			VerificationEnvironments: reportedVerificationEnvironments(project.VerificationEnvironments),
+			VerificationRequirements: reportedVerificationRequirements(project.VerificationRequirements),
 		}
 	}
 	registered := make([]projectRecord, 0, len(request.Projects))
@@ -584,7 +608,8 @@ func validProviderStatuses(providers []workerapi.ProviderStatus) bool {
 		return false
 	}
 	for _, provider := range providers {
-		if !workerapi.IsCLIProvider(provider.ID) || len(provider.Version) > 100 || len(provider.Reason) > 100 ||
+		// The trust boundary: a worker reports only provider ids a worker kind can execute, never arbitrary names.
+		if !workerapi.ExecutableProvider(provider.ID) || len(provider.Version) > 100 || len(provider.Reason) > workerapi.MaxProviderReasonSize ||
 			strings.ContainsAny(provider.Version+provider.Reason, "\r\n") {
 			return false
 		}
@@ -659,6 +684,34 @@ func reportedHead(head string) string {
 }
 
 // reportedVerification keeps only the two values a worker may report; anything else is treated as not reported.
+// reportedVerificationEnvironments keeps the known environments a worker reports, nil when it reports none at all.
+func reportedVerificationEnvironments(values []string) []string {
+	if values == nil {
+		return nil
+	}
+	known := []string{}
+	for _, value := range values {
+		if (value == workerapi.VerificationEnvironmentHostConfined || value == workerapi.VerificationEnvironmentVM) &&
+			!slices.Contains(known, value) {
+			known = append(known, value)
+		}
+	}
+	return known
+}
+
+// reportedVerificationRequirements keeps the known requirements a worker reports. An unknown one is dropped: the
+// worker enforces its own declarations at verification regardless.
+func reportedVerificationRequirements(values []string) []string {
+	var known []string
+	for _, requirement := range []string{workerapi.VerificationRequirementGuestToolchain,
+		workerapi.VerificationRequirementLoopbackListener} {
+		if slices.Contains(values, requirement) {
+			known = append(known, requirement)
+		}
+	}
+	return known
+}
+
 func reportedVerification(value string) string {
 	if value == workerapi.VerificationSetupConfigured || value == workerapi.VerificationSetupMissing {
 		return value

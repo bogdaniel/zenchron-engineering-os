@@ -72,7 +72,7 @@ func (event reviewEvent) json(run agentRun) string {
 	if event.pullRequest == 0 {
 		event.pullRequest = defaults.pullRequest
 	}
-	return fmt.Sprintf(`{"action":"submitted","repository":{"full_name":%q},"pull_request":{"number":%d,"head":{"ref":%q,"sha":%q}},`+
+	return fmt.Sprintf(`{"action":"submitted","repository":{"full_name":%q},"pull_request":{"number":%d,"state":"open","head":{"ref":%q,"sha":%q}},`+
 		`"review":{"id":%d,"state":%q,"body":%q,"author_association":%q,"commit_id":%q,"submitted_at":"2026-11-14T10:00:00Z","user":{"login":%q}}}`,
 		event.repository, event.pullRequest, event.branch, event.commit, event.id, event.state, event.body, event.association, event.commit, event.author)
 }

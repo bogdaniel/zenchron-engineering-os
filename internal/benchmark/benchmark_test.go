@@ -111,3 +111,13 @@ func TestHistoricalResultsAreValidAndUnchanged(t *testing.T) {
 		t.Fatalf("corpus: %v %v", err, corpus.Validate())
 	}
 }
+
+// Usage coverage is judged over the runs that call a model when the report says how many there are.
+func TestFromDeliveryReportJudgesUsageOverModelRuns(t *testing.T) {
+	report := []byte(`{"graph_id":"g","status":"completed","measurements":{"run_count":4,"model_runs":3,
+		"input_tokens":100,"output_tokens":10,"runs_with_usage":3}}`)
+	result, err := FromDeliveryReport(report, validResult(ModeZenchronSingle))
+	if err != nil || result.Measurements.InputTokens == nil || *result.Measurements.InputTokens != 100 {
+		t.Fatalf("result = %+v, %v", result.Measurements, err)
+	}
+}

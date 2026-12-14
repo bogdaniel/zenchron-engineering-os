@@ -160,12 +160,14 @@ func claudeArguments(command workerapi.AgentRunCommand, workspace runWorkspace) 
 	if canWrite(command) {
 		tools, mode = "Read,Edit,Write,Glob,Grep", "acceptEdits"
 	}
-	sandboxed := workspace.commandSandbox && canWrite(command) && slices.Contains(command.Profile.Tools, "tests.run")
+	// A read-only profile with tests.run gets the shell too, so a reviewer can run Git and checks: the
+	// sandbox, not the tool list, keeps its worktree and Git directory read-only (#815).
+	sandboxed := workspace.commandSandbox && slices.Contains(command.Profile.Tools, "tests.run")
 	if sandboxed {
 		tools += ",Bash"
 	}
 	args := []string{"--print", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
-		"--setting-sources", "user", "--strict-mcp-config", "--settings", claudeSettings(workspace, sandboxed),
+		"--setting-sources", "user", "--strict-mcp-config", "--settings", claudeSettings(workspace, sandboxed, canWrite(command)),
 		"--permission-mode", mode, "--tools", tools}
 	if command.Profile.Model != defaultModel {
 		args = append(args, "--model="+command.Profile.Model)
@@ -179,9 +181,9 @@ const claudeSandboxFallback = `{"disableAllHooks":true,"sandbox":{"enabled":true
 
 // claudeSettings disables hooks for every run. With sandboxed set it also confines every shell command:
 // Claude Code refuses to start when the sandbox cannot be set up, commands that cannot be sandboxed are
-// refused, writes are limited to the worktree and the temporary directory, and the workspace's deny
-// paths cannot be read apart from the worktree and the read paths.
-func claudeSettings(workspace runWorkspace, sandboxed bool) string {
+// refused, writes are limited to the worktree and the temporary directory (only the temporary directory
+// unless writable), and the workspace's deny paths cannot be read apart from the worktree and the read paths.
+func claudeSettings(workspace runWorkspace, sandboxed, writable bool) string {
 	if !sandboxed {
 		return `{"disableAllHooks":true}`
 	}
@@ -210,6 +212,11 @@ func claudeSettings(workspace runWorkspace, sandboxed bool) string {
 			rules.DenyWrite = append(rules.DenyWrite, path)
 		}
 	}
+	// Claude Code's sandbox lets commands write the working directory by default; a read-only profile's
+	// shell must not change the candidate it inspects.
+	if !writable {
+		rules.DenyWrite = append(rules.DenyWrite, workspace.path)
+	}
 	settings, err := json.Marshal(struct {
 		DisableAllHooks bool    `json:"disableAllHooks"`
 		Sandbox         sandbox `json:"sandbox"`
@@ -232,7 +239,7 @@ func parseClaudeEvent(line []byte) []cliEvent {
 		Cost    *float64 `json:"total_cost_usd"`
 		Usage   struct {
 			Input         int64  `json:"input_tokens"`
-			CacheCreation int64  `json:"cache_creation_input_tokens"`
+			CacheCreation *int64 `json:"cache_creation_input_tokens"`
 			CacheRead     *int64 `json:"cache_read_input_tokens"`
 			Output        int64  `json:"output_tokens"`
 		} `json:"usage"`
@@ -260,12 +267,14 @@ func parseClaudeEvent(line []byte) []cliEvent {
 			return []cliEvent{{kind: "status", message: "session started with model " + event.Model}}
 		}
 	case "result":
-		// Claude Code reports cache reads apart from input; cache writes are new input, not reuse. A missing count
-		// stays unknown (#276).
-		usage := &workerapi.Usage{InputTokens: event.Usage.Input + event.Usage.CacheCreation,
-			OutputTokens: event.Usage.Output, CostUSD: event.Cost, CachedInputTokens: event.Usage.CacheRead}
-		if event.Usage.CacheRead != nil {
-			usage.InputTokens += *event.Usage.CacheRead
+		// Claude Code reports cache reads and writes apart from input; both are part of the input. Writes are new input,
+		// not reuse. A missing count stays unknown (#276, #256 K0).
+		usage := &workerapi.Usage{InputTokens: event.Usage.Input, OutputTokens: event.Usage.Output, CostUSD: event.Cost,
+			CachedInputTokens: event.Usage.CacheRead, CacheWriteInputTokens: event.Usage.CacheCreation}
+		for _, part := range []*int64{event.Usage.CacheRead, event.Usage.CacheCreation} {
+			if part != nil {
+				usage.InputTokens += *part
+			}
 		}
 		result := cliEvent{usage: usage, kind: "usage",
 			message: fmt.Sprintf("%d input tokens, %d output tokens", usage.InputTokens, usage.OutputTokens)}

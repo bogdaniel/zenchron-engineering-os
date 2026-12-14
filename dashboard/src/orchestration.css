@@ -15,6 +15,7 @@
 .work-unit-meta a:hover { text-decoration: underline; }
 .work-unit-reason, .work-empty { color: #a7a1b8; overflow-wrap: anywhere; }
 .work-unit-failure, .plan-problems { color: #ee8b9d; overflow-wrap: anywhere; }
+.work-unit-held { color: var(--mantine-color-yellow-4); overflow-wrap: anywhere; }
 .plan-problems, .plan-acceptance, .work-messages ul { margin: 0; padding-left: 16px; }
 .plan-acceptance, .work-messages ul { color: #a7a1b8; }
 .work-state { border: 1px solid #39344e; color: #b9b3c9; background: #211f2e; font-size: 9px; text-transform: capitalize; }
@@ -58,3 +59,10 @@
 .objective-detail-content > .objective-detail-tabs { flex: 0 0 auto; }
 .objective-detail-content > .work-panel { flex: 1 1 auto; }
 .objective-detail-panel:has(.work-panel) .objective-milestones-card { display: none; }
+
+.plan-strategy { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 8px 0; }
+.plan-strategy dt { color: var(--text-muted); }
+.plan-strategy dd { margin: 0; overflow-wrap: anywhere; }
+.agent-routing { margin: 16px 0; }
+.routing-candidates { display: grid; gap: 6px; padding-left: 20px; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .plan-strategy { grid-template-columns: minmax(0, 1fr); } }

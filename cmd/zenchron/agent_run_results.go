@@ -17,16 +17,14 @@ func validAgentRunResult(input workerapi.AgentRunResult) bool {
 	return (input.Status == "succeeded" || input.Status == "failed" || input.Status == "cancelled") &&
 		len(input.Output) <= 20000 && len(input.Error) <= workerapi.MaxRunErrorSize &&
 		(input.Diff == nil || len(*input.Diff) <= maxAgentRunDiffSize) &&
-		input.Attempts >= 1 && input.Attempts <= maxAgentRunAttempts+1 &&
+		input.Attempts >= 1 && input.Attempts <= maxAgentRunAttempts+1+maxInfrastructureInterruptions &&
 		validCommitSHA(input.CommitSHA) && validCommitSHA(input.CommitTreeSHA) && validCommitSHA(input.BaseCommit) &&
 		(input.CommitTreeSHA == "" || input.CommitSHA != "") &&
 		!(input.BranchPushed && input.BranchPushFailed) && len(input.ProviderVersion) <= 100 &&
 		workerapi.ValidTerminationReason(input.TerminationReason) && workerapi.ValidVerification(input.Verification) &&
-		len(input.Result) <= workerapi.MaxResultSize &&
-		(input.Usage == nil || input.Usage.InputTokens >= 0 && input.Usage.OutputTokens >= 0 &&
-			(input.Usage.CostUSD == nil || *input.Usage.CostUSD >= 0) &&
-			(input.Usage.CachedInputTokens == nil || *input.Usage.CachedInputTokens >= 0 &&
-				*input.Usage.CachedInputTokens <= input.Usage.InputTokens))
+		workerapi.ValidAttemptPhases(input.Phases) && len(input.Result) <= workerapi.MaxResultSize &&
+		(input.VerificationEnvironment == nil || input.VerificationEnvironment.Valid()) &&
+		(input.Usage == nil || input.Usage.ValidUsage())
 }
 
 // finish records the result of the current attempt. Only the worker holding the current lease can
@@ -92,7 +90,11 @@ func (store *agentRunStore) finish(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, message, status)
 		return
 	}
-	store.appendEvents(runID, item.Attempts, workerapi.AgentRunEvent{Kind: "status", Message: "Attempt finished: " + item.Status})
+	finished := "Attempt finished: " + item.Status
+	if item.Status == "queued" {
+		finished = "The provider was unavailable; the run waits for it without using an attempt."
+	}
+	store.appendEvents(runID, item.Attempts, workerapi.AgentRunEvent{Kind: "status", Message: finished})
 	if item.Status == "succeeded" && item.PullRequestEnabled && item.publicationAuthorized(item.CommitSHA) &&
 		(item.GraphID == "" || store.graphs != nil && store.graphs.publicationReady(item, item.CommitSHA)) {
 		if item, status, message = store.publishResult(r.Context(), runID, input.BranchPushed, input.BranchPushFailed); status != 0 {
@@ -111,7 +113,7 @@ func (store *agentRunStore) applyResult(item *agentRun, workerID string, input w
 	if item.WorkerID != workerID || item.Status != "running" || item.Attempts != input.Attempts || now.After(item.LeaseUntil) {
 		return http.StatusConflict, "agent run lease is no longer current"
 	}
-	if item.Attempts > maxAgentRunAttempts &&
+	if item.implementationAttempts() > maxAgentRunAttempts &&
 		(!item.PublishOnly || item.PullRequestURL == "" || !item.publicationAuthorized(item.CommitSHA)) {
 		return http.StatusConflict, "the additional claim is only allowed for an authorized existing pull-request update"
 	}
@@ -130,6 +132,16 @@ func (store *agentRunStore) applyResult(item *agentRun, workerID string, input w
 	}
 	if input.Status == "cancelled" && !item.CancelRequested {
 		return http.StatusConflict, "agent run cancellation was not requested"
+	}
+	if input.Status == "failed" && input.TerminationReason == workerapi.TerminationProviderUnavailable && !publishOnly &&
+		item.InfrastructureInterruptions < maxInfrastructureInterruptions {
+		// #73: no implementation was judged, so the run's earlier result, commit and diff stay as they were, and it
+		// waits in the queue while the worker holds the provider unready.
+		item.LeaseUntil, item.UpdatedAt = time.Time{}, now
+		item.recordAttemptUsage(input.Usage)
+		item.closeAttempt(now, input.Status, input.TerminationReason)
+		item.interruptedByInfrastructure()
+		return 0, ""
 	}
 	item.Status, item.Output, item.Error, item.CancelRequested, item.UpdatedAt, item.LeaseUntil, item.PublishOnly =
 		input.Status, input.Output, input.Error, false, now, time.Time{}, false
@@ -170,6 +182,10 @@ func (store *agentRunStore) applyResult(item *agentRun, workerID string, input w
 		}
 		item.DiffAttempt, item.DiffAvailable, item.DiffTruncated = input.Attempts, true, input.DiffTruncated
 	}
+	if last := len(item.AttemptLog) - 1; last >= 0 && item.AttemptLog[last].FinishedAt == nil {
+		item.AttemptLog[last].Phases, item.AttemptLog[last].VerificationEnvironment = input.Phases, input.VerificationEnvironment
+	}
+	item.recordAttemptUsage(input.Usage)
 	item.closeAttempt(now, input.Status, input.TerminationReason)
 	return 0, ""
 }
@@ -205,6 +221,9 @@ func (store *agentRunStore) publishResult(ctx context.Context, runID string, pus
 	case refusal != "":
 		// The push outcome above is recorded first; the refusal only replaces the pull request creation.
 		publication, publishError = publicationAwaitingAuthority, refusal
+	case item.DeliveryRunID != "":
+		// #988: the candidate went to the branch of the pull request already under review; that one is the publication.
+		publication, publishError, number, pullURL = store.continuePullRequest(ctx, item)
 	default:
 		pull, err := store.createPullRequest(ctx, item)
 		if err != nil {
@@ -299,10 +318,18 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// #988: a candidate continuing a published pull request is authorized only while that pull request may be updated.
+	if before.DeliveryRunID != "" && access.allows(before.Repository) {
+		if _, refusal := store.deliveryPullRequest(r.Context(), before); refusal != "" {
+			http.Error(w, refusal, http.StatusConflict)
+			return
+		}
+	}
 	// #632: nobody (person, local operator or delegate) publishes a candidate planned against a superseded requirement.
 	// Computed before the locks, since planOf takes the graph lock, and reported only after the access checks;
 	// publishResult re-checks just before GitHub is called.
 	staleProblem := store.staleCandidate(before)
+	var gating publicationAuthorization
 	update := func(item *agentRun) (int, string) {
 		switch {
 		case !access.allows(item.Repository):
@@ -336,10 +363,9 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 		if !graphReady {
 			return http.StatusConflict, "the WorkGraph candidate has not passed its current independent reviews"
 		}
-		preauthorized := item.publicationAuthorized(input.CandidateSHA)
-		if item.GraphID != "" {
-			preauthorized = item.publicationAuthorizedFor(input.CandidateSHA, item.GraphID, planRevision, planHash)
-		}
+		var preauthorized bool
+		gating, preauthorized = item.gatingPublicationAuthorization(input.CandidateSHA, item.GraphID, planRevision,
+			planHash)
 		if !preauthorized {
 			actor, delegatedBy := access.user, ""
 			if !access.enforced {
@@ -352,17 +378,18 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 			if actor == "" {
 				return http.StatusForbidden, "a signed-in person is required to authorize publication"
 			}
-			item.PublicationAuthorizations = append(item.PublicationAuthorizations, publicationAuthorization{
+			gating = publicationAuthorization{
 				CommitSHA: input.CandidateSHA, GraphID: item.GraphID, GraphRevision: graphRevision,
 				PlanRevision: planRevision, PlanHash: planHash, By: actor, DelegatedBy: delegatedBy, At: time.Now().UTC(),
-				Attempt: item.Attempts})
+				Attempt: item.Attempts}
+			item.PublicationAuthorizations = append(item.PublicationAuthorizations, gating)
 		}
 		if item.BranchPushed {
 			item.Publishing = true
 			return 0, ""
 		}
-		if item.GraphID == "" && item.Attempts >= maxAgentRunAttempts &&
-			(item.Attempts != maxAgentRunAttempts || item.PullRequestURL == "" || item.Publication != publicationAwaitingAuthority || item.BranchPushed) {
+		if item.GraphID == "" && item.implementationAttempts() >= maxAgentRunAttempts &&
+			(item.implementationAttempts() != maxAgentRunAttempts || item.PullRequestURL == "" || item.Publication != publicationAwaitingAuthority || item.BranchPushed) {
 			return http.StatusConflict, "the run has used all of its attempts"
 		}
 		if item.GraphID == "" {
@@ -387,7 +414,7 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	store.appendEvents(runID, item.Attempts, workerapi.AgentRunEvent{Kind: "status",
-		Message: "A person authorized pull request creation for candidate " + input.CandidateSHA})
+		Message: publicationAuthorizedMessage(gating)})
 	if !item.BranchPushed {
 		if store.graphs != nil {
 			store.graphs.reconcileAll()
@@ -469,4 +496,14 @@ func verificationLabel(verification string) string {
 func firstLine(value string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(value), "\n")
 	return strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(line), "# "))
+}
+
+// publicationAuthorizedMessage names who authorized publication, as the gating record records it: a delegate is never
+// presented as the person who granted the delegation.
+func publicationAuthorizedMessage(authorization publicationAuthorization) string {
+	actor := authorization.By
+	if delegate, isDelegate := strings.CutPrefix(actor, "delegate:"); isDelegate {
+		actor = "Delegate " + delegate + " (delegated by " + authorization.DelegatedBy + ")"
+	}
+	return actor + " authorized pull request creation for candidate " + authorization.CommitSHA
 }

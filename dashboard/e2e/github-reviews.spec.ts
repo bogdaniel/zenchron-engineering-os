@@ -482,3 +482,31 @@ test('a copied pull request link opens that pull request in Live', async ({ page
   await expect(page.locator('.reviews-detail-heading')).toContainText('#7 Orbit change');
   await expect(page.locator('.reviews-preview-pr-metadata')).toHaveText('Orbit API · opened by maya');
 });
+
+test('Live Reviews repository menu scrolls through many connected repositories', async ({ page }) => {
+  const projects = Array.from({ length: 40 }, (_, index) => ({
+    id: index.toString(16).padStart(32, '0'), name: `repository-${index + 1}`, branch: 'main',
+    git_remote: `github.com/acme/repository-${index + 1}`, worker_id: '0123456789abcdef0123456789abcdef',
+    worker_name: 'Mac', last_seen: new Date().toISOString(), worker_status: 'online',
+  }));
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill({ status: 200, contentType: 'application/json',
+    body: JSON.stringify({ authenticated: true, local: true, login: 'Local workspace' }) }));
+  await page.route('**/api/v1/projects', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify(projects),
+  }));
+  await page.route('**/api/v1/projects/*/pull-requests', (route) => route.fulfill({ status: 200, body: '[]' }));
+  await page.route('**/api/v1/projects/*/issues', (route) => route.fulfill({ status: 200, body: '[]' }));
+  await page.goto('/?mode=live#reviews');
+  await page.getByRole('button', { name: 'Review repository' }).click();
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitem')).toHaveCount(40);
+  const box = await menu.boundingBox();
+  expect(box && box.y + box.height, 'the repository menu stays inside the window').toBeLessThanOrEqual(941);
+  await menu.hover();
+  await page.mouse.wheel(0, 2000);
+  const last = menu.getByRole('menuitem', { name: 'repository-40' });
+  await expect(last).toBeInViewport();
+  await last.click();
+  await expect(page.getByRole('button', { name: 'Review repository' })).toHaveText('repository-40');
+});

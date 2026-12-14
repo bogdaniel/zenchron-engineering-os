@@ -54,7 +54,7 @@ func agentRunPrompt(item agentRun) string {
 }
 
 func (store *agentRunStore) canRequestChanges(item agentRun) bool {
-	if !reviewableAgentRun(item) || item.Attempts >= maxAgentRunAttempts || item.Profile == nil ||
+	if !reviewableAgentRun(item) || item.implementationAttempts() >= maxAgentRunAttempts || item.Profile == nil ||
 		!slices.Contains(item.Profile.Tools, "code.write") {
 		return false
 	}
@@ -177,7 +177,7 @@ func (store *agentRunStore) requeueForUnit(runID string, publish bool) (agentRun
 		if item.Status == "queued" || item.Status == "running" {
 			return 0, ""
 		}
-		if item.Attempts >= maxAgentRunAttempts {
+		if item.implementationAttempts() >= maxAgentRunAttempts {
 			return http.StatusConflict, "the run has used all of its attempts"
 		}
 		item.requeue()

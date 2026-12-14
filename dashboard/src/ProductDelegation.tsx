@@ -6,6 +6,7 @@ import { loadProducts } from './productEditor';
 import { projectsSchema } from './projects';
 import { storyRequest } from './storiesData';
 import { loadWorkflows } from './workflowModel';
+import { ProductBacklog } from './ProductBacklog';
 
 /**
  * Live editor for a product's plan-approval delegation (#629). Manual approval is the default; a delegation lets
@@ -23,8 +24,9 @@ export function ProductDelegation({ productID }: { productID: string }) {
   const [workflowIDs, setWorkflowIDs] = useState<string[] | null>(null);
   const [agentIDs, setAgentIDs] = useState<string[] | null>(null);
   const [repositoryIDs, setRepositoryIDs] = useState<string[] | null>(null);
-  const [limits, setLimits] = useState<{ parallel?: number; plans?: number; runs?: number }>({});
+  const [limits, setLimits] = useState<{ parallel?: number; plans?: number; runs?: number; active?: number }>({});
   const [paused, setPaused] = useState<boolean | null>(null);
+  const [advance, setAdvance] = useState<boolean | null>(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const chosen = {
@@ -32,6 +34,8 @@ export function ProductDelegation({ productID }: { productID: string }) {
     repository_ids: repositoryIDs ?? current?.repository_ids ?? [],
     max_parallel: limits.parallel ?? current?.max_parallel ?? 2, max_plans_per_item: limits.plans ?? current?.max_plans_per_item ?? 1,
     max_runs_per_month: limits.runs ?? current?.max_runs_per_month ?? 50, paused: paused ?? current?.paused ?? false,
+    advance_backlog: advance ?? current?.advance_backlog ?? false,
+    max_active_items: (advance ?? current?.advance_backlog) ? limits.active ?? (current?.max_active_items || 1) : 0,
   };
   const workflowOptions = (workflows.data ?? []).filter((workflow) => workflow.scope === '' || workflow.scope === 'engineering')
     .map((workflow) => ({ value: workflow.id, label: `${workflow.name} · v${workflow.version}` }));
@@ -46,8 +50,9 @@ export function ProductDelegation({ productID }: { productID: string }) {
       const response = await fetch(`/api/v1/products/${encodeURIComponent(productID)}/delegation`, { method,
         headers: { 'Content-Type': 'application/json' }, ...(method === 'PUT' ? { body: JSON.stringify(chosen) } : {}) });
       if (!response.ok) throw new Error((await response.text()).trim() || `Request failed (${response.status})`);
-      setWorkflowIDs(null); setAgentIDs(null); setRepositoryIDs(null); setLimits({}); setPaused(null);
+      setWorkflowIDs(null); setAgentIDs(null); setRepositoryIDs(null); setLimits({}); setPaused(null); setAdvance(null);
       await queryClient.invalidateQueries({ queryKey: ['products'] });
+      await queryClient.invalidateQueries({ queryKey: ['product-backlog', productID] });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save the delegation.');
     } finally {
@@ -76,6 +81,11 @@ export function ProductDelegation({ productID }: { productID: string }) {
       <NumberInput size="xs" label="Agent runs per month" min={1} max={10000} value={chosen.max_runs_per_month}
         onChange={(value) => setLimits({ ...limits, runs: Number(value) || 1 })} />
     </div>
+    <Switch size="xs" label="Advance the approved backlog" checked={chosen.advance_backlog}
+      description="Zenchron proposes each unblocked, never-planned item in scope in due-date order; approval still follows this delegation."
+      onChange={(event) => setAdvance(event.currentTarget.checked)} />
+    {chosen.advance_backlog && <NumberInput size="xs" label="Items active at once" min={1} max={20} value={chosen.max_active_items}
+      onChange={(value) => setLimits({ ...limits, active: Number(value) || 1 })} />}
     <Switch size="xs" label="Pause delegated approval" checked={chosen.paused} onChange={(event) => setPaused(event.currentTarget.checked)} />
     <div className="objective-github-actions">
       <Button size="xs" loading={saving} disabled={!chosen.workflow_ids.length || !chosen.agent_ids.length || !chosen.repository_ids.length}
@@ -83,5 +93,6 @@ export function ProductDelegation({ productID }: { productID: string }) {
       {current && <Button size="xs" variant="light" color="red" disabled={saving} onClick={() => void send('DELETE')}>Revoke</Button>}
     </div>
     {error && <Text role="alert" className="form-error">{error}</Text>}
+    {current?.advance_backlog && <ProductBacklog productID={productID} />}
   </section>;
 }

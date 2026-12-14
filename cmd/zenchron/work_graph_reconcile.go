@@ -79,7 +79,7 @@ func (store *workGraphStore) reconcileAll() bool {
 	// Runs of finished graphs leave live state, so admitted work always has room to finish (#743, #744).
 	finished, evidence := map[string]bool{}, map[string]unitEvidence{}
 	for _, graph := range graphs {
-		if graph.Status != graphCompleted && graph.Status != graphCancelled {
+		if graph.Status != graphCompleted && graph.Status != graphCancelled || store.awaitingMergeLocked(graph) {
 			continue
 		}
 		finished[graph.ID] = true
@@ -198,7 +198,7 @@ func (graph *workGraph) adopt(runs map[string]agentRun) {
 		unit.RecoveryUsed = unit.RecoveryUsed || run.ReviewRecovery
 		if unit.Kind == unitReview {
 			// The adopted run is a new round; the verdict of the round before it no longer counts.
-			unit.Verdict = ""
+			unit.Verdict, unit.ReusedReview, unit.ReusedTree = "", "", ""
 		}
 		if unit.Kind == unitIntegrate {
 			unit.Inputs, unit.Candidate = run.Merge, ""
@@ -325,15 +325,19 @@ func (store *workGraphStore) publicationBindingLocked(
 		return 0, 0, "", false
 	}
 	current, exists := graph.current(unit, runs)
-	if !exists || current.ID != run.ID || !graph.producersSettled(runs) || graph.integrationDue(unit) || !graph.publicationReviewed(unit) {
+	if !exists || current.ID != run.ID || !graph.producersSettled(runs) || graph.integrationDue(unit) ||
+		!graph.publicationReviewed(unit, run.CommitTreeSHA) {
 		return 0, 0, "", false
 	}
 	return graph.Revision, graph.PlanRevision, graph.PlanHash, true
 }
 
-func (graph *workGraph) publicationReviewed(unit *workUnit) bool {
+// publicationReviewed requires every review of the candidate to accept its current handoff. A reused review (#54)
+// also requires tree, the tree the publishing pass computed from the commit it pushed, to be the tree it covers.
+func (graph *workGraph) publicationReviewed(unit *workUnit, tree string) bool {
 	return !slices.ContainsFunc(graph.reviewersOf(unit.Key), func(reviewer *workUnit) bool {
-		return reviewer.Verdict != "accept" || reviewer.Seen < unit.HandoffAt
+		return reviewer.Verdict != "accept" || reviewer.Seen < unit.HandoffAt ||
+			reviewer.ReusedReview != "" && reviewer.ReusedTree != tree
 	})
 }
 
@@ -354,6 +358,11 @@ func (store *workGraphStore) publicationReady(run agentRun, candidate string) bo
 // A refusal by the run store fails the unit with the reason, so exhausted budgets are visible.
 func (store *workGraphStore) perform(graph *workGraph, action unitAction, runs map[string]agentRun) bool {
 	unit := graph.unit(action.key)
+	// #54: a review of an integrated tree identical to one already accepted reuses that review instead of a new run.
+	if earlier, reusable := store.reusableReview(graph, unit, runs); action.kind == actionStart && reusable {
+		graph.reuseReview(unit, earlier, runs)
+		return false
+	}
 	if action.kind != actionStart {
 		run, status, message := store.runs.requeueForUnit(unit.RunIDs[len(unit.RunIDs)-1], action.kind == actionPublish)
 		if status != 0 {
@@ -395,7 +404,7 @@ func (store *workGraphStore) perform(graph *workGraph, action unitAction, runs m
 	}
 	unit.RunIDs, unit.Seen, unit.Restart = append(unit.RunIDs, run.ID), len(graph.Messages), false
 	if unit.Kind == unitReview {
-		unit.Verdict = ""
+		unit.Verdict, unit.ReusedReview, unit.ReusedTree = "", "", ""
 	}
 	if unit.Kind == unitIntegrate {
 		unit.Inputs, unit.Candidate = run.Merge, ""
@@ -405,6 +414,7 @@ func (store *workGraphStore) perform(graph *workGraph, action unitAction, runs m
 }
 
 // integratorProfile is recorded on integration runs, which start no provider.
+// The delivery report treats runs of this profile as calling no model (sumUsage); give integrate units a model and that must change.
 var integratorProfile = agentProfile{
 	ID: strings.Repeat("0", 32), Name: "Zenchron integrator", Description: "Combines admitted candidates with Git.",
 	Provider: "zenchron-merge", Model: "none", Status: "active", Tools: []string{}, Version: 1,
@@ -415,10 +425,18 @@ var integratorProfile = agentProfile{
 func (store *workGraphStore) newUnitRun(graph *workGraph, unit *workUnit, runs map[string]agentRun) (agentRun, string) {
 	item := agentRun{ProjectID: graph.ProjectID, ProjectName: graph.ProjectName, Repository: graph.Repository,
 		BaseBranch: graph.BaseBranch, WorkerID: graph.WorkerID, WorkerName: graph.WorkerName, CreatedBy: graph.CreatedBy,
-		GraphID: graph.ID, UnitKey: unit.Key, Prompt: unitPrompt(*unit)}
+		GraphID: graph.ID, UnitKey: unit.Key, Prompt: unitPrompt(*unit),
+		VerificationPreference: graph.VerificationPreference, VerificationPolicyReason: graph.VerificationPolicyReason,
+		VerificationPolicyRevision: graph.VerificationPolicyRevision}
 	profile := integratorProfile
 	switch unit.Kind {
 	case unitIntegrate:
+		// #988: a later round starts from what the published pull request shows, so its candidate can update that pull
+		// request by a fast-forward instead of opening a second one.
+		if delivery, continues := graph.delivery(unit, runs); continues {
+			item.DeliveryRunID, item.DeliveryHead = delivery.opener.ID, delivery.head.CommitSHA
+			item.Merge = append(item.Merge, workerapi.MergeInput{Branch: delivery.head.Branch, Commit: delivery.head.CommitSHA})
+		}
 		for _, producer := range graph.producers() {
 			run, _ := graph.current(producer, runs)
 			item.Merge = append(item.Merge, workerapi.MergeInput{Branch: run.Branch, Commit: producer.Candidate})
@@ -458,8 +476,11 @@ func (store *workGraphStore) newUnitRun(graph *workGraph, unit *workUnit, runs m
 			}
 		}
 		// A producer's retry continues its previous branch, unless that run started from a base other than the
-		// graph's pinned one: its work was rejected for that, so the retry starts over from the pinned base.
-		if started && unit.Kind == unitProduce && previous.CommitSHA != "" && !graph.rejectsBase(previous) {
+		// graph's pinned one: its work was rejected for that, so the retry starts over from the pinned base. A
+		// commit that failed verification is never inherited either: an agent finding that work already there
+		// changes nothing, which leaves no candidate to verify again, so the retry starts fresh as it promises.
+		if started && unit.Kind == unitProduce && previous.CommitSHA != "" && !graph.rejectsBase(previous) &&
+			previous.Verification != workerapi.VerificationFailed {
 			item.BaseBranch = previous.Branch
 		}
 	}

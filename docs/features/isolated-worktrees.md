@@ -20,6 +20,7 @@ sequenceDiagram
     participant W as Local worker (agentRunner)
     participant R as Local Git checkout
     participant T as Run worktree
+    participant V as Verification VM (vfkit guest)
     participant K as Worker cleanup command
     D->>C: POST /api/v1/agent-runs (agent, project, prompt or issue)
     C->>C: Persist queued run with branch zenchron/agent-run/<run id>
@@ -46,7 +47,18 @@ sequenceDiagram
     W->>R: npm ci --ignore-scripts from the base commit's lockfiles into <root>-npm-caches/<project id>
     W->>T: Run the coding CLI with GIT_DIR=<run id>.git and the offline npm cache, under deny patterns for other runs
     W->>T: Rewrite .git from the checkout's record, then diff and commit in the checkout's worktree
-    W->>T: Remove <run id>.git; run verification
+    W->>R: Copy the run and base branches again, with the candidate commit, into <root>/<run id>.git
+    alt Repository sets verification_vm (worker.json)
+        W->>R: git archive HEAD of <run id>.git
+        W->>T: go mod download from its go.mod/go.sum under the Seatbelt profile, fixed env, GOPROXY=proxy.golang.org only
+        W->>T: Write <run id>.tmp/vm/input.tar (manifest + nonce, candidate, Go and npm caches); cp -c root.img to disk.img
+        W->>V: vfkit: disk.img rw, input.tar ro, console and results serial ports, no network device
+        V->>V: Run each command as uid 1000 in /work/candidate with its own lo (127.0.0.1, ::1)
+        V-->>W: results.log lines with nonce, run, commit; power off
+        W->>T: Remove <run id>.tmp/vm and <run id>.git
+    else Host verification
+        W->>T: Run verification with GIT_DIR=<run id>.git (macOS: under a Seatbelt profile); remove <run id>.git
+    end
     W->>R: git worktree unlock
     W->>C: PUT /api/v1/workers/{id}/agent-runs/{run id} (result, attempt)
     D->>C: GET /api/v1/agent-runs
@@ -81,7 +93,10 @@ sequenceDiagram
   the worktree's index copied) and starts the provider with `GIT_DIR` and `GIT_WORK_TREE` pointing at it, so
   `git status`, `git diff`, and `git log` work in the sandbox. Other runs' branches and commits are not in it.
   The sandbox lets the agent read it, not write it, so the agent cannot commit; the worker commits in the checkout as
-  before and removes the copy after the provider stops.
+  before and removes the copy after the provider stops. A read-only profile (`tests.run` without `code.write`, such
+  as a Claude Code or Codex reviewer) gets a sandboxed shell for Git inspection and checks, but its sandbox also
+  makes the worktree read-only: it can write only the run's temporary directory (`TMPDIR`, `GOCACHE`), so the
+  candidate it reviews is the exact candidate that was produced (`TestLive.*ReadOnlyReviewer`).
 - **The worker's Git trusts only the checkout.** The worktree is agent-writable, including its `.git` link. Before
   the worker's Git reads a reused worktree, after the provider stops, right before the commit, and after verification
   (which runs repository code outside the sandbox) before checking, restoring the run branch after, or pushing a
@@ -104,6 +119,38 @@ sequenceDiagram
   the root: a self-test holds a lock file `<root>/<id>.self-test` beside its directory while it runs, and cleanup
   removes only directories whose lock file it can take. Nothing inside a run's location can mark it as a self-test. No network is opened for the agent. Node.js
   installed inside the home directory (nvm) cannot start in the sandbox; the run then reports that in its events.
+- **Verification filesystem.** On macOS the worker runs each verification command as `sandbox-exec -p <profile>`
+  (`cmd/zenchron-worker/verification_sandbox.go`). The profile denies reads of confidential roots and other runs'
+  locations, allows writes only to the worktree, the run's temporary directory and `/dev`, and denies writes to the
+  trusted read paths and the checkout's Git metadata, so verification cannot amend the candidate, write a ref, or plant
+  a hook. Verify commands run with `GIT_DIR=<run id>.git` and `GIT_WORK_TREE=<worktree>`: just before verification the
+  worker copies the run and base branches, now holding the committed candidate, into the agent Git directory again, and
+  removes it afterwards. Git status, log and diff work there; the copy has no remote, no checkout configuration and no
+  other objects. For a publication its HEAD is the authorized candidate, even when the branch has moved past it.
+  Verification may read it, not write it. The checkout's whole `.git` stays unreadable, and so does its common Git
+  directory (found with `git -C <checkout> rev-parse --git-common-dir`) when the checkout is a linked worktree.
+  `GIT_CONFIG_GLOBAL=/dev/null`, because the global configuration is in the denied home directory. `GOCACHE` points into the run's temporary directory. The
+  only network rules deny connections to the launchd per-session listener sockets
+  (`/private/tmp/com.apple.launchd.*/Listeners` and `/private/var/run/com.apple.launchd.*/Listeners`) and to every
+  `SSH_AUTH_SOCK` path in the worker's or the run's environment; all other verification networking is unchanged. The
+  keychain Mach services (`com.apple.SecurityServer`, `com.apple.securityd*`) are denied. On macOS without
+  `sandbox-exec`, or when the profile cannot be built, the run ends as `worker_error` ("The isolated verification
+  environment is unavailable or could not be prepared."); verification never runs unconfined there. Outstanding: on
+  Linux verification still runs unconfined (#815).
+- **Verification in a VM.** A repository whose `worker.json` entry has `verification_vm` (image, `cpus` default 2,
+  `memory_mib` default 2048) is verified in a fresh vfkit guest per session instead
+  (`cmd/zenchron-worker/verification_vm.go`, [verification-vm.md](../architecture/verification-vm.md)). The guest has
+  no network device, only its own IPv4 and IPv6 loopback, so listener tests cannot reach the host, the LAN or another
+  run. It boots from an APFS clone of the immutable base image in `<run id>.tmp/vm` and reads a read-only input disk
+  holding only the `git archive` of the HEAD of verification's Git copy (the exact candidate), Go modules the worker
+  downloaded from the candidate's committed `go.mod`/`go.sum`, and the project's npm cache. The download runs under
+  the Seatbelt verification profile with a fixed environment: the public proxy and checksum database only, no VCS, no
+  credentials or worker Go settings. The input is capped at 1 GiB, and the timeout covers the whole session including
+  this packing. A rejected input fails the candidate: a malformed `go.mod`, a local `replace`, a bogus `go` version, a module the proxy refuses, or an over-cap input. Only a timeout, a download that cannot start, or the worker's own probe failing to reach the proxy or checksum database is a worker error; the download's output (which the proxy fills with the origin's errors) never decides it. A candidate needing a newer Go than the image's or the worker's is reported unavailable, and so is one whose root `package.json` `engines.node` range, evaluated with npm's semantics (Masterminds/semver, #870), excludes the Node the image records in `node-version` (images from version 4). An absent or empty range, an unparseable `package.json` or range, or an image without `node-version` leaves the requirement unknown; it is never counted as satisfied, and the guest's npm reports a real mismatch as before. Commands run as an
+  unprivileged user with no Git metadata. Results come back on a serial port the candidate cannot open and must carry
+  the session's nonce, run and commit. vfkit runs under the attempt's owner, so cancellation, the guard and the next
+  attempt's takeover stop it; the run directory is removed afterwards. No vfkit, no image, or a host that is not Apple
+  silicon macOS ends the run as `worker_error`; it never falls back to host verification.
 - **Creation.** `prepareWorktree` is called only from the run pipeline. It validates the run branch and base branch
   with `git check-ref-format`, then runs `git worktree add`. A worktree that already exists on the run branch is
   reused, so a follow-up attempt (retry, or request-changes) continues in the same checkout. If cleanup removed the
@@ -175,6 +222,31 @@ sequenceDiagram
   on the run branch in the checkout), the same after a worker restart, the move from the old layout, the npm cache
   prepared from the base commit only without registry settings, and the root placement rules. Sandbox isolation is
   verified in [Worker enrollment and project access](worker-enrollment-and-project-access.md).
+- `go test ./cmd/zenchron-worker -run 'TestVerificationProfile|TestIsolatedVerification|TestVerificationCannotModifyTrustedGitMetadata|TestPublishOnlyRunPushesAuthorizedCandidateWhenWorktreeHeadMoves' -count=1`
+  covers the verification profile (its only network rules deny connecting to the launchd listener sockets
+  `/private/tmp/com.apple.launchd.*/Listeners` and `/private/var/run/com.apple.launchd.*/Listeners` and to every
+  `SSH_AUTH_SOCK` path), confidential and other-run files refused under real Seatbelt,
+  a verify command's `commit --amend`, ref write, and hook write denied with the checkout's Git metadata byte-for-byte
+  unchanged (on Linux the test records that verification is not yet confined), and publication pushing exactly the
+  authorized candidate after the harness moves the worktree HEAD during verification.
+- `go test ./cmd/zenchron-worker -run 'TestVerificationCanRunGitInItsWorktree|TestVerificationCannotModifyTrustedGitMetadata' -count=1`
+  runs `git status`, `log` and `diff` as verify commands against the committed candidate, then checks, with Git
+  working, that commit, ref and direct writes to the agent Git copy and to the checkout's `.git` are refused, and that
+  the checkout's `config` and a commit held only by the checkout (`git cat-file`) cannot be read.
+- `go test ./cmd/zenchron-worker -run 'TestPublishVerificationSeesTheAuthorizedCandidateAsHead|TestVerificationCannotReadALinkedWorktreeCheckoutsGitDirectory' -count=1`
+  covers `git rev-parse HEAD` in publication verification equalling the candidate after the branch moved past it, and
+  a linked-worktree checkout's common Git directory refused to verification while Git still works.
+- `go test ./cmd/zenchron-worker -run 'TestVerificationOnMacOS|TestIsolatedVerificationCannot' -count=1` covers macOS
+  without `sandbox-exec` reported unavailable, real Unix listeners at an `SSH_AUTH_SOCK` path and at a
+  launchd-style `Listeners` path refused from verification but reachable outside it, and a keychain lookup for a
+  nonexistent item refused by the sandbox. `security` exits 44 in both cases; only the sandboxed run prints
+  "One or more parameters passed to a function were not valid", which is how the test tells them apart.
+- `ZENCHRON_TEST_VERIFICATION_IMAGE=<image> ZENCHRON_TEST_SHOP_REPOSITORY=<zenchron-test checkout> go test ./cmd/zenchron-worker -run 'TestVerificationVM|TestVerifyCandidateUsesTheVM|TestVMModule|TestVMInput|TestCheckGoMod' -count=1`
+  boots real guests: own IPv4/IPv6 listeners, host 127.0.0.1, ::1 and LAN listeners never reached, two concurrent
+  guests on one port isolated, no external network, no host credentials, sockets or shares, the trusted `.git`
+  unchanged, the exact committed candidate, cancellation, timeout, output and disk bounds, takeover of an orphaned
+  guest, offline Go modules (proxy only, host settings and credentials ignored, bounded by the session timeout) and the unmodified `TestShopperJourney`. Without the variables only the configuration,
+  device-list, availability and result-binding unit tests run.
 - `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep "agent run branches"` checks the Projects list at
   1672×941 and 390×844: empty, populated (four rows shown, other checkouts' runs excluded), and failed-to-load states,
   without horizontal page scroll.

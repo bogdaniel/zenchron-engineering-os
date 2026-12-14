@@ -1,8 +1,8 @@
 # Adaptive milestone: API contracts for the dashboard (#815)
 
 The control plane exposes these milestone surfaces (the planning-lessons endpoints and the cohort review outcomes
-arrive with #840; this doc merges after it). They are live API only: no dashboard view exists for them yet.
-This file is the shared contract with the dashboard work, which is owned separately. Every field below is in the
+arrive with #840; this doc merges after it). The dashboard views for them landed with #877 (#860); see
+"Dashboard views" at the end. This file is the shared contract between the control plane and those views. Every field below is in the
 code on main; a dashboard view must use the live endpoint, keep Mock data in the preview fixtures, and show
 `unknown` values as unknown, never as zero.
 
@@ -15,7 +15,29 @@ code on main; a dashboard view must use the live endpoint, keep Mock data in the
   - usage: `input_tokens, output_tokens, runs_with_usage, cost_usd, runs_with_cost`
   - review outcomes, each with its own denominator: `independently_accepted, accepted_first_review, review_findings,
     later_findings, remediation_passes, review_verdicts, review_accepts, escaped_findings`
+  - escaped defects after merge: `delivered_candidates, attested_candidates, escaped_defects,
+    escaped_defects_state` (unknown | verified_zero | recorded); `unknown` lists `escaped_defects_after_merge`
+    unless every cohort with delivered candidates is verified_zero
   - Filtering: only repositories the caller may read.
+- `POST /api/v1/agent-runs/{id}/escaped-defects` takes `commit_sha` (the merge audit's candidate), optional
+  `as_delegate`, and one of:
+  - a defect: `requirement` (the plan's objective ID or a frozen requirement ID), `severity: high|medium|low, title,
+    evidence, discovered_at`;
+  - an attestation of no defects: `observed_until, evidence`;
+  - a withdrawal: `withdraws: <record id>, reason`;
+  - a verified remediation: `remediates: <record id>, fix_commit, fix_pull_request, verification`.
+  It returns 201 with the record, which adds `id, run_id, graph_id?, repository, objective_id?, requirement_id?,
+  fix_run_id?, by, at`. Evidence references are https URLs or issue or pull request numbers; `by` is the caller or
+  `delegate:<name>`.
+  - Errors:
+    - 400 for an invalid record, a time outside merge..now, or a requirement not resolvable in the run's plan for the
+      caller;
+    - 403 for an `as_delegate` without an active delivery delegation, or a withdrawal by anyone but the record's
+      recorder or an administrator;
+    - 404 when the run is missing or its repository can't be read;
+    - 409 when the run's candidate was not merged, `commit_sha` is not that candidate, `fix_commit` is not a merged
+      candidate of the repository (other than the defective one, merged after the defect's discovery), the named record is missing, withdrawn or already remediated, an attestation meets
+      a standing defect, or the run holds 50 records.
 - `GET /api/v1/projects/{id}/agent-routing?role=producer|reviewer&capabilities=a,b&independent_of=<agent>&product_id=<id>`
   returns `{project_id, repository, role, capabilities, budget?, candidates: [...]}`. Each candidate has:
   - `agent_id, name, provider, provider_version, model, eligible, exclusions[], rank` (0 means unranked)
@@ -52,6 +74,8 @@ code on main; a dashboard view must use the live endpoint, keep Mock data in the
 ## Delivery measurements (docs/features/objective-delivery-report.md)
 
 - `GET /api/v1/work-graphs/{id}/report` → `measurements` adds:
+  - usage coverage: `model_runs` (runs that call a model; integrate runs do not). `runs_with_usage`,
+    `runs_with_cached_input` and `runs_with_cost` are measured against it, not `run_count`.
   - cached tokens: `cached_input_tokens?, runs_with_cached_input`
   - context sizes: `context_bytes?, attempts_with_context, repeated_contexts`
   - context packs: `attempts_with_context_pack, reused_context_packs`
@@ -63,3 +87,23 @@ code on main; a dashboard view must use the live endpoint, keep Mock data in the
 
 Loading, empty (no runs or lessons yet), error (403, 404, 409 messages shown as returned), `insufficient` evidence,
 unknown cost, held graphs, withdrawn knowledge, and partial measurements.
+
+## Dashboard views (#860, #877)
+
+| Surface | Component | Endpoint |
+|---|---|---|
+| Objectives → Plan: strategy, recommended strategy, shape reason | `ObjectivePlanPanel.tsx` | plan fields above |
+| Objectives → Plan: routing recommendation (opened on demand) | `AgentRouting.tsx` | `GET /api/v1/projects/{id}/agent-routing` |
+| Objectives → Plan → delivery report: model-run coverage, cache, context, ContextPacks | `ObjectiveDeliveryReport.tsx` | `GET /api/v1/work-graphs/{id}/report` |
+| Agents → Run History: evaluation cohorts | `AgentEvaluation.tsx` | `GET /api/v1/agent-evaluations` |
+| Product Workspace → Knowledge: withdrawals and the Withdraw form | `WorkspaceProductKnowledge.tsx` | environment, `POST …/knowledge/{entry}/withdraw` |
+| Product Workspace → Knowledge: planning lessons and overrides | `WorkspacePlanningLessons.tsx` | `GET /api/v1/planning-lessons`, `POST …/overrides` |
+| WorkGraph units held by a security withdrawal | `WorkGraphView.tsx` | unit `reason` starting `Held:` |
+
+Mock uses the preview fixtures and calls none of these endpoints. Unknown sums (a Go zero with zero coverage) read
+unknown, never 0; errors show the status and text as returned. Benchmark results are committed files with no endpoint,
+so no dashboard view shows them.
+
+Verification: `e2e/orchestration.spec.ts`, `e2e/agent-evaluation.spec.ts` and
+`e2e/workspace-knowledge-learning.spec.ts` at 1672×941 and 390×844, and a read-only authenticated run against the
+canonical control plane (2026-12-09), which found and fixed an omitted routing `rank` and phone line clipping.

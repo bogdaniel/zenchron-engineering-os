@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "corpus_version": "2026-12-09.1",
+  "case_id": "small-fix",
+  "mode": "zenchron_single",
+  "stage": "candidate",
+  "base_commit": "c64f2c0acb08a07bc839e3b2577a2974973bfb23",
+  "providers": [
+    {
+      "id": "codex-cli",
+      "version": "codex-cli 0.173.0"
+    },
+    {
+      "id": "zenchron-merge",
+      "version": "git merge"
+    }
+  ],
+  "outcome": "completed; hidden acceptance pass",
+  "source": "work graph 5edb1c2eb1b6365344b98c84cb44eda1 delivery report",
+  "measurements": {
+    "wall_clock_seconds": 147.483971,
+    "active_seconds": null,
+    "waiting_seconds": null,
+    "outage_seconds": null,
+    "input_tokens": 539837,
+    "cached_input_tokens": 459648,
+    "output_tokens": 4362,
+    "total_tokens": null,
+    "cost_usd": null,
+    "runs_with_cost": 0,
+    "agent_runs": 4,
+    "attempts": 4,
+    "max_concurrency": 1,
+    "review_rounds": 2,
+    "findings": 0,
+    "remediation_passes": 0,
+    "full_graph_restarts": null,
+    "reused_candidates": null,
+    "integration_conflicts": null,
+    "final_review_findings": 0,
+    "escaped_defects": null,
+    "human_actions": null,
+    "delegated_actions": null,
+    "worker_relays": null,
+    "supervision_minutes": null,
+    "acceptance_criteria": 1,
+    "acceptance_met": 1
+  },
+  "notes": [
+    "human_actions left unknown: 1 recorded, the report marks the count incomplete",
+    "report lists as unknown: cost_usd",
+    "report lists as unknown: supervision_minutes",
+    "report lists as unknown: unrecorded_human_actions",
+    "token totals re-read from the delivery report on main after #859 (usage coverage over 3 model runs; the integrate run calls no model)",
+    "final review severities: 0 high, 0 medium, 0 low (verdict accept; same independent Claude review prompt on both arms, after the arm)"
+  ]
+}

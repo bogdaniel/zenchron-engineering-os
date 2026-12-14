@@ -17,6 +17,8 @@ flowchart LR
   Graphs --> Compute[work_graph_report.go<br/>pure computation]
   Runs --> Compute
   Claim["agent_runs.go claim<br/>runContext ContextPack"] -->|"attempt_log context_pack_digest, context_pack_reused"| Runs
+  Worker -->|"result phases: repository_preparation, provider_execution,<br/>integration, candidate_commit, verification, publication"| ResultAPI
+  Compute -->|"work_graph_report_stages.go sumStages"| Stages[stage_seconds + queue_wait]
   Compute --> Authority{Exact candidate has durable human authorization?}
   Authority -->|Yes| Recorded[Record actor, time, attempt, plan and graph revision, candidate SHA]
   Authority -->|No| UnknownAuthority[Publication authority remains unknown]
@@ -108,6 +110,8 @@ flowchart LR
   - `max_concurrency`: largest number of attempts overlapping in their half-open
     `[started_at, finished_at)` intervals. An unfinished attempt is open-ended.
   - `review_rounds`: number of run ids belonging to review units.
+  - `reused_reviews`: review units whose verdict reuses an accepted review of an identical integrated tree (#54);
+    they ran no review, so they are not in `review_rounds`.
   - `findings`, `decisions_requested`, and `decisions_resolved`: counts of messages of type `finding`,
     `decision_request`, and `decision_resolution`, respectively.
   - `human_actions`: resolved decisions, plan approvals proven by durable approver/time and graph/revision
@@ -121,8 +125,15 @@ flowchart LR
     `outstanding_steps` and `pull_request_url`.
   - `remediation_passes`: for each produce unit, each attempt after its first when a finding addressed to that unit
     was created between the previous attempt's start and its own start.
-  - `input_tokens` and `output_tokens`: sums from runs that have usage; `runs_with_usage` shows coverage. Missing
-    usage for some runs is listed in `measurements.unknown`.
+  - The wire also carries `cache_write_input_tokens` (#256 K0): the part of input written to a provider cache, reported
+    by Claude Code and the native harness and unknown for Codex. The worker boundary refuses impossible counts (negative,
+    or cached plus cache-write above input). Per-attempt totals treat it like cached input.
+  - Usage is recorded per attempt (#276), so a remediation pass or a retried attempt adds its tokens instead of
+    replacing the earlier attempt's. A run's cached input or cost is unknown when any of its reporting attempts did
+    not report it. Runs recorded before per-attempt usage count their last reported usage.
+  - `input_tokens` and `output_tokens`: sums from runs that have usage; `runs_with_usage` shows coverage over
+    `model_runs`, the runs that call a model (the integrate unit's runs do not). Missing usage for some model runs is
+    listed in `measurements.unknown`.
   - `context_bytes`: total size of the context Zenchron sent for the graph's attempts (task prompt and agent profile
     as serialized in the worker command), measured apart from provider tokens, which also count what the provider
     reads on its own. `attempts_with_context` is coverage; `repeated_contexts` counts attempts that received
@@ -139,6 +150,16 @@ flowchart LR
     Child delivery rows carry the same sum with `cache_unknown_runs`.
   - `cost_usd`: sum from runs that reported a cost; `runs_with_cost` shows coverage. Missing cost for some runs is
     listed in `measurements.unknown`.
+  - `stage_seconds` (#276): the worker-measured wall time of each attempt phase, summed over the graph. The phases are
+    `repository_preparation`, `provider_execution`, `integration`, `candidate_commit`, `verification` and `publication`.
+    It also includes `queue_wait`, each run's time from creation to its first claim. `attempts_with_phases` is the
+    coverage. If no attempt reported phases, `stage_seconds` is omitted and `attempt_phase_seconds` is listed in `unknown`. If some finished attempts
+    did not report them (an older worker, or a lost lease), `attempt_phase_seconds_for_some_attempts` is listed.
+    Queue waits after the first claim, planning time and authority waits are not measured yet. The dashboard shows the
+    stages longest first, as "Time by stage".
+  - Each unit's `executions[]` row carries `verification_environment`, where that run's last attempt's
+    verification ran (#873), and `verification_policy`, the reason the policy gave when the run was first claimed.
+    The dashboard shows both on the run row.
   - `wall_clock_seconds`: elapsed time from graph creation to update, present only when status is `completed`;
     otherwise it is omitted and listed in `measurements.unknown`.
   - `unknown`: always a sorted array. It includes unrecorded supervision duration and untracked human actions.
@@ -152,6 +173,9 @@ flowchart LR
 
 ## Verification
 
+- Stage time (#276): `go test ./cmd/zenchron -run 'TestAttemptPhasesArePersistedOnTheirAttempt|TestDeliveryReportSumsAttemptStages' -count=1`,
+  `go test ./cmd/zenchron-worker -run 'TestAttemptClock|TestValidAttemptPhases|TestCLIRunCommitsVerifiedChange' -count=1`,
+  and `cd dashboard && npm run test:e2e -- e2e/orchestration.spec.ts --grep 'delivery report shows an unknown result attempt|delivery report retries'`.
 - `go test ./cmd/zenchron -run TestDeliveryReportStatesEvidencePerCriterion -count=1` covers:
   - evidence kinds and statuses for producer, review and integrate criteria;
   - a browser criterion outstanding, still outstanding after a check of another commit, then failed after a failed

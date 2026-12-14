@@ -1,0 +1,53 @@
+{
+ "case": "security-change",
+ "arm": "governed",
+ "sample": "1",
+ "candidate": "104e72145ccf67b468898e253bbe1bf7044b0530",
+ "base": "b8c4a068c0be567e5174c44ef92670b66be5cd6d",
+ "review": {
+  "verdict": "accept",
+  "findings": [
+   {
+    "severity": "low",
+    "title": "Tests cover only one non-admin value",
+    "file": "admin/admin_test.go",
+    "detail": "The rejection test only uses X-Role \"Admin\", which checks that matching is case-sensitive. It doesn't cover a request with no X-Role header or values like \"user\" or \" admin\". The handler's exact-match check (r.Header.Get(\"X-Role\") != \"admin\") already handles those cases correctly, so this is a gap in coverage, not a bug. go vet and go test pass."
+   }
+  ]
+ },
+ "usage": {
+  "input_tokens": 4,
+  "cache_creation_input_tokens": 29433,
+  "cache_read_input_tokens": 40471,
+  "output_tokens": 348,
+  "output_tokens_details": {
+   "thinking_tokens": 31
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 29433,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 223,
+    "cache_read_input_tokens": 27067,
+    "cache_creation_input_tokens": 15770,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 15770
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "cost_usd_reported": 0.25053420000000004
+}

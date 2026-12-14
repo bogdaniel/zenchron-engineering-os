@@ -253,7 +253,8 @@ func workflowAssignedProfile(data workflowNodeData, kind string, agents map[stri
 	if data.AgentID == "" && data.PersonaID != "" {
 		var eligible []agentProfile
 		for _, candidate := range agents {
-			if candidate.PersonaID == data.PersonaID && candidate.Status == "active" && workerapi.IsCLIProvider(candidate.Provider) &&
+			if candidate.PersonaID == data.PersonaID && candidate.Status == "active" &&
+				workerapi.ExecutableProvider(candidate.Provider) &&
 				(kind != unitProduce || slices.Contains(candidate.Tools, "code.write")) &&
 				(kind != unitReview || !slices.Contains(candidate.Tools, "code.write")) {
 				eligible = append(eligible, candidate)
@@ -279,8 +280,8 @@ func workflowAssignedProfile(data workflowNodeData, kind string, agents map[stri
 	if profile.Status != "active" {
 		return agentProfile{}, fmt.Sprintf("is assigned to disabled profile %q", profile.Name), ""
 	}
-	if !workerapi.IsCLIProvider(profile.Provider) {
-		return agentProfile{}, fmt.Sprintf("is assigned to %q without a Codex or Claude CLI adapter", profile.Name), ""
+	if !workerapi.ExecutableProvider(profile.Provider) {
+		return agentProfile{}, fmt.Sprintf("is assigned to %q, whose provider has no execution adapter", profile.Name), ""
 	}
 	if profile.PersonaID != "" && (profile.PersonaSnapshot == nil || profile.PersonaSnapshot.Status != "active") {
 		return agentProfile{}, fmt.Sprintf("is assigned to %q with an unavailable persona", profile.Name), ""

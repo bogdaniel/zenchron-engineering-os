@@ -195,6 +195,21 @@ Name the clause (a, b, or c) in your summary for every new abstraction.
 - Search before writing (ladder rung 2). Grep for an existing helper or pattern first.
 - Extracted code lives next to the domain that uses it, not in a global `utils`.
 
+### 7.1 One owner per responsibility
+
+DRY applies to whole responsibilities too. Integration and consolidation are invariants of every change, not a later
+milestone.
+
+- Each semantic responsibility (scheduling, workflows, context compilation, agent communication, policy, verification,
+  recovery, usage accounting, dashboard, and the others) has exactly one authoritative implementation. They are listed
+  in `docs/architecture/ownership-map.md`.
+- Before building a capability, name its owner there and extend it. Multiple adapters are allowed only where external
+  providers, protocols or execution environments genuinely differ.
+- A replacement ships with its migration, compatibility and retirement plan. Temporary coexistence needs a documented
+  reason, a bounded period and removal criteria, recorded in the map with an owning issue.
+- A capability is not done until it is integrated into the authoritative runtime and dashboard. Passing isolated tests
+  or a merged PR is not enough.
+
 ## 8. YAGNI
 
 Ultra mode (§1–2) is this repo's YAGNI. In addition:
@@ -305,6 +320,8 @@ forward calls.
 Before you say a task is complete:
 
 - The ladder was applied; nothing was built that the task didn't need.
+- No responsibility gained a second implementation without a retirement row in
+  `docs/architecture/ownership-map.md` (§7.1).
 - Every item in the task's acceptance list (§14.1) is done, or named as not done with the reason. No in-scope item is
   deferred to "a follow-up" without the human's explicit agreement.
 - The file-size check passes (no FAIL); every exception is checked in and human-approved. Files changed in the

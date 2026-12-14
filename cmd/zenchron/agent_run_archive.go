@@ -149,7 +149,7 @@ func (store *agentRunStore) archiveSettled(finishedGraphs, deliveredRuns map[str
 				return 0, fmt.Errorf("archive agent run %s: %w", id, err)
 			}
 		}
-		entry := archivedRun{GraphID: item.GraphID, CreatedAt: item.CreatedAt, Usage: item.Usage}
+		entry := archivedRun{GraphID: item.GraphID, CreatedAt: item.CreatedAt, Usage: item.totalUsage()}
 		if outcome, settled := outcomeOf(item); settled {
 			if unit, recorded := evidence[id]; recorded {
 				outcome.Review = &unit
@@ -212,7 +212,7 @@ func (store *agentRunStore) graphUsage(graphID string) map[string]archivedRun {
 	usage := map[string]archivedRun{}
 	for id, item := range store.items {
 		if item.GraphID == graphID {
-			usage[id] = archivedRun{GraphID: graphID, CreatedAt: item.CreatedAt, Usage: item.Usage}
+			usage[id] = archivedRun{GraphID: graphID, CreatedAt: item.CreatedAt, Usage: item.totalUsage()}
 		}
 	}
 	for id, entry := range store.archived {

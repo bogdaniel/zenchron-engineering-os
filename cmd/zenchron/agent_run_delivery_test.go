@@ -34,6 +34,9 @@ type deliveryHarness struct {
 	failPullClose        bool
 	pulls                []string
 	pullHead             string
+	pullRef              string
+	// pullMerged makes the fake GitHub report the pull request as merged and closed.
+	pullMerged bool
 	// pullNumber is the number the fake GitHub gives a created pull request.
 	pullNumber     int
 	pullCloseCalls int
@@ -144,7 +147,12 @@ func (harness *deliveryHarness) serveGitHub(w http.ResponseWriter, r *http.Reque
 			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
-		_, _ = fmt.Fprintf(w, `{"number":%d,"state":"open","draft":true,"merged_at":null,"html_url":"https://github.com/acme/platform/pull/%d","head":{"sha":%q}}`, harness.pullNumber, harness.pullNumber, harness.pullHead)
+		state, mergedAt := "open", "null"
+		if harness.pullMerged {
+			state, mergedAt = "closed", `"2026-12-13T10:00:00Z"`
+		}
+		_, _ = fmt.Fprintf(w, `{"number":%d,"state":%q,"draft":true,"merged_at":%s,"html_url":"https://github.com/acme/platform/pull/%d","head":{"ref":%q,"sha":%q}}`,
+			harness.pullNumber, state, mergedAt, harness.pullNumber, harness.pullRef, harness.pullHead)
 	case r.Method == http.MethodGet && r.URL.Path == fmt.Sprintf("%s/pulls/%d/reviews", repository, harness.pullNumber):
 		_, _ = io.WriteString(w, harness.reviews)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, repository+"/commits/") && strings.HasSuffix(r.URL.Path, "/check-runs"):
@@ -177,6 +185,17 @@ func (harness *deliveryHarness) heartbeat(workerID, providers string) {
 	body := `{"name":"worker","providers":` + providers + `,"projects":[{"id":"` + testProjectID +
 		`","name":"platform","branch":"main","git_remote":"github.com/acme/platform","head":"` + commit(9) + `"}]}`
 	if response := harness.call(http.MethodPut, "/api/v1/workers/"+workerID+"/heartbeat", body); response.Code != http.StatusOK {
+		harness.t.Fatalf("heartbeat returned HTTP %d: %s", response.Code, response.Body.String())
+	}
+}
+
+// heartbeatWithFeatures reports a ready Codex worker that advertises features.
+func (harness *deliveryHarness) heartbeatWithFeatures(features ...string) {
+	harness.t.Helper()
+	encoded, _ := json.Marshal(features)
+	body := `{"name":"worker","features":` + string(encoded) + `,"providers":[{"id":"codex-cli","version":"1.2.3","ready":true,"sandboxed_commands":true}],` +
+		`"projects":[{"id":"` + testProjectID + `","name":"platform","branch":"main","git_remote":"github.com/acme/platform","head":"` + commit(9) + `"}]}`
+	if response := harness.call(http.MethodPut, "/api/v1/workers/"+testWorkerID+"/heartbeat", body); response.Code != http.StatusOK {
 		harness.t.Fatalf("heartbeat returned HTTP %d: %s", response.Code, response.Body.String())
 	}
 }
@@ -289,7 +308,7 @@ func TestIssueRunLinksIssueWorkerBranchCommitVerificationAndPullRequest(t *testi
 		messages = append(messages, event.Message)
 	}
 	if got := strings.Join(messages, "|"); got != "Attempt 1 claimed by worker worker|Attempt finished: succeeded|"+
-		"A person authorized pull request creation for candidate "+testCommit+"|Attempt 2 claimed by worker worker|"+
+		"local operator authorized pull request creation for candidate "+testCommit+"|Attempt 2 claimed by worker worker|"+
 		"Attempt finished: succeeded|Publication: published https://github.com/acme/platform/pull/23" {
 		t.Fatalf("control-plane events = %s", got)
 	}
@@ -655,7 +674,9 @@ func TestRunLeaseRecoversAfterRestartAndFailsWhenAttemptsAreUsedUp(t *testing.T)
 		item.LeaseUntil = time.Now().Add(-time.Second)
 		restarted.items[run.ID] = item
 	}
-	for attempt := 3; attempt <= maxAgentRunAttempts; attempt++ {
+	// #73: lost leases are infrastructure interruptions, so the run fails only after both budgets are used.
+	claims := maxAgentRunAttempts + maxInfrastructureInterruptions
+	for attempt := 3; attempt <= claims; attempt++ {
 		expireLease()
 		if next := harness.claim(); next.Attempts != attempt {
 			t.Fatalf("claim = attempt %d, want %d", next.Attempts, attempt)
@@ -669,7 +690,8 @@ func TestRunLeaseRecoversAfterRestartAndFailsWhenAttemptsAreUsedUp(t *testing.T)
 	failed := restarted.items[run.ID]
 	restarted.mu.Unlock()
 	if failed.Status != "failed" || failed.Error != "worker lease expired" || failed.TerminationReason != workerapi.TerminationLeaseLost ||
-		failed.Attempts != maxAgentRunAttempts || len(failed.AttemptLog) != maxAgentRunAttempts {
+		failed.Attempts != claims || len(failed.AttemptLog) != claims ||
+		failed.InfrastructureInterruptions != maxInfrastructureInterruptions {
 		t.Fatalf("run after its attempts were used up = %#v", failed)
 	}
 	if response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/cancel", ""); response.Code != http.StatusConflict {

@@ -32,6 +32,8 @@ async function useLiveFixtures(
   let configurationRevision = 2;
   await page.route('**/api/v1/**', (route) => route.fulfill(json([])));
   await page.route('**/api/v1/auth/session', (route) => route.fulfill(json({ authenticated: true, local: true, login: 'Local workspace' })));
+  await page.route('**/api/v1/planning-lessons?**', (route) => route.fulfill(json({
+    repository: new URL(route.request().url()).searchParams.get('repository'), lessons: [] })));
   await page.route('**/api/v1/products**', async (route) => {
     const request = route.request();
     if (request.method() === 'GET') return route.fulfill(json(products));

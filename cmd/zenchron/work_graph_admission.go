@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -107,6 +108,36 @@ func parseUnitResult(raw string) (unitResult, error) {
 	return result, nil
 }
 
+// kindProblem enforces each unit kind's result contract (#271 C1): a producer sends a handoff or a decision request, with
+// optional collaboration requests and state updates, and a reviewer sends only a review. A member another kind owns
+// rejects the whole result instead of being ignored, so no unit can speak with another kind's authority.
+func (result unitResult) kindProblem(kind string) error {
+	foreign := map[string]bool{
+		"review": result.Review != nil, "plan": result.Plan != nil, "discovery": result.Discovery != nil,
+		"decomposition": result.Decomposition != nil, "acceptance_check": result.AcceptanceCheck != nil,
+		"repository_model": result.RepositoryModel != nil, "integration": result.Integration != nil,
+	}
+	switch kind {
+	case unitProduce:
+	case unitReview:
+		foreign = map[string]bool{
+			"handoff": result.Handoff != nil, "decision_request": result.DecisionRequest != nil,
+			"collaboration_requests": len(result.CollaborationRequests) > 0, "state_updates": len(result.StateUpdates) > 0,
+			"plan": result.Plan != nil, "discovery": result.Discovery != nil, "decomposition": result.Decomposition != nil,
+			"acceptance_check": result.AcceptanceCheck != nil, "repository_model": result.RepositoryModel != nil,
+			"integration": result.Integration != nil,
+		}
+	default:
+		return nil
+	}
+	for _, member := range slices.Sorted(maps.Keys(foreign)) {
+		if foreign[member] {
+			return fmt.Errorf("a %s unit's result may not carry %q", kind, member)
+		}
+	}
+	return nil
+}
+
 // admit records what a unit's finished attempt achieved, exactly once per attempt. It only records:
 // what runs next is decided by the frontier from the recorded state.
 func (store *workGraphStore) admit(graph *workGraph, unit *workUnit, runs map[string]agentRun) {
@@ -118,6 +149,9 @@ func (store *workGraphStore) admit(graph *workGraph, unit *workUnit, runs map[st
 	publication := unit.Kind == unitIntegrate && unit.AdmittedRun == run.ID && unit.Candidate != ""
 	unit.AdmittedRun, unit.AdmittedAttempt = run.ID, run.Attempts
 	result, err := parseUnitResult(run.Result)
+	if err == nil {
+		err = result.kindProblem(unit.Kind)
+	}
 	origin := graphMessage{From: unit.Key, RunID: run.ID, Attempt: run.Attempts, Commit: run.CommitSHA}
 	switch {
 	case !graph.pinBase(run):
@@ -148,7 +182,7 @@ func (store *workGraphStore) admit(graph *workGraph, unit *workUnit, runs map[st
 			unit.Failure += fmt.Sprintf(" The one recovery was not attempted because the %d-run stage budget was exhausted.", maxUnitRuns)
 		}
 	case unit.Kind == unitProduce && run.TerminationReason == workerapi.TerminationVerification && run.CommitSHA != "" &&
-		run.Attempts < maxAgentRunAttempts:
+		run.implementationAttempts() < maxAgentRunAttempts:
 		// A failing check is the most fixable failure there is: the producer gets the output and another pass of its
 		// run, within the same attempt budget as a review finding, instead of failing the graph with attempts unused.
 		detail := store.runs.verificationFailure(run.ID, run.Attempts)
@@ -326,8 +360,8 @@ const reviewUnable = "unable"
 
 func reviewInvocationRecoverable(run agentRun) bool {
 	switch run.TerminationReason {
-	case workerapi.TerminationProviderExit, workerapi.TerminationWallClock, workerapi.TerminationInactivity,
-		workerapi.TerminationToolTimeout:
+	case workerapi.TerminationProviderExit, workerapi.TerminationProviderUnavailable, workerapi.TerminationWallClock,
+		workerapi.TerminationInactivity, workerapi.TerminationToolTimeout:
 		return true
 	default:
 		return false

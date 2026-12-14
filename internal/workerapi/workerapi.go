@@ -1,12 +1,16 @@
 // Package workerapi is the single home of the wire contract between the control plane and local workers.
 package workerapi
 
+import "regexp"
+
 const (
 	// ProtocolVersion identifies the control-plane/worker contract recorded in managed releases.
 	ProtocolVersion = 1
 
 	// FeatureAdmitCommit is advertised by workers that apply AgentRunCommand.AdmitCommit (#723).
 	FeatureAdmitCommit = "admit_commit"
+	// FeaturePublishBranch is advertised by workers that push to AgentRunCommand.PublishBranch (#988).
+	FeaturePublishBranch = "publish_branch"
 
 	ProviderCodex  = "codex-cli"
 	ProviderClaude = "claude-code"
@@ -41,13 +45,16 @@ const (
 const (
 	TerminationCompleted    = "completed"
 	TerminationProviderExit = "provider_exit"
-	TerminationWallClock    = "wall_clock_timeout"
-	TerminationInactivity   = "inactivity_timeout"
-	TerminationToolTimeout  = "tool_timeout"
-	TerminationCancelled    = "cancelled"
-	TerminationLeaseLost    = "lease_lost"
-	TerminationVerification = "verification_failed"
-	TerminationWorkerError  = "worker_error"
+	// TerminationProviderUnavailable ends an attempt the provider refused for its own readiness (usage limit, rate
+	// limit, sign-in): no implementation was judged, so the attempt is not charged to the run (#73).
+	TerminationProviderUnavailable = "provider_unavailable"
+	TerminationWallClock           = "wall_clock_timeout"
+	TerminationInactivity          = "inactivity_timeout"
+	TerminationToolTimeout         = "tool_timeout"
+	TerminationCancelled           = "cancelled"
+	TerminationLeaseLost           = "lease_lost"
+	TerminationVerification        = "verification_failed"
+	TerminationWorkerError         = "worker_error"
 	// TerminationMergeConflict ends an integration run whose inputs could not be combined.
 	TerminationMergeConflict = "merge_conflict"
 )
@@ -57,16 +64,35 @@ func IsCLIProvider(provider string) bool {
 	return provider == ProviderCodex || provider == ProviderClaude
 }
 
+// nativeProviderPattern is the id of a native harness endpoint an operator declares in worker.json (#256 K6).
+var nativeProviderPattern = regexp.MustCompile(`^local:[a-z0-9][a-z0-9-]{0,39}$`)
+
+// IsNativeProvider reports whether a provider id names a native harness endpoint, such as "local:coder".
+func IsNativeProvider(provider string) bool { return nativeProviderPattern.MatchString(provider) }
+
+// ExecutableProvider reports whether some worker kind can execute a profile with this provider: a coding CLI or a
+// native harness endpoint. Whether one is installed, ready and capable for a role is the worker's report, not this.
+func ExecutableProvider(provider string) bool {
+	return IsCLIProvider(provider) || IsNativeProvider(provider)
+}
+
 // AgentRunBranch is the only branch a run may create, commit to, and push.
 func AgentRunBranch(runID string) string {
 	return agentRunBranchPrefix + runID
 }
 
+// IsAgentRunBranch reports whether branch is some run's branch: the only kind a delivery may be pushed to.
+func IsAgentRunBranch(branch string) bool {
+	return agentRunBranchPattern.MatchString(branch)
+}
+
+var agentRunBranchPattern = regexp.MustCompile("^" + regexp.QuoteMeta(agentRunBranchPrefix) + "[0-9a-f]{32}$")
+
 func ValidTerminationReason(reason string) bool {
 	switch reason {
 	case "", TerminationCompleted, TerminationProviderExit, TerminationWallClock, TerminationInactivity,
 		TerminationToolTimeout, TerminationCancelled, TerminationLeaseLost, TerminationVerification,
-		TerminationWorkerError, TerminationMergeConflict:
+		TerminationWorkerError, TerminationMergeConflict, TerminationProviderUnavailable:
 		return true
 	default:
 		return false
@@ -91,11 +117,16 @@ type ProviderStatus struct {
 	ID      string `json:"id"`
 	Version string `json:"version,omitempty"`
 	Ready   bool   `json:"ready"`
-	// Reason says why an installed provider is not ready, for example a failed sandbox self-test.
+	// Reason says why an installed provider is not ready, for example a failed sandbox self-test. At most
+	// MaxProviderReasonSize bytes on one line: the control plane refuses a heartbeat that carries a longer one.
 	Reason string `json:"reason,omitempty"`
 	// SandboxedCommands reports that the provider can run repository commands, such as tests, inside
 	// its sandbox on this worker. Without it the provider edits files but cannot execute anything.
 	SandboxedCommands bool `json:"sandboxed_commands"`
+	// NoFileEdits reports that the provider cannot change repository files on this worker, for example a native
+	// endpoint the operator did not declare tool-capable (#256 K6). Absent means it can, as every coding CLI does, so
+	// an older worker's report keeps its meaning. A model being available is not the capability to implement.
+	NoFileEdits bool `json:"no_file_edits,omitempty"`
 }
 
 type Project struct {
@@ -108,6 +139,14 @@ type Project struct {
 	// Verification is "configured" or "missing": whether this worker has verify commands for the repository (#703).
 	// Empty means an older worker that does not say.
 	Verification string `json:"verification,omitempty"`
+	// VerificationEnvironments are the environments this worker can verify the repository in (#873):
+	// host_confined and isolated_vm. Absent (null) means an older worker that does not say; an empty list means this
+	// worker can verify the repository nowhere, so it is not omitted.
+	VerificationEnvironments []string `json:"verification_environments"`
+	// VerificationRequirements are what this worker's operator-declared verify groups for the repository need (#873),
+	// so the control plane can refuse an unmeetable policy before dispatch. A candidate's own declaration is known
+	// only at its commit and is still enforced at verification.
+	VerificationRequirements []string `json:"verification_requirements,omitempty"`
 }
 
 const (
@@ -207,6 +246,9 @@ type AgentPersona struct {
 	Version              int      `json:"version"`
 }
 
+// MaxProviderReasonSize is the longest provider reason the control plane accepts in a heartbeat.
+const MaxProviderReasonSize = 100
+
 // MaxRunErrorSize is the longest failure message the control plane accepts in a run result.
 const MaxRunErrorSize = 255
 
@@ -231,6 +273,12 @@ type AgentRunCommand struct {
 	Repository string `json:"repository,omitempty"`
 	// PublishCommit, when set, is the only commit this attempt may push: the reviewed candidate.
 	PublishCommit string `json:"publish_commit,omitempty"`
+	// PublishBranch, when set, is the run branch of the pull request a WorkGraph already published (#988): the
+	// candidate is pushed there, never forced, so a remediation round updates the reviewed pull request.
+	PublishBranch string `json:"publish_branch,omitempty"`
+	// VerificationPreference is the policy's request for this run's verification environment (#873): auto,
+	// host_confined or isolated_vm. The worker honors it within its own configuration and never falls back.
+	VerificationPreference string `json:"verification_preference,omitempty"`
 	// PublishOnly pushes the previously completed candidate without re-running its agent or integration.
 	PublishOnly bool `json:"publish_only,omitempty"`
 	// Merge makes this an integration run: the worker combines these local branches in order instead of
@@ -266,6 +314,24 @@ type Usage struct {
 	// CachedInputTokens is the part of InputTokens the provider served from its prompt cache (#276); nil when the
 	// provider did not report it, which is unknown, not zero.
 	CachedInputTokens *int64 `json:"cached_input_tokens,omitempty"`
+	// CacheWriteInputTokens is the part of InputTokens the provider wrote to its prompt cache, billed at its own rate by
+	// API providers (#256 K0); nil when the provider did not report it.
+	CacheWriteInputTokens *int64 `json:"cache_write_input_tokens,omitempty"`
+}
+
+// ValidUsage reports whether reported counts are possible: none negative, and the cached and cache-write parts within
+// the input they belong to.
+func (usage Usage) ValidUsage() bool {
+	cached, written := int64(0), int64(0)
+	if usage.CachedInputTokens != nil {
+		cached = *usage.CachedInputTokens
+	}
+	if usage.CacheWriteInputTokens != nil {
+		written = *usage.CacheWriteInputTokens
+	}
+	// Compared by subtraction so huge counts cannot overflow past the check.
+	return usage.InputTokens >= 0 && usage.OutputTokens >= 0 && (usage.CostUSD == nil || *usage.CostUSD >= 0) &&
+		cached >= 0 && written >= 0 && cached <= usage.InputTokens && written <= usage.InputTokens-cached
 }
 
 type AgentRunResult struct {
@@ -287,6 +353,10 @@ type AgentRunResult struct {
 	// Result is the typed result of the attempt as JSON: the block an agent ended its final message with,
 	// or what the worker observed in an integration run. The control plane validates it.
 	Result string `json:"result,omitempty"`
+	// VerificationEnvironment is where the attempt's verification ran, when it ran any (#873).
+	VerificationEnvironment *VerificationEnvironment `json:"verification_environment,omitempty"`
+	// Phases is the measured wall time of the attempt's phases on the worker (#276).
+	Phases []AttemptPhase `json:"phases,omitempty"`
 }
 
 type AgentRunEvent struct {

@@ -142,6 +142,10 @@ test('local settings creates and revokes a one-time menu companion grant', async
       grants.splice(2, 1);
       return route.fulfill({ status: 204, body: '' });
     }
+    if (url.pathname === '/api/v1/verification-settings') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ can_edit: true,
+        settings: { revision: 0, vm_enabled: true, default_preference: 'auto' } }) });
+    }
     return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
   });
   const local = new URL(baseURL!);

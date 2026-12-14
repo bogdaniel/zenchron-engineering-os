@@ -17,6 +17,9 @@ export const runEvidenceFields = {
   attempt_log: z.array(z.object({
     attempt: z.number(), worker_id: z.string(), started_at: z.string(), finished_at: z.string().optional(),
     status: z.string().optional(), termination_reason: z.string().optional(), commit_sha: z.string().optional(),
+    verification_environment: z.object({ kind: z.string(), platform: z.string(), image: z.string().optional(),
+      cpus: z.number().optional(), memory_mib: z.number().optional(), host_groups: z.array(z.string()).optional(),
+      vm_groups: z.array(z.string()).optional() }).optional(),
   })).optional(),
   // Reported by GitHub webhooks for the run's published commit and pull request.
   checks: z.array(z.object({
@@ -91,6 +94,7 @@ const labels: Record<string, string> = {
   push_failed: 'Branch push failed', pull_request_failed: 'Branch pushed; pull request not created',
   awaiting_authorization: 'Awaiting human publication authorization',
   no_changes: 'No changes to publish', completed: 'Completed', provider_exit: 'Provider reported a failure',
+  provider_unavailable: 'Provider unavailable; attempt not charged',
   wall_clock_timeout: 'Wall-clock limit reached', inactivity_timeout: 'Inactivity limit reached',
   tool_timeout: 'Tool-activity limit reached', cancelled: 'Cancelled', lease_lost: 'Worker lease lost',
   lease_expired: 'Worker lease expired', verification_failed: 'Verification failed', worker_error: 'Worker error',
@@ -98,6 +102,24 @@ const labels: Record<string, string> = {
 };
 const label = (value: string | undefined, fallback: string) => (value ? labels[value] ?? value : fallback);
 const shortCommit = (value: string | undefined) => (value ? value.slice(0, 12) : 'None');
+
+// verificationEnvironmentLabel says where an attempt's verification ran, as its worker reported it (#873).
+export function verificationEnvironmentLabel(environment: { kind: string; platform: string; image?: string; cpus?: number;
+  memory_mib?: number; host_groups?: string[]; vm_groups?: string[] }) {
+  if (environment.kind === 'isolated_vm') {
+    return `Verification ran in an isolated VM · ${environment.image ?? 'unknown image'} · ${environment.cpus ?? '?'} CPUs, `
+      + `${environment.memory_mib ?? '?'} MiB · ${environment.platform}`;
+  }
+  if (environment.kind === 'mixed') {
+    const placement = environment.host_groups?.length && environment.vm_groups?.length
+      ? ` · host: ${environment.host_groups.join(', ')} · VM: ${environment.vm_groups.join(', ')}` : '';
+    return `Verification ran on the host, confined, and in an isolated VM · ${environment.image ?? 'unknown image'} · `
+      + `${environment.platform}${placement}`;
+  }
+  if (environment.kind === 'host_confined') return `Verification ran on the host, confined · ${environment.platform}`;
+  if (environment.kind === 'host_unconfined') return `Verification ran on the host without confinement · ${environment.platform}`;
+  return `Verification environment ${environment.kind} · ${environment.platform}`;
+}
 
 /** Execution evidence for one agent run: identities, verification, publication, CI checks, attempts, and events. */
 export function RunEvidence({ run }: { run: EvidenceRun }) {
@@ -206,6 +228,8 @@ export function RunEvidence({ run }: { run: EvidenceRun }) {
         <b>Attempt {attempt.attempt}</b>
         <span>{label(attempt.status, 'Running')}{attempt.commit_sha ? ` · commit ${shortCommit(attempt.commit_sha)}` : ''}
           {' · '}{new Date(attempt.started_at).toLocaleString()}</span>
+        {attempt.verification_environment && <span className="run-verification-environment">
+          {verificationEnvironmentLabel(attempt.verification_environment)}</span>}
       </li>)}</ul>
     </section>}
     <section aria-label="Run events">

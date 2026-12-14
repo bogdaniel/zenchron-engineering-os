@@ -28,6 +28,8 @@ var failureClasses = map[string]failureClass{
 	workerapi.TerminationToolTimeout: {"timeout", "keep each unit small enough to finish within the run limits"},
 	workerapi.TerminationProviderExit: {"provider_failure", "prefer agents whose provider has recent successful runs " +
 		"in this repository"},
+	workerapi.TerminationProviderUnavailable: {"provider_failure", "prefer agents whose provider has recent " +
+		"successful runs in this repository"},
 	workerapi.TerminationWorkerError: {"worker_or_sandbox_failure", "do not plan checks the worker's sandbox refuses; " +
 		"leave browser and end-to-end checks to integration"},
 	workerapi.TerminationLeaseLost: {"operational_interruption", "expect interruptions; prefer several small units over " +

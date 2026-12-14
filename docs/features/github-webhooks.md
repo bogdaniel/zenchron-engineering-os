@@ -28,6 +28,25 @@ sequenceDiagram
   API->>Policy: May the user who started the run still touch the repository and the worker?
   API->>Runs: Under one update, re-check the review id; append observation and, when imported, feedback + import id
   API->>Runs: Queue attempt N+1 when eligible (at most 3 attempts)
+  GH->>API: pull_request_review_comment (X-Hub-Signature-256, X-GitHub-Delivery)
+  API->>Runs: Serialize comment event and reconciliation; match repository, PR, branch, candidate, trusted commenter
+  alt Parent review is already admitted
+    API->>Runs: Require its trusted CHANGES_REQUESTED state and matching author
+    API->>Runs: Persist comment revision or terminal deletion tombstone
+    API->>Runs: A delayed create uses a newer pending edit; without one, keep the stale event settled
+    API->>API: Create or revise one untrusted finding; a deletion withdraws it
+  else Parent review has not arrived
+    API->>Runs: Persist up to 20 bounded candidate comments and comment revision state
+    GH->>API: pull_request_review
+    API->>Policy: Recheck the run creator's current repository and worker access
+    API->>Runs: Admit matching trusted change request, including an empty review body
+    alt Review is a change request
+      API->>API: Reconcile current pending comments while comment events are serialized
+    else Review is approved or commented
+      API->>Runs: Delete its pending comments without routing them
+    end
+  end
+  API->>API: Reconcile the WorkGraph so producers receive the finding
   API->>Deliveries: Remember the delivery id
   Worker->>API: POST /api/v1/workers/{id}/agent-runs/claim
   API-->>Worker: Prompt including "Requested changes: <reviewer> on GitHub: ..."
@@ -41,11 +60,16 @@ sequenceDiagram
 1. Choose a secret of at least 16 bytes and set `ZENCHRON_GITHUB_WEBHOOK_SECRET` on the control plane. Without it the
    endpoint answers 404.
 2. In the repository or the GitHub App, add a webhook to `<control plane origin>/api/v1/github/webhook` with content
-   type `application/json`, the same secret, and the events **Pull request reviews** and **Check runs**.
+   type `application/json`, the same secret, and the events **Pull request reviews**, **Pull request review comments**,
+   and **Check runs**.
 3. GitHub must be able to reach the webhook endpoint. If using a tunnel, forward only
    `/api/v1/github/webhook`; do not expose the rest of the control plane. A tunnelled control plane needs
    authentication and an access policy. Deliveries can also be replayed by hand with a signed request;
-   `POST /api/v1/agent-runs/{id}/sync-reviews` remains the fallback that imports change requests on demand.
+   `POST /api/v1/agent-runs/{id}/sync-reviews` remains the fallback that imports change requests on demand. For a
+   WorkGraph's published run it reads the pull request from GitHub and admits each change request through the same
+   admission as a webhook delivery (branch, exact commit, trusted reviewer, the creator's current access, an open pull
+   request, deduplication), so the request reaches the producers as a finding (#272). It never re-runs the
+   integration run on its own. Verify with `go test ./cmd/zenchron -run TestSyncReviewsRoutesAWorkGraphChangeRequestToTheProducers -count=1`.
 
 ## Behavior
 
@@ -64,6 +88,24 @@ sequenceDiagram
   repository and dispatch to that worker under the current access policy. Otherwise the text is kept as feedback and
   nothing is queued. A run started without an access policy has no recorded creator; under a policy its reviews are
   kept as feedback only. Approvals and comment reviews are stored as observations.
+- **Inline review comments (#887, #888).** A newly created inline comment can arrive before or after its parent
+  review. Up to 20 bounded comments are persisted per run while waiting for the parent; they are routed only after a
+  trusted `CHANGES_REQUESTED` review for the current candidate is admitted and the run creator still has repository
+  and worker access. A bodyless change request can admit its inline comments. The comment author must match the review author, and
+  its pull-request branch, head, and comment commit must name the run's current integrated candidate. Each comment is
+  a finding tied to the review id, with its path and line; text is escaped and framed as untrusted. Edits revise that
+  finding, and deletion withdraws it. A delayed initial-create event uses a newer durable pending edit, or is ignored
+  when that revision is already applied or withdrawn. Deletion is terminal even when GitHub gives it the same update
+  timestamp as the last text revision. Comment event handling and pending reconciliation are serialized across the run
+  ledger and WorkGraph writes, so a newer edit or deletion cannot be overwritten by a stale pending snapshot. The tombstone
+  survives restart and rejects delayed creates or edits. A withdrawn finding does not schedule another producer pass,
+  while unrelated findings still do. The review observation is persisted before pending comments are reconciled, so a
+  replay uses durable review and pending-comment state. Pending comments of approved and comment-only reviews are
+  deleted when their parent review is recorded, so ordinary discussion does not consume the per-run pending limit.
+  Comment text is limited to 1,000 bytes and each review to 20 comments. Completed graphs use
+  the same history-capacity guard as top-level review findings before reopening. Outsider comments, old commits, and
+  comments for closed, merged, cancelled or archived graphs route nothing. Comment revisions and withdrawals update the
+  existing finding and do not create another finding or pass by themselves.
 - A review that arrives while an attempt is still running is stored but not imported; `sync-reviews` imports it later.
 - **Check runs.** A completed check run for the run's published commit is stored on the run by name; a later result
   for the same check replaces an earlier one, an earlier one arriving late is ignored, and results for a commit the
@@ -85,4 +127,15 @@ sequenceDiagram
   pull request; a stale review of the previous commit; the three-attempt limit; reviews for another repository, pull
   request, branch, or commit and from outsiders; approvals and comments; failed, out-of-order, foreign, and rerun
   check runs; delivery ids surviving a restart; and a run whose creator lost and regained repository access.
+- `go test ./cmd/zenchron -run 'TestGitHubInlineReviewCommentsRouteToProducersAsUntrustedFindings|TestInlineChangeRequestCannotReopenGraphWithoutReservedHistoryCapacity' -count=1`
+  delivers two inline comments before a bodyless parent review, reloads the pending run state, checks replay and
+  concurrent deduplication, and verifies the producer prompt includes both paths, lines, and untrusted framing while
+  rejecting an outsider and an old commit. It also checks that a late comment routes after the producer consumed the
+  earlier findings and that a completed graph cannot reopen without reserved history capacity.
+- `go test ./cmd/zenchron -run TestGitHubInlineCommentsOfNonChangeReviewsAreCleared -count=1`
+  delivers more comment-only reviews than the pending-comment limit and confirms their inline comments are cleared;
+  it then admits a change-request comment and verifies it reaches the producer.
+- `go test ./cmd/zenchron -run 'TestInlineCommentDeletionAtEqualTimestampIsTerminal|TestPendingInlineDeletionRacingReviewAdmissionSurvivesRestart|TestWithdrawnInlineFindingDoesNotRequeueCompletedProducer' -count=1`
+  checks equal-timestamp deletion, terminal tombstones through restart and racing parent admission, and the frontier after
+  producer completion with unrelated findings preserved.
 - Concurrent duplicate-webhook and webhook-versus-`sync-reviews` regressions run with `-race`.

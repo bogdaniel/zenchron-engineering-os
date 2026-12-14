@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 // supervisionMinutes names the measurement no record can supply: nothing stores how long a person
@@ -238,6 +240,9 @@ type reportExecution struct {
 	Publication     string    `json:"publication,omitempty"`
 	PullRequestURL  string    `json:"pull_request_url,omitempty"`
 	FailureRecorded bool      `json:"failure_recorded,omitempty"`
+	// VerificationEnvironment is where the run's latest verification ran, and VerificationPolicy why (#873).
+	VerificationEnvironment *workerapi.VerificationEnvironment `json:"verification_environment,omitempty"`
+	VerificationPolicy      string                             `json:"verification_policy,omitempty"`
 }
 
 type reportHandoff struct {
@@ -268,11 +273,13 @@ type reportOutstanding struct {
 // deliveryMeasurements holds counts that are always known and, as pointers, values that are present
 // only when something recorded them. Every absent one is named in Unknown.
 type deliveryMeasurements struct {
-	UnitCount            int  `json:"unit_count"`
-	RunCount             int  `json:"run_count"`
-	AttemptCount         int  `json:"attempt_count"`
-	FailedAttempts       int  `json:"failed_attempts"`
-	ReviewRounds         int  `json:"review_rounds"`
+	UnitCount      int `json:"unit_count"`
+	RunCount       int `json:"run_count"`
+	AttemptCount   int `json:"attempt_count"`
+	FailedAttempts int `json:"failed_attempts"`
+	ReviewRounds   int `json:"review_rounds"`
+	// ReusedReviews counts review units whose verdict reuses an accepted review of an identical tree (#54).
+	ReusedReviews        int  `json:"reused_reviews"`
 	Findings             int  `json:"findings"`
 	RemediationPasses    int  `json:"remediation_passes"`
 	DecisionsRequested   int  `json:"decisions_requested"`
@@ -289,6 +296,8 @@ type deliveryMeasurements struct {
 	OutputTokens              *int64   `json:"output_tokens,omitempty"`
 	CostUSD                   *float64 `json:"cost_usd,omitempty"`
 	RunsWithUsage             int      `json:"runs_with_usage"`
+	// ModelRuns counts the runs that call a model (every unit but the integrate unit); usage coverage is over these.
+	ModelRuns int `json:"model_runs"`
 	// CachedInputTokens is the part of InputTokens served from provider prompt caches, over RunsWithCachedInput (#276).
 	CachedInputTokens   *int64 `json:"cached_input_tokens,omitempty"`
 	RunsWithCachedInput int    `json:"runs_with_cached_input"`
@@ -300,9 +309,13 @@ type deliveryMeasurements struct {
 	RepeatedContexts    int    `json:"repeated_contexts"`
 	// AttemptsWithContextPack counts attempts that received a compiled ContextPack; ReusedContextPacks those whose
 	// knowledge sections were served from a pack compiled earlier for identical inputs, which is actual reuse (#819).
-	AttemptsWithContextPack int      `json:"attempts_with_context_pack"`
-	ReusedContextPacks      int      `json:"reused_context_packs"`
-	Unknown                 []string `json:"unknown"`
+	AttemptsWithContextPack int `json:"attempts_with_context_pack"`
+	ReusedContextPacks      int `json:"reused_context_packs"`
+	// StageSeconds sums the worker-measured attempt phases (workerapi.Phase*) over AttemptsWithPhases, plus
+	// queue_wait: each run's time from creation to its first claim (#276).
+	StageSeconds       map[string]float64 `json:"stage_seconds,omitempty"`
+	AttemptsWithPhases int                `json:"attempts_with_phases"`
+	Unknown            []string           `json:"unknown"`
 }
 
 // buildDeliveryReport computes the report from durable graph and run records. Missing run records retain their graph
@@ -376,6 +389,9 @@ func buildDeliveryReport(graph workGraph, runs map[string]agentRun, plan *object
 		switch unit.Kind {
 		case unitReview:
 			measured.ReviewRounds += len(unit.RunIDs)
+			if unit.ReusedReview != "" {
+				measured.ReusedReviews++
+			}
 		case unitProduce:
 			measured.RemediationPasses += remediationPasses(unit.Key, unitAttempts, graph.Messages)
 		case unitIntegrate:
@@ -427,6 +443,7 @@ func buildDeliveryReport(graph workGraph, runs map[string]agentRun, plan *object
 	}
 	measured.sumUsage(graph, runs)
 	measured.sumContext(graph, runs)
+	measured.sumStages(graph, runs)
 	slices.Sort(measured.Unknown)
 	report.Criteria = criteriaEvidence(graph, runs)
 	return report
@@ -469,7 +486,8 @@ func summarizeExecutions(unit workUnit, runs map[string]agentRun) []reportExecut
 			CandidateCommit: run.CommitSHA, BaseCommit: run.BaseCommit, CandidateTree: run.CommitTreeSHA,
 			Provider: run.Provider, ProviderVersion: run.ProviderVersion,
 			Verification: run.Verification, Publication: run.Publication, PullRequestURL: run.PullRequestURL,
-			FailureRecorded: run.Error != ""}
+			FailureRecorded: run.Error != "", VerificationEnvironment: lastVerificationEnvironment(run),
+			VerificationPolicy: run.VerificationPolicyReason}
 		if unit.Kind != unitIntegrate {
 			// Only the integrate unit publishes in a graph; another unit's run-level state would claim a pending publication.
 			execution.Publication = ""
@@ -532,6 +550,11 @@ func firstNonEmpty(values ...string) string {
 func (measured *deliveryMeasurements) sumUsage(graph workGraph, runs map[string]agentRun) {
 	missingUsage, missingCost := 0, 0
 	for _, unit := range graph.Units {
+		// Zenchron integrates candidates itself: no model runs, so no usage or cost is missing for those runs.
+		if unit.Kind == unitIntegrate {
+			continue
+		}
+		measured.ModelRuns += len(unit.RunIDs)
 		for _, id := range unit.RunIDs {
 			run, exists := runs[id]
 			if !exists {
@@ -539,7 +562,7 @@ func (measured *deliveryMeasurements) sumUsage(graph workGraph, runs map[string]
 				missingCost++
 				continue
 			}
-			usage := run.Usage
+			usage := run.totalUsage()
 			if usage == nil {
 				missingUsage++
 				missingCost++
@@ -659,4 +682,14 @@ func countMessages(messages []graphMessage, messageType string) int {
 		}
 	}
 	return count
+}
+
+// lastVerificationEnvironment is where the run's last attempt verified (#873), so the row never pairs one attempt's
+// status with another's environment. Nil when the last attempt reported none, including a requeued or running attempt
+// whose verification status is carried over from an earlier one.
+func lastVerificationEnvironment(run agentRun) *workerapi.VerificationEnvironment {
+	if len(run.AttemptLog) == 0 {
+		return nil
+	}
+	return run.AttemptLog[len(run.AttemptLog)-1].VerificationEnvironment
 }

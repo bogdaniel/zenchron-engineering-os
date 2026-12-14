@@ -43,11 +43,18 @@ func (item agentRun) publicationAuthorized(commitSHA string) bool {
 	})
 }
 
-func (item agentRun) publicationAuthorizedFor(commitSHA, graphID string, planRevision int, planHash string) bool {
-	return slices.ContainsFunc(item.PublicationAuthorizations, func(authorization publicationAuthorization) bool {
+// gatingPublicationAuthorization returns the first record that authorizes the candidate under this exact graph plan
+// (all graph fields empty for a standalone run). Later records for the same binding never displace it.
+func (item agentRun) gatingPublicationAuthorization(commitSHA, graphID string, planRevision int,
+	planHash string) (publicationAuthorization, bool) {
+	index := slices.IndexFunc(item.PublicationAuthorizations, func(authorization publicationAuthorization) bool {
 		return authorization.CommitSHA == commitSHA && authorization.GraphID == graphID &&
 			authorization.PlanRevision == planRevision && authorization.PlanHash == planHash
 	})
+	if index < 0 {
+		return publicationAuthorization{}, false
+	}
+	return item.PublicationAuthorizations[index], true
 }
 
 // graphPublicationAttemptActiveLocked requires the run-store lock.
@@ -58,6 +65,13 @@ func (store *agentRunStore) graphPublicationAttemptActiveLocked(graphID string) 
 		}
 	}
 	return false
+}
+
+// graphPublicationAttemptActive reports a publication pass or pull request creation still in flight for the graph.
+func (store *agentRunStore) graphPublicationAttemptActive(graphID string) bool {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	return store.graphPublicationAttemptActiveLocked(graphID)
 }
 
 // graphPublicationInProgress reports an external PR operation that graph cancellation cannot undo.

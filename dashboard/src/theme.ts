@@ -1,4 +1,4 @@
-import { ActionIcon, Badge, Button, createTheme, type MantineColorsTuple } from '@mantine/core';
+import { ActionIcon, Badge, Button, createTheme, Menu, type MantineColorsTuple } from '@mantine/core';
 import controls from './controls.module.css';
 
 // Surfaces and text of the dashboard mocks, lightest (text) to darkest (page background), in Mantine's dark-scheme
@@ -18,5 +18,10 @@ export const dashboardTheme = createTheme({
     ActionIcon: ActionIcon.extend({ classNames: { root: controls.root } }),
     Badge: Badge.extend({ classNames: { root: controls.root } }),
     Button: Button.extend({ classNames: { root: controls.root } }),
+    // A long menu stops at the window edge and scrolls inside; the page around it does not scroll.
+    Menu: Menu.extend({
+      defaultProps: { middlewares: { flip: true, shift: true, size: { padding: 8 } } },
+      classNames: { dropdown: controls.menuDropdown },
+    }),
   },
 });

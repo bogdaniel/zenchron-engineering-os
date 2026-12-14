@@ -28,7 +28,7 @@ type agentRunner struct {
 	baseURL   *url.URL
 	workerID  string
 	token     string
-	providers map[string]*cliProvider
+	providers map[string]agentProvider
 	limits    runLimits
 	config    *workerConfig
 	// guard is the command prefix that stops provider and verification processes when this worker dies:
@@ -47,17 +47,19 @@ type agentRunner struct {
 }
 
 func (runner *agentRunner) providerStatuses(ctx context.Context) []workerapi.ProviderStatus {
-	providers := make([]*cliProvider, 0, len(runner.providers))
+	providers := make([]agentProvider, 0, len(runner.providers))
 	for _, provider := range runner.providers {
-		if provider.path != "" {
-			providers = append(providers, provider)
+		// A CLI that is not installed on this worker is not reported at all.
+		if cli, isCLI := provider.(*cliProvider); isCLI && cli.path == "" {
+			continue
 		}
+		providers = append(providers, provider)
 	}
 	statuses := make([]workerapi.ProviderStatus, len(providers))
 	var checks sync.WaitGroup
 	for i, provider := range providers {
 		checks.Add(1)
-		go func(index int, provider *cliProvider) {
+		go func(index int, provider agentProvider) {
 			defer checks.Done()
 			statuses[index] = provider.status(ctx)
 		}(i, provider)
@@ -173,16 +175,19 @@ func (runner *agentRunner) run(
 		return runner.verifySource(ctx, command, project), true
 	}
 	if command.PublishPullRequest && command.PublishCommit == "" {
-		return failedRun(workerapi.TerminationWorkerError, "Pull request publication has no human-authorized candidate commit."), true
+		return failedRun(workerapi.TerminationWorkerError, "Pull request publication has no authorized candidate commit."), true
 	}
 	if command.PublishOnly && !command.PublishPullRequest {
 		return failedRun(workerapi.TerminationWorkerError, "A publish-only run must carry an authorized publication request."), true
+	}
+	if command.PublishBranch != "" && (!command.PublishOnly || !workerapi.IsAgentRunBranch(command.PublishBranch)) {
+		return failedRun(workerapi.TerminationWorkerError, "The delivery branch is not a run branch a publication may update."), true
 	}
 	if command.Branch != workerapi.AgentRunBranch(command.ID) {
 		return failedRun(workerapi.TerminationWorkerError, "Run branch is not the branch authorized for this run."), true
 	}
 	// An integration run combines branches with Git and starts no provider.
-	var provider *cliProvider
+	var provider agentProvider
 	if len(command.Merge) == 0 {
 		if !command.PublishOnly && !modelPattern.MatchString(command.Profile.Model) {
 			return failedRun(workerapi.TerminationWorkerError, "The agent profile's model name is not valid for a CLI provider."), true
@@ -204,10 +209,12 @@ func (runner *agentRunner) run(
 	reporter := &progressReporter{
 		client: runner.client, attempts: command.Attempts, redactor: newRedactor(worktree, runner.token),
 		endpoint: agentRunEndpoint(runner.baseURL, runner.workerID, command.ID, "/progress"),
+		clock:    attemptClock{now: time.Now},
 	}
 	stopReporting := reporter.start(ctx, cancel)
 	workspace := runWorkspace{path: worktree, environment: runner.config.processEnvironment(project.Remote),
-		readPaths: runner.config.readPaths(project.Remote), denyPaths: confidentialRoots(projects)}
+		repositoryEnvironment: runner.config.repositoryEnvironment(project.Remote),
+		readPaths:             runner.config.readPaths(project.Remote), denyPaths: confidentialRoots(projects)}
 	if provider != nil {
 		patterns, err := runIsolationPatterns(root, project.ID, command.ID)
 		if err == nil {
@@ -220,6 +227,7 @@ func (runner *agentRunner) run(
 		workspace.denyPatterns = patterns
 	}
 	result := runner.attempt(activeCtx, command, project, root, workspace, provider, reporter)
+	result.Phases = reporter.clock.finish()
 	stopReporting()
 	if _, leaseLost := reporter.state(); leaseLost || ctx.Err() != nil {
 		return result, false
@@ -229,11 +237,12 @@ func (runner *agentRunner) run(
 
 func (runner *agentRunner) attempt(
 	ctx context.Context, command workerapi.AgentRunCommand, project discoveredProject, root string,
-	workspace runWorkspace, provider *cliProvider, reporter *progressReporter,
+	workspace runWorkspace, provider agentProvider, reporter *progressReporter,
 ) workerapi.AgentRunResult {
+	reporter.clock.enter(workerapi.PhaseRepositoryPreparation)
 	result := workerapi.AgentRunResult{}
 	if provider != nil {
-		result.ProviderVersion = provider.version
+		result.ProviderVersion = provider.versionLabel()
 	} else if len(command.Merge) > 0 {
 		result.ProviderVersion = "git merge"
 	}
@@ -329,12 +338,30 @@ func (runner *agentRunner) attempt(
 		result.BaseCommit = base
 	}
 	reporter.emit("status", fmt.Sprintf("Isolated worktree ready on %s from %s", command.Branch, command.BaseBranch))
+	// Integration and publication verify too: a VM verification installs from this offline cache, so every run kind
+	// prepares it, not only a producer (#887).
+	npmCache := filepath.Join(npmCacheRoot(root), project.ID)
+	// The cache root sits beside the worktrees root, which may be in a directory other users can write.
+	for _, directory := range []string{npmCacheRoot(root), npmCache} {
+		if err := ensurePrivateDirectory(directory); err != nil {
+			log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
+			return failed(result, workerapi.TerminationWorkerError, "Refused to start: "+reporter.redactor.clean(err.Error())+".")
+		}
+	}
+	if err := prepareOfflineNpmCache(ctx, project.Path, cmp.Or(result.BaseCommit, command.BaseBranch), npmCache,
+		runner.config.hasVerificationVM(project.Remote)); err != nil {
+		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
+		return failed(result, workerapi.TerminationWorkerError, "Refused to start: "+reporter.redactor.clean(err.Error())+".")
+	}
+	workspace.agentEnvironment = agentEnvironment(worktree, npmCache)
 	if command.PublishOnly {
 		gitCtx, cancelGit := context.WithTimeout(context.WithoutCancel(ctx), runner.limits.gitStage)
 		defer cancelGit()
+		reporter.clock.enter(workerapi.PhasePublication)
 		return runner.publishCandidate(ctx, gitCtx, command, project, workspace, result, reporter)
 	}
 	if len(command.Merge) > 0 {
+		reporter.clock.enter(workerapi.PhaseIntegration)
 		return runner.integrate(ctx, command, project, workspace, result, reporter)
 	}
 	if len(command.BuildOn) > 0 && !runner.buildOnUpstream(ctx, worktree, command.BuildOn, &result, reporter) {
@@ -364,27 +391,16 @@ func (runner *agentRunner) attempt(
 		return failed(result, workerapi.TerminationWorkerError, "Could not prepare the agent's Git directory.")
 	}
 	defer os.RemoveAll(agentGitDirectory(worktree))
-	npmCache := filepath.Join(npmCacheRoot(root), project.ID)
-	// The cache root sits beside the worktrees root, which may be in a directory other users can write.
-	for _, directory := range []string{npmCacheRoot(root), npmCache} {
-		if err := ensurePrivateDirectory(directory); err != nil {
-			log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
-			return failed(result, workerapi.TerminationWorkerError, "Refused to start: "+reporter.redactor.clean(err.Error())+".")
-		}
-	}
-	if err := prepareOfflineNpmCache(ctx, project.Path, cmp.Or(result.BaseCommit, command.BaseBranch), npmCache); err != nil {
-		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
-		return failed(result, workerapi.TerminationWorkerError, "Refused to start: "+reporter.redactor.clean(err.Error())+".")
-	}
-	workspace.agentEnvironment = agentEnvironment(worktree, npmCache)
 	workspace.readPaths = append(workspace.readPaths, agentGitDirectory(worktree), npmCache)
 	if cached, _ := filepath.Glob(filepath.Join(npmCache, ".zenchron-cached-*")); len(cached) > 0 && nodeInsideConfidentialLocation(workspace.denyPaths) {
 		reporter.emit("status", "Node.js is installed inside a confidential location such as the home directory; "+
 			"sandboxed commands cannot run npm until it is installed elsewhere.")
 	}
 	runCtx, cancelRun := context.WithTimeout(ctx, runner.limits.wallClock)
+	reporter.clock.enter(workerapi.PhaseProviderExecution)
 	execution, runErr := provider.execute(runCtx, command, workspace, runner.limits, reporter.emit)
 	cancelRun()
+	reporter.clock.enter(workerapi.PhaseCandidateCommit)
 	result.Usage, result.TerminationReason = execution.usage, execution.reason
 
 	// Git bookkeeping must still run after cancellation or a timeout, so it gets its own deadline that
@@ -411,6 +427,9 @@ func (runner *agentRunner) attempt(
 		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, reporter.redactor.clean(runErr.Error()))
 		reporter.emit("error", runErr.Error())
 		if reported := (providerFailure{}); errors.As(runErr, &reported) {
+			if !reported.unavailableUntil.IsZero() {
+				provider.holdUnavailable(reported.unavailableUntil, reporter.redactor.clean(reported.message))
+			}
 			return failed(result, execution.reason, "The provider reported: "+reporter.redactor.clean(reported.message))
 		}
 		return failed(result, execution.reason, executionFailureMessage(execution.reason))
@@ -450,20 +469,20 @@ func (runner *agentRunner) publishCandidate(
 	}()
 	head, err := gitOutput(gitCtx, "-C", workspace.path, "rev-parse", "HEAD")
 	if err != nil {
-		return failed(result, workerapi.TerminationWorkerError, "Could not read the human-authorized candidate checkout.")
+		return failed(result, workerapi.TerminationWorkerError, "Could not read the authorized candidate checkout.")
 	}
 	dirty, statusErr := gitOutput(gitCtx, "-C", workspace.path, "status", "--porcelain")
 	if statusErr != nil || dirty != "" {
-		return failed(result, workerapi.TerminationWorkerError, "The worktree is not clean for the exact human-authorized candidate.")
+		return failed(result, workerapi.TerminationWorkerError, "The worktree is not clean for the exact authorized candidate.")
 	}
 	if strings.TrimSpace(head) != command.PublishCommit {
 		if gitCommand(gitCtx, "-C", workspace.path, "checkout", "--detach", command.PublishCommit).Run() != nil {
-			return failed(result, workerapi.TerminationWorkerError, "The worktree cannot safely check out the exact human-authorized candidate.")
+			return failed(result, workerapi.TerminationWorkerError, "The worktree cannot safely check out the exact authorized candidate.")
 		}
 		candidateCheckout = true
 		head, err = gitOutput(gitCtx, "-C", workspace.path, "rev-parse", "HEAD")
 		if err != nil || strings.TrimSpace(head) != command.PublishCommit {
-			return failed(result, workerapi.TerminationWorkerError, "The worktree does not match the exact human-authorized candidate.")
+			return failed(result, workerapi.TerminationWorkerError, "The worktree does not match the exact authorized candidate.")
 		}
 	}
 	tree, err := gitOutput(gitCtx, "-C", workspace.path, "rev-parse", "--verify", result.CommitSHA+"^{tree}")
@@ -471,11 +490,18 @@ func (runner *agentRunner) publishCandidate(
 		return failed(result, workerapi.TerminationWorkerError, "Could not read the authorized candidate tree.")
 	}
 	result.CommitTreeSHA = strings.TrimSpace(tree)
-	result.Verification = runVerification(ctx, workspace, runner.config.verificationCommands(project.Remote),
-		runner.limits.verification, reporter.emit)
+	reporter.clock.enter(workerapi.PhaseVerification)
+	// Only verification that ran has an environment to report (#873).
+	result.Verification, result.VerificationEnvironment, err = runner.verify(ctx, project.Path, project.Remote,
+		result.CommitSHA, command, workspace, runner.limits.verification, reporter.emit)
+	if err != nil {
+		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
+		return failed(result, workerapi.TerminationWorkerError, "The isolated verification environment is unavailable or could not be prepared.")
+	}
 	if result.Verification == workerapi.VerificationFailed {
 		return failed(result, workerapi.TerminationVerification, "Verification failed; the authorized candidate was not pushed.")
 	}
+	reporter.clock.enter(workerapi.PhasePublication)
 	if _, leaseLost := reporter.state(); leaseLost || ctx.Err() != nil {
 		return result
 	}
@@ -489,7 +515,7 @@ func (runner *agentRunner) publishCandidate(
 	diffErr := gitCommand(checkCtx, "-C", workspace.path, "diff", "--quiet", command.PublishCommit).Run()
 	if statusErr != nil || dirty != "" || diffErr != nil {
 		return failed(result, workerapi.TerminationWorkerError,
-			"Could not confirm the worktree still matches the human-authorized candidate after verification.")
+			"Could not confirm the worktree still matches the authorized candidate after verification.")
 	}
 	if candidateCheckout {
 		if err := gitCommand(checkCtx, "-C", workspace.path, "checkout", command.Branch).Run(); err != nil {
@@ -505,12 +531,14 @@ func (runner *agentRunner) publishCandidate(
 	}
 	pushCtx, cancelPush := context.WithTimeout(context.WithoutCancel(ctx), runner.limits.gitStage)
 	defer cancelPush()
-	if err := push(pushCtx, workspace.path, project.Remote, command.Branch, result.CommitSHA); err != nil {
+	// #988: a remediation round updates its pull request's branch. The push is never forced, so GitHub accepts it only
+	// as a fast-forward of what the pull request shows; a branch changed outside Zenchron refuses it.
+	if err := push(pushCtx, workspace.path, project.Remote, cmp.Or(command.PublishBranch, command.Branch), result.CommitSHA); err != nil {
 		result.BranchPushFailed = true
 		reporter.emit("error", "Git could not push the authorized candidate.")
 	} else {
 		result.BranchPushed = true
-		reporter.emit("status", "Pushed the human-authorized candidate.")
+		reporter.emit("status", "Pushed the authorized candidate.")
 	}
 	result.Status = "succeeded"
 	result.TerminationReason = workerapi.TerminationCompleted
@@ -544,8 +572,14 @@ func (runner *agentRunner) deliver(
 	}
 	result.CommitTreeSHA = strings.TrimSpace(result.CommitTreeSHA)
 	reporter.emit("status", "Committed "+result.CommitSHA[:12]+" on the run branch.")
-	result.Verification = runVerification(ctx, workspace, runner.config.verificationCommands(project.Remote),
-		runner.limits.verification, reporter.emit)
+	reporter.clock.enter(workerapi.PhaseVerification)
+	// Only verification that ran has an environment to report (#873).
+	result.Verification, result.VerificationEnvironment, err = runner.verify(ctx, project.Path, project.Remote,
+		result.CommitSHA, command, workspace, runner.limits.verification, reporter.emit)
+	if err != nil {
+		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
+		return failed(result, workerapi.TerminationWorkerError, "The isolated verification environment is unavailable or could not be prepared.")
+	}
 	if cancelled, _ := reporter.state(); cancelled {
 		return cancelledRun(result)
 	}
@@ -561,6 +595,7 @@ func (runner *agentRunner) deliver(
 		return failed(result, workerapi.TerminationWorkerError, "The commit differs from the reviewed candidate; nothing was pushed.")
 	}
 	if command.PublishPullRequest {
+		reporter.clock.enter(workerapi.PhasePublication)
 		push := runner.push
 		if push == nil {
 			push = pushAgentBranch

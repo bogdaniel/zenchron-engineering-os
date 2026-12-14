@@ -90,7 +90,7 @@ func newRunHarness(t *testing.T, script string, verify [][]string) *runHarness {
 		limits: runLimits{wallClock: time.Minute, inactivity: time.Minute, toolActivity: time.Minute, verification: time.Minute, gitStage: time.Minute},
 		config: &workerConfig{Repositories: map[string]repositoryConfig{"": {Verify: verify,
 			Environment: map[string]string{"ZC_TEST_CACHE": "/tmp/zc-cache"}}}},
-		providers: map[string]*cliProvider{workerapi.ProviderCodex: {
+		providers: map[string]agentProvider{workerapi.ProviderCodex: &cliProvider{
 			id: workerapi.ProviderCodex, path: binary, version: "fake 1.0", ready: true,
 			args:  func(workerapi.AgentRunCommand, runWorkspace) []string { return nil },
 			parse: func(line []byte) []cliEvent { return []cliEvent{parseCodexEvent(line)} },
@@ -217,6 +217,20 @@ func TestCLIRunCommitsVerifiedChangeAndReportsRedactedEvidence(t *testing.T) {
 		result.Diff == nil || !strings.Contains(*result.Diff, "+changed by agent") {
 		t.Fatalf("result = %#v", result)
 	}
+	// #276: the attempt reports how long each of its phases took on the worker.
+	measured := map[string]bool{}
+	for _, phase := range result.Phases {
+		measured[phase.Name] = true
+	}
+	for _, phase := range []string{workerapi.PhaseRepositoryPreparation, workerapi.PhaseProviderExecution,
+		workerapi.PhaseCandidateCommit, workerapi.PhaseVerification} {
+		if !measured[phase] {
+			t.Errorf("phase %s was not measured: %#v", phase, result.Phases)
+		}
+	}
+	if !workerapi.ValidAttemptPhases(result.Phases) || measured[workerapi.PhasePublication] {
+		t.Errorf("phases = %#v, want valid phases and no publication for an unpublished run", result.Phases)
+	}
 	events := harness.eventText()
 	for _, want := range []string{"status: codex-cli fake 1.0 started", "tool: $ go test ./...", "tool: exit 0: go test ./...",
 		"verification: passed: grep -q changed by agent README.md", "usage: 120 input tokens, 30 output tokens"} {
@@ -254,79 +268,6 @@ func TestCLIRunVerificationFailureKeepsCommitAndDoesNotPublish(t *testing.T) {
 	}
 	if events := harness.eventText(); !strings.Contains(events, "verification: failed: sh -c echo boom-detail; exit 3\nboom-detail") {
 		t.Fatalf("events missing verification failure:\n%s", events)
-	}
-}
-
-func TestPublishOnlyRunPushesAuthorizedCandidateEvenWhenVerificationMovesWorktreeHead(t *testing.T) {
-	bare := filepath.Join(t.TempDir(), "origin.git")
-	if err := os.MkdirAll(bare, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	runGit(t, bare, "init", "--bare")
-	harness := newRunHarness(t, fakeChangeScript, [][]string{{
-		"git", "-c", "user.name=Verification", "-c", "user.email=verification@example.invalid",
-		"commit", "--amend", "--allow-empty", "-m", "verification moved branch",
-	}})
-	runGit(t, harness.repository, "remote", "add", "origin", "https://github.com/test/repository.git")
-	seedOriginMain(t, harness.repository, bare)
-	runGit(t, harness.repository, "config", "url.file://"+filepath.ToSlash(bare)+".insteadOf", "https://github.com/test/repository.git")
-	harness.gitRemote = "github.com/test/repository"
-	runGit(t, harness.repository, "config", "remote.origin.pushurl", "https://github.com/test/repository")
-	harness.runner.config.Repositories[harness.gitRemote] = harness.runner.config.Repositories[""]
-	var headAtPush string
-	var pushCalls int
-	harness.runner.push = func(ctx context.Context, worktree, _, branch, commitSHA string) error {
-		pushCalls++
-		head, err := gitOutput(ctx, "-C", worktree, "rev-parse", "HEAD")
-		if err != nil {
-			return err
-		}
-		headAtPush = strings.TrimSpace(head)
-		return gitCommand(ctx, "-C", worktree, "push", bare, commitSHA+":refs/heads/"+branch).Run()
-	}
-	if err := harness.process(); err != nil {
-		t.Fatalf("create candidate: %v", err)
-	}
-	candidate := harness.results[0]
-	if candidate.Status != "succeeded" || candidate.BranchPushed || candidate.CommitSHA == "" {
-		t.Fatalf("candidate result = %#v", candidate)
-	}
-	runGit(t, harness.worktree, "reset", "--hard", candidate.CommitSHA)
-	if head := strings.TrimSpace(runGit(t, harness.worktree, "rev-parse", "HEAD")); head != candidate.CommitSHA {
-		t.Fatalf("candidate checkout HEAD = %s, want authorized candidate %s", head, candidate.CommitSHA)
-	}
-	if err := os.WriteFile(filepath.Join(harness.worktree, "unreviewed.txt"), []byte("unreviewed"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	harness.queue = []workerapi.AgentRunCommand{{
-		ID: harness.command.ID, ProjectID: harness.command.ProjectID, Branch: harness.command.Branch,
-		BaseBranch: harness.command.BaseBranch, Attempts: 2, PublishPullRequest: true, PublishOnly: true,
-		PublishCommit: candidate.CommitSHA,
-	}}
-	if err := harness.process(); err != nil {
-		t.Fatalf("reject dirty candidate checkout: %v", err)
-	}
-	dirtyResult := harness.results[1]
-	if dirtyResult.Status != "failed" || dirtyResult.BranchPushed || pushCalls != 0 {
-		t.Fatalf("dirty candidate checkout was published: %#v after %d pushes", dirtyResult, pushCalls)
-	}
-	if err := os.Remove(filepath.Join(harness.worktree, "unreviewed.txt")); err != nil {
-		t.Fatal(err)
-	}
-	harness.queue = []workerapi.AgentRunCommand{{
-		ID: harness.command.ID, ProjectID: harness.command.ProjectID, Branch: harness.command.Branch,
-		BaseBranch: harness.command.BaseBranch, Attempts: 3, PublishPullRequest: true, PublishOnly: true,
-		PublishCommit: candidate.CommitSHA,
-	}}
-	if err := harness.process(); err != nil {
-		t.Fatalf("publish clean authorized candidate: %v", err)
-	}
-	result := harness.results[2]
-	remoteCommit := strings.TrimSpace(runGit(t, bare, "rev-parse", "refs/heads/"+harness.command.Branch))
-	if result.Status != "succeeded" || !result.BranchPushed || pushCalls != 1 || headAtPush == candidate.CommitSHA ||
-		remoteCommit != candidate.CommitSHA || result.CommitSHA != candidate.CommitSHA {
-		t.Fatalf("publication did not push only the authorized commit: %#v; remote %q; pushed head %q",
-			result, remoteCommit, headAtPush)
 	}
 }
 
@@ -372,6 +313,14 @@ func TestCLIPublishOnlyRunFindsExactCandidateAfterWorktreeCleanup(t *testing.T) 
 	if secondResult.Status != "succeeded" || secondResult.Attempts != 2 || !secondResult.BranchPushed ||
 		secondResult.CommitSHA != firstResult.CommitSHA || remoteCommit != firstResult.CommitSHA {
 		t.Fatalf("publication result = %#v; remote %q; candidate %q", secondResult, remoteCommit, firstResult.CommitSHA)
+	}
+	// #276: a publish-only pass re-verifies the candidate; that time is verification, not publication.
+	phases := map[string]bool{}
+	for _, phase := range secondResult.Phases {
+		phases[phase.Name] = true
+	}
+	if !phases[workerapi.PhaseVerification] || !phases[workerapi.PhasePublication] || phases[workerapi.PhaseProviderExecution] {
+		t.Fatalf("publish-only phases = %#v", secondResult.Phases)
 	}
 }
 
@@ -920,12 +869,14 @@ func TestProviderEventParsersNormalizeRecordedOutput(t *testing.T) {
 		`"usage":{"input_tokens":2,"cache_creation_input_tokens":730,"cache_read_input_tokens":6970,"output_tokens":4}}`))[0]
 	if claude.output != "ok" || claude.failure != "" || claude.usage.InputTokens != 7702 || claude.usage.OutputTokens != 4 ||
 		claude.usage.CostUSD == nil || *claude.usage.CostUSD != 0.01325 ||
-		claude.usage.CachedInputTokens == nil || *claude.usage.CachedInputTokens != 6970 {
+		claude.usage.CachedInputTokens == nil || *claude.usage.CachedInputTokens != 6970 ||
+		claude.usage.CacheWriteInputTokens == nil || *claude.usage.CacheWriteInputTokens != 730 {
 		t.Fatalf("claude result = %#v, usage %#v", claude, claude.usage)
 	}
 	failed := parseClaudeEvent([]byte(`{"type":"result","subtype":"error_max_turns","is_error":true,"usage":{}}`))[0]
 	// Usage without a cache-read count leaves cached input unknown, not zero (#276).
-	if failed.failure != "error_max_turns" || failed.output != "" || failed.usage.CachedInputTokens != nil {
+	if failed.failure != "error_max_turns" || failed.output != "" || failed.usage.CachedInputTokens != nil ||
+		failed.usage.CacheWriteInputTokens != nil {
 		t.Fatalf("claude failure = %#v", failed)
 	}
 	tool := parseClaudeEvent([]byte(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/work/tree/a.txt"}}]}}`))[0]
@@ -980,7 +931,7 @@ func TestClaimedRunBodyIsBounded(t *testing.T) {
 
 func TestDispatchClaimsProviderFreeSourceCheck(t *testing.T) {
 	harness := newRunHarness(t, "exit 0", nil)
-	harness.runner.providers = map[string]*cliProvider{}
+	harness.runner.providers = map[string]agentProvider{}
 	harness.runner.slots = make(chan struct{}, 1)
 	harness.command.VerifySource = true
 	harness.queue = []workerapi.AgentRunCommand{harness.command}

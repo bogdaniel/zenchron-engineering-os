@@ -96,7 +96,16 @@ func run() error {
 	// Every subsystem below shares this one configuration, including the worker's own GitHub account.
 	config = withGitHubAccount(ctx, config, gitHubAPIURL)
 	runner := &agentRunner{client: newWorkerHTTPClient(workerToken), baseURL: baseURL, workerID: workerID,
-		token: workerToken, providers: newCLIProviders(), config: config}
+		token: workerToken, config: config}
+	clis := newCLIProviders()
+	runner.providers = agentProviders(clis)
+	native, err := nativeProviders(config)
+	if err != nil {
+		log.Fatal(err)
+	}
+	for id, provider := range native {
+		runner.providers[id] = provider
+	}
 	if runner.limits, err = loadRunLimits(); err != nil {
 		return err
 	}
@@ -113,7 +122,7 @@ func run() error {
 	runner.slots = make(chan struct{}, concurrency)
 	// Runs stop with ctx; the worker exits only after each has released its worktree.
 	defer runner.running.Wait()
-	providersDetected, sandboxesProved := detectProvidersAsync(ctx, runner.providers)
+	providersDetected, sandboxesProved := detectProvidersAsync(ctx, clis)
 	defer func() {
 		stop()
 		<-sandboxesProved
@@ -161,7 +170,7 @@ func run() error {
 			}
 			heartbeat := workerapi.Heartbeat{Name: name, Projects: wireProjects(projects, config), Providers: providers,
 				ProtocolVersion: workerapi.ProtocolVersion, ReleaseRevision: os.Getenv("ZENCHRON_RELEASE_REVISION"),
-				Features:     []string{workerapi.FeatureAdmitCommit},
+				Features:     []string{workerapi.FeatureAdmitCommit, workerapi.FeaturePublishBranch},
 				CloneResults: cloneResults, DeletionResults: deletionResults}
 			reply, err := sendHeartbeat(ctx, runner.client, baseURL, workerID, heartbeat)
 			if err != nil {
@@ -246,7 +255,9 @@ func wireProjects(projects []discoveredProject, config *workerConfig) []workerap
 			verification = workerapi.VerificationSetupConfigured
 		}
 		wire = append(wire, workerapi.Project{ID: project.ID, Name: project.Name, Branch: project.Branch, Remote: project.Remote,
-			Head: project.Head, Verification: verification})
+			Head: project.Head, Verification: verification,
+			VerificationEnvironments: config.verificationEnvironments(project.Remote),
+			VerificationRequirements: config.verificationRequirements(project.Remote)})
 	}
 	return wire
 }

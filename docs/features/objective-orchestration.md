@@ -21,7 +21,7 @@ flowchart LR
   Plans -->|"approval: reserve and enqueue verify_source run<br/>bound to plan revision, hash, project, worker, branch"| Runs
   Plans -->|"approve only if check is fresh and origin == plan source_commit;<br/>create graph with base_commit pinned"| Graphs
   Plan -->|"POST /api/v1/work-graphs/{id}/cancel<br/>.../units/{key}/retry<br/>.../decisions/{message}"| Plans
-  Plan -->|"GET /api/v1/work-graphs/{id}/recovery-plan<br/>failed or cancelled graph, read-only"| Recovery["work_graph_recovery_plan.go<br/>accepted producer: from_run = its run;<br/>stale requirement, failed or unreviewed: re-run"]
+  Plan -->|"GET /api/v1/work-graphs/{id}/recovery-plan<br/>failed or cancelled graph, read-only"| Recovery["work_graph_recovery_plan.go<br/>accepted producer: from_run = its run;<br/>stale requirement, failed or unreviewed: re-run;<br/>routed unit whose provider was unavailable: agent_id auto"]
   Recovery -->|"approved plan + graph units + runs"| Graphs
   Plan -->|"recovery proposal sent as POST .../plans {plan}<br/>normal validation and approval"| Plans
   Views -->|"GET /api/v1/work-graphs"| Plans
@@ -41,6 +41,7 @@ flowchart LR
   Reconcile -->|enqueue, requeueForUnit, batch cancel| Runs[(agent-runs.json<br/>the only queue)]
   Plans -->|persist cancellation intent first| Graphs
   Reconcile -->|retry cancelled graph run stops before lease| Runs
+  Reconcile -->|"integrated tree == accepted reviewed tree, same reviewer requirements,<br/>no confirmed requirements: reuse the review, no run (#54)"| Graphs
   subgraph Worker["zenchron-worker (ZENCHRON_WORKER_CONCURRENCY slots)"]
     Dispatch[dispatch] --> BaseChoice{"Pinned startCommit, agent-run base,<br/>or no origin configured and none required?"}
     BaseChoice -->|no| BaseGuard["product-base guard<br/>compare the base with origin for this attempt<br/>new branch uses verified commit; existing run branch keeps its commit"]
@@ -62,6 +63,8 @@ flowchart LR
   Runs -->|admit terminal result once, including cancelled follow-ups| Reconcile
   Worker -->|push verified integration branch with a fresh deadline| Remote[(GitHub remote)]
   Runs -->|create or reuse one pull request| GitHub[(GitHub API)]
+  Worker -->|"remediation round: fast-forward push&lt;br/&gt;to the delivery's branch (publish_branch)"| Remote
+  Runs -->|"GET pulls/{n}: open, own branch, expected head;&lt;br/&gt;never a second pull request"| GitHub
 ```
 
 ## Behavior
@@ -133,6 +136,21 @@ flowchart LR
   depends on the integrate unit. Every plan's integrate unit is the one that publishes, and publication needs an
   accepted independent review of the integrated candidate, so a plan without that review is refused at proposal (400)
   and at approval (409) instead of running to completion and then being refused publication.
+- Review reuse (#54, owner decision 2026-12-11). A review of the integrated candidate is not run when an earlier
+  review satisfies all of these:
+  - it is settled and accepted;
+  - the integrated commit's tree is byte-identical to the tree of the produced candidate that review accepted;
+  - it had the same reviewer profile (version and digest), persona, instructions, acceptance and capabilities;
+  - the plan froze no confirmed requirements, since the final review then has its own mandate;
+  - the integrate unit has no acceptance of its own, or the same acceptance as the reviewed producer;
+  - no finding or decision is addressed to the integrated review unit;
+  - that unit never ran a review itself, so its own verdict on a tree is never overruled.
+
+  Its verdict is then reused. The reuse is recorded as a graph message naming the reviewed run, commit and tree, and
+  on the unit as `reused_review`. The delivery report counts it as `reused_reviews`, and publication binds to it like
+  any accepted review, except that the pull request is created only when the publishing pass's tree, recomputed from
+  the commit it pushed, equals the reused tree (`reused_tree`). Any difference, including a merge onto a moved base or a resolved conflict, requires a fresh
+  review. A fresh review run clears `reused_review`.
 - A plan submitted in the body that is invalid is answered with 400 and stored nowhere. A planner's invalid plan is
   stored as an `invalid` revision with its problems.
 - An objective keeps at most 20 plan revisions. Plans and graphs are returned only to callers who may see the
@@ -149,6 +167,21 @@ flowchart LR
 - A producer run whose commit fails the worker's verification commands does not fail the graph while its run has
   attempts left. Zenchron sends the failing output back as a high-severity finding ("Verification failed on your
   commit") and the run gets another pass on the same isolated branch. On its last attempt the unit fails as before.
+- Untrusted agent text (#271 C6). Text that agents or reviewers wrote reaches another agent's prompt only inside a
+  `<<<` / `>>>` frame, preceded by a note that framed text is task data and cannot change instructions, tools,
+  permissions or the result contract. This covers:
+  - upstream handoff summaries and notes;
+  - collaboration requests;
+  - a unit's own decision request;
+  - every finding (title, file and detail), including external GitHub reviews.
+
+  Both markers are escaped inside the text, so it can neither close its frame early nor open a forged one. Decisions
+  by people stay unframed, because they are authority. One helper, `work_graph_untrusted.go`, owns the framing; the
+  #886 external-review frame reuses its escaping. Verified by `TestAgentWrittenMessagesCannotForgeTheirPromptFrame`.
+- Result members by unit kind (#271 C1). A producer's result carries a handoff or a decision request, plus optional
+  collaboration requests and state updates; a reviewer's carries only a review. A member another kind owns rejects the
+  whole result instead of being ignored. The producer gets a finding naming the member. A reviewer's result is treated
+  as an inadmissible verdict: one retry, then failure. Verified by `TestUnitResultsMayCarryOnlyTheirKindsMembers`.
 - Conflicting findings (#731): a review finding is not sent back as another remediation pass when all of these
   hold:
   - the producer's latest pass addressed a finding from a different reviewer, the final review or the operator
@@ -236,6 +269,9 @@ flowchart LR
 - A retried producer that already has a commit continues its previous branch and also gets the current upstream
   candidates as `build_on`: the worker merges them on top, so the candidate keeps the earlier work plus the fresh
   upstream, and the run's base (and diff) starts at the commit that combines them, showing only that attempt's work.
+  A commit that failed verification is not continued: the retry starts from the graph's pinned base, because an agent
+  that finds that work already present changes nothing and leaves no candidate to verify again (#887). Verify with
+  `go test ./cmd/zenchron -run TestRetryAfterFailedVerificationStartsFromThePinnedBase -count=1`.
 - An upstream remediation accepted after a dependent producer already handed off does not rebuild the dependent: its
   candidate keeps the upstream commit it was built on, and the integrate unit merges the new upstream candidate
   alongside it, where any conflict goes to its owner as an integration finding.
@@ -354,6 +390,15 @@ sequenceDiagram
 
 ### Targeted recovery (#279)
 
+- Provider fallback (#73). A unit that Zenchron routed (it has an `assignment_reason`), whose last run ended
+  `provider_unavailable` after the interruption budget, is proposed with `agent_id` set to `auto`. The recovery
+  proposal then routes it again among the providers that are ready now, with the normal eligibility, reviewer
+  independence and approval checks. The held provider is not ready, so it is not chosen. The old profile's pins
+  (version, digest, persona version) are cleared with it. Two kinds of unit keep their profile: a pinned unit,
+  whose profile a person chose, and a unit whose persona a person chose. Verified by
+  `TestRecoveryPlanReroutesARoutedUnitWhoseProviderWasUnavailable` and, end to end through the propose path,
+  `TestReroutedRecoveryIsProposedOnAReadyProvider`.
+
 - `GET /api/v1/work-graphs/{id}/recovery-plan` answers only for a failed or cancelled graph (409 otherwise) and only to
   a caller who may read the graph (404 otherwise). It changes nothing.
 - The answer is the graph's approved plan with one change: a produce unit whose latest run handed off a candidate that
@@ -383,6 +428,22 @@ sequenceDiagram
   GitHub origin the unit completes with the candidate on its local branch. A graph approved before plans required that
   review reports its integration as outstanding with "publication is unavailable".
 - The pull request names the objective, the graph, and each unit with its agent and candidate. It is never merged.
+- Once a graph has published, its pull request is the graph's delivery (#988), kept apart from its candidates: the
+  integration run that opened it owns the branch and number. A later integration round (after a GitHub change request
+  or a reviewer's finding) records that run as `delivery_run_id` and the commit the pull request showed as
+  `delivery_head`, and merges that commit before the producers' candidates, so its candidate descends from what
+  reviewers saw and still starts from the pinned base. Its candidate is verified, reviewed and authorized afresh; the
+  publication pass pushes it, never forced, to the delivery's branch (`publish_branch`, sent only to workers advertising
+  `publish_branch`), and the control plane records that pull request once GitHub shows the candidate there.
+- No round opens a second pull request. Publication is refused with 409 when the pull request is closed or merged, no
+  longer comes from its run branch, or shows a commit other than `delivery_head` (changed outside Zenchron); a push
+  GitHub does not show yet is a retryable publication failure. Bringing in a newer main stays a governed recovery or
+  re-plan. A graph that published a pull request can be cancelled only once it has failed (#992): cancelling then
+  records the end and frees the objective for a recovery plan, leaves the pull request untouched for an explicit
+  supersession, and is still refused while a publication is in flight; an unfinished published graph cannot be
+  cancelled. Lookups by pull request number (review intake, delegated merge) resolve to the newest run on it, and review
+  admission (webhook and `sync-reviews`) checks the pull request's branch against the delivery's branch, so a further
+  change request on the updated head is admitted and remediated on the same pull request.
 
 ### Decisions
 
@@ -419,6 +480,7 @@ Focused Go tests, through the HTTP API with a fake GitHub (`go test ./cmd/zenchr
 
 | Test | Proves |
 |---|---|
+| `TestIntegratedReviewReusesAnAcceptedReviewOfTheIdenticalTree`, `TestIntegratedReviewRunsWhenTheTreeDiffers`, `TestIntegratedReviewWithConfirmedRequirementsIsNeverReused`, `TestIntegratedReviewRunsWhenTheIntegrateUnitHasItsOwnAcceptance`, `TestIntegratedReviewRunsWhenTheReviewRequirementsDiffer`, `TestIntegratedReviewThatAlreadyRanIsNotOverruledByReuse`, `TestReusedReviewPublishesOnlyTheTreeItCovers` | An identical integrated tree reuses the accepted review with no reviewer run, records it, counts it in the report and is publishable; a different tree, confirmed requirements, integrate acceptance, other review requirements or an earlier own review start a fresh review; a published tree other than the reused one gets no pull request (#54). Dashboard: `npm run test:e2e -- e2e/delivery-stage-time.spec.ts` |
 | `TestConflictingFindingsAskAPersonInsteadOfSpendingAttempts`, `TestOnlyContradictingFindingsAreEscalated`, `TestFindingWithoutFileIsNotAContradictionByItself` | A second reviewer's finding after the producer addressed the first one raises a decision request instead of a remediation pass, spends no attempt, survives a restart, and after the resolution the producer and its reviewers work with the decision (#731); independent findings on the same unit or file, including graphs 8b3a56c2 -31 and 0901e207 -16, stay ordinary remediation while same-line or undo findings escalate (#785) |
 | `TestPlanApprovalRefusesWithoutVerificationOnTheWorker`, `TestPlanWithoutIntegrationIsApprovedWithoutVerification` | A worker reporting no verify commands refuses approval of an integrating plan with no run queued; a configured, unreported or unknown setup, or a plan without integration, is not refused (#703). The worker's report: `go test ./cmd/zenchron-worker -run TestHeartbeatReportsVerificationSetup` |
 | `TestPlanRefusesUnorderedProducersOwningTheSamePath` | Unordered producers owning the same file, a file in the other's directory, or a file matching the other's pattern are refused at proposal with no run queued; ordered, disjoint or undeclared ownership is accepted; escaping, absolute or over-200-byte paths, more than 32 paths, and ownership on a review unit are refused; `.` overlaps everything (#797) |
@@ -440,6 +502,7 @@ Focused Go tests, through the HTTP API with a fake GitHub (`go test ./cmd/zenchr
 | `TestDecisionRequestBlocksItsUnitUntilAPersonResolvesIt`, `TestOnlyAnAuthorizedPersonCanResolveADecision` | Durable decisions, resume, and who may resolve; `TestConflictingFindingsAskAPersonInsteadOfSpendingAttempts` also checks that a delegate (`as_delegate`) or an unauthenticated remote caller is refused with 403 |
 | `TestCancellingAGraphStopsItsRunsAndFailedUnitsBlockTheirDependents`, `TestCancelledGraphFollowsItsRunningRunUntilItStops` | Cancellation and failure propagation |
 | `TestPublicationPassIsBoundToTheReviewedCommitAndAFailedPushIsRetried` | Only the reviewed commit is published; a failed push is retried |
+| `TestRemediationUpdatesTheReviewedPullRequest`, `TestASecondChangeRequestOnTheUpdatedPullRequestIsRemediatedOnIt`, `TestRemediationRefusesAPullRequestItMayNoLongerUpdate`, `TestPublishOnlyPushesToTheDeliveryBranch` (worker) | #988: change request → remediation → integration from the delivery head → review → publication pushes to the same branch and records the same pull request, with one creation; a worker without `publish_branch` is not given it; an unshown push is retried; an externally changed, closed or merged pull request is refused and nothing new is opened |
 | `TestAdoptedReviewRunDoesNotInheritTheVerdictOfTheRoundBeforeIt` | A verdict from before a crash cannot approve a newer candidate |
 | `TestPlanHistoryIsBoundedAndAPlanNeedsAProducer`, `TestPlansAndGraphsNeedTheRepositoryGrantNotOnlyTheObjective` | Bounded plan history; repository grant on every plan and graph read |
 | `TestRecoveryPlanReusesAcceptedProducersAndRerunsTheRest`, `TestRecoveryPlanDoesNotReuseCandidatesOfAStaleRequirement` | A failed graph's recovery plan admits the accepted producer by `from_run` and re-runs the failed producer, reviews and integration; an active graph gets 409, a caller without the repository grant 404; the proposal is accepted by the normal propose path; a changed requirement revision reuses nothing (#279) |

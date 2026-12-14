@@ -14,6 +14,8 @@ import {
 import type { Project } from './projects';
 import { MetricCard } from './MetricCard';
 import { PanelHeading } from './PanelHeading';
+import { AgentEvaluation } from './AgentEvaluation';
+import { sampleEvaluation } from './agents-preview-data';
 import { PanelCard } from './PanelCard';
 import { AgentWorkUnits } from './AgentWorkUnits';
 import { IssueBatchPanel } from './IssueBatchPanel';
@@ -32,6 +34,7 @@ import { useLiveAgents, type Choice, type Figure } from './agentsView';
 import { useMockAgents } from './agents-preview-data';
 import './agents.css';
 import './agents-layout.css';
+import { executableProvider, isNativeProvider } from './executionProviders';
 
 function AgentToolBadges({ tools, limit }: { tools: string[]; limit?: number }) {
   if (!tools.length) return <span className="agent-tool-empty">None configured</span>;
@@ -108,11 +111,13 @@ type Worker = RunWorker;
 
 function responsibilityEligibility(agent: Agent, kind: 'produce' | 'review' | 'plan', persona?: AgentPersona) {
   if (agent.status !== 'active') return 'Ineligible: profile is disabled.';
-  if (!['codex-cli', 'claude-code'].includes(agent.provider)) return 'Ineligible: provider has no CLI adapter.';
+  if (!executableProvider(agent.provider)) return 'Ineligible: provider has no execution adapter.';
   if (agent.persona_id && persona?.status !== 'active') return 'Ineligible: linked persona is unavailable.';
   const canWrite = agent.tools.includes('code.write');
   if (kind === 'produce' && !canWrite) return 'Ineligible: profile lacks code.write.';
   if (kind !== 'produce' && canWrite) return 'Ineligible: profile may write code.';
+  // A native endpoint runs no commands, and a review runs Git and checks; routing never makes it a reviewer (#256 K6).
+  if (kind === 'review' && isNativeProvider(agent.provider)) return 'Ineligible: a local endpoint runs no commands.';
   return 'Eligible by configured tools.';
 }
 
@@ -631,6 +636,8 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
                     : selectedRuns.length ? <div className="agents-runs-list">
                       {selectedRuns.slice(0, 8).map((run) => <AgentRunRow run={run} key={run.id} />)}
                     </div> : <div className="agents-run-empty">No runs recorded for this profile.</div>}
+                {detailTab === 'history' && <AgentEvaluation provider={selected.provider}
+                  sample={designPreview ? sampleEvaluation : undefined} />}
               </Tabs.Panel>
               <Tabs.Panel value="versions" pt="sm"><div className="agents-preview-variable-panel"><h4>Profile versions</h4>
                 {view.notes.versions && <p>{view.notes.versions}</p>}

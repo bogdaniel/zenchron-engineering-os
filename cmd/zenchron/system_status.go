@@ -107,7 +107,7 @@ func writeLocalSystemStatus(w http.ResponseWriter, r *http.Request, registry *wo
 		status.Workers.Online++
 		seenProviders := make(map[string]bool, len(worker.Providers))
 		for _, provider := range worker.Providers {
-			if !workerapi.IsCLIProvider(provider.ID) || seenProviders[provider.ID] {
+			if !workerapi.ExecutableProvider(provider.ID) || seenProviders[provider.ID] {
 				continue
 			}
 			seenProviders[provider.ID] = true
@@ -237,7 +237,7 @@ func summarizeStoredRunUsage(runs *agentRunStore) *systemStatusUsage {
 	defer runs.mu.Unlock()
 	all := make([]*workerapi.Usage, 0, len(runs.items)+len(runs.archived))
 	for _, run := range runs.items {
-		all = append(all, run.Usage)
+		all = append(all, run.totalUsage())
 	}
 	for id, entry := range runs.archived {
 		if _, live := runs.items[id]; !live {

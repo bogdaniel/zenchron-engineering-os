@@ -95,6 +95,20 @@ export interface SystemFacts {
   cliReadyWorkers?: Record<string, number>;
   /** Each online worker's name with a description of the coding CLIs it reports. */
   workerCLIs?: [string, string][];
+  /** Native harness endpoints online workers report (#256 K6), one entry per endpoint id. */
+  localEndpoints?: LocalEndpoint[];
+}
+
+/** A local model endpoint as the online workers that declare it report it. */
+export interface LocalEndpoint {
+  id: string;
+  version: string;
+  readyWorkers: number;
+  workers: number;
+  /** Why it is not ready on a worker that reports it unready, when one says. */
+  reason?: string;
+  /** Whether a worker reports that it cannot change repository files. */
+  noFileEdits: boolean;
 }
 
 const unavailable = 'Unavailable';
@@ -109,7 +123,7 @@ function notIntegrated(name: string, detail: string, color: string, category: st
 
 function liveProviders(facts: SystemFacts): SystemProvider[] {
   const { apiOnline, githubLogin, githubWriteConfigured, workerCount, onlineWorkerCount, projectCount,
-    gitHubProjectCount, cliReadyWorkers = {} } = facts;
+    gitHubProjectCount, cliReadyWorkers = {}, localEndpoints = [] } = facts;
   const readyCLIs = Object.entries(cliReadyWorkers).filter(([, count]) => count > 0);
   const cliDetail = readyCLIs.length
     ? ` Coding CLIs ready: ${readyCLIs.map(([id, count]) => `${id} on ${count}`).join(', ')}.`
@@ -143,6 +157,19 @@ function liveProviders(facts: SystemFacts): SystemProvider[] {
         : githubWriteConfigured === false ? 'Read-only sync' : 'Write status unavailable', healthy: gitHubProjectCount > 0 },
     codingCLI('OpenAI', 'Codex CLI', 'openai', <IconBrandOpenai />, 'codex-cli'),
     codingCLI('Anthropic', 'Claude Code CLI', 'anthropic', <span>AI</span>, 'claude-code'),
+    // Native harness endpoints exist only when a worker's operator declares them in worker.json; readiness is the
+    // endpoint's own model list, and what it may do is the worker's report, never the model's (#256 K6).
+    ...localEndpoints.map((endpoint): SystemProvider => ({
+      // The id is the name: cards are keyed and their menus labelled by name, and a short name stays clear of the
+      // status badge, so each endpoint stays distinct and readable.
+      name: endpoint.id, detail: `Local model endpoint · ${endpoint.version || 'native harness'}`, color: 'cloud',
+      category: 'Models', icon: <IconRobot />,
+      healthy: endpoint.readyWorkers > 0, status: endpoint.readyWorkers > 0 ? 'Ready' : 'Not ready',
+      link: `Declared on ${onlineWorkers(endpoint.workers)}`
+        + (endpoint.readyWorkers ? `, ready on ${endpoint.readyWorkers}` : `: ${endpoint.reason || 'not ready'}`) + '. '
+        + (endpoint.noFileEdits ? 'Cannot change files (not declared tool-capable, or no host sandbox).'
+          : 'Can change files through sandboxed tools.') + ' Never a reviewer: it runs no commands.',
+    })),
     { name: 'Storage / Evidence', detail: 'Artifacts, logs, evidence', color: 'storage', category: 'Storage', icon: <IconDatabase />,
       link: 'Run artifacts will appear after evidence capture is implemented.', status: 'Not configured', healthy: false },
     notIntegrated('GitLab', 'Source code, MRs, CI', 'gitlab', 'SCM', <IconBrandGitlab />),

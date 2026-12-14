@@ -574,3 +574,13 @@
 .persona-list-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .persona-list-row > span { display: grid; flex: 1 1 220px; gap: 3px; }
 .persona-list-row small { color: #9995ad; }
+
+.agent-cohorts { display: grid; gap: 12px; padding: 0; list-style: none; font-size: 12px; }
+.agent-cohort-note { font-size: 12px; color: var(--text-muted); }
+.agent-cohort { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--border-subtle); border-radius: 8px;
+  overflow-wrap: anywhere; }
+.agent-cohort dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 6px 0 0; }
+.agent-cohort dt { color: var(--text-muted); }
+.agent-cohort dd { margin: 0; }
+.agent-cohort-insufficient { color: var(--mantine-color-yellow-4); }
+@media (max-width: 640px) { .agent-cohort dl { grid-template-columns: minmax(0, 1fr); } }

@@ -1,4 +1,5 @@
 import type { GraphMessage, ObjectivePlan, OrchestrationSource, PlanUnit, WorkGraph } from './orchestration';
+import type { Routing } from './AgentRouting';
 
 // Sample orchestration for Mock mode only. It belongs to the fixture objective "Ship agent orchestration".
 const sampleObjectiveID = 'OBJ-1510';
@@ -51,7 +52,34 @@ const sampleGraph: WorkGraph = {
 const samplePlan: ObjectivePlan = { objective_id: sampleObjectiveID, revision: 1, status: 'approved', project_id: 'preview-project',
   summary: 'Two independent producers, a review of the API change, then one reviewed, integrated pull request.', max_parallel: 2,
   workflow_id: 'preview-workflow', workflow_version: 1, workflow_mode: 'compiled',
-  units: sampleUnits, problems: [], graph_id: sampleGraph.id, created_at: at, approved_by: 'Ravi Kumar' };
+  units: sampleUnits, problems: [], graph_id: sampleGraph.id, created_at: at, approved_by: 'Ravi Kumar',
+  strategy: 'parallel', strategy_reason: 'two produce units own disjoint paths and run at the same time',
+  recommended_strategy: 'sequential', recommended_strategy_reason: '2 confirmed requirements touching one package',
+  shape_reason: 'The API and UI changes are owned by different paths and were verified independent.' };
+
+/** Sample routing for Mock: one ranked profile, one with insufficient evidence and unknown cost, one excluded. */
+const sampleProducers: Routing = { project_id: 'preview-project', role: 'producer',
+  budget: { product_id: 'preview-product', monthly_budget_usd: 200, spent_known_usd: 42.5, unknown_cost_runs: 3,
+    remaining_usd: 157.5, runs_this_month: 18, max_runs_per_month: 100 },
+  candidates: [
+    { agent_id: 'preview-claude', name: 'Claude engineer', provider: 'claude-code', provider_version: '2.1.330',
+      model: 'opus', eligible: true, exclusions: [], rank: 1, evidence: 'moderate', runs: 24, first_attempt_success_rate: 0.79,
+      cost_state: 'known', mean_known_cost_usd: 0.61, median_active_seconds: 212, reason: 'highest first-attempt success with known cost' },
+    { agent_id: 'preview-codex', name: 'Codex engineer', provider: 'codex-cli', provider_version: '0.173.0', model: '',
+      eligible: true, exclusions: [], rank: 2, evidence: 'insufficient', runs: 3, cost_state: 'unknown',
+      reason: 'too few recorded runs to rank on evidence' },
+    { agent_id: 'preview-reviewer', name: 'Read-only reviewer', provider: 'claude-code', model: 'sonnet', eligible: false,
+      exclusions: ['profile cannot write code (code.write)'], rank: 0, evidence: 'insufficient', runs: 0, cost_state: 'unknown',
+      reason: '' },
+  ] };
+
+/** Sample routing for both roles: a reviewer must not write code and must be independent of the producer. */
+export const sampleRouting = { producer: sampleProducers, reviewer: { ...sampleProducers, role: 'reviewer',
+  candidates: [
+    { ...sampleProducers.candidates[2], eligible: true, exclusions: [], rank: 1, evidence: 'limited', runs: 9,
+      first_attempt_success_rate: 0.89, reason: 'read-only profile independent of the producer' },
+    { ...sampleProducers.candidates[0], eligible: false, exclusions: ['profile may write code'], rank: 0, reason: '' },
+  ] } } satisfies Record<'producer' | 'reviewer', Routing>;
 
 /** Sample plans and one sample work graph. Mock performs no operations, so every control is off with the reason. */
 export function useMockOrchestration(objectiveID?: string): OrchestrationSource {

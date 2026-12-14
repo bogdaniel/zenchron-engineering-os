@@ -43,8 +43,11 @@ function Unit({ graph, unit, source, showRunLinks }: {
   return <li className="work-unit">
     <UnitFacts unit={unit} agent={unit.agent_name ?? ''} />
     <StateBadge state={unit.state} />
-    {(unit.failure || unit.reason) && <p className={unit.failure ? 'work-unit-failure' : 'work-unit-reason'}>
-      {unit.failure || unit.reason}</p>}
+    {/* #824: a graph whose plan froze knowledge withdrawn for security dispatches nothing; the reason says what to do. */}
+    {!unit.failure && unit.reason?.startsWith('Held:') ? <p className="work-unit-held" role="status"
+      aria-label={`${unit.key} is held: ${unit.reason.slice('Held:'.length).trim()}`}><b>Held</b> {unit.reason.slice('Held:'.length).trim()}</p>
+      : (unit.failure || unit.reason) && <p className={unit.failure ? 'work-unit-failure' : 'work-unit-reason'}>
+        {unit.failure || unit.reason}</p>}
     <span className="work-unit-meta">
       {unit.candidate && <span>candidate <code>{shortCommit(unit.candidate)}</code></span>}
       {unit.verdict && <span>verdict: {unit.verdict}</span>}

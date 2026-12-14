@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { IconActivity, IconBook2, IconBrandGithub, IconSearch, IconShieldCheck } from '@tabler/icons-react';
 import { agentSchema, type Agent, type AgentInput, type AgentRun } from './agentsData';
 import type { AgentsSource, AgentsView } from './agentsView';
+import type { Evaluation } from './AgentEvaluation';
 
 // shortcut: visual-only mock profiles, replace their values after the agent schema is approved.
 const updatedAt = new Date().toISOString();
@@ -264,3 +265,21 @@ export function useMockAgents(): AgentsSource {
     },
   };
 }
+
+const sampleCohort = { provider: 'Anthropic', provider_version: '2.1.330', model: 'Claude 3.5 Haiku', role: 'producer',
+  repository: 'github.com/acme/shop', runs: 24, evidence: 'moderate', succeeded: 21, failed: 2, cancelled: 1,
+  first_attempt_succeeded: 17, terminations: { timeout: 1, provider_error: 1 }, verification_passed: 20, verification_failed: 1,
+  median_active_seconds: 212, input_tokens: 4_120_000, output_tokens: 61_000, runs_with_usage: 24, cost_usd: 14.6,
+  runs_with_cost: 24, reviewed_units: 21, independently_accepted: 19, accepted_first_review: 14, review_findings: 9,
+  later_findings: 1, remediation_passes: 6, review_verdicts: 0, review_accepts: 0, escaped_findings: 0,
+  delivered_candidates: 8, attested_candidates: 8, escaped_defects: 0, escaped_defects_state: 'verified_zero' as const };
+
+/** Sample evaluation for Mock: one moderate cohort and one with insufficient evidence and unknown cost. */
+export const sampleEvaluation: Evaluation = { cohorts: [sampleCohort,
+  { ...sampleCohort, role: 'reviewer', repository: 'github.com/acme/api', runs: 2, evidence: 'insufficient', succeeded: 2,
+    failed: 0, cancelled: 0, first_attempt_succeeded: 2, terminations: {}, verification_passed: 0, verification_failed: 0,
+    median_active_seconds: 95, input_tokens: 0, output_tokens: 0, runs_with_usage: 0, cost_usd: 0, runs_with_cost: 0,
+    reviewed_units: 0, independently_accepted: 0, accepted_first_review: 0, review_findings: 0, remediation_passes: 0,
+    review_verdicts: 2, review_accepts: 1, escaped_findings: 1, delivered_candidates: 2, attested_candidates: 0,
+    escaped_defects_state: 'unknown' }],
+unknown: ['escaped_defects_after_merge'] };

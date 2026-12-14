@@ -1,0 +1,59 @@
+{
+ "case": "small-fix",
+ "arm": "governed",
+ "sample": "1",
+ "candidate": "c0ace13aa582f8f5235d7e97abefb1374765d836",
+ "base": "b8c4a068c0be567e5174c44ef92670b66be5cd6d",
+ "review": {
+  "verdict": "accept",
+  "findings": [
+   {
+    "severity": "low",
+    "title": "discountPercent is not range-checked",
+    "file": "pricing/pricing.go",
+    "detail": "Total does not check discountPercent. A negative value would raise the price, and a value over 100 would make the total negative. This gap existed before the change and the task didn't ask to fix it. If the discount value can come from untrusted input, callers or Total should limit it to 0-100."
+   },
+   {
+    "severity": "low",
+    "title": "Regression test checks one case only",
+    "file": "pricing/pricing_test.go",
+    "detail": "The new test checks the case the task asked for: a 10% discount on 1000 cents gives 900, and it would fail with the old code that added the discount. It does not test rounding with integer division, for example 333 cents at 10% giving 300, or a 100% discount. That is enough for this task. go vet passes and go test ./... passes."
+   }
+  ]
+ },
+ "usage": {
+  "input_tokens": 4,
+  "cache_creation_input_tokens": 28990,
+  "cache_read_input_tokens": 40438,
+  "output_tokens": 454,
+  "output_tokens_details": {
+   "thinking_tokens": 41
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 28990,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 330,
+    "cache_read_input_tokens": 27034,
+    "cache_creation_input_tokens": 15360,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 15360
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "cost_usd_reported": 0.2491036
+}

@@ -18,12 +18,15 @@ import (
 )
 
 const (
-	agentRunLease             = 3 * time.Minute
-	maxAgentRunAttempts       = 3
-	maxAgentRunDiffSize       = 128 << 10
-	maxAgentRunStateFileSize  = 64 << 20
-	maxIssueContextSize       = 12_000
-	runAdmissionPausedMessage = "run admission is paused for a managed release transition"
+	agentRunLease       = 3 * time.Minute
+	maxAgentRunAttempts = 3
+	// maxInfrastructureInterruptions bounds the claims a run may lose to its provider or worker without them counting
+	// as implementation attempts (#73).
+	maxInfrastructureInterruptions = 3
+	maxAgentRunDiffSize            = 128 << 10
+	maxAgentRunStateFileSize       = 64 << 20
+	maxIssueContextSize            = 12_000
+	runAdmissionPausedMessage      = "run admission is paused for a managed release transition"
 )
 
 // Publication outcomes are separate from the run status and from verification.
@@ -89,19 +92,30 @@ type agentRun struct {
 	// CreatedBy is the GitHub login that started the run under an access policy.
 	CreatedBy string `json:"created_by,omitempty"`
 	// Checks and GitHubReviews are what GitHub webhooks reported for the published commit and pull request.
-	Checks          []runCheck  `json:"checks,omitempty"`
-	GitHubReviews   []runReview `json:"github_reviews,omitempty"`
-	WorkerID        string      `json:"worker_id"`
-	WorkerName      string      `json:"worker_name"`
-	Prompt          string      `json:"prompt"`
-	Output          string      `json:"output,omitempty"`
-	Error           string      `json:"error,omitempty"`
-	Status          string      `json:"status"`
-	CancelRequested bool        `json:"cancel_requested,omitempty"`
-	Attempts        int         `json:"attempts"`
-	CreatedAt       time.Time   `json:"created_at"`
-	UpdatedAt       time.Time   `json:"updated_at"`
-	LeaseUntil      time.Time   `json:"-"`
+	Checks                []runCheck             `json:"checks,omitempty"`
+	GitHubReviews         []runReview            `json:"github_reviews,omitempty"`
+	PendingReviewComments []pendingReviewComment `json:"pending_review_comments,omitempty"`
+	ReviewCommentEvents   []reviewCommentEvent   `json:"review_comment_events,omitempty"`
+	WorkerID              string                 `json:"worker_id"`
+	WorkerName            string                 `json:"worker_name"`
+	Prompt                string                 `json:"prompt"`
+	Output                string                 `json:"output,omitempty"`
+	Error                 string                 `json:"error,omitempty"`
+	Status                string                 `json:"status"`
+	CancelRequested       bool                   `json:"cancel_requested,omitempty"`
+	Attempts              int                    `json:"attempts"`
+	// InfrastructureInterruptions counts claims lost to provider unavailability or an expired worker lease; they are
+	// included in Attempts but never in implementationAttempts.
+	InfrastructureInterruptions int `json:"infrastructure_interruptions,omitempty"`
+	// VerificationPreference is the verification policy's request for this run, frozen when the run is created (at
+	// its first claim for runs queued before that rule) with the policy revision and the reason, so later policy
+	// changes never alter work already queued (#873).
+	VerificationPreference     string    `json:"verification_preference,omitempty"`
+	VerificationPolicyRevision int       `json:"verification_policy_revision,omitempty"`
+	VerificationPolicyReason   string    `json:"verification_policy_reason,omitempty"`
+	CreatedAt                  time.Time `json:"created_at"`
+	UpdatedAt                  time.Time `json:"updated_at"`
+	LeaseUntil                 time.Time `json:"-"`
 	// Publishing is set between a pushed result and GitHub's answer about the pull request. It is not
 	// persisted: after a restart an unanswered publication is a failed one that can be retried.
 	Publishing     bool              `json:"-"`
@@ -116,6 +130,10 @@ type agentRun struct {
 	ReviewRecovery bool `json:"review_recovery,omitempty"`
 	// Merge makes this an integration run that combines admitted candidates instead of starting a provider.
 	Merge []workerapi.MergeInput `json:"merge,omitempty"`
+	// DeliveryRunID and DeliveryHead are the delivery this integration continues (#988), kept apart from the candidate:
+	// the run that opened the WorkGraph's pull request, and the commit that pull request showed when this run began.
+	DeliveryRunID string `json:"delivery_run_id,omitempty"`
+	DeliveryHead  string `json:"delivery_head,omitempty"`
 	// BuildOn are the accepted upstream candidates a producer's run starts from, combined in this order.
 	BuildOn []workerapi.MergeInput `json:"build_on,omitempty"`
 	// Result is the typed result reported by attempt ResultAttempt; the WorkGraph admits it.
@@ -127,8 +145,10 @@ type agentRun struct {
 const maxStoredPrompt = 5000
 
 type agentRunStore struct {
-	mu    sync.Mutex
-	items map[string]agentRun
+	mu sync.Mutex
+	// reviewCommentMu serializes inline-comment ledger and WorkGraph writes across this run store.
+	reviewCommentMu sync.Mutex
+	items           map[string]agentRun
 	// persistedBytes is the size of the last saved state.
 	persistedBytes int64
 	// archiveDir holds settled runs moved out of live state (#744); archived indexes them by run to WorkGraph, and
@@ -151,6 +171,8 @@ type agentRunStore struct {
 	// stories supplies the context of story discovery runs; nil when no story store is wired.
 	stories  *storyStore
 	quiesced bool
+	// escapedDefects are append-only records of defects found after delivery (#815), stored beside the state file.
+	escapedDefects []escapedDefect
 }
 
 // agentRunAttempt records one claim of a run by a worker and how that attempt ended.
@@ -171,11 +193,18 @@ type agentRunAttempt struct {
 	// were served from a pack compiled for identical inputs (#819).
 	ContextPackDigest string `json:"context_pack_digest,omitempty"`
 	ContextPackReused bool   `json:"context_pack_reused,omitempty"`
+	// Phases is the worker-measured wall time of the attempt's phases (#276).
+	Phases []workerapi.AttemptPhase `json:"phases,omitempty"`
+	// VerificationEnvironment is where the attempt's verification ran, as its worker reported it (#873).
+	VerificationEnvironment *workerapi.VerificationEnvironment `json:"verification_environment,omitempty"`
+	// Usage is what the provider reported for this attempt alone (#276). The run's Usage is only its latest attempt's.
+	Usage *workerapi.Usage `json:"usage,omitempty"`
 }
 
 // publicAgentRun removes the fields that are only needed to build the worker command.
 func publicAgentRun(item agentRun) agentRun {
-	item.Profile, item.IssueContext, item.Result, item.PublishOnly = nil, "", "", false
+	item.Profile, item.IssueContext, item.Result, item.PublishOnly, item.PendingReviewComments = nil, "", "", false, nil
+	item.ReviewCommentEvents = nil
 	return item
 }
 
@@ -205,6 +234,22 @@ func (store *agentRunStore) update(runID string, change func(item *agentRun) (in
 }
 
 // closeAttempt records how the current attempt ended.
+// implementationAttempts are the claims charged to the run's attempt budget.
+func (item agentRun) implementationAttempts() int {
+	return item.Attempts - item.InfrastructureInterruptions
+}
+
+// interruptedByInfrastructure requeues a run whose claim ended for a reason outside its implementation, without
+// charging its attempt budget, while the interruption bound allows. It reports whether it did.
+func (item *agentRun) interruptedByInfrastructure() bool {
+	if item.InfrastructureInterruptions >= maxInfrastructureInterruptions {
+		return false
+	}
+	item.InfrastructureInterruptions++
+	item.requeue()
+	return true
+}
+
 func (item *agentRun) closeAttempt(now time.Time, status, reason string) {
 	if len(item.AttemptLog) == 0 || item.AttemptLog[len(item.AttemptLog)-1].FinishedAt != nil {
 		return
@@ -228,6 +273,9 @@ func openAgentRunStore(path string, registry *workerRegistry, agents *agentProfi
 	store.eventDir = path + ".events"
 	store.archiveDir = path + ".archive"
 	if err := store.openArchiveLocked(); err != nil {
+		return nil, err
+	}
+	if err := store.openEscapedDefectsLocked(); err != nil {
 		return nil, err
 	}
 	var err error
@@ -283,22 +331,29 @@ func validStoredAgentRun(item agentRun) bool {
 		(item.PullRequestURL == "" || (strings.HasPrefix(item.PullRequestURL, "https://github.com/") && item.PullRequestNumber > 0)) &&
 		(item.Status == "queued" || item.Status == "running" || item.Status == "succeeded" || item.Status == "failed" ||
 			item.Status == "cancelled") && (!item.CancelRequested || item.Status == "running") &&
-		item.Attempts >= 0 && item.Attempts <= maxAgentRunAttempts+1 &&
-		(item.Attempts <= maxAgentRunAttempts || item.PullRequestURL != "" && item.publicationAuthorized(item.CommitSHA)) &&
+		item.InfrastructureInterruptions >= 0 && item.InfrastructureInterruptions <= maxInfrastructureInterruptions &&
+		item.implementationAttempts() >= 0 && item.implementationAttempts() <= maxAgentRunAttempts+1 &&
+		(item.implementationAttempts() <= maxAgentRunAttempts ||
+			item.PullRequestURL != "" && item.publicationAuthorized(item.CommitSHA)) &&
 		!item.CreatedAt.IsZero() && !item.UpdatedAt.IsZero() &&
 		item.Profile != nil && validStoredAgentProfile(*item.Profile) && validAgentRunComments(item.ReviewComments) &&
 		validCommitSHA(item.BaseCommit) && validCommitSHA(item.StartCommit) && validCommitSHA(item.AdmitCommit) && (item.Repository == "" || validGitRemote(item.Repository)) &&
 		item.IssueNumber >= 0 && (item.BatchID == "" || validHexID(item.BatchID)) && len(item.IssueContext) <= maxIssueContextSize && len(item.IssueTitle) <= 300 &&
 		workerapi.ValidTerminationReason(item.TerminationReason) && workerapi.ValidVerification(item.Verification) &&
-		len(item.AttemptLog) <= maxAgentRunAttempts+1 && validPublication(item.Publication) &&
+		(item.VerificationPreference == "" || validVerificationPreference(item.VerificationPreference, false)) &&
+		len(item.VerificationPolicyReason) <= 200 && item.VerificationPolicyRevision >= 0 &&
+		len(item.AttemptLog) <= maxAgentRunAttempts+1+maxInfrastructureInterruptions && validPublication(item.Publication) &&
 		validRunObservations(item.Checks, item.GitHubReviews) && len(item.CreatedBy) <= 100 &&
+		validPendingReviewComments(item.PendingReviewComments) && validReviewCommentEvents(item.ReviewCommentEvents) &&
 		validPublicationAuthorizations(item.PublicationAuthorizations, item.Attempts) &&
 		(!item.PublishOnly || (item.Status == "queued" || item.Status == "running") && item.PullRequestEnabled &&
 			item.publicationAuthorized(item.CommitSHA)) &&
 		len(item.Provider) <= 100 && len(item.ProviderVersion) <= 100 && item.DiffAttempt >= 0 && item.DiffAttempt <= item.Attempts &&
 		(item.GraphID == "" || validHexID(item.GraphID)) && len(item.UnitKey) <= maxUnitKeySize &&
 		len(item.Result) <= workerapi.MaxResultSize && item.ResultAttempt >= 0 && item.ResultAttempt <= item.Attempts &&
-		validMergeInputs(item.Merge) && validMergeInputs(item.BuildOn)
+		validMergeInputs(item.Merge) && validMergeInputs(item.BuildOn) &&
+		(item.DeliveryRunID == "") == (item.DeliveryHead == "") && (item.DeliveryRunID == "" || validHexID(item.DeliveryRunID)) &&
+		validCommitSHA(item.DeliveryHead)
 }
 
 func validMergeInputs(inputs []workerapi.MergeInput) bool {
@@ -420,9 +475,10 @@ func (store *agentRunStore) create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "agent profile or its linked persona is disabled", http.StatusConflict)
 		return
 	}
-	// Only the coding CLIs execute runs; any other profile would wait in the queue for ever.
-	if !workerapi.IsCLIProvider(profile.Provider) {
-		http.Error(w, "this agent profile's provider has no execution adapter; use codex-cli or claude-code", http.StatusConflict)
+	// Only providers a worker kind can execute are queued; any other profile would wait in the queue for ever.
+	if !workerapi.ExecutableProvider(profile.Provider) {
+		http.Error(w, "this agent profile's provider has no execution adapter; use codex-cli, claude-code or a "+
+			"local:<name> endpoint a worker declares", http.StatusConflict)
 		return
 	}
 	project, online := store.registry.onlineProject(input.ProjectID)
@@ -469,6 +525,9 @@ func (store *agentRunStore) enqueue(item agentRun) (agentRun, int, string) {
 	now := time.Now().UTC()
 	item.Status, item.CreatedAt, item.UpdatedAt = "queued", now, now
 	item.Branch = workerapi.AgentRunBranch(item.ID)
+	// #873: the policy is frozen when the work is created, so a settings change applies to future work and never to a
+	// run already queued. Read before the run lock; product and settings locks never take the graph lock.
+	store.freezeVerificationPolicy(&item, store.productsOfRepositories())
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	if store.quiesced {
@@ -514,17 +573,25 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 	}
 	// A worker asking for work is what moves WorkGraphs forward: delegated plans are approved, finished units are
 	// admitted and the runnable frontier is queued before the oldest queued run is leased.
+	// #59: the approved backlog advances first, so a newly unblocked item is proposed and approved in the same pass.
+	store.graphs.advanceBacklog(accessFor(r))
 	store.graphs.approveDelegated(accessFor(r))
 	if !store.graphs.reconcileAll() {
 		http.Error(w, "could not persist run recovery before claiming work", http.StatusInternalServerError)
 		return
+	}
+	// Products are read before the graph lock is taken, so this adds no lock nesting.
+	var productsOf map[string][]string
+	if store.graphs != nil && store.graphs.objectives != nil && store.graphs.objectives.products != nil {
+		productsOf = store.graphs.objectives.products.productsOfRepositories()
 	}
 	var plannerRunIDs, heldGraphs map[string]struct{}
 	if store.graphs != nil {
 		store.graphs.mu.Lock()
 		plannerRunIDs, heldGraphs = store.graphs.plannerRunIDsLocked(), store.graphs.heldGraphsLocked()
 	}
-	selected, status, message := store.lease(worker, accessFor(r), plannerRunIDs, heldGraphs)
+	selected, status, message := store.lease(worker, accessFor(r), plannerRunIDs, heldGraphs,
+		store.registry.workerProjects(worker.ID), productsOf)
 	if store.graphs != nil {
 		store.graphs.mu.Unlock()
 	}
@@ -555,8 +622,9 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 		AdmitCommit: selected.AdmitCommit,
 		Prompt:      prompt, Attempts: selected.Attempts,
 		PublishPullRequest: selected.PublishOnly, Merge: selected.Merge, BuildOn: selected.BuildOn,
-		PublishCommit: store.publicationCommit(selected),
-		PublishOnly:   selected.PublishOnly,
+		PublishCommit: store.publicationCommit(selected), PublishBranch: publishBranch(selected),
+		VerificationPreference: selected.VerificationPreference,
+		PublishOnly:            selected.PublishOnly,
 		Profile: workerapi.AgentProfile{Provider: profile.Provider, Model: profile.Model,
 			SystemPrompt: profile.SystemPrompt + instructionText(profile.InstructionSnapshots), GoalPrompt: profile.GoalPrompt, Tools: profile.Tools,
 			Persona: func() *workerapi.AgentPersona {
@@ -589,7 +657,8 @@ func (store *agentRunStore) publicationCommit(run agentRun) string {
 // lease hands the worker its oldest queued run, or a run with an empty id when nothing is queued for it.
 // lease hands the oldest eligible queued run to worker. Runs of a graph in heldGraphs wait: their item's dependency
 // reopened after they were queued.
-func (store *agentRunStore) lease(worker workerRecord, access requestAccess, plannerRunIDs, heldGraphs map[string]struct{}) (agentRun, int, string) {
+func (store *agentRunStore) lease(worker workerRecord, access requestAccess, plannerRunIDs, heldGraphs map[string]struct{},
+	projects map[string]projectRecord, productsOf map[string][]string) (agentRun, int, string) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	now := time.Now().UTC()
@@ -612,6 +681,7 @@ func (store *agentRunStore) lease(worker workerRecord, access requestAccess, pla
 		if item.WorkerID == worker.ID && !held && item.Status == "queued" && (!item.ObjectivePlanner || plannerLinked) &&
 			(len(item.Merge) > 0 || item.VerifySource || workerRunsProfile(worker, *item.Profile)) &&
 			(item.AdmitCommit == "" || slices.Contains(worker.Features, workerapi.FeatureAdmitCommit)) &&
+			(item.DeliveryRunID == "" || !item.PublishOnly || slices.Contains(worker.Features, workerapi.FeaturePublishBranch)) &&
 			access.allows(item.Repository) &&
 			(selected.ID == "" || item.CreatedAt.Before(selected.CreatedAt)) {
 			selected = item
@@ -626,6 +696,22 @@ func (store *agentRunStore) lease(worker workerRecord, access requestAccess, pla
 		return agentRun{}, 0, ""
 	}
 	previous := selected
+	// A run queued before policies were frozen at creation is frozen at its first claim.
+	store.freezeVerificationPolicy(&selected, productsOf)
+	if refusal := verificationRefusal(selected, worker.Name, projects[selected.ProjectID]); refusal != "" {
+		// #873: refused before dispatch, with the reason, instead of failing at verification on the worker. The
+		// graph sees the failure at the next claim's reconciliation. ponytail: one refusal per claim; refuse every
+		// unmeetable run in one pass if many queue up.
+		selected.Status, selected.Error, selected.TerminationReason, selected.UpdatedAt =
+			"failed", refusal, workerapi.TerminationWorkerError, now
+		store.items[selected.ID] = selected
+		if err := store.persistLocked(); err != nil {
+			store.items[selected.ID] = previous
+			return agentRun{}, http.StatusInternalServerError, "could not persist the verification refusal"
+		}
+		store.appendEventsLocked(selected.ID, selected.Attempts, workerapi.AgentRunEvent{Kind: "error", Message: refusal})
+		return agentRun{}, 0, ""
+	}
 	selected.Status, selected.Attempts, selected.UpdatedAt, selected.LeaseUntil = "running", selected.Attempts+1, now, now.Add(agentRunLease)
 	selected.AttemptLog = append(slices.Clone(selected.AttemptLog), agentRunAttempt{
 		Attempt: selected.Attempts, WorkerID: worker.ID, StartedAt: now,
@@ -779,15 +865,19 @@ func (store *agentRunStore) recoverExpiredLocked(now time.Time) bool {
 	return changed
 }
 
-// expireLease ends an attempt whose worker stopped renewing it. Losing a worker is an infrastructure
-// failure, so the run is queued again until its attempts are used up.
+// expireLease ends an attempt whose worker stopped renewing it. Losing a worker is an infrastructure failure: the
+// run is queued again without charging its attempt budget while the interruption bound allows (#73), and after that
+// until its attempts are used up.
 func (item *agentRun) expireLease(now time.Time) {
 	item.LeaseUntil, item.UpdatedAt = time.Time{}, now
 	item.closeAttempt(now, "lease_expired", workerapi.TerminationLeaseLost)
+	publishOnly := item.PublishOnly
 	switch {
 	case item.CancelRequested:
 		item.Status, item.Error, item.CancelRequested, item.PublishOnly = "cancelled", "Worker stopped after cancellation was requested.", false, false
-	case item.Attempts >= maxAgentRunAttempts:
+	case item.interruptedByInfrastructure():
+		item.PublishOnly, item.UpdatedAt = publishOnly, now
+	case item.implementationAttempts() >= maxAgentRunAttempts:
 		item.Status, item.Error, item.TerminationReason, item.PublishOnly = "failed", "worker lease expired", workerapi.TerminationLeaseLost, false
 	default:
 		item.Status = "queued"

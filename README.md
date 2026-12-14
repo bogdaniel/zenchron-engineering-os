@@ -63,6 +63,8 @@ restarts. This snapshot store is single-process and capped at 16 MiB per file.
 
 Feature docs:
 
+- [Native agent harness](docs/features/native-agent-harness.md): the bounded model/tool loop behind the worker's execution seam; offline only (#256)
+- [Approved backlog execution](docs/features/approved-backlog.md): Zenchron proposes the next unblocked item under an opt-in delegation (#59, #269)
 - [Local worker presence](docs/features/local-worker-presence.md)
 - [Control plane overview](docs/features/control-plane-overview.md)
 - [Regression obligations](docs/features/regression-obligations.md)
@@ -108,8 +110,19 @@ control-plane and worker boundary, and what is not implemented,
 [Objective orchestration: architecture and decisions](docs/architecture/objective-orchestration.md) for plans,
 WorkGraphs, typed messages, and integration,
 [Adaptive execution](docs/architecture/adaptive-execution.md) for choosing the team shape of a plan and the #279
-execution-efficiency audit behind it, and the
+execution-efficiency audit behind it, the
+[Verification-only VM investigation](docs/architecture/verification-vm.md) for the historical isolation investigation, and the
 [Control plane roadmap](docs/architecture/roadmap.md) for delivery phases and acceptance evidence.
+
+Architecture views:
+
+- [Current engineering architecture](docs/architecture/current-engineering-architecture.md): local deployment, current implementation and persistence boundaries.
+- [Shared Agent Harness — target architecture](docs/architecture/shared-agent-harness.md): unified CLI/API execution, context optimization and the future product lifecycle.
+- [Architecture migration and completion](docs/architecture/architecture-migration.md): dated implementation/issue reconciliation, adoption dependencies and acceptance gates.
+
+Optional vfkit verification exists on supported Apple-silicon macOS workers (#866). Policy, capability-based selection,
+mixed host/VM groups and environment evidence have delivered slices under #873; remaining acceptance and hardening
+are tracked by that issue and #870/#872. The native kernel (#256 K0–K8) is merged and verified offline, with opt-in `local:<name>` endpoints as its only backend. Real local-model acceptance is pending, K9 paid API execution is deferred, and RTK integration remains proposed.
 
 ## Focused checks
 

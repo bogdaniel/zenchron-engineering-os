@@ -32,6 +32,11 @@ type planDelegation struct {
 	MaxParallel     int `json:"max_parallel"`
 	MaxPlansPerItem int `json:"max_plans_per_item"`
 	MaxRunsPerMonth int `json:"max_runs_per_month"`
+	// AdvanceBacklog additionally lets Zenchron propose the plan of each eligible unplanned leaf item in scope, in
+	// priority order, so approved work advances without a person choosing the next item (#59). MaxActiveItems caps how
+	// many items in scope may have a plan in flight at once. Approval still goes through this delegation's limits.
+	AdvanceBacklog bool `json:"advance_backlog,omitempty"`
+	MaxActiveItems int  `json:"max_active_items,omitempty"`
 }
 
 func (delegation planDelegation) problem() error {
@@ -42,6 +47,8 @@ func (delegation planDelegation) problem() error {
 	case delegation.MaxParallel < 1 || delegation.MaxParallel > 20 || delegation.MaxPlansPerItem < 1 ||
 		delegation.MaxPlansPerItem > 10 || delegation.MaxRunsPerMonth < 1 || delegation.MaxRunsPerMonth > 10000:
 		return fmt.Errorf("max_parallel is 1 to 20, max_plans_per_item 1 to 10 and max_runs_per_month 1 to 10000")
+	case delegation.AdvanceBacklog != (delegation.MaxActiveItems > 0) || delegation.MaxActiveItems > 20:
+		return fmt.Errorf("advance_backlog needs max_active_items 1 to 20, and max_active_items needs advance_backlog")
 	}
 	return nil
 }
@@ -231,7 +238,10 @@ func (store *workGraphStore) approveDelegated(base requestAccess) {
 			continue
 		}
 		delegation := store.objectives.effectiveDelegation(item)
-		if delegatedRefusal(delegation, next.plan, next.approvedBefore) != "" || store.monthRunsOfProduct(item.ProductID) >= delegation.MaxRunsPerMonth {
+		if delegatedRefusal(delegation, next.plan, next.approvedBefore) != "" {
+			continue
+		}
+		if _, reached := store.monthlyRunLimit(item.ProductID, delegation); reached {
 			continue
 		}
 		if store.objectives.staleRequirementUnlocked(item) != "" {
@@ -261,6 +271,13 @@ func (store *workGraphStore) markAutoApproved(itemID string, revision int, by st
 	if err := store.persistLocked(); err != nil {
 		plans[revision-1].AutoApprovedBy = ""
 	}
+}
+
+// monthlyRunLimit returns the product's runs this month and whether they reach the delegation's monthly limit; it is
+// the one place that rule is decided.
+func (store *workGraphStore) monthlyRunLimit(productID string, delegation *planDelegation) (int, bool) {
+	runs := store.monthRunsOfProduct(productID)
+	return runs, runs >= delegation.MaxRunsPerMonth
 }
 
 // monthRunsOfProduct counts agent runs of the product's WorkGraphs created in the current UTC month.
@@ -297,7 +314,7 @@ func (store *workGraphStore) productRunsThisMonthLocked(productID string) []arch
 	defer store.runs.mu.Unlock()
 	for _, run := range store.runs.items {
 		if graphIDs[run.GraphID] && !run.CreatedAt.Before(monthStart) {
-			runs = append(runs, archivedRun{GraphID: run.GraphID, CreatedAt: run.CreatedAt, Usage: run.Usage})
+			runs = append(runs, archivedRun{GraphID: run.GraphID, CreatedAt: run.CreatedAt, Usage: run.totalUsage()})
 		}
 	}
 	// Archived runs still count against the delegation's monthly budget (#744).

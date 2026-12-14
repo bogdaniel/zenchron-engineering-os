@@ -46,7 +46,7 @@ func liveRunLocation(t *testing.T) (runWorkspace, string) {
 	if err := prepareAgentGitDirectory(ctx, checkout, worktree, branch, head); err != nil {
 		t.Fatal(err)
 	}
-	if err := prepareOfflineNpmCache(ctx, checkout, "HEAD", cache); err != nil {
+	if err := prepareOfflineNpmCache(ctx, checkout, "HEAD", cache, false); err != nil {
 		t.Fatal(err)
 	}
 	patterns, err := runIsolationPatterns(root, project, workerTestID)

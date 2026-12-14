@@ -4,6 +4,7 @@ import { Badge, Button } from '@mantine/core';
 import { z } from 'zod';
 import { livePageHref } from './livePageHref';
 import './objective-delivery-report.css';
+import { verificationEnvironmentLabel } from './runEvidence';
 
 const executionSchema = z.object({
   run_id: z.string(), result_attempt: z.number().optional(), updated_at: z.string().optional(), status: z.string(),
@@ -15,6 +16,10 @@ const executionSchema = z.object({
   candidate_tree_sha: z.string().optional(), review_verdict: z.string().optional(),
   verification: z.string().optional(), publication: z.string().optional(), pull_request_url: z.string().optional(),
   failure_recorded: z.boolean().optional(),
+  verification_environment: z.object({ kind: z.string(), platform: z.string(), image: z.string().optional(),
+    cpus: z.number().optional(), memory_mib: z.number().optional(), host_groups: z.array(z.string()).optional(),
+    vm_groups: z.array(z.string()).optional() }).optional(),
+  verification_policy: z.string().optional(),
 });
 export const reportSchema = z.object({
   graph_id: z.string(), graph_revision: z.number().optional(), objective_id: z.string(), objective_title: z.string(), plan_revision: z.number(),
@@ -31,11 +36,17 @@ export const reportSchema = z.object({
     resolution: z.string().optional(), resolved_by: z.string().optional(), resolved_at: z.string().optional() })),
   outstanding_steps: z.array(z.object({ key: z.string(), state: z.string(), reason: z.string().optional() })),
   measurements: z.object({ unit_count: z.number(), run_count: z.number(), attempt_count: z.number(),
-    failed_attempts: z.number(), review_rounds: z.number(), findings: z.number(), remediation_passes: z.number(),
+    failed_attempts: z.number(), review_rounds: z.number(),
+    reused_reviews: z.number().optional().transform((value) => value ?? 0), findings: z.number(), remediation_passes: z.number(),
     decisions_requested: z.number(), decisions_resolved: z.number(), human_actions: z.number(),
     human_actions_complete: z.boolean(), required_approvals_complete: z.boolean().optional(), max_concurrency: z.number(), wall_clock_seconds: z.number().optional(),
     input_tokens: z.number().optional(), output_tokens: z.number().optional(), cost_usd: z.number().optional(),
-    runs_with_usage: z.number(), runs_with_cost: z.number(), unknown: z.array(z.string()) }),
+    runs_with_usage: z.number(), runs_with_cost: z.number(), unknown: z.array(z.string()),
+    // #815: usage coverage is measured over runs that call a model; older servers omit these and show as unknown.
+    model_runs: z.number().optional(), cached_input_tokens: z.number().optional(), runs_with_cached_input: z.number().optional(),
+    context_bytes: z.number().optional(), attempts_with_context: z.number().optional(), repeated_contexts: z.number().optional(),
+    attempts_with_context_pack: z.number().optional(), reused_context_packs: z.number().optional(),
+    stage_seconds: z.record(z.string(), z.number()).optional(), attempts_with_phases: z.number().optional() }),
   unknown_evidence: z.array(z.string()).default([]),
   publication_authority: z.object({ source_run_id: z.string(), graph_id: z.string(), graph_revision: z.number(),
     plan_revision: z.number(), plan_hash: z.string(), commit_sha: z.string(), by: z.string(), at: z.string(), attempt: z.number() }).optional(),
@@ -72,7 +83,41 @@ const unknownMeasurementLabels: Record<string, string> = {
   failed_attempts_for_some_runs: 'failed attempt totals for some runs',
   max_concurrency_for_some_runs: 'concurrency from available attempt records',
   remediation_passes_for_some_runs: 'remediation totals for some runs',
+  input_tokens: 'input tokens', output_tokens: 'output tokens', cost_usd: 'cost',
+  cost_usd_for_some_runs: 'cost for some runs', input_tokens_for_some_runs: 'input tokens for some runs',
+  output_tokens_for_some_runs: 'output tokens for some runs', cached_input_tokens: 'cached input tokens',
+  cached_input_tokens_for_some_runs: 'cached input tokens for some runs', wall_clock_seconds: 'WorkGraph duration',
+  attempt_phase_seconds: 'time by stage', attempt_phase_seconds_for_some_attempts: 'time by stage for some attempts',
 };
+
+const stageLabels: Record<string, string> = {
+  queue_wait: 'queue wait', repository_preparation: 'repository preparation', provider_execution: 'provider execution',
+  integration: 'integration', candidate_commit: 'candidate commit', verification: 'verification', publication: 'publication',
+};
+
+// stageSummary lists measured stages, longest first, in whole seconds.
+function stageSummary(stages: Record<string, number>) {
+  return Object.entries(stages).sort(([, a], [, b]) => b - a)
+    .map(([stage, seconds]) => `${stageLabels[stage] ?? stage} ${Math.round(seconds)} s`).join(' · ');
+}
+
+type Measurements = Report['measurements'];
+
+// coverage reads "n of m model runs"; without model_runs (an older server) the denominator is unknown, not run_count.
+function coverage(count: number | undefined, metrics: Measurements) {
+  if (count === undefined) return 'coverage unknown';
+  return metrics.model_runs === undefined ? `${count} runs, model-run total unknown` : `${count} of ${metrics.model_runs} model runs`;
+}
+
+// costState is known only when every model run reported a cost; a partial sum is never presented as the total.
+export function costState(metrics: Measurements): 'known' | 'partial' | 'unknown' {
+  if (metrics.cost_usd === undefined || metrics.runs_with_cost === 0) return 'unknown';
+  return metrics.model_runs !== undefined && metrics.runs_with_cost >= metrics.model_runs ? 'known' : 'partial';
+}
+
+function authorizer(by: string) {
+  return by.startsWith('delegate:') ? `delegate ${by.slice('delegate:'.length)}` : by;
+}
 
 // The export is the server's record exactly as served; parsing only validates what this view renders.
 type LoadedReport = { report: Report; served: unknown };
@@ -155,6 +200,8 @@ function ReportDetails({ loaded }: { loaded: LoadedReport }) {
           {run.provider && ` · ${run.provider}${run.provider_version ? ` ${run.provider_version}` : ''}`}</span>
         {unit.kind === 'review' && <span>Reviewed candidate: {run.base_commit_sha ? <code>{run.base_commit_sha}</code> : 'unknown'}</span>}
         <span>Worker-reported verification: {run.verification || 'Not run'}</span>
+        {run.verification_environment && <span>{verificationEnvironmentLabel(run.verification_environment)}
+          {run.verification_policy ? ` · policy: ${run.verification_policy}` : ''}</span>}
         {run.candidate_commit && <span>Commit <code>{run.candidate_commit}</code></span>}
         {run.candidate_tree_sha && <span>Tree <code>{run.candidate_tree_sha}</code></span>}
         {run.review_verdict && <span>Review verdict: {run.review_verdict}</span>}
@@ -171,8 +218,8 @@ function ReportDetails({ loaded }: { loaded: LoadedReport }) {
       : <>{report.units.find((unit) => unit.kind === 'integrate')?.reason || 'No pull-request URL was recorded.'}
         {' WorkGraph completion does not establish publication.'}</>}</p>
     {report.publication_authority && <p aria-label="Recorded publication authorization">
-      Human authorized PR creation for candidate <code>{report.publication_authority.commit_sha}</code> ·{' '}
-      {report.publication_authority.by} · {new Date(report.publication_authority.at).toLocaleString()} ·{' '}
+      PR creation authorized for candidate <code>{report.publication_authority.commit_sha}</code> by{' '}
+      {authorizer(report.publication_authority.by)} · {new Date(report.publication_authority.at).toLocaleString()} ·{' '}
       WorkGraph revision {report.publication_authority.graph_revision} · plan revision {report.publication_authority.plan_revision} ·{' '}
       plan hash <code>{report.publication_authority.plan_hash}</code> · run{' '}
       <a href={livePageHref('reviews', { run: report.publication_authority.source_run_id })}>
@@ -230,15 +277,27 @@ function ReportDetails({ loaded }: { loaded: LoadedReport }) {
       <dt>Failed attempts / max concurrent attempts</dt><dd>{metrics.failed_attempts}
         {unknown.has('failed_attempts_for_some_runs') ? ' (incomplete)' : ''} / {metrics.max_concurrency}
         {unknown.has('max_concurrency_for_some_runs') ? ' (incomplete)' : ''}</dd>
-      <dt>Reviews / findings / remediation passes</dt><dd>{metrics.review_rounds} / {metrics.findings} / {metrics.remediation_passes}
+      <dt>Reviews / findings / remediation passes</dt><dd>{metrics.review_rounds}{metrics.reused_reviews > 0 ? ` (+${metrics.reused_reviews} reused for an identical tree)` : ''} / {metrics.findings} / {metrics.remediation_passes}
         {unknown.has('remediation_passes_for_some_runs') ? ' (incomplete)' : ''}</dd>
       <dt>Required approvals</dt><dd>{metrics.required_approvals_complete === undefined ? 'Not reported'
         : metrics.required_approvals_complete ? 'All recorded' : 'Not all recorded'}</dd>
       <dt>Recorded human actions</dt><dd>{metrics.human_actions} recorded; complete total unknown</dd>
       <dt>Provider reported tokens</dt><dd>{metrics.input_tokens === undefined ? 'Unknown' : `${metrics.input_tokens} input / ${metrics.output_tokens ?? 'unknown'} output`}
-        {` · usage on ${metrics.runs_with_usage}/${metrics.run_count} runs`}</dd>
-      <dt>Provider reported cost</dt><dd>{metrics.cost_usd === undefined ? 'Unknown' : `$${metrics.cost_usd.toFixed(4)}`}
-        {` · cost reported on ${metrics.runs_with_cost}/${metrics.run_count} runs`}</dd>
+        {` · usage on ${coverage(metrics.runs_with_usage, metrics)}`}</dd>
+      <dt>Cached input tokens</dt><dd>{metrics.cached_input_tokens === undefined ? 'Unknown'
+        : `${metrics.cached_input_tokens} of the input tokens`}{` · reported on ${coverage(metrics.runs_with_cached_input, metrics)}`}</dd>
+      <dt>Provider reported cost</dt><dd>{costState(metrics) === 'unknown' ? 'Unknown'
+        : `$${metrics.cost_usd!.toFixed(4)}${costState(metrics) === 'partial' ? ' (partial: not every model run reported a cost)' : ''}`}
+        {` · cost reported on ${coverage(metrics.runs_with_cost, metrics)}`}</dd>
+      <dt>Compiled context</dt><dd>{metrics.context_bytes === undefined ? 'Unknown'
+        : `${metrics.context_bytes} bytes over ${metrics.attempts_with_context ?? 'unknown'} attempts`}
+        {metrics.context_bytes === undefined || metrics.repeated_contexts === undefined ? ''
+          : ` · ${metrics.repeated_contexts} repeated byte-identical`}</dd>
+      <dt>ContextPack reuse</dt><dd>{metrics.attempts_with_context_pack === undefined ? 'Unknown'
+        : metrics.attempts_with_context_pack === 0 ? 'No attempt received a ContextPack'
+          : `${metrics.reused_context_packs ?? 'unknown'} reused of ${metrics.attempts_with_context_pack} attempts with a pack`}</dd>
+      <dt>Time by stage</dt><dd>{metrics.stage_seconds === undefined ? 'Unknown'
+        : `${stageSummary(metrics.stage_seconds)} · phases reported on ${metrics.attempts_with_phases ?? 'unknown'} attempts`}</dd>
       <dt>Pull request</dt><dd>{report.pull_request_url ? <a href={report.pull_request_url} target="_blank" rel="noreferrer">{report.pull_request_url}</a> : 'Not observed'}</dd>
     </dl>
     {unknown.size > 0 && <p className="objective-delivery-unknown">Unknown or incomplete: {Array.from(unknown)
