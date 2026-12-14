@@ -42,19 +42,34 @@ class FinalReviewTest(unittest.TestCase):
                                self.commit, self.out], env=env, capture_output=True, text=True)
 
     @staticmethod
-    def envelope(result, is_error=False):
-        return json.dumps({"type": "result", "is_error": is_error, "result": result})
+    def envelope(result, is_error=False, **fields):
+        return json.dumps({"type": "result", "subtype": "success", "is_error": is_error, "result": result, **fields})
+
+    def recorded(self):
+        with open(self.out) as handle:
+            return json.load(handle)
 
     def test_valid_verdicts_are_recorded(self):
-        for verdict, findings in [("accept", []), ("block", [{"severity": "high", "title": "t"}])]:
+        for verdict, findings in [("accept", []), ("accept", [{"severity": "low", "title": "t"}]),
+                                  ("block", [{"severity": "high", "title": "t"}]),
+                                  ("block", [{"severity": "medium", "title": "t"}, {"severity": "low", "title": "u"}])]:
             run = self.review(self.envelope(json.dumps({"verdict": verdict, "findings": findings})))
             self.assertEqual(run.returncode, 0, run.stderr)
-            with open(self.out) as handle:
-                self.assertEqual(json.load(handle)["review"]["verdict"], verdict)
+            record = self.recorded()
+            self.assertEqual(record["outcome"], "reviewed")
+            self.assertEqual(record["review"]["verdict"], verdict)
 
-    def test_failed_reviews_record_nothing_and_keep_the_previous_file(self):
-        with open(self.out, "w") as handle:
-            handle.write("previous")
+    # The prompt asks for block exactly when a high or medium finding exists.
+    def test_verdicts_that_contradict_their_findings_are_refused(self):
+        for verdict, findings in [("accept", [{"severity": "high", "title": "t"}]),
+                                  ("accept", [{"severity": "medium", "title": "t"}]),
+                                  ("block", []), ("block", [{"severity": "low", "title": "t"}])]:
+            run = self.review(self.envelope(json.dumps({"verdict": verdict, "findings": findings})))
+            self.assertNotEqual(run.returncode, 0, (verdict, findings))
+            self.assertNotIn("review", self.recorded(), (verdict, findings))
+
+    # A failed re-review must not leave an earlier acceptance at the output path: the file records this attempt.
+    def test_failed_reviews_replace_the_previous_review_with_the_failure(self):
         accept = json.dumps({"verdict": "accept", "findings": []})
         for name, envelope, exit_code in [
             ("nonzero exit", self.envelope(accept, is_error=True), 1),
@@ -65,11 +80,20 @@ class FinalReviewTest(unittest.TestCase):
             ("findings not a list", self.envelope(json.dumps({"verdict": "accept", "findings": "none"})), 0),
             ("bad severity", self.envelope(json.dumps({"verdict": "block", "findings": [{"severity": "huge"}]})), 0),
             ("not json", "garbage", 0),
+            ("prose around the verdict", self.envelope("Looks fine. " + accept), 0),
+            ("envelope without subtype", json.dumps({"type": "result", "is_error": False, "result": accept}), 0),
+            ("envelope of another type", self.envelope(accept, type="assistant"), 0),
+            ("error subtype", self.envelope(accept, subtype="error_max_turns"), 0),
+            ("result not text", self.envelope({"verdict": "accept", "findings": []}), 0),
         ]:
+            first = self.review(self.envelope(accept))
+            self.assertEqual(first.returncode, 0, first.stderr)
             run = self.review(envelope, exit_code)
             self.assertNotEqual(run.returncode, 0, name)
-            with open(self.out) as handle:
-                self.assertEqual(handle.read(), "previous", name)
+            record = self.recorded()
+            self.assertEqual(record["outcome"], "failed", name)
+            self.assertNotIn("review", record, name)
+            self.assertTrue(record["error"], name)
 
 
 if __name__ == "__main__":

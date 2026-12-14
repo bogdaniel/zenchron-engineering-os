@@ -44,6 +44,12 @@ flowchart LR
   `TestXxx` function, found by parsing the trusted case file; after `go test ./...` passes, acceptance runs those
   tests with `go test -json` and grants a pass only on a `pass` event for each. A skip, a failure, or no event at all
   (such as a candidate `TestMain` that never calls `m.Run`) is a failed acceptance (#970).
+- `benchmarks/final_review.py` removes any earlier file at its output path before it runs and always writes this
+  attempt's outcome: `"outcome": "reviewed"` with the review, or `"outcome": "failed"` with the error and no review.
+  It needs a complete successful Claude Code envelope whose result is exactly one JSON verdict, and it refuses a
+  verdict that contradicts its findings: the prompt asks for `block` exactly when a high or medium finding exists. The
+  18 recorded 2026-12-11 final reviews all satisfy that rule (#962). Run its checks with
+  `python3 -m unittest benchmarks/test_final_review.py` (a stub `claude`, no model call).
 
 ## Live results, 2026-12-09 (n = 1 per case)
 

@@ -10,5 +10,6 @@ run `go vet ./...` and `go test ./...`.
 Judge correctness against the task, security (authorization, input validation, data exposure), regressions, and whether
 the tests cover the changed behavior. Do not report style preferences.
 
+Use "block" when at least one finding is high or medium, and "accept" otherwise (no findings, or only low ones).
 Reply with exactly one JSON object and nothing else:
 {"verdict":"accept"|"block","findings":[{"severity":"high"|"medium"|"low","title":"...","file":"...","detail":"..."}]}
