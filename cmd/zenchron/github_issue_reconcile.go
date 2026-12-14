@@ -29,8 +29,18 @@ func (store *objectiveStore) reconcilePendingIssues(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		if !store.claimReconcile(item.ID) {
+			continue
+		}
+		// A request may have re-frozen or resolved the reservation since the snapshot; work from what is current.
+		item, _ = store.get(item.ID)
+		if item.GitHubIssue == nil || !item.GitHubIssue.Pending {
+			store.releaseIssue(item.ID)
+			continue
+		}
 		owner, repository, ok := strings.Cut(item.GitHubIssue.Repository, "/")
-		if !ok || !store.claimReconcile(item.ID) {
+		if !ok {
+			store.releaseIssue(item.ID)
 			continue
 		}
 		issue, found, err := store.runs.registry.github.findMarkedIssue(ctx, owner, repository, workItemMarker(item.ID))

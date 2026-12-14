@@ -206,3 +206,15 @@ func TestReconciledCreationComparesWithTheSentText(t *testing.T) {
 		t.Fatalf("background reconciliation of an edited issue = %+v, want a conflict keeping GitHub's text", linked.GitHubIssue)
 	}
 }
+
+// The link a pending creation becomes keeps who confirmed the retry and the revision whose text was sent.
+func TestCreatedLinkKeepsTheReservationsRecord(t *testing.T) {
+	issue := gitHubIssue{Number: 7, Title: "Reports", Body: "b", State: "open"}
+	pending := gitHubIssueLink{Repository: "acme/shop", Pending: true, RequestedRevision: 3,
+		RequestedHash: issueTextHash("Reports", "b"), ConfirmedNotCreatedBy: "octocat", Sent: true}
+	link := pending.createdLink(issue, 5, time.Now().UTC())
+	if link.Pending || link.Sent || !link.CreatedByZenchron || link.ConfirmedNotCreatedBy != "octocat" ||
+		link.PublishedRevision != 3 || link.SyncState != issueTextInSync || link.Number != 7 || link.Title != "Reports" {
+		t.Fatalf("created link = %+v", link)
+	}
+}
