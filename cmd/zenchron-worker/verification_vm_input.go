@@ -105,15 +105,22 @@ func writeCandidateArchive(ctx context.Context, writer *tar.Writer, gitDir, comm
 	if err := archive.Start(); err != nil {
 		return err
 	}
-	reader := tar.NewReader(stdout)
+	// Wait exactly once on every path; kill first on failure so git is not left blocked writing the pipe (#973).
+	if err := copyCandidateEntries(writer, tar.NewReader(stdout)); err != nil {
+		_ = archive.Process.Kill()
+		_ = archive.Wait()
+		return err
+	}
+	return archive.Wait()
+}
+
+func copyCandidateEntries(writer *tar.Writer, reader *tar.Reader) error {
 	for {
 		header, err := reader.Next()
 		if errors.Is(err, io.EOF) {
-			break
+			return nil
 		}
 		if err != nil {
-			_ = archive.Process.Kill()
-			_ = archive.Wait()
 			return err
 		}
 		if header.Typeflag == tar.TypeXGlobalHeader {
@@ -127,7 +134,6 @@ func writeCandidateArchive(ctx context.Context, writer *tar.Writer, gitDir, comm
 			return err
 		}
 	}
-	return archive.Wait()
 }
 
 // writeTarTree adds a host directory under prefix: directories, regular files and symbolic links only.
