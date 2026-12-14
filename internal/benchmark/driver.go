@@ -227,6 +227,9 @@ func DirectResult(item CaseFile, base string, provider Provider, seconds float64
 		addMeasured(&total.CachedInputTokens, run.CachedInputTokens)
 		addMeasured(&total.OutputTokens, run.OutputTokens)
 	}
+	if total.InputTokens == nil {
+		total.CachedInputTokens = nil // cached input is a part of input; alone it cannot be validated
+	}
 	if total.InputTokens == nil || total.CachedInputTokens == nil || total.OutputTokens == nil {
 		result.Notes = append(result.Notes, "a codex run did not report every token counter; those counters left unknown")
 	}

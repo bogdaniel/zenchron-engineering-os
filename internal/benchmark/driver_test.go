@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -171,6 +172,14 @@ func TestWriteHiddenTestsStaysInsideTheCheckout(t *testing.T) {
 	}
 }
 
+// show prints a counter that may be unknown.
+func show(counter *int64) string {
+	if counter == nil {
+		return "unknown"
+	}
+	return strconv.FormatInt(*counter, 10)
+}
+
 // #955: a turn that does not report a counter leaves that counter unknown; a measured zero stays zero.
 func TestDirectResultKeepsMissingProviderUsageUnknown(t *testing.T) {
 	item := CaseFile{CaseID: "small-fix", CorpusVersion: "2026-12-09.1"}
@@ -180,7 +189,8 @@ func TestDirectResultKeepsMissingProviderUsageUnknown(t *testing.T) {
 		return DirectResult(item, base, provider, 1, []Usage{ParseCodexUsage([]byte(jsonl))}, "c0ffee").Measurements
 	}
 	for name, jsonl := range map[string]string{
-		"absent usage": `{"type":"turn.completed"}` + "\n",
+		"no turn completed": `{"type":"thread.started","thread_id":"t"}` + "\n",
+		"absent usage":      `{"type":"turn.completed"}` + "\n",
 		"null usage after a measured turn": `{"type":"turn.completed","usage":{"input_tokens":11,"cached_input_tokens":0,"output_tokens":2}}
 {"type":"turn.completed","usage":null}
 `,
@@ -190,7 +200,8 @@ func TestDirectResultKeepsMissingProviderUsageUnknown(t *testing.T) {
 `,
 	} {
 		if m := measure(jsonl); m.InputTokens != nil || m.CachedInputTokens != nil || m.OutputTokens != nil {
-			t.Errorf("%s: reported %v/%v/%v tokens", name, m.InputTokens, m.CachedInputTokens, m.OutputTokens)
+			t.Errorf("%s: reported %s/%s/%s tokens", name, show(m.InputTokens), show(m.CachedInputTokens),
+				show(m.OutputTokens))
 		}
 	}
 	partial := measure(`{"type":"turn.completed","usage":{"input_tokens":11,"cached_input_tokens":4,"output_tokens":2}}
@@ -198,10 +209,18 @@ func TestDirectResultKeepsMissingProviderUsageUnknown(t *testing.T) {
 `)
 	if partial.InputTokens == nil || *partial.InputTokens != 16 || partial.OutputTokens == nil || *partial.OutputTokens != 3 ||
 		partial.CachedInputTokens != nil {
-		t.Errorf("missing cached input: %v/%v/%v", partial.InputTokens, partial.CachedInputTokens, partial.OutputTokens)
+		t.Errorf("missing cached input: %s/%s/%s", show(partial.InputTokens), show(partial.CachedInputTokens),
+			show(partial.OutputTokens))
 	}
 	zero := measure(`{"type":"turn.completed","usage":{"input_tokens":0,"cached_input_tokens":0,"output_tokens":0}}` + "\n")
 	if zero.InputTokens == nil || *zero.InputTokens != 0 || zero.CachedInputTokens == nil || zero.OutputTokens == nil {
-		t.Errorf("a measured zero became unknown: %v/%v/%v", zero.InputTokens, zero.CachedInputTokens, zero.OutputTokens)
+		t.Errorf("a measured zero became unknown: %s/%s/%s", show(zero.InputTokens), show(zero.CachedInputTokens),
+			show(zero.OutputTokens))
+	}
+	// Review of #1054: cached input known while input is unknown fails Result.Validate.
+	result := DirectResult(item, base, provider, 1, []Usage{ParseCodexUsage([]byte(
+		`{"type":"turn.completed","usage":{"cached_input_tokens":4,"output_tokens":1}}` + "\n"))}, "c0ffee")
+	if problems := result.Validate(); len(problems) > 0 {
+		t.Errorf("missing input: %v", problems)
 	}
 }
