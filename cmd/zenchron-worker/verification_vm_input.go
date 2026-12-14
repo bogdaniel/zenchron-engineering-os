@@ -40,12 +40,13 @@ func writeVMInput(
 	if err := writeTarFile(writer, "manifest.json", encoded); err != nil {
 		return err
 	}
-	if err := writeCandidateArchive(ctx, writer, gitDir, manifest.Commit); err != nil {
-		return fmt.Errorf("archive the candidate: %w", err)
-	}
 	candidateGit, err := candidateGitDirectory(ctx, directory, gitDir, manifest.Commit)
 	if err != nil {
 		return err
+	}
+	// Archive from the worker's own minimal Git directory, so the run's Git directory is never modified.
+	if err := writeCandidateArchive(ctx, writer, candidateGit, manifest.Commit); err != nil {
+		return fmt.Errorf("archive the candidate: %w", err)
 	}
 	if err := writeTarTree(writer, "candidate/.git", candidateGit); err != nil {
 		return fmt.Errorf("pack the candidate's Git directory: %w", err)
@@ -96,7 +97,20 @@ func writeTarFile(writer *tar.Writer, name string, content []byte) error {
 }
 
 // writeCandidateArchive copies `git archive` of the commit under candidate/.
-func writeCandidateArchive(ctx context.Context, writer *tar.Writer, gitDir, commit string) error {
+func writeCandidateArchive(ctx context.Context, writer *tar.Writer, gitDir, commit string) (err error) {
+	// The verified files are the commit's files: the repository's export-ignore and export-subst rules shape
+	// distribution archives, not candidates (#972). info/attributes outranks the tree's .gitattributes.
+	attributes := filepath.Join(gitDir, "info", "attributes")
+	if _, statErr := os.Lstat(attributes); !errors.Is(statErr, fs.ErrNotExist) {
+		return fmt.Errorf("refusing to override existing %s: %v", attributes, statErr)
+	}
+	if err := os.MkdirAll(filepath.Dir(attributes), 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(attributes, []byte("* -export-ignore -export-subst\n"), 0o600); err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, os.Remove(attributes)) }()
 	archive := gitCommand(ctx, "--git-dir="+gitDir, "archive", "--format=tar", commit)
 	stdout, err := archive.StdoutPipe()
 	if err != nil {
