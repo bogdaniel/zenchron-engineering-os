@@ -2,7 +2,9 @@ package chronwarden
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -114,21 +116,35 @@ func TestStdoutOverflowIsRejectedEvenWhenThePrefixParses(t *testing.T) {
 	retro := review(nil, nil)
 	retro.Subject = validFixtures()["retrospective-not-approvable"]
 	head, tail := "chronwarden/1\nrequest req-1\nstatus accepted\nverdict comment\n", "end\n"
-	var body strings.Builder
-	var ids []string
-	for i := 0; len(head)+body.Len()+len(tail)+len("assumption a00000\n") <= maxResponseBytes; i++ {
-		id := fmt.Sprintf("a%05d", i)
-		ids = append(ids, id)
-		body.WriteString("assumption " + id + "\n")
+	// The request bound admits fewer findings than a full response lists, so
+	// each long id is listed three times, and short assumption-only ids fill the rest.
+	assumptionLine := len("assumption \n")
+	perShared := len("blocking \ncontradiction \n") + assumptionLine + 3*maxTokenLength
+	room := maxResponseBytes - len(head) - len(tail)
+	var shared, extra []string
+	for room >= perShared+assumptionLine+6 {
+		shared = append(shared, fmt.Sprintf("a%05d", len(shared))+strings.Repeat("z", maxTokenLength-6))
+		room -= perShared
 	}
-	pad := maxResponseBytes - len(head) - body.Len() - len(tail)
-	last := ids[len(ids)-1]
-	ids[len(ids)-1] = last + strings.Repeat("z", pad)
-	assumptions := strings.TrimSuffix(body.String(), last+"\n") + ids[len(ids)-1] + "\n"
-	for _, id := range ids {
+	for room > 0 {
+		length := min(maxTokenLength, room-assumptionLine)
+		if rest := room - assumptionLine - length; rest > 0 && rest < assumptionLine+6 {
+			length -= assumptionLine + 6
+		}
+		extra = append(extra, fmt.Sprintf("b%05d", len(extra))+strings.Repeat("z", length-6))
+		room -= assumptionLine + length
+	}
+	var body strings.Builder
+	for _, key := range []string{"blocking", "contradiction"} {
+		for _, id := range shared {
+			body.WriteString(key + " " + id + "\n")
+		}
+	}
+	for _, id := range slices.Concat(shared, extra) {
+		body.WriteString("assumption " + id + "\n")
 		retro.Findings = append(retro.Findings, Finding{ID: id, Role: "refutation", Severity: "low", Classification: "external-assumption"})
 	}
-	exact := head + assumptions + tail
+	exact := head + body.String() + tail
 	if len(exact) != maxResponseBytes {
 		t.Fatalf("built %d bytes", len(exact))
 	}
@@ -138,7 +154,54 @@ func TestStdoutOverflowIsRejectedEvenWhenThePrefixParses(t *testing.T) {
 	if got, err := Decide(ctx, overflowing, retro); err == nil {
 		t.Fatalf("accepted a truncated response: verdict %s, %d assumptions", got.Verdict, len(got.Assumptions))
 	}
-	if got, err := Decide(ctx, echo(t, exact, 0), retro); err != nil || len(got.Assumptions) != len(ids) {
+	if got, err := Decide(ctx, echo(t, exact, 0), retro); err != nil || len(got.Assumptions) != len(retro.Findings) {
 		t.Fatalf("exactly at the bound: %d assumptions, %v", len(got.Assumptions), err)
+	}
+}
+
+// reviewOfSize builds a review whose request encodes to exactly size bytes, padding with findings.
+func reviewOfSize(t *testing.T, size int) Review {
+	t.Helper()
+	sized := review(nil, nil)
+	base, err := sized.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	finding := func(id string) Finding {
+		return Finding{ID: id, Role: "refutation", Severity: "low", Classification: "no-counterexample-found"}
+	}
+	line, err := finding("f00000").line()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lineLength := len("finding " + line + "\n")
+	count, pad := (size-len(base))/lineLength, (size-len(base))%lineLength
+	for i := range count {
+		sized.Findings = append(sized.Findings, finding(fmt.Sprintf("f%05d", i)))
+	}
+	sized.Findings[count-1].ID += strings.Repeat("p", pad)
+	return sized
+}
+
+// Review of #1053, point 3: the core accepts at most 64 KiB, so a larger
+// request is refused while encoding, before anything spawns.
+func TestEncodeEnforcesTheRequestBound(t *testing.T) {
+	exact, err := reviewOfSize(t, maxRequestBytes).Encode()
+	if err != nil || len(exact) != maxRequestBytes {
+		t.Fatalf("exactly at the bound: %d bytes, %v", len(exact), err)
+	}
+	over := reviewOfSize(t, maxRequestBytes+1)
+	if data, err := over.Encode(); !errors.Is(err, ErrRequestTooLarge) {
+		t.Fatalf("one byte past the bound: %d bytes, %v", len(data), err)
+	}
+	path, binary := openFake(t)
+	setFake(t, path, "behavior", "accepted")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := Decide(ctx, binary, over); !errors.Is(err, ErrRequestTooLarge) {
+		t.Fatalf("Decide: %v", err)
+	}
+	if ran(path) {
+		t.Fatal("an oversized request reached the core")
 	}
 }

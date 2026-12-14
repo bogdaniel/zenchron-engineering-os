@@ -18,9 +18,14 @@ import (
 	"time"
 )
 
+// ErrRequestTooLarge is returned, before anything runs, for a request the core would refuse as too large.
+var ErrRequestTooLarge = fmt.Errorf("chronwarden: request exceeds %d bytes", maxRequestBytes)
+
 const (
 	protocol = "chronwarden/1"
-	// maxResponseBytes bounds stdout; it matches the core's request limit, which bounds how many ids a decision lists.
+	// maxRequestBytes is the core's request limit; a larger request is refused before anything spawns.
+	maxRequestBytes = 64 << 10
+	// maxResponseBytes bounds stdout; it matches the request limit, which bounds how many ids a decision lists.
 	maxResponseBytes = 64 << 10
 	// maxStderrBytes bounds diagnostics kept for errors.
 	maxStderrBytes = 4 << 10
@@ -106,7 +111,8 @@ func (subject Subject) checkProvenance() error {
 	return nil
 }
 
-// encode renders single-token fields, then pre-validated multi-token lines.
+// encode renders single-token fields, then pre-validated multi-token lines,
+// and refuses the request as soon as it outgrows the core's limit.
 func encode(fields [][2]string, lines []string) ([]byte, error) {
 	var out bytes.Buffer
 	out.WriteString(protocol + "\n")
@@ -117,9 +123,15 @@ func encode(fields [][2]string, lines []string) ([]byte, error) {
 		out.WriteString(field[0] + " " + field[1] + "\n")
 	}
 	for _, line := range lines {
+		if out.Len() > maxRequestBytes {
+			return nil, ErrRequestTooLarge
+		}
 		out.WriteString(line + "\n")
 	}
 	out.WriteString("end\n")
+	if out.Len() > maxRequestBytes {
+		return nil, ErrRequestTooLarge
+	}
 	return out.Bytes(), nil
 }
 
