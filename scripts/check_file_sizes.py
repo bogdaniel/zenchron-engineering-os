@@ -7,7 +7,7 @@ from itertools import islice
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_SUFFIXES = {".go", ".py", ".js", ".jsx", ".ts", ".tsx", ".css", ".html", ".yml", ".yaml"}
+SOURCE_SUFFIXES = {".go", ".py", ".js", ".jsx", ".ts", ".tsx", ".css", ".html", ".yml", ".yaml", ".rs"}
 DEPENDENCY_DIRS = {".git", "node_modules", "vendor"}
 GENERATED_DIRS = {"dist", "coverage", "playwright-report", "test-results"}
 # ponytail: scan 20 header lines; extend if a supported generator emits its marker later.
@@ -45,8 +45,8 @@ def exceptions(paths: list[Path]) -> set[str]:
 def has_generated_header(path: Path) -> bool:
     suffix = path.suffix
     hash_comment = suffix in {".py", ".yaml", ".yml"}
-    slash_comment = suffix in {".go", ".js", ".jsx", ".ts", ".tsx"}
-    block_comment = suffix in {".go", ".js", ".jsx", ".ts", ".tsx", ".css"}
+    slash_comment = suffix in {".go", ".js", ".jsx", ".ts", ".tsx", ".rs"}
+    block_comment = suffix in {".go", ".js", ".jsx", ".ts", ".tsx", ".css", ".rs"}
     html_comment = suffix == ".html"
     lines: list[str] = []
     block_end = ""
