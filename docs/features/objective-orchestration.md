@@ -294,8 +294,11 @@ flowchart LR
   options), and optionally `collaboration_requests` and `state_updates`. The limits are 48 KiB for the block and
   bounded lengths per field; an unknown member rejects the result.
 - Messages are `handoff`, `collaboration_request`, `finding`, `decision_request`, `decision_resolution`, and
-  `state_update`. Each records its sender, recipients, run, attempt, and the commit the worker reported. Messages are
-  never changed or removed.
+  `state_update`. Each records its sender, recipients, run, attempt, and the commit the worker reported. Except for
+  GitHub inline review findings, messages are immutable; an edit or withdrawal updates the existing finding entry.
+- GitHub review findings in the WorkGraph Activity and run details carry an **External review** label, reviewer login,
+  and link to the graph's pull request. Edited inline comments show **Edited**; withdrawn comments show **Withdrawn**.
+  Reviewer text is displayed as plain text, and local Mock mode uses fixture findings without reading Live APIs.
 - A run's context is rebuilt when it is claimed: the objective, the unit's acceptance criteria, the latest handoff of
   each dependency, requests addressed to the unit, findings and decisions since its own latest handoff, and for a
   review the candidate commit and its diff (up to 60 KiB).
@@ -441,7 +444,17 @@ sequenceDiagram
   re-plan. A graph that published a pull request can be cancelled only once it has failed (#992): cancelling then
   records the end and frees the objective for a recovery plan, leaves the pull request untouched for an explicit
   supersession, and is still refused while a publication is in flight; an unfinished published graph cannot be
-  cancelled. Lookups by pull request number (review intake, delegated merge) resolve to the newest run on it, and review
+  cancelled. A recovery keeps the delivery (#992): the recovery plan names the graph it recovers
+  (`recovers_graph_id`, a failed or cancelled graph of the same objective, checked at approval). The new graph carries
+  that graph's unresolved producer findings (each one addressed to a producer after its last handoff, not withdrawn,
+  verbatim, provenance as the first note). Until it publishes its own, it continues the recovered graph's pull request
+  for publication and review. Once a graph continues a pull request, a fresh producer run builds on the delivery head
+  through BuildOn, so its candidate merges with what the pull request shows. Reviews, verification and publication
+  authorization still apply afresh to every new candidate; nothing approved earlier is transferred. A recovery is
+  refused unless its project is the recovered graph's repository and the caller may read that graph and repository,
+  and unless every unresolved finding's producer is still a producer of the plan. A graph is recovered at most once.
+  Missing or unreadable recovery records (the recovered graph, or a delivery run, live or archived) fail the run
+  closed with the reason; they are never read as "no delivery", so no second pull request is opened. Lookups by pull request number (review intake, delegated merge) resolve to the newest run on it, and review
   admission (webhook and `sync-reviews`) checks the pull request's branch against the delivery's branch, so a further
   change request on the updated head is admitted and remediated on the same pull request.
 

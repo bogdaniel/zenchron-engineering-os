@@ -30,6 +30,8 @@ type archivedGraph struct {
 	PlanRevision    int       `json:"plan_revision"`
 	CreatedAt       time.Time `json:"created_at"`
 	PullRequestURLs []string  `json:"pull_request_urls,omitempty"`
+	// RecoversGraphID is the graph this archived one recovered (#992), so a recovery is never taken twice.
+	RecoversGraphID string `json:"recovers_graph_id,omitempty"`
 	// FindingsIndexed marks an entry recorded with its findings; an entry from before this field is read from its
 	// record when a producer's context needs its findings.
 	FindingsIndexed bool             `json:"findings_indexed,omitempty"`
@@ -75,7 +77,8 @@ func (graph *workGraph) archiveEntry() archivedGraph {
 
 func (graph *workGraph) summary() archivedGraph {
 	entry := archivedGraph{ObjectiveID: graph.ObjectiveID, Repository: graph.Repository, Status: graph.Status,
-		PlanRevision: graph.PlanRevision, CreatedAt: graph.CreatedAt}
+		RecoversGraphID: graph.RecoversGraphID,
+		PlanRevision:    graph.PlanRevision, CreatedAt: graph.CreatedAt}
 	for _, unit := range graph.Units {
 		if unit.PullRequestURL != "" && !slices.Contains(entry.PullRequestURLs, unit.PullRequestURL) {
 			entry.PullRequestURLs = append(entry.PullRequestURLs, unit.PullRequestURL)

@@ -151,11 +151,14 @@ type workGraph struct {
 	WorkerName  string `json:"worker_name"`
 	BaseBranch  string `json:"base_branch"`
 	// BaseCommit is the verified base the first root run started from; every later run on BaseBranch starts there.
-	BaseCommit      string         `json:"base_commit,omitempty"`
-	WorkflowID      string         `json:"workflow_id,omitempty"`
-	WorkflowVersion int            `json:"workflow_version,omitempty"`
-	WorkflowMode    string         `json:"workflow_mode,omitempty"`
-	MaxParallel     int            `json:"max_parallel"`
+	BaseCommit      string `json:"base_commit,omitempty"`
+	WorkflowID      string `json:"workflow_id,omitempty"`
+	WorkflowVersion int    `json:"workflow_version,omitempty"`
+	WorkflowMode    string `json:"workflow_mode,omitempty"`
+	MaxParallel     int    `json:"max_parallel"`
+	// RecoversGraphID is the failed or cancelled graph this one recovers (#992); its pull request is this graph's
+	// delivery until this graph publishes one of its own.
+	RecoversGraphID string         `json:"recovers_graph_id,omitempty"`
 	Units           []workUnit     `json:"units"`
 	Messages        []graphMessage `json:"messages"`
 	CreatedBy       string         `json:"created_by,omitempty"`
@@ -256,6 +259,7 @@ func validStoredWorkGraph(graph workGraph) bool {
 	if !validHexID(graph.ObjectiveID) || !validHexID(graph.ProjectID) || !validHexID(graph.WorkerID) ||
 		graph.MaxParallel < 1 || graph.MaxParallel > maxPlanParallel || len(graph.Units) == 0 ||
 		len(graph.Units) > maxPlanUnits || graph.CreatedAt.IsZero() || !validCommitSHA(graph.BaseCommit) ||
+		graph.RecoversGraphID != "" && (!validHexID(graph.RecoversGraphID) || graph.RecoversGraphID == graph.ID) ||
 		!slices.Contains([]string{graphActive, graphBlocked, graphCompleted, graphFailed, graphCancelled}, graph.Status) {
 		return false
 	}

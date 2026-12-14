@@ -216,6 +216,12 @@ flowchart LR
   preference is not among them, the control plane refuses the run before dispatch with the reason, so it never
   starts. A worker that reports nothing, an older release, still refuses an unmet preference itself at
   verification. Verify with `go test ./cmd/zenchron -run TestUnmeetableVerificationPreferenceIsRefusedBeforeDispatch`.
+- An explicit environment (`host_confined` or `isolated_vm`) for a repository whose worker reports **no verify
+  commands** (`verification: missing`) is refused before dispatch with its own reason: nothing would be verified in
+  any environment. This is distinct from a missing capability ("can verify this repository only in: …"). `auto`
+  demands no environment and is not refused for it; an integrating plan is still refused at approval for missing
+  verify commands (#703). Verify with
+  `go test ./cmd/zenchron -run TestExplicitPreferenceForARepositoryWithoutVerifyCommandsIsRefused` (#997).
 - Before any run, `GET /api/v1/verification-settings` returns `effective`: for each checkout the reader may see,
   the preference the saved policy resolves to, the reason, and the refusal a new run would get on that worker, from
   the same rule the claim applies. Settings shows it under each repository. Verify with

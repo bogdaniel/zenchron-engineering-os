@@ -78,6 +78,9 @@ type planProposal struct {
 	Units       []planUnit `json:"units"`
 	// ShapeReason states why the plan needs a larger shape than recommended (#817).
 	ShapeReason string `json:"shape_reason,omitempty"`
+	// RecoversGraphID names the failed or cancelled graph a recovery plan continues (#992): its pull request and its
+	// unresolved producer findings carry over to the graph this plan starts.
+	RecoversGraphID string `json:"recovers_graph_id,omitempty"`
 }
 
 // objectivePlan is one revision of the engineering plan of an objective.

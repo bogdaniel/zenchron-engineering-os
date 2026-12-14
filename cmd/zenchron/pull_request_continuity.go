@@ -85,11 +85,10 @@ func (store *agentRunStore) continuePullRequest(ctx context.Context, item agentR
 // merged, moved to another branch, or showing a commit that is neither the delivery's head nor this candidate (changed
 // outside Zenchron). A refusal never falls back to opening a second pull request.
 func (store *agentRunStore) deliveryPullRequest(ctx context.Context, item agentRun) (gitHubPullRequest, string) {
-	store.mu.Lock()
-	opener, exists := store.items[item.DeliveryRunID]
-	store.mu.Unlock()
+	// #992: the opener may be archived once its graph was recovered; an unreadable record refuses, never reopens.
+	opener, exists, err := store.anyRun(item.DeliveryRunID)
 	owner, repository, isGitHub := githubRepositoryParts(item.Repository)
-	if !exists || opener.PullRequestNumber < 1 || !isGitHub {
+	if err != nil || !exists || opener.PullRequestNumber < 1 || !isGitHub {
 		return gitHubPullRequest{}, "the pull request this candidate continues is no longer known to Zenchron"
 	}
 	pull, err := store.registry.github.pullRequest(ctx, owner, repository, opener.PullRequestNumber)
