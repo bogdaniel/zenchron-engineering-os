@@ -253,6 +253,11 @@ type gitHubAppIdentity struct {
 	RepositoriesComplete bool
 }
 
+// actorLogin is the account GitHub attributes this App's installation-token writes to.
+func (identity gitHubAppIdentity) actorLogin() string {
+	return identity.Slug + "[bot]"
+}
+
 // gitHubIdentityReport is one control-plane identity's readiness. State is available, unavailable, unknown (engineering
 // only, as for its capabilities) or unconfigured. It carries no token, JWT, key path or GitHub response body.
 type gitHubIdentityReport struct {
@@ -272,7 +277,8 @@ type gitHubIdentityReport struct {
 	ConfigureCommand     string             `json:"configure_command"`
 }
 
-// identity reads the App's identity and reachable repositories, cached like the installation.
+// identity reads the App's identity and reachable repositories, cached like the installation. It is the one owner of an
+// App's actor login: reports, review publication and self-feedback refusal all read it here.
 func (auth *gitHubAppAuth) identity(ctx context.Context, client gitHubClient) (gitHubAppIdentity, error) {
 	auth.identityMu.Lock()
 	defer auth.identityMu.Unlock()
@@ -412,7 +418,7 @@ func (report *gitHubIdentityReport) readIdentity(ctx context.Context, client git
 		report.Failures = append(report.Failures, "GitHub could not confirm this App or its repositories: "+identityFailureDetail(err)+".")
 		return
 	}
-	report.ActorLogin, report.Repositories, report.RepositoriesComplete = identity.Slug+"[bot]", identity.Repositories, identity.RepositoriesComplete
+	report.ActorLogin, report.Repositories, report.RepositoriesComplete = identity.actorLogin(), identity.Repositories, identity.RepositoriesComplete
 	if !identity.RepositoriesComplete {
 		return
 	}
