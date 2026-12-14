@@ -22,8 +22,8 @@ const pollInterval = 5 * time.Second
 // api calls a local unauthenticated control plane. Origin equals the base, as a same-origin browser would send.
 type api struct{ base string }
 
-// call sends one request. ctx bounds the whole exchange, the body read included, so a stalled server cannot outlive the
-// benchmark's -timeout (#954).
+// call sends one request. ctx bounds the whole request, the body read included, so a stalled server cannot outlive the
+// benchmark's -timeout (#954). The status is 0 when no complete response was read.
 func (client api) call(ctx context.Context, method, path string, body any, want ...int) (int, []byte, error) {
 	var reader io.Reader
 	if body != nil {
@@ -71,7 +71,8 @@ func governed(args []string) error {
 	producer := flags.String("producer", "", "producer agent profile id")
 	reviewer := flags.String("reviewer", "", "reviewer agent profile id")
 	checkout := flags.String("checkout", "", "the project's checkout holding the integrated candidate")
-	timeout := flags.Duration("timeout", time.Hour, "longest wait for approval and for the work graph")
+	timeout := flags.Duration("timeout", time.Hour, "deadline of the remote exchange: objective, plan, approval, "+
+		"work-graph polling and report (not the hidden acceptance run after it)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -89,14 +90,11 @@ func governed(args []string) error {
 			item.CaseID)
 	}
 	client := api{strings.TrimSuffix(*base, "/")}
+	// ctx bounds only the remote exchange; the hidden acceptance in governedResult runs after it without this deadline.
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
-	var objective struct {
-		ID string `json:"id"`
-	}
-	if err := client.decode(ctx, http.MethodPost, "/api/v1/objectives",
-		map[string]string{"title": "Benchmark " + item.CaseID, "description": item.Task}, &objective,
-		http.StatusCreated); err != nil {
+	objectiveID, err := createObjective(ctx, client, item)
+	if err != nil {
 		return err
 	}
 	var plan struct {
@@ -104,22 +102,19 @@ func governed(args []string) error {
 		Status   string   `json:"status"`
 		Problems []string `json:"problems"`
 	}
-	if err := client.decode(ctx, http.MethodPost, "/api/v1/objectives/"+objective.ID+"/plans", map[string]any{
+	if err := client.decode(ctx, http.MethodPost, "/api/v1/objectives/"+objectiveID+"/plans", map[string]any{
 		"project_id": *project, "plan": item.SingleProducerPlan(*producer, *reviewer)}, &plan,
 		http.StatusCreated); err != nil {
-		return err
+		return fmt.Errorf("objective %s was created and is not cancelled; proposing its plan: %w", objectiveID, err)
 	}
 	if plan.Status != "proposed" {
-		return fmt.Errorf("plan is %s: %s", plan.Status, strings.Join(plan.Problems, "; "))
+		return fmt.Errorf("objective %s plan %d is %s: %s", objectiveID, plan.Revision, plan.Status,
+			strings.Join(plan.Problems, "; "))
 	}
-	approvePath := fmt.Sprintf("/api/v1/objectives/%s/plans/%d/approve", objective.ID, plan.Revision)
+	approvePath := fmt.Sprintf("/api/v1/objectives/%s/plans/%d/approve", objectiveID, plan.Revision)
 	graphID, err := approve(ctx, client, approvePath)
-	if ctx.Err() != nil {
-		return fmt.Errorf("objective %s plan %d was created and may have been approved; check it before rerunning: %w",
-			objective.ID, plan.Revision, err)
-	}
-	if err != nil {
-		return fmt.Errorf("objective %s plan %d: %w", objective.ID, plan.Revision, err)
+	if err := approvalError(ctx, objectiveID, plan.Revision, err); err != nil {
+		return err
 	}
 	graph, err := awaitGraph(ctx, client, graphID)
 	if err != nil {
@@ -130,6 +125,43 @@ func governed(args []string) error {
 		return fmt.Errorf("work graph %s is %s; reading its report: %w", graphID, graph.Status, err)
 	}
 	return governedResult(report, item, graph, *checkout)
+}
+
+// createObjective creates the case's objective and returns its id. When the response is lost or unreadable the
+// objective may still exist, and the error says its id is unknown.
+func createObjective(ctx context.Context, client api, item benchmark.CaseFile) (string, error) {
+	status, data, err := client.call(ctx, http.MethodPost, "/api/v1/objectives",
+		map[string]string{"title": "Benchmark " + item.CaseID, "description": item.Task}, http.StatusCreated)
+	if err != nil && status != 0 {
+		return "", err
+	}
+	var objective struct {
+		ID string `json:"id"`
+	}
+	if err == nil {
+		err = json.Unmarshal(data, &objective)
+	}
+	if err == nil && objective.ID == "" {
+		err = fmt.Errorf("response %s has no id", data)
+	}
+	if err != nil {
+		return "", fmt.Errorf("creating the objective: an objective may exist with an unknown id; check before "+
+			"rerunning: %w", err)
+	}
+	return objective.ID, nil
+}
+
+// approvalError classifies a failed approval: past the deadline the plan may have been approved, otherwise it was
+// refused or failed. A successful approval is never an error, even when the deadline passed just after it.
+func approvalError(ctx context.Context, objectiveID string, revision int, err error) error {
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("objective %s plan %d was created and may have been approved; check it before rerunning: %w",
+			objectiveID, revision, err)
+	}
+	return fmt.Errorf("objective %s plan %d: %w", objectiveID, revision, err)
 }
 
 // approve retries while the control plane answers 202 (the worker is checking the plan's source). A 409 is a refusal
@@ -193,6 +225,7 @@ func awaitGraph(ctx context.Context, client api, graphID string) (finishedGraph,
 }
 
 // governedResult builds the result from the delivery report and runs the hidden tests on the integrated candidate.
+// The acceptance run is not bounded by -timeout (see acceptance for its bounds).
 func governedResult(report []byte, item benchmark.CaseFile, graph finishedGraph, checkout string) error {
 	header, candidate, err := benchmark.GovernedHeader(report, item, graph.BaseCommit)
 	if err != nil {
