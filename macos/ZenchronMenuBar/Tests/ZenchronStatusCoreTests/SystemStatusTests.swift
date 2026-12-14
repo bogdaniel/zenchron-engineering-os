@@ -277,6 +277,23 @@ final class SystemStatusTests: XCTestCase {
         XCTAssertThrowsError(try decodeSystemStatus(data))
     }
 
+    // #1000: partial runs make the usage sums a lower bound; a control plane older than #1000 omits the count.
+    func testDecodesPartialUsageAsALowerBound() throws {
+        let status = { (usage: String) in try decodeSystemStatus(Data("""
+        {"dashboard_url":"http://127.0.0.1:8080/?mode=live","workers":{"online":0,"total":0},
+         "work":{"active_graphs":0,"blocked_graphs":0,"queued_units":0,"running_units":0,
+         "waiting_units":0,"failed_units":0,"open_decisions":0},"usage":\(usage),"update_state":"unknown"}
+        """.utf8)) }
+        let partial = try status(#"{"runs":3,"runs_with_usage":2,"runs_with_partial_usage":1,"runs_with_cost":1,"cost_usd":1.25}"#)
+        XCTAssertEqual(partial.usage?.runsWithPartialUsage, 1)
+        XCTAssertEqual(partial.usage?.isLowerBound, true)
+        let older = try status(#"{"runs":3,"runs_with_usage":2,"runs_with_cost":1,"cost_usd":1.25}"#)
+        XCTAssertNil(older.usage?.runsWithPartialUsage)
+        XCTAssertEqual(older.usage?.isLowerBound, false)
+        XCTAssertThrowsError(try status(#"{"runs":3,"runs_with_usage":1,"runs_with_partial_usage":2,"runs_with_cost":0}"#))
+        XCTAssertThrowsError(try status(#"{"runs":3,"runs_with_usage":1,"runs_with_partial_usage":-1,"runs_with_cost":0}"#))
+    }
+
     func testRejectsUsageCoverageThatExceedsRetainedRunCount() {
         let data = Data("""
         {"dashboard_url":"http://127.0.0.1:8080/?mode=live","workers":{"online":0,"total":0},
