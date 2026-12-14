@@ -70,6 +70,7 @@ func (item agentRun) totalUsage() *workerapi.Usage {
 // mayHaveCalledProvider reports whether an attempt without usage may still have used the provider: it ran the provider
 // phase, or it has no worker-measured phases at all (still running, a lost lease, or a worker older than #276). Only
 // an attempt whose phases show it never reached the provider, such as a publication or an integration, used none.
+// A running attempt has no phases yet, so a run with earlier usage reads as partial until that attempt's result lands.
 func (attempt agentRunAttempt) mayHaveCalledProvider() bool {
 	return len(attempt.Phases) == 0 || slices.ContainsFunc(attempt.Phases, func(phase workerapi.AttemptPhase) bool {
 		return phase.Name == workerapi.PhaseProviderExecution

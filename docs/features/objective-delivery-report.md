@@ -138,7 +138,11 @@ flowchart LR
     reports what it observed with `partial: true`: every count (and cost) is a lower bound, never a total. A run's
     `usage` is partial when any attempt reported partial usage or when an attempt that may have called the provider
     reported none (it ran the provider phase, or has no worker-measured phases: still running, a lost lease, or a
-    worker older than #276); publication and integration attempts never call a provider. A measured zero is complete;
+    worker older than #276); publication and integration attempts never call a provider.
+    This is transient while an attempt runs: it has no phases yet, so a run whose earlier attempt reported usage reads
+    as partial ("at least") until the running attempt's result is recorded. A CLI attempt (Codex, Claude Code) stopped
+    by a timeout or a cancellation marks the usage of its last usage event partial, since the provider may have used
+    more afterwards. A measured zero is complete;
     no observation at all is no `usage`, never zero. Usage is per attempt and replaced only within that attempt
     (a CLI's final usage event, the native harness's per-call sum), and a duplicate result report is refused with 409,
     so nothing is counted twice. The delivery report lists a partial run's unreported part as
