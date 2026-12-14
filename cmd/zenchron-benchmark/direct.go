@@ -81,8 +81,9 @@ func runCodex(dir, task string) (benchmark.Usage, error) {
 }
 
 // acceptance runs the hidden acceptance tests on commit of repository in a scratch clone: gofmt -l, go vet, go test.
-// ponytail: only go test is time-bounded (its default 10-minute limit per test binary); git clone, git checkout,
-// gofmt and go vet run without a deadline. Pass a context to command (exec.CommandContext) if a run ever hangs.
+// ponytail: no deadline of its own; go test's default 10-minute limit bounds only running each test binary (not
+// builds or module downloads, and GOFLAGS=-timeout=0 removes it); git clone, git checkout, gofmt and go vet are
+// unbounded. Pass a context to command (exec.CommandContext) if a run ever hangs.
 func acceptance(repository, commit string, item benchmark.CaseFile) (benchmark.Acceptance, error) {
 	dir, err := os.MkdirTemp("", "zenchron-benchmark-acceptance-")
 	if err != nil {

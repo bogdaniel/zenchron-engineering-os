@@ -106,13 +106,14 @@ Both commands print one result as JSON on stdout; save it under `benchmarks/resu
   only the remote exchange: objective creation, plan proposal, approval, work-graph polling and `GET …/report`, each
   request and body read included. A failure names the objective, plan or work graph known to exist, which the
   benchmark does not cancel; when the objective's creation response is lost or unreadable, the error says an
-  objective may exist with an unknown id. The hidden acceptance below runs after the exchange and is not bounded by
-  `-timeout`.
+  objective may exist with an unknown id, and when the plan proposal's response is, that a proposed plan may exist.
+  The hidden acceptance below runs after the exchange and is not bounded by `-timeout`.
 - Both arms then get the same hidden acceptance: a scratch clone at the candidate commit (the direct repository, or
   the integrated candidate in `-checkout`), the case's hidden tests written in, then `gofmt -l .`, `go vet ./...`,
-  `go test -count=1 ./...`. Only `go test` is time-bounded, by its default 10-minute limit per test binary; the git
-  clone and checkout, `gofmt` and `go vet` have no deadline. It is one criterion: `acceptance_met` is 1 when all
-  pass, else 0 with the output in a note.
+  `go test -count=1 ./...`. None of it has a deadline of the benchmark's own: `go test`'s default 10-minute limit
+  bounds only running each test binary (not building, linking or module downloads, and `GOFLAGS=-timeout=0`
+  removes it); the git clone and checkout, `gofmt` and `go vet` are unbounded. It is one criterion:
+  `acceptance_met` is 1 when all pass, else 0 with the output in a note.
 - Not automated, still manual: the governed arm of two-task cases (requirement change, knowledge reuse; `governed`
   refuses them), the adaptive and parallel governed plans, the provider-failure interruption, and the independent
   final Claude review and its finding counts, escaped defects and supervision time.
