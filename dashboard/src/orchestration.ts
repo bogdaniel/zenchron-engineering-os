@@ -33,6 +33,7 @@ const messageSchema = z.object({
   commit: z.string().optional(), title: z.string().optional(), body: z.string().optional(), notes: list(z.string()),
   file: z.string().optional(), line: z.number().optional(), severity: z.string().optional(),
   resolves: z.string().optional(), by: z.string().optional(), created_at: z.string(),
+  review_comment_revision: z.number().optional(), review_comment_withdrawn: z.boolean().optional(),
 });
 export const workGraphSchema = z.object({
   id: z.string(), objective_id: z.string(), objective_title: z.string(), plan_revision: z.number(),

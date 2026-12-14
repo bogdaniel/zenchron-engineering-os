@@ -106,19 +106,35 @@ function Decision({ graph, request, source }: { graph: WorkGraph; request: Graph
 }
 
 /** Typed messages of a graph, oldest first: who said what to whom about which commit. */
-export function GraphMessages({ messages }: { messages: GraphMessage[] }) {
+export function GraphMessages({ messages, pullRequestURL }: { messages: GraphMessage[]; pullRequestURL?: string }) {
   if (!messages.length) return <p className="work-empty">No handoffs, findings, or decisions yet.</p>;
   return <ol className="work-messages" aria-label="Handoffs, findings, and decisions">{messages.map((message) =>
     <li key={message.id} className={message.type}>
       <span className="work-message-head"><b>{messageLabels[message.type]}</b>
-        <span>{message.type === 'decision_resolution' ? `by ${message.by}` : message.from}
+        <span>{message.type === 'decision_resolution' ? `by ${message.by}` : message.from.startsWith('github:')
+          ? message.from.slice('github:'.length) : message.from}
           {message.to.length > 0 && ` → ${message.to.join(', ')}`}</span>
+        {message.type === 'finding' && message.from.startsWith('github:') && <>
+          <Badge size="xs" variant="light">External review</Badge>
+          {pullRequestURL && <a href={pullRequestURL} target="_blank" rel="noreferrer">Pull request ↗</a>}
+          {message.review_comment_withdrawn ? <em>Withdrawn</em>
+            : (message.review_comment_revision ?? 0) > 1 && <em>Edited</em>}
+        </>}
         {message.commit && <code>{shortCommit(message.commit)}</code>}
         {message.severity && <em>{message.severity}</em>}</span>
       {message.title && <b>{message.title}{message.file && <small> {message.file}{message.line ? `:${message.line}` : ''}</small>}</b>}
-      {message.body && <p>{message.body}</p>}
+      {message.body && <p>{message.type === 'finding' && message.from.startsWith('github:')
+        ? externalReviewText(message.body) : message.body}</p>}
       {message.notes.length > 0 && message.type !== 'decision_request' && <ul>{message.notes.map((note) => <li key={note}>{note}</li>)}</ul>}
     </li>)}</ol>;
+}
+
+function externalReviewText(body: string) {
+  const start = body.indexOf('<<<GitHub review\n');
+  if (start < 0) return body;
+  const textStart = start + '<<<GitHub review\n'.length;
+  const end = body.lastIndexOf('\n>>>');
+  return end < textStart ? body.slice(textStart) : body.slice(textStart, end);
 }
 
 /** One work graph: status, every unit with its state and waiting reason, open decisions, and the messages. */
@@ -163,7 +179,7 @@ export function WorkGraphView({ graph, source, showRunLinks = false }: {
         {section === 'decisions' && (decisions.length
           ? decisions.map((request) => <Decision key={request.id} graph={graph} request={request} source={source} />)
           : <p>No decision waits for a person.</p>)}
-        {section === 'activity' && <GraphMessages messages={graph.messages} />}
+        {section === 'activity' && <GraphMessages messages={graph.messages} pullRequestURL={graphPullRequestURL(graph)} />}
       </div>
     </section>;
   }
@@ -182,8 +198,12 @@ export function WorkGraphView({ graph, source, showRunLinks = false }: {
       {graph.units.map((unit) => <Unit key={unit.key} graph={graph} unit={unit} source={source}
         showRunLinks={showRunLinks} />)}
     </ul>
-    <GraphMessages messages={graph.messages} />
+    <GraphMessages messages={graph.messages} pullRequestURL={graphPullRequestURL(graph)} />
   </section>;
+}
+
+export function graphPullRequestURL(graph: WorkGraph) {
+  return graph.units.find((unit) => unit.kind === 'integrate')?.pull_request_url;
 }
 
 type GraphSection = 'overview' | 'units' | 'decisions' | 'activity';
