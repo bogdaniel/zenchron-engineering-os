@@ -439,6 +439,19 @@ func TestObservationRefusesAChangedRepositoryID(t *testing.T) {
 	}
 }
 
+func TestObservationRefusesAChangedRepositoryIDWithNoOpenPullRequests(t *testing.T) {
+	harness := newObservationHarness(t)
+	harness.setPulls(fakeObservedPull{number: 1, head: sha("b"), target: "main"})
+	harness.tick()
+	harness.withFake(func(fake *observationGitHub) { fake.repoID, fake.pullRepoID = observedGitHubID+1, observedGitHubID+1 })
+	harness.finish(1, "merged")
+	harness.tick()
+	repository, _ := harness.repository()
+	if item := harness.mustItem(1); item.State != "open" || !strings.Contains(repository.LastError, "repository ID") {
+		t.Fatalf("another repository's pull request closed a record: %#v, repository %#v", item, repository)
+	}
+}
+
 func TestObservationBoundsGitHubCallsPerTick(t *testing.T) {
 	harness := newObservationHarness(t)
 	var pulls []fakeObservedPull

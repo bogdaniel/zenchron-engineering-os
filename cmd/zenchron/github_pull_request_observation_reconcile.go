@@ -45,8 +45,7 @@ func (store *pullRequestObservationStore) reconcileRepository(ctx context.Contex
 	}
 	for _, pull := range pulls {
 		if pull.Base.Repo.ID != repository.GitHubID {
-			store.saveRepository(remote, repository.GitHubID, nil, fmt.Errorf(
-				"GitHub reports repository ID %d where %d is pinned; observation refused", pull.Base.Repo.ID, repository.GitHubID))
+			store.saveRepository(remote, repository.GitHubID, nil, repositoryIDMismatch(pull.Base.Repo.ID, repository.GitHubID))
 			return
 		}
 	}
@@ -77,7 +76,7 @@ func (store *pullRequestObservationStore) reconcileRepository(ctx context.Contex
 		}
 	}
 	if problem == nil && complete {
-		problem = store.observeClosures(ctx, tick, owner, name, stored, open, updates)
+		problem = store.observeClosures(ctx, tick, owner, name, repository.GitHubID, stored, open, updates)
 	}
 	if problem == nil && refused > 0 {
 		problem = fmt.Errorf("observation limit of %d pull requests reached; %d open pull requests are not observed",
@@ -157,9 +156,10 @@ func subjectChange(current reviewSubject, pull gitHubPullRequest, base string, p
 }
 
 // observeClosures reads each stored open pull request missing from a complete open list, within the budget, and
-// records it closed or merged. It is never called for an incomplete list, so a closure is never inferred.
+// records it closed or merged. It is never called for an incomplete list, so a closure is never inferred. A pull
+// request of another repository ID stops the repository, as a listed one does, so an empty list cannot skip the pin.
 func (store *pullRequestObservationStore) observeClosures(
-	ctx context.Context, tick *observationTick, owner, name string, stored map[int]pullRequestObservation,
+	ctx context.Context, tick *observationTick, owner, name string, gitHubID int64, stored map[int]pullRequestObservation,
 	open map[int]bool, updates map[int]pullRequestObservation,
 ) error {
 	for _, number := range slices.Sorted(maps.Keys(stored)) {
@@ -179,6 +179,9 @@ func (store *pullRequestObservationStore) observeClosures(
 			updates[number] = item
 			continue
 		}
+		if pull.Base.Repo.ID != gitHubID {
+			return repositoryIDMismatch(pull.Base.Repo.ID, gitHubID)
+		}
 		if pull.State != "closed" {
 			continue
 		}
@@ -190,6 +193,10 @@ func (store *pullRequestObservationStore) observeClosures(
 		updates[number] = item
 	}
 	return nil
+}
+
+func repositoryIDMismatch(reported, pinned int64) error {
+	return fmt.Errorf("GitHub reports repository ID %d where %d is pinned; observation refused", reported, pinned)
 }
 
 // saveRepository applies one repository's observations and its outcome in a single write. In-memory state changes only

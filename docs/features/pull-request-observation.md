@@ -40,7 +40,8 @@ sequenceDiagram
   deleted. Repositories are keyed by lowercase `github.com/owner/name`; two spellings, or two remotes with one GitHub
   ID, are observed once.
 - **Repository identity.** The GitHub repository ID is pinned with `repositoryID()` when the repository enters scope.
-  Every listed pull request must target that ID; otherwise the repository records an error and nothing of it changes.
+  Every listed pull request, and every pull request read to infer a closure, must target that ID; otherwise the
+  repository records an error and no record of it is closed or merged, even when its open list is empty.
   This is trust on first use: it detects a repository later replaced behind the same name, but it does not prove the
   first remote was the repository the product meant.
 - **Subject.** `pullRequestSubject` refuses a missing number or repository ID, an invalid target, and any head, target
