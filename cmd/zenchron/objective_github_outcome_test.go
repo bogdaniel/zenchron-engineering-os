@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -185,5 +186,23 @@ func TestReconciledCreationComparesWithTheSentText(t *testing.T) {
 	if legacy.SyncState != issueTextUnknown || legacy.LastWrittenHash != "" {
 		t.Fatalf("a reservation without a fingerprint reconciled as %q (baseline %q), want unknown", legacy.SyncState,
 			legacy.LastWrittenHash)
+	}
+
+	// Review of #1056: the background reconciler usually finds a lost creation first, and must compare the same way.
+	_, billing, _ := call(http.MethodPost, "/api/v1/objectives", `{"title":"Billing","kind":"task","product_id":"`+productID+`"}`)
+	fake.mu.Lock()
+	fake.loseAnswer = true
+	fake.mu.Unlock()
+	if code, _, _ := call(http.MethodPost, "/api/v1/objectives/"+billing.ID+"/github-issue", create); code != http.StatusBadGateway {
+		t.Fatalf("billing lost answer = %d, want 502", code)
+	}
+	fake.mu.Lock()
+	last := len(fake.issues) - 1
+	fake.issues[last].Body = "New requirement\n" + fake.issues[last].Body
+	fake.mu.Unlock()
+	runs.graphs.objectives.reconcilePendingIssues(context.Background())
+	if linked, _ := runs.graphs.objectives.get(billing.ID); linked.GitHubIssue == nil || linked.GitHubIssue.Pending ||
+		linked.GitHubIssue.SyncState != issueTextConflict || !strings.HasPrefix(linked.GitHubIssue.GitHubBody, "New requirement") {
+		t.Fatalf("background reconciliation of an edited issue = %+v, want a conflict keeping GitHub's text", linked.GitHubIssue)
 	}
 }

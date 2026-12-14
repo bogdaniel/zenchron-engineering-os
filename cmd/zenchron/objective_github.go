@@ -154,14 +154,9 @@ func (store *objectiveStore) linkGitHubIssue(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	link := gitHubIssueLink{Repository: owner + "/" + repository, Number: issue.Number, URL: issue.HTMLURL, Title: issue.Title,
-		State: issue.State, SyncedAt: time.Now().UTC(), CreatedByZenchron: created}
+		State: issue.State, SyncedAt: time.Now().UTC()}
 	if created {
-		link.PublishedRevision = item.GitHubIssue.RequestedRevision
-		link.ConfirmedNotCreatedBy = item.GitHubIssue.ConfirmedNotCreatedBy
-		// The baseline is the text that was sent, never the issue's current text: an edit made on GitHub before a lost
-		// answer is reconciled is a conflict. A reservation from before fingerprints existed has no baseline: unknown.
-		link.LastWrittenHash = item.GitHubIssue.RequestedHash
-		link.observe(issue, link.SyncedAt)
+		link = item.GitHubIssue.createdLink(issue, item.Revision, link.SyncedAt)
 	}
 	status, err = store.recordIssueLink(id, link)
 	if err != nil {
