@@ -1,0 +1,170 @@
+use std::fmt;
+
+const COMMIT_LEN: usize = 40;
+const MAX_REPOSITORY_ID_LEN: usize = 200;
+
+/// A full lowercase 40-character Git object id. Abbreviations are refused: a subject must be exact.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Commit([u8; COMMIT_LEN]);
+
+impl Commit {
+    /// Parses a full commit or tree id.
+    ///
+    /// ```
+    /// use chronwarden_core::Commit;
+    /// assert!(Commit::parse(&"a".repeat(40)).is_ok());
+    /// assert!(Commit::parse("abc1234").is_err());
+    /// ```
+    pub fn parse(text: &str) -> Result<Self, SubjectError> {
+        let bytes: [u8; COMMIT_LEN] = text
+            .as_bytes()
+            .try_into()
+            .map_err(|_| SubjectError::InvalidCommit)?;
+        if !bytes.iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            return Err(SubjectError::InvalidCommit);
+        }
+        Ok(Self(bytes))
+    }
+}
+
+impl fmt::Display for Commit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Only ASCII hex digits are ever stored, so the bytes are valid UTF-8.
+        f.write_str(std::str::from_utf8(&self.0).map_err(|_| fmt::Error)?)
+    }
+}
+
+/// The host's stable repository identity (for GitHub, the numeric repository id), never a mutable owner/name.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RepositoryId(String);
+
+impl RepositoryId {
+    pub fn parse(text: &str) -> Result<Self, SubjectError> {
+        let valid = !text.is_empty()
+            && text.len() <= MAX_REPOSITORY_ID_LEN
+            && text.bytes().all(|b| b.is_ascii_graphic());
+        if !valid {
+            return Err(SubjectError::InvalidRepositoryId);
+        }
+        Ok(Self(text.to_owned()))
+    }
+}
+
+/// Why a subject exists. Each mode is truthful about provenance: only a delivery has a producing run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SubjectMode {
+    /// A Zenchron delivery. The host verified that `run` produced `run_head`.
+    Delivery { run: String, run_head: Commit },
+    /// An open pull request with no originating run (manual, external agent, dependency update).
+    StandalonePullRequest { number: u64 },
+    /// An already-merged revision. It can yield findings, never an approval.
+    Retrospective,
+}
+
+/// An exact, validated review subject.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewSubject {
+    repository: RepositoryId,
+    head: Commit,
+    base: Commit,
+    tree: Commit,
+    mode: SubjectMode,
+}
+
+/// What the host currently observes for the subject's repository, read just before the subject is used.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Observation {
+    pub repository: RepositoryId,
+    pub head: Commit,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubjectError {
+    InvalidCommit,
+    InvalidRepositoryId,
+    EmptyRunId,
+    ZeroPullRequestNumber,
+    /// The producing run's recorded head differs from the subject head: the run did not produce this candidate.
+    ProducerMismatch,
+    WrongRepository,
+    /// The head moved after the subject was resolved.
+    Stale,
+}
+
+impl fmt::Display for SubjectError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::InvalidCommit => "commit must be a full 40-character lowercase hex id",
+            Self::InvalidRepositoryId => "repository id must be 1-200 visible ASCII characters",
+            Self::EmptyRunId => "delivery run id is empty",
+            Self::ZeroPullRequestNumber => "pull request number must be positive",
+            Self::ProducerMismatch => "producing run did not produce the subject head",
+            Self::WrongRepository => "observation is for a different repository",
+            Self::Stale => "subject head is no longer current",
+        })
+    }
+}
+
+impl std::error::Error for SubjectError {}
+
+impl ReviewSubject {
+    pub fn new(
+        repository: RepositoryId,
+        head: Commit,
+        base: Commit,
+        tree: Commit,
+        mode: SubjectMode,
+    ) -> Result<Self, SubjectError> {
+        match &mode {
+            SubjectMode::Delivery { run, .. } if run.is_empty() => {
+                return Err(SubjectError::EmptyRunId);
+            }
+            SubjectMode::Delivery { run_head, .. } if *run_head != head => {
+                return Err(SubjectError::ProducerMismatch);
+            }
+            SubjectMode::StandalonePullRequest { number: 0 } => {
+                return Err(SubjectError::ZeroPullRequestNumber);
+            }
+            _ => {}
+        }
+        Ok(Self {
+            repository,
+            head,
+            base,
+            tree,
+            mode,
+        })
+    }
+
+    /// Fails closed unless the observation is for this repository and still at this exact head.
+    pub fn check_current(&self, observed: &Observation) -> Result<(), SubjectError> {
+        if observed.repository != self.repository {
+            return Err(SubjectError::WrongRepository);
+        }
+        if observed.head != self.head {
+            return Err(SubjectError::Stale);
+        }
+        Ok(())
+    }
+
+    /// Only a live candidate may be approved; a merged revision is reviewed for findings only.
+    pub fn can_be_approved(&self) -> bool {
+        !matches!(self.mode, SubjectMode::Retrospective)
+    }
+
+    pub fn head(&self) -> Commit {
+        self.head
+    }
+
+    pub fn base(&self) -> Commit {
+        self.base
+    }
+
+    pub fn tree(&self) -> Commit {
+        self.tree
+    }
+
+    pub fn mode(&self) -> &SubjectMode {
+        &self.mode
+    }
+}
