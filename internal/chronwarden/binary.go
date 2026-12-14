@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"strings"
 )
 
 // Identity is what a distributed chronwarden binary must be: built for this
@@ -31,12 +32,19 @@ var (
 // before trusting a distributed binary; it runs the binary once, for its
 // version handshake, only after the digest matched.
 func VerifyBinary(ctx context.Context, path string, want Identity) error {
+	// A malformed record could otherwise match a source build reporting "unknown".
+	if !isHex(want.ProductTree, 40) || !isHex(want.SHA256, 64) {
+		return fmt.Errorf("%w: invalid release record %+v", ErrBinaryUntrusted, want)
+	}
 	if host := runtime.GOOS + "/" + runtime.GOARCH; want.Target != host {
 		return fmt.Errorf("%w: built for %q, host is %q", ErrBinaryIncompatible, want.Target, host)
 	}
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
-		return fmt.Errorf("%w: %s (%v)", ErrBinaryMissing, path, err)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrBinaryMissing, err)
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0o100 == 0 {
+		return fmt.Errorf("%w: %s is %s", ErrBinaryMissing, path, info.Mode())
 	}
 	digest, err := fileDigest(path)
 	if err != nil {
@@ -46,19 +54,31 @@ func VerifyBinary(ctx context.Context, path string, want Identity) error {
 		return fmt.Errorf("%w: %s has sha256 %s, want %s", ErrBinaryCorrupted, path, digest, want.SHA256)
 	}
 	stdout, exitCode, stderr, err := run(ctx, path, []string{"version"}, nil)
+	if ctx.Err() != nil {
+		return err // cancelled or timed out: not a verdict on the binary
+	}
 	if err != nil {
-		return fmt.Errorf("%w: %s version: %v", ErrBinaryIncompatible, path, err)
+		return fmt.Errorf("%w: %s version: %w", ErrBinaryIncompatible, path, err)
 	}
 	if exitCode != 0 {
 		return fmt.Errorf("%w: %s version exited %d: %q", ErrBinaryIncompatible, path, exitCode, stderr)
 	}
-	if got := string(stdout); got != protocol+"\nproduct-tree "+want.ProductTree+"\nend\n" {
-		if len(got) < len(protocol)+1 || got[:len(protocol)+1] != protocol+"\n" {
-			return fmt.Errorf("%w: %s does not speak %s: %q", ErrBinaryIncompatible, path, protocol, got)
-		}
-		return fmt.Errorf("%w: %s reports %q, want product tree %s", ErrBinaryUntrusted, path, got, want.ProductTree)
+	lines := strings.Split(string(stdout), "\n")
+	tree, isTreeLine := "", len(lines) == 4
+	if isTreeLine {
+		tree, isTreeLine = strings.CutPrefix(lines[1], "product-tree ")
+	}
+	if !isTreeLine || lines[0] != protocol || lines[2] != "end" || lines[3] != "" {
+		return fmt.Errorf("%w: %s does not speak %s: %q", ErrBinaryIncompatible, path, protocol, stdout)
+	}
+	if tree != want.ProductTree {
+		return fmt.Errorf("%w: %s reports product tree %q, want %s", ErrBinaryUntrusted, path, tree, want.ProductTree)
 	}
 	return nil
+}
+
+func isHex(value string, length int) bool {
+	return len(value) == length && strings.Trim(value, "0123456789abcdef") == ""
 }
 
 func fileDigest(path string) (string, error) {

@@ -172,6 +172,12 @@ func fake(behavior string) int {
 	case "version-unknown":
 		fmt.Print("chronwarden/1\nproduct-tree unknown\nend\n")
 		return 0
+	case "version-garbled":
+		fmt.Print("chronwarden/1\nrequest req-1\nstatus accepted\nend\n")
+		return 0
+	case "version-slow":
+		time.Sleep(30 * time.Second)
+		return 0
 	case "version-v2":
 		fmt.Print("chronwarden/2\nproduct-tree " + fakeTree + "\nend\n")
 		return 0
