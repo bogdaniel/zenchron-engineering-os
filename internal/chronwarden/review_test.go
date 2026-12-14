@@ -32,8 +32,6 @@ func validReviews() map[string]Review {
 	missing.CompletedRoles = []string{"code-reviewer"}
 	none := review(nil, nil)
 	none.RequiredRoles, none.CompletedRoles = nil, nil
-	unknownRole := review(nil, nil)
-	unknownRole.RequiredRoles = []string{"code-reviewer", "oracle"}
 	stale := review(nil, nil)
 	stale.Subject = validFixtures()["stale-head"]
 	carried := []Finding{executedFinding("race", "refutation", "critical", "confirmed", "h1")}
@@ -55,7 +53,6 @@ func validReviews() map[string]Review {
 		"missing-role-inconclusive": missing,
 		"retrospective-comments":    retro,
 		"no-required-roles":         none,
-		"unknown-role":              unknownRole,
 		"stale-subject-rejected":    stale,
 	}
 }
@@ -82,9 +79,18 @@ func TestReviewEncodeRefusesMalformedFindings(t *testing.T) {
 		"receipt without kind": {ID: "x", Role: "refutation", Severity: "high", Classification: "confirmed", Receipt: "r"},
 		"injected id":          {ID: "x high\nfinding y", Role: "refutation", Severity: "high", Classification: "confirmed"},
 		"missing role":         {ID: "x", Severity: "high", Classification: "confirmed"},
+		"unknown role":         {ID: "x", Role: "oracle", Severity: "high", Classification: "confirmed"},
+		"reserved id":          {ID: "-", Role: "refutation", Severity: "high", Classification: "confirmed"},
 	} {
 		if _, err := review([]Finding{finding}, nil).Encode(); err == nil {
 			t.Errorf("%s: encoded", name)
+		}
+	}
+	for _, list := range [][]string{{"code-reviewer,specialist"}, {"-"}, {""}} {
+		bad := review(nil, nil)
+		bad.CompletedRoles = list
+		if _, err := bad.Encode(); err == nil {
+			t.Errorf("role list %q encoded", list)
 		}
 	}
 }
@@ -120,13 +126,23 @@ func TestEveryDecisionFixtureParses(t *testing.T) {
 func TestParseDecisionFailsClosed(t *testing.T) {
 	head := "chronwarden/1\nrequest req-1\nstatus accepted\n"
 	for name, body := range map[string]string{
-		"no verdict":          "",
-		"unknown verdict":     "verdict merge\n",
-		"verdict not first":   "blocking a\nverdict approve\n",
-		"groups out of order": "verdict request-changes\nassumption a\nblocking b\n",
-		"unknown key":         "verdict approve\napprovable yes\n",
-		"blank value":         "verdict approve\nblocking \n",
-		"code on accept":      "verdict approve\ncode x\n",
+		"no verdict":                 "",
+		"unknown verdict":            "verdict merge\n",
+		"verdict not first":          "blocking a\nverdict approve\n",
+		"groups out of order":        "verdict request-changes\nassumption a\nblocking b\n",
+		"unknown key":                "verdict approve\napprovable yes\n",
+		"blank value":                "verdict approve\nblocking \n",
+		"code on accept":             "verdict approve\ncode x\n",
+		"approve with blocker":       "verdict approve\nblocking x\n",
+		"approve with contradiction": "verdict approve\ncontradiction x\n",
+		"approve with missing role":  "verdict approve\nmissing-role refutation\n",
+		"unknown missing role":       "verdict inconclusive\nmissing-role oracle\n",
+		"unsorted ids":               "verdict request-changes\nblocking b\nblocking a\n",
+		"duplicate ids":              "verdict request-changes\nblocking a\nblocking a\n",
+		"roles out of core order":    "verdict inconclusive\nmissing-role independent-test\nmissing-role refutation\n",
+		"inconclusive without role":  "verdict inconclusive\n",
+		"escalate without conflict":  "verdict escalate\n",
+		"changes without blocker":    "verdict request-changes\n",
 	} {
 		if got, err := ParseDecision([]byte(head+body+"end\n"), "req-1"); err == nil {
 			t.Errorf("%s: parsed %+v", name, got)

@@ -48,9 +48,15 @@ func (review Review) Encode() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	fields = append(fields,
-		[2]string{"required-roles", roleList(review.RequiredRoles)},
-		[2]string{"completed-roles", roleList(review.CompletedRoles)},
+	required, err := roleList(review.RequiredRoles)
+	if err != nil {
+		return nil, err
+	}
+	completed, err := roleList(review.CompletedRoles)
+	if err != nil {
+		return nil, err
+	}
+	fields = append(fields, [2]string{"required-roles", required}, [2]string{"completed-roles", completed},
 		[2]string{"unknown-blocks-at", review.UnknownBlocksAt})
 	var lines []string
 	for _, group := range []struct {
@@ -68,17 +74,27 @@ func (review Review) Encode() ([]byte, error) {
 	return encode(fields, lines)
 }
 
-// roleList joins roles with commas; "-" is the empty list. An empty or
-// comma-bearing role makes the joined token invalid for the core.
-func roleList(roles []string) string {
-	if len(roles) == 0 {
-		return "-"
+// roles are the protocol's role names, in the core's order (which orders missing-role lines).
+var roles = []string{"code-reviewer", "refutation", "independent-test", "specialist"}
+
+// roleList joins known roles with commas; "-" is the empty list.
+func roleList(list []string) (string, error) {
+	for _, role := range list {
+		if !slices.Contains(roles, role) {
+			return "", fmt.Errorf("chronwarden: unknown role %q", role)
+		}
 	}
-	return strings.Join(roles, ",")
+	if len(list) == 0 {
+		return "-", nil
+	}
+	return strings.Join(list, ","), nil
 }
 
 func (finding Finding) line() (string, error) {
 	kind, receipt := finding.EvidenceKind, finding.Receipt
+	if finding.ID == "-" || !slices.Contains(roles, finding.Role) {
+		return "", fmt.Errorf("chronwarden: finding %q has a reserved id or unknown role", finding.ID)
+	}
 	if (kind == "") != (receipt == "") {
 		return "", fmt.Errorf("chronwarden: finding %q needs both an evidence kind and a receipt, or neither", finding.ID)
 	}
@@ -120,13 +136,47 @@ func ParseDecision(data []byte, request string) (Decision, error) {
 	for _, line := range body[1:] {
 		key, value, ok := strings.Cut(line, " ")
 		next := slices.Index(decisionLists, key)
-		if !ok || next < group || !validToken(value) {
+		if !ok || next < group || !validToken(value) || key == "missing-role" && !slices.Contains(roles, value) {
 			return Decision{}, fmt.Errorf("chronwarden: malformed decision line %q", line)
 		}
 		group = next
 		*targets[group] = append(*targets[group], value)
 	}
+	if !decision.consistent() {
+		return Decision{}, fmt.Errorf("chronwarden: decision %+v is not one the core can produce", decision)
+	}
 	return decision, nil
+}
+
+// consistent mirrors the core's verdict precedence and ordering, so a buggy or
+// substituted binary cannot approve while listing blockers.
+func (decision Decision) consistent() bool {
+	roleOrder := func(a, b string) int { return slices.Index(roles, a) - slices.Index(roles, b) }
+	ordered := isStrictlyIncreasing(decision.Blocking, strings.Compare) &&
+		isStrictlyIncreasing(decision.Contradictions, strings.Compare) &&
+		isStrictlyIncreasing(decision.MissingRoles, roleOrder) &&
+		isStrictlyIncreasing(decision.Assumptions, strings.Compare)
+	blocking, contradicted, missing := len(decision.Blocking) > 0, len(decision.Contradictions) > 0, len(decision.MissingRoles) > 0
+	switch decision.Verdict {
+	case "approve":
+		return ordered && !blocking && !contradicted && !missing
+	case "request-changes":
+		return ordered && blocking
+	case "escalate":
+		return ordered && !blocking && contradicted
+	case "inconclusive":
+		return ordered && !blocking && !contradicted && missing
+	}
+	return ordered // comment: a merged revision may list anything
+}
+
+func isStrictlyIncreasing(values []string, compare func(a, b string) int) bool {
+	for i := 1; i < len(values); i++ {
+		if compare(values[i-1], values[i]) >= 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // Decide runs "binary review decide" once, under the same bounds and

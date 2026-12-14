@@ -383,15 +383,20 @@ fn evidence(kind: &str, receipt: &str) -> Result<Option<Evidence>, Failure> {
 }
 
 fn finding(value: &str) -> Result<Finding, Failure> {
+    let invalid = |_| Failure::Protocol("invalid-finding");
     let tokens: Vec<&str> = value.split(' ').collect();
     let [id, role_text, severity_text, class, kind, receipt] = tokens[..] else {
         return Err(Failure::Protocol("invalid-finding"));
     };
+    // "-" means "none" elsewhere in the protocol, so it cannot name a finding.
+    if id == "-" {
+        return Err(Failure::Protocol("invalid-finding"));
+    }
     Ok(Finding {
         id: id.to_owned(),
-        role: role(role_text)?,
-        severity: severity(severity_text)?,
-        claimed: classification(class)?,
+        role: role(role_text).map_err(invalid)?,
+        severity: severity(severity_text).map_err(invalid)?,
+        claimed: classification(class).map_err(invalid)?,
         evidence: evidence(kind, receipt)?,
     })
 }

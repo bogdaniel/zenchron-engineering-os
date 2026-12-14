@@ -37,7 +37,9 @@ receipts before sending them. Finding errors return `invalid-finding`.
 
 An accepted response replaces `approvable` with `verdict approve|request-changes|comment|inconclusive|escalate`,
 followed by zero or more lines, in this order: `blocking <id>`, `contradiction <id>`, `missing-role <role>` and
-`assumption <id>`. Only `approve` permits approval. The rules are in `crates/chronwarden-core/src/review.rs`.
+`assumption <id>`. Only `approve` permits approval. The rules are in `crates/chronwarden-core/src/review.rs`. A re-executed disproof clears
+unproven reports of the same id whatever their severity, and a confirmed `low` defect does not block. The finding id `-`
+is reserved.
 
 ## Response
 

@@ -38,7 +38,7 @@ fn every_subject_check_fixture_produces_its_golden_response() {
 #[test]
 fn every_review_decide_fixture_produces_its_golden_response() {
     let checked = check_directory("review-decide", decide_review);
-    assert!(checked >= 12, "only {checked} fixtures found");
+    assert!(checked >= 14, "only {checked} fixtures found");
 }
 
 #[test]
