@@ -105,34 +105,64 @@ func (item CaseFile) WriteHiddenTests(dir string) error {
 	return nil
 }
 
-// Usage is the token usage summed over Codex CLI turn.completed events. Turns is how many events were summed.
+// Usage is the token usage summed over Codex CLI turn.completed events. A counter is nil when any turn did not
+// report it, or when no turn completed: a missing measurement is unknown, never zero (#955). Turns is how many
+// turn.completed events were read.
 type Usage struct {
-	InputTokens, CachedInputTokens, OutputTokens int64
+	InputTokens, CachedInputTokens, OutputTokens *int64
 	Turns                                        int
 }
 
+// addMeasured adds value to *total, and makes the total unknown for good once a turn does not report the counter.
+func addMeasured(total **int64, value *int64) {
+	if *total == nil {
+		return
+	}
+	if value == nil {
+		*total = nil
+		return
+	}
+	sum := **total + *value
+	*total = &sum
+}
+
 // ParseCodexUsage sums the usage of every turn.completed event of codex exec --json output. Lines that are not JSON
-// (Codex prints some diagnostics) are skipped.
+// (Codex prints some diagnostics) are skipped. A turn that started but never completed makes every counter unknown.
 func ParseCodexUsage(jsonl []byte) Usage {
-	var usage Usage
+	zero := func() *int64 { return new(int64) }
+	usage := Usage{InputTokens: zero(), CachedInputTokens: zero(), OutputTokens: zero()}
+	started := 0
 	scanner := bufio.NewScanner(bytes.NewReader(jsonl))
 	scanner.Buffer(make([]byte, 0, 1<<20), 64<<20)
 	for scanner.Scan() {
 		var event struct {
 			Type  string `json:"type"`
-			Usage struct {
-				InputTokens       int64 `json:"input_tokens"`
-				CachedInputTokens int64 `json:"cached_input_tokens"`
-				OutputTokens      int64 `json:"output_tokens"`
+			Usage *struct {
+				InputTokens       *int64 `json:"input_tokens"`
+				CachedInputTokens *int64 `json:"cached_input_tokens"`
+				OutputTokens      *int64 `json:"output_tokens"`
 			} `json:"usage"`
 		}
-		if json.Unmarshal(scanner.Bytes(), &event) != nil || event.Type != "turn.completed" {
+		if json.Unmarshal(scanner.Bytes(), &event) != nil {
 			continue
 		}
-		usage.InputTokens += event.Usage.InputTokens
-		usage.CachedInputTokens += event.Usage.CachedInputTokens
-		usage.OutputTokens += event.Usage.OutputTokens
+		if event.Type == "turn.started" {
+			started++
+		}
+		if event.Type != "turn.completed" {
+			continue
+		}
 		usage.Turns++
+		if event.Usage == nil {
+			usage.InputTokens, usage.CachedInputTokens, usage.OutputTokens = nil, nil, nil
+			continue
+		}
+		addMeasured(&usage.InputTokens, event.Usage.InputTokens)
+		addMeasured(&usage.CachedInputTokens, event.Usage.CachedInputTokens)
+		addMeasured(&usage.OutputTokens, event.Usage.OutputTokens)
+	}
+	if usage.Turns == 0 || started > usage.Turns {
+		usage.InputTokens, usage.CachedInputTokens, usage.OutputTokens = nil, nil, nil
 	}
 	return usage
 }
@@ -190,18 +220,18 @@ func DirectResult(item CaseFile, base string, provider Provider, seconds float64
 	result.Measurements = Measurements{WallClockSeconds: &seconds, AgentRuns: &agentRuns, MaxConcurrency: &concurrency,
 		ReviewRounds: &reviews}
 	result.Notes = append(result.Notes, "cost not reported by Codex CLI", "no review inside the direct arm")
-	var total Usage
+	zero := func() *int64 { return new(int64) }
+	total := Usage{InputTokens: zero(), CachedInputTokens: zero(), OutputTokens: zero()}
 	for _, run := range runs {
-		if run.Turns == 0 {
-			result.Notes = append(result.Notes, "a codex run reported no turn.completed usage; tokens left unknown")
-			return result
-		}
-		total.InputTokens += run.InputTokens
-		total.CachedInputTokens += run.CachedInputTokens
-		total.OutputTokens += run.OutputTokens
+		addMeasured(&total.InputTokens, run.InputTokens)
+		addMeasured(&total.CachedInputTokens, run.CachedInputTokens)
+		addMeasured(&total.OutputTokens, run.OutputTokens)
 	}
-	result.Measurements.InputTokens = &total.InputTokens
-	result.Measurements.CachedInputTokens = &total.CachedInputTokens
-	result.Measurements.OutputTokens = &total.OutputTokens
+	if total.InputTokens == nil || total.CachedInputTokens == nil || total.OutputTokens == nil {
+		result.Notes = append(result.Notes, "a codex run did not report every token counter; those counters left unknown")
+	}
+	result.Measurements.InputTokens = total.InputTokens
+	result.Measurements.CachedInputTokens = total.CachedInputTokens
+	result.Measurements.OutputTokens = total.OutputTokens
 	return result
 }

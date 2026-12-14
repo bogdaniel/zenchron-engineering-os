@@ -88,8 +88,8 @@ Both commands print one result as JSON on stdout; save it under `benchmarks/resu
   `go run ./cmd/zenchron-benchmark direct -case benchmarks/cases-v1/<case>.json -fixture benchmarks/fixtures/shop-v1 -work <empty dir>`.
   It copies the fixture into a fresh git repository and commits it (the base), runs
   `codex exec --json --sandbox workspace-write --skip-git-repo-check "<task> Follow AGENTS.md. Run go vet ./... and go test ./... before finishing."`
-  with stdin closed, times it, sums `turn.completed` usage (input, cached input, output tokens; unknown when a run
-  reported none), and commits the agent's changes. Protocol by case file: one `task` is one run;
+  with stdin closed, times it, sums `turn.completed` usage (input, cached input, output tokens; each counter is
+  unknown when any turn omits it, a turn's usage is null, or a started turn never completes), and commits the agent's changes. Protocol by case file: one `task` is one run;
   `initial_task` then `changed_task` run in the same repository and both are measured (requirement change);
   `first_task` and `second_task` run in two fresh repositories and only the second is measured (knowledge reuse).
 - Governed arm, automated for single-producer cases only:
