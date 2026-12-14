@@ -232,3 +232,103 @@ func TestConcurrentRestoreAndCheckoutDeletionNeverBothProceed(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckoutDeletionEnforcesSupportedCommitContract(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		head string
+		want int
+	}{
+		{name: "empty head (unborn branch)", head: "", want: http.StatusConflict},
+		{name: "64-hex sha256 head", head: strings.Repeat("a", 64), want: http.StatusConflict},
+		{name: "uppercase 40-hex head", head: strings.Repeat("A", 40), want: http.StatusConflict},
+		{name: "valid 40-hex sha1 head", head: deletionHead, want: http.StatusCreated},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newDeletionFixture(t, true)
+			f.store.onlineProject = func(id string) (projectRecord, bool) {
+				return projectRecord{
+					ID: id, Name: "shop", WorkerID: testWorkerID, WorkerName: "Mac",
+					GitRemote: "github.com/alice/shop", Head: tc.head,
+				}, id == deletionProjectID
+			}
+			response := f.request("shop")
+			if response.Code != tc.want {
+				t.Fatalf("create with head %q = HTTP %d (%s), want %d", tc.head, response.Code, response.Body.String(), tc.want)
+			}
+			commands, err := f.store.deletions(testWorkerID, nil)
+			if err != nil {
+				t.Fatalf("deletions() error = %v", err)
+			}
+			if tc.want != http.StatusCreated {
+				if len(commands) != 0 {
+					t.Fatalf("dispatched commands for unsupported head %q: %#v", tc.head, commands)
+				}
+				if f.store.isReserved(deletionProjectID) {
+					t.Fatalf("project reserved for unsupported head %q", tc.head)
+				}
+				if len(f.store.items) != 0 {
+					t.Fatalf("saved deletion for unsupported head %q: %#v", tc.head, f.store.items)
+				}
+				return
+			}
+			if len(commands) != 1 || commands[0].Head != tc.head {
+				t.Fatalf("commands = %#v, want 1 command with head %q", commands, tc.head)
+			}
+		})
+	}
+
+	// Legacy records persisted by older versions (empty or 64-hex head) must still reopen cleanly,
+	// refuse locally at dispatch without sending a command, release the reservation, and refuse retry.
+	for _, tc := range []struct {
+		name string
+		head string
+	}{
+		{name: "legacy persisted empty head", head: ""},
+		{name: "legacy persisted 64-hex head", head: strings.Repeat("b", 64)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newDeletionFixture(t, true)
+			legacyID := strings.Repeat("9", 32)
+			f.store.items[legacyID] = checkoutDeletion{
+				ID: legacyID, ProductID: deletionProductID, ProjectID: deletionProjectID,
+				ProjectName: "shop", WorkerID: testWorkerID, WorkerName: "Mac",
+				Remote: "github.com/alice/shop", Head: tc.head,
+				State: checkoutDeletionPending, CreatedBy: "alice", CreatedAt: time.Now().UTC(),
+			}
+			if err := f.store.persistLocked(); err != nil {
+				t.Fatal(err)
+			}
+			reopened, err := openCheckoutDeletionStore(f.store.path)
+			if err != nil {
+				t.Fatalf("openCheckoutDeletionStore(legacy) error = %v", err)
+			}
+			reopened.products = f.products
+			reopened.activeRun = func(string) bool { return false }
+			f.store = reopened
+			f.mux = http.NewServeMux()
+			f.mux.HandleFunc("POST /deletions/{id}/retry", reopened.retry)
+
+			commands, err := reopened.deletions(testWorkerID, nil)
+			if err != nil {
+				t.Fatalf("deletions() error = %v", err)
+			}
+			if len(commands) != 0 {
+				t.Fatalf("dispatched legacy invalid-head command: %#v", commands)
+			}
+			got := reopened.items[legacyID]
+			if got.State != checkoutDeletionRefused || !strings.Contains(got.Error, "nothing was sent") {
+				t.Fatalf("legacy deletion after dispatch = %#v, want refused locally", got)
+			}
+			if reopened.isReserved(deletionProjectID) {
+				t.Fatal("reservation was not released after refusing legacy invalid-head deletion")
+			}
+			if r := f.post("/deletions/"+legacyID+"/retry", ""); r.Code != http.StatusConflict {
+				t.Fatalf("retry legacy invalid-head deletion = HTTP %d (%s), want 409", r.Code, r.Body.String())
+			}
+			if reopened.isReserved(deletionProjectID) {
+				t.Fatal("retry re-reserved legacy invalid-head deletion")
+			}
+		})
+	}
+}
