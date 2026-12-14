@@ -164,10 +164,11 @@ func TestGitHubIssuesAndPullRequestsUseRemoteAndKeepDistinct(t *testing.T) {
 				t.Errorf("review request method/content type = %s / %q", r.Method, r.Header.Get("Content-Type"))
 			}
 			var review struct {
-				Body  string `json:"body"`
-				Event string `json:"event"`
+				CommitID string `json:"commit_id"`
+				Body     string `json:"body"`
+				Event    string `json:"event"`
 			}
-			if err := json.NewDecoder(r.Body).Decode(&review); err != nil ||
+			if err := json.NewDecoder(r.Body).Decode(&review); err != nil || review.CommitID != testPullRequestHead ||
 				review.Body != "Please fix the retry behavior." || review.Event != "REQUEST_CHANGES" {
 				t.Errorf("submitted review = %#v, decode error %v", review, err)
 			}
@@ -288,7 +289,7 @@ func TestGitHubIssuesAndPullRequestsUseRemoteAndKeepDistinct(t *testing.T) {
 	}
 
 	response, err = http.Post(server.URL+"/api/v1/projects/project/pull-requests/12/reviews", "application/json",
-		strings.NewReader(`{"body":"Please fix the retry behavior.","event":"REQUEST_CHANGES"}`))
+		strings.NewReader(`{"body":"Please fix the retry behavior.","event":"REQUEST_CHANGES","head_sha":"`+testPullRequestHead+`"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -544,8 +545,12 @@ func TestGitHubReviewFeedbackReturnsToAgentRun(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer test-token" {
 			t.Errorf("GitHub authorization was not set")
 		}
+		if r.Method == http.MethodGet && r.URL.Path == "/user" {
+			_, _ = w.Write([]byte(`{"login":"zenchron-bot"}`))
+			return
+		}
 		if r.Method == http.MethodGet {
-			_, _ = w.Write([]byte(`{"number":23,"title":"Agent change","state":"open","html_url":"https://github.com/acme/platform/pull/23","head":{"ref":"` + providerBranch + `"},"base":{"ref":"main"}}`))
+			_, _ = w.Write([]byte(`{"number":23,"title":"Agent change","state":"open","html_url":"https://github.com/acme/platform/pull/23","user":{"login":"zenchron-bot"},"head":{"ref":"` + providerBranch + `","sha":"` + testPullRequestHead + `"},"base":{"ref":"main"}}`))
 			return
 		}
 		var review struct {
@@ -583,7 +588,7 @@ func TestGitHubReviewFeedbackReturnsToAgentRun(t *testing.T) {
 	callReview := func(event, body string) map[string]any {
 		t.Helper()
 		request := httptest.NewRequest(http.MethodPost, "/api/v1/projects/"+testProjectID+"/pull-requests/23/reviews",
-			strings.NewReader(`{"body":"`+body+`","event":"`+event+`"}`))
+			strings.NewReader(`{"body":"`+body+`","event":"`+event+`","head_sha":"`+testPullRequestHead+`"}`))
 		request.RemoteAddr = "127.0.0.1:12345"
 		request.Header.Set("Content-Type", "application/json")
 		request.SetPathValue("id", testProjectID)
@@ -607,7 +612,7 @@ func TestGitHubReviewFeedbackReturnsToAgentRun(t *testing.T) {
 	changes := callReview("REQUEST_CHANGES", "Update the response to keep it backward compatible.")
 	item := store.items[runID]
 	if changes["agent_run_linked"] != true || changes["agent_run_queued"] != true ||
-		changes["github_request_changes_recorded_as_comment"] != true || item.Status != "queued" ||
+		changes["published_as"] != "COMMENT" || item.Status != "queued" ||
 		len(item.ReviewComments) != 2 || !item.ReviewComments[1].RequestChanges {
 		t.Fatalf("GitHub change request sync = %#v, run = %#v", changes, item)
 	}
@@ -640,7 +645,7 @@ func TestGitHubPullRequestReview422ExplainsProviderRejection(t *testing.T) {
 	t.Setenv("ZENCHRON_GITHUB_TOKEN", "test-token")
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
-			_, _ = w.Write([]byte(`{"number":23}`))
+			_, _ = w.Write([]byte(`{"number":23,"user":{"login":"maya"},"head":{"sha":"` + testPullRequestHead + `"}}`))
 			return
 		}
 		w.WriteHeader(http.StatusUnprocessableEntity)
@@ -650,7 +655,7 @@ func TestGitHubPullRequestReview422ExplainsProviderRejection(t *testing.T) {
 	registry.github.apiURL = provider.URL
 	registry.projects["worker:project"] = projectRecord{ID: testProjectID, GitRemote: "github.com/acme/platform"}
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/projects/"+testProjectID+"/pull-requests/23/reviews",
-		strings.NewReader(`{"body":"Please update the PR","event":"REQUEST_CHANGES"}`))
+		strings.NewReader(`{"body":"Please update the PR","event":"REQUEST_CHANGES","head_sha":"`+testPullRequestHead+`"}`))
 	request.RemoteAddr = "127.0.0.1:12345"
 	request.Header.Set("Content-Type", "application/json")
 	request.SetPathValue("id", testProjectID)
@@ -676,11 +681,11 @@ func TestGitHubPullRequestReviewRequiresTokenAndValidEvent(t *testing.T) {
 		remoteAddr  string
 		wantStatus  int
 	}{
-		{name: "missing token", path: "/api/v1/projects/project/pull-requests/12/reviews", body: `{"body":"Review body","event":"COMMENT"}`, contentType: "application/json", wantStatus: http.StatusServiceUnavailable},
+		{name: "missing token", path: "/api/v1/projects/project/pull-requests/12/reviews", body: `{"body":"Review body","event":"COMMENT","head_sha":"` + testPullRequestHead + `"}`, contentType: "application/json", wantStatus: http.StatusServiceUnavailable},
 		{name: "invalid event", path: "/api/v1/projects/project/pull-requests/12/reviews", body: `{"body":"Review body","event":"APPROVE"}`, contentType: "application/json", wantStatus: http.StatusBadRequest},
-		{name: "invalid number", path: "/api/v1/projects/project/pull-requests/0/reviews", body: `{"body":"Review body","event":"COMMENT"}`, contentType: "application/json", wantStatus: http.StatusBadRequest},
-		{name: "non-loopback client", path: "/api/v1/projects/project/pull-requests/12/reviews", body: `{"body":"Review body","event":"COMMENT"}`, contentType: "application/json", remoteAddr: "192.0.2.8:4321", wantStatus: http.StatusForbidden},
-		{name: "non-JSON content type", path: "/api/v1/projects/project/pull-requests/12/reviews", body: `{"body":"Review body","event":"COMMENT"}`, contentType: "text/plain", wantStatus: http.StatusUnsupportedMediaType},
+		{name: "invalid number", path: "/api/v1/projects/project/pull-requests/0/reviews", body: `{"body":"Review body","event":"COMMENT","head_sha":"` + testPullRequestHead + `"}`, contentType: "application/json", wantStatus: http.StatusBadRequest},
+		{name: "non-loopback client", path: "/api/v1/projects/project/pull-requests/12/reviews", body: `{"body":"Review body","event":"COMMENT","head_sha":"` + testPullRequestHead + `"}`, contentType: "application/json", remoteAddr: "192.0.2.8:4321", wantStatus: http.StatusForbidden},
+		{name: "non-JSON content type", path: "/api/v1/projects/project/pull-requests/12/reviews", body: `{"body":"Review body","event":"COMMENT","head_sha":"` + testPullRequestHead + `"}`, contentType: "text/plain", wantStatus: http.StatusUnsupportedMediaType},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodPost, test.path, strings.NewReader(test.body))

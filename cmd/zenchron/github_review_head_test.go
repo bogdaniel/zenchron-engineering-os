@@ -1,0 +1,152 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+)
+
+type reviewHeadProvider struct {
+	mu      sync.Mutex
+	head    string
+	author  string
+	actor   string
+	reject  map[string]bool
+	reviews []map[string]string
+}
+
+func (provider *reviewHeadProvider) serve(t *testing.T) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		provider.mu.Lock()
+		defer provider.mu.Unlock()
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/platform/pulls/23":
+			_ = json.NewEncoder(w).Encode(map[string]any{"number": 23, "state": "open",
+				"user": map[string]string{"login": provider.author}, "head": map[string]string{"sha": provider.head}})
+		case r.Method == http.MethodGet && r.URL.Path == "/user":
+			_ = json.NewEncoder(w).Encode(map[string]string{"login": provider.actor})
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/platform/pulls/23/reviews":
+			var review map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&review); err != nil {
+				t.Errorf("review payload: %v", err)
+			}
+			provider.reviews = append(provider.reviews, review)
+			if provider.reject[review["event"]] {
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				return
+			}
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			t.Errorf("unexpected GitHub request %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func reviewHeadRegistry(t *testing.T, provider *reviewHeadProvider) *workerRegistry {
+	t.Helper()
+	t.Setenv("ZENCHRON_GITHUB_TOKEN", "test-token")
+	registry := newWorkerRegistry()
+	registry.github.apiURL = provider.serve(t).URL
+	registry.projects["worker:project"] = projectRecord{ID: testProjectID, GitRemote: "github.com/acme/platform"}
+	return registry
+}
+
+func submitReviewForHead(t *testing.T, registry *workerRegistry, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/projects/"+testProjectID+"/pull-requests/23/reviews",
+		strings.NewReader(body))
+	request.RemoteAddr = "127.0.0.1:12345"
+	request.Header.Set("Content-Type", "application/json")
+	request.SetPathValue("id", testProjectID)
+	request.SetPathValue("number", "23")
+	response := httptest.NewRecorder()
+	registry.reviewGitHubPullRequest(response, request)
+	return response
+}
+
+func TestReviewGitHubPullRequestBindsExactHead(t *testing.T) {
+	provider := &reviewHeadProvider{head: testPullRequestHead, author: "maya", actor: "operator"}
+	registry := reviewHeadRegistry(t, provider)
+
+	response := submitReviewForHead(t, registry,
+		`{"body":"Please fix the retry.","event":"REQUEST_CHANGES","head_sha":"`+strings.ToUpper(testPullRequestHead)+`"}`)
+	if response.Code != http.StatusOK {
+		t.Fatalf("review on the current head returned HTTP %d: %s", response.Code, response.Body.String())
+	}
+	var result map[string]any
+	if err := json.NewDecoder(response.Body).Decode(&result); err != nil || result["published_as"] != "REQUEST_CHANGES" {
+		t.Fatalf("review result = %#v, decode error %v", result, err)
+	}
+	if len(provider.reviews) != 1 || provider.reviews[0]["commit_id"] != testPullRequestHead ||
+		provider.reviews[0]["event"] != "REQUEST_CHANGES" || provider.reviews[0]["body"] != "Please fix the retry." {
+		t.Fatalf("GitHub review payloads = %#v, want one bound to %s", provider.reviews, testPullRequestHead)
+	}
+
+	provider.head = strings.Repeat("b", 40)
+	response = submitReviewForHead(t, registry,
+		`{"body":"Stale review.","event":"COMMENT","head_sha":"`+testPullRequestHead+`"}`)
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "head changed") {
+		t.Fatalf("review on a moved head returned HTTP %d: %s", response.Code, response.Body.String())
+	}
+	if len(provider.reviews) != 1 {
+		t.Fatalf("a moved head still posted a review: %#v", provider.reviews)
+	}
+
+	for _, body := range []string{`{"body":"Old dashboard.","event":"COMMENT"}`,
+		`{"body":"Short head.","event":"COMMENT","head_sha":"0123456"}`} {
+		response = submitReviewForHead(t, registry, body)
+		if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "head_sha") {
+			t.Fatalf("review %s returned HTTP %d: %s", body, response.Code, response.Body.String())
+		}
+	}
+	if len(provider.reviews) != 1 {
+		t.Fatalf("an unbound review was posted: %#v", provider.reviews)
+	}
+}
+
+func TestReviewGitHubPullRequestReportsSelfChangeRequestAsComment(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		author     string
+		wantStatus int
+		wantEvents []string
+	}{
+		{name: "publishing identity authored the pull request", author: "Zenchron-Bot", wantStatus: http.StatusOK,
+			wantEvents: []string{"REQUEST_CHANGES", "COMMENT"}},
+		{name: "someone else authored the pull request", author: "maya", wantStatus: http.StatusBadGateway,
+			wantEvents: []string{"REQUEST_CHANGES"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			provider := &reviewHeadProvider{head: testPullRequestHead, author: test.author, actor: "zenchron-bot",
+				reject: map[string]bool{"REQUEST_CHANGES": true}}
+			registry := reviewHeadRegistry(t, provider)
+			response := submitReviewForHead(t, registry,
+				`{"body":"Please fix the retry.","event":"REQUEST_CHANGES","head_sha":"`+testPullRequestHead+`"}`)
+			if response.Code != test.wantStatus {
+				t.Fatalf("review returned HTTP %d: %s", response.Code, response.Body.String())
+			}
+			if len(provider.reviews) != len(test.wantEvents) {
+				t.Fatalf("GitHub reviews = %#v, want events %v", provider.reviews, test.wantEvents)
+			}
+			for index, review := range provider.reviews {
+				if review["event"] != test.wantEvents[index] || review["commit_id"] != testPullRequestHead {
+					t.Fatalf("GitHub review %d = %#v, want %s on %s", index, review, test.wantEvents[index], testPullRequestHead)
+				}
+			}
+			if test.wantStatus != http.StatusOK {
+				return
+			}
+			var result map[string]any
+			if err := json.NewDecoder(response.Body).Decode(&result); err != nil || result["published_as"] != "COMMENT" {
+				t.Fatalf("self change request result = %#v, decode error %v", result, err)
+			}
+		})
+	}
+}
