@@ -72,19 +72,9 @@ func configureManagedGitHubApp(home string, args []string) error {
 			return err
 		}
 	}
-	roleEnvironment, configured, err := normalizeManagedGitHubAppEnvironment(home, values)
-	if err != nil || !configured {
-		return errors.New("GitHub App settings could not be validated; no managed configuration was changed")
-	}
-	appEnvironment, err := savedManagedGitHubAppEnvironment()
+	appEnvironment, err := mergeConfiguredGitHubAppRole(home, values)
 	if err != nil {
-		return errors.New("saved GitHub App settings could not be read; no managed configuration was changed")
-	}
-	for key, value := range roleEnvironment {
-		appEnvironment[key] = value
-	}
-	if err := validateGitHubAppRoles(func(key string) string { return appEnvironment[key] }); err != nil {
-		return fmt.Errorf("GitHub App settings were not changed: %w", err)
+		return err
 	}
 	configuredAt := time.Now().UTC()
 	changed, err := persistManagedGitHubAppEnvironment(home, appEnvironment)
