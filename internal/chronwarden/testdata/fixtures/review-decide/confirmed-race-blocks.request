@@ -16,6 +16,6 @@ required-roles code-reviewer,refutation,independent-test
 completed-roles code-reviewer,refutation,independent-test
 unknown-blocks-at high
 defect-blocks-at medium
-finding race refutation high confirmed execution r1
-finding race code-reviewer high unverified - -
+finding race refutation high confirmed execution r1 race-repro
+finding race code-reviewer high unverified - - -
 end

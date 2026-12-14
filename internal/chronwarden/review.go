@@ -11,6 +11,8 @@ import (
 // Finding is one admitted finding. Role, Severity and Classification use the
 // protocol's names (for example "refutation", "high", "confirmed").
 // EvidenceKind is "execution", "static-proof" or empty with an empty Receipt.
+// Check names the protected check (reproduction or oracle) that execution
+// evidence re-ran; it is set exactly when EvidenceKind is "execution".
 type Finding struct {
 	ID             string
 	Role           string
@@ -18,6 +20,7 @@ type Finding struct {
 	Classification string
 	EvidenceKind   string
 	Receipt        string
+	Check          string
 }
 
 // Review is a review-decide request: a current subject plus admitted
@@ -101,10 +104,17 @@ func (finding Finding) line() (string, error) {
 	if (kind == "") != (receipt == "") {
 		return "", fmt.Errorf("chronwarden: finding %q needs both an evidence kind and a receipt, or neither", finding.ID)
 	}
+	if (kind == "execution") != (finding.Check != "") {
+		return "", fmt.Errorf("chronwarden: finding %q needs a check exactly when its evidence is execution", finding.ID)
+	}
+	check := finding.Check
 	if kind == "" {
 		kind, receipt = "-", "-"
 	}
-	tokens := []string{finding.ID, finding.Role, finding.Severity, finding.Classification, kind, receipt}
+	if check == "" {
+		check = "-"
+	}
+	tokens := []string{finding.ID, finding.Role, finding.Severity, finding.Classification, kind, receipt, check}
 	if slices.ContainsFunc(tokens, func(token string) bool { return !validToken(token) }) {
 		return "", fmt.Errorf("chronwarden: finding %q has an invalid token", finding.ID)
 	}
@@ -160,13 +170,15 @@ func (decision Decision) consistent() bool {
 		isStrictlyIncreasing(decision.MissingRoles, roleOrder) &&
 		isStrictlyIncreasing(decision.Assumptions, strings.Compare)
 	blocking, contradicted, missing := len(decision.Blocking) > 0, len(decision.Contradictions) > 0, len(decision.MissingRoles) > 0
+	// A contested carried obligation is listed as both blocking and contradiction, and escalates.
+	contestedCarry := slices.ContainsFunc(decision.Contradictions, func(id string) bool { return slices.Contains(decision.Blocking, id) })
 	switch decision.Verdict {
 	case "approve":
 		return ordered && !blocking && !contradicted && !missing
 	case "request-changes":
-		return ordered && blocking
+		return ordered && blocking && !contestedCarry
 	case "escalate":
-		return ordered && !blocking && contradicted
+		return ordered && contradicted && (!blocking || contestedCarry)
 	case "inconclusive":
 		return ordered && !blocking && !contradicted && missing
 	}
@@ -242,15 +254,34 @@ func (review Review) admits(decision Decision) error {
 	return nil
 }
 
-// clears reports whether this head sent an execution-backed disproof of id
-// that no current finding contests: the only thing that may clear a carried
-// obligation. A confirmed claim counts only with execution evidence and a
-// proven one with any evidence, as in the core.
+// clears reports whether this head sent execution-backed disproofs of id that
+// re-ran every protected check its carried records name (any, when they name
+// none) and that no current finding contests: the only thing that may clear a
+// carried obligation. A confirmed claim contests only with execution evidence
+// and a proven one with any evidence, as in the core.
 func (review Review) clears(id string) bool {
-	has := func(class, kind string) bool {
+	var checks []string
+	for _, carried := range review.Carried {
+		if carried.ID == id && carried.Check != "" {
+			checks = append(checks, carried.Check)
+		}
+	}
+	disproves := func(check string) bool {
 		return slices.ContainsFunc(review.Findings, func(f Finding) bool {
-			return f.ID == id && f.Classification == class && (kind == "" && f.EvidenceKind != "" || f.EvidenceKind == kind)
+			return f.ID == id && f.Classification == "disproven" && f.EvidenceKind == "execution" && (check == "" || f.Check == check)
 		})
 	}
-	return has("disproven", "execution") && !has("confirmed", "execution") && !has("proven", "")
+	if !disproves("") {
+		return false
+	}
+	for _, check := range checks {
+		if !disproves(check) {
+			return false
+		}
+	}
+	contested := slices.ContainsFunc(review.Findings, func(f Finding) bool {
+		return f.ID == id && (f.Classification == "confirmed" && f.EvidenceKind == "execution" ||
+			f.Classification == "proven" && f.EvidenceKind != "")
+	})
+	return !contested
 }

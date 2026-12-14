@@ -16,5 +16,5 @@ required-roles code-reviewer,refutation,independent-test
 completed-roles code-reviewer,refutation,independent-test
 unknown-blocks-at critical
 defect-blocks-at medium
-carried leak code-reviewer high unverified - -
+carried leak code-reviewer high unverified - - -
 end

@@ -78,7 +78,7 @@ func TestDecideRejectsVerdictsTheRequestForbids(t *testing.T) {
 	retro.Subject = validFixtures()["retrospective-not-approvable"]
 	missing := review(nil, nil)
 	missing.CompletedRoles = []string{"code-reviewer"}
-	race := []Finding{executedFinding("race", "refutation", "high", "confirmed", "r1")}
+	race := []Finding{executedFinding("race", "refutation", "high", "confirmed", "r1", "race-repro")}
 	carried := []Finding{{ID: "leak", Role: "code-reviewer", Severity: "high", Classification: "unverified"}}
 	for name, test := range map[string]struct {
 		review Review
@@ -94,15 +94,20 @@ func TestDecideRejectsVerdictsTheRequestForbids(t *testing.T) {
 		"assumption never sent":            {retro, "verdict comment\nassumption ghost\n"},
 		"carried blocker silently dropped": {review(nil, carried), "verdict approve\n"},
 		"contested disproof clears a carried obligation": {review([]Finding{
-			executedFinding("leak", "refutation", "high", "confirmed", "h2a"),
-			executedFinding("leak", "independent-test", "high", "disproven", "h2b"),
+			executedFinding("leak", "refutation", "high", "confirmed", "h2a", "leak-repro"),
+			executedFinding("leak", "independent-test", "high", "disproven", "h2b", "leak-repro"),
 		}, carried), "verdict escalate\ncontradiction leak\n"},
 	} {
 		if got, err := decideWith(t, test.review, test.body); err == nil {
 			t.Errorf("%s: accepted %+v", name, got)
 		}
 	}
-	reverified := review([]Finding{executedFinding("leak", "independent-test", "high", "disproven", "h2")}, carried)
+	wrongCheck := review([]Finding{executedFinding("leak", "independent-test", "high", "disproven", "h2", "unit-tests")},
+		[]Finding{executedFinding("leak", "refutation", "high", "confirmed", "h1", "leak-repro")})
+	if got, err := decideWith(t, wrongCheck, "verdict approve\n"); err == nil {
+		t.Errorf("a disproof of another check cleared a carried obligation: %+v", got)
+	}
+	reverified := review([]Finding{executedFinding("leak", "independent-test", "high", "disproven", "h2", "leak-repro")}, carried)
 	if got, err := decideWith(t, reverified, "verdict approve\n"); err != nil || got.Verdict != "approve" {
 		t.Errorf("re-executed disproof: %+v, %v", got, err)
 	}

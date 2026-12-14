@@ -16,6 +16,6 @@ required-roles code-reviewer,refutation,independent-test
 completed-roles code-reviewer,refutation,independent-test
 unknown-blocks-at high
 defect-blocks-at medium
-finding clamp code-reviewer medium confirmed execution a
-finding clamp refutation medium disproven execution b
+finding clamp code-reviewer medium confirmed execution a clamp-repro
+finding clamp refutation medium disproven execution b clamp-repro
 end

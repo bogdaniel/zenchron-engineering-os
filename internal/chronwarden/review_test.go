@@ -17,14 +17,15 @@ func review(findings, carried []Finding) Review {
 		UnknownBlocksAt: "high", DefectBlocksAt: "medium", Findings: findings, Carried: carried}
 }
 
-func executedFinding(id, role, severity, class, receipt string) Finding {
-	return Finding{ID: id, Role: role, Severity: severity, Classification: class, EvidenceKind: "execution", Receipt: receipt}
+func executedFinding(id, role, severity, class, receipt, check string) Finding {
+	return Finding{ID: id, Role: role, Severity: severity, Classification: class, EvidenceKind: "execution", Receipt: receipt,
+		Check: check}
 }
 
 // validReviews are the shared review-decide fixtures the Go encoder can produce.
 func validReviews() map[string]Review {
 	retro := review([]Finding{
-		executedFinding("race", "refutation", "high", "confirmed", "r"),
+		executedFinding("race", "refutation", "high", "confirmed", "r", "race-repro"),
 		{ID: "api", Role: "refutation", Severity: "medium", Classification: "external-assumption"},
 	}, nil)
 	retro.Subject = validFixtures()["retrospective-not-approvable"]
@@ -34,35 +35,42 @@ func validReviews() map[string]Review {
 	none.RequiredRoles, none.CompletedRoles = nil, nil
 	stale := review(nil, nil)
 	stale.Subject = validFixtures()["stale-head"]
-	carried := []Finding{executedFinding("race", "refutation", "critical", "confirmed", "h1")}
+	carried := []Finding{executedFinding("race", "refutation", "critical", "confirmed", "h1", "race-repro")}
 	raised := review(nil, []Finding{{ID: "leak", Role: "code-reviewer", Severity: "high", Classification: "unverified"}})
 	raised.UnknownBlocksAt = "critical"
+	lowDefect := review([]Finding{executedFinding("typo", "refutation", "low", "confirmed", "r1", "typo-repro")}, nil)
+	lowDefect.DefectBlocksAt = "low"
 	return map[string]Review{
 		"clean-approve": review([]Finding{{ID: "n1", Role: "refutation", Severity: "low",
 			Classification: "no-counterexample-found"}}, nil),
 		"confirmed-race-blocks": review([]Finding{
-			executedFinding("race", "refutation", "high", "confirmed", "r1"),
+			executedFinding("race", "refutation", "high", "confirmed", "r1", "race-repro"),
 			{ID: "race", Role: "code-reviewer", Severity: "high", Classification: "unverified"},
 		}, nil),
 		"carried-blocker-survives": review([]Finding{{ID: "race", Role: "code-reviewer", Severity: "low",
 			Classification: "disproven", EvidenceKind: "static-proof", Receipt: "p"}}, carried),
 		"carried-blocker-reverified": review([]Finding{
-			executedFinding("race", "independent-test", "high", "disproven", "h2")}, carried),
+			executedFinding("race", "independent-test", "high", "disproven", "h2", "race-repro")}, carried),
 		"contradiction-escalates": review([]Finding{
-			executedFinding("clamp", "code-reviewer", "medium", "confirmed", "a"),
-			executedFinding("clamp", "refutation", "medium", "disproven", "b"),
+			executedFinding("clamp", "code-reviewer", "medium", "confirmed", "a", "clamp-repro"),
+			executedFinding("clamp", "refutation", "medium", "disproven", "b", "clamp-repro"),
 		}, nil),
 		"missing-role-inconclusive":                    missing,
 		"carried-obligation-survives-raised-threshold": raised,
 		"carried-stale-disproof-still-blocks": review(nil, []Finding{
-			executedFinding("race", "independent-test", "high", "disproven", "h2b")}),
+			executedFinding("race", "independent-test", "high", "disproven", "h2b", "race-repro")}),
 		"carried-contradiction-still-blocks": review([]Finding{
-			executedFinding("race", "refutation", "high", "confirmed", "h2a"),
-			executedFinding("race", "independent-test", "high", "disproven", "h2b"),
+			executedFinding("race", "refutation", "high", "confirmed", "h2a", "race-repro"),
+			executedFinding("race", "independent-test", "high", "disproven", "h2b", "race-repro"),
 		}, carried),
-		"retrospective-comments": retro,
-		"no-required-roles":      none,
-		"stale-subject-rejected": stale,
+		"carried-cleared-by-optional-specialist": review([]Finding{
+			executedFinding("race", "specialist", "high", "disproven", "s1", "race-repro")}, carried),
+		"carried-wrong-check-still-blocks": review([]Finding{
+			executedFinding("race", "independent-test", "high", "disproven", "h2", "unit-tests")}, carried),
+		"confirmed-low-blocks-at-low": lowDefect,
+		"retrospective-comments":      retro,
+		"no-required-roles":           none,
+		"stale-subject-rejected":      stale,
 	}
 }
 
@@ -90,6 +98,11 @@ func TestReviewEncodeRefusesMalformedFindings(t *testing.T) {
 		"missing role":         {ID: "x", Severity: "high", Classification: "confirmed"},
 		"unknown role":         {ID: "x", Role: "oracle", Severity: "high", Classification: "confirmed"},
 		"reserved id":          {ID: "-", Role: "refutation", Severity: "high", Classification: "confirmed"},
+		"execution without check": {ID: "x", Role: "refutation", Severity: "high", Classification: "confirmed",
+			EvidenceKind: "execution", Receipt: "r1"},
+		"static proof with check": {ID: "x", Role: "refutation", Severity: "high", Classification: "proven",
+			EvidenceKind: "static-proof", Receipt: "p1", Check: "race-repro"},
+		"check without evidence": {ID: "x", Role: "refutation", Severity: "high", Classification: "unverified", Check: "c"},
 	} {
 		if _, err := review([]Finding{finding}, nil).Encode(); err == nil {
 			t.Errorf("%s: encoded", name)
@@ -135,23 +148,25 @@ func TestEveryDecisionFixtureParses(t *testing.T) {
 func TestParseDecisionFailsClosed(t *testing.T) {
 	head := "chronwarden/1\nrequest req-1\nstatus accepted\n"
 	for name, body := range map[string]string{
-		"no verdict":                 "",
-		"unknown verdict":            "verdict merge\n",
-		"verdict not first":          "blocking a\nverdict approve\n",
-		"groups out of order":        "verdict request-changes\nassumption a\nblocking b\n",
-		"unknown key":                "verdict approve\napprovable yes\n",
-		"blank value":                "verdict approve\nblocking \n",
-		"code on accept":             "verdict approve\ncode x\n",
-		"approve with blocker":       "verdict approve\nblocking x\n",
-		"approve with contradiction": "verdict approve\ncontradiction x\n",
-		"approve with missing role":  "verdict approve\nmissing-role refutation\n",
-		"unknown missing role":       "verdict inconclusive\nmissing-role oracle\n",
-		"unsorted ids":               "verdict request-changes\nblocking b\nblocking a\n",
-		"duplicate ids":              "verdict request-changes\nblocking a\nblocking a\n",
-		"roles out of core order":    "verdict inconclusive\nmissing-role independent-test\nmissing-role refutation\n",
-		"inconclusive without role":  "verdict inconclusive\n",
-		"escalate without conflict":  "verdict escalate\n",
-		"changes without blocker":    "verdict request-changes\n",
+		"no verdict":                    "",
+		"unknown verdict":               "verdict merge\n",
+		"verdict not first":             "blocking a\nverdict approve\n",
+		"groups out of order":           "verdict request-changes\nassumption a\nblocking b\n",
+		"unknown key":                   "verdict approve\napprovable yes\n",
+		"blank value":                   "verdict approve\nblocking \n",
+		"code on accept":                "verdict approve\ncode x\n",
+		"approve with blocker":          "verdict approve\nblocking x\n",
+		"approve with contradiction":    "verdict approve\ncontradiction x\n",
+		"approve with missing role":     "verdict approve\nmissing-role refutation\n",
+		"unknown missing role":          "verdict inconclusive\nmissing-role oracle\n",
+		"unsorted ids":                  "verdict request-changes\nblocking b\nblocking a\n",
+		"duplicate ids":                 "verdict request-changes\nblocking a\nblocking a\n",
+		"roles out of core order":       "verdict inconclusive\nmissing-role independent-test\nmissing-role refutation\n",
+		"inconclusive without role":     "verdict inconclusive\n",
+		"escalate without conflict":     "verdict escalate\n",
+		"changes without blocker":       "verdict request-changes\n",
+		"contested carry not escalated": "verdict request-changes\nblocking a\ncontradiction a\n",
+		"escalate with plain blocker":   "verdict escalate\nblocking a\ncontradiction b\n",
 	} {
 		if got, err := ParseDecision([]byte(head+body+"end\n"), "req-1"); err == nil {
 			t.Errorf("%s: parsed %+v", name, got)

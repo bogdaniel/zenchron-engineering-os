@@ -16,5 +16,5 @@ required-roles code-reviewer,refutation,independent-test
 completed-roles code-reviewer,refutation,independent-test
 unknown-blocks-at high
 defect-blocks-at medium
-finding n1 refutation low no-counterexample-found - -
+finding n1 refutation low no-counterexample-found - - -
 end
