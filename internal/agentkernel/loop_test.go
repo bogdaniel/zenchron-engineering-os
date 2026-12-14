@@ -3,6 +3,7 @@ package agentkernel_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -205,5 +206,60 @@ func TestRunReportsTurnsAndToolCalls(t *testing.T) {
 		*events[0].Usage.Input != 100 || events[1].Kind != kernel.EventTool || events[1].Tool != "read_file" ||
 		events[2].Kind != kernel.EventTurn || events[2].Text != "Done." {
 		t.Fatalf("events = %+v", events)
+	}
+}
+
+// #1001: a model that repeats the same call and gets the same answer is not progressing; the loop ends it with evidence
+// instead of spending every remaining turn.
+func TestRunEndsARepetitionWithoutProgress(t *testing.T) {
+	writeTool := kernel.ToolSpec{Name: "write_file", Description: "Write a file.",
+		InputSchema: json.RawMessage(`{"type":"object"}`)}
+	write := kernel.ToolCall{ID: "w", Name: "write_file", Arguments: json.RawMessage(`{"path":"a.go","content":"x"}`)}
+	steps := make([]scripted.Step, 0, kernel.NoProgressRepeats+1)
+	for range kernel.NoProgressRepeats + 1 {
+		steps = append(steps, reply("Writing.", kernel.StopToolUse, write))
+	}
+	e := &executor{result: kernel.ToolResult{Status: kernel.ToolOK, Output: "wrote 1 byte"}}
+	result := kernel.Run(context.Background(), scripted.New(steps...), binding, prompt, []kernel.ToolSpec{writeTool}, e,
+		kernel.Limits{MaxIterations: 20, MaxRetries: 1, MaxOutputTokens: 500}, nil)
+	if result.Outcome != kernel.OutcomeNoProgress || result.ToolCalls != kernel.NoProgressRepeats ||
+		len(e.calls) != kernel.NoProgressRepeats || !strings.Contains(result.Detail, "write_file") ||
+		!strings.Contains(result.Detail, fmt.Sprint(kernel.NoProgressRepeats)) {
+		t.Fatalf("result = %+v, executed %d", result, len(e.calls))
+	}
+	// The partial work stays: usage of every turn and the whole transcript, the last tool result included.
+	if *result.Usage.Input != int64(100*kernel.NoProgressRepeats) ||
+		result.Transcript[len(result.Transcript)-1].Content != "wrote 1 byte" {
+		t.Fatalf("usage %+v, transcript %+v", result.Usage, result.Transcript)
+	}
+}
+
+// Polling is progress while its answer changes, and so is a write whose result differs.
+func TestRunContinuesARepeatedCallWhoseResultChanges(t *testing.T) {
+	steps := []scripted.Step{}
+	for range 2 * kernel.NoProgressRepeats {
+		steps = append(steps, reply("", kernel.StopToolUse, read))
+	}
+	steps = append(steps, reply("Done.", kernel.StopEnd))
+	e := ok()
+	e.onCall = func() { e.result.Output = fmt.Sprintf("line %d", len(e.calls)) }
+	result := kernel.Run(context.Background(), scripted.New(steps...), binding, prompt, tools, e,
+		kernel.Limits{MaxIterations: 30, MaxRetries: 1, MaxOutputTokens: 500}, nil)
+	if result.Outcome != kernel.OutcomeCompleted || result.ToolCalls != 2*kernel.NoProgressRepeats {
+		t.Fatalf("result = %+v", result)
+	}
+}
+
+// Reads interleaved with edits are not a repetition, even when each answer is the same as last time.
+func TestRunContinuesInterleavedCalls(t *testing.T) {
+	other := kernel.ToolCall{ID: "2", Name: "read_file", Arguments: json.RawMessage(`{"path":"b.go"}`)}
+	calls := []kernel.ToolCall{}
+	for range 2 * kernel.NoProgressRepeats {
+		calls = append(calls, read, other)
+	}
+	result := kernel.Run(context.Background(), scripted.New(reply("", kernel.StopToolUse, calls...),
+		reply("Done.", kernel.StopEnd)), binding, prompt, tools, ok(), limits, nil)
+	if result.Outcome != kernel.OutcomeCompleted || result.ToolCalls != len(calls) {
+		t.Fatalf("result = %+v", result)
 	}
 }
