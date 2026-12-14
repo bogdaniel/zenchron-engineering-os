@@ -5,10 +5,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"go/build"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // CaseFile is one benchmarks/cases-v1 case: its task text, or the two tasks of a two-step protocol, and the hidden
@@ -39,15 +42,36 @@ func ReadCaseFile(name string) (CaseFile, error) {
 	if item.CaseID == "" || item.CorpusVersion == "" || len(item.HiddenTests) == 0 {
 		return item, fmt.Errorf("%s: needs case_id, corpus_version and hidden_acceptance_tests", name)
 	}
-	for file := range item.HiddenTests {
+	for file, content := range item.HiddenTests {
 		if !filepath.IsLocal(file) {
 			return item, fmt.Errorf("%s: hidden test path %q is not repository-relative", name, file)
+		}
+		if !isSelectedGoTest(file, content) {
+			return item, fmt.Errorf("%s: hidden test %q would be ignored by go test ./... (#970)", name, file)
 		}
 	}
 	if len(item.DirectSteps()) == 0 {
 		return item, fmt.Errorf("%s: no task", name)
 	}
 	return item, nil
+}
+
+// isSelectedGoTest reports whether go test ./... on this host compiles the file: a _test.go name the toolchain
+// matches (no _ or . prefix, no other GOOS/GOARCH suffix, build constraints satisfied) in a directory it walks.
+func isSelectedGoTest(file, content string) bool {
+	file = filepath.ToSlash(file)
+	for _, element := range strings.Split(path.Dir(file), "/") {
+		if element != "." && (strings.HasPrefix(element, "_") || strings.HasPrefix(element, ".") || element == "testdata") {
+			return false
+		}
+	}
+	if !strings.HasSuffix(file, "_test.go") {
+		return false
+	}
+	context := build.Default
+	context.OpenFile = func(string) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(content)), nil }
+	matched, err := context.MatchFile(path.Dir(file), path.Base(file))
+	return err == nil && matched
 }
 
 // DirectStep is one agent run of the direct arm. Fresh starts it in a new repository; Measured counts it.

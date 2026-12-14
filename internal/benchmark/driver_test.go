@@ -167,3 +167,34 @@ func TestWriteHiddenTestsStaysInsideTheCheckout(t *testing.T) {
 		t.Fatalf("files escaped the checkout: %v", entries)
 	}
 }
+
+// #970: a hidden test the Go toolchain would ignore is refused before any provider work.
+func TestReadCaseFileRefusesHiddenTestsGoWouldIgnore(t *testing.T) {
+	body := "package pricing\n\nimport \"testing\"\n\nfunc TestHidden(t *testing.T) {}\n"
+	for name, test := range map[string]struct {
+		file, content string
+		valid         bool
+	}{
+		"normal":            {"pricing/hidden_acceptance_test.go", body, true},
+		"underscore prefix": {"pricing/_hidden_acceptance_test.go", body, false},
+		"dot prefix":        {"pricing/.hidden_acceptance_test.go", body, false},
+		"not a test file":   {"pricing/hidden_acceptance.go", body, false},
+		"other GOOS":        {"pricing/hidden_plan9_test.go", body, false},
+		"build constraint":  {"pricing/hidden_acceptance_test.go", "//go:build ignore\n\n" + body, false},
+		"underscore dir":    {"_pricing/hidden_acceptance_test.go", body, false},
+		"testdata dir":      {"pricing/testdata/hidden_acceptance_test.go", body, false},
+	} {
+		data, err := json.Marshal(map[string]any{"case_id": "c", "corpus_version": "v1", "task": "t",
+			"hidden_acceptance_tests": map[string]string{test.file: test.content}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "case.json")
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadCaseFile(path); (err == nil) != test.valid {
+			t.Errorf("%s: err = %v, want valid %v", name, err, test.valid)
+		}
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -96,6 +97,9 @@ func acceptance(repository, commit string, item benchmark.CaseFile) (benchmark.A
 	if err := item.WriteHiddenTests(dir); err != nil {
 		return benchmark.Acceptance{}, err
 	}
+	if err := requireHiddenTestsSelected(dir, item); err != nil {
+		return benchmark.Acceptance{}, err
+	}
 	output, err := command(dir, "gofmt", "-l", ".")
 	if err != nil || len(strings.TrimSpace(string(output))) > 0 {
 		return benchmark.Acceptance{Output: "gofmt -l: " + string(output)}, nil
@@ -106,6 +110,24 @@ func acceptance(repository, commit string, item benchmark.CaseFile) (benchmark.A
 		}
 	}
 	return benchmark.Acceptance{Passed: true}, nil
+}
+
+// requireHiddenTestsSelected asks the toolchain which test files go test ./... compiles and fails when a hidden
+// test is not among them: an ignored hidden test would otherwise pass acceptance without running (#970).
+func requireHiddenTestsSelected(dir string, item benchmark.CaseFile) error {
+	output, err := command(dir, "go", "list", "-f", "{{$dir := .Dir}}{{range .TestGoFiles}}{{$dir}}/{{.}}\n{{end}}"+
+		"{{range .XTestGoFiles}}{{$dir}}/{{.}}\n{{end}}", "./...")
+	if err != nil {
+		return fmt.Errorf("list test files: %w: %s", err, output)
+	}
+	// exec sets PWD to dir, so the toolchain reports paths under dir as given.
+	selected := strings.Split(string(output), "\n")
+	for file := range item.HiddenTests {
+		if !slices.Contains(selected, filepath.Join(dir, file)) {
+			return fmt.Errorf("hidden test %s is not selected by go test ./...; the case is invalid", file)
+		}
+	}
+	return nil
 }
 
 // direct runs the direct arm of a case with Codex CLI and prints its result.

@@ -38,6 +38,9 @@ flowchart LR
   entries are carried as notes, and outages, supervision and escaped defects stay unknown.
 - `benchmarks/results/279-*.json` are the #279 records (direct baseline, the successful attempt, and all seven
   attempts). A test pins their SHA-256; a correction is a new file with a note.
+- Hidden acceptance tests must be compiled by `go test ./...`: a case naming one the toolchain would ignore (an `_` or
+  `.` prefix, another GOOS/GOARCH, an unsatisfied build constraint, a `testdata` directory) is refused when it is
+  read, and acceptance asks `go list` that each hidden file is selected before it grants a pass (#970).
 
 ## Live results, 2026-12-09 (n = 1 per case)
 

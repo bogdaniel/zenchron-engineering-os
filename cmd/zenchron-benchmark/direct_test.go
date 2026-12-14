@@ -40,3 +40,25 @@ func TestFreshRepositoryBaseIsReproducible(t *testing.T) {
 		t.Fatalf("bases %q and %q, %v", first, second, err)
 	}
 }
+
+// #970: acceptance confirms with the toolchain that every hidden test file is part of the run, so a case that
+// bypasses ReadCaseFile cannot pass on an ignored test.
+func TestAcceptanceRefusesHiddenTestsTheToolchainIgnores(t *testing.T) {
+	item, err := benchmark.ReadCaseFile(filepath.Join("..", "..", "benchmarks", "cases-v1", "small-fix.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ignored := map[string]string{}
+	for file, content := range item.HiddenTests {
+		ignored[filepath.Join(filepath.Dir(file), "_"+filepath.Base(file))] = content
+	}
+	item.HiddenTests = ignored
+	repository := filepath.Join(t.TempDir(), "repo")
+	base, err := freshRepository(filepath.Join("..", "..", "benchmarks", "fixtures", "shop-v1"), repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome, err := acceptance(repository, base, item); err == nil {
+		t.Fatalf("acceptance = %+v, want an error naming the ignored test", outcome)
+	}
+}
