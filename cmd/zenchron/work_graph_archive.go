@@ -52,11 +52,12 @@ type indexedFinding struct {
 // reviews routinely report more.
 const maxIndexedFindings = 50
 
-// findings lists the graph's findings, newest first; on files only, when files is given.
+// findings lists the graph's findings, newest first; on files only, when files is given. A review comment its author
+// withdrew is no finding: it teaches no lesson and is no earlier finding (#1031).
 func (graph *workGraph) findings(files []string) []indexedFinding {
 	var found []indexedFinding
 	for index, message := range graph.Messages {
-		if message.Type != messageFinding || (files != nil && !slices.Contains(files, message.File)) {
+		if message.Type != messageFinding || message.ReviewCommentWithdrawn || (files != nil && !slices.Contains(files, message.File)) {
 			continue
 		}
 		found = append(found, indexedFinding{File: message.File, Title: promptLine(message.Title, maxContextTitleSize),
