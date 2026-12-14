@@ -344,6 +344,15 @@ func verificationRefusal(run agentRun, workerName string, project projectRecord)
 	if refusal := requirementRefusal(run, workerName, project); refusal != "" {
 		return refusal
 	}
+	// #997: an explicit environment is a demand to verify there. A repository whose worker has no verify commands would
+	// verify nothing in any environment, which is a different gap from a missing capability, so it is named as such.
+	if (preference == verificationHost || preference == verificationVM) &&
+		project.Verification == workerapi.VerificationSetupMissing {
+		return fmt.Sprintf("Refused before dispatch: the verification policy requires %s (%s), but worker %s has no "+
+			"verify commands for this repository, so nothing would be verified in any environment; add verify commands "+
+			"for it in that worker's worker.json or remove the preference.", preference, run.VerificationPolicyReason,
+			workerName)
+	}
 	if preference != verificationHost && preference != verificationVM || project.VerificationEnvironments == nil ||
 		project.Verification != workerapi.VerificationSetupConfigured ||
 		slices.Contains(project.VerificationEnvironments, preference) {
