@@ -317,6 +317,9 @@ flowchart LR
     plane reads no repository files; documents the model does not list are not found.
   - *Verification*: whether the worker reports verification commands configured or missing (the commands themselves
     stay in the worker's `worker.json`), and the build and test commands of the repository model, marked advisory.
+  - *Review lessons* (reviewers only, #1031): the repository's active `findings:<path>` lessons on files the reviewed
+    candidate changes, as the plan's proposer may see them; see "Reviewers" in
+    [agent evaluation](agent-evaluation.md#reviewers-1031).
 
 ### ContextPacks (#819)
 
@@ -340,6 +343,7 @@ sequenceDiagram
   else
     Pack->>Pack: compile knowledge sections, cache them
   end
+  Pack->>Pack: review lessons (reviewers only; findingLessons, judgeLessons, overrides; not cached)
   alt mandatory over 160 KiB
     Pack-->>Claim: error
     Claim->>Runs: attempt and run failed, termination_reason context_overflow
@@ -357,8 +361,9 @@ sequenceDiagram
   When the total exceeds 160 KiB the claim fails the attempt and the run with `termination_reason`
   `context_overflow` and an error asking to split the responsibility or re-plan; the run never starts with less, and
   the unit fails at once with that error instead of retrying (the overflow is deterministic).
-- Optional sections (earlier findings, decision documents, verification) share 4 KiB and are left out whole, named in
-  a `[left out whole ...]` note, never cut mid-section.
+- Optional sections (earlier findings, decision documents, verification, and for a reviewer review lessons) share
+  4 KiB and are left out whole, named in a `[left out whole ...]` note, never cut mid-section. Review lessons are
+  considered after the others and are not cached, so an override takes effect at the next claim.
 - Role selection: a producer's remediation pass reads `findings to resolve` (each finding with its number, sender,
   commit and file:line) right after the assignment, before requirements and acceptance; a reviewer receives the exact
   candidate diff, requirements, decisions in force and earlier findings on the touched files as risk context, and no
@@ -369,7 +374,7 @@ sequenceDiagram
   again. A history read that failed is not cached. The cache
   holds at most 256 entries, is cleared at that bound, and is empty after a restart. `context_pack_digest` addresses
   the compiled sections, so a requirement, obligation or finding change changes it.
-- Verified by `go test ./cmd/zenchron -run 'TestContextPack|TestClaimFailsRunWhoseMandatoryContextIsTooLarge|TestClaimCountsTheTaskPromptTowardTheMandatoryLimit|TestEngineeringContextOverBudgetIsLeftOutWhole|TestClaimRecordsContextIdentityAndFindingsChangeIt' -count=1`.
+- Verified by `go test ./cmd/zenchron -run 'TestContextPack|TestClaimFailsRunWhoseMandatoryContextIsTooLarge|TestClaimCountsTheTaskPromptTowardTheMandatoryLimit|TestEngineeringContextOverBudgetIsLeftOutWhole|TestClaimRecordsContextIdentityAndFindingsChangeIt|TestReviewerReceivesApplicableLessons|TestReviewLessons' -count=1`.
 
 ### Delivery report
 

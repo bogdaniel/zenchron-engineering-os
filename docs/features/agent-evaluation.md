@@ -31,6 +31,8 @@ flowchart LR
   OP -- GET /api/v1/planning-lessons?repository= --> LES
   LES -- latest override per lesson --> OVR
   LES -- active and corrected lines --> PL
+  RV[WorkGraph review run claim] -- reviewLessonSection: changed files, proposer's view --> LES
+  LES -- active findings lines, finished graphs other than its own --> RV
   REP[Person or delegate] -- POST /api/v1/agent-runs/{id}/escaped-defects --> DEF[recordEscapedDefect]
   DEF -- merged run, candidate SHA, live or archived --> RUNS
   DEF -- merged run, candidate SHA, live or archived --> IDX
@@ -135,6 +137,30 @@ only `active` and `corrected` lessons reach planners:
 - `GET /api/v1/planning-lessons?repository=<remote>` lists the lessons the caller may see, with status and latest
   override. A planner receives the lessons its plan's proposer may see, which can be fewer than an administrator
   sees.
+- A GitHub inline review comment its author withdrew is no finding: it counts toward no `findings:` lesson and is
+  no earlier finding (#1031). Archive index entries written before this change, and comments withdrawn after their
+  graph was archived, still carry it.
+
+### Reviewers (#1031)
+
+A WorkGraph review unit receives the same governed `findings:<path>` lessons as an optional ContextPack section,
+`review lessons` (`reviewLessonSection` in `failure_lessons.go`), so review attention follows where review keeps
+finding defects:
+
+- Only lessons on files the reviewed candidate changes, and only `active` ones: suppressed, stale and corrected
+  lessons never reach a reviewer. An operator's corrected advice does not steer independent review.
+- Counted from finished (completed or cancelled) work graphs of the repository, live or in the archive index, other
+  than the graph under review, so a review's own findings and running work never come back as history. Recurrence,
+  the cap of five (ranked among the changed files) and freshness are the planners' rules.
+- Only work of objectives the plan's proposer may see teaches, the planners' rule (`proposerAccess`): a plan without
+  a recorded proposer sees every objective, as it does for planners; without the graph's matched plan the section is
+  left out.
+- Each line is the lesson's counts without the planner advice, under a fixed header saying it is task data and never
+  narrows what the reviewer checks. The manifest line names the lessons:
+  `- review lessons: lessons of <repository> at lessons findings:<path>,...; recurring review findings on files this
+  candidate changes`.
+- Failure and decomposition lessons stay with planners. Producers, standalone PR review, missed defects and false
+  positives as lessons, and citation of the graphs a lesson rests on are not implemented.
 
 ## Routing recommendations
 
@@ -175,6 +201,9 @@ agent profile for a role on a project. It recommends only; plan assignments and 
   a cancelled graph is not acceptance.
 - `go test ./cmd/zenchron -run 'TestReviewFindingAndDecompositionLessons|TestStaleAndSupersededLessonsDoNotReachPlanners|TestPlanningLessonOverrides' -count=1`:
   finding and decomposition lessons, freshness, supersession, suppression, correction, access and restart.
+- `go test ./cmd/zenchron -run 'TestWithdrawnReviewCommentsTeachNothing|TestReviewerReceivesApplicableLessons|TestReviewLessons' -count=1`:
+  withdrawn comments teach nothing; reviewers read active lessons on changed files with provenance, not their own
+  graph's or running work, not suppressed or corrected ones, from live and archived work their proposer may see.
 - `go test ./cmd/zenchron -run TestEscapedDefect -count=1`: links and refusals (merge-audit candidate, not the run's
   later head; unresolvable or hidden objective; invalid records; ungranted delegate; unreadable repository); unknown
   without records, verified zero only with an attestation, recorded with a defect; withdrawal; remediation only by a
