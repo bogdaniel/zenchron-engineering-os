@@ -450,6 +450,9 @@ func runWithSizeCap(owner *worktreeOwner, command *exec.Cmd, directory string, l
 	for {
 		select {
 		case err := <-exited:
+			if err == nil && directorySize(directory) > limit {
+				return fmt.Errorf("%w: its Go modules exceed %d MiB", errVMInputRejected, limit>>20)
+			}
 			return err
 		case <-ticker.C:
 			if directorySize(directory) > limit {

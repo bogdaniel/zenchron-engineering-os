@@ -224,6 +224,10 @@ func runGuest(
 		select {
 		case waitErr := <-exited:
 			sweep()
+			if stopReason == "" {
+				// The final sizes decide, so a guest that exits before the next poll meets the same limit (#969).
+				stopReason = oversizedLog(console, vmConsoleLimit, results, vmResultLimit)
+			}
 			if waitErr != nil && stopReason == "" && ctx.Err() == nil {
 				waitErr = fmt.Errorf("%w: %s", waitErr, output.String())
 			}
