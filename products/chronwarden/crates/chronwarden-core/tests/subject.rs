@@ -1,7 +1,7 @@
 //! Acceptance tests for #1013: derived from its criteria, through the public API only.
 
 use chronwarden_core::{
-    Commit, Observation, RepositoryId, ReviewSubject, SubjectError, SubjectMode,
+    Commit, Observation, RepositoryId, ReviewSubject, Revision, SubjectError, SubjectMode,
 };
 
 fn commit(c: char) -> Commit {
@@ -12,8 +12,31 @@ fn repo(id: &str) -> RepositoryId {
     RepositoryId::parse(id).unwrap_or_else(|e| unreachable!("fixture repository: {e}"))
 }
 
+fn revision() -> Revision {
+    Revision {
+        head: commit('a'),
+        base: commit('b'),
+        merge_base: commit('9'),
+        tree: commit('c'),
+    }
+}
+
 fn subject(mode: SubjectMode) -> Result<ReviewSubject, SubjectError> {
-    ReviewSubject::new(repo("123"), commit('a'), commit('b'), commit('c'), mode)
+    ReviewSubject::new(repo("123"), "main", revision(), mode)
+}
+
+fn standalone() -> ReviewSubject {
+    subject(SubjectMode::StandalonePullRequest { number: 7 })
+        .unwrap_or_else(|e| unreachable!("{e}"))
+}
+
+fn current() -> Observation {
+    Observation {
+        repository: repo("123"),
+        target: "main".into(),
+        head: commit('a'),
+        base: commit('b'),
+    }
 }
 
 #[test]
@@ -48,6 +71,14 @@ fn repository_id_is_bounded_and_visible() {
 }
 
 #[test]
+fn target_branch_is_bounded_and_visible() {
+    for bad in ["", "release 1", &"t".repeat(201)] {
+        let got = ReviewSubject::new(repo("123"), bad, revision(), SubjectMode::Retrospective);
+        assert_eq!(got, Err(SubjectError::InvalidTarget), "{bad:?}");
+    }
+}
+
+#[test]
 fn delivery_requires_the_run_to_have_produced_the_head() {
     let false_producer = subject(SubjectMode::Delivery {
         run: "run-1".into(),
@@ -74,8 +105,7 @@ fn standalone_pull_request_needs_no_run_but_a_real_number() {
         subject(SubjectMode::StandalonePullRequest { number: 0 }),
         Err(SubjectError::ZeroPullRequestNumber)
     );
-    let ok = subject(SubjectMode::StandalonePullRequest { number: 142 });
-    assert!(ok.is_ok_and(|s| s.can_be_approved()));
+    assert!(standalone().can_be_approved());
 }
 
 #[test]
@@ -85,56 +115,51 @@ fn retrospective_revision_is_never_approvable() {
 }
 
 #[test]
-fn current_check_rejects_wrong_repository_and_stale_head() {
-    let s = subject(SubjectMode::StandalonePullRequest { number: 7 })
-        .unwrap_or_else(|e| unreachable!("{e}"));
-    let current = Observation {
-        repository: repo("123"),
-        head: commit('a'),
-        base: commit('b'),
-    };
-    assert_eq!(s.check_current(&current), Ok(()));
-    let other_repo = Observation {
+fn current_check_accepts_only_the_exact_observed_subject() {
+    assert_eq!(standalone().check_current(&current()), Ok(()));
+}
+
+#[test]
+fn current_check_rejects_wrong_repository_first() {
+    let observed = Observation {
         repository: repo("124"),
-        head: commit('a'),
-        base: commit('b'),
+        head: commit('e'),
+        base: commit('f'),
+        ..current()
     };
     assert_eq!(
-        s.check_current(&other_repo),
+        standalone().check_current(&observed),
         Err(SubjectError::WrongRepository)
     );
-    let moved = Observation {
-        repository: repo("123"),
-        head: commit('e'),
-        base: commit('b'),
-    };
-    assert_eq!(s.check_current(&moved), Err(SubjectError::Stale));
 }
 
 #[test]
-fn current_check_rejects_a_moved_base() {
-    let s = subject(SubjectMode::StandalonePullRequest { number: 7 })
-        .unwrap_or_else(|e| unreachable!("{e}"));
+fn current_check_rejects_a_moved_head_base_or_target() {
+    let moved_head = Observation {
+        head: commit('e'),
+        ..current()
+    };
+    let moved_base = Observation {
+        base: commit('f'),
+        ..current()
+    };
     let retargeted = Observation {
-        repository: repo("123"),
-        head: commit('a'),
-        base: commit('f'),
+        target: "release".into(),
+        ..current()
     };
-    assert_eq!(s.check_current(&retargeted), Err(SubjectError::Stale));
-    let both = Observation {
-        repository: repo("124"),
-        head: commit('e'),
-        base: commit('f'),
-    };
-    assert_eq!(s.check_current(&both), Err(SubjectError::WrongRepository));
+    for observed in [moved_head, moved_base, retargeted] {
+        assert_eq!(
+            standalone().check_current(&observed),
+            Err(SubjectError::Stale),
+            "{observed:?}"
+        );
+    }
 }
 
 #[test]
-fn subject_keeps_each_commit_in_its_role() {
+fn subject_keeps_each_fact_in_its_role() {
     let s = subject(SubjectMode::Retrospective).unwrap_or_else(|e| unreachable!("{e}"));
-    assert_eq!(
-        (s.head(), s.base(), s.tree()),
-        (commit('a'), commit('b'), commit('c'))
-    );
+    assert_eq!(s.revision(), revision());
+    assert_eq!(s.target(), "main");
     assert_eq!(s.mode(), &SubjectMode::Retrospective);
 }

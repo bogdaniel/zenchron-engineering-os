@@ -12,11 +12,12 @@ final newline may follow `end`. Every value is a single token, with no whitespac
 |---|---|---|
 | `request` | always | Correlation id, 1-200 visible ASCII characters, not `-`. It is echoed back. |
 | `repository` | always | The host's stable repository id. |
+| `target` | always | The branch the change merges into, for example `main`. |
 | `mode` | always | `delivery`, `standalone` or `retrospective`. |
 | `run`, `run-head` | delivery only | The producing run, and the head the host recorded for it. |
 | `pull-request` | standalone only | A positive decimal number, with no sign and no leading zero. |
-| `head`, `base`, `tree` | always | Full 40-character lowercase commit or tree ids. |
-| `observed-repository`, `observed-head`, `observed-base` | always | What the host read just before the call. |
+| `head`, `base`, `merge-base`, `tree` | always | Full 40-character lowercase commit or tree ids. |
+| `observed-repository`, `observed-target`, `observed-head`, `observed-base` | always | What the host read just before the call. A changed target is `stale`. |
 
 ## Response
 
@@ -32,7 +33,7 @@ end
 Exit codes: 0 accepted, 1 rejected, 2 error.
 
 - **Rejected** means the request was well formed, but the subject is not truthful or not current. Codes:
-  `invalid-commit`, `invalid-repository-id`, `invalid-run-id`, `zero-pull-request-number`, `producer-mismatch`,
+  `invalid-commit`, `invalid-repository-id`, `invalid-target`, `invalid-run-id`, `zero-pull-request-number`, `producer-mismatch`,
   `wrong-repository`, `stale`.
 - **Error** means the host sent something malformed or incompatible. Codes: `too-large`, `not-utf8`, `malformed`,
   `unsupported-version`, `unknown-field`, `duplicate-field`, `missing-end`, `trailing-data`, `missing-field`,

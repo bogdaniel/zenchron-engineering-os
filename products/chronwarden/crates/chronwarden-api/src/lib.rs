@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use chronwarden_core::{
-    Commit, Observation, RepositoryId, ReviewSubject, SubjectError, SubjectMode,
+    Commit, Observation, RepositoryId, ReviewSubject, Revision, SubjectError, SubjectMode,
     is_valid_identifier,
 };
 
@@ -15,17 +15,20 @@ pub const PROTOCOL: &str = "chronwarden/1";
 /// Requests larger than this are refused after reading one byte past it. A valid request is under 1 KiB.
 pub const MAX_REQUEST_BYTES: usize = 16 * 1024;
 
-const FIELDS: [&str; 12] = [
+const FIELDS: [&str; 15] = [
     "request",
     "repository",
+    "target",
     "mode",
     "pull-request",
     "run",
     "run-head",
     "head",
     "base",
+    "merge-base",
     "tree",
     "observed-repository",
+    "observed-target",
     "observed-head",
     "observed-base",
 ];
@@ -205,15 +208,21 @@ fn evaluate(fields: &Fields<'_>) -> Result<bool, Failure> {
         }
         _ => return Err(Failure::Protocol("invalid-field")),
     };
+    let revision = Revision {
+        head: commit(fields, "head")?,
+        base: commit(fields, "base")?,
+        merge_base: commit(fields, "merge-base")?,
+        tree: commit(fields, "tree")?,
+    };
     let subject = ReviewSubject::new(
         RepositoryId::parse(required(fields, "repository")?)?,
-        commit(fields, "head")?,
-        commit(fields, "base")?,
-        commit(fields, "tree")?,
+        required(fields, "target")?,
+        revision,
         mode,
     )?;
     subject.check_current(&Observation {
         repository: RepositoryId::parse(required(fields, "observed-repository")?)?,
+        target: required(fields, "observed-target")?.to_owned(),
         head: commit(fields, "observed-head")?,
         base: commit(fields, "observed-base")?,
     })?;

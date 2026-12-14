@@ -21,11 +21,13 @@ var (
 	c = strings.Repeat("c", 40)
 	d = strings.Repeat("d", 40)
 	e = strings.Repeat("e", 40)
+	n = strings.Repeat("9", 40)
 )
 
 func standalone() Subject {
-	return Subject{Request: "req-1", Repository: "123", Mode: "standalone", PullRequest: 142,
-		Head: a, Base: b, Tree: c, ObservedRepository: "123", ObservedHead: a, ObservedBase: b}
+	return Subject{Request: "req-1", Repository: "123", Target: "main", Mode: "standalone", PullRequest: 142,
+		Head: a, Base: b, MergeBase: n, Tree: c,
+		ObservedRepository: "123", ObservedTarget: "main", ObservedHead: a, ObservedBase: b}
 }
 
 // validFixtures are the shared fixtures the Go encoder can produce, keyed by name.
@@ -36,13 +38,14 @@ func validFixtures() map[string]Subject {
 	falseProducer.RunHead = d
 	retro := standalone()
 	retro.Mode, retro.PullRequest = "retrospective", 0
-	stale, moved, wrongRepo, abbreviated, zero := standalone(), standalone(), standalone(), standalone(), standalone()
+	stale, moved, wrongRepo, abbreviated, zero, retargeted := standalone(), standalone(), standalone(), standalone(), standalone(), standalone()
+	retargeted.ObservedTarget = "release"
 	stale.ObservedHead, moved.ObservedBase, wrongRepo.ObservedRepository = e, e, "124"
 	abbreviated.Head, zero.PullRequest = "abc1234", 0
 	return map[string]Subject{
 		"standalone-accepted": standalone(), "delivery-accepted": delivery, "retrospective-not-approvable": retro,
 		"stale-head": stale, "moved-base": moved, "wrong-repository": wrongRepo, "false-producer": falseProducer,
-		"abbreviated-commit": abbreviated, "zero-pull-request": zero,
+		"abbreviated-commit": abbreviated, "zero-pull-request": zero, "retargeted": retargeted,
 	}
 }
 
@@ -90,7 +93,7 @@ func TestEveryFixtureResponseParses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(responses) < 21 {
+	if len(responses) < 23 {
 		t.Fatalf("found %d fixture responses", len(responses))
 	}
 	for _, path := range responses {

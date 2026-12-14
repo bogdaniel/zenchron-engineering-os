@@ -25,7 +25,7 @@ fn every_fixture_produces_its_golden_response() {
         );
         checked += 1;
     }
-    assert!(checked >= 21, "only {checked} fixtures found");
+    assert!(checked >= 23, "only {checked} fixtures found");
 }
 
 #[test]

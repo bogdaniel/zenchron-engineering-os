@@ -32,14 +32,17 @@ const (
 type Subject struct {
 	Request            string
 	Repository         string
+	Target             string
 	Mode               string
 	PullRequest        uint64
 	Run                string
 	RunHead            string
 	Head               string
 	Base               string
+	MergeBase          string
 	Tree               string
 	ObservedRepository string
+	ObservedTarget     string
 	ObservedHead       string
 	ObservedBase       string
 }
@@ -58,7 +61,9 @@ func (subject Subject) Encode() ([]byte, error) {
 	if subject.Request == "-" {
 		return nil, errors.New("chronwarden: request id \"-\" is reserved for unvalidated responses")
 	}
-	fields := [][2]string{{"request", subject.Request}, {"repository", subject.Repository}, {"mode", subject.Mode}}
+	fields := [][2]string{
+		{"request", subject.Request}, {"repository", subject.Repository}, {"target", subject.Target}, {"mode", subject.Mode},
+	}
 	switch subject.Mode {
 	case "delivery":
 		fields = append(fields, [2]string{"run", subject.Run}, [2]string{"run-head", subject.RunHead})
@@ -69,8 +74,10 @@ func (subject Subject) Encode() ([]byte, error) {
 		return nil, fmt.Errorf("chronwarden: unknown subject mode %q", subject.Mode)
 	}
 	fields = append(fields,
-		[2]string{"head", subject.Head}, [2]string{"base", subject.Base}, [2]string{"tree", subject.Tree},
+		[2]string{"head", subject.Head}, [2]string{"base", subject.Base},
+		[2]string{"merge-base", subject.MergeBase}, [2]string{"tree", subject.Tree},
 		[2]string{"observed-repository", subject.ObservedRepository},
+		[2]string{"observed-target", subject.ObservedTarget},
 		[2]string{"observed-head", subject.ObservedHead}, [2]string{"observed-base", subject.ObservedBase})
 	var out bytes.Buffer
 	out.WriteString(protocol + "\n")

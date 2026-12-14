@@ -62,16 +62,26 @@ pub enum SubjectMode {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReviewSubject {
     repository: RepositoryId,
-    head: Commit,
-    base: Commit,
-    tree: Commit,
+    target: String,
+    revision: Revision,
     mode: SubjectMode,
+}
+
+/// The exact commits under review. `base` is the target branch tip the review is against; `merge_base` is their common
+/// ancestor as the host computed it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Revision {
+    pub head: Commit,
+    pub base: Commit,
+    pub merge_base: Commit,
+    pub tree: Commit,
 }
 
 /// What the host currently observes for the subject's repository, read just before the subject is used.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Observation {
     pub repository: RepositoryId,
+    pub target: String,
     pub head: Commit,
     pub base: Commit,
 }
@@ -80,13 +90,14 @@ pub struct Observation {
 pub enum SubjectError {
     InvalidCommit,
     InvalidRepositoryId,
+    InvalidTarget,
     /// The delivery run id is empty, too long or contains non-visible characters.
     InvalidRunId,
     ZeroPullRequestNumber,
     /// The producing run's recorded head differs from the subject head: the run did not produce this candidate.
     ProducerMismatch,
     WrongRepository,
-    /// The head or base moved after the subject was resolved.
+    /// The head, base or target branch changed after the subject was resolved.
     Stale,
 }
 
@@ -95,11 +106,12 @@ impl fmt::Display for SubjectError {
         f.write_str(match self {
             Self::InvalidCommit => "commit must be a full 40-character lowercase hex id",
             Self::InvalidRepositoryId => "repository id must be 1-200 visible ASCII characters",
+            Self::InvalidTarget => "target branch must be 1-200 visible ASCII characters",
             Self::InvalidRunId => "delivery run id must be 1-200 visible ASCII characters",
             Self::ZeroPullRequestNumber => "pull request number must be positive",
             Self::ProducerMismatch => "producing run did not produce the subject head",
             Self::WrongRepository => "observation is for a different repository",
-            Self::Stale => "subject head or base is no longer current",
+            Self::Stale => "subject head, base or target is no longer current",
         })
     }
 }
@@ -110,6 +122,7 @@ impl SubjectError {
         match self {
             Self::InvalidCommit => "invalid-commit",
             Self::InvalidRepositoryId => "invalid-repository-id",
+            Self::InvalidTarget => "invalid-target",
             Self::InvalidRunId => "invalid-run-id",
             Self::ZeroPullRequestNumber => "zero-pull-request-number",
             Self::ProducerMismatch => "producer-mismatch",
@@ -127,18 +140,21 @@ pub fn is_valid_identifier(text: &str) -> bool {
 }
 
 impl ReviewSubject {
+    /// `target` is the branch the change merges into (for example `main`).
     pub fn new(
         repository: RepositoryId,
-        head: Commit,
-        base: Commit,
-        tree: Commit,
+        target: &str,
+        revision: Revision,
         mode: SubjectMode,
     ) -> Result<Self, SubjectError> {
+        if !is_valid_identifier(target) {
+            return Err(SubjectError::InvalidTarget);
+        }
         match &mode {
             SubjectMode::Delivery { run, .. } if !is_valid_identifier(run) => {
                 return Err(SubjectError::InvalidRunId);
             }
-            SubjectMode::Delivery { run_head, .. } if *run_head != head => {
+            SubjectMode::Delivery { run_head, .. } if *run_head != revision.head => {
                 return Err(SubjectError::ProducerMismatch);
             }
             SubjectMode::StandalonePullRequest { number: 0 } => {
@@ -148,19 +164,20 @@ impl ReviewSubject {
         }
         Ok(Self {
             repository,
-            head,
-            base,
-            tree,
+            target: target.to_owned(),
+            revision,
             mode,
         })
     }
 
-    /// Fails closed unless the observation is for this repository and still at this exact head and base.
+    /// Fails closed unless the observation is for this repository and still targets the same branch at this exact
+    /// head and base. A retargeted pull request is stale.
     pub fn check_current(&self, observed: &Observation) -> Result<(), SubjectError> {
         if observed.repository != self.repository {
             return Err(SubjectError::WrongRepository);
         }
-        if observed.head != self.head || observed.base != self.base {
+        let moved = observed.head != self.revision.head || observed.base != self.revision.base;
+        if moved || observed.target != self.target {
             return Err(SubjectError::Stale);
         }
         Ok(())
@@ -171,16 +188,12 @@ impl ReviewSubject {
         !matches!(self.mode, SubjectMode::Retrospective)
     }
 
-    pub fn head(&self) -> Commit {
-        self.head
+    pub fn revision(&self) -> Revision {
+        self.revision
     }
 
-    pub fn base(&self) -> Commit {
-        self.base
-    }
-
-    pub fn tree(&self) -> Commit {
-        self.tree
+    pub fn target(&self) -> &str {
+        &self.target
     }
 
     pub fn mode(&self) -> &SubjectMode {
