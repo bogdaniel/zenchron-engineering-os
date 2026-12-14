@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -21,7 +22,9 @@ const pollInterval = 5 * time.Second
 // api calls a local unauthenticated control plane. Origin equals the base, as a same-origin browser would send.
 type api struct{ base string }
 
-func (client api) call(method, path string, body any, want ...int) (int, []byte, error) {
+// call sends one request. ctx bounds the whole exchange, the body read included, so a stalled server cannot outlive the
+// benchmark's -timeout (#954).
+func (client api) call(ctx context.Context, method, path string, body any, want ...int) (int, []byte, error) {
 	var reader io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
@@ -30,7 +33,7 @@ func (client api) call(method, path string, body any, want ...int) (int, []byte,
 		}
 		reader = bytes.NewReader(data)
 	}
-	request, err := http.NewRequest(method, client.base+path, reader)
+	request, err := http.NewRequestWithContext(ctx, method, client.base+path, reader)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -51,8 +54,8 @@ func (client api) call(method, path string, body any, want ...int) (int, []byte,
 	return response.StatusCode, data, nil
 }
 
-func (client api) decode(method, path string, body, target any, want int) error {
-	_, data, err := client.call(method, path, body, want)
+func (client api) decode(ctx context.Context, method, path string, body, target any, want int) error {
+	_, data, err := client.call(ctx, method, path, body, want)
 	if err != nil {
 		return err
 	}
@@ -86,11 +89,12 @@ func governed(args []string) error {
 			item.CaseID)
 	}
 	client := api{strings.TrimSuffix(*base, "/")}
-	deadline := time.Now().Add(*timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+	defer cancel()
 	var objective struct {
 		ID string `json:"id"`
 	}
-	if err := client.decode(http.MethodPost, "/api/v1/objectives",
+	if err := client.decode(ctx, http.MethodPost, "/api/v1/objectives",
 		map[string]string{"title": "Benchmark " + item.CaseID, "description": item.Task}, &objective,
 		http.StatusCreated); err != nil {
 		return err
@@ -100,7 +104,7 @@ func governed(args []string) error {
 		Status   string   `json:"status"`
 		Problems []string `json:"problems"`
 	}
-	if err := client.decode(http.MethodPost, "/api/v1/objectives/"+objective.ID+"/plans", map[string]any{
+	if err := client.decode(ctx, http.MethodPost, "/api/v1/objectives/"+objective.ID+"/plans", map[string]any{
 		"project_id": *project, "plan": item.SingleProducerPlan(*producer, *reviewer)}, &plan,
 		http.StatusCreated); err != nil {
 		return err
@@ -109,15 +113,16 @@ func governed(args []string) error {
 		return fmt.Errorf("plan is %s: %s", plan.Status, strings.Join(plan.Problems, "; "))
 	}
 	approvePath := fmt.Sprintf("/api/v1/objectives/%s/plans/%d/approve", objective.ID, plan.Revision)
-	graphID, err := approve(client, approvePath, deadline)
+	graphID, err := approve(ctx, client, approvePath)
 	if err != nil {
-		return err
+		return fmt.Errorf("objective %s plan %d was created and may have been approved; check it before rerunning: %w",
+			objective.ID, plan.Revision, err)
 	}
-	graph, err := awaitGraph(client, graphID, deadline)
+	graph, err := awaitGraph(ctx, client, graphID)
 	if err != nil {
-		return err
+		return fmt.Errorf("work graph %s was started and is not cancelled: %w", graphID, err)
 	}
-	_, report, err := client.call(http.MethodGet, "/api/v1/work-graphs/"+graphID+"/report", nil, http.StatusOK)
+	_, report, err := client.call(ctx, http.MethodGet, "/api/v1/work-graphs/"+graphID+"/report", nil, http.StatusOK)
 	if err != nil {
 		return err
 	}
@@ -125,10 +130,11 @@ func governed(args []string) error {
 }
 
 // approve retries while the control plane answers 202 (the worker is checking the plan's source). A 409 is a refusal
-// (plan problems, a missing reviewer workspace, another plan executing) and is reported at once.
-func approve(client api, path string, deadline time.Time) (string, error) {
+// (plan problems, a missing reviewer workspace, another plan executing) and is reported at once. It gives up when ctx
+// ends, also mid-request.
+func approve(ctx context.Context, client api, path string) (string, error) {
 	for {
-		status, data, err := client.call(http.MethodPost, path, nil,
+		status, data, err := client.call(ctx, http.MethodPost, path, nil,
 			http.StatusCreated, http.StatusAccepted, http.StatusConflict)
 		if err != nil {
 			return "", err
@@ -142,10 +148,21 @@ func approve(client api, path string, deadline time.Time) (string, error) {
 			}
 			return graph.ID, json.Unmarshal(data, &graph)
 		}
-		if time.Now().After(deadline) {
-			return "", fmt.Errorf("approval still answers HTTP %d at the deadline: %s", status, data)
+		if err := wait(ctx); err != nil {
+			return "", fmt.Errorf("approval still answers HTTP %d at the deadline: %w", status, err)
 		}
-		time.Sleep(pollInterval)
+	}
+}
+
+// wait sleeps one poll interval, or less when ctx ends first.
+func wait(ctx context.Context) error {
+	timer := time.NewTimer(pollInterval)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
 	}
 }
 
@@ -155,21 +172,20 @@ type finishedGraph struct {
 	BaseCommit string `json:"base_commit"`
 }
 
-// awaitGraph polls the work graph until it is completed, failed or cancelled.
-func awaitGraph(client api, graphID string, deadline time.Time) (finishedGraph, error) {
+// awaitGraph polls the work graph until it is completed, failed or cancelled, or ctx ends.
+func awaitGraph(ctx context.Context, client api, graphID string) (finishedGraph, error) {
 	for {
 		var graph finishedGraph
-		err := client.decode(http.MethodGet, "/api/v1/work-graphs/"+graphID, nil, &graph, http.StatusOK)
+		err := client.decode(ctx, http.MethodGet, "/api/v1/work-graphs/"+graphID, nil, &graph, http.StatusOK)
 		if err != nil {
 			return graph, err
 		}
 		if slices.Contains([]string{"completed", "failed", "cancelled"}, graph.Status) {
 			return graph, nil
 		}
-		if time.Now().After(deadline) {
-			return graph, fmt.Errorf("work graph %s is still %s at the deadline", graphID, graph.Status)
+		if err := wait(ctx); err != nil {
+			return graph, fmt.Errorf("work graph %s is still %s at the deadline: %w", graphID, graph.Status, err)
 		}
-		time.Sleep(pollInterval)
 	}
 }
 

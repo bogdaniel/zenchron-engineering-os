@@ -97,9 +97,11 @@ Both commands print one result as JSON on stdout; save it under `benchmarks/resu
   against a local unauthenticated control plane (requests carry `Origin` equal to the API base). It creates an
   objective with the task, proposes an operator plan (`produce` owning the directories the hidden tests touch,
   independent `review`, `integrate`, independent review of the integrated candidate, `max_parallel` 1), approves
-  it (retrying while the answer is 202 or 409, up to `-timeout`, default 1h), polls `GET /api/v1/work-graphs/{id}`
-  until completed, failed or cancelled, and builds a `zenchron_single` `candidate` result from
-  `GET …/report` with `from-report`'s rules; providers come from the report's runs.
+  it (retrying while the answer is 202; a 409 is a refusal), polls `GET /api/v1/work-graphs/{id}` until completed,
+  failed or cancelled, and builds a `zenchron_single` `candidate` result from
+  `GET …/report` with `from-report`'s rules; providers come from the report's runs. `-timeout` (default 1h) bounds
+  the whole exchange, each request and body read included; on expiry the error names the objective, plan or work
+  graph already created, which the benchmark does not cancel.
 - Both arms then get the same hidden acceptance: a scratch clone at the candidate commit (the direct repository, or
   the integrated candidate in `-checkout`), the case's hidden tests written in, then `gofmt -l .`, `go vet ./...`,
   `go test -count=1 ./...`. It is one criterion: `acceptance_met` is 1 when all pass, else 0 with the output in a note.
