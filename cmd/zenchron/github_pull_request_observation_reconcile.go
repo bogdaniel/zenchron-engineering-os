@@ -15,8 +15,11 @@ import (
 
 // reconcileRepository observes one repository's open pull requests and the stored ones that left the open list. A
 // failure of one pull request is recorded on it and does not stop the others; a failure to list, a changed repository
-// ID or revoked access stops this repository for the tick and keeps every record as it was.
-func (store *pullRequestObservationStore) reconcileRepository(ctx context.Context, tick *observationTick, remote string) {
+// ID or revoked access stops this repository for the tick and keeps every record as it was. It returns the parked
+// delivery heads whose check runs to read, and the repository's GitHub ID when its open list was read in full, or 0.
+func (store *pullRequestObservationStore) reconcileRepository(
+	ctx context.Context, tick *observationTick, remote string,
+) ([]parkedHead, int64) {
 	store.mu.Lock()
 	repository, found := store.repositories[remote]
 	prefix := strconv.FormatInt(repository.GitHubID, 10) + "/"
@@ -32,21 +35,21 @@ func (store *pullRequestObservationStore) reconcileRepository(ctx context.Contex
 	}
 	store.mu.Unlock()
 	if !found {
-		return
+		return nil, 0
 	}
 	owner, name, _ := githubRepositoryParts(remote)
 	pulls, complete, err := tick.listOpen(ctx, owner, name)
 	if errors.Is(err, errObservationBudgetSpent) {
-		return
+		return nil, 0
 	}
 	if err != nil {
 		store.saveRepository(remote, repository.GitHubID, nil, fmt.Errorf("list open pull requests: %w", err))
-		return
+		return nil, 0
 	}
 	for _, pull := range pulls {
 		if pull.Base.Repo.ID != repository.GitHubID {
 			store.saveRepository(remote, repository.GitHubID, nil, repositoryIDMismatch(pull.Base.Repo.ID, repository.GitHubID))
-			return
+			return nil, 0
 		}
 	}
 	// Pull requests whose last resolution failed go last, so a failing one cannot starve the others of the budget.
@@ -83,6 +86,14 @@ func (store *pullRequestObservationStore) reconcileRepository(ctx context.Contex
 			maxObservedPullRequests, refused)
 	}
 	store.saveRepository(remote, repository.GitHubID, updates, problem)
+	if problem != nil {
+		return nil, 0
+	}
+	listed := int64(0)
+	if complete {
+		listed = repository.GitHubID
+	}
+	return store.parkedHeads(remote, repository.GitHubID, pulls, stored, updates), listed
 }
 
 // observe brings one open pull request's record up to date. Its subject is resolved again only when the target, head,

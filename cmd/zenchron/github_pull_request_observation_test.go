@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -46,6 +47,11 @@ type observationGitHub struct {
 	oversized  map[string]bool
 	unrelated  map[string]bool
 	calls      map[string]int
+	// checks are the check runs of a commit; checkStatus fails a commit's reads; checkTotal overrides total_count.
+	checks      map[string][]map[string]any
+	checkStatus map[string]int
+	checkTotal  map[string]int
+	checkReads  map[string]int
 }
 
 func treeOf(head string) string      { return "e" + head[1:] }
@@ -57,6 +63,11 @@ func (fake *observationGitHub) serve(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/repos/acme/other" {
 		fake.calls["repository"]++
 		_ = json.NewEncoder(w).Encode(map[string]int64{"id": fake.otherID})
+		return
+	}
+	if r.URL.Path == "/repos/acme/other/pulls" {
+		fake.calls["other list"]++
+		_ = json.NewEncoder(w).Encode([]any{})
 		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/repos/acme/widget")
@@ -95,6 +106,17 @@ func (fake *observationGitHub) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"commit": map[string]string{"sha": tip}})
+	case strings.HasPrefix(path, "/commits/") && strings.HasSuffix(path, "/check-runs"):
+		commit := strings.TrimSuffix(strings.TrimPrefix(path, "/commits/"), "/check-runs")
+		fake.calls["checks"]++
+		fake.checkReads[commit]++
+		if status := fake.checkStatus[commit]; status != 0 {
+			w.WriteHeader(status)
+			return
+		}
+		runs := append([]map[string]any{}, fake.checks[commit]...)
+		total := cmp.Or(fake.checkTotal[commit], len(runs))
+		_ = json.NewEncoder(w).Encode(map[string]any{"total_count": total, "check_runs": runs})
 	case strings.HasPrefix(path, "/git/commits/"):
 		fake.calls["commit"]++
 		head := strings.TrimPrefix(path, "/git/commits/")
@@ -135,7 +157,8 @@ func newObservationHarness(t *testing.T) *observationHarness {
 	t.Helper()
 	fake := &observationGitHub{repoID: observedGitHubID, otherID: otherGitHubID, pullRepoID: observedGitHubID, finished: map[int]string{},
 		branches: map[string]string{"main": sha("a")}, oversized: map[string]bool{}, unrelated: map[string]bool{},
-		calls: map[string]int{}}
+		calls: map[string]int{}, checks: map[string][]map[string]any{}, checkStatus: map[string]int{}, checkTotal: map[string]int{},
+		checkReads: map[string]int{}}
 	server := httptest.NewServer(http.HandlerFunc(fake.serve))
 	t.Cleanup(server.Close)
 	registry := newWorkerRegistry()

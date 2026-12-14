@@ -73,6 +73,8 @@ type pullRequestObservationStore struct {
 	products     *productStore
 	runs         *agentRunStore
 	rotation     int
+	checkReads   map[checkReadKey]checkRead // in memory: a restart costs one more read of each parked head
+	now          func() time.Time
 }
 
 func observationKey(repositoryID int64, number int) string {
@@ -81,7 +83,8 @@ func observationKey(repositoryID int64, number int) string {
 
 func openPullRequestObservationStore(path string, products *productStore, runs *agentRunStore) (*pullRequestObservationStore, error) {
 	store := &pullRequestObservationStore{path: path, repositories: map[string]observedRepository{},
-		items: map[string]pullRequestObservation{}, products: products, runs: runs}
+		items: map[string]pullRequestObservation{}, products: products, runs: runs, checkReads: map[checkReadKey]checkRead{},
+		now: time.Now}
 	var state pullRequestObservationState
 	exists, err := loadStateFile(path, &state)
 	if err != nil {
@@ -193,7 +196,8 @@ func (tick *observationTick) listOpen(ctx context.Context, owner, name string) (
 	return pulls, complete, err
 }
 
-// reconcile observes every repository in scope once, within the tick's call budget and deadline.
+// reconcile observes every repository in scope once, then re-reads the check runs of parked delivery heads with what is
+// left of the tick's call budget, within its deadline.
 func (store *pullRequestObservationStore) reconcile(ctx context.Context) {
 	client := store.runs.registry.github
 	if !client.authConfigured() {
@@ -209,12 +213,17 @@ func (store *pullRequestObservationStore) reconcile(ctx context.Context) {
 	store.rotation++
 	start := store.rotation
 	store.mu.Unlock()
+	var parked []parkedHead
+	listed := map[int64]bool{}
 	for index := range remotes {
 		if ctx.Err() != nil || tick.calls == 0 {
-			return
+			break
 		}
-		store.reconcileRepository(ctx, tick, remotes[(start+index)%len(remotes)])
+		heads, repositoryID := store.reconcileRepository(ctx, tick, remotes[(start+index)%len(remotes)])
+		parked = append(parked, heads...)
+		listed[repositoryID] = repositoryID != 0
 	}
+	store.observeChecks(ctx, tick, parked, listed)
 }
 
 // refreshScope keeps a repository in scope while an active product links one of its projects, whether or not a worker
