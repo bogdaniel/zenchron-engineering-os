@@ -294,8 +294,11 @@ flowchart LR
   options), and optionally `collaboration_requests` and `state_updates`. The limits are 48 KiB for the block and
   bounded lengths per field; an unknown member rejects the result.
 - Messages are `handoff`, `collaboration_request`, `finding`, `decision_request`, `decision_resolution`, and
-  `state_update`. Each records its sender, recipients, run, attempt, and the commit the worker reported. Messages are
-  never changed or removed.
+  `state_update`. Each records its sender, recipients, run, attempt, and the commit the worker reported. Except for
+  GitHub inline review findings, messages are immutable; an edit or withdrawal updates the existing finding entry.
+- GitHub review findings in the WorkGraph Activity and run details carry an **External review** label, reviewer login,
+  and link to the graph's pull request. Edited inline comments show **Edited**; withdrawn comments show **Withdrawn**.
+  Reviewer text is displayed as plain text, and local Mock mode uses fixture findings without reading Live APIs.
 - A run's context is rebuilt when it is claimed: the objective, the unit's acceptance criteria, the latest handoff of
   each dependency, requests addressed to the unit, findings and decisions since its own latest handoff, and for a
   review the candidate commit and its diff (up to 60 KiB).
