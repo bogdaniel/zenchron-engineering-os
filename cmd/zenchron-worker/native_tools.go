@@ -146,18 +146,21 @@ func repositoryPathProblem(path string) string {
 	return ""
 }
 
-// headBuffer keeps the first limit bytes written and records whether anything was cut.
+// headBuffer keeps the first limit bytes written and records whether anything was cut. The buffer is a field, not
+// embedded: an embedded bytes.Buffer's ReadFrom would let io.Copy bypass Write and the bound.
 type headBuffer struct {
-	bytes.Buffer
+	head      bytes.Buffer
 	limit     int
 	truncated bool
 }
 
 func (buffer *headBuffer) Write(data []byte) (int, error) {
-	if room := buffer.limit - buffer.Len(); room < len(data) {
+	if room := buffer.limit - buffer.head.Len(); room < len(data) {
 		buffer.truncated = true
-		buffer.Buffer.Write(data[:max(room, 0)])
+		buffer.head.Write(data[:max(room, 0)])
 		return len(data), nil
 	}
-	return buffer.Buffer.Write(data)
+	return buffer.head.Write(data)
 }
+
+func (buffer *headBuffer) String() string { return buffer.head.String() }

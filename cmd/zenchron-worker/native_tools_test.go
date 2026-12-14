@@ -143,3 +143,28 @@ func TestNativeToolsAreRefusedWithoutTheHostSandbox(t *testing.T) {
 		t.Fatalf("unconfined native run = status %q reason %q", result.Status, result.TerminationReason)
 	}
 }
+
+// The 64 KiB output bound holds for process output too: io.Copy must not bypass the bounded writer.
+func TestNativeToolsBoundTheOutput(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("the host sandbox exists on macOS only")
+	}
+	harness, _, _ := kernelHarness(t)
+	model2 := scripted.New(scripted.Step{Response: toolTurn(toolCall("r", "read_file", `{"path":"big.txt"}`)).Response,
+		Before: func() {
+			big := strings.Repeat("x", 2*maxNativeToolOutput)
+			if err := os.WriteFile(filepath.Join(harness.worktree, "big.txt"), []byte(big), 0o600); err != nil {
+				t.Error(err)
+			}
+		}}, finalTurn)
+	harness.runner.providers[nativeScripted].(*kernelProvider).model = model2
+	harness.command.Profile.Tools = []string{"code.search"}
+	if err := harness.process(); err != nil {
+		t.Fatalf("process run: %v", err)
+	}
+	read := toolResults(model2)["r"]
+	if read.IsError || !strings.HasSuffix(read.Content, "\n[output truncated]") ||
+		len(read.Content) != maxNativeToolOutput+len("\n[output truncated]") {
+		t.Fatalf("read of %d bytes returned %d bytes", 2*maxNativeToolOutput, len(read.Content))
+	}
+}
