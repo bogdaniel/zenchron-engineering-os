@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"log"
+	"net/http"
 	"os"
 	"time"
 )
@@ -53,4 +55,13 @@ func (registry *workerRegistry) appendGitHubActionAudit(record gitHubActionAudit
 		return err
 	}
 	return appendAuditEntry(file, registry.actionAuditPath, append(line, '\n'))
+}
+
+// refuseGitHubAction answers status and audits the refusal; a refusal that cannot be audited is still refused.
+func (registry *workerRegistry) refuseGitHubAction(w http.ResponseWriter, record *gitHubActionAudit, status int, message string) {
+	record.Outcome, record.Reason = gitHubActionRefused, message
+	if err := registry.appendGitHubActionAudit(*record); err != nil {
+		log.Printf("GitHub %s refusal could not be audited: %v", record.Operation, err)
+	}
+	http.Error(w, message, status)
 }

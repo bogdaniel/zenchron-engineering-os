@@ -11,25 +11,25 @@ import (
 	"strings"
 )
 
-// legacyEngineeringBinding names review publication through the engineering identity while no review identity is
+// legacyEngineeringBinding names a review or merge through the engineering identity while its own role is not
 // configured. It keeps existing installations working, is shown in every response and audit record, and never approves.
 const legacyEngineeringBinding = "engineering (legacy)"
 
-// reviewBinding is the GitHub identity a review is published as, decided from configuration and never on failure.
-type reviewBinding struct {
+// gitHubBinding is the GitHub identity an operation is performed as, decided from configuration and never on failure.
+type gitHubBinding struct {
 	role   string
 	client gitHubClient
 }
 
-func (binding reviewBinding) legacy() bool { return binding.role == legacyEngineeringBinding }
+func (binding gitHubBinding) legacy() bool { return binding.role == legacyEngineeringBinding }
 
-// reviewBinding is the review identity whenever any review setting exists, so a broken review identity refuses
-// instead of publishing as engineering; only an unconfigured review role uses the legacy engineering binding.
-func (registry *workerRegistry) reviewBinding() reviewBinding {
-	if registry.githubReview.appAuth != nil {
-		return reviewBinding{role: string(gitHubRoleReview), client: registry.githubReview}
+// bindingFor is role's identity whenever any of its settings exists, so a broken identity refuses instead of acting as
+// engineering; only an unconfigured role uses the legacy engineering binding.
+func (registry *workerRegistry) bindingFor(role gitHubRole) gitHubBinding {
+	if client := registry.gitHubFor(role); role != gitHubRoleEngineering && client.appAuth != nil {
+		return gitHubBinding{role: string(role), client: client}
 	}
-	return reviewBinding{role: legacyEngineeringBinding, client: registry.github}
+	return gitHubBinding{role: legacyEngineeringBinding, client: registry.github}
 }
 
 type reviewPublication struct {
@@ -37,17 +37,8 @@ type reviewPublication struct {
 	number            int
 	body, event, head string
 	operator          string
-	binding           reviewBinding
+	binding           gitHubBinding
 	audit             gitHubActionAudit
-}
-
-// refuse answers status, and audits the refusal; a refusal that cannot be audited is still refused.
-func (registry *workerRegistry) refuseReview(w http.ResponseWriter, review *reviewPublication, status int, message string) {
-	review.audit.Outcome, review.audit.Reason = gitHubActionRefused, message
-	if err := registry.appendGitHubActionAudit(review.audit); err != nil {
-		log.Printf("GitHub review refusal could not be audited: %v", err)
-	}
-	http.Error(w, message, status)
 }
 
 func (registry *workerRegistry) reviewGitHubPullRequest(w http.ResponseWriter, r *http.Request) {
@@ -63,7 +54,7 @@ func (registry *workerRegistry) reviewGitHubPullRequest(w http.ResponseWriter, r
 	if !ok {
 		return
 	}
-	review.owner, review.repository, review.binding = owner, repository, registry.reviewBinding()
+	review.owner, review.repository, review.binding = owner, repository, registry.bindingFor(gitHubRoleReview)
 	review.audit = gitHubActionAudit{Actor: review.operator, Role: review.binding.role, Operation: "pull_request_review:" +
 		review.event, Repository: owner + "/" + repository, Number: review.number, CandidateSHA: review.head,
 		Authorization: "signed-in operator session; exact reviewed head"}
@@ -72,16 +63,16 @@ func (registry *workerRegistry) reviewGitHubPullRequest(w http.ResponseWriter, r
 	}
 	// An agent or any other process reaching the loopback port has no operator session, so it cannot publish.
 	if review.operator == "" {
-		registry.refuseReview(w, &review, http.StatusForbidden, "sign in with GitHub before publishing a review")
+		registry.refuseGitHubAction(w, &review.audit, http.StatusForbidden, "sign in with GitHub before publishing a review")
 		return
 	}
 	if review.event == "APPROVE" && review.binding.legacy() {
-		registry.refuseReview(w, &review, http.StatusConflict,
+		registry.refuseGitHubAction(w, &review.audit, http.StatusConflict,
 			"APPROVE is published only through a configured review GitHub App; configure the review identity first")
 		return
 	}
 	if !review.binding.client.authConfigured() {
-		registry.refuseReview(w, &review, http.StatusServiceUnavailable,
+		registry.refuseGitHubAction(w, &review.audit, http.StatusServiceUnavailable,
 			"the "+review.binding.role+" GitHub identity is not configured; review was not submitted")
 		return
 	}
@@ -133,7 +124,7 @@ func (registry *workerRegistry) publishReview(w http.ResponseWriter, r *http.Req
 	client := review.binding.client
 	actor, err := client.actorLogin(r.Context())
 	if err != nil && !review.binding.legacy() {
-		registry.refuseReview(w, review, http.StatusServiceUnavailable,
+		registry.refuseGitHubAction(w, &review.audit, http.StatusServiceUnavailable,
 			"the review GitHub identity is unavailable; nothing was published through another identity")
 		return
 	}
@@ -146,13 +137,13 @@ func (registry *workerRegistry) publishReview(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if !strings.EqualFold(pull.Head.SHA, review.head) {
-		registry.refuseReview(w, review, http.StatusConflict,
+		registry.refuseGitHubAction(w, &review.audit, http.StatusConflict,
 			"pull request head changed; refresh and review the current revision; review was not submitted")
 		return
 	}
 	run := registry.reviewedRun(review.owner, review.repository, pull.Number)
 	if status, conflict := registry.reviewConflict(r.Context(), review, actor, pull, run); conflict != "" {
-		registry.refuseReview(w, review, status, conflict)
+		registry.refuseGitHubAction(w, &review.audit, status, conflict)
 		return
 	}
 	review.audit.Outcome = gitHubActionUnknown
