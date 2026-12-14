@@ -466,10 +466,10 @@ func (session *cliSession) result(ctx context.Context, waitErr error, stderr str
 	result := executionResult{output: session.output, usage: session.usage, reason: workerapi.TerminationCompleted}
 	switch {
 	case session.timeout != "":
-		result.reason = session.timeout
+		result.reason, result.usage = session.timeout, cutOffUsage(session.usage)
 		return result, fmt.Errorf("provider stopped after %s", session.timeout)
 	case ctx.Err() != nil:
-		result.reason = workerapi.TerminationCancelled
+		result.reason, result.usage = workerapi.TerminationCancelled, cutOffUsage(session.usage)
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			result.reason = workerapi.TerminationWallClock
 		}
@@ -489,6 +489,17 @@ func (session *cliSession) result(ctx context.Context, waitErr error, stderr str
 		return result, errors.New("provider finished without a final message")
 	}
 	return result, nil
+}
+
+// cutOffUsage marks usage observed before the provider was stopped as a lower bound (#1000): the provider may have used
+// more after its last usage event.
+func cutOffUsage(usage *workerapi.Usage) *workerapi.Usage {
+	if usage == nil {
+		return nil
+	}
+	partial := *usage
+	partial.Partial = true
+	return &partial
 }
 
 // lineWriter hands complete output lines to handle. Oversized lines are dropped, not buffered.

@@ -486,6 +486,21 @@ func TestCLIRunCancellationStopsProviderAndKeepsPartialDiff(t *testing.T) {
 	}
 }
 
+// #1000: a CLI attempt cut off after a usage event reports that usage as a lower bound, not a complete figure.
+func TestCLIRunCancellationReportsObservedUsageAsPartial(t *testing.T) {
+	harness := newRunHarness(t, "echo '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":120,\"output_tokens\":30}}'\n"+
+		"while true; do echo '{\"type\":\"turn.started\"}'; sleep 0.2; done\n", nil)
+	harness.cancelOnCall = 2
+	if err := harness.process(); err != nil {
+		t.Fatalf("process run: %v", err)
+	}
+	result := harness.result()
+	if result.TerminationReason != workerapi.TerminationCancelled || result.Usage == nil ||
+		result.Usage.InputTokens != 120 || !result.Usage.Partial {
+		t.Fatalf("cancelled run usage = %#v, want partial 120 input tokens", result.Usage)
+	}
+}
+
 func TestStaleLeaseStopsAttemptWithoutReportingResult(t *testing.T) {
 	harness := newRunHarness(t, "echo partial >> README.md\nwhile true; do echo '{\"type\":\"turn.started\"}'; sleep 0.2; done\n", nil)
 	harness.staleLease = true
