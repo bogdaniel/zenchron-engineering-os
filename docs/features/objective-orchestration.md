@@ -444,7 +444,13 @@ sequenceDiagram
   re-plan. A graph that published a pull request can be cancelled only once it has failed (#992): cancelling then
   records the end and frees the objective for a recovery plan, leaves the pull request untouched for an explicit
   supersession, and is still refused while a publication is in flight; an unfinished published graph cannot be
-  cancelled. Lookups by pull request number (review intake, delegated merge) resolve to the newest run on it, and review
+  cancelled. A recovery keeps the delivery (#992): the recovery plan names the graph it recovers
+  (`recovers_graph_id`, a failed or cancelled graph of the same objective, checked at approval). The new graph carries
+  that graph's unresolved producer findings (each one addressed to a producer after its last handoff, not withdrawn,
+  verbatim, provenance as the first note). Until it publishes its own, it continues the recovered graph's pull request
+  for publication and review. Once a graph continues a pull request, a fresh producer run builds on the delivery head
+  through BuildOn, so its candidate merges with what the pull request shows. Reviews, verification and publication
+  authorization still apply afresh to every new candidate; nothing approved earlier is transferred. Lookups by pull request number (review intake, delegated merge) resolve to the newest run on it, and review
   admission (webhook and `sync-reviews`) checks the pull request's branch against the delivery's branch, so a further
   change request on the updated head is admitted and remediated on the same pull request.
 
