@@ -1,0 +1,138 @@
+package chronwarden
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const decideFixtureDir = "../../products/chronwarden/fixtures/review-decide"
+
+var allRoles = []string{"code-reviewer", "refutation", "independent-test"}
+
+func review(findings, carried []Finding) Review {
+	return Review{Subject: standalone(), RequiredRoles: allRoles, CompletedRoles: allRoles,
+		UnknownBlocksAt: "high", Findings: findings, Carried: carried}
+}
+
+func executedFinding(id, role, severity, class, receipt string) Finding {
+	return Finding{ID: id, Role: role, Severity: severity, Classification: class, EvidenceKind: "execution", Receipt: receipt}
+}
+
+// validReviews are the shared review-decide fixtures the Go encoder can produce.
+func validReviews() map[string]Review {
+	retro := review([]Finding{
+		executedFinding("race", "refutation", "high", "confirmed", "r"),
+		{ID: "api", Role: "refutation", Severity: "medium", Classification: "external-assumption"},
+	}, nil)
+	retro.Subject = validFixtures()["retrospective-not-approvable"]
+	missing := review(nil, nil)
+	missing.CompletedRoles = []string{"code-reviewer"}
+	none := review(nil, nil)
+	none.RequiredRoles, none.CompletedRoles = nil, nil
+	unknownRole := review(nil, nil)
+	unknownRole.RequiredRoles = []string{"code-reviewer", "oracle"}
+	stale := review(nil, nil)
+	stale.Subject = validFixtures()["stale-head"]
+	carried := []Finding{executedFinding("race", "refutation", "critical", "confirmed", "h1")}
+	return map[string]Review{
+		"clean-approve": review([]Finding{{ID: "n1", Role: "refutation", Severity: "low",
+			Classification: "no-counterexample-found"}}, nil),
+		"confirmed-race-blocks": review([]Finding{
+			executedFinding("race", "refutation", "high", "confirmed", "r1"),
+			{ID: "race", Role: "code-reviewer", Severity: "high", Classification: "unverified"},
+		}, nil),
+		"carried-blocker-survives": review([]Finding{{ID: "race", Role: "code-reviewer", Severity: "low",
+			Classification: "disproven", EvidenceKind: "static-proof", Receipt: "p"}}, carried),
+		"carried-blocker-reverified": review([]Finding{
+			executedFinding("race", "independent-test", "high", "disproven", "h2")}, carried),
+		"contradiction-escalates": review([]Finding{
+			executedFinding("clamp", "code-reviewer", "medium", "confirmed", "a"),
+			executedFinding("clamp", "refutation", "medium", "disproven", "b"),
+		}, nil),
+		"missing-role-inconclusive": missing,
+		"retrospective-comments":    retro,
+		"no-required-roles":         none,
+		"unknown-role":              unknownRole,
+		"stale-subject-rejected":    stale,
+	}
+}
+
+func TestReviewEncodeProducesTheSharedFixtureRequests(t *testing.T) {
+	for name, review := range validReviews() {
+		got, err := review.Encode()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		want, err := os.ReadFile(filepath.Join(decideFixtureDir, name+".request"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != string(want) {
+			t.Errorf("%s: encoded\n%s\nfixture\n%s", name, got, want)
+		}
+	}
+}
+
+func TestReviewEncodeRefusesMalformedFindings(t *testing.T) {
+	for name, finding := range map[string]Finding{
+		"kind without receipt": {ID: "x", Role: "refutation", Severity: "high", Classification: "confirmed", EvidenceKind: "execution"},
+		"receipt without kind": {ID: "x", Role: "refutation", Severity: "high", Classification: "confirmed", Receipt: "r"},
+		"injected id":          {ID: "x high\nfinding y", Role: "refutation", Severity: "high", Classification: "confirmed"},
+		"missing role":         {ID: "x", Severity: "high", Classification: "confirmed"},
+	} {
+		if _, err := review([]Finding{finding}, nil).Encode(); err == nil {
+			t.Errorf("%s: encoded", name)
+		}
+	}
+}
+
+func TestEveryDecisionFixtureParses(t *testing.T) {
+	responses, err := filepath.Glob(filepath.Join(decideFixtureDir, "*.response"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(responses) < 12 {
+		t.Fatalf("found %d fixture responses", len(responses))
+	}
+	for _, path := range responses {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ParseDecision(data, "req-1"); err != nil {
+			t.Errorf("%s: %v", filepath.Base(path), err)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(decideFixtureDir, "retrospective-comments.response"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseDecision(data, "req-1")
+	if err != nil || got.Verdict != "comment" || !slices.Equal(got.Blocking, []string{"race"}) ||
+		!slices.Equal(got.Assumptions, []string{"api"}) {
+		t.Errorf("retrospective: %+v, %v", got, err)
+	}
+}
+
+func TestParseDecisionFailsClosed(t *testing.T) {
+	head := "chronwarden/1\nrequest req-1\nstatus accepted\n"
+	for name, body := range map[string]string{
+		"no verdict":          "",
+		"unknown verdict":     "verdict merge\n",
+		"verdict not first":   "blocking a\nverdict approve\n",
+		"groups out of order": "verdict request-changes\nassumption a\nblocking b\n",
+		"unknown key":         "verdict approve\napprovable yes\n",
+		"blank value":         "verdict approve\nblocking \n",
+		"code on accept":      "verdict approve\ncode x\n",
+	} {
+		if got, err := ParseDecision([]byte(head+body+"end\n"), "req-1"); err == nil {
+			t.Errorf("%s: parsed %+v", name, got)
+		}
+	}
+	if got, err := ParseDecision([]byte(strings.Replace(head, "req-1", "-", 1)+"verdict approve\nend\n"), "req-1"); err == nil {
+		t.Errorf("unvalidated id accepted: %+v", got)
+	}
+}

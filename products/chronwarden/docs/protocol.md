@@ -1,11 +1,11 @@
 # `chronwarden/1` subprocess protocol
 
-The host runs `chronwarden subject check`, writes one request on stdin and closes it, then reads one response from
-stdout. The protocol has no other commands yet; any other arguments exit 2 with no output.
+The host runs `chronwarden subject check` or `chronwarden review decide`, writes one request on stdin and closes it,
+then reads one response from stdout. Any other arguments exit 2 with no output.
 
 ## Request
 
-UTF-8 and at most 16 KiB, with LF line endings (CRLF is `malformed`). The first line is `chronwarden/1`. Then come `key value` lines, then a line `end`. Only a
+UTF-8 and at most 64 KiB, with LF line endings (CRLF is `malformed`). The first line is `chronwarden/1`. Then come `key value` lines, then a line `end`. Only a
 final newline may follow `end`. Every value is a single token, with no whitespace.
 
 | key | required | value |
@@ -18,6 +18,26 @@ final newline may follow `end`. Every value is a single token, with no whitespac
 | `pull-request` | standalone only | A positive decimal number, with no sign and no leading zero. |
 | `head`, `base`, `merge-base`, `tree` | always | Full 40-character lowercase commit or tree ids. |
 | `observed-repository`, `observed-target`, `observed-head`, `observed-base` | always | What the host read just before the call. A changed target is `stale`. |
+
+## `review decide`
+
+The same subject fields, which must be current (otherwise `rejected`), plus:
+
+| key | value |
+|---|---|
+| `required-roles` | Comma-separated roles that must complete: `code-reviewer`, `refutation`, `independent-test`, `specialist`. `-` is an error (`no-required-roles`). |
+| `completed-roles` | Roles whose attempts completed, or `-`. |
+| `unknown-blocks-at` | `low`, `medium`, `high` or `critical`: unverified or untested findings at or above it block. |
+| `finding` (repeats) | `<id> <role> <severity> <classification> <evidence-kind> <receipt>`, for this head. |
+| `carried` (repeats) | The same shape, for unresolved findings from earlier heads. |
+
+Classifications: `confirmed`, `proven`, `unverified`, `external-assumption`, `disproven`, `not-tested`,
+`no-counterexample-found`. Evidence kinds are `execution` and `static-proof`; use `- -` for none. The host verifies
+receipts before sending them. Finding errors return `invalid-finding`.
+
+An accepted response replaces `approvable` with `verdict approve|request-changes|comment|inconclusive|escalate`,
+followed by zero or more lines, in this order: `blocking <id>`, `contradiction <id>`, `missing-role <role>` and
+`assumption <id>`. Only `approve` permits approval. The rules are in `crates/chronwarden-core/src/review.rs`.
 
 ## Response
 
@@ -37,7 +57,7 @@ Exit codes: 0 accepted, 1 rejected, 2 error.
   `wrong-repository`, `stale`.
 - **Error** means the host sent something malformed or incompatible. Codes: `too-large`, `not-utf8`, `malformed`,
   `unsupported-version`, `unknown-field`, `duplicate-field`, `missing-end`, `trailing-data`, `missing-field`,
-  `unexpected-field`, `invalid-field`, `invalid-request-id`.
+  `unexpected-field`, `invalid-field`, `invalid-request-id`, `invalid-finding`, `no-required-roles`.
 
 Only errors found while parsing, and `invalid-request-id`, carry `request -`; every later error echoes the id.
 The host must treat anything else as a failure: a missing or malformed response, a mismatched `request` id, a
@@ -47,5 +67,5 @@ incompatible change becomes `chronwarden/2`.
 
 ## Fixtures
 
-`fixtures/protocol/*.request` and `*.response` are golden pairs. The Rust tests (`crates/chronwarden-api/tests`) and
+`fixtures/protocol/` (`subject check`) and `fixtures/review-decide/` hold golden `*.request` and `*.response` pairs. The Rust tests (`crates/chronwarden-api/tests`) and
 the Go host tests (`internal/chronwarden`) both read them. A change to a fixture is a protocol change.

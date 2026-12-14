@@ -5,6 +5,8 @@ package chronwarden
 import (
 	"context"
 	"os"
+	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -27,6 +29,22 @@ func TestRealBinary(t *testing.T) {
 		want, err := ParseResponse(readFixture(t, name+".response"), "req-1")
 		if err != nil || got != want {
 			t.Errorf("%s: got %+v, fixture %+v (%v)", name, got, want, err)
+		}
+	}
+	for name, review := range validReviews() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		got, err := Decide(ctx, binary, review)
+		cancel()
+		if err != nil {
+			t.Fatalf("decide %s: %v", name, err)
+		}
+		data, err := os.ReadFile(filepath.Join(decideFixtureDir, name+".response"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := ParseDecision(data, "req-1")
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("decide %s: got %+v, fixture %+v (%v)", name, got, want, err)
 		}
 	}
 }

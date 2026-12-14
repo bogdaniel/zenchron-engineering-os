@@ -18,8 +18,8 @@ import (
 
 const (
 	protocol = "chronwarden/1"
-	// maxResponseBytes bounds stdout; a valid response is under 300 bytes.
-	maxResponseBytes = 4 << 10
+	// maxResponseBytes bounds stdout; it matches the core's request limit, which bounds how many ids a decision lists.
+	maxResponseBytes = 64 << 10
 	// maxStderrBytes bounds diagnostics kept for errors.
 	maxStderrBytes = 4 << 10
 	// defaultTimeout applies when the caller's context has no deadline.
@@ -58,6 +58,14 @@ type Result struct {
 // values that are empty or contain whitespace, so a host bug cannot inject
 // extra fields.
 func (subject Subject) Encode() ([]byte, error) {
+	fields, err := subject.fields()
+	if err != nil {
+		return nil, err
+	}
+	return encode(fields, nil)
+}
+
+func (subject Subject) fields() ([][2]string, error) {
 	if subject.Request == "-" {
 		return nil, errors.New("chronwarden: request id \"-\" is reserved for unvalidated responses")
 	}
@@ -79,6 +87,11 @@ func (subject Subject) Encode() ([]byte, error) {
 		[2]string{"observed-repository", subject.ObservedRepository},
 		[2]string{"observed-target", subject.ObservedTarget},
 		[2]string{"observed-head", subject.ObservedHead}, [2]string{"observed-base", subject.ObservedBase})
+	return fields, nil
+}
+
+// encode renders single-token fields, then pre-validated multi-token lines.
+func encode(fields [][2]string, lines []string) ([]byte, error) {
 	var out bytes.Buffer
 	out.WriteString(protocol + "\n")
 	for _, field := range fields {
@@ -86,6 +99,9 @@ func (subject Subject) Encode() ([]byte, error) {
 			return nil, fmt.Errorf("chronwarden: field %s must be 1-200 visible ASCII characters", field[0])
 		}
 		out.WriteString(field[0] + " " + field[1] + "\n")
+	}
+	for _, line := range lines {
+		out.WriteString(line + "\n")
 	}
 	out.WriteString("end\n")
 	return out.Bytes(), nil
@@ -104,36 +120,51 @@ func validToken(value string) bool {
 // ParseResponse validates a response to the request with the given id. An
 // error response that could not echo the id (request "-") is accepted as such.
 func ParseResponse(data []byte, request string) (Result, error) {
+	status, body, err := frame(data, request)
+	if err != nil {
+		return Result{}, err
+	}
+	if status != "accepted" {
+		code, err := failureCode(body)
+		return Result{Status: status, Code: code}, err
+	}
+	if len(body) != 1 || (body[0] != "approvable yes" && body[0] != "approvable no") {
+		return Result{}, errors.New("chronwarden: malformed subject response")
+	}
+	return Result{Status: status, Approvable: body[0] == "approvable yes"}, nil
+}
+
+// frame checks the version, the echoed request id and the status line, and
+// returns the status and the lines between it and "end". Only an error may
+// carry the unvalidated id "-".
+func frame(data []byte, request string) (string, []string, error) {
 	lines := strings.Split(string(data), "\n")
 	if len(lines) < 5 || lines[len(lines)-1] != "" || lines[len(lines)-2] != "end" || lines[0] != protocol {
-		return Result{}, errors.New("chronwarden: malformed response framing")
+		return "", nil, errors.New("chronwarden: malformed response framing")
 	}
 	echoed, ok := strings.CutPrefix(lines[1], "request ")
 	if !ok || (echoed != request && echoed != "-") {
-		return Result{}, fmt.Errorf("chronwarden: response is for request %q, want %q", echoed, request)
+		return "", nil, fmt.Errorf("chronwarden: response is for request %q, want %q", echoed, request)
 	}
 	status, ok := strings.CutPrefix(lines[2], "status ")
-	if !ok {
-		return Result{}, errors.New("chronwarden: malformed response status")
+	if _, known := statusExit[status]; !ok || !known {
+		return "", nil, errors.New("chronwarden: malformed response status")
 	}
-	body := lines[3 : len(lines)-2]
-	var result Result
-	switch {
-	case status == "accepted" && echoed == request && len(body) == 1 && (body[0] == "approvable yes" || body[0] == "approvable no"):
-		result = Result{Status: status, Approvable: body[0] == "approvable yes"}
-	case status == "rejected" && echoed == request || status == "error":
-		code, ok := "", len(body) == 1
-		if ok {
-			code, ok = strings.CutPrefix(body[0], "code ")
-		}
-		if !ok || !validToken(code) {
-			return Result{}, errors.New("chronwarden: malformed response code")
-		}
-		result = Result{Status: status, Code: code}
-	default:
-		return Result{}, errors.New("chronwarden: malformed response status")
+	if echoed == "-" && status != "error" {
+		return "", nil, errors.New("chronwarden: only an error may omit the request id")
 	}
-	return result, nil
+	return status, lines[3 : len(lines)-2], nil
+}
+
+func failureCode(body []string) (string, error) {
+	code, ok := "", len(body) == 1
+	if ok {
+		code, ok = strings.CutPrefix(body[0], "code ")
+	}
+	if !ok || !validToken(code) {
+		return "", errors.New("chronwarden: malformed response code")
+	}
+	return code, nil
 }
 
 var statusExit = map[string]int{"accepted": 0, "rejected": 1, "error": 2}
@@ -148,12 +179,29 @@ func CheckSubject(ctx context.Context, binary string, subject Subject) (Result, 
 	if err != nil {
 		return Result{}, err
 	}
+	stdout, exitCode, stderr, err := run(ctx, binary, []string{"subject", "check"}, request)
+	if err != nil {
+		return Result{}, err
+	}
+	result, err := ParseResponse(stdout, subject.Request)
+	if err != nil {
+		return Result{}, fmt.Errorf("%w (exit %d, stderr %q)", err, exitCode, stderr)
+	}
+	if statusExit[result.Status] != exitCode {
+		return Result{}, fmt.Errorf("chronwarden: exit %d contradicts status %s", exitCode, result.Status)
+	}
+	return result, nil
+}
+
+// run executes one command with its request on stdin, under the shared
+// timeout, process-group and output bounds.
+func run(ctx context.Context, binary string, args []string, request []byte) ([]byte, int, string, error) {
 	if _, has := ctx.Deadline(); !has {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, defaultTimeout)
 		defer cancel()
 	}
-	command := exec.CommandContext(ctx, binary, "subject", "check")
+	command := exec.CommandContext(ctx, binary, args...)
 	command.Stdin = bytes.NewReader(request)
 	stdout := &limitedBuffer{limit: maxResponseBytes}
 	stderr := &limitedBuffer{limit: maxStderrBytes}
@@ -163,24 +211,16 @@ func CheckSubject(ctx context.Context, binary string, subject Subject) (Result, 
 	command.WaitDelay = exitGrace
 	runErr := command.Run()
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return Result{}, fmt.Errorf("chronwarden: subject check stopped: %w", ctxErr)
+		return nil, 0, "", fmt.Errorf("chronwarden: %s stopped: %w", strings.Join(args, " "), ctxErr)
 	}
-	exitCode := 0
 	var exitErr *exec.ExitError
 	switch {
 	case errors.As(runErr, &exitErr):
-		exitCode = exitErr.ExitCode()
+		return stdout.Bytes(), exitErr.ExitCode(), stderr.String(), nil
 	case runErr != nil:
-		return Result{}, fmt.Errorf("chronwarden: running %s: %w", binary, runErr)
+		return nil, 0, "", fmt.Errorf("chronwarden: running %s: %w", binary, runErr)
 	}
-	result, err := ParseResponse(stdout.Bytes(), subject.Request)
-	if err != nil {
-		return Result{}, fmt.Errorf("%w (exit %d, stderr %q)", err, exitCode, stderr.String())
-	}
-	if statusExit[result.Status] != exitCode {
-		return Result{}, fmt.Errorf("chronwarden: exit %d contradicts status %s", exitCode, result.Status)
-	}
-	return result, nil
+	return stdout.Bytes(), 0, stderr.String(), nil
 }
 
 // limitedBuffer keeps at most limit bytes and discards the rest, so the child

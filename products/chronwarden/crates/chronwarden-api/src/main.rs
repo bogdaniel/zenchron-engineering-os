@@ -1,19 +1,24 @@
-//! `chronwarden`: the local CLI. It implements only `subject check` so far; any other command fails.
+//! `chronwarden`: the local CLI. It implements `subject check` and `review decide`; any other command fails.
 
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
-use chronwarden_api::{MAX_REQUEST_BYTES, Outcome, check_subject};
+use chronwarden_api::{MAX_REQUEST_BYTES, Outcome, Response, check_subject, decide_review};
 
 const EXIT_REJECTED: u8 = 1;
 const EXIT_ERROR: u8 = 2;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args != ["subject", "check"] {
-        eprintln!("usage: chronwarden subject check < request");
-        return ExitCode::from(EXIT_ERROR);
-    }
+    let command: fn(&[u8]) -> Response = match args.iter().map(String::as_str).collect::<Vec<_>>()[..]
+    {
+        ["subject", "check"] => check_subject,
+        ["review", "decide"] => decide_review,
+        _ => {
+            eprintln!("usage: chronwarden (subject check | review decide) < request");
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
     let mut input = Vec::new();
     // Read one byte past the limit so an oversized request is detected without buffering all of it.
     if let Err(error) = io::stdin()
@@ -23,7 +28,7 @@ fn main() -> ExitCode {
         eprintln!("chronwarden: reading stdin: {error}");
         return ExitCode::from(EXIT_ERROR);
     }
-    let response = check_subject(&input);
+    let response = command(&input);
     if let Err(error) = io::stdout()
         .lock()
         .write_all(response.to_string().as_bytes())

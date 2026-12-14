@@ -47,6 +47,7 @@ fn unsupported_commands_fail_without_output() {
     for args in [
         &[][..],
         &["review"],
+        &["review", "check"],
         &["subject"],
         &["subject", "check", "extra"],
     ] {
@@ -61,4 +62,16 @@ fn oversized_stdin_is_refused() {
     let out = run(&["subject", "check"], &vec![b'x'; 1 << 20]);
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stdout).contains("code too-large"));
+}
+
+#[test]
+fn review_decide_runs_through_the_binary() {
+    let path = format!(
+        "{}/../../fixtures/review-decide/confirmed-race-blocks",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let read =
+        |ext: &str| std::fs::read(format!("{path}.{ext}")).unwrap_or_else(|e| unreachable!("{e}"));
+    let out = run(&["review", "decide"], &read("request"));
+    assert_eq!((out.status.code(), out.stdout), (Some(0), read("response")));
 }
