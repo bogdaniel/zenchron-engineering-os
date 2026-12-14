@@ -320,6 +320,14 @@ func (store *agentRunStore) findByPullRequest(repository string, number int) (st
 	return run.ID, found
 }
 
+// publishedRunForPullRequest returns the newest run that published a pull request. A run whose publication failed or
+// was never confirmed does not count. Runs are matched by repository remote (sameRepository), not by GitHub ID.
+func (store *agentRunStore) publishedRunForPullRequest(repository string, number int) (agentRun, bool) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	return store.newestRunForPullRequestLocked(repository, number, true)
+}
+
 func issuePromptSection(item agentRun) string {
 	if item.IssueNumber == 0 {
 		return ""

@@ -136,7 +136,12 @@ func newPersistentMux(dataDir string, oauth *authConfig) (http.Handler, error) {
 	if strings.EqualFold(os.Getenv("ZENCHRON_STARTUP_QUIESCED"), "true") {
 		runs.quiesced = true
 	}
-	return controlPlane{Handler: newMuxWithStores(objectives, workflows, agents, products, registry, runs), objectives: objectives}, nil
+	pullRequests, err := openPullRequestObservationStore(filepath.Join(absoluteDir, "pull-request-observations.json"), products, runs)
+	if err != nil {
+		return nil, err
+	}
+	return controlPlane{Handler: newMuxWithStores(objectives, workflows, agents, products, registry, runs),
+		objectives: objectives, pullRequests: pullRequests}, nil
 }
 
 func newWorkerRegistry() *workerRegistry {
