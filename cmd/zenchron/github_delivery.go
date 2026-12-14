@@ -46,6 +46,16 @@ type gitHubCheckRun struct {
 	HeadSHA    string `json:"head_sha"`
 }
 
+// checkRunReport is a check run as admission reads it, from a check_run webhook or a commit's check runs: with when it
+// completed and the pull requests GitHub lists for it. It is not returned by the API.
+type checkRunReport struct {
+	gitHubCheckRun
+	CompletedAt  time.Time `json:"completed_at"`
+	PullRequests []struct {
+		Number int `json:"number"`
+	} `json:"pull_requests"`
+}
+
 // trustedGitHubAuthor reports whether GitHub says the author can push to or belongs to the repository.
 // Issue, comment, and review text from anyone else is never placed into an agent prompt.
 func trustedGitHubAuthor(association string) bool {
@@ -122,31 +132,45 @@ func (client gitHubClient) pullRequestReviews(ctx context.Context, owner, reposi
 
 func (client gitHubClient) commitCheckRuns(ctx context.Context, owner, repository, commit string) ([]gitHubCheckRun, error) {
 	var checks []gitHubCheckRun
-	path := "/repos/" + owner + "/" + repository + "/commits/" + commit + "/check-runs"
 	for page := 1; page <= maxGitHubPages; page++ {
-		var result struct {
-			CheckRuns json.RawMessage `json:"check_runs"`
-		}
-		query := url.Values{"per_page": {"100"}, "page": {strconv.Itoa(page)}}
-		if err := client.get(ctx, path, query, &result); err != nil {
+		current, _, err := client.commitCheckRunsPage(ctx, owner, repository, commit, page)
+		if err != nil {
 			return nil, err
 		}
-		if len(result.CheckRuns) == 0 {
-			return nil, errors.New("GitHub check runs response omitted check_runs")
+		for _, check := range current {
+			checks = append(checks, check.gitHubCheckRun)
 		}
-		var current []gitHubCheckRun
-		if err := json.Unmarshal(result.CheckRuns, &current); err != nil {
-			return nil, fmt.Errorf("decode GitHub check runs: %w", err)
-		}
-		if current == nil {
-			return nil, errors.New("GitHub check runs response has null check_runs")
-		}
-		checks = append(checks, current...)
 		if len(current) < 100 {
 			return checks, nil
 		}
 	}
 	return nil, errors.New("GitHub pull request checks exceeded the bounded pagination limit")
+}
+
+// commitCheckRunsPage reads one page of 100 check runs of a commit, with the total GitHub reports for the commit.
+func (client gitHubClient) commitCheckRunsPage(
+	ctx context.Context, owner, repository, commit string, page int,
+) ([]checkRunReport, int, error) {
+	var result struct {
+		TotalCount int             `json:"total_count"`
+		CheckRuns  json.RawMessage `json:"check_runs"`
+	}
+	path := "/repos/" + owner + "/" + repository + "/commits/" + commit + "/check-runs"
+	query := url.Values{"per_page": {"100"}, "page": {strconv.Itoa(page)}}
+	if err := client.get(ctx, path, query, &result); err != nil {
+		return nil, 0, err
+	}
+	if len(result.CheckRuns) == 0 {
+		return nil, 0, errors.New("GitHub check runs response omitted check_runs")
+	}
+	var current []checkRunReport
+	if err := json.Unmarshal(result.CheckRuns, &current); err != nil {
+		return nil, 0, fmt.Errorf("decode GitHub check runs: %w", err)
+	}
+	if current == nil {
+		return nil, 0, errors.New("GitHub check runs response has null check_runs")
+	}
+	return current, result.TotalCount, nil
 }
 
 func (client gitHubClient) createIssue(ctx context.Context, owner, repository, title, body string) (gitHubIssue, error) {
