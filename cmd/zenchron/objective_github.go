@@ -34,7 +34,10 @@ type gitHubIssueLink struct {
 	// creation is never sent again unless a person confirms that no issue was created.
 	RequestedRevision int    `json:"requested_revision,omitempty"`
 	RequestedBy       string `json:"requested_by,omitempty"`
-	Sent              bool   `json:"sent,omitempty"`
+	// RequestedHash fingerprints the exact title and body the creation sends, recorded before it is sent, so a
+	// reconciled issue is compared with what Zenchron wrote rather than with what it contains later (#944).
+	RequestedHash string `json:"requested_hash,omitempty"`
+	Sent          bool   `json:"sent,omitempty"`
 	// ConfirmedNotCreatedBy records the person who, after an unknown outcome, confirmed that no issue was created and
 	// so allowed this new creation.
 	ConfirmedNotCreatedBy string `json:"confirmed_not_created_by,omitempty"`
@@ -155,7 +158,10 @@ func (store *objectiveStore) linkGitHubIssue(w http.ResponseWriter, r *http.Requ
 	if created {
 		link.PublishedRevision = item.GitHubIssue.RequestedRevision
 		link.ConfirmedNotCreatedBy = item.GitHubIssue.ConfirmedNotCreatedBy
-		link.adoptText(issue)
+		// The baseline is the text that was sent, never the issue's current text: an edit made on GitHub before a lost
+		// answer is reconciled is a conflict. A reservation from before fingerprints existed has no baseline: unknown.
+		link.LastWrittenHash = item.GitHubIssue.RequestedHash
+		link.observe(issue, link.SyncedAt)
 	}
 	status, err = store.recordIssueLink(id, link)
 	if err != nil {
@@ -219,7 +225,7 @@ func (store *objectiveStore) reserveIssue(id, repository, by string, confirmNotC
 	if pending == nil || !pending.Sent || confirmNotCreated {
 		previous := item
 		link := &gitHubIssueLink{Repository: repository, Pending: true, SyncedAt: time.Now().UTC(),
-			RequestedRevision: item.Revision, RequestedBy: by}
+			RequestedRevision: item.Revision, RequestedBy: by, RequestedHash: issueTextHash(item.Title, issueBody(item))}
 		if pending != nil && pending.Sent && confirmNotCreated {
 			link.ConfirmedNotCreatedBy = by
 		}

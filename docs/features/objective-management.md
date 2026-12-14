@@ -199,7 +199,10 @@ flowchart LR
   writes the item's current title and description (with the marker) back and records the published revision. Only a
   local or signed-in person may resolve: `as_delegate` and non-local unauthenticated callers get 403. Links created
   before hashes existed load as `sync_state: "unknown"` (no conflict can be detected) until a person adopts GitHub's
-  text. Linked (not created) issues have no baseline and are never compared. The Structure card shows both versions
+  text. A creation reservation also records the hash of the exact text it sends (`requested_hash`) before sending, so
+  when a lost create answer is reconciled the issue is compared with that text: an edit made on GitHub in between is
+  a conflict, never the adopted baseline (#944). A reservation recorded before this hash existed reconciles as
+  `unknown`. Linked (not created) issues have no baseline and are never compared. The Structure card shows both versions
   summarized with **Keep GitHub version** and **Re-apply Zenchron version** (Live); Mock shows an illustrative,
   disabled conflict. Zenchron does not yet push later item edits to an in-sync issue on its own.
 - Issue import (#628): an Objective's Structure card has **Import GitHub issues** (Live; disabled with a reason in
