@@ -22,10 +22,11 @@ flowchart LR
   Runner -->|"providers[command.Profile.Provider]"| Seam{{"agentProvider<br/>status · readyForRuns · execute · holdUnavailable"}}
   Seam --> CLI["cliProvider<br/>Codex / Claude Code process"]
   Seam --> Kernel["kernelProvider<br/>kernel_provider.go"]
-  Kernel -->|"cliPrompt(command)"| Loop["agentkernel.Run<br/>internal/agentkernel/loop.go<br/>bounded turns, retries, output bound"]
+  Kernel -->|"cliPrompt(command)"| Loop["agentkernel.Run<br/>internal/agentkernel/loop.go<br/>bounded turns, retries, output bound,&lt;br/&gt;repeated calls without progress"]
   Loop -->|"Complete(ProviderRequest)"| Model["agentkernel.Provider<br/>scripted (tests); live adapters: K6/K9"]
   Loop -->|"Execute(ToolCall)"| Tools["confinedTools<br/>native_tools.go: read_file, search, write_file<br/>fixed argv, run under isolatedVerificationPrefix (Seatbelt)"]
   Kernel -->|"blocked → provider_unavailable + providerHold (#73)"| Runner
+  Kernel -->|"no progress → no_progress, no hold (#1001)"| Runner
   Runner -->|"PUT …/agent-runs/{id}<br/>AgentRunResult, usage"| Control
   Runner -->|"PUT …/workers/{id}/heartbeat<br/>ProviderStatus: ready, reason, no_file_edits"| Control
   Dashboard["Settings → Integrations<br/>systemView.tsx, executionProviders.ts"] -->|"GET /api/v1/workers"| Control
@@ -39,6 +40,17 @@ flowchart LR
 - The loop bounds model turns (`MaxIterations`), retries of retryable provider failures (`MaxRetries`, across the
   execution) and per-call output tokens (the smaller of the binding's and the host's, never zero or less).
 - Only offered tools reach the host's executor; other proposals are refused back to the model.
+- No progress (#1001): when the model makes the same tool call `NoProgressRepeats` (5) times in a row (same name,
+  same arguments) and gets the same result each time (same content and error flag, refusals included), the loop ends
+  the execution as `no_progress` instead of spending its remaining turns.
+  - A call whose result changes is progress, so polling and retries whose answer changes continue; so do distinct
+    calls interleaved with each other, such as reads between edits.
+  - Only consecutive repeats count: a cycle of several calls with unchanging results still runs until `MaxIterations`.
+  - The detail names the repeated tool and the count. Usage, transcript and any workspace changes made so far are kept;
+    the worker collects the diff and reports the attempt as failed with that detail as its error, like any provider
+    failure. The remaining calls of that turn get no results, so the transcript is not resumed.
+  - The loop never retries the execution itself; whether a failed attempt is tried again stays with the run's existing
+    attempt and review-recovery bounds.
 - Tools by capability (#256 K4): `read_file` and `search` (extended regular expression) for `code.search` or
   `code.write`; `write_file` only for `code.write`.
   - The model supplies only data arguments; each tool's command is fixed (`cat`, `grep -rnIE`, a fixed `sh -c` that
@@ -55,7 +67,15 @@ flowchart LR
   - completed → `completed`;
   - rate limited or unavailable → `provider_unavailable` with the shared hold, so the attempt is not charged;
   - host cancellation → `cancelled` (`wall_clock_timeout` at the deadline);
+  - repetition without progress → `no_progress` (#1001), without a readiness hold: the endpoint answered. The control
+    plane treats it as it treated the `provider_exit` such a run ended with before: the same `provider_failure`
+    lesson, and a review attempt ending this way is eligible for the single review recovery;
   - refused, max-tokens, other stops and other provider errors → `provider_exit`.
+- Mixed versions: `no_progress` is a new wire value. A control plane older than this change rejects a run result
+  carrying it (HTTP 400, unknown termination reason). The worker does not retry a refused result, so the attempt is
+  recorded only when its lease lapses, as `lease_lost`, and the run is queued again: the no-progress detail and the
+  attempt's diff are lost on that control plane. Upgrade the control plane before, or together with, the
+  workers that run native endpoints. CLI-only workers never send it.
 - Usage is the providers' reported counts summed per dimension, including cache-write input
   (`cache_write_input_tokens` on the wire, #256 K0). A failed call, a negative count or cached input above
   input makes that dimension unknown, never a smaller known number. Until K0 widens the wire, a native attempt with
@@ -143,4 +163,10 @@ See #256.
   sandbox the run is refused.
 - `go test ./cmd/zenchron-worker -run TestNativeHarness`: an attempt runs through the worker lifecycle with the worker's
   task prompt and reported usage; a rate limit takes the #73 path and holds the provider; a task failure ends as
-  `provider_exit` without unknowable usage and without a hold.
+  `provider_exit` without unknowable usage and without a hold; a repetition without progress ends as `no_progress`
+  with its usage, diff and the repeated call named, without a hold.
+- `go test ./internal/agentkernel -run 'TestRunEndsARepetition|TestRunContinues'` (#1001): identical repeated
+  `write_file` calls with identical results end as `no_progress` at the threshold; a repeated call whose result changes
+  and interleaved distinct calls continue to completion.
+- `go test ./cmd/zenchron -run TestReviewerNoProgressIsAcceptedAndRecovered`: the control plane accepts `no_progress`
+  and gives a review attempt ending this way the single review recovery.
