@@ -450,7 +450,11 @@ sequenceDiagram
   verbatim, provenance as the first note). Until it publishes its own, it continues the recovered graph's pull request
   for publication and review. Once a graph continues a pull request, a fresh producer run builds on the delivery head
   through BuildOn, so its candidate merges with what the pull request shows. Reviews, verification and publication
-  authorization still apply afresh to every new candidate; nothing approved earlier is transferred. Lookups by pull request number (review intake, delegated merge) resolve to the newest run on it, and review
+  authorization still apply afresh to every new candidate; nothing approved earlier is transferred. A recovery is
+  refused unless its project is the recovered graph's repository and the caller may read that graph and repository,
+  and unless every unresolved finding's producer is still a producer of the plan. A graph is recovered at most once.
+  Missing or unreadable recovery records (the recovered graph, or a delivery run, live or archived) fail the run
+  closed with the reason; they are never read as "no delivery", so no second pull request is opened. Lookups by pull request number (review intake, delegated merge) resolve to the newest run on it, and review
   admission (webhook and `sync-reviews`) checks the pull request's branch against the delivery's branch, so a further
   change request on the updated head is admitted and remediated on the same pull request.
 
