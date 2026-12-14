@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -294,5 +295,54 @@ func TestApprovedPlanKeepsThePolicyItWasApprovedUnder(t *testing.T) {
 	if integration.VerificationPreference != workerapi.VerificationEnvironmentHostConfined || run.VerificationPolicyRevision != 1 {
 		t.Fatalf("unit started after the change = %q revision %d, want the approved policy",
 			integration.VerificationPreference, run.VerificationPolicyRevision)
+	}
+}
+
+// #997: an explicit environment for a repository whose worker has no verify commands is refused with its own
+// diagnostic, distinct from a missing capability, both in the effective policy and before any run is handed out. Auto
+// demands no environment, so it is not refused here.
+func TestExplicitPreferenceForARepositoryWithoutVerifyCommandsIsRefused(t *testing.T) {
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	body := `{"name":"worker","providers":[{"id":"codex-cli","version":"1.2.3","ready":true,"sandboxed_commands":true}],` +
+		`"projects":[{"id":"` + testProjectID + `","name":"platform","branch":"main","git_remote":"github.com/acme/platform",` +
+		`"head":"` + commit(9) + `","verification":"missing"}]}`
+	if response := harness.call(http.MethodPut, "/api/v1/workers/"+testWorkerID+"/heartbeat", body); response.Code != http.StatusOK {
+		t.Fatalf("heartbeat = %d %s", response.Code, response.Body.String())
+	}
+	effective := func(revision int, preference string) effectiveVerification {
+		t.Helper()
+		repositories := "{}"
+		if preference != "" {
+			repositories = `{"` + testProjectID + `":"` + preference + `"}`
+		}
+		if code := harness.call(http.MethodPut, "/api/v1/verification-settings", fmt.Sprintf(`{"expected_revision":%d,"vm_enabled":true,`+
+			`"default_preference":"auto","repositories":%s}`, revision, repositories)).Code; code != http.StatusOK {
+			t.Fatalf("save policy %q = %d", preference, code)
+		}
+		var read struct {
+			Effective []effectiveVerification `json:"effective"`
+		}
+		if err := json.NewDecoder(harness.call(http.MethodGet, "/api/v1/verification-settings", "").Body).Decode(&read); err != nil ||
+			len(read.Effective) != 1 {
+			t.Fatalf("effective = %+v, %v", read.Effective, err)
+		}
+		return read.Effective[0]
+	}
+	for revision, preference := range []string{workerapi.VerificationEnvironmentVM, workerapi.VerificationEnvironmentHostConfined} {
+		if got := effective(revision, preference); !strings.Contains(got.Refusal, "has no verify commands for this repository") ||
+			strings.Contains(got.Refusal, "can verify this repository only in") {
+			t.Fatalf("%s on a repository without verify commands = %+v", preference, got)
+		}
+	}
+	run := harness.createIssueRun()
+	if response := harness.call(http.MethodPost, "/api/v1/workers/"+testWorkerID+"/agent-runs/claim", ""); response.Code != http.StatusNoContent {
+		t.Fatalf("claim under an unverifiable explicit preference = %d, want nothing handed out", response.Code)
+	}
+	if refused, _ := harness.store.get(run.ID); refused.Status != "failed" || !strings.Contains(refused.Error, "no verify commands") ||
+		refused.Attempts != 0 {
+		t.Fatalf("refused run = %s %q attempts %d", refused.Status, refused.Error, refused.Attempts)
+	}
+	if got := effective(2, ""); got.Refusal != "" || got.Preference != "auto" {
+		t.Fatalf("auto on a repository without verify commands = %+v, want no refusal", got)
 	}
 }

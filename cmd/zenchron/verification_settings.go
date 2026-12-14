@@ -337,12 +337,22 @@ func (store *agentRunStore) productsOfRepositories() map[string][]string {
 }
 
 // verificationRefusal says why a run cannot be verified on its worker under its frozen preference, or "" (#873).
-// Only a worker that reports its environments for a repository with verify commands is judged; an older worker
-// still refuses an unmet preference itself, at verification.
+// A repository the worker reports without verify commands is refused for an explicit environment (#997); otherwise
+// only a worker that reports its environments for a repository with verify commands is judged, and an older worker
+// that reports nothing still refuses an unmet preference itself, at verification.
 func verificationRefusal(run agentRun, workerName string, project projectRecord) string {
 	preference := run.VerificationPreference
 	if refusal := requirementRefusal(run, workerName, project); refusal != "" {
 		return refusal
+	}
+	// #997: an explicit environment is a demand to verify there. A repository whose worker has no verify commands would
+	// verify nothing in any environment, which is a different gap from a missing capability, so it is named as such.
+	if (preference == verificationHost || preference == verificationVM) &&
+		project.Verification == workerapi.VerificationSetupMissing {
+		return fmt.Sprintf("Refused before dispatch: the verification policy requires %s (%s), but worker %s has no "+
+			"verify commands for this repository, so nothing would be verified in any environment; add verify commands "+
+			"for it in that worker's worker.json or remove the preference.", preference, run.VerificationPolicyReason,
+			workerName)
 	}
 	if preference != verificationHost && preference != verificationVM || project.VerificationEnvironments == nil ||
 		project.Verification != workerapi.VerificationSetupConfigured ||
