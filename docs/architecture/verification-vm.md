@@ -77,6 +77,8 @@ as the shop scenario's `TestShopperJourney` can run without reaching the host, t
   the clone as uid 1000 in `/work/candidate`, with `GOPROXY=off`, `GOTOOLCHAIN=local`, `npm_config_offline=true`.
   The candidate's `/dev` is a tmpfs with null, zero, full, random, urandom, tty, ptmx and shm only: no block device,
   no serial port. After every command the init kills the command's process group; after the last it powers off.
+  Output is read for at most one second after the command exits, so a background helper that holds it open cannot
+  stall the session (#964).
 - **Unpacking failures.** When the guest cannot unpack the candidate's files or dependencies, for example because they
   fill the run disk or its inodes, it reports a `rejected` line with the session's nonce. That is the candidate's
   failure, not a retried environment error. Errors before the manifest is read (mounting the disk, a missing manifest)

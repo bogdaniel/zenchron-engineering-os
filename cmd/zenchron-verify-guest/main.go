@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -236,7 +237,7 @@ func runCommand(arguments, environment []string) (int, string) {
 	if err != nil {
 		return 127, err.Error()
 	}
-	command := &exec.Cmd{Path: path, Args: arguments, Dir: workDirectory + "/candidate", Stdout: output, Stderr: output}
+	command := &exec.Cmd{Path: path, Args: arguments, Dir: workDirectory + "/candidate"}
 	// Workspace mode refuses -mod=mod (#870): a candidate with a go.work at its root builds read-only from the cache;
 	// any other go.work, such as a nested one, is ignored, as on the host's module download.
 	goFlags, goWork := "GOFLAGS=-mod=mod", "GOWORK=off"
@@ -258,14 +259,24 @@ func runCommand(arguments, environment []string) (int, string) {
 		Credential: &syscall.Credential{Uid: verifyUID, Gid: verifyUID, Groups: []uint32{}},
 	}
 	// The command's path and working directory are resolved inside the chroot.
+	return runAndReap(command, output)
+}
+
+// outputDrain bounds how long a command's output is read after it exits: a background helper it started may hold
+// the output open, and only the group kill below stops it (#964).
+const outputDrain = time.Second
+
+// runAndReap runs a command started in its own process group, then kills whatever remains of that group.
+func runAndReap(command *exec.Cmd, output *tail) (int, string) {
+	command.Stdout, command.Stderr, command.WaitDelay = output, output, outputDrain
 	if err := command.Start(); err != nil {
 		return 127, err.Error()
 	}
-	err = command.Wait()
+	err := command.Wait()
 	_ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
 	var exit *exec.ExitError
 	switch {
-	case err == nil:
+	case err == nil || errors.Is(err, exec.ErrWaitDelay):
 		return 0, output.String()
 	case errors.As(err, &exit) && exit.ExitCode() >= 0:
 		return exit.ExitCode(), output.String()
