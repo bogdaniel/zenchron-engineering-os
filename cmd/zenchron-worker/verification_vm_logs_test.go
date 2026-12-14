@@ -20,6 +20,7 @@ func TestGuestLogLimitIsTheSamePolicyForFastAndDelayedExit(t *testing.T) {
 		{"fast oversized", vmResultLimit + 1, "0", "its result channel exceeded the output limit"},
 		{"delayed oversized", vmResultLimit + 1, "0.5", "its result channel exceeded the output limit"},
 		{"fast at limit", vmResultLimit, "0", ""},
+		{"fast oversized console", 0, "0", "its console exceeded the output limit"},
 	}
 	for _, test := range cases {
 		worktree := t.TempDir()
@@ -29,14 +30,14 @@ func TestGuestLogLimitIsTheSamePolicyForFastAndDelayedExit(t *testing.T) {
 		}
 		console, results := filepath.Join(worktree, "console.log"), filepath.Join(worktree, "results.log")
 		script := fmt.Sprintf("head -c %d /dev/zero > %s; sleep %s", test.size, results, test.sleep)
+		if test.size == 0 {
+			script = fmt.Sprintf("head -c %d /dev/zero > %s", vmConsoleLimit+1, console)
+		}
 		reason, exitErr, err := runGuest(context.Background(), runWorkspace{path: worktree, owner: owner},
 			[]string{"/bin/sh", "-c", script}, console, results)
 		owner.release()
 		if err != nil || reason != test.want || (test.want == "" && exitErr != nil) {
 			t.Errorf("%s: reason %q, exit %v, err %v; want %q", test.name, reason, exitErr, err, test.want)
-		}
-		if _, statErr := os.Stat(results); statErr != nil {
-			t.Fatal(statErr)
 		}
 	}
 }
@@ -53,8 +54,11 @@ func TestModuleCacheLimitAppliesWhenTheDownloadExitsAtOnce(t *testing.T) {
 	if err := os.Mkdir(cache, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	command := owner.command(context.Background(), []string{"/bin/sh", "-c", "head -c 2048 /dev/zero > " + cache + "/zip"})
-	if err := runWithSizeCap(owner, command, cache, 1024); !errors.Is(err, errVMInputRejected) {
-		t.Fatalf("err = %v, want the input rejected", err)
+	for _, exit := range []string{"0", "1"} {
+		script := "head -c 2048 /dev/zero > " + cache + "/zip; exit " + exit
+		command := owner.command(context.Background(), []string{"/bin/sh", "-c", script})
+		if err := runWithSizeCap(owner, command, cache, 1024); !errors.Is(err, errVMInputRejected) {
+			t.Fatalf("exit %s: err = %v, want the input rejected", exit, err)
+		}
 	}
 }

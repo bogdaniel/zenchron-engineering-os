@@ -442,7 +442,6 @@ func runWithSizeCap(owner *worktreeOwner, command *exec.Cmd, directory string, l
 	if err != nil {
 		return fmt.Errorf("%w: %v", errModuleDownloadNotStarted, err)
 	}
-	defer sweep()
 	exited := make(chan error, 1)
 	go func() { exited <- command.Wait() }()
 	ticker := time.NewTicker(vmPollInterval)
@@ -450,7 +449,9 @@ func runWithSizeCap(owner *worktreeOwner, command *exec.Cmd, directory string, l
 	for {
 		select {
 		case err := <-exited:
-			if err == nil && directorySize(directory) > limit {
+			// Sweep first so nothing left in the group writes after the final measurement (#969).
+			sweep()
+			if directorySize(directory) > limit {
 				return fmt.Errorf("%w: its Go modules exceed %d MiB", errVMInputRejected, limit>>20)
 			}
 			return err
@@ -458,6 +459,7 @@ func runWithSizeCap(owner *worktreeOwner, command *exec.Cmd, directory string, l
 			if directorySize(directory) > limit {
 				_ = command.Cancel()
 				<-exited
+				sweep()
 				return fmt.Errorf("%w: its Go modules exceed %d MiB", errVMInputRejected, limit>>20)
 			}
 		}
