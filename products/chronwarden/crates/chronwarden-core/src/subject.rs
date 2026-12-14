@@ -1,7 +1,7 @@
 use std::fmt;
 
 const COMMIT_LEN: usize = 40;
-const MAX_REPOSITORY_ID_LEN: usize = 200;
+const MAX_ID_LEN: usize = 200;
 
 /// A full lowercase 40-character Git object id. Abbreviations are refused: a subject must be exact.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -40,10 +40,7 @@ pub struct RepositoryId(String);
 
 impl RepositoryId {
     pub fn parse(text: &str) -> Result<Self, SubjectError> {
-        let valid = !text.is_empty()
-            && text.len() <= MAX_REPOSITORY_ID_LEN
-            && text.bytes().all(|b| b.is_ascii_graphic());
-        if !valid {
+        if !valid_id(text) {
             return Err(SubjectError::InvalidRepositoryId);
         }
         Ok(Self(text.to_owned()))
@@ -76,18 +73,20 @@ pub struct ReviewSubject {
 pub struct Observation {
     pub repository: RepositoryId,
     pub head: Commit,
+    pub base: Commit,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SubjectError {
     InvalidCommit,
     InvalidRepositoryId,
-    EmptyRunId,
+    /// The delivery run id is empty, too long or contains non-visible characters.
+    InvalidRunId,
     ZeroPullRequestNumber,
     /// The producing run's recorded head differs from the subject head: the run did not produce this candidate.
     ProducerMismatch,
     WrongRepository,
-    /// The head moved after the subject was resolved.
+    /// The head or base moved after the subject was resolved.
     Stale,
 }
 
@@ -96,16 +95,20 @@ impl fmt::Display for SubjectError {
         f.write_str(match self {
             Self::InvalidCommit => "commit must be a full 40-character lowercase hex id",
             Self::InvalidRepositoryId => "repository id must be 1-200 visible ASCII characters",
-            Self::EmptyRunId => "delivery run id is empty",
+            Self::InvalidRunId => "delivery run id must be 1-200 visible ASCII characters",
             Self::ZeroPullRequestNumber => "pull request number must be positive",
             Self::ProducerMismatch => "producing run did not produce the subject head",
             Self::WrongRepository => "observation is for a different repository",
-            Self::Stale => "subject head is no longer current",
+            Self::Stale => "subject head or base is no longer current",
         })
     }
 }
 
 impl std::error::Error for SubjectError {}
+
+fn valid_id(text: &str) -> bool {
+    !text.is_empty() && text.len() <= MAX_ID_LEN && text.bytes().all(|b| b.is_ascii_graphic())
+}
 
 impl ReviewSubject {
     pub fn new(
@@ -116,8 +119,8 @@ impl ReviewSubject {
         mode: SubjectMode,
     ) -> Result<Self, SubjectError> {
         match &mode {
-            SubjectMode::Delivery { run, .. } if run.is_empty() => {
-                return Err(SubjectError::EmptyRunId);
+            SubjectMode::Delivery { run, .. } if !valid_id(run) => {
+                return Err(SubjectError::InvalidRunId);
             }
             SubjectMode::Delivery { run_head, .. } if *run_head != head => {
                 return Err(SubjectError::ProducerMismatch);
@@ -136,12 +139,12 @@ impl ReviewSubject {
         })
     }
 
-    /// Fails closed unless the observation is for this repository and still at this exact head.
+    /// Fails closed unless the observation is for this repository and still at this exact head and base.
     pub fn check_current(&self, observed: &Observation) -> Result<(), SubjectError> {
         if observed.repository != self.repository {
             return Err(SubjectError::WrongRepository);
         }
-        if observed.head != self.head {
+        if observed.head != self.head || observed.base != self.base {
             return Err(SubjectError::Stale);
         }
         Ok(())

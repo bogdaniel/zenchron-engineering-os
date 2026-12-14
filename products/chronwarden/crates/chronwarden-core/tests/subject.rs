@@ -54,18 +54,18 @@ fn delivery_requires_the_run_to_have_produced_the_head() {
         run_head: commit('d'),
     });
     assert_eq!(false_producer, Err(SubjectError::ProducerMismatch));
-    let unnamed = subject(SubjectMode::Delivery {
-        run: String::new(),
+    for bad in [String::new(), "   ".into(), "r".repeat(201)] {
+        let unnamed = subject(SubjectMode::Delivery {
+            run: bad,
+            run_head: commit('a'),
+        });
+        assert_eq!(unnamed, Err(SubjectError::InvalidRunId));
+    }
+    let delivery = subject(SubjectMode::Delivery {
+        run: "r".repeat(200),
         run_head: commit('a'),
     });
-    assert_eq!(unnamed, Err(SubjectError::EmptyRunId));
-    assert!(
-        subject(SubjectMode::Delivery {
-            run: "run-1".into(),
-            run_head: commit('a')
-        })
-        .is_ok()
-    );
+    assert!(delivery.is_ok_and(|s| s.can_be_approved()));
 }
 
 #[test]
@@ -91,11 +91,13 @@ fn current_check_rejects_wrong_repository_and_stale_head() {
     let current = Observation {
         repository: repo("123"),
         head: commit('a'),
+        base: commit('b'),
     };
     assert_eq!(s.check_current(&current), Ok(()));
     let other_repo = Observation {
         repository: repo("124"),
         head: commit('a'),
+        base: commit('b'),
     };
     assert_eq!(
         s.check_current(&other_repo),
@@ -104,6 +106,35 @@ fn current_check_rejects_wrong_repository_and_stale_head() {
     let moved = Observation {
         repository: repo("123"),
         head: commit('e'),
+        base: commit('b'),
     };
     assert_eq!(s.check_current(&moved), Err(SubjectError::Stale));
+}
+
+#[test]
+fn current_check_rejects_a_moved_base() {
+    let s = subject(SubjectMode::StandalonePullRequest { number: 7 })
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    let retargeted = Observation {
+        repository: repo("123"),
+        head: commit('a'),
+        base: commit('f'),
+    };
+    assert_eq!(s.check_current(&retargeted), Err(SubjectError::Stale));
+    let both = Observation {
+        repository: repo("124"),
+        head: commit('e'),
+        base: commit('f'),
+    };
+    assert_eq!(s.check_current(&both), Err(SubjectError::WrongRepository));
+}
+
+#[test]
+fn subject_keeps_each_commit_in_its_role() {
+    let s = subject(SubjectMode::Retrospective).unwrap_or_else(|e| unreachable!("{e}"));
+    assert_eq!(
+        (s.head(), s.base(), s.tree()),
+        (commit('a'), commit('b'), commit('c'))
+    );
+    assert_eq!(s.mode(), &SubjectMode::Retrospective);
 }

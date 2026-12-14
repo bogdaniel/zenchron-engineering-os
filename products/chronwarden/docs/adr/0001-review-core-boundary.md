@@ -28,7 +28,8 @@ flowchart LR
 
 - `chronwarden-core`: `ReviewSubject` with three provenance modes (delivery, standalone pull request, retrospective).
   It requires exact 40-character commit ids. It refuses a delivery whose producing run did not produce the head,
-  refuses approval of a retrospective revision, and fails closed when the observed repository or head differs.
+  refuses approval of a retrospective revision, and fails closed when the observed repository, head or base differs. Merge base, target, integration subject and
+  workflow/policy versions from #1013 are not modelled yet, so #1013 stays open.
 - No dependencies.
 
 ## Not yet built
