@@ -109,15 +109,18 @@ type graphMessage struct {
 	From string   `json:"from"`
 	To   []string `json:"to,omitempty"`
 	// RunID and Attempt name the execution that produced the message; a person's message has neither.
-	RunID    string   `json:"run_id,omitempty"`
-	Attempt  int      `json:"attempt,omitzero"`
-	Commit   string   `json:"commit,omitempty"`
-	Title    string   `json:"title,omitempty"`
-	Body     string   `json:"body,omitempty"`
-	Notes    []string `json:"notes,omitempty"`
-	File     string   `json:"file,omitempty"`
-	Line     int      `json:"line,omitzero"`
-	Severity string   `json:"severity,omitempty"`
+	RunID                  string    `json:"run_id,omitempty"`
+	Attempt                int       `json:"attempt,omitzero"`
+	Commit                 string    `json:"commit,omitempty"`
+	Title                  string    `json:"title,omitempty"`
+	Body                   string    `json:"body,omitempty"`
+	Notes                  []string  `json:"notes,omitempty"`
+	File                   string    `json:"file,omitempty"`
+	Line                   int       `json:"line,omitzero"`
+	Severity               string    `json:"severity,omitempty"`
+	ReviewCommentRevision  int       `json:"review_comment_revision,omitempty"`
+	ReviewCommentUpdatedAt time.Time `json:"review_comment_updated_at,omitempty"`
+	ReviewCommentWithdrawn bool      `json:"review_comment_withdrawn,omitempty"`
 	// Resolves names the decision request a resolution answers; By is the person who answered.
 	Resolves  string    `json:"resolves,omitempty"`
 	By        string    `json:"by,omitempty"`
@@ -333,7 +336,7 @@ func (graph *workGraph) add(message graphMessage) int {
 // work was last queued, which means the unit owes another pass.
 func (graph *workGraph) pending(unit *workUnit) bool {
 	return slices.ContainsFunc(graph.Messages[min(unit.Seen, len(graph.Messages)):], func(message graphMessage) bool {
-		return (message.Type == messageFinding || message.Type == messageDecisionResolution) &&
+		return (message.Type == messageDecisionResolution || message.Type == messageFinding && !message.ReviewCommentWithdrawn) &&
 			slices.Contains(message.To, unit.Key)
 	})
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -86,9 +87,9 @@ func (store *workGraphStore) externalReviewFinding(run agentRun, review gitHubRe
 	return "finding routed to the producers for a remediation pass", nil
 }
 
-// externalReviewCommentFinding appends one immutable, review-linked finding for an inline GitHub comment.
+// externalReviewCommentFinding creates one review-linked finding for an inline GitHub comment.
 func (store *workGraphStore) externalReviewCommentFinding(
-	run agentRun, review runReview, commentID int64, path string, line int, body string,
+	run agentRun, review runReview, commentID int64, path string, line int, body string, updatedAt time.Time,
 ) (string, bool, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
@@ -133,22 +134,83 @@ func (store *workGraphStore) externalReviewCommentFinding(
 	for _, producer := range graph.producers() {
 		producers = append(producers, producer.Key)
 	}
-	status, revision, updatedAt := graph.Status, graph.Revision, graph.UpdatedAt
+	status, revision, graphUpdatedAt := graph.Status, graph.Revision, graph.UpdatedAt
 	if graph.Status == graphCompleted {
 		graph.Status = graphActive
 	}
 	graph.Revision, graph.UpdatedAt = graph.Revision+1, time.Now().UTC()
 	text := escapeFrameClose(truncateUTF8(strings.TrimSpace(body), maxExternalReviewCommentBody))
+	if updatedAt.IsZero() {
+		updatedAt = time.Now().UTC()
+	}
 	graph.add(graphMessage{Type: messageFinding, From: "github:" + review.Author, To: producers, Commit: review.CommitSHA,
 		Title: fmt.Sprintf("%s%d", commentTitlePrefix, commentID), Body: externalReviewFramePrefix + text + "\n>>>",
-		File: path, Line: line, Severity: "high"})
+		File: path, Line: line, Severity: "high", ReviewCommentRevision: 1, ReviewCommentUpdatedAt: updatedAt})
 	if err := store.persistLocked(); err != nil {
 		graph.Messages = graph.Messages[:len(graph.Messages)-1]
 		graph.Status = status
-		graph.Revision, graph.UpdatedAt = revision, updatedAt
+		graph.Revision, graph.UpdatedAt = revision, graphUpdatedAt
 		return "", false, fmt.Errorf("save the inline review finding: %w", err)
 	}
 	return "finding routed to the producers for a remediation pass", false, nil
+}
+
+func (store *workGraphStore) hasExternalReviewCommentFinding(run agentRun, review runReview, commentID int64) bool {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	graph := store.graphs[run.GraphID]
+	if graph == nil {
+		return false
+	}
+	title := fmt.Sprintf("GitHub change request %d by %s inline comment #%d", review.ID, review.Author, commentID)
+	return slices.ContainsFunc(graph.Messages, func(message graphMessage) bool {
+		return message.Type == messageFinding && message.Title == title
+	})
+}
+
+func (store *workGraphStore) externalReviewCommentRevision(
+	run agentRun, review runReview, commentID int64, updatedAt time.Time, path string, line int, body string, withdrawn bool,
+) (string, error) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	graph := store.graphs[run.GraphID]
+	if graph == nil {
+		return "recorded; the WorkGraph is archived", nil
+	}
+	title := fmt.Sprintf("GitHub change request %d by %s inline comment #%d", review.ID, review.Author, commentID)
+	for index := range graph.Messages {
+		message := &graph.Messages[index]
+		if message.Type != messageFinding || message.Title != title {
+			continue
+		}
+		if message.ReviewCommentWithdrawn || !updatedAt.IsZero() && !updatedAt.After(message.ReviewCommentUpdatedAt) &&
+			!(withdrawn && updatedAt.Equal(message.ReviewCommentUpdatedAt)) {
+			return "recorded; the review comment revision is already current", nil
+		}
+		previous, revision, graphUpdatedAt := *message, graph.Revision, graph.UpdatedAt
+		message.ReviewCommentRevision++
+		message.ReviewCommentUpdatedAt = updatedAt
+		message.ReviewCommentWithdrawn = withdrawn
+		if withdrawn {
+			message.Body = "The reviewer withdrew this inline comment."
+		} else {
+			message.File, message.Line = path, line
+			text := escapeFrameClose(truncateUTF8(strings.TrimSpace(body), maxExternalReviewCommentBody))
+			message.Body = externalReviewFramePrefix + text + "\n>>>"
+		}
+		graph.Revision++
+		graph.UpdatedAt = time.Now().UTC()
+		if err := store.persistLocked(); err != nil {
+			*message = previous
+			graph.Revision, graph.UpdatedAt = revision, graphUpdatedAt
+			return "", fmt.Errorf("save the inline review comment revision: %w", err)
+		}
+		if withdrawn {
+			return "recorded; the inline review comment was withdrawn", nil
+		}
+		return "recorded; the inline review comment revision updated", nil
+	}
+	return "recorded; no routed finding exists for this inline comment", nil
 }
 
 // awaitingMergeLocked reports whether a completed graph published a pull request that is not merged yet. Its runs
