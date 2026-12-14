@@ -102,10 +102,18 @@ func governed(args []string) error {
 		Status   string   `json:"status"`
 		Problems []string `json:"problems"`
 	}
-	if err := client.decode(ctx, http.MethodPost, "/api/v1/objectives/"+objectiveID+"/plans", map[string]any{
-		"project_id": *project, "plan": item.SingleProducerPlan(*producer, *reviewer)}, &plan,
-		http.StatusCreated); err != nil {
+	status, data, err := client.call(ctx, http.MethodPost, "/api/v1/objectives/"+objectiveID+"/plans",
+		map[string]any{"project_id": *project, "plan": item.SingleProducerPlan(*producer, *reviewer)},
+		http.StatusCreated)
+	if err != nil && status != 0 {
 		return fmt.Errorf("objective %s was created and is not cancelled; proposing its plan: %w", objectiveID, err)
+	}
+	if err == nil {
+		err = json.Unmarshal(data, &plan)
+	}
+	if err != nil { // the response was lost or unreadable, so the control plane may have stored the plan
+		return fmt.Errorf("objective %s was created and may have a proposed plan; neither is cancelled, check before "+
+			"rerunning: %w", objectiveID, err)
 	}
 	if plan.Status != "proposed" {
 		return fmt.Errorf("objective %s plan %d is %s: %s", objectiveID, plan.Revision, plan.Status,

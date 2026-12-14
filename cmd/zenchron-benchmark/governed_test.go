@@ -87,8 +87,8 @@ func governedArgs(t *testing.T, server *httptest.Server, timeout string) []strin
 		"-checkout", t.TempDir(), "-timeout", timeout}
 }
 
-// Review of #1054: a failed plan proposal names the objective already created; a lost objective response does not
-// pretend to identify it.
+// Review of #1054: a failed plan proposal names the objective already created, and a lost or unreadable proposal
+// response says a plan may exist; a lost objective response does not pretend to identify it.
 func TestGovernedErrorsNameOnlyKnownRemoteState(t *testing.T) {
 	cases := map[string]struct {
 		objective, plan http.HandlerFunc
@@ -113,7 +113,18 @@ func TestGovernedErrorsNameOnlyKnownRemoteState(t *testing.T) {
 				case <-time.After(time.Second):
 				}
 			},
-			want: "objective obj-7 was created",
+			want: "objective obj-7 was created and may have a proposed plan",
+		},
+		"plan response unreadable": {
+			objective: func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusCreated)
+				_, _ = w.Write([]byte(`{"id":"obj-7"}`))
+			},
+			plan: func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusCreated)
+				_, _ = w.Write([]byte(`{"revision":`))
+			},
+			want: "objective obj-7 was created and may have a proposed plan",
 		},
 		"objective response lost": {
 			objective: func(_ http.ResponseWriter, r *http.Request) {
