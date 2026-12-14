@@ -9,7 +9,8 @@ time after planning, execution, review and publication have run.
 ```mermaid
 flowchart LR
   Page[Integrations page: GitHubCapabilitiesPanel.tsx] -->|GET /api/v1/system/github-capabilities| Handler[github_capabilities.go]
-  Approve[Plan approval: POST /api/v1/objectives/{id}/plans/{revision}/approve] --> Preflight[dispatchPreflight]
+  Approve[Plan approval: POST /api/v1/objectives/{id}/plans/{revision}/approve] --> Preflight[registry.dispatchPreflight]
+  Preflight -->|integration App configured: merge needs, unknown refuses| IntegrationReport[integration capabilityReport]
   Handler --> Report[capabilities]
   Preflight --> Report
   Report -->|GitHub App: JWT, cached 5 minutes| GitHub[GET /app/installations/{id}: permissions, repository_selection, html_url]
@@ -47,7 +48,9 @@ flowchart LR
 - Plan approval checks the capabilities governed delivery needs: repository access, publication and merge, pull
   requests, CI verification and commit statuses. When any is `unavailable`, approval answers 409 before anything is
   dispatched, naming each missing permission and the installation's settings URL. `unknown` does not refuse; GitHub's
-  own answer is reported when the action runs.
+  own answer is reported when the action runs. When an integration App is configured, merges are bound to it, so the
+  merge capability is checked there instead: every integration permission must be verified (an unknown one refuses),
+  and engineering's Contents: Read & write is not required ([GitHub identities](github-identities.md)).
 - The Integrations page shows each capability with its state, the explanation for any capability that is not
   verified, and a link to the installation's GitHub settings.
 - The report also lists every control-plane identity (engineering, review, integration) with its actor, permissions

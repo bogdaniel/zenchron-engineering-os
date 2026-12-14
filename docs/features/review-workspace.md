@@ -127,7 +127,10 @@ Live only:
   signed-in operator has write, maintain, or admin permission on the repository before using its configured GitHub
   credential. It reads the repository's enabled merge methods and asks GitHub to merge with the configured method;
   GitHub still applies branch protection. Reviews and check runs are fully paged with a bounded fail-closed limit.
-  Success includes GitHub's merge commit and refreshes dashboard queries.
+  Every read and the merge go through the merge-bound GitHub identity: the integration App when configured, otherwise
+  the engineering identity as `engineering (legacy)` ([GitHub identities](github-identities.md)). Success includes
+  GitHub's merge commit and the identity that merged ("Merged as zenchron-integration[bot] (integration identity).")
+  and refreshes dashboard queries.
 - **Disabled with the reason.** New PR, Approve, Export evidence, the bookmark, the date range, and Auto-merge.
   Nothing in Live simulates a merge.
 
