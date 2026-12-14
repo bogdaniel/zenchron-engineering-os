@@ -101,7 +101,19 @@ func FromDeliveryReport(data []byte, header Result) (Result, error) {
 	result.Measurements = Measurements{WallClockSeconds: measured.WallClockSeconds, AgentRuns: measured.RunCount,
 		Attempts: measured.AttemptCount, MaxConcurrency: measured.MaxConcurrency, ReviewRounds: measured.ReviewRounds,
 		Findings: measured.Findings, RemediationPasses: measured.RemediationPasses, RunsWithCost: measured.RunsWithCost}
+	// #1000: a report can cover every run and still list some runs' sums as incomplete, such as a run cut off before it
+	// reported everything it used; that sum is a lower bound, never a complete measurement.
+	listed := func(names ...string) bool {
+		return slices.ContainsFunc(measured.Unknown, func(name string) bool { return slices.Contains(names, name) })
+	}
+	complete := func(withValue *int, incomplete ...string) bool {
+		return covered(usageRuns, withValue) && !listed(incomplete...)
+	}
 	partial := func(name string, withValue *int) {
+		if covered(usageRuns, withValue) {
+			result.Notes = append(result.Notes, name+" left unknown: the report marks some runs' sums a lower bound")
+			return
+		}
 		runs, with := "unknown", "unknown"
 		if usageRuns != nil {
 			runs = fmt.Sprint(*usageRuns)
@@ -111,17 +123,17 @@ func FromDeliveryReport(data []byte, header Result) (Result, error) {
 		}
 		result.Notes = append(result.Notes, fmt.Sprintf("%s left unknown: reported by %s of %s runs", name, with, runs))
 	}
-	if covered(usageRuns, measured.RunsWithUsage) {
+	if complete(measured.RunsWithUsage, "input_tokens_for_some_runs", "output_tokens_for_some_runs") {
 		result.Measurements.InputTokens, result.Measurements.OutputTokens = measured.InputTokens, measured.OutputTokens
 	} else if measured.InputTokens != nil {
 		partial("input_tokens and output_tokens", measured.RunsWithUsage)
 	}
-	if covered(usageRuns, measured.RunsWithCachedInput) && result.Measurements.InputTokens != nil {
+	if complete(measured.RunsWithCachedInput, "cached_input_tokens_for_some_runs") && result.Measurements.InputTokens != nil {
 		result.Measurements.CachedInputTokens = measured.CachedInputTokens
 	} else if measured.CachedInputTokens != nil {
 		partial("cached_input_tokens", measured.RunsWithCachedInput)
 	}
-	if covered(usageRuns, measured.RunsWithCost) {
+	if complete(measured.RunsWithCost, "cost_usd_for_some_runs") {
 		result.Measurements.CostUSD = measured.CostUSD
 	} else if measured.CostUSD != nil {
 		partial("cost_usd", measured.RunsWithCost)

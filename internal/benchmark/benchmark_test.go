@@ -121,3 +121,18 @@ func TestFromDeliveryReportJudgesUsageOverModelRuns(t *testing.T) {
 		t.Fatalf("result = %+v, %v", result.Measurements, err)
 	}
 }
+
+// #1000: a report whose every model run reported usage, but some only as a lower bound, is not a complete measurement:
+// the governed benchmark leaves those sums unknown instead of recording a partial run as complete.
+func TestFromDeliveryReportLeavesPartialRunSumsUnknown(t *testing.T) {
+	report := []byte(`{"graph_id":"g","status":"completed","measurements":{"run_count":2,"model_runs":2,
+		"input_tokens":100,"output_tokens":10,"cached_input_tokens":40,"cost_usd":0.5,"runs_with_usage":2,
+		"runs_with_cached_input":2,"runs_with_cost":2,"unknown":["cached_input_tokens_for_some_runs",
+		"cost_usd_for_some_runs","input_tokens_for_some_runs","output_tokens_for_some_runs"]}}`)
+	result, err := FromDeliveryReport(report, validResult(ModeZenchronSingle))
+	measured := result.Measurements
+	if err != nil || measured.InputTokens != nil || measured.OutputTokens != nil || measured.CachedInputTokens != nil ||
+		measured.CostUSD != nil || !strings.Contains(strings.Join(result.Notes, ","), "a lower bound") {
+		t.Fatalf("partial-run report = %+v, notes %v, %v", measured, result.Notes, err)
+	}
+}
