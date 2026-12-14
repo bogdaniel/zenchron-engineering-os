@@ -234,7 +234,7 @@ fn parse<'a>(input: &'a [u8], extra_fields: &[&str]) -> Result<Request<'a>, &'st
             return Err("duplicate-field");
         }
     }
-    // "end" must be terminated by its newline, and nothing may follow it: one encoding per request.
+    // "end" must be terminated by its newline and nothing may follow it, so a truncated stream is never complete.
     match (lines.next(), lines.next()) {
         (Some(""), None) => {}
         (None, _) => return Err("missing-end"),
