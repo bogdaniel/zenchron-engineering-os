@@ -34,7 +34,7 @@ heading and refers to this map as the canonical registry. Where the two differ, 
 | Credentials and endpoint authorization | Worker-side trusted configuration (`worker.json` `native_endpoints` for local endpoints); no stored credential is read by the control plane | Local endpoints are opt-in: exact base URL, redirects refused, capabilities from the declaration and probe. API credentials are not configured; K9 is deferred pending owner approval of credentials, providers and spending limits. |
 | Provider conversation state | Worker session binding for the attempt; references in run evidence | No competing transcript store. |
 | Review, verification, publication and acceptance evidence | Assurance and authority services (candidate lifecycle, verification, delivery delegation) | |
-| Portable review semantics (subjects, findings, obligation evaluation) | `products/chronwarden/` Rust workspace (#1037) | Incubating. Today: `ReviewSubject` only, not yet called by Go. The Go review code stays authoritative until #1038 migrates each entry point with a retirement row. |
+| Portable review semantics (subjects, findings, obligation evaluation) | `products/chronwarden/` Rust workspace (#1037) | Incubating. Today: `ReviewSubject` and the `chronwarden/1` subject check; the Go client is `internal/chronwarden`, not yet called by a production path. The Go review code stays authoritative until #1038 migrates each entry point with a retirement row. |
 | Evaluation and benchmarks | `internal/benchmark`, `cmd/zenchron-benchmark`, `agent_evaluation.go` | |
 | Dashboard projections | `dashboard/` (React), served by the control plane | One dashboard. New fields are additive. |
 

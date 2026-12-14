@@ -45,6 +45,13 @@ jobs:
           if grep -Eq '[1-9][0-9]* ignored|[1-9][0-9]* filtered out' test.log; then exit 1; fi
       - run: cargo test --workspace --doc --locked
       - run: cargo build --workspace --release --locked
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Go host against the real binary
+        working-directory: .
+        run: CHRONWARDEN_BIN=$PWD/products/chronwarden/target/release/chronwarden go test -tags chronwarden_integration ./internal/chronwarden -run TestRealBinary -count=1 -v
 
   dashboard:
     runs-on: ubuntu-latest
