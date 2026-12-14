@@ -18,10 +18,14 @@ function providerUsage(graphID: string, runIDs: string[], runs: AgentRun[] | und
   const output = recorded.reduce((sum, usage) => sum + usage.output_tokens, 0);
   const costs = recorded.flatMap((usage) => usage.cost_usd === undefined ? [] : [usage.cost_usd]);
   const coverage = `${recorded.length} of ${runIDSet.size} runs`;
+  // #1000: a partial run's figures are a lower bound, so the sums are too.
+  const atLeast = recorded.some((usage) => usage.partial) ? 'at least ' : '';
   const reportedCost = costs.reduce((sum, value) => sum + value, 0).toFixed(2);
-  const cost = costs.length ? ` · $${reportedCost} provider-reported cost for ${costs.length} run${costs.length === 1 ? '' : 's'}`
+  const cost = costs.length
+    ? ` · ${atLeast}$${reportedCost} provider-reported cost for ${costs.length} run${costs.length === 1 ? '' : 's'}`
     : ' · provider cost not reported';
-  return `Provider-reported usage (${coverage}): ${input.toLocaleString()} input / ${output.toLocaleString()} output tokens${cost}`;
+  return `Provider-reported usage (${coverage}): ${atLeast}${input.toLocaleString()} input / ${output.toLocaleString()} output `
+    + `tokens${cost}`;
 }
 
 /** The work graphs of a product's objectives. Mock shows the one sample graph. */

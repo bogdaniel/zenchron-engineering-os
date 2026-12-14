@@ -227,8 +227,10 @@ export function useLiveReports(enabled: boolean, facts: LiveFacts, scope: Report
     : undefined;
   const recordedRunCount = scopedRuns?.length ?? 0;
   const costedRuns = scopedRuns?.filter((run) => run.usage?.cost_usd !== undefined) ?? [];
+  const spendPartial = costedRuns.some((run) => run.usage?.partial);
   const spend = costedRuns.length
-    ? `$${costedRuns.reduce((sum, run) => sum + run.usage!.cost_usd!, 0).toFixed(2)}` : undefined;
+    ? `${spendPartial ? 'at least ' : ''}$${costedRuns.reduce((sum, run) => sum + run.usage!.cost_usd!, 0).toFixed(2)}`
+    : undefined;
   const spendSource = runs.isLoading ? 'Agent run data is loading.' : runs.isError ? 'Agent run data unavailable.'
     : spend ? `Cost reported by providers for ${costedRuns.length} of ${recordedRunCount} runs.`
       : 'No run in this scope reports provider cost.';
@@ -274,9 +276,12 @@ export function useLiveReports(enabled: boolean, facts: LiveFacts, scope: Report
       download: () => downloadCSV('agent-spend-utilization', [
         ['Agent', 'Project', 'Branch', 'Status', 'Spend (USD)', 'Usage', 'Source'],
         ...(scopedRuns ?? []).map((run) => [run.agent_name, run.project_name, run.branch, run.status,
-          run.usage?.cost_usd ?? unavailable,
-          run.usage ? `${run.usage.input_tokens} input / ${run.usage.output_tokens} output tokens` : unavailable,
-          run.usage ? 'Reported by the provider' : 'Provider usage records are not connected']),
+          run.usage?.cost_usd === undefined ? unavailable
+            : run.usage.partial ? `at least ${run.usage.cost_usd}` : run.usage.cost_usd,
+          run.usage ? `${run.usage.partial ? 'at least ' : ''}${run.usage.input_tokens} input / ${run.usage.output_tokens} output tokens`
+            : unavailable,
+          !run.usage ? 'Provider usage records are not connected'
+            : run.usage.partial ? 'Reported by the provider; partial, an attempt was cut off' : 'Reported by the provider']),
       ]),
     },
     {

@@ -589,6 +589,35 @@ test('report scope filters live snapshots by product and resets them', async ({ 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
+test('Reports shows a partial run cost and usage as a lower bound (#1000)', async ({ page }) => {
+  const created_at = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+  await page.route('**/api/v1/agent-runs', (route) => route.fulfill({ status: 200, contentType: 'application/json',
+    body: JSON.stringify([{ id: 'cut-off', agent_id: 'a'.repeat(32), agent_name: 'Reviewer', project_id: 'b'.repeat(32),
+      project_name: 'Platform', worker_id: 'c'.repeat(32), worker_name: 'Mac', branch: 'agent/cut-off',
+      prompt: 'Review changes.', status: 'cancelled', attempts: 1, created_at, updated_at: created_at,
+      usage: { input_tokens: 900, output_tokens: 90, cost_usd: 1.25, partial: true } }]) }));
+  await page.addInitScript(() => {
+    const originalClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (this.download.endsWith('.csv')) {
+        (window as Window & { downloadedCSV?: Promise<string> }).downloadedCSV = fetch(this.href)
+          .then((response) => response.text());
+      }
+      originalClick.call(this);
+    };
+  });
+  await page.setViewportSize({ width: 1672, height: 941 });
+  await page.goto('/#reports');
+
+  await expect(page.locator('.reports-metric.agent-spend strong')).toHaveText('at least $1.25');
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download Agent Spend & Utilization CSV' }).click();
+  await downloadPromise;
+  const csv = await page.evaluate(async () => await (window as Window & { downloadedCSV?: Promise<string> }).downloadedCSV);
+  expect(csv).toContain('"agent/cut-off","cancelled","at least 1.25","at least 900 input / 90 output tokens",'
+    + '"Reported by the provider; partial, an attempt was cut off"');
+});
+
 test('Reports shows the cost providers reported for agent runs and never a fixture', async ({ page }) => {
   const now = Date.now();
   const run = (id: string, hoursAgo: number, usage?: { input_tokens: number; output_tokens: number; cost_usd?: number }) => {

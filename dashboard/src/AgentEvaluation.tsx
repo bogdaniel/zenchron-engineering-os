@@ -10,6 +10,7 @@ const cohortSchema = z.object({
   first_attempt_succeeded: z.number(), terminations: z.record(z.string(), z.number()).nullish().transform((v) => v ?? {}),
   verification_passed: z.number(), verification_failed: z.number(), median_active_seconds: z.number(),
   input_tokens: z.number(), output_tokens: z.number(), runs_with_usage: z.number(), cost_usd: z.number(),
+  runs_with_partial_usage: z.number().optional(),
   runs_with_cost: z.number(), reviewed_units: z.number().default(0), independently_accepted: z.number().default(0),
   accepted_first_review: z.number().default(0), review_findings: z.number().default(0), later_findings: z.number().default(0),
   remediation_passes: z.number().default(0), review_verdicts: z.number().default(0), review_accepts: z.number().default(0),
@@ -44,10 +45,12 @@ function escaped(cohort: Cohort) {
 }
 
 function CohortCard({ cohort }: { cohort: Cohort }) {
+  // #1000: a run cut off before reporting everything makes the sums a lower bound.
+  const atLeast = (cohort.runs_with_partial_usage ?? 0) > 0 ? 'at least ' : '';
   const usage = cohort.runs_with_usage === 0 ? 'unknown'
-    : `${cohort.input_tokens} input / ${cohort.output_tokens} output over ${ratio(cohort.runs_with_usage, cohort.runs)} runs`;
+    : `${atLeast}${cohort.input_tokens} input / ${cohort.output_tokens} output over ${ratio(cohort.runs_with_usage, cohort.runs)} runs`;
   const cost = cohort.runs_with_cost === 0 ? 'unknown (no run reported a cost)'
-    : `$${cohort.cost_usd.toFixed(2)} over ${ratio(cohort.runs_with_cost, cohort.runs)} runs${cohort.runs_with_cost < cohort.runs ? ' (partial)' : ''}`;
+    : `${atLeast}$${cohort.cost_usd.toFixed(2)} over ${ratio(cohort.runs_with_cost, cohort.runs)} runs${cohort.runs_with_cost < cohort.runs ? ' (partial)' : ''}`;
   const terminations = Object.entries(cohort.terminations).map(([reason, count]) => `${reason} ${count}`).join(', ');
   return <li className="agent-cohort">
     <b>{cohort.role} · {cohort.repository || 'unknown repository'}</b>

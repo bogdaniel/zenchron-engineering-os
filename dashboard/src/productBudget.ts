@@ -23,7 +23,7 @@ export function monthlyBudgetMetric(budgetCents: number | undefined, productRunI
   });
   const costs = monthRuns.flatMap((run) => run.usage?.cost_usd === undefined ? [] : [run.usage.cost_usd]);
   const unknownCosts = monthRuns.length - costs.length;
-  const partial = unknownCosts > 0 || missingRecords > 0;
+  const partial = unknownCosts > 0 || missingRecords > 0 || monthRuns.some((run) => run.usage?.partial);
   const spent = costs.length
     ? `${partial ? 'at least ' : ''}$${costs.reduce((sum, cost) => sum + cost, 0).toFixed(2)}`
     : monthRuns.length || missingRecords ? 'Unknown' : '$0.00';
