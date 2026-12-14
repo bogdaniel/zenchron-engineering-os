@@ -106,7 +106,8 @@ func validateGitHubAppRoles(lookup func(string) string) error {
 			keyIdentity = "key:" + publicKeyFingerprint(key)
 		}
 		for _, shared := range []struct{ kind, value string }{
-			{"App ID", "app:" + auth.appID}, {"installation", "installation:" + auth.installationID}, {"private key", keyIdentity},
+			{"App ID", "app:" + canonicalGitHubID(auth.appID)}, {"installation", "installation:" + canonicalGitHubID(auth.installationID)},
+			{"private key", keyIdentity},
 		} {
 			if other, taken := owners[shared.value]; taken {
 				return fmt.Errorf("the %s and %s GitHub identities share one %s; each role needs its own GitHub App", other, role, shared.kind)
@@ -270,6 +271,16 @@ func parseGitHubAppPrivateKey(data []byte) (*rsa.PrivateKey, error) {
 		return nil, fmt.Errorf("GitHub App RSA private key must be at least 2048 bits")
 	}
 	return key, nil
+}
+
+// canonicalGitHubID writes a numeric ID without leading zeros, so "0123" and "123" compare as the same App or
+// installation; anything else is compared as written.
+func canonicalGitHubID(value string) string {
+	parsed, err := strconv.ParseUint(value, 10, 64)
+	if err != nil {
+		return value
+	}
+	return strconv.FormatUint(parsed, 10)
 }
 
 func validGitHubID(value string) bool {

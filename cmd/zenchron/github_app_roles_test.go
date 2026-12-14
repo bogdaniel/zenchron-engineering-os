@@ -167,11 +167,13 @@ func TestGitHubAppRolesRefuseSharedAppOrKey(t *testing.T) {
 		values map[string]string
 		want   string
 	}{
-		"partial review":      {review("102", "", ""), "review GitHub App needs"},
-		"shared App ID":       {review("101", "202", writeRoleTestKey(t)), "share one App ID"},
-		"shared installation": {review("102", "201", writeRoleTestKey(t)), "share one installation"},
-		"shared key by copy":  {review("102", "202", copiedKey), "share one private key"},
-		"partial engineering": {map[string]string{"ZENCHRON_GITHUB_APP_ID": "101"}, "engineering GitHub App needs"},
+		"partial review":                   {review("102", "", ""), "review GitHub App needs"},
+		"shared App ID":                    {review("101", "202", writeRoleTestKey(t)), "share one App ID"},
+		"shared installation":              {review("102", "201", writeRoleTestKey(t)), "share one installation"},
+		"App ID with a leading zero":       {review("0101", "202", writeRoleTestKey(t)), "share one App ID"},
+		"installation with a leading zero": {review("102", "00201", writeRoleTestKey(t)), "share one installation"},
+		"shared key by copy":               {review("102", "202", copiedKey), "share one private key"},
+		"partial engineering":              {map[string]string{"ZENCHRON_GITHUB_APP_ID": "101"}, "engineering GitHub App needs"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := validateGitHubAppRoles(func(key string) string { return test.values[key] })
