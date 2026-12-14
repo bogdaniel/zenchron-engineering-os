@@ -15,5 +15,6 @@ observed-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 required-roles code-reviewer,refutation,independent-test
 completed-roles code-reviewer,refutation,independent-test
 unknown-blocks-at high
+defect-blocks-at medium
 finding x refutation high confirmed - r1
 end

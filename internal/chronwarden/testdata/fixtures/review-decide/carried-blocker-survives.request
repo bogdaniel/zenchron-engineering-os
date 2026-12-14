@@ -15,6 +15,7 @@ observed-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 required-roles code-reviewer,refutation,independent-test
 completed-roles code-reviewer,refutation,independent-test
 unknown-blocks-at high
+defect-blocks-at medium
 finding race code-reviewer low disproven static-proof p
 carried race refutation critical confirmed execution h1
 end

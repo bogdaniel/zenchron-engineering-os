@@ -14,6 +14,7 @@ observed-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 required-roles code-reviewer,refutation,independent-test
 completed-roles code-reviewer,refutation,independent-test
 unknown-blocks-at high
+defect-blocks-at medium
 finding race refutation high confirmed execution r
 finding api refutation medium external-assumption - -
 end

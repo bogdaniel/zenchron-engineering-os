@@ -28,8 +28,10 @@ type Review struct {
 	RequiredRoles   []string
 	CompletedRoles  []string
 	UnknownBlocksAt string
-	Findings        []Finding
-	Carried         []Finding
+	// DefectBlocksAt is the severity at or above which a confirmed or proven defect blocks (host policy).
+	DefectBlocksAt string
+	Findings       []Finding
+	Carried        []Finding
 }
 
 // Decision is a validated review-decide response. Verdict is set only when Status is "accepted".
@@ -58,7 +60,7 @@ func (review Review) Encode() ([]byte, error) {
 		return nil, err
 	}
 	fields = append(fields, [2]string{"required-roles", required}, [2]string{"completed-roles", completed},
-		[2]string{"unknown-blocks-at", review.UnknownBlocksAt})
+		[2]string{"unknown-blocks-at", review.UnknownBlocksAt}, [2]string{"defect-blocks-at", review.DefectBlocksAt})
 	var lines []string
 	for _, group := range []struct {
 		key      string

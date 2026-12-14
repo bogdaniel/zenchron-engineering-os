@@ -14,7 +14,7 @@ var allRoles = []string{"code-reviewer", "refutation", "independent-test"}
 
 func review(findings, carried []Finding) Review {
 	return Review{Subject: standalone(), RequiredRoles: allRoles, CompletedRoles: allRoles,
-		UnknownBlocksAt: "high", Findings: findings, Carried: carried}
+		UnknownBlocksAt: "high", DefectBlocksAt: "medium", Findings: findings, Carried: carried}
 }
 
 func executedFinding(id, role, severity, class, receipt string) Finding {
