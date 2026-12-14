@@ -197,12 +197,12 @@ func isStrictlyIncreasing(values []string, compare func(a, b string) int) bool {
 // Decide runs "binary review decide" once, under the same bounds and
 // fail-closed rules as CheckSubject. Callers must require Status "accepted"
 // and act on Verdict; only "approve" permits approval.
-func Decide(ctx context.Context, binary string, review Review) (Decision, error) {
+func Decide(ctx context.Context, binary *Binary, review Review) (Decision, error) {
 	request, err := review.Encode()
 	if err != nil {
 		return Decision{}, err
 	}
-	stdout, exitCode, stderr, err := run(ctx, binary, []string{"review", "decide"}, request)
+	stdout, exitCode, stderr, err := binary.run(ctx, []string{"review", "decide"}, request)
 	if err != nil {
 		return Decision{}, err
 	}

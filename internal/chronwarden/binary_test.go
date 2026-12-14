@@ -3,6 +3,7 @@ package chronwarden
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -12,46 +13,128 @@ import (
 
 var fakeTree = "0123456789abcdef0123456789abcdef01234567"
 
-// fakeIdentity describes the test binary itself, which stands in for chronwarden (§6b).
-func fakeIdentity(t *testing.T) Identity {
+// fakeCoreName is the file name under which the test binary acts as the chronwarden core (§6b).
+const fakeCoreName = "chronwarden"
+
+// installFake copies the test binary into a private directory under the
+// package directory and returns its path. t.TempDir can sit under a sticky,
+// world-writable /tmp, which Open refuses.
+func installFake(t *testing.T) string {
 	t.Helper()
-	digest, err := fileDigest(os.Args[0])
+	parent, err := filepath.Abs(".")
+	if err == nil {
+		parent, err = filepath.EvalSymlinks(parent)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp(parent, ".fake-core-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, fakeCoreName)
+	source, err := os.Open(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	target, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(target, source); err != nil {
+		t.Fatal(err)
+	}
+	if err := target.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// identityOf describes the file at path as a release record would.
+func identityOf(t *testing.T, path string) Identity {
+	t.Helper()
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	digest, err := fileDigest(context.Background(), file)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return Identity{Target: runtime.GOOS + "/" + runtime.GOARCH, ProductTree: fakeTree, SHA256: digest}
 }
 
-func verify(t *testing.T, behavior, path string, want Identity) error {
+// setFake writes one of the files the fake core reads its behavior from.
+func setFake(t *testing.T, binary string, name, value string) {
 	t.Helper()
-	t.Setenv("CHRONWARDEN_FAKE", behavior)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	return VerifyBinary(ctx, path, want)
-}
-
-func TestVerifyBinaryAcceptsTheRecordedBinary(t *testing.T) {
-	if err := verify(t, "version", os.Args[0], fakeIdentity(t)); err != nil {
+	if err := os.WriteFile(filepath.Join(filepath.Dir(binary), name), []byte(value), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// openFake installs the fake core and opens it; its directory holds the behavior files.
+func openFake(t *testing.T) (string, *Binary) {
+	t.Helper()
+	path := installFake(t)
+	binary, err := open(t, path, identityOf(t, path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path, binary
+}
+
+func open(t *testing.T, path string, want Identity) (*Binary, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return Open(ctx, path, want)
+}
+
+func ran(path string) bool {
+	_, err := os.Stat(filepath.Join(filepath.Dir(path), "ran"))
+	return err == nil
+}
+
+func TestOpenAcceptsTheRecordedBinary(t *testing.T) {
+	openFake(t)
 }
 
 // Every refusal fails closed and names its cause.
-func TestVerifyBinaryRefusesEachMismatch(t *testing.T) {
-	dir := t.TempDir()
-	notExecutable := filepath.Join(dir, "plain")
-	if err := os.WriteFile(notExecutable, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
+func TestOpenRefusesEachMismatch(t *testing.T) {
+	type refusal struct {
+		handshake, path string
+		want            Identity
+		cause           error
+	}
+	fake := installFake(t)
+	dir := filepath.Dir(fake)
+	good := identityOf(t, fake)
+	write := func(name string, data []byte, mode os.FileMode) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, data, mode); err != nil {
+			t.Fatal(err)
+		}
+		return path
 	}
 	link := filepath.Join(dir, "link")
-	if err := os.Symlink(os.Args[0], link); err != nil {
+	if err := os.Symlink(fake, link); err != nil {
 		t.Fatal(err)
 	}
-	truncated := filepath.Join(dir, "truncated")
-	if err := os.WriteFile(truncated, []byte("#!/bin/sh\n"), 0o700); err != nil {
+	linkedDir := filepath.Join(dir, "linked-dir")
+	if err := os.Symlink(dir, linkedDir); err != nil {
 		t.Fatal(err)
 	}
-	good := fakeIdentity(t)
+	exposed := write("exposed", []byte("#!/bin/sh\n"), 0o720)
+	if err := os.Chmod(exposed, 0o720); err != nil { // umask may have dropped the group bit
+		t.Fatal(err)
+	}
+	oversized := write("oversized", nil, 0o700)
+	if err := os.Truncate(oversized, maxBinaryBytes+1); err != nil {
+		t.Fatal(err)
+	}
 	otherTarget, otherTree, otherDigest := good, good, good
 	otherTarget.Target = "linux/riscv64"
 	otherTree.ProductTree = "fedcba9876543210fedcba9876543210fedcba98"
@@ -59,38 +142,148 @@ func TestVerifyBinaryRefusesEachMismatch(t *testing.T) {
 	unknownRecord.ProductTree = "unknown"
 	shortDigest.SHA256 = good.SHA256[:10]
 	otherDigest.SHA256 = map[bool]string{true: "1", false: "0"}[good.SHA256[0] == '0'] + good.SHA256[1:]
-	for name, test := range map[string]struct {
-		behavior, path string
-		want           Identity
-		cause          error
-	}{
-		"missing":           {"version", filepath.Join(dir, "absent"), good, ErrBinaryMissing},
-		"not executable":    {"version", notExecutable, good, ErrBinaryMissing},
-		"symlink":           {"version", link, good, ErrBinaryMissing},
-		"truncated":         {"version", truncated, good, ErrBinaryCorrupted},
-		"digest mismatch":   {"version", os.Args[0], otherDigest, ErrBinaryCorrupted},
-		"wrong target":      {"version", os.Args[0], otherTarget, ErrBinaryIncompatible},
-		"other protocol":    {"version-v2", os.Args[0], good, ErrBinaryIncompatible},
-		"handshake fails":   {"crash", os.Args[0], good, ErrBinaryIncompatible},
-		"source build":      {"version-unknown", os.Args[0], good, ErrBinaryUntrusted},
-		"garbled handshake": {"version-garbled", os.Args[0], good, ErrBinaryIncompatible},
-		"unknown in record": {"version-unknown", os.Args[0], unknownRecord, ErrBinaryUntrusted},
-		"malformed digest":  {"version", os.Args[0], shortDigest, ErrBinaryUntrusted},
-		"another tree":      {"version", os.Args[0], otherTree, ErrBinaryUntrusted},
+	for name, test := range map[string]refusal{
+		"missing":             {"version", filepath.Join(dir, "absent"), good, ErrBinaryMissing},
+		"relative path":       {"version", fakeCoreName, good, ErrBinaryMissing},
+		"not executable":      {"version", write("plain", []byte("x"), 0o600), good, ErrBinaryMissing},
+		"symlinked file":      {"version", link, good, ErrBinaryMissing},
+		"symlinked ancestor":  {"version", filepath.Join(linkedDir, fakeCoreName), good, ErrBinaryUnprotected},
+		"group-writable file": {"version", exposed, good, ErrBinaryUnprotected},
+		"another owner":       {"version", "/usr/bin/true", good, ErrBinaryUnprotected},
+		"oversized":           {"version", oversized, good, ErrBinaryCorrupted},
+		"truncated":           {"version", write("truncated", []byte("#!/bin/sh\n"), 0o700), good, ErrBinaryCorrupted},
+		"digest mismatch":     {"version", fake, otherDigest, ErrBinaryCorrupted},
+		"wrong target":        {"version", fake, otherTarget, ErrBinaryIncompatible},
+		"other protocol":      {"version-v2", fake, good, ErrBinaryIncompatible},
+		"handshake fails":     {"crash", fake, good, ErrBinaryIncompatible},
+		"source build":        {"version-unknown", fake, good, ErrBinaryUntrusted},
+		"garbled handshake":   {"version-garbled", fake, good, ErrBinaryIncompatible},
+		"unknown in record":   {"version-unknown", fake, unknownRecord, ErrBinaryUntrusted},
+		"malformed digest":    {"version", fake, shortDigest, ErrBinaryUntrusted},
+		"another tree":        {"version", fake, otherTree, ErrBinaryUntrusted},
 	} {
-		if err := verify(t, test.behavior, test.path, test.want); !errors.Is(err, test.cause) {
+		setFake(t, fake, "handshake", test.handshake)
+		if _, err := open(t, test.path, test.want); !errors.Is(err, test.cause) {
 			t.Errorf("%s: err = %v, want %v", name, err, test.cause)
 		}
 	}
 }
 
+func TestOpenRefusesAGroupWritableParent(t *testing.T) {
+	fake := installFake(t)
+	if err := os.Chmod(filepath.Dir(fake), 0o770); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := open(t, fake, identityOf(t, fake)); !errors.Is(err, ErrBinaryUnprotected) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// Open's verification binds every later run: a binary changed after Open is
+// refused before it executes.
+func TestEveryRunReverifiesTheOpenedBinary(t *testing.T) {
+	for name, test := range map[string]struct {
+		change func(t *testing.T, path string)
+		cause  error
+	}{
+		"replaced": {func(t *testing.T, path string) {
+			marker := filepath.Join(filepath.Dir(path), "ran")
+			replacement := path + ".new"
+			if err := os.WriteFile(replacement, []byte("#!/bin/sh\ntouch "+marker+"\n"), 0o500); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(replacement, path); err != nil {
+				t.Fatal(err)
+			}
+		}, ErrBinaryCorrupted},
+		"swapped for a symlink": {func(t *testing.T, path string) {
+			moved := path + ".moved"
+			if err := os.Rename(path, moved); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(moved, path); err != nil {
+				t.Fatal(err)
+			}
+		}, ErrBinaryMissing},
+		"parent exposed": {func(t *testing.T, path string) {
+			if err := os.Chmod(filepath.Dir(path), 0o770); err != nil {
+				t.Fatal(err)
+			}
+		}, ErrBinaryUnprotected},
+		"made group-writable": {func(t *testing.T, path string) {
+			if err := os.Chmod(path, 0o720); err != nil {
+				t.Fatal(err)
+			}
+		}, ErrBinaryUnprotected},
+	} {
+		path, binary := openFake(t)
+		setFake(t, path, "behavior", "accepted")
+		test.change(t, path)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_, checkErr := CheckSubject(ctx, binary, standalone())
+		_, decideErr := Decide(ctx, binary, review(nil, nil))
+		cancel()
+		if !errors.Is(checkErr, test.cause) || !errors.Is(decideErr, test.cause) {
+			t.Errorf("%s: CheckSubject %v, Decide %v, want %v", name, checkErr, decideErr, test.cause)
+		}
+		if ran(path) {
+			t.Errorf("%s: the changed binary ran", name)
+		}
+	}
+}
+
+func TestRunWithoutOpenFailsClosed(t *testing.T) {
+	if _, err := CheckSubject(context.Background(), nil, standalone()); err == nil {
+		t.Fatal("ran a nil binary")
+	}
+}
+
 // A timeout is reported as a timeout, not as a verdict that the binary is incompatible.
-func TestVerifyBinaryKeepsCancellationDistinct(t *testing.T) {
-	t.Setenv("CHRONWARDEN_FAKE", "version-slow")
+func TestOpenKeepsCancellationDistinct(t *testing.T) {
+	fake := installFake(t)
+	setFake(t, fake, "handshake", "version-slow")
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	err := VerifyBinary(ctx, os.Args[0], fakeIdentity(t))
+	err := func() error { _, err := Open(ctx, fake, identityOf(t, fake)); return err }()
 	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrBinaryIncompatible) {
 		t.Fatalf("err = %v", err)
+	}
+	cancelled, cancelNow := context.WithCancel(context.Background())
+	cancelNow()
+	_, err = Open(cancelled, fake, identityOf(t, fake))
+	for _, verdict := range []error{ErrBinaryMissing, ErrBinaryCorrupted, ErrBinaryIncompatible, ErrBinaryUntrusted,
+		ErrBinaryUnprotected} {
+		if errors.Is(err, verdict) {
+			t.Fatalf("cancelled Open returned verdict %v", err)
+		}
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled Open: err = %v", err)
+	}
+}
+
+func TestFileDigestIsBoundedAndCancellable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sparse")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(path, maxBinaryBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if digest, err := fileDigest(context.Background(), file); err == nil {
+		t.Fatalf("hashed %d bytes as %s", maxBinaryBytes+1, digest)
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if digest, err := fileDigest(ctx, file); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled digest = %q, %v", digest, err)
 	}
 }

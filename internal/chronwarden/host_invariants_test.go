@@ -3,32 +3,28 @@ package chronwarden
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
 
-// echo makes the fake core print output and exit with code, however the request reads.
-func echo(t *testing.T, output string, code int) {
+// echo opens a fake core that prints output and exits with code, however the request reads.
+func echo(t *testing.T, output string, code int) *Binary {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "response")
-	if err := os.WriteFile(path, []byte(output), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("CHRONWARDEN_FAKE", "echo")
-	t.Setenv("CHRONWARDEN_FAKE_OUTPUT", path)
-	t.Setenv("CHRONWARDEN_FAKE_EXIT", strconv.Itoa(code))
+	path, binary := openFake(t)
+	setFake(t, path, "behavior", "echo")
+	setFake(t, path, "output", output)
+	setFake(t, path, "exit", strconv.Itoa(code))
+	return binary
 }
 
 func decideWith(t *testing.T, review Review, body string) (Decision, error) {
 	t.Helper()
-	echo(t, "chronwarden/1\nrequest req-1\nstatus accepted\n"+body+"end\n", 0)
+	binary := echo(t, "chronwarden/1\nrequest req-1\nstatus accepted\n"+body+"end\n", 0)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return Decide(ctx, os.Args[0], review)
+	return Decide(ctx, binary, review)
 }
 
 // Review of #1048, point 1: the encoder dropped fields the mode does not have, so the core never saw the contradiction.
@@ -62,9 +58,9 @@ func TestCheckSubjectRejectsApprovabilityTheModeForbids(t *testing.T) {
 		"approvable retrospective":        {retro, "yes"},
 		"unapprovable current standalone": {standalone(), "no"},
 	} {
-		echo(t, "chronwarden/1\nrequest req-1\nstatus accepted\napprovable "+test.approvable+"\nend\n", 0)
+		binary := echo(t, "chronwarden/1\nrequest req-1\nstatus accepted\napprovable "+test.approvable+"\nend\n", 0)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		result, err := CheckSubject(ctx, os.Args[0], test.subject)
+		result, err := CheckSubject(ctx, binary, test.subject)
 		cancel()
 		if err == nil {
 			t.Errorf("%s: accepted %+v", name, result)
@@ -136,14 +132,13 @@ func TestStdoutOverflowIsRejectedEvenWhenThePrefixParses(t *testing.T) {
 	if len(exact) != maxResponseBytes {
 		t.Fatalf("built %d bytes", len(exact))
 	}
-	echo(t, exact+"x", 0)
+	overflowing := echo(t, exact+"x", 0)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if got, err := Decide(ctx, os.Args[0], retro); err == nil {
+	if got, err := Decide(ctx, overflowing, retro); err == nil {
 		t.Fatalf("accepted a truncated response: verdict %s, %d assumptions", got.Verdict, len(got.Assumptions))
 	}
-	echo(t, exact, 0)
-	if got, err := Decide(ctx, os.Args[0], retro); err != nil || len(got.Assumptions) != len(ids) {
+	if got, err := Decide(ctx, echo(t, exact, 0), retro); err != nil || len(got.Assumptions) != len(ids) {
 		t.Fatalf("exactly at the bound: %d assumptions, %v", len(got.Assumptions), err)
 	}
 }

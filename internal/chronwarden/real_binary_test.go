@@ -12,14 +12,38 @@ import (
 	"time"
 )
 
-// TestRealBinary drives the built chronwarden binary (CHRONWARDEN_BIN) through
-// every shared fixture the Go encoder can produce. CI builds the binary and
-// runs this with -tags chronwarden_integration.
-func TestRealBinary(t *testing.T) {
-	binary := os.Getenv("CHRONWARDEN_BIN")
-	if binary == "" {
-		t.Fatal("CHRONWARDEN_BIN must name the built chronwarden binary")
+// openReal opens the built chronwarden binary (CHRONWARDEN_BIN, an absolute
+// path) against the product tree it was built with (CHRONWARDEN_PRODUCT_TREE).
+// The digest is computed from the supplied file, so this proves compatibility,
+// not provenance: a pinned release digest replaces it once one exists (#1038).
+func openReal(t *testing.T) *Binary {
+	t.Helper()
+	binary, tree := os.Getenv("CHRONWARDEN_BIN"), os.Getenv("CHRONWARDEN_PRODUCT_TREE")
+	if binary == "" || tree == "" {
+		t.Fatal("CHRONWARDEN_BIN and CHRONWARDEN_PRODUCT_TREE must be set")
 	}
+	file, err := os.Open(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	digest, err := fileDigest(ctx, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened, err := Open(ctx, binary, Identity{Target: runtime.GOOS + "/" + runtime.GOARCH, ProductTree: tree, SHA256: digest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return opened
+}
+
+// TestRealBinary drives the built chronwarden binary through every shared
+// fixture the Go encoder can produce.
+func TestRealBinary(t *testing.T) {
+	binary := openReal(t)
 	for name, subject := range validFixtures() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		got, err := CheckSubject(ctx, binary, subject)
@@ -50,20 +74,7 @@ func TestRealBinary(t *testing.T) {
 	}
 }
 
-// TestRealBinaryIdentity verifies the built binary against its own digest and
-// the product tree CI embedded (CHRONWARDEN_PRODUCT_TREE).
+// TestRealBinaryIdentity opens the built binary: protected path, digest and version handshake.
 func TestRealBinaryIdentity(t *testing.T) {
-	binary, tree := os.Getenv("CHRONWARDEN_BIN"), os.Getenv("CHRONWARDEN_PRODUCT_TREE")
-	if binary == "" || tree == "" {
-		t.Fatal("CHRONWARDEN_BIN and CHRONWARDEN_PRODUCT_TREE must be set")
-	}
-	digest, err := fileDigest(binary)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := VerifyBinary(ctx, binary, Identity{Target: runtime.GOOS + "/" + runtime.GOARCH, ProductTree: tree, SHA256: digest}); err != nil {
-		t.Fatal(err)
-	}
+	openReal(t)
 }

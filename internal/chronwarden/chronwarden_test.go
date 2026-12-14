@@ -150,14 +150,29 @@ func TestOutputBufferStaysBoundedWhenCopiedInto(t *testing.T) {
 
 // The helper process stands in for the chronwarden binary (the subprocess
 // boundary is faked, AGENTS.md §6b). TestRealBinary covers the real one.
+// The copy reads its behavior from files next to it: the host gives the child
+// an empty environment.
 func TestMain(m *testing.M) {
-	if behavior := os.Getenv("CHRONWARDEN_FAKE"); behavior != "" {
-		os.Exit(fake(behavior))
+	if filepath.Base(os.Args[0]) == fakeCoreName {
+		os.Exit(fake(filepath.Dir(os.Args[0])))
 	}
 	os.Exit(m.Run())
 }
 
-func fake(behavior string) int {
+func fake(dir string) int {
+	read := func(name, fallback string) string {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return fallback
+		}
+		return string(data)
+	}
+	behavior := read("handshake", "version")
+	if len(os.Args) < 2 || os.Args[1] != "version" {
+		behavior = read("behavior", "")
+		// Lets a test prove a request never reached the core.
+		_ = os.WriteFile(filepath.Join(dir, "ran"), nil, 0o600)
+	}
 	accepted := "chronwarden/1\nrequest req-1\nstatus accepted\napprovable yes\nend\n"
 	switch behavior {
 	case "accepted":
@@ -184,11 +199,11 @@ func fake(behavior string) int {
 	case "echo":
 		// Prints a response the test wrote, after reading the whole request like the core does.
 		_, _ = io.Copy(io.Discard, os.Stdin)
-		data, err := os.ReadFile(os.Getenv("CHRONWARDEN_FAKE_OUTPUT"))
+		data, err := os.ReadFile(filepath.Join(dir, "output"))
 		if err != nil {
 			return 6
 		}
-		code, _ := strconv.Atoi(os.Getenv("CHRONWARDEN_FAKE_EXIT"))
+		code, _ := strconv.Atoi(read("exit", "0"))
 		_, _ = os.Stdout.Write(data)
 		return code
 	case "crash":
@@ -203,22 +218,25 @@ func fake(behavior string) int {
 		if err != nil {
 			return 4
 		}
-		_ = os.WriteFile(os.Getenv("CHRONWARDEN_PIDFILE"), []byte(strconv.Itoa(grandchild.Pid)), 0o600)
+		_ = os.WriteFile(filepath.Join(dir, "pid"), []byte(strconv.Itoa(grandchild.Pid)), 0o600)
 		time.Sleep(30 * time.Second)
 	}
 	return 5
 }
 
-func runFake(t *testing.T, behavior string, timeout time.Duration) (Result, error) {
+// runFake opens a fake core with the given behavior, checks a subject with it and returns the core's directory.
+func runFake(t *testing.T, behavior string, timeout time.Duration) (string, Result, error) {
 	t.Helper()
-	t.Setenv("CHRONWARDEN_FAKE", behavior)
+	path, binary := openFake(t)
+	setFake(t, path, "behavior", behavior)
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	return CheckSubject(ctx, os.Args[0], standalone())
+	result, err := CheckSubject(ctx, binary, standalone())
+	return filepath.Dir(path), result, err
 }
 
 func TestCheckSubjectAcceptsAConsistentResponse(t *testing.T) {
-	result, err := runFake(t, "accepted", 5*time.Second)
+	_, result, err := runFake(t, "accepted", 5*time.Second)
 	if err != nil || result != (Result{Status: "accepted", Approvable: true}) {
 		t.Fatalf("%+v, %v", result, err)
 	}
@@ -226,24 +244,22 @@ func TestCheckSubjectAcceptsAConsistentResponse(t *testing.T) {
 
 func TestCheckSubjectFailsClosedOnBadProcesses(t *testing.T) {
 	for _, behavior := range []string{"wrong-exit", "crash", "flood"} {
-		if result, err := runFake(t, behavior, 5*time.Second); err == nil {
+		if _, result, err := runFake(t, behavior, 5*time.Second); err == nil {
 			t.Errorf("%s: accepted %+v", behavior, result)
 		}
 	}
 }
 
 func TestCheckSubjectKillsTheProcessGroupOnTimeout(t *testing.T) {
-	pidFile := filepath.Join(t.TempDir(), "pid")
-	t.Setenv("CHRONWARDEN_PIDFILE", pidFile)
 	started := time.Now()
-	_, err := runFake(t, "hang", 500*time.Millisecond)
+	dir, _, err := runFake(t, "hang", 500*time.Millisecond)
 	if err == nil || !strings.Contains(err.Error(), "deadline exceeded") {
 		t.Fatalf("err = %v", err)
 	}
 	if elapsed := time.Since(started); elapsed > 3*time.Second {
 		t.Fatalf("returned after %v", elapsed)
 	}
-	data, err := os.ReadFile(pidFile)
+	data, err := os.ReadFile(filepath.Join(dir, "pid"))
 	if err != nil {
 		t.Fatal(err)
 	}

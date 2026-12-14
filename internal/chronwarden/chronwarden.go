@@ -190,12 +190,12 @@ var statusExit = map[string]int{"accepted": 0, "rejected": 1, "error": 2}
 // the Rust core starts none). It bounds stdout and stderr and requires the exit
 // code to agree with the response status. A nil error does not mean the subject
 // is valid: callers must require Status "accepted".
-func CheckSubject(ctx context.Context, binary string, subject Subject) (Result, error) {
+func CheckSubject(ctx context.Context, binary *Binary, subject Subject) (Result, error) {
 	request, err := subject.Encode()
 	if err != nil {
 		return Result{}, err
 	}
-	stdout, exitCode, stderr, err := run(ctx, binary, []string{"subject", "check"}, request)
+	stdout, exitCode, stderr, err := binary.run(ctx, []string{"subject", "check"}, request)
 	if err != nil {
 		return Result{}, err
 	}
@@ -213,15 +213,21 @@ func CheckSubject(ctx context.Context, binary string, subject Subject) (Result, 
 	return result, nil
 }
 
-// run executes one command with its request on stdin, under the shared
-// timeout, process-group and output bounds.
-func run(ctx context.Context, binary string, args []string, request []byte) ([]byte, int, string, error) {
+// run re-verifies the binary, then executes one command with its request on
+// stdin, under the shared timeout, process-group and output bounds.
+func (binary *Binary) run(ctx context.Context, args []string, request []byte) ([]byte, int, string, error) {
+	if binary == nil {
+		return nil, 0, "", errors.New("chronwarden: no binary; use Open")
+	}
 	if _, has := ctx.Deadline(); !has {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, defaultTimeout)
 		defer cancel()
 	}
-	command := exec.CommandContext(ctx, binary, args...)
+	if err := binary.verify(ctx); err != nil {
+		return nil, 0, "", err
+	}
+	command := exec.CommandContext(ctx, binary.path, args...)
 	command.Stdin = bytes.NewReader(request)
 	stdout := &limitedBuffer{limit: maxResponseBytes}
 	stderr := &limitedBuffer{limit: maxStderrBytes}
@@ -241,7 +247,7 @@ func run(ctx context.Context, binary string, args []string, request []byte) ([]b
 	case errors.As(runErr, &exitErr):
 		return stdout.Bytes(), exitErr.ExitCode(), stderr.String(), nil
 	case runErr != nil:
-		return nil, 0, "", fmt.Errorf("chronwarden: running %s: %w", binary, runErr)
+		return nil, 0, "", fmt.Errorf("chronwarden: running %s: %w", binary.path, runErr)
 	}
 	return stdout.Bytes(), 0, stderr.String(), nil
 }
