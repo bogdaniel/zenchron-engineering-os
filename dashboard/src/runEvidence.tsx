@@ -96,7 +96,8 @@ const labels: Record<string, string> = {
   no_changes: 'No changes to publish', completed: 'Completed', provider_exit: 'Provider reported a failure',
   provider_unavailable: 'Provider unavailable; attempt not charged',
   wall_clock_timeout: 'Wall-clock limit reached', inactivity_timeout: 'Inactivity limit reached',
-  tool_timeout: 'Tool-activity limit reached', cancelled: 'Cancelled', lease_lost: 'Worker lease lost',
+  tool_timeout: 'Tool-activity limit reached', no_progress: 'Stopped: repeated tool calls made no progress',
+  cancelled: 'Cancelled', lease_lost: 'Worker lease lost',
   lease_expired: 'Worker lease expired', verification_failed: 'Verification failed', worker_error: 'Worker error',
   succeeded: 'Succeeded',
 };
