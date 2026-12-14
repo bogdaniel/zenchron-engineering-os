@@ -83,14 +83,7 @@ func (auth *gitHubAppAuth) accessToken(ctx context.Context, client gitHubClient)
 	if !validGitHubID(auth.appID) || !validGitHubID(auth.installationID) {
 		return "", fmt.Errorf("GitHub App ID and installation ID must be positive integers")
 	}
-	if auth.privateKey == nil {
-		key, err := loadGitHubAppPrivateKey(auth.privateKeyPath)
-		if err != nil {
-			return "", err
-		}
-		auth.privateKey = key
-	}
-	jwt, err := auth.jwt(time.Now())
+	jwt, err := auth.signedJWT()
 	if err != nil {
 		return "", err
 	}
@@ -118,6 +111,18 @@ func (auth *gitHubAppAuth) accessToken(ctx context.Context, client gitHubClient)
 	auth.token = response.Token
 	auth.expiresAt = response.ExpiresAt.Add(-time.Minute)
 	return auth.token, nil
+}
+
+// signedJWT loads the private key once and signs a fresh App JWT; the caller holds auth.mu.
+func (auth *gitHubAppAuth) signedJWT() (string, error) {
+	if auth.privateKey == nil {
+		key, err := loadGitHubAppPrivateKey(auth.privateKeyPath)
+		if err != nil {
+			return "", err
+		}
+		auth.privateKey = key
+	}
+	return auth.jwt(time.Now())
 }
 
 func (auth *gitHubAppAuth) jwt(now time.Time) (string, error) {

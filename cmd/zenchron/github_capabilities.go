@@ -96,14 +96,7 @@ func (auth *gitHubAppAuth) readInstallation(ctx context.Context, client gitHubCl
 	if !auth.configured() || !validGitHubID(auth.appID) || !validGitHubID(auth.installationID) {
 		return gitHubInstallation{}, fmt.Errorf("the GitHub App is not fully configured")
 	}
-	if auth.privateKey == nil {
-		key, err := loadGitHubAppPrivateKey(auth.privateKeyPath)
-		if err != nil {
-			return gitHubInstallation{}, err
-		}
-		auth.privateKey = key
-	}
-	jwt, err := auth.jwt(time.Now())
+	jwt, err := auth.signedJWT()
 	if err != nil {
 		return gitHubInstallation{}, err
 	}
