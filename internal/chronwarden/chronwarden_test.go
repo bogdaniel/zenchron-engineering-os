@@ -1,0 +1,207 @@
+package chronwarden
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+const fixtureDir = "../../products/chronwarden/fixtures/protocol"
+
+var (
+	a = strings.Repeat("a", 40)
+	b = strings.Repeat("b", 40)
+	c = strings.Repeat("c", 40)
+	d = strings.Repeat("d", 40)
+	e = strings.Repeat("e", 40)
+)
+
+func standalone() Subject {
+	return Subject{Request: "req-1", Repository: "123", Mode: "standalone", PullRequest: 142,
+		Head: a, Base: b, Tree: c, ObservedRepository: "123", ObservedHead: a, ObservedBase: b}
+}
+
+// validFixtures are the shared fixtures the Go encoder can produce, keyed by name.
+func validFixtures() map[string]Subject {
+	delivery := standalone()
+	delivery.Mode, delivery.PullRequest, delivery.Run, delivery.RunHead = "delivery", 0, "run-7", a
+	falseProducer := delivery
+	falseProducer.RunHead = d
+	retro := standalone()
+	retro.Mode, retro.PullRequest = "retrospective", 0
+	stale, moved, wrongRepo, abbreviated, zero := standalone(), standalone(), standalone(), standalone(), standalone()
+	stale.ObservedHead, moved.ObservedBase, wrongRepo.ObservedRepository = e, e, "124"
+	abbreviated.Head, zero.PullRequest = "abc1234", 0
+	return map[string]Subject{
+		"standalone-accepted": standalone(), "delivery-accepted": delivery, "retrospective-not-approvable": retro,
+		"stale-head": stale, "moved-base": moved, "wrong-repository": wrongRepo, "false-producer": falseProducer,
+		"abbreviated-commit": abbreviated, "zero-pull-request": zero,
+	}
+}
+
+func readFixture(t *testing.T, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(fixtureDir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func TestEncodeProducesTheSharedFixtureRequests(t *testing.T) {
+	for name, subject := range validFixtures() {
+		got, err := subject.Encode()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if want := readFixture(t, name+".request"); string(got) != string(want) {
+			t.Errorf("%s: encoded\n%s\nfixture\n%s", name, got, want)
+		}
+	}
+}
+
+func TestEncodeRefusesInjectedOrEmptyValues(t *testing.T) {
+	for _, mutate := range []func(*Subject){
+		func(s *Subject) { s.Head = a + "\nmode retrospective" },
+		func(s *Subject) { s.Repository = "" },
+		func(s *Subject) { s.Request = "req 1" },
+		func(s *Subject) { s.Mode = "merge" },
+	} {
+		subject := standalone()
+		mutate(&subject)
+		if _, err := subject.Encode(); err == nil {
+			t.Errorf("encoded %+v", subject)
+		}
+	}
+}
+
+func TestEveryFixtureResponseParses(t *testing.T) {
+	responses, _ := filepath.Glob(filepath.Join(fixtureDir, "*.response"))
+	if len(responses) < 17 {
+		t.Fatalf("found %d fixture responses", len(responses))
+	}
+	for _, path := range responses {
+		data, _ := os.ReadFile(path)
+		if _, err := ParseResponse(data, "req-1"); err != nil {
+			t.Errorf("%s: %v", filepath.Base(path), err)
+		}
+	}
+	got, _ := ParseResponse(readFixture(t, "retrospective-not-approvable.response"), "req-1")
+	if got != (Result{Status: "accepted", Approvable: false}) {
+		t.Errorf("retrospective: %+v", got)
+	}
+	got, _ = ParseResponse(readFixture(t, "stale-head.response"), "req-1")
+	if got != (Result{Status: "rejected", Code: "stale"}) {
+		t.Errorf("stale: %+v", got)
+	}
+}
+
+func TestParseResponseFailsClosed(t *testing.T) {
+	ok := "chronwarden/1\nrequest req-1\nstatus accepted\napprovable yes\nend\n"
+	for name, data := range map[string]string{
+		"other request":         strings.Replace(ok, "req-1", "req-2", 1),
+		"other request's error": "chronwarden/1\nrequest req-2\nstatus error\ncode malformed\nend\n",
+		"unvalidated accept":    strings.Replace(ok, "req-1", "-", 1),
+		"newer version":         strings.Replace(ok, "/1", "/2", 1),
+		"no end":                strings.Replace(ok, "end\n", "", 1),
+		"trailing":              ok + "x\n",
+		"extra field":           strings.Replace(ok, "end", "code x\nend", 1),
+		"unknown status":        strings.Replace(ok, "accepted", "approved", 1),
+		"approvable maybe":      strings.Replace(ok, "yes", "maybe", 1),
+		"rejected without code": "chronwarden/1\nrequest req-1\nstatus rejected\nend\n",
+	} {
+		if result, err := ParseResponse([]byte(data), "req-1"); err == nil {
+			t.Errorf("%s: parsed %+v", name, result)
+		}
+	}
+}
+
+// The helper process stands in for the chronwarden binary (the subprocess
+// boundary is faked, AGENTS.md §6b). TestRealBinary covers the real one.
+func TestMain(m *testing.M) {
+	if behavior := os.Getenv("CHRONWARDEN_FAKE"); behavior != "" {
+		os.Exit(fake(behavior))
+	}
+	os.Exit(m.Run())
+}
+
+func fake(behavior string) int {
+	accepted := "chronwarden/1\nrequest req-1\nstatus accepted\napprovable yes\nend\n"
+	switch behavior {
+	case "accepted":
+		fmt.Print(accepted)
+		return 0
+	case "wrong-exit":
+		fmt.Print(accepted)
+		return 1
+	case "crash":
+		fmt.Fprint(os.Stderr, "boom")
+		return 3
+	case "flood":
+		fmt.Print(strings.Repeat("x", 1<<20))
+		return 0
+	case "hang":
+		// A grandchild in the same process group must die with the core.
+		grandchild, err := os.StartProcess("/bin/sleep", []string{"sleep", "30"}, &os.ProcAttr{})
+		if err != nil {
+			return 4
+		}
+		_ = os.WriteFile(os.Getenv("CHRONWARDEN_PIDFILE"), []byte(strconv.Itoa(grandchild.Pid)), 0o600)
+		time.Sleep(30 * time.Second)
+	}
+	return 5
+}
+
+func runFake(t *testing.T, behavior string, timeout time.Duration) (Result, error) {
+	t.Helper()
+	t.Setenv("CHRONWARDEN_FAKE", behavior)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return CheckSubject(ctx, os.Args[0], standalone())
+}
+
+func TestCheckSubjectAcceptsAConsistentResponse(t *testing.T) {
+	result, err := runFake(t, "accepted", 5*time.Second)
+	if err != nil || result != (Result{Status: "accepted", Approvable: true}) {
+		t.Fatalf("%+v, %v", result, err)
+	}
+}
+
+func TestCheckSubjectFailsClosedOnBadProcesses(t *testing.T) {
+	for _, behavior := range []string{"wrong-exit", "crash", "flood"} {
+		if result, err := runFake(t, behavior, 5*time.Second); err == nil {
+			t.Errorf("%s: accepted %+v", behavior, result)
+		}
+	}
+}
+
+func TestCheckSubjectKillsTheProcessGroupOnTimeout(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	t.Setenv("CHRONWARDEN_PIDFILE", pidFile)
+	started := time.Now()
+	_, err := runFake(t, "hang", 500*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "deadline exceeded") {
+		t.Fatalf("err = %v", err)
+	}
+	if elapsed := time.Since(started); elapsed > 3*time.Second {
+		t.Fatalf("returned after %v", elapsed)
+	}
+	data, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, _ := strconv.Atoi(string(data))
+	deadline := time.Now().Add(2 * time.Second)
+	for syscall.Kill(pid, 0) == nil {
+		if time.Now().After(deadline) {
+			t.Fatalf("grandchild %d survived", pid)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
