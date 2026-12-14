@@ -49,6 +49,11 @@ func (store *workGraphStore) recoveryPlan(w http.ResponseWriter, r *http.Request
 		http.Error(w, "only a failed or cancelled work graph can be recovered", http.StatusConflict)
 		return
 	}
+	if successor := store.successorLocked(graph.ID); successor != "" {
+		store.mu.Unlock()
+		http.Error(w, "work graph "+graph.ID+" was already recovered by "+successor+"; recover that graph instead", http.StatusConflict)
+		return
+	}
 	plan, found, err := store.planLocked(graph.ObjectiveID, graph.PlanRevision)
 	if err != nil || !found || plan.GraphID != graph.ID {
 		store.mu.Unlock()
@@ -58,6 +63,7 @@ func (store *workGraphStore) recoveryPlan(w http.ResponseWriter, r *http.Request
 		return
 	}
 	proposal := recoveryProposal{GraphID: graph.ID, ProjectID: graph.ProjectID, Plan: plan.planProposal}
+	proposal.Plan.RecoversGraphID = graph.ID
 	proposal.Plan.Units = slices.Clone(plan.Units)
 	reused := store.reusableCandidates(access, graph)
 	unavailable := store.providerUnavailableUnitsLocked(graph)

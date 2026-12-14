@@ -433,9 +433,13 @@ func (store *workGraphStore) newUnitRun(graph *workGraph, unit *workUnit, runs m
 	case unitIntegrate:
 		// #988: a later round starts from what the published pull request shows, so its candidate can update that pull
 		// request by a fast-forward instead of opening a second one.
-		if delivery, continues := graph.delivery(unit, runs); continues {
+		delivery, problem, continues := store.deliveryOfLocked(graph, runs)
+		if problem != "" {
+			return agentRun{}, "Refused: " + problem + "."
+		}
+		if continues {
 			item.DeliveryRunID, item.DeliveryHead = delivery.opener.ID, delivery.head.CommitSHA
-			item.Merge = append(item.Merge, workerapi.MergeInput{Branch: delivery.head.Branch, Commit: delivery.head.CommitSHA})
+			item.Merge = append(item.Merge, delivery.headInput())
 		}
 		for _, producer := range graph.producers() {
 			run, _ := graph.current(producer, runs)
@@ -466,7 +470,19 @@ func (store *workGraphStore) newUnitRun(graph *workGraph, unit *workUnit, runs m
 			run, _ := graph.current(graph.unit(unit.DependsOn[0]), runs)
 			item.BaseBranch = run.Branch
 		}
-		if item.BuildOn = graph.upstreamCandidates(unit, runs); len(item.BuildOn) > 0 {
+		item.BuildOn = graph.upstreamCandidates(unit, runs)
+		// #992: once the graph's pull request exists, a producer builds on what it shows, so its candidate merges with
+		// the delivery head instead of conflicting with integrated work its own branch never contained.
+		if unit.Kind == unitProduce {
+			delivery, problem, continues := store.deliveryOfLocked(graph, runs)
+			if problem != "" {
+				return agentRun{}, "Refused: " + problem + "."
+			}
+			if continues {
+				item.BuildOn = append([]workerapi.MergeInput{delivery.headInput()}, item.BuildOn...)
+			}
+		}
+		if len(item.BuildOn) > 0 {
 			item.BaseBranch = item.BuildOn[0].Branch
 		}
 		previous, started := graph.current(unit, runs)
