@@ -7,6 +7,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -116,23 +118,54 @@ func acceptance(repository, commit string, item benchmark.CaseFile) (benchmark.A
 	return hiddenTestsOutcome(dir, item)
 }
 
+// evidenceVariable names the file the harness-owned TestMain creates once m.Run has returned 0.
+const evidenceVariable = "ZENCHRON_ACCEPTANCE_EVIDENCE"
+
+// evidenceMainFile is the harness-owned TestMain written beside the hidden tests, formatted with their package name
+// and evidenceVariable.
+const evidenceMainFile = `package %s
+
+import (
+	"os"
+	"testing"
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if code == 0 && os.WriteFile(os.Getenv(%q), nil, 0o600) != nil {
+		code = 1
+	}
+	os.Exit(code)
+}
+`
+
 // hiddenTestsOutcome runs the case's protected hidden tests with go test -json and passes only when every one of them
-// reports a pass event: a skip, a failure or no event at all (a candidate TestMain that never calls m.Run) is a
-// failed acceptance (#970). go test passing only proves the hidden files compiled.
-// ponytail: trusts test2json's framing of the test binary's output; a candidate that forges the framing markers on
-// stdout could fake a pass. Run the hidden tests from a harness-built binary with a private result channel if that
-// threat becomes real.
+// reports a pass event and the harness-owned TestMain left its evidence file: a skip, a failure, no event, or test
+// output printed by a process that never completed m.Run (a candidate TestMain, an init that exits) is a failed
+// acceptance (#970). A candidate TestMain in a hidden-test package collides with the harness one and fails to build.
+// go test passing only proves the hidden files compiled.
+// ponytail: candidate code runs in the same process and could write the evidence file itself if it read the
+// variable; run the hidden tests in a harness-built binary without candidate init code if that threat becomes real.
 func hiddenTestsOutcome(dir string, item benchmark.CaseFile) (benchmark.Acceptance, error) {
 	tests, err := item.HiddenTestNames()
 	if err != nil {
 		return benchmark.Acceptance{}, err
 	}
+	evidence, err := os.MkdirTemp("", "zenchron-benchmark-evidence-")
+	if err != nil {
+		return benchmark.Acceptance{}, err
+	}
+	defer os.RemoveAll(evidence)
 	var problems []string
 	for directory, names := range tests {
 		earlier := len(problems)
+		if err := writeEvidenceMain(dir, directory, item); err != nil {
+			return benchmark.Acceptance{}, err
+		}
+		proof := filepath.Join(evidence, strings.ReplaceAll(directory, "/", "_")+".pass")
 		run := exec.Command("go", "test", "-json", "-count=1", "-run", "^("+strings.Join(names, "|")+")$",
 			"./"+directory)
-		run.Dir = dir
+		run.Dir, run.Env = dir, append(os.Environ(), evidenceVariable+"="+proof)
 		// The exit status is judged by the events below; a run that could not start reports no events.
 		output, runErr := run.Output()
 		outcomes := map[string]string{}
@@ -148,6 +181,9 @@ func hiddenTestsOutcome(dir string, item benchmark.CaseFile) (benchmark.Acceptan
 				problems = append(problems, fmt.Sprintf("%s/%s: %s", directory, name, cmp.Or(outcome, "did not run")))
 			}
 		}
+		if _, err := os.Stat(proof); err != nil && len(problems) == earlier {
+			problems = append(problems, directory+": the hidden tests did not complete m.Run")
+		}
 		if len(problems) > earlier && runErr != nil {
 			problems = append(problems, fmt.Sprintf("go test %s: %v", directory, runErr))
 		}
@@ -157,6 +193,22 @@ func hiddenTestsOutcome(dir string, item benchmark.CaseFile) (benchmark.Acceptan
 		return benchmark.Acceptance{Output: "hidden tests: " + strings.Join(problems, "; ")}, nil
 	}
 	return benchmark.Acceptance{Passed: true}, nil
+}
+
+// writeEvidenceMain writes the harness-owned TestMain into directory, in the package of its hidden tests.
+func writeEvidenceMain(dir, directory string, item benchmark.CaseFile) error {
+	for file, content := range item.HiddenTests {
+		if filepath.ToSlash(filepath.Dir(file)) != directory {
+			continue
+		}
+		parsed, err := parser.ParseFile(token.NewFileSet(), file, content, parser.PackageClauseOnly)
+		if err != nil {
+			return fmt.Errorf("hidden test %q: %w", file, err)
+		}
+		return os.WriteFile(filepath.Join(dir, directory, "zz_zenchron_acceptance_main_test.go"),
+			fmt.Appendf(nil, evidenceMainFile, parsed.Name.Name, evidenceVariable), 0o600)
+	}
+	return fmt.Errorf("no hidden test in %s", directory)
 }
 
 // requireHiddenTestsSelected asks the toolchain which test files go test ./... compiles and fails when a hidden

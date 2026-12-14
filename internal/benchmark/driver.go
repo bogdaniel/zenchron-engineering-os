@@ -95,7 +95,11 @@ func (item CaseFile) HiddenTestNames() (map[string][]string, error) {
 		directory := filepath.ToSlash(filepath.Dir(file))
 		count := len(names[directory])
 		for _, declaration := range parsed.Decls {
-			if function, ok := declaration.(*ast.FuncDecl); ok && isTestFunction(function) {
+			function, ok := declaration.(*ast.FuncDecl)
+			if ok && function.Recv == nil && function.Name.Name == "TestMain" {
+				return nil, fmt.Errorf("hidden test %q declares TestMain, which acceptance owns (#970)", file)
+			}
+			if ok && isTestFunction(function) {
 				names[directory] = append(names[directory], function.Name.Name)
 			}
 		}

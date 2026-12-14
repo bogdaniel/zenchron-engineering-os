@@ -42,8 +42,12 @@ flowchart LR
   `.` prefix, another GOOS/GOARCH, an unsatisfied build constraint, a `testdata` directory) is refused when it is
   read, and acceptance asks `go list` that each hidden file is selected. A hidden file must declare at least one
   `TestXxx` function, found by parsing the trusted case file; after `go test ./...` passes, acceptance runs those
-  tests with `go test -json` and grants a pass only on a `pass` event for each. A skip, a failure, or no event at all
-  (such as a candidate `TestMain` that never calls `m.Run`) is a failed acceptance (#970).
+  tests with `go test -json` and grants a pass only on a `pass` event for each and on an evidence file that a
+  harness-owned `TestMain`, written beside the hidden tests, creates only after `m.Run` returns 0. A skip, a
+  failure, no event, or forged test output from a process that never completed `m.Run` (a candidate `TestMain`,
+  which collides with the harness one, or an `init` that prints a pass and exits) is a failed acceptance; a hidden
+  file that declares its own `TestMain` is refused (#970). Candidate code still shares the test process, so code
+  that reads the evidence variable could write the file itself.
 - `benchmarks/final_review.py` removes any earlier file at its output path before it runs and always writes this
   attempt's outcome: `"outcome": "reviewed"` with the review, or `"outcome": "failed"` with the error and no review.
   It needs a complete successful Claude Code envelope whose result is exactly one JSON verdict, and it refuses a

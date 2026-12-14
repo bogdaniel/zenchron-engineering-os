@@ -145,6 +145,26 @@ func TestAcceptanceRequiresEveryHiddenTestToPass(t *testing.T) {
 	}
 }
 
+// #970: a candidate cannot forge a pass by printing test output from a process that never runs the hidden tests;
+// acceptance needs evidence only a completed m.Run in a harness-owned TestMain writes.
+func TestAcceptanceRefusesForgedTestOutput(t *testing.T) {
+	failing := hiddenHeader + "func TestHiddenControl(t *testing.T) {\n\tt.Fatal(\"never\")\n}\n"
+	forged := "=== RUN   TestHiddenControl\\n--- PASS: TestHiddenControl (0.00s)\\nPASS\\n"
+	forgers := "package pricing\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\t\"testing\"\n)\n\n"
+	for name, file := range map[string]string{
+		"TestMain printing a pass": forgers + "var _ = os.Exit\n\nfunc TestMain(m *testing.M) {\n\tfmt.Print(\"" +
+			forged + "\")\n}\n",
+		"init printing a pass and exiting": forgers + "var _ testing.M\n\nfunc init() {\n\tfmt.Print(\"" + forged +
+			"\")\n\tos.Exit(0)\n}\n",
+	} {
+		repository, candidate := controlCandidate(t, map[string]string{"pricing/forge_test.go": file})
+		outcome, err := acceptance(repository, candidate, controlCase(t, failing))
+		if err != nil || outcome.Passed {
+			t.Errorf("%s: acceptance = %+v, %v; want a failed acceptance", name, outcome, err)
+		}
+	}
+}
+
 // #970: a hidden file that declares no test protects nothing, so the case is invalid.
 func TestAcceptanceRefusesHiddenFilesWithoutTests(t *testing.T) {
 	helper := hiddenHeader + "func helper(t *testing.T) {\n\tt.Helper()\n}\n"
