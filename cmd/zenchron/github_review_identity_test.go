@@ -1,0 +1,280 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// identityProvider is one GitHub identity's fake API: an App (appID set) or a personal token's owner (login set). It
+// serves pull request 23 of acme/platform and records every request and review it receives.
+type identityProvider struct {
+	mu        sync.Mutex
+	appID     string
+	slug      string
+	login     string
+	appStatus int
+	author    string
+	head      string
+	requests  []string
+	reviews   []map[string]string
+}
+
+func (provider *identityProvider) client(t *testing.T) gitHubClient {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		provider.mu.Lock()
+		defer provider.mu.Unlock()
+		provider.requests = append(provider.requests, r.Method+" "+r.URL.Path)
+		switch {
+		case r.URL.Path == "/app" && provider.appStatus != 0:
+			http.Error(w, "Bad credentials", provider.appStatus)
+		case r.URL.Path == "/app":
+			_, _ = w.Write([]byte(`{"id":` + provider.appID + `,"slug":"` + provider.slug + `"}`))
+		case r.URL.Path == "/app/installations/9"+provider.appID+"/access_tokens":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"token":"ghs_secret` + provider.appID + `","expires_at":"` +
+				time.Now().Add(time.Hour).UTC().Format(time.RFC3339) + `"}`))
+		case r.URL.Path == "/installation/repositories":
+			_, _ = w.Write([]byte(`{"total_count":1,"repositories":[{"full_name":"acme/platform"}]}`))
+		case r.URL.Path == "/user":
+			_, _ = w.Write([]byte(`{"login":"` + provider.login + `"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/platform/pulls/23":
+			_ = json.NewEncoder(w).Encode(map[string]any{"number": 23, "state": "open",
+				"user": map[string]string{"login": provider.author}, "head": map[string]string{"sha": provider.head}})
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/platform/pulls/23/reviews":
+			var review map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&review); err != nil {
+				t.Errorf("review payload: %v", err)
+			}
+			provider.reviews = append(provider.reviews, review)
+			_, _ = w.Write([]byte(`{"id":7001,"body":"response-body-marker"}`))
+		default:
+			t.Errorf("unexpected GitHub request %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	client := gitHubClient{apiURL: server.URL, client: server.Client()}
+	if provider.appID == "" {
+		client.token = "ghp_secret_engineering"
+		return client
+	}
+	client.appAuth = &gitHubAppAuth{appID: provider.appID, installationID: "9" + provider.appID, privateKeyPath: writeRoleTestKey(t)}
+	return client
+}
+
+func (provider *identityProvider) writes() []string {
+	provider.mu.Lock()
+	defer provider.mu.Unlock()
+	var writes []string
+	for _, request := range provider.requests {
+		if strings.HasPrefix(request, "POST /repos/") {
+			writes = append(writes, request)
+		}
+	}
+	return writes
+}
+
+// reviewIdentityRegistry binds engineering to a personal token and, when review is not nil, review to an App.
+func reviewIdentityRegistry(t *testing.T, engineering, review *identityProvider) *workerRegistry {
+	t.Helper()
+	clearGitHubRoleEnvironment(t)
+	registry := newWorkerRegistry()
+	registry.github = engineering.client(t)
+	if review != nil {
+		registry.githubReview = review.client(t)
+	}
+	registry.projects["worker:project"] = projectRecord{ID: testProjectID, GitRemote: "github.com/acme/platform"}
+	registry.actionAuditPath = filepath.Join(t.TempDir(), gitHubActionAuditFile)
+	return registry
+}
+
+func publishReview(t *testing.T, registry *workerRegistry, operator, event string) *httptest.ResponseRecorder {
+	t.Helper()
+	body := `{"body":"Looks right.","event":"` + event + `","head_sha":"` + testPullRequestHead + `"}`
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/projects/"+testProjectID+"/pull-requests/23/reviews",
+		strings.NewReader(body))
+	request.RemoteAddr = "127.0.0.1:12345"
+	if operator != "" {
+		request = withRequestAccess(request, requestAccess{user: operator})
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.SetPathValue("id", testProjectID)
+	request.SetPathValue("number", "23")
+	response := httptest.NewRecorder()
+	registry.reviewGitHubPullRequest(response, request)
+	return response
+}
+
+func readGitHubActionAudit(t *testing.T, registry *workerRegistry) ([]gitHubActionAudit, string) {
+	t.Helper()
+	contents, err := os.ReadFile(registry.actionAuditPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var records []gitHubActionAudit
+	for _, line := range strings.Split(strings.TrimSpace(string(contents)), "\n") {
+		var record gitHubActionAudit
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("audit line %q: %v", line, err)
+		}
+		records = append(records, record)
+	}
+	return records, string(contents)
+}
+
+func newEngineering() *identityProvider {
+	return &identityProvider{login: "maya-operator", author: "zenchron-engineering[bot]", head: testPullRequestHead}
+}
+
+func newReviewApp() *identityProvider {
+	return &identityProvider{appID: "202", slug: "zenchron-review", author: "zenchron-engineering[bot]", head: testPullRequestHead}
+}
+
+// With a review identity configured, every review, approvals included, is published as that App; when the App cannot be
+// confirmed the review is refused with 503 and nothing reaches GitHub through the engineering identity.
+func TestReviewPublicationUsesReviewIdentityWithoutFallback(t *testing.T) {
+	engineering, review := newEngineering(), newReviewApp()
+	registry := reviewIdentityRegistry(t, engineering, review)
+	for _, event := range []string{"COMMENT", "REQUEST_CHANGES", "APPROVE"} {
+		response := publishReview(t, registry, "maya", event)
+		var result struct {
+			PublishedAs string `json:"published_as"`
+			PublishedBy struct {
+				Role       string `json:"role"`
+				ActorLogin string `json:"actor_login"`
+			} `json:"published_by"`
+		}
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &result) != nil ||
+			result.PublishedAs != event || result.PublishedBy.Role != "review" ||
+			result.PublishedBy.ActorLogin != "zenchron-review[bot]" {
+			t.Fatalf("%s = %d %s", event, response.Code, response.Body.String())
+		}
+	}
+	if len(review.reviews) != 3 || review.reviews[2]["event"] != "APPROVE" || review.reviews[2]["commit_id"] != testPullRequestHead {
+		t.Fatalf("review App reviews = %#v", review.reviews)
+	}
+	if writes := engineering.writes(); len(writes) != 0 {
+		t.Fatalf("engineering identity published %v", writes)
+	}
+
+	broken := newReviewApp()
+	broken.appStatus = http.StatusUnauthorized
+	registry = reviewIdentityRegistry(t, engineering, broken)
+	response := publishReview(t, registry, "maya", "REQUEST_CHANGES")
+	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "nothing was published") {
+		t.Fatalf("unavailable review identity = %d %s", response.Code, response.Body.String())
+	}
+	if writes := append(engineering.writes(), broken.writes()...); len(writes) != 0 {
+		t.Fatalf("an unavailable review identity still published: %v", writes)
+	}
+}
+
+// Without a review identity, comments and change requests keep the visible, audited legacy engineering binding, and
+// APPROVE is refused because only a configured review identity approves.
+func TestLegacyEngineeringReviewBindingNeverApproves(t *testing.T) {
+	engineering := newEngineering()
+	engineering.author = "maya"
+	registry := reviewIdentityRegistry(t, engineering, nil)
+	response := publishReview(t, registry, "maya", "COMMENT")
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"role":"engineering (legacy)"`) ||
+		!strings.Contains(response.Body.String(), `"actor_login":"maya-operator"`) {
+		t.Fatalf("legacy comment = %d %s", response.Code, response.Body.String())
+	}
+	response = publishReview(t, registry, "maya", "APPROVE")
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "configured review GitHub App") {
+		t.Fatalf("legacy approval = %d %s", response.Code, response.Body.String())
+	}
+	if len(engineering.reviews) != 1 || engineering.reviews[0]["event"] != "COMMENT" {
+		t.Fatalf("engineering reviews = %#v", engineering.reviews)
+	}
+	records, _ := readGitHubActionAudit(t, registry)
+	if len(records) != 3 || records[1].Role != legacyEngineeringBinding || records[1].Outcome != gitHubActionSucceeded ||
+		records[2].Operation != "pull_request_review:APPROVE" || records[2].Outcome != gitHubActionRefused {
+		t.Fatalf("legacy audit = %#v", records)
+	}
+}
+
+// A process on the loopback port without an operator session, such as an agent, cannot publish as any identity.
+func TestReviewPublicationRequiresSignedInOperator(t *testing.T) {
+	engineering, review := newEngineering(), newReviewApp()
+	registry := reviewIdentityRegistry(t, engineering, review)
+	response := publishReview(t, registry, "", "COMMENT")
+	if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "sign in") {
+		t.Fatalf("sessionless review = %d %s", response.Code, response.Body.String())
+	}
+	if len(engineering.requests)+len(review.requests) != 0 {
+		t.Fatalf("a sessionless review reached GitHub: %v %v", engineering.requests, review.requests)
+	}
+	if records, _ := readGitHubActionAudit(t, registry); len(records) != 1 || records[0].Outcome != gitHubActionRefused {
+		t.Fatalf("sessionless refusal audit = %#v", records)
+	}
+}
+
+// The review identity never reviews a pull request it authored or one produced by the same account as engineering, and
+// an operator never approves a candidate they started or authorized for publication.
+func TestReviewPublicationRefusesSelfAuthoredPullRequest(t *testing.T) {
+	selfAuthored := newReviewApp()
+	selfAuthored.author = "Zenchron-Review[bot]"
+	sameAccount := newEngineering()
+	sameAccount.login = "zenchron-review[bot]"
+	for name, test := range map[string]struct {
+		engineering, review *identityProvider
+		event, operator     string
+		want                string
+	}{
+		"review App authored the pull request": {newEngineering(), selfAuthored, "REQUEST_CHANGES", "maya", "authored this pull request"},
+		"review is the engineering account":    {sameAccount, newReviewApp(), "COMMENT", "maya", "same account"},
+		"operator started the candidate":       {newEngineering(), newReviewApp(), "APPROVE", "ada", "another person must approve"},
+		"operator authorized its publication":  {newEngineering(), newReviewApp(), "APPROVE", "grace", "another person must approve"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			registry := reviewIdentityRegistry(t, test.engineering, test.review)
+			registry.runs = &agentRunStore{items: map[string]agentRun{"run": {ID: "run", Repository: "github.com/acme/platform",
+				PullRequestNumber: 23, CreatedBy: "ada", PublicationAuthorizations: []publicationAuthorization{
+					{CommitSHA: testPullRequestHead, By: "grace", At: time.Now(), Attempt: 1}}}}}
+			response := publishReview(t, registry, test.operator, test.event)
+			if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), test.want) {
+				t.Fatalf("review = %d %s", response.Code, response.Body.String())
+			}
+			if writes := append(test.engineering.writes(), test.review.writes()...); len(writes) != 0 {
+				t.Fatalf("a conflicting review was published: %v", writes)
+			}
+		})
+	}
+}
+
+// Every published or refused review is audited with the identity, installation, candidate, authority and outcome, and
+// never with a token, JWT, key path or GitHub response body.
+func TestReviewPublicationAuditRecordsIdentityCandidateAndOutcome(t *testing.T) {
+	registry := reviewIdentityRegistry(t, newEngineering(), newReviewApp())
+	if response := publishReview(t, registry, "maya", "APPROVE"); response.Code != http.StatusOK {
+		t.Fatalf("approval = %d %s", response.Code, response.Body.String())
+	}
+	records, contents := readGitHubActionAudit(t, registry)
+	if len(records) != 2 || records[0].Outcome != gitHubActionUnknown {
+		t.Fatalf("audit = %s", contents)
+	}
+	got := records[1]
+	if got.Actor != "maya" || got.Role != "review" || got.AppID != "202" || got.ActorLogin != "zenchron-review[bot]" ||
+		got.InstallationID != "9202" || got.Operation != "pull_request_review:APPROVE" || got.Repository != "acme/platform" ||
+		got.Number != 23 || got.CandidateSHA != testPullRequestHead || got.Authorization == "" ||
+		got.Outcome != gitHubActionSucceeded || got.ObjectID != "7001" || got.Time.IsZero() {
+		t.Fatalf("audit record = %#v", got)
+	}
+	for _, secret := range []string{"ghs_", "ghp_", "eyJ", "BEGIN", ".pem", "Bearer", "response-body-marker", "Looks right"} {
+		if strings.Contains(contents, secret) {
+			t.Fatalf("the audit exposes %q: %s", secret, contents)
+		}
+	}
+	if info, err := os.Stat(registry.actionAuditPath); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("audit file mode = %v %v", info, err)
+	}
+}

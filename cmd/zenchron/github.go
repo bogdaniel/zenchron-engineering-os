@@ -179,11 +179,12 @@ func (client gitHubClient) pullRequest(ctx context.Context, owner, repository st
 }
 
 // submitPullRequestReview pins the review to headSHA, so GitHub never attaches it to a head the reviewer did not see.
+// submitPullRequestReview publishes a review bound to headSHA and returns GitHub's review ID.
 func (client gitHubClient) submitPullRequestReview(
 	ctx context.Context, owner, repository string, number int, headSHA, body, event string,
-) error {
+) (string, error) {
 	if !client.authConfigured() {
-		return fmt.Errorf("GitHub authentication is not configured")
+		return "", fmt.Errorf("GitHub authentication is not configured")
 	}
 	payload, err := json.Marshal(struct {
 		CommitID string `json:"commit_id"`
@@ -191,11 +192,21 @@ func (client gitHubClient) submitPullRequestReview(
 		Event    string `json:"event"`
 	}{CommitID: headSHA, Body: body, Event: event})
 	if err != nil {
-		return err
+		return "", err
 	}
 	path := "/repos/" + owner + "/" + repository + "/pulls/" + strconv.Itoa(number) + "/reviews"
-	_, err = client.requestBytes(ctx, http.MethodPost, path, "application/vnd.github+json", nil, payload)
-	return err
+	response, err := client.requestBytes(ctx, http.MethodPost, path, "application/vnd.github+json", nil, payload)
+	if err != nil {
+		return "", err
+	}
+	var review struct {
+		ID int64 `json:"id"`
+	}
+	if json.Unmarshal(response, &review) != nil || review.ID < 1 {
+		// GitHub accepted the review; only its ID is unreadable, so the audit names no object.
+		return "", nil
+	}
+	return strconv.FormatInt(review.ID, 10), nil
 }
 
 func (client gitHubClient) createIssueComment(ctx context.Context, owner, repository string, number int, body string) error {
@@ -574,109 +585,4 @@ func (registry *workerRegistry) updateGitHubIssue(w http.ResponseWriter, r *http
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "updated", "state": input.State})
-}
-
-func (registry *workerRegistry) reviewGitHubPullRequest(w http.ResponseWriter, r *http.Request) {
-	if !localOrAuthorizedClient(r) {
-		http.Error(w, "GitHub reviews are available only from a local client", http.StatusForbidden)
-		return
-	}
-	owner, repository, ok := registry.projectRepository(w, r)
-	if !ok {
-		return
-	}
-	number, err := strconv.Atoi(r.PathValue("number"))
-	if err != nil || number < 1 {
-		http.Error(w, "pull request number is invalid", http.StatusBadRequest)
-		return
-	}
-	var input struct {
-		Body    string `json:"body"`
-		Event   string `json:"event"`
-		HeadSHA string `json:"head_sha"`
-	}
-	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || contentType != "application/json" {
-		http.Error(w, "review request must use application/json", http.StatusUnsupportedMediaType)
-		return
-	}
-	if !decodeJSONBody(w, r, &input) {
-		return
-	}
-	input.Body = strings.TrimSpace(input.Body)
-	if input.Body == "" || len(input.Body) > 1000 {
-		http.Error(w, "review body must be between 1 and 1000 bytes", http.StatusBadRequest)
-		return
-	}
-	if input.Event != "COMMENT" && input.Event != "REQUEST_CHANGES" {
-		http.Error(w, "review event must be COMMENT or REQUEST_CHANGES", http.StatusBadRequest)
-		return
-	}
-	input.HeadSHA = strings.ToLower(strings.TrimSpace(input.HeadSHA))
-	if !fullGitSHA(input.HeadSHA) {
-		http.Error(w, "head_sha must be the full reviewed pull request head SHA; reload the dashboard and review again",
-			http.StatusBadRequest)
-		return
-	}
-	if !registry.github.authConfigured() {
-		http.Error(w, "GitHub authentication is not configured on the control plane", http.StatusServiceUnavailable)
-		return
-	}
-	pull, err := registry.github.pullRequest(r.Context(), owner, repository, number)
-	if err != nil {
-		http.Error(w, "GitHub pull request details are unavailable; review was not submitted", http.StatusBadGateway)
-		return
-	}
-	if !strings.EqualFold(pull.Head.SHA, input.HeadSHA) {
-		http.Error(w, "pull request head changed; refresh and review the current revision; review was not submitted",
-			http.StatusConflict)
-		return
-	}
-	runID := ""
-	if registry.runs != nil {
-		runID, _ = registry.runs.findByPullRequest("github.com/"+owner+"/"+repository, pull.Number)
-	}
-	publishedAs := input.Event
-	err = registry.github.submitPullRequestReview(r.Context(), owner, repository, number, input.HeadSHA, input.Body,
-		input.Event)
-	if errors.Is(err, errGitHubUnprocessableEntity) && input.Event == "REQUEST_CHANGES" &&
-		registry.github.authoredBy(r.Context(), pull) {
-		// GitHub refuses change requests on a pull request its reviewer authored, so record a comment and say so.
-		if err := registry.github.submitPullRequestReview(r.Context(), owner, repository, number, input.HeadSHA,
-			input.Body, "COMMENT"); err != nil {
-			http.Error(w, "GitHub rejected the change request and could not record a comment instead",
-				http.StatusBadGateway)
-			return
-		}
-		publishedAs = "COMMENT"
-	} else if errors.Is(err, errGitHubUnprocessableEntity) {
-		http.Error(w, "GitHub rejected this review (HTTP 422); check the pull request state and reviewer permissions",
-			http.StatusBadGateway)
-		return
-	} else if err != nil {
-		http.Error(w, "GitHub could not submit this review; verify token permissions and provider access", http.StatusBadGateway)
-		return
-	}
-	result := struct {
-		Status            string `json:"status"`
-		HeadSHA           string `json:"head_sha"`
-		PublishedAs       string `json:"published_as"`
-		AgentRunLinked    bool   `json:"agent_run_linked"`
-		AgentRunQueued    bool   `json:"agent_run_queued"`
-		FeedbackSyncError string `json:"feedback_sync_error,omitempty"`
-	}{Status: "submitted", HeadSHA: input.HeadSHA, PublishedAs: publishedAs}
-	if runID == "" {
-		writeJSON(w, http.StatusOK, result)
-		return
-	}
-	run, status, message := registry.runs.recordReview(
-		accessFor(r), runID, r.PathValue("id"), input.Body, input.Event == "REQUEST_CHANGES", false,
-	)
-	if status == 0 {
-		result.AgentRunLinked = true
-		result.AgentRunQueued = run.Status == "queued"
-	} else if status != http.StatusNotFound {
-		result.FeedbackSyncError = message
-	}
-	writeJSON(w, http.StatusOK, result)
 }

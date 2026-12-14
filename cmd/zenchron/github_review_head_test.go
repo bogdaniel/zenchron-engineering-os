@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -51,9 +52,11 @@ func (provider *reviewHeadProvider) serve(t *testing.T) *httptest.Server {
 
 func reviewHeadRegistry(t *testing.T, provider *reviewHeadProvider) *workerRegistry {
 	t.Helper()
+	clearGitHubRoleEnvironment(t)
 	t.Setenv("ZENCHRON_GITHUB_TOKEN", "test-token")
 	registry := newWorkerRegistry()
 	registry.github.apiURL = provider.serve(t).URL
+	registry.actionAuditPath = filepath.Join(t.TempDir(), gitHubActionAuditFile)
 	registry.projects["worker:project"] = projectRecord{ID: testProjectID, GitRemote: "github.com/acme/platform"}
 	return registry
 }
@@ -63,6 +66,7 @@ func submitReviewForHead(t *testing.T, registry *workerRegistry, body string) *h
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/projects/"+testProjectID+"/pull-requests/23/reviews",
 		strings.NewReader(body))
 	request.RemoteAddr = "127.0.0.1:12345"
+	request = withRequestAccess(request, requestAccess{user: "operator"})
 	request.Header.Set("Content-Type", "application/json")
 	request.SetPathValue("id", testProjectID)
 	request.SetPathValue("number", "23")

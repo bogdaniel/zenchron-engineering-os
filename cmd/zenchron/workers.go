@@ -37,6 +37,8 @@ type workerRegistry struct {
 	githubReview      gitHubClient
 	githubIntegration gitHubClient
 	runs              *agentRunStore
+	// actionAuditPath is the GitHub action audit; empty in memory-only control planes, which then publish nothing.
+	actionAuditPath string
 	// repositoryCheckouts advances created repositories for a worker and returns its clone commands (#540).
 	repositoryCheckouts func(workerID string, projects []projectRecord, results []workerapi.CloneResult) ([]workerapi.CloneCommand, error)
 	// checkoutDeletions records deletion results and returns this worker's checkout deletion commands (#540).
@@ -130,6 +132,7 @@ func newPersistentMux(dataDir string, oauth *authConfig) (http.Handler, error) {
 		return nil, err
 	}
 	registry := newWorkerRegistry()
+	registry.actionAuditPath = filepath.Join(absoluteDir, gitHubActionAuditFile)
 	runs, err := openAgentRunStore(filepath.Join(absoluteDir, "agent-runs.json"), registry, agents)
 	if err != nil {
 		return nil, err
