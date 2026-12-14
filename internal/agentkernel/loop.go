@@ -2,6 +2,7 @@ package agentkernel
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"slices"
@@ -25,12 +26,14 @@ const (
 	OutcomeBlocked   Outcome = "blocked"
 	OutcomeExhausted Outcome = "exhausted"
 	OutcomeCancelled Outcome = "cancelled"
-	// OutcomeNoProgress: the model repeated one tool call NoProgressRepeats times in a row and got the same answer
-	// each time (#1001). Detail names the call and the count.
+	// OutcomeNoProgress: the model repeated one tool call NoProgressRepeats times in a row, and each time the host
+	// executor observed that the call changed nothing and returned the same full result (#1001). Detail names the call
+	// and the count.
 	OutcomeNoProgress Outcome = "no_progress"
 )
 
-// NoProgressRepeats is how many consecutive equivalent tool calls (same name, arguments and result) end an execution.
+// NoProgressRepeats is how many consecutive equivalent tool calls end an execution: the same name and argument bytes,
+// each observed by the host executor as changing nothing, with the same status and full-result digest.
 // ponytail: consecutive repeats only; a cycle of several calls with unchanging results still runs to MaxIterations.
 // Track a window of recent call signatures if real models are seen cycling.
 const NoProgressRepeats = 5
@@ -119,26 +122,38 @@ func Run(ctx context.Context, provider Provider, binding Binding, messages []Mes
 				}
 				result.ToolCalls++
 				observe(Event{Kind: EventTool, Tool: call.Name})
-				outcome := ToolResult{Status: ToolRefused, Error: "tool " + call.Name + " was not offered"}
+				refusal := "tool " + call.Name + " was not offered"
+				// Nothing ran, so the loop itself knows the refusal changed nothing.
+				outcome := ToolResult{Status: ToolRefused, Error: refusal,
+					Unchanged: &Unchanged{Digest: sha256.Sum256([]byte(refusal))}}
 				if slices.ContainsFunc(specs, func(spec ToolSpec) bool { return spec.Name == call.Name }) {
 					outcome = executor.Execute(ctx, call)
 				}
 				// The result answers the call that was made, whatever the executor reported.
 				outcome.CallID = call.ID
-				message := toolMessage(outcome)
-				result.Transcript = append(result.Transcript, message)
-				// A call whose name, arguments or result differs from the last one is progress, so polling and
-				// edits interleaved with reads continue; only an unchanged answer to an unchanged call counts.
-				current := callSignature{name: call.Name, arguments: string(call.Arguments), result: message.Content,
-					isError: message.IsError}
-				repeats++
+				result.Transcript = append(result.Transcript, toolMessage(outcome))
+				// Only the executor's observation that a call changed nothing counts; the rendered text cannot, since
+				// it is truncated and a side effect can answer with a constant. A call without it is progress or
+				// unknown, and MaxIterations bounds the unknown.
+				if outcome.Unchanged == nil {
+					previous, repeats = callSignature{}, 0
+					continue
+				}
+				current := callSignature{name: call.Name, arguments: string(call.Arguments), status: outcome.Status,
+					digest: outcome.Unchanged.Digest}
 				if current != previous {
-					previous, repeats = current, 1
+					previous, repeats = current, 0
 				}
-				if repeats >= NoProgressRepeats {
-					return end(OutcomeNoProgress, fmt.Sprintf("tool %s was called %d times in a row with the same "+
-						"arguments and the same result", call.Name, repeats))
+				repeats++
+				if repeats < NoProgressRepeats {
+					continue
 				}
+				// A cancellation during the last call is the host's decision, not a repetition.
+				if ctx.Err() != nil {
+					return end(OutcomeCancelled, "the host cancelled the execution")
+				}
+				return end(OutcomeNoProgress, fmt.Sprintf("tool %s was called %d times in a row with the same "+
+					"arguments, changed nothing and returned the same result", call.Name, repeats))
 			}
 		case response.Stop == StopMaxTokens:
 			return end(OutcomeExhausted, "the provider stopped at the output-token bound")
@@ -152,10 +167,11 @@ func Run(ctx context.Context, provider Provider, binding Binding, messages []Mes
 	}
 }
 
-// callSignature is what makes two tool calls equivalent for progress: the call as proposed and the answer it got.
+// callSignature is what makes two unchanged tool calls equivalent: the call as proposed and its full answer.
 type callSignature struct {
-	name, arguments, result string
-	isError                 bool
+	name, arguments string
+	status          ToolStatus
+	digest          [sha256.Size]byte
 }
 
 // turn makes one model turn, retrying a retryable failure only while the retry allowance lasts.

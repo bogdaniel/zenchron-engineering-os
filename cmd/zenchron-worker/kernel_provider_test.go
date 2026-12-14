@@ -133,7 +133,8 @@ func TestNativeHarnessFinalMessageCarriesTheTypedResult(t *testing.T) {
 }
 
 // #1001: a native attempt that repeats a call without progress ends as no_progress, keeping its usage and naming the
-// repeated call, instead of running out its turns as a provider exit.
+// repeated call, instead of running out its turns as a provider exit. Here the profile has no tools, so the loop's own
+// refusal is the unchanged answer; native_tools_test.go covers the host's observations in the sandbox.
 func TestNativeHarnessRepetitionWithoutProgressEndsAsNoProgress(t *testing.T) {
 	call := agentkernel.ToolCall{ID: "w", Name: "write_file", Arguments: []byte(`{"path":"a.go","content":"x"}`)}
 	calls := make([]agentkernel.ToolCall, agentkernel.NoProgressRepeats)
@@ -148,10 +149,9 @@ func TestNativeHarnessRepetitionWithoutProgressEndsAsNoProgress(t *testing.T) {
 	}
 	result := harness.lastResult()
 	if result.Status != "failed" || result.TerminationReason != workerapi.TerminationNoProgress ||
-		!strings.Contains(result.Error, "write_file") || result.Usage == nil || result.Usage.InputTokens != 50 ||
-		result.Diff == nil {
-		t.Fatalf("no-progress run = status %q reason %q error %q usage %+v diff %v", result.Status,
-			result.TerminationReason, result.Error, result.Usage, result.Diff)
+		!strings.Contains(result.Error, "write_file") || result.Usage == nil || result.Usage.InputTokens != 50 {
+		t.Fatalf("no-progress run = status %q reason %q error %q usage %+v", result.Status,
+			result.TerminationReason, result.Error, result.Usage)
 	}
 	if !provider.readyForRuns() {
 		t.Fatal("a no-progress attempt held the provider unready")

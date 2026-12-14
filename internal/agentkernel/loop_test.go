@@ -2,6 +2,7 @@ package agentkernel_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -209,44 +210,99 @@ func TestRunReportsTurnsAndToolCalls(t *testing.T) {
 	}
 }
 
-// #1001: a model that repeats the same call and gets the same answer is not progressing; the loop ends it with evidence
-// instead of spending every remaining turn.
-func TestRunEndsARepetitionWithoutProgress(t *testing.T) {
-	writeTool := kernel.ToolSpec{Name: "write_file", Description: "Write a file.",
-		InputSchema: json.RawMessage(`{"type":"object"}`)}
-	write := kernel.ToolCall{ID: "w", Name: "write_file", Arguments: json.RawMessage(`{"path":"a.go","content":"x"}`)}
-	steps := make([]scripted.Step, 0, kernel.NoProgressRepeats+1)
-	for range kernel.NoProgressRepeats + 1 {
-		steps = append(steps, reply("Writing.", kernel.StopToolUse, write))
+// unchanged is the host's observation that a call changed nothing and answered with the full result named by digest.
+func unchanged(digest string) *kernel.Unchanged {
+	return &kernel.Unchanged{Digest: sha256.Sum256([]byte(digest))}
+}
+
+// repeated runs calls of the same tool call, each in its own turn, then a final turn.
+func repeated(e *executor, call kernel.ToolCall, calls int) kernel.Result {
+	steps := make([]scripted.Step, 0, calls+1)
+	for range calls {
+		steps = append(steps, reply("Working.", kernel.StopToolUse, call))
 	}
-	e := &executor{result: kernel.ToolResult{Status: kernel.ToolOK, Output: "wrote 1 byte"}}
-	result := kernel.Run(context.Background(), scripted.New(steps...), binding, prompt, []kernel.ToolSpec{writeTool}, e,
-		kernel.Limits{MaxIterations: 20, MaxRetries: 1, MaxOutputTokens: 500}, nil)
+	steps = append(steps, reply("Done.", kernel.StopEnd))
+	spec := kernel.ToolSpec{Name: call.Name, Description: "A tool.", InputSchema: json.RawMessage(`{"type":"object"}`)}
+	return kernel.Run(context.Background(), scripted.New(steps...), binding, prompt, []kernel.ToolSpec{spec}, e,
+		kernel.Limits{MaxIterations: 3 * kernel.NoProgressRepeats, MaxRetries: 1, MaxOutputTokens: 500}, nil)
+}
+
+var write = kernel.ToolCall{ID: "w", Name: "write_file", Arguments: json.RawMessage(`{"path":"a.go","content":"x"}`)}
+
+// #1001: a model that repeats a call the host observes as changing nothing, with the same full answer, is not
+// progressing; the loop ends it with evidence instead of spending every remaining turn.
+func TestRunEndsARepetitionWithoutProgress(t *testing.T) {
+	e := &executor{result: kernel.ToolResult{Status: kernel.ToolOK, Unchanged: unchanged("a.go already holds x")}}
+	result := repeated(e, write, kernel.NoProgressRepeats+1)
 	if result.Outcome != kernel.OutcomeNoProgress || result.ToolCalls != kernel.NoProgressRepeats ||
 		len(e.calls) != kernel.NoProgressRepeats || !strings.Contains(result.Detail, "write_file") ||
 		!strings.Contains(result.Detail, fmt.Sprint(kernel.NoProgressRepeats)) {
 		t.Fatalf("result = %+v, executed %d", result, len(e.calls))
 	}
 	// The partial work stays: usage of every turn and the whole transcript, the last tool result included.
-	if *result.Usage.Input != int64(100*kernel.NoProgressRepeats) ||
-		result.Transcript[len(result.Transcript)-1].Content != "wrote 1 byte" {
+	last := result.Transcript[len(result.Transcript)-1]
+	if *result.Usage.Input != int64(100*kernel.NoProgressRepeats) || last.Role != kernel.RoleTool || last.ToolCallID != "w" {
 		t.Fatalf("usage %+v, transcript %+v", result.Usage, result.Transcript)
 	}
 }
 
-// Polling is progress while its answer changes, and so is a write whose result differs.
-func TestRunContinuesARepeatedCallWhoseResultChanges(t *testing.T) {
-	steps := []scripted.Step{}
-	for range 2 * kernel.NoProgressRepeats {
-		steps = append(steps, reply("", kernel.StopToolUse, read))
+// The original #1001 run: the first write changes the file, so only the identical writes after it count.
+func TestRunCountsOnlyCallsTheHostObservedAsUnchanged(t *testing.T) {
+	e := &executor{result: kernel.ToolResult{Status: kernel.ToolOK}}
+	e.onCall = func() {
+		if len(e.calls) > 1 {
+			e.result.Unchanged = unchanged("a.go already holds x")
+		}
 	}
-	steps = append(steps, reply("Done.", kernel.StopEnd))
-	e := ok()
-	e.onCall = func() { e.result.Output = fmt.Sprintf("line %d", len(e.calls)) }
-	result := kernel.Run(context.Background(), scripted.New(steps...), binding, prompt, tools, e,
-		kernel.Limits{MaxIterations: 30, MaxRetries: 1, MaxOutputTokens: 500}, nil)
-	if result.Outcome != kernel.OutcomeCompleted || result.ToolCalls != 2*kernel.NoProgressRepeats {
-		t.Fatalf("result = %+v", result)
+	result := repeated(e, write, 3*kernel.NoProgressRepeats)
+	if result.Outcome != kernel.OutcomeNoProgress || len(e.calls) != kernel.NoProgressRepeats+1 {
+		t.Fatalf("result = %+v, executed %d", result, len(e.calls))
+	}
+}
+
+// The same displayed answer is not proof of no progress: without the host's observation a call is progress or
+// unknown, and only MaxIterations bounds it.
+func TestRunContinuesARepetitionTheHostDidNotObserveAsUnchanged(t *testing.T) {
+	for name, scenario := range map[string]struct {
+		call   kernel.ToolCall
+		result kernel.ToolResult
+		effect func(*[]string)
+	}{
+		// A write that changes the workspace on every call while answering with a constant success.
+		"constant success with workspace changes": {call: kernel.ToolCall{ID: "a", Name: "append_line",
+			Arguments: json.RawMessage(`{"path":"log.txt","line":"x"}`)}, result: kernel.ToolResult{Status: kernel.ToolOK,
+			Output: "ok"}, effect: func(workspace *[]string) { *workspace = append(*workspace, "x") }},
+		// Polling a job that is still pending is a legitimate wait, not a repetition.
+		"polling a pending job": {call: kernel.ToolCall{ID: "p", Name: "job_status",
+			Arguments: json.RawMessage(`{"job":"build-7"}`)}, result: kernel.ToolResult{Status: kernel.ToolOK,
+			Output: "pending"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			workspace := []string{}
+			e := &executor{result: scenario.result}
+			if scenario.effect != nil {
+				e.onCall = func() { scenario.effect(&workspace) }
+			}
+			result := repeated(e, scenario.call, 2*kernel.NoProgressRepeats)
+			if result.Outcome != kernel.OutcomeCompleted || len(e.calls) != 2*kernel.NoProgressRepeats {
+				t.Fatalf("result = %+v, executed %d", result, len(e.calls))
+			}
+			if scenario.effect != nil && len(workspace) != 2*kernel.NoProgressRepeats {
+				t.Fatalf("workspace = %v", workspace)
+			}
+		})
+	}
+}
+
+// A read whose displayed answer is cut at the output bound is the same text each time, but the data past the cut
+// changes; the full-result digest tells them apart.
+func TestRunContinuesTruncatedResultsWithDifferentUnseenData(t *testing.T) {
+	e := &executor{result: kernel.ToolResult{Status: kernel.ToolOK, Output: strings.Repeat("=== RUN\n", 100),
+		Truncated: true}}
+	e.onCall = func() { e.result.Unchanged = unchanged(fmt.Sprintf("unseen tail %d", len(e.calls))) }
+	result := repeated(e, read, 2*kernel.NoProgressRepeats)
+	if result.Outcome != kernel.OutcomeCompleted || len(e.calls) != 2*kernel.NoProgressRepeats {
+		t.Fatalf("result = %+v, executed %d", result, len(e.calls))
 	}
 }
 
@@ -257,9 +313,32 @@ func TestRunContinuesInterleavedCalls(t *testing.T) {
 	for range 2 * kernel.NoProgressRepeats {
 		calls = append(calls, read, other)
 	}
+	e := ok()
+	e.result.Unchanged = unchanged("package main")
 	result := kernel.Run(context.Background(), scripted.New(reply("", kernel.StopToolUse, calls...),
-		reply("Done.", kernel.StopEnd)), binding, prompt, tools, ok(), limits, nil)
+		reply("Done.", kernel.StopEnd)), binding, prompt, tools, e, limits, nil)
 	if result.Outcome != kernel.OutcomeCompleted || result.ToolCalls != len(calls) {
 		t.Fatalf("result = %+v", result)
+	}
+}
+
+// A host cancellation during the call that would reach the threshold is a cancellation, not no progress.
+func TestRunCancellationDuringTheLastRepeatIsCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e := &executor{result: kernel.ToolResult{Status: kernel.ToolOK, Unchanged: unchanged("same")}}
+	e.onCall = func() {
+		if len(e.calls) == kernel.NoProgressRepeats {
+			cancel()
+		}
+	}
+	steps := []scripted.Step{}
+	for range kernel.NoProgressRepeats {
+		steps = append(steps, reply("", kernel.StopToolUse, read))
+	}
+	result := kernel.Run(ctx, scripted.New(steps...), binding, prompt, tools, e,
+		kernel.Limits{MaxIterations: 20, MaxRetries: 1, MaxOutputTokens: 500}, nil)
+	if result.Outcome != kernel.OutcomeCancelled || len(e.calls) != kernel.NoProgressRepeats {
+		t.Fatalf("result = %+v, executed %d", result, len(e.calls))
 	}
 }

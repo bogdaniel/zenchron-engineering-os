@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -166,5 +167,100 @@ func TestNativeToolsBoundTheOutput(t *testing.T) {
 	if read.IsError || !strings.HasSuffix(read.Content, "\n[output truncated]") ||
 		len(read.Content) != maxNativeToolOutput+len("\n[output truncated]") {
 		t.Fatalf("read of %d bytes returned %d bytes", 2*maxNativeToolOutput, len(read.Content))
+	}
+}
+
+// #1001, the original run: a model rewriting a file with the content it already holds. The first write changes the
+// file; the host observes each identical write after it as changing nothing, so the attempt ends as no_progress and
+// keeps the edit in its diff.
+func TestNativeToolsRepeatedIdenticalWritesEndAsNoProgress(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("the host sandbox exists on macOS only")
+	}
+	write := toolCall("w", "write_file", `{"path":"a.go","content":"package a\n"}`)
+	steps := []scripted.Step{}
+	for range 3 * agentkernel.NoProgressRepeats {
+		steps = append(steps, toolTurn(write))
+	}
+	harness, model, provider := kernelHarness(t, steps...)
+	provider.limits.MaxIterations = len(steps)
+	harness.command.Profile.Tools = []string{"code.write"}
+	if err := harness.process(); err != nil {
+		t.Fatalf("process run: %v", err)
+	}
+	result := harness.lastResult()
+	if result.Status != "failed" || result.TerminationReason != workerapi.TerminationNoProgress ||
+		len(model.Requests()) != agentkernel.NoProgressRepeats+1 {
+		t.Fatalf("repeated writes = status %q reason %q error %q after %d turns", result.Status,
+			result.TerminationReason, result.Error, len(model.Requests()))
+	}
+	if result.Diff == nil || !strings.Contains(*result.Diff, "+++ b/a.go") || !strings.Contains(*result.Diff, "+package a") {
+		t.Fatalf("the edit was not kept in the diff: %v", result.Diff)
+	}
+}
+
+// #1001: a write that changes the file every time is progress even though each answer is the same empty success.
+func TestNativeToolsWritesThatChangeTheFileAreProgress(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("the host sandbox exists on macOS only")
+	}
+	write := toolCall("w", "write_file", `{"path":"a.go","content":"package a\n"}`)
+	harness, _, provider := kernelHarness(t)
+	steps := []scripted.Step{}
+	for range 2 * agentkernel.NoProgressRepeats {
+		// Something outside the model changes the file between writes, so every write changes it back.
+		steps = append(steps, scripted.Step{Response: toolTurn(write).Response, Before: func() {
+			if err := os.WriteFile(filepath.Join(harness.worktree, "a.go"), []byte("package b\n"), 0o600); err != nil {
+				t.Error(err)
+			}
+		}})
+	}
+	provider.model = scripted.New(append(steps, finalTurn)...)
+	provider.limits.MaxIterations = len(steps) + 1
+	harness.command.Profile.Tools = []string{"code.write"}
+	if err := harness.process(); err != nil {
+		t.Fatalf("process run: %v", err)
+	}
+	if result := harness.lastResult(); result.Status != "succeeded" {
+		t.Fatalf("changing writes = status %q reason %q error %q", result.Status, result.TerminationReason, result.Error)
+	}
+}
+
+// #1001: reads of a file larger than the output bound show the model the same text, but data past the cut that
+// changes is progress; a file that does not change is not.
+func TestNativeToolsReadsCompareTheFullResult(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("the host sandbox exists on macOS only")
+	}
+	prefix := strings.Repeat("=== RUN   TestShopperJourney\n", maxNativeToolOutput/20)
+	for name, changing := range map[string]bool{"changing tail": true, "unchanged": false} {
+		t.Run(name, func(t *testing.T) {
+			read := toolCall("r", "read_file", `{"path":"log.txt"}`)
+			harness, _, provider := kernelHarness(t)
+			steps := []scripted.Step{}
+			for turn := range 2 * agentkernel.NoProgressRepeats {
+				steps = append(steps, scripted.Step{Response: toolTurn(read).Response, Before: func() {
+					if turn > 0 && !changing {
+						return
+					}
+					tail := fmt.Sprintf("--- FAIL: Test%d\n", turn)
+					if err := os.WriteFile(filepath.Join(harness.worktree, "log.txt"), []byte(prefix+tail), 0o600); err != nil {
+						t.Error(err)
+					}
+				}})
+			}
+			provider.model = scripted.New(append(steps, finalTurn)...)
+			provider.limits.MaxIterations = len(steps) + 1
+			harness.command.Profile.Tools = []string{"code.search"}
+			if err := harness.process(); err != nil {
+				t.Fatalf("process run: %v", err)
+			}
+			result := harness.lastResult()
+			if changing && result.TerminationReason == workerapi.TerminationNoProgress ||
+				!changing && result.TerminationReason != workerapi.TerminationNoProgress {
+				t.Fatalf("reads with %s = status %q reason %q error %q", name, result.Status, result.TerminationReason,
+					result.Error)
+			}
+		})
 	}
 }
