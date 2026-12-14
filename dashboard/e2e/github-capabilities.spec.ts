@@ -59,7 +59,9 @@ test('GitHub capabilities show each identity with its actor, permissions, reach 
         configure_command: 'zenchron-engineering auth github-app configure --role engineering --app-id ID --installation-id ID --private-key FILE' },
       { role: 'review', state: 'unconfigured', auth_method: 'missing', repositories: [], repositories_complete: false,
         unreachable_projects: [], failures: [],
-        capabilities: [capability('pull_request_reviews', 'Pull request reviews', 'pull_requests', 'write')],
+        // As the control plane reports an unconfigured role: fail-closed state with the missing-credential reason.
+        capabilities: [{ ...capability('pull_request_reviews', 'Pull request reviews', 'pull_requests', 'write'),
+          detail: 'No GitHub credential is configured, so no GitHub permission can be used or checked.' }],
         fix: 'No review GitHub App is configured. Create one with only this role\'s permissions, install it on selected repositories only, and configure it with the command below.',
         configure_command: 'zenchron-engineering auth github-app configure --role review --app-id ID --installation-id ID --private-key FILE' },
       { role: 'integration', state: 'unavailable', auth_method: 'github_app', actor_login: 'zenchron-integration[bot]',
@@ -89,6 +91,12 @@ test('GitHub capabilities show each identity with its actor, permissions, reach 
     await expect(review).toContainText('Not confirmed');
     await expect(review).toContainText('No review GitHub App is configured');
     await expect(review.locator('code')).toHaveText(/auth github-app configure --role review /);
+    // An unconfigured role is not reported as an App that lacks access.
+    const reviewPermissions = review.getByRole('list', { name: 'Review GitHub App permissions' }).getByRole('listitem');
+    await expect(reviewPermissions).toHaveText(/Pull request reviews.*not configured/);
+    await expect(reviewPermissions).not.toContainText('unavailable');
+    await expect(review).not.toContainText('has no access');
+    await expect(review).not.toContainText('No GitHub credential is configured');
 
     await expect(integration).toContainText('Unavailable');
     await expect(integration.getByRole('list', { name: 'Integration GitHub App permissions' })
