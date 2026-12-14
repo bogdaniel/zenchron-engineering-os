@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -118,7 +119,8 @@ func acceptance(repository, commit string, item benchmark.CaseFile) (benchmark.A
 	return hiddenTestsOutcome(dir, item)
 }
 
-// evidenceVariable names the file the harness-owned TestMain creates once m.Run has returned 0.
+// evidenceVariable names the file the harness-owned TestMain creates once m.Run has returned 0. Candidate code in
+// the same process can read it too, so the file shows the hidden tests ran, not that a candidate could not forge it.
 const evidenceVariable = "ZENCHRON_ACCEPTANCE_EVIDENCE"
 
 // evidenceMainFile is the harness-owned TestMain written beside the hidden tests, formatted with their package name
@@ -139,13 +141,16 @@ func TestMain(m *testing.M) {
 }
 `
 
-// hiddenTestsOutcome runs the case's protected hidden tests with go test -json and passes only when every one of them
-// reports a pass event and the harness-owned TestMain left its evidence file: a skip, a failure, no event, or test
-// output printed by a process that never completed m.Run (a candidate TestMain, an init that exits) is a failed
-// acceptance (#970). A candidate TestMain in a hidden-test package collides with the harness one and fails to build.
+// hiddenTestsOutcome runs the case's protected hidden tests with go test -json, one package at a time, and passes
+// only when each run exits successfully, reports a package pass event and a pass event for every hidden test, and the
+// harness-owned TestMain left that run's evidence file: a nonzero exit, a skip, a failure, no event, or test output
+// printed by a process that never completed m.Run (a candidate TestMain, an init that exits) is a failed acceptance
+// (#970). A candidate TestMain in a hidden-test package collides with the harness one and fails to build.
 // go test passing only proves the hidden files compiled.
-// ponytail: candidate code runs in the same process and could write the evidence file itself if it read the
-// variable; run the hidden tests in a harness-built binary without candidate init code if that threat becomes real.
+// This is a benchmark test-discovery control that catches hidden tests that did not really run; it is not an
+// adversarial oracle: candidate code runs in the same process and can write the evidence file itself.
+// ponytail: same-process evidence; run the hidden tests in a harness-built binary without candidate init code if
+// candidates must be treated as adversaries.
 func hiddenTestsOutcome(dir string, item benchmark.CaseFile) (benchmark.Acceptance, error) {
 	tests, err := item.HiddenTestNames()
 	if err != nil {
@@ -157,42 +162,57 @@ func hiddenTestsOutcome(dir string, item benchmark.CaseFile) (benchmark.Acceptan
 	}
 	defer os.RemoveAll(evidence)
 	var problems []string
-	for directory, names := range tests {
-		earlier := len(problems)
+	for _, directory := range slices.Sorted(maps.Keys(tests)) {
 		if err := writeEvidenceMain(dir, directory, item); err != nil {
 			return benchmark.Acceptance{}, err
 		}
-		proof := filepath.Join(evidence, strings.ReplaceAll(directory, "/", "_")+".pass")
+		// A fresh directory per package: its evidence file cannot exist before this run or be another package's.
+		own, err := os.MkdirTemp(evidence, "package-")
+		if err != nil {
+			return benchmark.Acceptance{}, err
+		}
+		proof := filepath.Join(own, "pass")
+		names := tests[directory]
 		run := exec.Command("go", "test", "-json", "-count=1", "-run", "^("+strings.Join(names, "|")+")$",
 			"./"+directory)
 		run.Dir, run.Env = dir, append(os.Environ(), evidenceVariable+"="+proof)
-		// The exit status is judged by the events below; a run that could not start reports no events.
 		output, runErr := run.Output()
-		outcomes := map[string]string{}
-		for line := range bytes.Lines(output) {
-			var event struct{ Action, Test string }
-			if json.Unmarshal(line, &event) != nil || !slices.Contains([]string{"pass", "fail", "skip"}, event.Action) {
-				continue
-			}
-			outcomes[event.Test] = event.Action
-		}
-		for _, name := range names {
-			if outcome := outcomes[name]; outcome != "pass" {
-				problems = append(problems, fmt.Sprintf("%s/%s: %s", directory, name, cmp.Or(outcome, "did not run")))
-			}
-		}
-		if _, err := os.Stat(proof); err != nil && len(problems) == earlier {
-			problems = append(problems, directory+": the hidden tests did not complete m.Run")
-		}
-		if len(problems) > earlier && runErr != nil {
-			problems = append(problems, fmt.Sprintf("go test %s: %v", directory, runErr))
-		}
+		problems = append(problems, hiddenRunProblems(directory, names, output, runErr, proof)...)
 	}
 	if len(problems) > 0 {
 		slices.Sort(problems)
 		return benchmark.Acceptance{Output: "hidden tests: " + strings.Join(problems, "; ")}, nil
 	}
 	return benchmark.Acceptance{Passed: true}, nil
+}
+
+// hiddenRunProblems judges one package's go test -json run of its hidden tests; no problem means a pass. Like the
+// acceptance go test ./..., a nonzero exit fails whatever the events say.
+func hiddenRunProblems(directory string, names []string, output []byte, runErr error, proof string) []string {
+	var problems []string
+	if runErr != nil {
+		problems = append(problems, fmt.Sprintf("go test ./%s: %v", directory, runErr))
+	}
+	outcomes := map[string]string{}
+	for line := range bytes.Lines(output) {
+		var event struct{ Action, Test string }
+		if json.Unmarshal(line, &event) != nil || !slices.Contains([]string{"pass", "fail", "skip"}, event.Action) {
+			continue
+		}
+		outcomes[event.Test] = event.Action
+	}
+	if outcomes[""] != "pass" {
+		problems = append(problems, directory+": no package pass event")
+	}
+	for _, name := range names {
+		if outcome := outcomes[name]; outcome != "pass" {
+			problems = append(problems, fmt.Sprintf("%s/%s: %s", directory, name, cmp.Or(outcome, "did not run")))
+		}
+	}
+	if _, err := os.Stat(proof); err != nil {
+		problems = append(problems, directory+": the hidden tests did not complete m.Run")
+	}
+	return problems
 }
 
 // writeEvidenceMain writes the harness-owned TestMain into directory, in the package of its hidden tests.

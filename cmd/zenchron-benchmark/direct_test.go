@@ -145,8 +145,9 @@ func TestAcceptanceRequiresEveryHiddenTestToPass(t *testing.T) {
 	}
 }
 
-// #970: a candidate cannot forge a pass by printing test output from a process that never runs the hidden tests;
-// acceptance needs evidence only a completed m.Run in a harness-owned TestMain writes.
+// #970: printing test output from a process that never runs the hidden tests does not pass; acceptance needs the
+// evidence file a completed m.Run in the harness-owned TestMain writes. Candidate code reading the evidence variable
+// could still write that file: this is a test-discovery control, not an adversarial oracle.
 func TestAcceptanceRefusesForgedTestOutput(t *testing.T) {
 	failing := hiddenHeader + "func TestHiddenControl(t *testing.T) {\n\tt.Fatal(\"never\")\n}\n"
 	forged := "=== RUN   TestHiddenControl\\n--- PASS: TestHiddenControl (0.00s)\\nPASS\\n"
@@ -184,5 +185,58 @@ func TestAcceptanceRefusesHiddenFilesWithoutTests(t *testing.T) {
 	repository, candidate := controlCandidate(t, nil)
 	if outcome, err := acceptance(repository, candidate, controlCase(t, helper)); err == nil {
 		t.Fatalf("acceptance = %+v, want an error naming the file without tests", outcome)
+	}
+}
+
+// fakeGo puts a go command on PATH that reports a pass event for TestHidden, a package pass event when
+// FAKE_GO_PACKAGE_PASS is set, writes the evidence file only for the package FAKE_GO_PROOF_FOR, and exits FAKE_GO_EXIT.
+// It stands in for evidence the harness TestMain cannot rule out, such as a process that exits nonzero after m.Run.
+func fakeGo(t *testing.T) {
+	t.Helper()
+	bin := t.TempDir()
+	script := "#!/bin/sh\nfor last; do :; done\n" +
+		"echo '{\"Action\":\"pass\",\"Test\":\"TestHidden\"}'\n" +
+		"if [ -n \"$FAKE_GO_PACKAGE_PASS\" ]; then echo '{\"Action\":\"pass\"}'; fi\n" +
+		"if [ \"$last\" = \"$FAKE_GO_PROOF_FOR\" ]; then : > \"$" + evidenceVariable + "\"; fi\n" +
+		"exit \"${FAKE_GO_EXIT:-0}\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// The review of #970: a pass needs a successful go test exit, a package pass event, a pass event for every hidden test
+// and the evidence file of that package's own run; packages a/b and a_b must not share one evidence file.
+func TestHiddenTestsOutcomeNeedsEveryPieceOfEvidence(t *testing.T) {
+	hidden := func(name string) string {
+		return "package " + name + "\n\nimport \"testing\"\n\nfunc TestHidden(t *testing.T) {}\n"
+	}
+	single := map[string]string{"a/b/hidden_test.go": hidden("b")}
+	colliding := map[string]string{"a/b/hidden_test.go": hidden("b"), "a_b/hidden_test.go": hidden("a_b")}
+	for name, control := range map[string]struct {
+		hidden                      map[string]string
+		packagePass, exit, proofFor string
+		why                         string
+	}{
+		"positive control":         {hidden: single, packagePass: "1", exit: "0", proofFor: "./a/b"},
+		"nonzero exit":             {hidden: single, packagePass: "1", exit: "1", proofFor: "./a/b", why: "exit status 1"},
+		"no package pass":          {hidden: single, exit: "0", proofFor: "./a/b", why: "a/b: no package pass event"},
+		"colliding, second absent": {hidden: colliding, packagePass: "1", exit: "0", proofFor: "./a/b", why: "a_b: the hidden tests did not complete m.Run"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fakeGo(t)
+			t.Setenv("FAKE_GO_PACKAGE_PASS", control.packagePass)
+			t.Setenv("FAKE_GO_EXIT", control.exit)
+			t.Setenv("FAKE_GO_PROOF_FOR", control.proofFor)
+			repository := t.TempDir()
+			item := benchmark.CaseFile{HiddenTests: control.hidden}
+			if err := item.WriteHiddenTests(repository); err != nil {
+				t.Fatal(err)
+			}
+			outcome, err := hiddenTestsOutcome(repository, item)
+			if err != nil || outcome.Passed != (control.why == "") || !strings.Contains(outcome.Output, control.why) {
+				t.Fatalf("hiddenTestsOutcome = %+v, %v; want failure %q", outcome, err, control.why)
+			}
+		})
 	}
 }
