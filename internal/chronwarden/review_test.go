@@ -54,9 +54,13 @@ func validReviews() map[string]Review {
 		}, nil),
 		"missing-role-inconclusive":                    missing,
 		"carried-obligation-survives-raised-threshold": raised,
-		"retrospective-comments":                       retro,
-		"no-required-roles":                            none,
-		"stale-subject-rejected":                       stale,
+		"carried-contradiction-still-blocks": review([]Finding{
+			executedFinding("race", "refutation", "high", "confirmed", "h2a"),
+			executedFinding("race", "independent-test", "high", "disproven", "h2b"),
+		}, carried),
+		"retrospective-comments": retro,
+		"no-required-roles":      none,
+		"stale-subject-rejected": stale,
 	}
 }
 

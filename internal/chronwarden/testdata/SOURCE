@@ -1,8 +1,8 @@
 # Canonical chronwarden/1 fixtures, copied unmodified. Never edit them here.
 repository bogdaniel/chronwarden
-commit c5222cf9d89fd5e6f3116505fe7cb99016cbf504
-tree 73e73e9542449abfb84b7c7bec956d758d2d616c
-status candidate (chronwarden PR #8), not yet accepted
+commit 172ad4eb770fd78712e7eb0cdbdcbee955b11d45
+tree 32c611ca8a82bffc39d06d9877eecd609a891eed
+status candidate (chronwarden PR #8 head), not yet accepted
 # Refresh from an adjacent clone:
 #   rm -r internal/chronwarden/testdata/fixtures
 #   git -C ../chronwarden archive <commit> fixtures | tar -x -C internal/chronwarden/testdata
