@@ -276,7 +276,8 @@ func parseClaudeEvent(line []byte) []cliEvent {
 				usage.InputTokens += *part
 			}
 		}
-		result := cliEvent{usage: usage, kind: "usage",
+		// The result event is Claude Code's account of the whole session, also when it reports a failure.
+		result := cliEvent{usage: usage, finalUsage: true, kind: "usage",
 			message: fmt.Sprintf("%d input tokens, %d output tokens", usage.InputTokens, usage.OutputTokens)}
 		if event.IsError || event.Subtype != "success" {
 			result.failure = nonEmpty(event.Result, event.Subtype)
