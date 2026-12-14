@@ -120,6 +120,10 @@ func (provider *kernelProvider) execute(ctx context.Context, command workerapi.A
 			execution.reason = workerapi.TerminationWallClock
 		}
 		return execution, errors.New("native harness: " + result.Detail)
+	case agentkernel.OutcomeNoProgress:
+		// The endpoint answered; the model did not progress, so the provider is not held.
+		execution.reason = workerapi.TerminationNoProgress
+		return execution, providerFailure{message: result.Detail}
 	default:
 		execution.reason = workerapi.TerminationProviderExit
 		return execution, providerFailure{message: result.Detail}

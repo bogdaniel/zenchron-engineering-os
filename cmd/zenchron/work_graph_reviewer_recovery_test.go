@@ -76,3 +76,18 @@ func TestReviewerProtocolFailureGetsOnlyOneRecovery(t *testing.T) {
 	}
 	harness.nothingToClaim()
 }
+
+// #1001: a reviewer whose native attempt ended without progress is accepted and recovered like any provider failure.
+func TestReviewerNoProgressIsAcceptedAndRecovered(t *testing.T) {
+	harness, _, failed := reviewerRecoveryHarness(t)
+	harness.report(failed, workerapi.AgentRunResult{Status: "failed", Error: "write_file repeated 5 times",
+		TerminationReason: workerapi.TerminationNoProgress, BaseCommit: commit(1)})
+	recovered := harness.unit("review-api")
+	if len(recovered.RunIDs) != 2 || !recovered.RecoveryUsed || recovered.Failure != "" {
+		t.Fatalf("no-progress review was not recovered: %#v", recovered)
+	}
+	run, _ := harness.store.get(failed.ID)
+	if run.TerminationReason != workerapi.TerminationNoProgress {
+		t.Fatalf("recorded termination = %q", run.TerminationReason)
+	}
+}
