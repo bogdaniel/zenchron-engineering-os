@@ -162,7 +162,7 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 			return
 		}
 		operator = grant.DelegatedBy
-	} else if !hasCurrentApproval(reviews, input.HeadSHA) {
+	} else if !hasCurrentApproval(reviews, input.HeadSHA, registry.runtimeActors(r.Context())) {
 		http.Error(w, "a trusted human approval on the current pull request head is required", http.StatusConflict)
 		return
 	}
@@ -253,9 +253,11 @@ func latestPullRequestDecisions(reviews []gitHubReview) []gitHubReview {
 	return decisions
 }
 
-func hasCurrentApproval(reviews []gitHubReview, head string) bool {
+// hasCurrentApproval reports a trusted human approval of the exact head; an approval by Zenchron's own GitHub identity
+// never counts, while its change request still blocks through outstandingChangeRequest.
+func hasCurrentApproval(reviews []gitHubReview, head string, actors runtimeActors) bool {
 	for _, review := range latestPullRequestDecisions(reviews) {
-		if review.State == "APPROVED" && review.CommitID == head && trustedGitHubAuthor(review.AuthorAssociation) {
+		if review.State == "APPROVED" && review.CommitID == head && actors.humanFeedbackAuthor(review.User.Login, review.AuthorAssociation) {
 			return true
 		}
 	}

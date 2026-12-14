@@ -283,9 +283,9 @@ func (store *agentRunStore) gitHubWebhook(w http.ResponseWriter, r *http.Request
 	case "ping":
 		outcome = "pong"
 	case "pull_request_review":
-		outcome, status = store.applyReviewEvent(accessFor(r), event)
+		outcome, status = store.applyReviewEvent(accessFor(r), store.registry.runtimeActors(r.Context()), event)
 	case "pull_request_review_comment":
-		outcome, status = store.applyReviewCommentEvent(accessFor(r), event)
+		outcome, status = store.applyReviewCommentEvent(accessFor(r), store.registry.runtimeActors(r.Context()), event)
 	case "check_run":
 		outcome, status = store.applyCheckRunEvent(event)
 	}
@@ -306,7 +306,9 @@ func (store *agentRunStore) gitHubWebhook(w http.ResponseWriter, r *http.Request
 }
 
 // applyReviewCommentEvent saves trusted-candidate comments until their parent review is admitted.
-func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event gitHubWebhookEvent) (string, int) {
+func (store *agentRunStore) applyReviewCommentEvent(
+	access requestAccess, actors runtimeActors, event gitHubWebhookEvent,
+) (string, int) {
 	store.reviewCommentMu.Lock()
 	defer store.reviewCommentMu.Unlock()
 
@@ -317,6 +319,9 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 	if event.Action != "deleted" && (comment.Path == "" || comment.User.Login == "" || len(comment.Path) > maxMessageFile ||
 		strings.TrimSpace(comment.Body) == "") {
 		return "ignored: invalid or unsupported review comment", 0
+	}
+	if event.Action != "deleted" && actors.includes(comment.User.Login) {
+		return runtimeActorIgnored, 0
 	}
 	if event.Action != "deleted" && (!trustedGitHubAuthor(comment.AuthorAssociation) || len(comment.User.Login) > 100) {
 		return "ignored: the commenter is not an owner, member, or collaborator", 0
@@ -624,7 +629,7 @@ func (store *agentRunStore) reconcilePendingReviewComments(access requestAccess,
 
 // applyReviewEvent records a submitted review on the run that published the pull request, and lets a
 // change request from a repository owner, member, or collaborator queue a follow-up attempt.
-func (store *agentRunStore) applyReviewEvent(access requestAccess, event gitHubWebhookEvent) (string, int) {
+func (store *agentRunStore) applyReviewEvent(access requestAccess, actors runtimeActors, event gitHubWebhookEvent) (string, int) {
 	review := event.Review
 	if event.Action != "submitted" || review.ID < 1 {
 		return "ignored: not a submitted review", 0
@@ -636,14 +641,14 @@ func (store *agentRunStore) applyReviewEvent(access requestAccess, event gitHubW
 	submitted := review.gitHubReview
 	submitted.CommitID = review.CommitID
 	open := event.PullRequest.State == "open" && !event.PullRequest.Merged
-	return store.admitPullRequestReview(access, runID, event.PullRequest.Head.Ref, open, submitted)
+	return store.admitPullRequestReview(access, actors, runID, event.PullRequest.Head.Ref, open, submitted)
 }
 
 // admitPullRequestReview applies one submitted review of a run's pull request, whether a webhook delivered it or
 // sync-reviews read it from GitHub: the branch, exact commit, reviewer trust, deduplication and the run creator's
 // current access are checked once here, and a WorkGraph's change request is routed to its producers (#272).
 func (store *agentRunStore) admitPullRequestReview(
-	access requestAccess, runID, headRef string, open bool, review gitHubReview,
+	access requestAccess, actors runtimeActors, runID, headRef string, open bool, review gitHubReview,
 ) (string, int) {
 	item, exists := store.get(runID)
 	if !exists {
@@ -654,6 +659,9 @@ func (store *agentRunStore) admitPullRequestReview(
 	}
 	if review.CommitID == "" || review.CommitID != item.CommitSHA {
 		return deferredOutcome, 0
+	}
+	if actors.includes(review.User.Login) {
+		return runtimeActorIgnored, 0
 	}
 	if review.User.Login == "" || len(review.User.Login) > 100 || !trustedGitHubAuthor(review.AuthorAssociation) {
 		return "ignored: the reviewer is not an owner, member, or collaborator", 0

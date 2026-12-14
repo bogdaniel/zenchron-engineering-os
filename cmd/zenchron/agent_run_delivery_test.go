@@ -81,6 +81,8 @@ func (harness *deliveryHarness) serveGitHub(w http.ResponseWriter, r *http.Reque
 	}
 	const repository = "/repos/acme/platform"
 	switch {
+	case r.Method == http.MethodGet && r.URL.Path == "/user":
+		_, _ = io.WriteString(w, `{"login":"control-plane-owner"}`)
 	case r.Method == http.MethodGet && r.URL.Path == repository+"/issues/7":
 		_, _ = fmt.Fprintf(w, `{"number":7,"title":"Bound the claim body","html_url":"https://github.com/acme/platform/issues/7",`+
 			`"body":"Read at most 1 MiB.","labels":[{"name":"worker"}],"author_association":"MEMBER","comments":%d}`, len(harness.issueComments))

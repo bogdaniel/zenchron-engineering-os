@@ -11,17 +11,17 @@ func TestHumanReviewStageAfterRemediationWaitsForApproval(t *testing.T) {
 	item := agentRun{Status: "succeeded", CommitSHA: newHead, ImportedReviewID: 12}
 	reviews := []gitHubReview{{ID: 12, State: "CHANGES_REQUESTED", CommitID: testCommit, AuthorAssociation: "MEMBER"}}
 	reviews[0].User.Login = "reviewer"
-	if stage := humanReviewStage(item, newHead, reviews); stage != "awaiting_human_rereview" || outstandingChangeRequest(reviews) == "" {
+	if stage := humanReviewStage(item, newHead, reviews, runtimeActors{}); stage != "awaiting_human_rereview" || outstandingChangeRequest(reviews) == "" {
 		t.Fatalf("remediated review stage = %q, expected human re-review with merge blocked", stage)
 	}
 	reviews = append(reviews, gitHubReview{ID: 99, State: "CHANGES_REQUESTED", CommitID: newHead, AuthorAssociation: "NONE"})
-	if stage := humanReviewStage(item, newHead, reviews); stage != "awaiting_human_rereview" {
+	if stage := humanReviewStage(item, newHead, reviews, runtimeActors{}); stage != "awaiting_human_rereview" {
 		t.Fatalf("untrusted review changed human review stage to %q", stage)
 	}
 	approval := gitHubReview{ID: 13, State: "APPROVED", CommitID: newHead, AuthorAssociation: "OWNER"}
 	approval.User.Login = "reviewer"
 	reviews = append(reviews, approval)
-	if stage := humanReviewStage(item, newHead, reviews); stage != "fresh_approval_received" {
+	if stage := humanReviewStage(item, newHead, reviews, runtimeActors{}); stage != "fresh_approval_received" {
 		t.Fatalf("fresh approval stage = %q", stage)
 	}
 	decision := func(id int64, state, commit, login string, minute int) gitHubReview {
@@ -56,7 +56,7 @@ func TestHumanReviewStageAfterRemediationWaitsForApproval(t *testing.T) {
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if stage := humanReviewStage(item, newHead, test.reviews); stage != "feedback_not_addressed" {
+			if stage := humanReviewStage(item, newHead, test.reviews, runtimeActors{}); stage != "feedback_not_addressed" {
 				t.Fatalf("stage = %q; newer unresolved feedback must remain visible", stage)
 			}
 		})
