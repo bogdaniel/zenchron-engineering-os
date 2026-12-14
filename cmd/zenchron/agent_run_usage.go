@@ -15,13 +15,16 @@ func (item *agentRun) recordAttemptUsage(usage *workerapi.Usage) {
 	}
 }
 
-// totalUsage is the run's usage over every attempt that reported some. Cached and cache-write input and cost are known
-// only when every reporting attempt reported them; otherwise they are unknown, never a partial sum. The total is a
-// lower bound, marked partial, when an attempt reported partial usage or may have called the provider without reporting
-// any (#1000). Runs recorded before attempts kept usage fall back to the run's last reported usage.
+// totalUsage is the run's usage over every attempt that reported some. Cached and cache-write input are known only when
+// every reporting attempt reported them; otherwise they are unknown, never a partial sum. A cost reported by only some
+// attempts is kept as a lower bound and marks the total partial (#1000), so the known dollars still count and are never
+// read as the whole cost; no reported cost at all stays unknown. The total is also a lower bound, marked partial, when
+// an attempt reported partial usage or may have called the provider without reporting any. Runs recorded before
+// attempts kept usage fall back to the run's last reported usage.
 func (item agentRun) totalUsage() *workerapi.Usage {
 	var total *workerapi.Usage
-	cachedKnown, writtenKnown, costKnown, unreported := true, true, true, false
+	cachedKnown, writtenKnown, unreported := true, true, false
+	costReported, costMissing := false, false
 	for _, attempt := range item.AttemptLog {
 		usage := attempt.Usage
 		if usage == nil {
@@ -46,22 +49,23 @@ func (item agentRun) totalUsage() *workerapi.Usage {
 			*total.CacheWriteInputTokens += *usage.CacheWriteInputTokens
 		}
 		if usage.CostUSD == nil {
-			costKnown = false
+			costMissing = true
 		} else {
+			costReported = true
 			*total.CostUSD += *usage.CostUSD
 		}
 	}
 	if total == nil {
 		return item.Usage
 	}
-	total.Partial = total.Partial || unreported
+	total.Partial = total.Partial || unreported || (costReported && costMissing)
 	if !cachedKnown {
 		total.CachedInputTokens = nil
 	}
 	if !writtenKnown {
 		total.CacheWriteInputTokens = nil
 	}
-	if !costKnown {
+	if !costReported {
 		total.CostUSD = nil
 	}
 	return total

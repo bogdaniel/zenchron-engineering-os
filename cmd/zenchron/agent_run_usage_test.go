@@ -125,16 +125,19 @@ func TestRunAPIReportsUsageOverEveryAttempt(t *testing.T) {
 	t.Fatalf("producer run %s not listed", producerRun)
 }
 
-// #947: through the API, an attempt without a cost makes the run's cost unknown instead of a partial sum, and a run
-// recorded before attempts kept usage reports its last usage.
+// #947: through the API, an attempt without a cost never lets a partial sum read as the run's whole cost: since #1000
+// the known part is kept as a lower bound, marked partial. A run recorded before attempts kept usage reports its last
+// usage.
 func TestRunAPIUsageKeepsUnknownCostAndLegacyRuns(t *testing.T) {
 	cost := 1.25
 	unknownCost := publicAgentRun(agentRun{AttemptLog: []agentRunAttempt{
 		{Usage: &workerapi.Usage{InputTokens: 100, OutputTokens: 10, CostUSD: &cost}},
 		{Usage: &workerapi.Usage{InputTokens: 50, OutputTokens: 5}},
 	}})
-	if unknownCost.Usage == nil || unknownCost.Usage.CostUSD != nil || unknownCost.Usage.InputTokens != 150 {
-		t.Fatalf("usage with one unknown cost = %+v, want 150 input tokens and an unknown cost", unknownCost.Usage)
+	if unknownCost.Usage == nil || unknownCost.Usage.CostUSD == nil || *unknownCost.Usage.CostUSD != 1.25 ||
+		!unknownCost.Usage.Partial || unknownCost.Usage.InputTokens != 150 {
+		t.Fatalf("usage with one unknown cost = %+v, want 150 input tokens and at least $1.25, marked partial",
+			unknownCost.Usage)
 	}
 	legacy := publicAgentRun(agentRun{Usage: &workerapi.Usage{InputTokens: 70, OutputTokens: 7, CostUSD: &cost},
 		AttemptLog: []agentRunAttempt{{Attempt: 1}}})
@@ -144,8 +147,8 @@ func TestRunAPIUsageKeepsUnknownCostAndLegacyRuns(t *testing.T) {
 }
 
 // #1000: a run's total is a lower bound, marked partial, when any counted attempt reported partial usage or an attempt
-// that may have called the provider reported none. A measured zero is complete; an unknown cost stays unknown; runs
-// recorded before per-attempt usage keep their last reported usage.
+// that may have called the provider reported none. A measured zero is complete; a cost reported by no attempt stays
+// unknown; runs recorded before per-attempt usage keep their last reported usage.
 func TestRunTotalMarksPartialAndUnreportedAttempts(t *testing.T) {
 	cost := 1.5
 	finished := time.Now()
@@ -159,7 +162,7 @@ func TestRunTotalMarksPartialAndUnreportedAttempts(t *testing.T) {
 		partial     bool
 		costUnknown bool
 	}{
-		"partial attempt":   {agentRun{AttemptLog: []agentRunAttempt{{Usage: complete}, {Usage: partial}}}, 140, true, true},
+		"partial attempt":   {agentRun{AttemptLog: []agentRunAttempt{{Usage: complete}, {Usage: partial}}}, 140, true, false},
 		"lost lease":        {agentRun{AttemptLog: []agentRunAttempt{{Usage: complete}, {FinishedAt: &finished}}}, 100, true, false},
 		"provider no usage": {agentRun{AttemptLog: []agentRunAttempt{{Usage: complete}, {Phases: execution}}}, 100, true, false},
 		"publish only":      {agentRun{AttemptLog: []agentRunAttempt{{Usage: complete}, {Phases: publication}}}, 100, false, false},
@@ -230,9 +233,50 @@ func TestUsageAggregatesQualifyPartialRuns(t *testing.T) {
 		t.Fatalf("cohort = %d runs with usage, %d partial, %d input", cohort.RunsWithUsage, cohort.RunsWithPartialUsage,
 			cohort.InputTokens)
 	}
+	// Routing never calls a cost known when it includes a lower bound.
+	var candidate routingCandidate
+	if candidate.describe(evaluation.Cohorts[0]); candidate.CostState != costPartial {
+		t.Fatalf("routing cost state over a partial run = %q, want %q", candidate.CostState, costPartial)
+	}
 	budget := productBudgetOf(product{ID: "p"}, []archivedRun{{Usage: partial}})
 	if budget.SpentKnownUSD != 2 || budget.UnknownCostRuns != 1 {
 		t.Fatalf("budget = $%.2f known with %d unknown-cost runs, want $2.00 and the partial run counted unknown",
 			budget.SpentKnownUSD, budget.UnknownCostRuns)
 	}
+}
+
+// #1000: a run whose attempts reported a cost only in part keeps the known dollars as a lower bound, marked partial,
+// instead of dropping them: $1.25 reported by the first attempt and none by a retried partial attempt is "at least
+// $1.25" through the run API and the product budget, before and after a restart, and is counted once.
+func TestMixedKnownAndUnknownCostIsKeptAsALowerBound(t *testing.T) {
+	harness := newGraphHarness(t)
+	graph := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"), unitJSON("integrate", unitIntegrate, "", "review-api"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
+	cost := 1.25
+	harness.report(harness.claimUnit("api"), workerapi.AgentRunResult{Status: "failed",
+		TerminationReason: workerapi.TerminationProviderUnavailable, Error: "rate limited",
+		Usage: &workerapi.Usage{InputTokens: 100, OutputTokens: 10, CostUSD: &cost}})
+	second := harness.claimUnit("api")
+	harness.report(second, workerapi.AgentRunResult{Status: "failed", TerminationReason: workerapi.TerminationProviderExit,
+		Error: "provider exited", Usage: &workerapi.Usage{InputTokens: 40, OutputTokens: 4, Partial: true},
+		Attempts: second.Attempts})
+	check := func(when string) {
+		t.Helper()
+		total := publicAgentRun(harness.store.items[second.ID]).Usage
+		if total == nil || total.CostUSD == nil || *total.CostUSD != 1.25 || !total.Partial || total.InputTokens != 140 {
+			t.Fatalf("%s: run usage = %+v, want at least $1.25 and 140 input tokens marked partial", when, total)
+		}
+		indexed := productBudgetOf(product{ID: "p", MonthlyBudgetCents: 500},
+			[]archivedRun{{Usage: harness.store.graphUsage(graph.ID)[second.ID].Usage}})
+		if indexed.SpentKnownUSD != 1.25 || indexed.UnknownCostRuns != 1 || indexed.RemainingUSD == nil ||
+			*indexed.RemainingUSD != 3.75 {
+			t.Fatalf("%s: budget = $%.2f known, %d unknown-cost runs, remaining %v; want $1.25 counted once, the run "+
+				"named unknown, $3.75 at most remaining", when, indexed.SpentKnownUSD, indexed.UnknownCostRuns,
+				indexed.RemainingUSD)
+		}
+	}
+	check("before restart")
+	harness.restart()
+	check("after restart")
 }

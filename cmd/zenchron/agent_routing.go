@@ -203,7 +203,8 @@ func (candidate *routingCandidate) describe(cohort agentCohort) {
 	median := cohort.MedianActiveSeconds
 	candidate.FirstAttemptSuccessRate, candidate.MedianActiveSeconds = &rate, &median
 	switch {
-	case cohort.RunsWithCost == cohort.Runs:
+	// A partial run's cost is a lower bound (#1000), so its cohort's cost is not known.
+	case cohort.RunsWithCost == cohort.Runs && cohort.RunsWithPartialUsage == 0:
 		candidate.CostState = costKnown
 	case cohort.RunsWithCost > 0:
 		candidate.CostState = costPartial
