@@ -79,6 +79,7 @@ test('Reviews syncs provider queues and submits GitHub PR reviews', async ({ pag
   let canQueue = true;
   let requestChangesRecordedAsComment = false;
   let headMoved = false;
+  let publishedBy: { role: string; actor_login: string } | undefined;
   // Other specs share the isolated control plane and leave agent runs; this test asserts an empty run list.
   await page.route('**/api/v1/agent-runs', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
   await page.route('**/api/v1/projects', (route) => route.fulfill({
@@ -151,7 +152,7 @@ test('Reviews syncs provider queues and submits GitHub PR reviews', async ({ pag
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
       status: 'submitted', head_sha: review.head_sha, agent_run_linked: true,
       agent_run_queued: review.event === 'REQUEST_CHANGES' && canQueue,
-      published_as: requestChangesRecordedAsComment ? 'COMMENT' : review.event,
+      published_as: requestChangesRecordedAsComment ? 'COMMENT' : review.event, published_by: publishedBy,
     }) });
   });
   const writes: string[] = [];
@@ -344,16 +345,22 @@ test('Reviews syncs provider queues and submits GitHub PR reviews', async ({ pag
   await expect(page.getByRole('status')).toHaveText('Comment submitted to GitHub and attached to the agent run.');
   await page.getByLabel('GitHub pull request review').fill('Please add retry coverage before merging.');
   requestChangesRecordedAsComment = true;
+  publishedBy = { role: 'engineering (legacy)', actor_login: 'zenchron-engineering[bot]' };
   await page.locator('.reviews-detail-tab-panel').getByRole('button', { name: 'Request changes' }).click();
   await expect(page.getByRole('status')).toHaveText('GitHub does not accept change requests from the pull request author, ' +
-    'so it recorded a comment; the agent run queued the requested changes.');
+    'so it recorded a comment; the agent run queued the requested changes. ' +
+    'Published as zenchron-engineering[bot] (engineering identity, legacy binding).');
   requestChangesRecordedAsComment = false;
   canQueue = false;
+  publishedBy = { role: 'review', actor_login: 'zenchron-review[bot]' };
   await page.getByLabel('GitHub pull request review').fill('Keep this feedback until the worker is available.');
   await page.locator('.reviews-detail-tab-panel').getByRole('button', { name: 'Request changes' }).click();
   await expect(page.getByRole('status')).toHaveText(
-    'Changes requested on GitHub; run feedback stored, but the agent is not eligible for another pass yet.',
+    'Changes requested on GitHub; run feedback stored, but the agent is not eligible for another pass yet. ' +
+    'Published as zenchron-review[bot] (review identity).',
   );
+  await page.screenshot({ path: 'test-results/github-reviews-published-by-1512.png', fullPage: false });
+  publishedBy = undefined;
   headMoved = true;
   await page.getByLabel('GitHub pull request review').fill('This review targets a head that has moved.');
   await page.getByRole('button', { name: 'Comment', exact: true }).click();

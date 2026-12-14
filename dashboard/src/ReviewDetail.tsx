@@ -40,7 +40,7 @@ function PullRequestComposer({ source, pullRequest, draft }: { source: ReviewsSo
       value={draft.value} onChange={(event) => draft.set(event.currentTarget.value)}
       maxLength={1000} minRows={2} maxRows={3} disabled={!source.github || review.isPending} classNames={composerClasses}
       title={source.github ? undefined : gitHubWritesUnavailable} />
-    <small>GitHub records the review under the configured control-plane token owner.</small>
+    <small>GitHub records the review as the review identity, or as the engineering identity while no review identity is configured.</small>
     {review.isError && <span className="reviews-action-error" role="alert">{review.error.message}</span>}
     {review.isSuccess && <span className="reviews-action-success" role="status">{review.data}</span>}
     <div>

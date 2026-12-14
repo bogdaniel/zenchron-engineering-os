@@ -19,8 +19,37 @@ const reviewResultSchema = z.object({
   head_sha: z.string(), published_as: z.enum(['COMMENT', 'REQUEST_CHANGES']),
   agent_run_linked: z.boolean().optional(), agent_run_queued: z.boolean().optional(),
   feedback_sync_error: z.string().optional(),
+  published_by: z.object({ role: z.string(), actor_login: z.string().optional() }).optional(),
 });
+type ReviewResult = z.infer<typeof reviewResultSchema>;
 const selfReviewComment = 'GitHub does not accept change requests from the pull request author, so it recorded a comment';
+function reviewOutcome(event: ReviewEvent, result: ReviewResult) {
+  const recordedAsComment = event === 'REQUEST_CHANGES' && result.published_as === 'COMMENT';
+  if (result.feedback_sync_error) return recordedAsComment
+    ? `${selfReviewComment}, but run feedback could not sync.`
+    : 'Review submitted to GitHub, but run feedback could not sync.';
+  if (event === 'COMMENT') {
+    return result.agent_run_linked ? 'Comment submitted to GitHub and attached to the agent run.' : 'Comment submitted to GitHub.';
+  }
+  if (recordedAsComment) {
+    if (!result.agent_run_linked) return `${selfReviewComment}.`;
+    return result.agent_run_queued
+      ? `${selfReviewComment}; the agent run queued the requested changes.`
+      : `${selfReviewComment}; run feedback was stored, but the agent is not eligible for another pass yet.`;
+  }
+  if (result.agent_run_queued) return 'Changes requested on GitHub; agent run queued.';
+  return result.agent_run_linked
+    ? 'Changes requested on GitHub; run feedback stored, but the agent is not eligible for another pass yet.'
+    : 'Changes requested on GitHub.';
+}
+
+/** Names the GitHub identity the control plane published the review as, so a legacy engineering binding is visible. */
+function publisherNote(publisher: ReviewResult['published_by']) {
+  if (!publisher) return '';
+  const account = publisher.actor_login ?? 'an unconfirmed account';
+  const identity = publisher.role === 'engineering (legacy)' ? 'engineering identity, legacy binding' : `${publisher.role} identity`;
+  return ` Published as ${account} (${identity}).`;
+}
 const mergeResultSchema = z.object({ commit_sha: z.string(), head_sha: z.string(), message: z.string() });
 export type GitHubPullRequest = z.infer<typeof pullRequestSchema>[number];
 export type GitHubIssue = z.infer<typeof issueSchema>[number];
@@ -252,23 +281,7 @@ export function useLiveReviews(
           .finally(() => queryClient.invalidateQueries({ queryKey: ['github-pull-requests', project.id] }));
         const result = reviewResultSchema.parse(await response.json());
         await queryClient.invalidateQueries({ queryKey: ['agent-runs'] });
-        const recordedAsComment = event === 'REQUEST_CHANGES' && result.published_as === 'COMMENT';
-        if (result.feedback_sync_error) return recordedAsComment
-          ? `${selfReviewComment}, but run feedback could not sync.`
-          : 'Review submitted to GitHub, but run feedback could not sync.';
-        if (event === 'COMMENT') {
-          return result.agent_run_linked ? 'Comment submitted to GitHub and attached to the agent run.' : 'Comment submitted to GitHub.';
-        }
-        if (recordedAsComment) {
-          if (!result.agent_run_linked) return `${selfReviewComment}.`;
-          return result.agent_run_queued
-            ? `${selfReviewComment}; the agent run queued the requested changes.`
-            : `${selfReviewComment}; run feedback was stored, but the agent is not eligible for another pass yet.`;
-        }
-        if (result.agent_run_queued) return 'Changes requested on GitHub; agent run queued.';
-        return result.agent_run_linked
-          ? 'Changes requested on GitHub; run feedback stored, but the agent is not eligible for another pass yet.'
-          : 'Changes requested on GitHub.';
+        return reviewOutcome(event, result) + publisherNote(result.published_by);
       },
       commentOnIssue: async (number, body) => {
         await sendJSON(`/api/v1/projects/${project.id}/issues/${number}/comments`, 'POST', { body }, 'GitHub issue comment failed');
