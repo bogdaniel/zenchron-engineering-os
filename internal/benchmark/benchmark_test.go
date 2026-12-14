@@ -38,6 +38,25 @@ func TestResultValidationRefusesImpossibleRecords(t *testing.T) {
 	}
 }
 
+// #971: a Git abbreviation may end at any hex digit, so odd lengths are valid.
+func TestBaseCommitAcceptsAnyHexAbbreviationOf7To40(t *testing.T) {
+	for _, length := range []int{6, 7, 8, 9, 39, 40, 41} {
+		result := validResult(ModeDirectAgent)
+		result.BaseCommit = strings.Repeat("a", length)
+		valid := len(result.Validate()) == 0
+		if valid != (length >= 7 && length <= 40) {
+			t.Errorf("length %d: valid = %v", length, valid)
+		}
+	}
+	for _, base := range []string{"abc123g", "abc 123", "-abc1234"} {
+		result := validResult(ModeDirectAgent)
+		result.BaseCommit = base
+		if len(result.Validate()) == 0 {
+			t.Errorf("%q accepted", base)
+		}
+	}
+}
+
 // Results of different stages, cases, bases or corpus versions are not compared, and unknown stays unknown.
 func TestCompareRefusesNonComparableResultsAndKeepsUnknowns(t *testing.T) {
 	a, b := validResult(ModeDirectAgent), validResult(ModeZenchronSingle)
