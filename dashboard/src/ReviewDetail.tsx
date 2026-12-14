@@ -31,7 +31,7 @@ export type RunDiff = { data?: { diff: string; truncated: boolean }; isLoading: 
 
 function PullRequestComposer({ source, pullRequest, draft }: { source: ReviewsSource; pullRequest: GitHubPullRequest; draft: Draft }) {
   const review = useMutation({
-    mutationFn: (event: ReviewEvent) => source.github!.submitReview(pullRequest.number, event, draft.value.trim()),
+    mutationFn: (event: ReviewEvent) => source.github!.submitReview(pullRequest, event, draft.value.trim()),
     onSuccess: () => draft.set(''),
   });
   const blocked = !source.github || !draft.value.trim() || review.isPending;

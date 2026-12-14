@@ -178,14 +178,18 @@ func (client gitHubClient) pullRequest(ctx context.Context, owner, repository st
 	return pull, nil
 }
 
-func (client gitHubClient) submitPullRequestReview(ctx context.Context, owner, repository string, number int, body, event string) error {
+// submitPullRequestReview pins the review to headSHA, so GitHub never attaches it to a head the reviewer did not see.
+func (client gitHubClient) submitPullRequestReview(
+	ctx context.Context, owner, repository string, number int, headSHA, body, event string,
+) error {
 	if !client.authConfigured() {
 		return fmt.Errorf("GitHub authentication is not configured")
 	}
 	payload, err := json.Marshal(struct {
-		Body  string `json:"body"`
-		Event string `json:"event"`
-	}{Body: body, Event: event})
+		CommitID string `json:"commit_id"`
+		Body     string `json:"body"`
+		Event    string `json:"event"`
+	}{CommitID: headSHA, Body: body, Event: event})
 	if err != nil {
 		return err
 	}
@@ -587,8 +591,9 @@ func (registry *workerRegistry) reviewGitHubPullRequest(w http.ResponseWriter, r
 		return
 	}
 	var input struct {
-		Body  string `json:"body"`
-		Event string `json:"event"`
+		Body    string `json:"body"`
+		Event   string `json:"event"`
+		HeadSHA string `json:"head_sha"`
 	}
 	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || contentType != "application/json" {
@@ -607,6 +612,12 @@ func (registry *workerRegistry) reviewGitHubPullRequest(w http.ResponseWriter, r
 		http.Error(w, "review event must be COMMENT or REQUEST_CHANGES", http.StatusBadRequest)
 		return
 	}
+	input.HeadSHA = strings.ToLower(strings.TrimSpace(input.HeadSHA))
+	if !fullGitSHA(input.HeadSHA) {
+		http.Error(w, "head_sha must be the full reviewed pull request head SHA; reload the dashboard and review again",
+			http.StatusBadRequest)
+		return
+	}
 	if !registry.github.authConfigured() {
 		http.Error(w, "GitHub authentication is not configured on the control plane", http.StatusServiceUnavailable)
 		return
@@ -616,19 +627,28 @@ func (registry *workerRegistry) reviewGitHubPullRequest(w http.ResponseWriter, r
 		http.Error(w, "GitHub pull request details are unavailable; review was not submitted", http.StatusBadGateway)
 		return
 	}
+	if !strings.EqualFold(pull.Head.SHA, input.HeadSHA) {
+		http.Error(w, "pull request head changed; refresh and review the current revision; review was not submitted",
+			http.StatusConflict)
+		return
+	}
 	runID := ""
 	if registry.runs != nil {
 		runID, _ = registry.runs.findByPullRequest("github.com/"+owner+"/"+repository, pull.Number)
 	}
-	recordedAsComment := false
-	err = registry.github.submitPullRequestReview(r.Context(), owner, repository, number, input.Body, input.Event)
-	if errors.Is(err, errGitHubUnprocessableEntity) && input.Event == "REQUEST_CHANGES" && runID != "" {
-		if err := registry.github.submitPullRequestReview(r.Context(), owner, repository, number, input.Body, "COMMENT"); err != nil {
+	publishedAs := input.Event
+	err = registry.github.submitPullRequestReview(r.Context(), owner, repository, number, input.HeadSHA, input.Body,
+		input.Event)
+	if errors.Is(err, errGitHubUnprocessableEntity) && input.Event == "REQUEST_CHANGES" &&
+		registry.github.authoredBy(r.Context(), pull) {
+		// GitHub refuses change requests on a pull request its reviewer authored, so record a comment and say so.
+		if err := registry.github.submitPullRequestReview(r.Context(), owner, repository, number, input.HeadSHA,
+			input.Body, "COMMENT"); err != nil {
 			http.Error(w, "GitHub rejected the change request and could not record a comment instead",
 				http.StatusBadGateway)
 			return
 		}
-		recordedAsComment = true
+		publishedAs = "COMMENT"
 	} else if errors.Is(err, errGitHubUnprocessableEntity) {
 		http.Error(w, "GitHub rejected this review (HTTP 422); check the pull request state and reviewer permissions",
 			http.StatusBadGateway)
@@ -639,11 +659,12 @@ func (registry *workerRegistry) reviewGitHubPullRequest(w http.ResponseWriter, r
 	}
 	result := struct {
 		Status            string `json:"status"`
+		HeadSHA           string `json:"head_sha"`
+		PublishedAs       string `json:"published_as"`
 		AgentRunLinked    bool   `json:"agent_run_linked"`
 		AgentRunQueued    bool   `json:"agent_run_queued"`
-		RecordedAsComment bool   `json:"github_request_changes_recorded_as_comment,omitempty"`
 		FeedbackSyncError string `json:"feedback_sync_error,omitempty"`
-	}{Status: "submitted", RecordedAsComment: recordedAsComment}
+	}{Status: "submitted", HeadSHA: input.HeadSHA, PublishedAs: publishedAs}
 	if runID == "" {
 		writeJSON(w, http.StatusOK, result)
 		return

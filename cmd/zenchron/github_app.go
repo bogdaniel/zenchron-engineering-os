@@ -189,7 +189,56 @@ func (auth *gitHubAppAuth) accessToken(ctx context.Context, client gitHubClient)
 	return auth.token, nil
 }
 
-// signedJWT loads the key once and signs a fresh App JWT; the caller holds auth.mu.
+// actorLogin names the GitHub account this client writes as: the personal token's owner, which takes precedence as in
+// requestBytes, or else the App's bot account.
+func (client gitHubClient) actorLogin(ctx context.Context) (string, error) {
+	if client.token == "" && client.appAuth != nil {
+		return client.appAuth.botLogin(ctx, client)
+	}
+	body, err := client.requestBytes(ctx, http.MethodGet, "/user", "application/vnd.github+json", nil, nil)
+	if err != nil {
+		return "", fmt.Errorf("read the GitHub token owner: %w", err)
+	}
+	var user struct {
+		Login string `json:"login"`
+	}
+	if err := json.Unmarshal(body, &user); err != nil || user.Login == "" {
+		return "", fmt.Errorf("GitHub returned an unreadable token owner")
+	}
+	return user.Login, nil
+}
+
+// authoredBy reports whether this client's own account opened pull; an unknown account counts as someone else.
+func (client gitHubClient) authoredBy(ctx context.Context, pull gitHubPullRequest) bool {
+	login, err := client.actorLogin(ctx)
+	return err == nil && strings.EqualFold(login, pull.User.Login)
+}
+
+// botLogin reads the App's slug with its JWT; GitHub attributes installation-token writes to "<slug>[bot]".
+func (auth *gitHubAppAuth) botLogin(ctx context.Context, client gitHubClient) (string, error) {
+	auth.mu.Lock()
+	defer auth.mu.Unlock()
+	if !auth.configured() || !validGitHubID(auth.appID) {
+		return "", fmt.Errorf("the GitHub App is not fully configured")
+	}
+	jwt, err := auth.signedJWT()
+	if err != nil {
+		return "", err
+	}
+	body, err := client.requestBytesWithToken(ctx, http.MethodGet, "/app", "application/vnd.github+json", nil, nil, jwt)
+	if err != nil {
+		return "", fmt.Errorf("read the GitHub App: %w", err)
+	}
+	var app struct {
+		Slug string `json:"slug"`
+	}
+	if err := json.Unmarshal(body, &app); err != nil || app.Slug == "" {
+		return "", fmt.Errorf("GitHub returned an unreadable App")
+	}
+	return app.Slug + "[bot]", nil
+}
+
+// signedJWT loads the private key once and signs a fresh App JWT; the caller holds auth.mu.
 func (auth *gitHubAppAuth) signedJWT() (string, error) {
 	if auth.privateKey == nil {
 		key, err := loadGitHubAppPrivateKey(auth.privateKeyPath)
