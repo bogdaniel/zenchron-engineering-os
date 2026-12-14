@@ -51,8 +51,11 @@ type result struct {
 	Command int    `json:"command"`
 	Exit    int    `json:"exit"`
 	Output  string `json:"output,omitempty"`
-	Done    bool   `json:"done,omitempty"`
-	Error   string `json:"error,omitempty"`
+	// OutputIncomplete says a background process still held the output open when the command exited, so output
+	// written after the drain limit was not collected (#964). The exit is the command's own.
+	OutputIncomplete bool   `json:"output_incomplete,omitempty"`
+	Done             bool   `json:"done,omitempty"`
+	Error            string `json:"error,omitempty"`
 	// Rejected is an input the guest could not unpack, such as one that fills the run disk: the candidate's doing.
 	Rejected string `json:"rejected,omitempty"`
 }
@@ -136,8 +139,9 @@ func verify(encoder *json.Encoder) error {
 		return fmt.Errorf("bring up loopback: %w", err)
 	}
 	for index, arguments := range plan.Commands {
-		exit, output := runCommand(arguments, plan.Environment)
-		line := result{Nonce: plan.Nonce, Run: plan.Run, Commit: plan.Commit, Command: index, Exit: exit, Output: output}
+		exit, output, incomplete := runCommand(arguments, plan.Environment)
+		line := result{Nonce: plan.Nonce, Run: plan.Run, Commit: plan.Commit, Command: index, Exit: exit, Output: output,
+			OutputIncomplete: incomplete}
 		if err := encoder.Encode(line); err != nil {
 			return err
 		}
@@ -231,11 +235,11 @@ func lookPath(name string) (string, error) {
 
 var environmentName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-func runCommand(arguments, environment []string) (int, string) {
+func runCommand(arguments, environment []string) (int, string, bool) {
 	output := &tail{}
 	path, err := lookPath(arguments[0])
 	if err != nil {
-		return 127, err.Error()
+		return 127, err.Error(), false
 	}
 	command := &exec.Cmd{Path: path, Args: arguments, Dir: workDirectory + "/candidate"}
 	// Workspace mode refuses -mod=mod (#870): a candidate with a go.work at its root builds read-only from the cache;
@@ -266,22 +270,29 @@ func runCommand(arguments, environment []string) (int, string) {
 // the output open, and only the group kill below stops it (#964).
 const outputDrain = time.Second
 
-// runAndReap runs a command started in its own process group, then kills whatever remains of that group.
-func runAndReap(command *exec.Cmd, output *tail) (int, string) {
+// runAndReap runs a command started in its own process group, then kills whatever remains of that group. It returns
+// the exit, the output's tail, and whether the output was cut off because a background process still held it open
+// after the command exited: the command's exit stands, but its output is not complete (#964).
+func runAndReap(command *exec.Cmd, output *tail) (int, string, bool) {
 	command.Stdout, command.Stderr, command.WaitDelay = output, output, outputDrain
 	if err := command.Start(); err != nil {
-		return 127, err.Error()
+		return 127, err.Error(), false
 	}
 	err := command.Wait()
 	_ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
 	var exit *exec.ExitError
 	switch {
-	case err == nil || errors.Is(err, exec.ErrWaitDelay):
-		return 0, output.String()
+	case err == nil:
+		return 0, output.String(), false
+	case errors.Is(err, exec.ErrWaitDelay):
+		// ponytail: Wait reports ErrWaitDelay only after a successful exit, so a failing command whose output was also
+		// held is not marked incomplete; it already fails verification. Own the pipes and time the drain if a failing
+		// command's output must be qualified too.
+		return 0, output.String(), true
 	case errors.As(err, &exit) && exit.ExitCode() >= 0:
-		return exit.ExitCode(), output.String()
+		return exit.ExitCode(), output.String(), false
 	default:
-		return 1, output.String() + err.Error()
+		return 1, output.String() + err.Error(), false
 	}
 }
 

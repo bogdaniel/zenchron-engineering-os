@@ -18,7 +18,7 @@ func TestCommandWithBackgroundHelperReturnsPromptlyAndHelperIsStopped(t *testing
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	output := &tail{}
 	started := time.Now()
-	exit, text := runAndReap(command, output)
+	exit, text, _ := runAndReap(command, output)
 	if elapsed := time.Since(started); elapsed > outputDrain+2*time.Second {
 		t.Fatalf("took %s", elapsed)
 	}
@@ -35,8 +35,33 @@ func TestCommandWithBackgroundHelperReturnsPromptlyAndHelperIsStopped(t *testing
 			t.Fatalf("helper %d still running", helper)
 		}
 	}
-	if exit, text := runAndReap(exec.Command("/bin/sh", "-c", "exit 3"), &tail{}); exit != 3 {
+	if exit, text, _ := runAndReap(exec.Command("/bin/sh", "-c", "exit 3"), &tail{}); exit != 3 {
 		t.Fatalf("next command: exit %d, %q", exit, text)
+	}
+}
+
+// #964: a background writer that keeps writing after the command exits does not change the command's exit, and the
+// output collected up to the drain limit is reported as incomplete rather than as the command's whole output.
+func TestBackgroundWriterOutputIsReportedIncomplete(t *testing.T) {
+	command := exec.Command("/bin/sh", "-c", "echo ready; (while :; do echo tick; sleep 0.05; done) &")
+	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	started := time.Now()
+	exit, text, incomplete := runAndReap(command, &tail{})
+	if elapsed := time.Since(started); elapsed > outputDrain+2*time.Second {
+		t.Fatalf("took %s", elapsed)
+	}
+	if exit != 0 || !incomplete || !strings.HasPrefix(text, "ready\n") {
+		t.Fatalf("exit %d, incomplete %v, output %q", exit, incomplete, text)
+	}
+}
+
+// A command whose output closed when it exited is complete, including one that fails.
+func TestCompleteOutputIsNotReportedIncomplete(t *testing.T) {
+	for script, want := range map[string]int{"echo done": 0, "echo done; exit 4": 4} {
+		exit, text, incomplete := runAndReap(exec.Command("/bin/sh", "-c", script), &tail{})
+		if exit != want || incomplete || text != "done\n" {
+			t.Errorf("%s: exit %d, incomplete %v, output %q", script, exit, incomplete, text)
+		}
 	}
 }
 

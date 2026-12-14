@@ -122,8 +122,11 @@ type vmResult struct {
 	Command int    `json:"command"`
 	Exit    int    `json:"exit"`
 	Output  string `json:"output"`
-	Done    bool   `json:"done"`
-	Error   string `json:"error"`
+	// OutputIncomplete says the guest stopped collecting output a background process still held after the command
+	// exited (#964); an older guest never sets it.
+	OutputIncomplete bool   `json:"output_incomplete"`
+	Done             bool   `json:"done"`
+	Error            string `json:"error"`
 	// Rejected says the candidate's input could not be unpacked in the guest, for example on a full disk.
 	Rejected string `json:"rejected"`
 }
@@ -288,6 +291,10 @@ func judgeVMResults(data []byte, manifest vmManifest, exitErr error, emit func(k
 		if line.Exit != 0 {
 			emit("verification", fmt.Sprintf("failed: %s\n%s", label, truncateText(line.Output, verificationOutputTail)))
 			return workerapi.VerificationFailed, nil
+		}
+		if line.OutputIncomplete {
+			label += " (output incomplete: a background process still held the output when the command exited, " +
+				"so later output was not collected)"
 		}
 		emit("verification", "passed: "+label)
 		next++
