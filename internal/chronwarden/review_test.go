@@ -36,6 +36,10 @@ func validReviews() map[string]Review {
 	stale := review(nil, nil)
 	stale.Subject = validFixtures()["stale-head"]
 	carried := []Finding{executedFinding("race", "refutation", "critical", "confirmed", "h1", "race-repro")}
+	twoChecks := []Finding{
+		executedFinding("race", "refutation", "critical", "confirmed", "h1a", "race-repro"),
+		executedFinding("race", "code-reviewer", "high", "confirmed", "h1b", "lease-test"),
+	}
 	raised := review(nil, []Finding{{ID: "leak", Role: "code-reviewer", Severity: "high", Classification: "unverified"}})
 	raised.UnknownBlocksAt = "critical"
 	lowDefect := review([]Finding{executedFinding("typo", "refutation", "low", "confirmed", "r1", "typo-repro")}, nil)
@@ -67,6 +71,29 @@ func validReviews() map[string]Review {
 			executedFinding("race", "specialist", "high", "disproven", "s1", "race-repro")}, carried),
 		"carried-wrong-check-still-blocks": review([]Finding{
 			executedFinding("race", "independent-test", "high", "disproven", "h2", "unit-tests")}, carried),
+		"carried-disproof-binds-no-check": review([]Finding{
+			executedFinding("leak", "independent-test", "high", "disproven", "h3", "any-check")}, []Finding{
+			{ID: "leak", Role: "code-reviewer", Severity: "high", Classification: "unverified"},
+			executedFinding("leak", "independent-test", "high", "disproven", "h2", "any-check"),
+		}),
+		"carried-every-check-disproven-clears": review([]Finding{
+			executedFinding("race", "independent-test", "high", "disproven", "h2a", "race-repro"),
+			executedFinding("race", "specialist", "high", "disproven", "h2b", "lease-test"),
+		}, twoChecks),
+		"carried-one-check-of-two-still-blocks": review([]Finding{
+			executedFinding("race", "independent-test", "high", "disproven", "h2", "race-repro")}, twoChecks),
+		"carried-partial-contradiction-escalates": review([]Finding{
+			executedFinding("race", "refutation", "high", "confirmed", "h2a", "race-repro"),
+			executedFinding("race", "independent-test", "high", "disproven", "h2b", "race-repro"),
+		}, twoChecks),
+		"carried-unbound-obligation-still-blocks": review([]Finding{
+			executedFinding("leak", "independent-test", "high", "disproven", "h2", "any-check")}, []Finding{
+			{ID: "leak", Role: "code-reviewer", Severity: "high", Classification: "unverified"}}),
+		"carried-unrelated-disproof-not-contested": review([]Finding{
+			{ID: "race", Role: "code-reviewer", Severity: "high", Classification: "proven", EvidenceKind: "static-proof",
+				Receipt: "p"},
+			executedFinding("race", "specialist", "high", "disproven", "h2", "unit-tests"),
+		}, carried),
 		"confirmed-low-blocks-at-low": lowDefect,
 		"retrospective-comments":      retro,
 		"no-required-roles":           none,
@@ -122,7 +149,7 @@ func TestEveryDecisionFixtureParses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(responses) < 12 {
+	if len(responses) < 30 {
 		t.Fatalf("found %d fixture responses", len(responses))
 	}
 	for _, path := range responses {

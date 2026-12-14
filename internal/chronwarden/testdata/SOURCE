@@ -1,7 +1,7 @@
 # Canonical chronwarden/1 fixtures, copied unmodified. Never edit them here.
 repository bogdaniel/chronwarden
-commit 95f30543af071b37ec68f99fe0d60dd6992f448d
-tree 157aa021d5eff1da5338abc8c5f27acbed0e1146
+commit 489c77bf48c2f0a1f11a69e57a70b133d8d948d3
+tree 38b4e4c983482c2c659e0e8059a77fc53f77dae2
 status candidate (chronwarden candidate/hardening-identity head), not yet accepted
 # Refresh from an adjacent clone:
 #   rm -r internal/chronwarden/testdata/fixtures
