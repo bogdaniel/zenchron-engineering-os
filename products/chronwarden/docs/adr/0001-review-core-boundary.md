@@ -45,6 +45,11 @@ flowchart LR
   which wait on owner approval.
 - `chronwarden-policy`, `-evidence`, `-engine`, `-api`, and the Go adapter that both entry points will use (#1038).
 
+## Export
+
+The export procedure, the local proof that the split builds standalone, and the current blockers are in
+`docs/export.md`.
+
 ## Consequences
 
 - The Go review logic listed in `docs/architecture/m3.1-reconciliation.md` stays authoritative until #1038 moves each
