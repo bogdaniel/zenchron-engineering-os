@@ -121,6 +121,8 @@ type graphMessage struct {
 	ReviewCommentRevision  int       `json:"review_comment_revision,omitempty"`
 	ReviewCommentUpdatedAt time.Time `json:"review_comment_updated_at,omitempty"`
 	ReviewCommentWithdrawn bool      `json:"review_comment_withdrawn,omitempty"`
+	// OutputDigest is the SHA-256 of a verification finding's full output, whose Body is truncated for display.
+	OutputDigest string `json:"output_digest,omitempty"`
 	// Resolves names the decision request a resolution answers; By is the person who answered.
 	Resolves  string    `json:"resolves,omitempty"`
 	By        string    `json:"by,omitempty"`
