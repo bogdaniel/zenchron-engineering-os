@@ -5,7 +5,9 @@ and ones opened outside Zenchron (#1015 B01, B04 by polling). For each pull requ
 the exact revision it last saw (#1013 A02/A03): target branch, head, target tip, merge base and tree, all read from
 GitHub by explicit SHA, plus whether a Zenchron run published it. When a subject stops describing the pull request, the
 replaced subject is kept with the change that replaced it. Nothing is reviewed, queued or written to GitHub: this is
-read-only observation, and Chronwarden (#1038) remains the only judge of whether a subject is current.
+read-only observation, and Chronwarden (#1038) remains the only judge of whether a subject is current. Its one write
+outside its own file is admitting the completed check runs of parked delivery heads to their run (#173), as the
+`check_run` webhook does.
 
 ## Feature diagram
 
@@ -15,7 +17,7 @@ sequenceDiagram
   participant Obs as pullRequestObservationStore.reconcile
   participant Products as productStore (products.json)
   participant Registry as workerRegistry.repositoryOf
-  participant Runs as agentRunStore.publishedRunForPullRequest
+  participant Runs as agentRunStore (publishedRunForPullRequest, newestRunForPullRequest, admitCheckRun)
   participant GH as GitHub REST (read only)
   participant File as pull-request-observations.json
   BG->>Obs: reconcile(ctx), 30 s deadline, 30-call budget
@@ -29,6 +31,11 @@ sequenceDiagram
   Obs->>GH: GET /repos/{o}/{r}/git/commits/{head}, GET /repos/{o}/{r}/compare/{base}...{head}?per_page=1
   Obs->>GH: GET /repos/{o}/{r}/pulls/{n} for stored open PRs missing from a complete list
   Obs->>File: write records, history and errors of the repository
+  Note over Obs: after every repository: parked delivery heads, with the budget left
+  Obs->>Runs: newestRunForPullRequest (published, at the exact head?)
+  Obs->>GH: GET /repos/{o}/{r}/commits/{run commit}/check-runs?per_page=100&page=1
+  Obs->>Runs: admitCheckRun(run, check) per completed check, as the check_run webhook does
+  Obs->>File: write a check-read failure on the pull request (only when it changes)
 ```
 
 ## Behavior
@@ -73,6 +80,21 @@ sequenceDiagram
   Each tick starts at the next repository, and pull requests whose last resolution failed go last, so neither one
   repository nor one failing pull request starves the others. There are no conditional requests and no `Retry-After`
   handling.
+- **Parked delivery CI (#173).** After every repository of the tick was listed and observed, the check runs of each
+  *parked* delivery head are read again with what is left of the budget, one call each. A head is parked while its pull
+  request is open, its subject is resolved for exactly this head and target with no failure other than a check read,
+  and the pull request's newest run is published at exactly this commit. A head pushed outside the run, a pull request
+  with a newer (remediation) run and standalone pull requests are never read. Unsettled heads (pending checks, none
+  yet, or a failed read) are read first and every tick; a settled head (every check run completed and admitted) is read
+  again after 10 minutes for reruns and late checks; within each group the least recently read goes first. Completed
+  check runs go through `agentRunStore.admitCheckRun`, the admission of the `check_run` webhook: stored on the run
+  by check name, a newer result replaces an older one, a failure is written once to the run's event log, and the run's
+  status and attempts never change. Admission is idempotent across ticks, restarts and webhook/poll races because it
+  happens under the run store's lock against the stored result. Only one page of 100 check runs is read: more is
+  recorded as an error and the head never settles. A response naming another commit admits nothing and is recorded as
+  an error. A 401 stops the repository; a 403 or 429 stops its check reads for the tick; any other failure is recorded
+  on that pull request (`read check runs: …`) and cleared by the next successful read, never clearing a subject
+  failure. When each head was last read is kept in memory only; after a restart each parked head is read once more.
 - **Errors.** A failure of one pull request (an oversized or 404 compare, a missing target branch) is recorded on that
   pull request and the others continue. A failure to list, a 401 (revoked token or uninstalled App), or a changed
   repository ID records an error on the repository and stops it for the tick: existing records are kept as they were,
@@ -105,10 +127,17 @@ sequenceDiagram
 - **Deferred subject fields of #1013**: the integration subject, workflow and policy versions, and rejecting a subject
   with missing required intent. Retrospective subjects (Slice 5, D11) and the mapping to `internal/chronwarden.Subject`
   (Slice 4, after #1053) are not implemented.
-- **#173** (re-polling parked run PRs for checks) is **not** covered: an unchanged head is not re-read, so checks that
-  complete later are not observed. #173 must extend this poller rather than add another.
+- **#173, partly**: completed check runs of parked delivery heads are admitted (above). Not covered, and waiting on an
+  owner decision: failed CI routing to remediation (#173 acceptance 5; admission records evidence only, and
+  classification belongs to #1042); durable records of pending transitions; legacy commit statuses
+  (`/commits/{sha}/status`); a merge done on GitHub reaching the run; polling of new review feedback (reviews still
+  arrive by webhook or `syncReviews`). Long waits spend only the observation's GitHub budget, never an engineering
+  attempt, but no test asserts that separately.
+- **Check identity is the check name**, as for the webhook: two check runs with one name on a commit (a job in two
+  workflows, a matrix) keep only the newest result, so an older failure can be hidden by a newer success (#1042 asks
+  for exact check identity).
 - **#1015 items not addressed**: webhook acceleration and delivery-ID persistence, Dependabot or bot-author handling,
-  rate-limit backoff beyond the fixed budget, and CI check observation (#1042).
+  rate-limit backoff beyond the fixed budget and the per-tick stop on 403/429, and CI failure classification (#1042).
 
 ## Verification
 
@@ -119,3 +148,11 @@ sequenceDiagram
   keeping records, no closure from an incomplete list, changed repository ID (on a listed pull request and on a closure
   read with an empty list), the per-tick call budget, scope independent of worker liveness, scope following a relink
   and keeping records under an alias of the same repository, no calls without auth, restart, corrupt state, the item cap and the state size bound.
+- `go test ./cmd/zenchron -run TestObservation -count=1` also covers parked delivery CI (`github_pull_request_checks_test.go`):
+  pending then failed then rerun checks admitted once each with one error event and no status change, the settled
+  reread interval, reads only for the run's exact head, only the newest run admitting, restart without duplicates,
+  500/401 fail-closed and recovery, 403/429 stopping a repository's reads, a subject failure kept, a partial page never
+  settling, one record per check name, and at most 30 calls per tick while a second repository is still listed every
+  tick.
+- `go test -race ./cmd/zenchron -run TestObservationAndWebhookAdmitTheSameCheckOnce -count=1`: a webhook delivery and a
+  poll of the same check, concurrently, give one record and one event.

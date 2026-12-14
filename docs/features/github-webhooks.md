@@ -110,7 +110,9 @@ sequenceDiagram
 - **Check runs.** A completed check run for the run's published commit is stored on the run by name; a later result
   for the same check replaces an earlier one, an earlier one arriving late is ignored, and results for a commit the
   run has replaced are dropped. A conclusion other than success, neutral, or skipped is also written to the run's
-  event log. Checks never change the run's status or queue an attempt.
+  event log. Checks never change the run's status or queue an attempt. A check run is admitted only to the newest run
+  of its pull request, at that run's commit. The pull request observation admits polled check runs of parked delivery
+  heads through the same `admitCheckRun` (#173), so the webhook only makes admission faster; it is not required.
 - The webhook is not a session: it can only be posted to, and it grants no API access.
 - With authentication disabled, non-webhook requests must use a loopback `Host` and cannot carry forwarding headers.
   The webhook remains protected by its GitHub signature; a tunnel must forward only that route.
