@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 // #969: an oversized log fails the session whether the guest exits at once or after the next size poll.
@@ -60,5 +63,26 @@ func TestModuleCacheLimitAppliesWhenTheDownloadExitsAtOnce(t *testing.T) {
 		if err := runWithSizeCap(owner, command, cache, 1024); !errors.Is(err, errVMInputRejected) {
 			t.Fatalf("exit %s: err = %v, want the input rejected", exit, err)
 		}
+	}
+}
+
+// #964: the guest's output_incomplete note survives the host decoder and the reporter's bounded event message, even
+// for a command whose label alone would fill the message, so the persisted verification evidence carries it.
+func TestIncompleteOutputNoteSurvivesIntoTheReportedEvent(t *testing.T) {
+	long := strings.Repeat("x", workerapi.MaxEventMessageSize)
+	manifest := vmManifest{Nonce: "n1", Run: "r1", Commit: "c1", Commands: [][]string{{"sh", "-c", long}}}
+	// The line as cmd/zenchron-verify-guest encodes it.
+	results := `{"nonce":"n1","run":"r1","commit":"c1","command":0,"exit":0,"output":"ready\n","output_incomplete":true}
+{"nonce":"n1","run":"r1","commit":"c1","done":true}
+`
+	reporter := &progressReporter{redactor: newRedactor(t.TempDir())}
+	status, err := judgeVMResults([]byte(results), manifest, nil, reporter.emit)
+	if err != nil || status != workerapi.VerificationPassed || len(reporter.pending) != 1 {
+		t.Fatalf("status %q, %v, events %+v", status, err, reporter.pending)
+	}
+	event := reporter.pending[0]
+	if event.Kind != "verification" || !strings.HasPrefix(event.Message, "passed") ||
+		!strings.Contains(event.Message, "output incomplete") || len(event.Message) > workerapi.MaxEventMessageSize {
+		t.Fatalf("reported event = %+v, want a passed verification that keeps the incomplete-output note", event)
 	}
 }

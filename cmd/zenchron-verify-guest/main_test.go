@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"strconv"
@@ -73,4 +74,14 @@ func isRunning(pid int) bool {
 	}
 	fields := strings.Fields(string(stat[strings.LastIndexByte(string(stat), ')')+1:]))
 	return len(fields) > 0 && fields[0] != "Z"
+}
+
+// #964: the host decodes output_incomplete; cmd/zenchron-worker's TestIncompleteOutputNoteSurvivesIntoTheReportedEvent
+// starts from this wire form.
+func TestIncompleteOutputIsOnTheResultLine(t *testing.T) {
+	line, err := json.Marshal(result{Nonce: "n1", Run: "r1", Commit: "c1", Output: "ready\n", OutputIncomplete: true})
+	want := `{"nonce":"n1","run":"r1","commit":"c1","command":0,"exit":0,"output":"ready\n","output_incomplete":true}`
+	if err != nil || string(line) != want {
+		t.Fatalf("result line = %s, %v; want %s", line, err, want)
+	}
 }

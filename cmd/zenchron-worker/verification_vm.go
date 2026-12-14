@@ -256,6 +256,11 @@ func oversizedLog(console string, consoleLimit int64, results string, resultLimi
 	return ""
 }
 
+// incompleteOutputNote qualifies a passed command whose output the guest stopped collecting (#964). A failed
+// command's output may be incomplete too, but the guest cannot tell, so it carries no note.
+const incompleteOutputNote = " (output incomplete: a background process still held the output when the command " +
+	"exited, so later output was not collected)"
+
 // judgeVMResults reads the guest's result lines, which are untrusted: each must carry this session's nonce, run
 // and commit, commands must report in order, and the session must end with a done line.
 func judgeVMResults(data []byte, manifest vmManifest, exitErr error, emit func(kind, message string)) (string, error) {
@@ -293,8 +298,9 @@ func judgeVMResults(data []byte, manifest vmManifest, exitErr error, emit func(k
 			return workerapi.VerificationFailed, nil
 		}
 		if line.OutputIncomplete {
-			label += " (output incomplete: a background process still held the output when the command exited, " +
-				"so later output was not collected)"
+			// The reporter keeps only the head of a long message, so the label gives way to the note.
+			label = truncateText(label, workerapi.MaxEventMessageSize-len("passed: ")-len(incompleteOutputNote)) +
+				incompleteOutputNote
 		}
 		emit("verification", "passed: "+label)
 		next++

@@ -80,7 +80,9 @@ as the shop scenario's `TestShopperJourney` can run without reaching the host, t
   Output is read for at most one second after the command exits, so a background helper that holds it open cannot
   stall the session (#964). The command's exit stands, but its result line then carries `output_incomplete` and the
   worker's evidence reads "passed: <command> (output incomplete: ...)": output written after that second was not
-  collected. A failing command is not marked, because Go reports the held output only after a successful exit.
+  collected. The worker shortens a long command label so the note always fits the 1,000-byte event the control plane
+  stores. A failed command's log may be incomplete in the same way, but it is not marked, because Go reports the held
+  output only after a successful exit; read a failed command's output as possibly cut short.
 - **Unpacking failures.** When the guest cannot unpack the candidate's files or dependencies, for example because they
   fill the run disk or its inodes, it reports a `rejected` line with the session's nonce. That is the candidate's
   failure, not a retried environment error. Errors before the manifest is read (mounting the disk, a missing manifest)
