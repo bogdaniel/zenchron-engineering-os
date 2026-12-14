@@ -99,7 +99,7 @@ fn every_truncation_of_an_accepted_request_is_refused() {
 
 #[test]
 fn hostile_bytes_anywhere_in_an_accepted_request_are_refused() {
-    let hostile: [&[u8]; 9] = [
+    let hostile: [&[u8]; 12] = [
         b"\0",
         b"\r",
         b"\t",
@@ -107,6 +107,9 @@ fn hostile_bytes_anywhere_in_an_accepted_request_are_refused() {
         b"\x7f",
         b"\x1b",
         "\u{e9}".as_bytes(),
+        "\u{feff}".as_bytes(),
+        "\u{a0}".as_bytes(),
+        "\u{2028}".as_bytes(),
         b"\xff",
         b"\n",
     ];
@@ -188,5 +191,39 @@ fn only_the_exact_version_line_is_spoken() {
                 "{name} as {version:?} echoed an unvalidated id"
             );
         }
+    }
+}
+
+/// Field order and role-list order are not part of the meaning: the spec does not fix them, so a reordered request is
+/// the same request. Pinned here so a change to that rule is deliberate.
+#[test]
+fn reordered_fields_and_roles_are_the_same_request() {
+    for (name, request, command) in accepted_requests() {
+        let text = String::from_utf8(request.clone()).unwrap_or_else(|e| unreachable!("{e}"));
+        let lines: Vec<&str> = text.lines().collect();
+        let mut fields = lines[1..lines.len() - 1].to_vec();
+        fields.reverse();
+        let reversed = [vec![lines[0]], fields, vec!["end"]].concat().join("\n") + "\n";
+        assert_eq!(
+            command(reversed.as_bytes()),
+            command(&request),
+            "{name} reversed"
+        );
+        let reordered_roles: String = text
+            .lines()
+            .map(|line| match line.strip_prefix("required-roles ") {
+                Some(roles) if roles != "-" => {
+                    let mut roles: Vec<&str> = roles.split(',').collect();
+                    roles.reverse();
+                    format!("required-roles {}\n", roles.join(","))
+                }
+                _ => format!("{line}\n"),
+            })
+            .collect();
+        assert_eq!(
+            command(reordered_roles.as_bytes()),
+            command(&request),
+            "{name} roles reversed"
+        );
     }
 }
