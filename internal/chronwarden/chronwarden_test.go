@@ -206,6 +206,10 @@ func fake(dir string) int {
 		code, _ := strconv.Atoi(read("exit", "0"))
 		_, _ = os.Stdout.Write(data)
 		return code
+	case "env":
+		_ = os.WriteFile(filepath.Join(dir, "env"), []byte(strings.Join(os.Environ(), "\n")), 0o600)
+		fmt.Print(accepted)
+		return 0
 	case "crash":
 		fmt.Fprint(os.Stderr, "boom")
 		return 3
@@ -239,6 +243,22 @@ func TestCheckSubjectAcceptsAConsistentResponse(t *testing.T) {
 	_, result, err := runFake(t, "accepted", 5*time.Second)
 	if err != nil || result != (Result{Status: "accepted", Approvable: true}) {
 		t.Fatalf("%+v, %v", result, err)
+	}
+}
+
+// The core reads no environment, so the host passes none: no token or DYLD_ variable reaches it.
+func TestTheCoreGetsAnEmptyEnvironment(t *testing.T) {
+	t.Setenv("CHRONWARDEN_HOST_SECRET", "leak")
+	dir, _, err := runFake(t, "env", 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen, err := os.ReadFile(filepath.Join(dir, "env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(seen), "CHRONWARDEN_HOST_SECRET") || len(seen) != 0 {
+		t.Fatalf("the core saw environment %q", seen)
 	}
 }
 

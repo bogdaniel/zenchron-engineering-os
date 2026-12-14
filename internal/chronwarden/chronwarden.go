@@ -241,6 +241,8 @@ func (binary *Binary) run(ctx context.Context, args []string, request []byte) ([
 	}
 	command := exec.CommandContext(ctx, binary.path, args...)
 	command.Stdin = bytes.NewReader(request)
+	// The core reads no environment; inheriting the host's would hand it tokens and DYLD_ variables.
+	command.Env = []string{}
 	stdout := &limitedBuffer{limit: maxResponseBytes}
 	stderr := &limitedBuffer{limit: maxStderrBytes}
 	command.Stdout, command.Stderr = stdout, stderr
