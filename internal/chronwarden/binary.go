@@ -68,8 +68,8 @@ func Open(ctx context.Context, path string, want Identity) (*Binary, error) {
 		return nil, err
 	}
 	stdout, exitCode, stderr, err := binary.run(ctx, []string{"version"}, nil)
-	if ctx.Err() != nil {
-		return nil, err // cancelled or timed out: not a verdict on the binary
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return nil, err // cancelled or timed out, by the caller or run's default: not a verdict on the binary
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s version: %w", ErrBinaryIncompatible, path, err)

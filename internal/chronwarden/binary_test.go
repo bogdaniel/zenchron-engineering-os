@@ -262,6 +262,17 @@ func TestOpenKeepsCancellationDistinct(t *testing.T) {
 	}
 }
 
+// The default deadline run applies to a caller's context without one is a
+// timeout too, not a verdict on the binary. This waits out defaultTimeout.
+func TestOpenKeepsTheDefaultTimeoutDistinct(t *testing.T) {
+	fake := installFake(t)
+	setFake(t, fake, "handshake", "version-slow")
+	_, err := Open(context.Background(), fake, identityOf(t, fake))
+	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrBinaryIncompatible) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func TestFileDigestIsBoundedAndCancellable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sparse")
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
