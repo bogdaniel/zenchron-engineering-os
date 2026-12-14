@@ -1,6 +1,9 @@
 package main
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
@@ -76,4 +79,46 @@ func TestCacheWriteInputIsSummedAndValidated(t *testing.T) {
 	if !(workerapi.Usage{InputTokens: 10, CachedInputTokens: written(6), CacheWriteInputTokens: written(4)}).ValidUsage() {
 		t.Error("a possible usage was refused")
 	}
+}
+
+// #947: the run API reports the run's usage over every attempt, which the dashboard's budget, spend trend, report
+// export and agent totals read as the run's cost. Before, a remediated run showed only its last attempt's $0.75.
+func TestRunAPIReportsUsageOverEveryAttempt(t *testing.T) {
+	harness := newGraphHarness(t)
+	harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"), unitJSON("integrate", unitIntegrate, "", "review-api"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
+	diff := "diff --git a/api.go b/api.go\n+++ b/api.go\n+change\n"
+	costing := func(dollars float64) *workerapi.Usage {
+		return &workerapi.Usage{InputTokens: 100, OutputTokens: 10, CostUSD: &dollars}
+	}
+	handOff := func(command workerapi.AgentRunCommand, sha string, usage *workerapi.Usage) {
+		harness.report(command, workerapi.AgentRunResult{CommitSHA: sha, BaseCommit: commit(9), Diff: &diff, Output: "Done.",
+			Verification: workerapi.VerificationPassed, Usage: usage, Result: `{"handoff":{"summary":"api","notes":["n"]}}`})
+	}
+	handOff(harness.claimUnit("api"), commit(1), costing(1.25))
+	harness.report(harness.claimUnit("review-api"), workerapi.AgentRunResult{BaseCommit: commit(1), Output: "Reviewed.",
+		Usage: costing(0.10), Result: blockAPI})
+	handOff(harness.claimUnit("api"), commit(2), costing(0.75))
+	producerRun := harness.unit("api").RunIDs[0]
+
+	recorder := httptest.NewRecorder()
+	harness.store.list(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/agent-runs", nil))
+	var runs []struct {
+		ID    string           `json:"id"`
+		Usage *workerapi.Usage `json:"usage"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &runs); err != nil {
+		t.Fatal(err)
+	}
+	for _, run := range runs {
+		if run.ID != producerRun {
+			continue
+		}
+		if run.Usage == nil || run.Usage.CostUSD == nil || *run.Usage.CostUSD != 2.00 || run.Usage.InputTokens != 200 {
+			t.Fatalf("listed producer usage = %+v, want $2.00 and 200 input tokens over both attempts", run.Usage)
+		}
+		return
+	}
+	t.Fatalf("producer run %s not listed", producerRun)
 }

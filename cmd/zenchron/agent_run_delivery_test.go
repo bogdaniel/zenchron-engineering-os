@@ -281,7 +281,10 @@ func TestIssueRunLinksIssueWorkerBranchCommitVerificationAndPullRequest(t *testi
 	if !command.PublishPullRequest || command.PublishCommit != testCommit || command.Attempts != 2 {
 		t.Fatalf("authorized worker command = %#v", command)
 	}
-	finished, status := harness.finish(run.ID, strings.Replace(pushedResult, `"attempts":1`, `"attempts":2`, 1))
+	// A publish-only attempt runs no provider, so the worker reports no usage for it (agent_runner.go sets usage only
+	// from a provider execution); the run's usage stays the first attempt's 120 tokens.
+	publishOnlyResult := strings.Replace(pushedResult, `,"usage":{"input_tokens":120,"output_tokens":30}`, "", 1)
+	finished, status := harness.finish(run.ID, strings.Replace(publishOnlyResult, `"attempts":1`, `"attempts":2`, 1))
 	if status != http.StatusOK || finished.Status != "succeeded" || finished.Publication != publicationPublished ||
 		finished.PullRequestNumber != 23 || finished.PullRequestURL != "https://github.com/acme/platform/pull/23" ||
 		finished.CommitSHA != testCommit || finished.BaseCommit != strings.Repeat("b", 40) ||
