@@ -123,15 +123,18 @@ func (store *objectiveStore) markDelivered() {
 	}
 }
 
-// recordGovernedMerge stores the audit of a merge Zenchron performed for a pull request it published, then reconciles
-// the delivery of the item it belongs to. Failures are logged: the merge on GitHub already happened, and the
-// background reconciliation retries the delivery once the audit is stored.
+// recordGovernedMerge stores the audit of a merge Zenchron performed for a pull request it published, naming the GitHub
+// identity from audit, then reconciles the delivery of the item it belongs to. Failures are logged: the merge on GitHub
+// already happened, and the background reconciliation retries the delivery once the audit is stored. Every merge,
+// published by Zenchron or not, is already in the GitHub action audit.
 func (registry *workerRegistry) recordGovernedMerge(repository string, number int, operator string, grant *deliveryDelegation,
-	delegated agentRun, head, mergeCommit string, passedChecks []string) {
+	delegated agentRun, head, mergeCommit string, passedChecks []string, audit gitHubActionAudit) {
 	if registry.runs == nil {
 		return
 	}
-	run, record := delegated, mergeRecord{By: operator, HeadSHA: head, MergeCommit: mergeCommit, Checks: passedChecks, At: time.Now().UTC()}
+	run, record := delegated, mergeRecord{By: operator, HeadSHA: head, MergeCommit: mergeCommit, Checks: passedChecks,
+		At: time.Now().UTC(), Role: audit.Role, ActorLogin: audit.ActorLogin, InstallationID: audit.InstallationID,
+		Authorization: audit.Authorization, Outcome: audit.Outcome}
 	if grant != nil {
 		record.By, record.DelegatedBy, record.GrantProduct = "delegate:"+grant.Delegate, grant.DelegatedBy, delegated.ProjectID
 	} else {

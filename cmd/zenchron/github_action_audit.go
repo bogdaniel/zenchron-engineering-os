@@ -57,9 +57,35 @@ func (registry *workerRegistry) appendGitHubActionAudit(record gitHubActionAudit
 	return appendAuditEntry(file, registry.actionAuditPath, append(line, '\n'))
 }
 
-// refuseGitHubAction answers status and audits the refusal; a refusal that cannot be audited is still refused.
+// gitHubActionActor names the identity an action was performed as, in an API answer.
+type gitHubActionActor struct {
+	Role       string `json:"role"`
+	ActorLogin string `json:"actor_login,omitempty"`
+}
+
+// audit starts the record of operation by actor on candidate of repository ("owner/name") through this binding.
+func (binding gitHubBinding) audit(actor, operation, repository string, number int, candidate string) gitHubActionAudit {
+	record := gitHubActionAudit{Actor: actor, Role: binding.role, Operation: operation, Repository: repository,
+		Number: number, CandidateSHA: candidate}
+	if auth := binding.client.appAuth; auth != nil && binding.client.token == "" {
+		record.AppID, record.InstallationID = canonicalGitHubID(auth.appID), canonicalGitHubID(auth.installationID)
+	}
+	return record
+}
+
+func (registry *workerRegistry) auditOrLog(record gitHubActionAudit) {
+	if err := registry.appendGitHubActionAudit(record); err != nil {
+		log.Printf("GitHub %s outcome %s could not be audited: %v", record.Operation, record.Outcome, err)
+	}
+}
+
+// refuseGitHubAction answers status and audits the refusal; a refusal that cannot be audited is still refused. A 502
+// means GitHub could not be read, so it is audited as failed.
 func (registry *workerRegistry) refuseGitHubAction(w http.ResponseWriter, record *gitHubActionAudit, status int, message string) {
 	record.Outcome, record.Reason = gitHubActionRefused, message
+	if status == http.StatusBadGateway {
+		record.Outcome = gitHubActionFailed
+	}
 	if err := registry.appendGitHubActionAudit(*record); err != nil {
 		log.Printf("GitHub %s refusal could not be audited: %v", record.Operation, err)
 	}

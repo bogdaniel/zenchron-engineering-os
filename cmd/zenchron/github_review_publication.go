@@ -55,12 +55,9 @@ func (registry *workerRegistry) reviewGitHubPullRequest(w http.ResponseWriter, r
 		return
 	}
 	review.owner, review.repository, review.binding = owner, repository, registry.bindingFor(gitHubRoleReview)
-	review.audit = gitHubActionAudit{Actor: review.operator, Role: review.binding.role, Operation: "pull_request_review:" +
-		review.event, Repository: owner + "/" + repository, Number: review.number, CandidateSHA: review.head,
-		Authorization: "signed-in operator session; exact reviewed head"}
-	if auth := review.binding.client.appAuth; auth != nil && review.binding.client.token == "" {
-		review.audit.AppID, review.audit.InstallationID = canonicalGitHubID(auth.appID), canonicalGitHubID(auth.installationID)
-	}
+	review.audit = review.binding.audit(review.operator, "pull_request_review:"+review.event, owner+"/"+repository,
+		review.number, review.head)
+	review.audit.Authorization = "signed-in operator session; exact reviewed head"
 	// An agent or any other process reaching the loopback port has no operator session, so it cannot publish.
 	if review.operator == "" {
 		registry.refuseGitHubAction(w, &review.audit, http.StatusForbidden, "sign in with GitHub before publishing a review")
@@ -251,29 +248,19 @@ func (registry *workerRegistry) submitBoundReview(
 	return publishedAs, true
 }
 
-func (registry *workerRegistry) auditOrLog(record gitHubActionAudit) {
-	if err := registry.appendGitHubActionAudit(record); err != nil {
-		log.Printf("GitHub review outcome %s could not be audited: %v", record.Outcome, err)
-	}
-}
-
 // answerPublishedReview links the published review to the run that produced the pull request and answers.
 func (registry *workerRegistry) answerPublishedReview(
 	w http.ResponseWriter, r *http.Request, review *reviewPublication, run *agentRun, publishedAs, actor string,
 ) {
-	type publisher struct {
-		Role       string `json:"role"`
-		ActorLogin string `json:"actor_login,omitempty"`
-	}
 	result := struct {
-		Status            string    `json:"status"`
-		HeadSHA           string    `json:"head_sha"`
-		PublishedAs       string    `json:"published_as"`
-		PublishedBy       publisher `json:"published_by"`
-		AgentRunLinked    bool      `json:"agent_run_linked"`
-		AgentRunQueued    bool      `json:"agent_run_queued"`
-		FeedbackSyncError string    `json:"feedback_sync_error,omitempty"`
-	}{Status: "submitted", HeadSHA: review.head, PublishedAs: publishedAs, PublishedBy: publisher{review.binding.role, actor}}
+		Status            string            `json:"status"`
+		HeadSHA           string            `json:"head_sha"`
+		PublishedAs       string            `json:"published_as"`
+		PublishedBy       gitHubActionActor `json:"published_by"`
+		AgentRunLinked    bool              `json:"agent_run_linked"`
+		AgentRunQueued    bool              `json:"agent_run_queued"`
+		FeedbackSyncError string            `json:"feedback_sync_error,omitempty"`
+	}{Status: "submitted", HeadSHA: review.head, PublishedAs: publishedAs, PublishedBy: gitHubActionActor{review.binding.role, actor}}
 	if run == nil {
 		writeJSON(w, http.StatusOK, result)
 		return

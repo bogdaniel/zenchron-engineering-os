@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -24,6 +25,9 @@ type identityProvider struct {
 	head      string
 	requests  []string
 	reviews   []map[string]string
+	// approvals is the pull request's reviews as GitHub lists them; merges counts merge requests received.
+	approvals string
+	merges    int
 }
 
 func (provider *identityProvider) client(t *testing.T) gitHubClient {
@@ -46,8 +50,22 @@ func (provider *identityProvider) client(t *testing.T) gitHubClient {
 		case r.URL.Path == "/user":
 			_, _ = w.Write([]byte(`{"login":"` + provider.login + `"}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/platform/pulls/23":
-			_ = json.NewEncoder(w).Encode(map[string]any{"number": 23, "state": "open",
-				"user": map[string]string{"login": provider.author}, "head": map[string]string{"sha": provider.head}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"number": 23, "state": "open", "draft": false, "mergeable": true,
+				"mergeable_state": "clean", "user": map[string]string{"login": provider.author},
+				"head": map[string]string{"sha": provider.head}, "base": map[string]string{"ref": "main"}})
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/platform/pulls/23/reviews":
+			_, _ = w.Write([]byte(cmp.Or(provider.approvals, "[]")))
+		case r.URL.Path == "/repos/acme/platform/commits/"+provider.head+"/check-runs":
+			_, _ = w.Write([]byte(`{"check_runs":` + successCheck + `}`))
+		case r.URL.Path == "/repos/acme/platform/commits/"+provider.head+"/status":
+			_, _ = w.Write([]byte(`{"state":"success"}`))
+		case r.URL.Path == "/repos/acme/platform":
+			_, _ = w.Write([]byte(`{"allow_squash_merge":true}`))
+		case strings.HasPrefix(r.URL.Path, "/repos/acme/platform/collaborators/"):
+			_, _ = w.Write([]byte(`{"permission":"write"}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/repos/acme/platform/pulls/23/merge":
+			provider.merges++
+			_, _ = w.Write([]byte(`{"sha":"` + mergeCommit + `","merged":true,"message":"response-body-marker"}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/platform/pulls/23/reviews":
 			var review map[string]string
 			if err := json.NewDecoder(r.Body).Decode(&review); err != nil {
@@ -75,7 +93,7 @@ func (provider *identityProvider) writes() []string {
 	defer provider.mu.Unlock()
 	var writes []string
 	for _, request := range provider.requests {
-		if strings.HasPrefix(request, "POST /repos/") {
+		if strings.HasPrefix(request, "POST /repos/") || strings.HasPrefix(request, "PUT /repos/") {
 			writes = append(writes, request)
 		}
 	}

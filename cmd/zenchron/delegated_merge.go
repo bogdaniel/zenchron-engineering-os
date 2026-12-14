@@ -103,16 +103,22 @@ func supersessionProblem(records []runEvidence, index int, kind, commit, reason,
 }
 
 // mergeRecord is the audit of a merge performed through Zenchron: by a delegate under a delivery delegation (#632),
-// or by the signed-in operator, with DelegatedBy empty.
+// or by the signed-in operator, with DelegatedBy empty. Role, ActorLogin, InstallationID, Authorization and Outcome name
+// the GitHub identity that merged and under what authority; records written before they existed leave them empty.
 type mergeRecord struct {
-	By           string    `json:"by"`
-	DelegatedBy  string    `json:"delegated_by"`
-	GrantProduct string    `json:"grant_product"`
-	CandidateSHA string    `json:"candidate_sha"`
-	HeadSHA      string    `json:"head_sha"`
-	MergeCommit  string    `json:"merge_commit"`
-	Checks       []string  `json:"checks"`
-	At           time.Time `json:"at"`
+	By             string    `json:"by"`
+	DelegatedBy    string    `json:"delegated_by"`
+	GrantProduct   string    `json:"grant_product"`
+	CandidateSHA   string    `json:"candidate_sha"`
+	HeadSHA        string    `json:"head_sha"`
+	MergeCommit    string    `json:"merge_commit"`
+	Checks         []string  `json:"checks"`
+	At             time.Time `json:"at"`
+	Role           string    `json:"role,omitempty"`
+	ActorLogin     string    `json:"actor_login,omitempty"`
+	InstallationID string    `json:"installation_id,omitempty"`
+	Authorization  string    `json:"authorization,omitempty"`
+	Outcome        string    `json:"outcome,omitempty"`
 }
 
 const maxRunEvidence = 20

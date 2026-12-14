@@ -76,10 +76,10 @@ func TestAppApprovalDoesNotSatisfyHumanApproval(t *testing.T) {
 		return review
 	}
 	botApproval := []gitHubReview{decision(2, "APPROVED", "zenchron-review[bot]")}
-	if hasCurrentApproval(botApproval, head, actors) {
+	if _, approved := currentHumanApproval(botApproval, head, actors); approved {
 		t.Fatal("the review App's approval counted as a human approval")
 	}
-	if !hasCurrentApproval([]gitHubReview{decision(3, "APPROVED", "maintainer")}, head, actors) {
+	if _, approved := currentHumanApproval([]gitHubReview{decision(3, "APPROVED", "maintainer")}, head, actors); !approved {
 		t.Fatal("a maintainer's approval of the exact head did not count")
 	}
 	if blocker := outstandingChangeRequest([]gitHubReview{decision(4, "CHANGES_REQUESTED", "zenchron-review[bot]")}); blocker == "" {
