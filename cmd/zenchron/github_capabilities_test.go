@@ -6,12 +6,14 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // appInstallation configures client to authenticate as a GitHub App whose installation reports permissions.
@@ -120,5 +122,137 @@ func TestPlanApprovalProceedsWhenGitHubCannotReportPermissions(t *testing.T) {
 	}
 	if *reads != 1 {
 		t.Fatalf("GitHub was asked %d times during the failure window, want 1", *reads)
+	}
+}
+
+// fakeRoleApp serves one GitHub App installation: the App, its installation permissions, token minting and the
+// repositories it can reach. installationStatus other than 200 makes the installation read fail.
+func fakeRoleApp(t *testing.T, appID, slug string, installationStatus int, permissions string, repositories ...string) gitHubClient {
+	t.Helper()
+	installationID := "9" + appID
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/app":
+			_, _ = w.Write([]byte(`{"id":` + appID + `,"slug":"` + slug + `"}`))
+		case "/app/installations/" + installationID:
+			if installationStatus != http.StatusOK {
+				http.Error(w, "unavailable", installationStatus)
+				return
+			}
+			_, _ = w.Write([]byte(`{"permissions":` + permissions + `,"repository_selection":"selected",` +
+				`"html_url":"https://github.com/settings/installations/` + installationID + `"}`))
+		case "/app/installations/" + installationID + "/access_tokens":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"token":"ghs_secret` + appID + `","expires_at":"` + time.Now().Add(time.Hour).UTC().Format(time.RFC3339) + `"}`))
+		case "/installation/repositories":
+			if r.Header.Get("Authorization") != "Bearer ghs_secret"+appID {
+				http.Error(w, "Bad credentials", http.StatusUnauthorized)
+				return
+			}
+			items := make([]string, 0, len(repositories))
+			for _, repository := range repositories {
+				items = append(items, `{"full_name":"`+repository+`"}`)
+			}
+			_, _ = fmt.Fprintf(w, `{"total_count":%d,"repositories":[%s]}`, len(items), strings.Join(items, ","))
+		default:
+			t.Errorf("unexpected GitHub request %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(provider.Close)
+	return gitHubClient{apiURL: provider.URL, client: provider.Client(),
+		appAuth: &gitHubAppAuth{appID: appID, installationID: installationID, privateKeyPath: writeRoleTestKey(t)}}
+}
+
+func identityReports(t *testing.T, registry *workerRegistry) (gitHubCapabilityReport, map[gitHubRole]gitHubIdentityReport, string) {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/system/github-capabilities", nil)
+	request.RemoteAddr = "127.0.0.1:50000"
+	response := httptest.NewRecorder()
+	registry.gitHubCapabilities(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("capabilities = %d %s", response.Code, response.Body.String())
+	}
+	var report gitHubCapabilityReport
+	if err := json.Unmarshal(response.Body.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	identities := map[gitHubRole]gitHubIdentityReport{}
+	for _, identity := range report.Identities {
+		identities[identity.Role] = identity
+	}
+	return report, identities, response.Body.String()
+}
+
+// Each control-plane identity reports its actor, permissions against its role's needs, the repositories it reaches
+// and the registered projects it cannot reach; review and integration fail closed.
+func TestGitHubCapabilitiesReportEachIdentity(t *testing.T) {
+	registry := newWorkerRegistry()
+	registry.projects["api"] = projectRecord{ID: "api", Name: "API", GitRemote: "github.com/acme/api"}
+	registry.projects["web"] = projectRecord{ID: "web", Name: "Web", GitRemote: "github.com/acme/web"}
+	registry.github = fakeRoleApp(t, "101", "zenchron-engineering", http.StatusOK,
+		`{"contents":"write","issues":"write","pull_requests":"write","checks":"read","statuses":"read"}`, "acme/api", "acme/web")
+	registry.githubReview = fakeRoleApp(t, "102", "zenchron-review", http.StatusOK,
+		`{"contents":"read","issues":"read","pull_requests":"write","checks":"read","statuses":"read"}`, "acme/api")
+	registry.githubIntegration = gitHubClient{}
+
+	report, identities, body := identityReports(t, registry)
+	if report.AuthMethod != gitHubAuthMethodApp || len(report.Capabilities) != len(gitHubCapabilityNeeds) || len(identities) != 3 {
+		t.Fatalf("top-level engineering report changed: %s", body)
+	}
+	engineering := identities[gitHubRoleEngineering]
+	if engineering.State != "available" || engineering.ActorLogin != "zenchron-engineering[bot]" ||
+		len(engineering.Repositories) != 2 || len(engineering.UnreachableProjects) != 0 || engineering.InstallationID != "9101" {
+		t.Fatalf("engineering identity = %#v", engineering)
+	}
+	review := identities[gitHubRoleReview]
+	if review.State != capabilityUnavailable || review.ActorLogin != "zenchron-review[bot]" ||
+		strings.Join(review.UnreachableProjects, ",") != "github.com/acme/web" ||
+		!strings.Contains(review.Fix, "Checks: Read and write") || !strings.Contains(review.ConfigureCommand, "--role review") {
+		t.Fatalf("review identity = %#v", review)
+	}
+	integration := identities[gitHubRoleIntegration]
+	if integration.State != "unconfigured" || !strings.Contains(integration.ConfigureCommand, "--role integration") {
+		t.Fatalf("integration identity = %#v", integration)
+	}
+	for _, capability := range integration.Capabilities {
+		if capability.State != capabilityUnavailable {
+			t.Fatalf("unconfigured integration capability %s is %s, want unavailable", capability.Key, capability.State)
+		}
+	}
+	for _, secret := range []string{"ghs_", "BEGIN RSA", ".pem", "eyJ"} {
+		if strings.Contains(body, secret) {
+			t.Fatalf("the report exposes %q: %s", secret, body)
+		}
+	}
+}
+
+// When GitHub cannot report a review or integration identity, or its key belongs to another App, the identity is
+// unavailable, never unknown.
+func TestGitHubIdentityFailsClosedWhenGitHubCannotConfirmIt(t *testing.T) {
+	registry := newWorkerRegistry()
+	registry.github = gitHubClient{}
+	registry.githubReview = fakeRoleApp(t, "102", "zenchron-review", http.StatusBadGateway, "")
+	registry.githubIntegration = fakeRoleApp(t, "103", "zenchron-integration", http.StatusOK,
+		`{"contents":"write","pull_requests":"write","checks":"read","statuses":"read"}`)
+	registry.githubIntegration.appAuth.appID = "104"
+	registry.githubIntegration.appAuth.installationID = "9103"
+
+	_, identities, _ := identityReports(t, registry)
+	review := identities[gitHubRoleReview]
+	if review.State != capabilityUnavailable || len(review.Capabilities) == 0 {
+		t.Fatalf("review identity while GitHub fails = %#v", review)
+	}
+	for _, capability := range review.Capabilities {
+		if capability.State != capabilityUnavailable {
+			t.Fatalf("review capability %s is %s while GitHub cannot report it; want unavailable", capability.Key, capability.State)
+		}
+	}
+	if integration := identities[gitHubRoleIntegration]; integration.State != capabilityUnavailable || integration.ActorLogin != "" ||
+		!strings.Contains(strings.Join(integration.Failures, " "), "different GitHub App") {
+		t.Fatalf("integration identity with another App's key = %#v", integration)
+	}
+	if engineering := identities[gitHubRoleEngineering]; engineering.State != "unconfigured" {
+		t.Fatalf("engineering without a credential = %#v", engineering)
 	}
 }

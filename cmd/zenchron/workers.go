@@ -32,7 +32,11 @@ type workerRegistry struct {
 	workers  map[string]workerRecord
 	projects map[string]projectRecord
 	github   gitHubClient
-	runs     *agentRunStore
+	// githubReview and githubIntegration are the App-only review and integration identities; unconfigured, they
+	// authenticate nothing.
+	githubReview      gitHubClient
+	githubIntegration gitHubClient
+	runs              *agentRunStore
 	// repositoryCheckouts advances created repositories for a worker and returns its clone commands (#540).
 	repositoryCheckouts func(workerID string, projects []projectRecord, results []workerapi.CloneResult) ([]workerapi.CloneCommand, error)
 	// checkoutDeletions records deletion results and returns this worker's checkout deletion commands (#540).
@@ -141,9 +145,11 @@ func newPersistentMux(dataDir string, oauth *authConfig) (http.Handler, error) {
 
 func newWorkerRegistry() *workerRegistry {
 	return &workerRegistry{
-		workers:  make(map[string]workerRecord),
-		projects: make(map[string]projectRecord),
-		github:   newGitHubClient(),
+		workers:           make(map[string]workerRecord),
+		projects:          make(map[string]projectRecord),
+		github:            newGitHubClient(),
+		githubReview:      newGitHubClientFor(gitHubRoleReview),
+		githubIntegration: newGitHubClientFor(gitHubRoleIntegration),
 	}
 }
 

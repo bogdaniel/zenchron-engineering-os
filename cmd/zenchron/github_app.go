@@ -41,6 +41,14 @@ type gitHubAppAuth struct {
 	installationRead    time.Time
 	installationFailure error
 	installationFailed  time.Time
+
+	// identityMu guards the App identity and reachable repositories, read at identityRead (cached like the
+	// installation). It is taken before mu, never while mu is held.
+	identityMu      sync.Mutex
+	identityInfo    gitHubAppIdentity
+	identityRead    time.Time
+	identityFailure error
+	identityFailed  time.Time
 }
 
 // gitHubRole is one purpose-specific control-plane GitHub identity. Each configured role is its own GitHub App with
@@ -151,14 +159,7 @@ func (auth *gitHubAppAuth) accessToken(ctx context.Context, client gitHubClient)
 	if !validGitHubID(auth.appID) || !validGitHubID(auth.installationID) {
 		return "", fmt.Errorf("GitHub App ID and installation ID must be positive integers")
 	}
-	if auth.privateKey == nil {
-		key, err := loadGitHubAppPrivateKey(auth.privateKeyPath)
-		if err != nil {
-			return "", err
-		}
-		auth.privateKey = key
-	}
-	jwt, err := auth.jwt(time.Now())
+	jwt, err := auth.signedJWT()
 	if err != nil {
 		return "", err
 	}
@@ -186,6 +187,18 @@ func (auth *gitHubAppAuth) accessToken(ctx context.Context, client gitHubClient)
 	auth.token = response.Token
 	auth.expiresAt = response.ExpiresAt.Add(-time.Minute)
 	return auth.token, nil
+}
+
+// signedJWT loads the key once and signs a fresh App JWT; the caller holds auth.mu.
+func (auth *gitHubAppAuth) signedJWT() (string, error) {
+	if auth.privateKey == nil {
+		key, err := loadGitHubAppPrivateKey(auth.privateKeyPath)
+		if err != nil {
+			return "", err
+		}
+		auth.privateKey = key
+	}
+	return auth.jwt(time.Now())
 }
 
 func (auth *gitHubAppAuth) jwt(now time.Time) (string, error) {
