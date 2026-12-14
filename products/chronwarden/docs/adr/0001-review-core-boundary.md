@@ -30,6 +30,8 @@ flowchart LR
   It requires exact 40-character commit ids. It refuses a delivery whose producing run did not produce the head,
   refuses approval of a retrospective revision, binds the target branch and merge base, and fails closed when the observed repository, target, head or base differs.
   The integration subject and workflow/policy versions from #1013 are not modelled yet, so #1013 stays open.
+- Finding reconciliation (`chronwarden_core::decide`, #1022/#1041): pure rules over admitted findings, carried
+  obligations and required roles. Not yet exposed through the protocol or called by Go.
 - `chronwarden-api` and the `chronwarden subject check` command: the `chronwarden/1` line protocol (`docs/protocol.md`)
   with golden fixtures. It is line-based so that it needs no dependencies; `serde` is not approved.
 - No dependencies.
