@@ -164,10 +164,46 @@ func (client gitHubClient) capabilityReport(ctx context.Context, needs []gitHubC
 // dispatchPreflight returns why governed delivery cannot be dispatched: every capability it needs that GitHub
 // verifiably does not grant. Unknown capabilities do not refuse; they fail later with GitHub's own answer.
 func (client gitHubClient) dispatchPreflight(ctx context.Context) string {
+	return client.preflight(ctx, gitHubCapabilityNeeds)
+}
+
+// dispatchPreflight checks engineering's delivery needs and the merge capability of the identity merges are bound to.
+// A configured integration identity must verifiably grant every merge need, since it never falls back; engineering's
+// Contents write then only served merges and is not required.
+func (registry *workerRegistry) dispatchPreflight(ctx context.Context) string {
+	merges := registry.bindingFor(gitHubRoleIntegration)
+	if merges.legacy() {
+		return registry.github.dispatchPreflight(ctx)
+	}
+	var problems []string
+	engineering := slices.DeleteFunc(slices.Clone(gitHubCapabilityNeeds), func(need gitHubCapabilityNeed) bool {
+		return need.Key == "publication"
+	})
+	if missing := registry.github.preflight(ctx, engineering); missing != "" {
+		problems = append(problems, missing)
+	}
+	report := merges.client.capabilityReport(ctx, gitHubRoleNeeds[gitHubRoleIntegration])
+	var unconfirmed []string
+	for _, capability := range report.Capabilities {
+		if capability.State != capabilityVerified {
+			unconfirmed = append(unconfirmed, capability.Label+" needs "+permissionName(capability.Permission)+": "+
+				levelName(capability.Required))
+		}
+	}
+	if len(unconfirmed) > 0 {
+		problems = append(problems, "the integration GitHub App cannot be confirmed to grant what merges need: "+
+			strings.Join(unconfirmed, "; ")+". Check its installation"+cmpSuffix(report.SettingsURL)+
+			" on the Integrations page, then retry")
+	}
+	return strings.Join(problems, "; ")
+}
+
+// preflight reports every dispatch need GitHub verifiably does not grant this App, or "" when there is none.
+func (client gitHubClient) preflight(ctx context.Context, needs []gitHubCapabilityNeed) string {
 	if client.authenticationMethod() != gitHubAuthMethodApp {
 		return ""
 	}
-	report := client.capabilities(ctx)
+	report := client.capabilityReport(ctx, needs)
 	var missing []string
 	for _, capability := range report.Capabilities {
 		if capability.dispatch && capability.State == capabilityUnavailable {

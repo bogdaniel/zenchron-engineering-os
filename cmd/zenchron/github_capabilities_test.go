@@ -256,3 +256,37 @@ func TestGitHubIdentityFailsClosedWhenGitHubCannotConfirmIt(t *testing.T) {
 		t.Fatalf("engineering without a credential = %#v", engineering)
 	}
 }
+
+// Merges are bound to the integration identity when it is configured, so delivery needs the merge capability from it,
+// fail closed, and no longer from engineering; without it, engineering's legacy merge capability is still required.
+func TestDispatchPreflightUsesMergeBoundIdentity(t *testing.T) {
+	const engineeringWithoutMerge = `{"contents":"read","pull_requests":"write","checks":"read","statuses":"read"}`
+	const fullMerge = `{"contents":"write","pull_requests":"write","checks":"read","statuses":"read"}`
+	for name, test := range map[string]struct {
+		engineering string
+		integration func(t *testing.T) gitHubClient
+		want        string
+	}{
+		"integration grants merge": {engineeringWithoutMerge, func(t *testing.T) gitHubClient {
+			return fakeRoleApp(t, "303", "zenchron-integration", http.StatusOK, fullMerge)
+		}, ""},
+		"integration lacks merge": {fullMerge, func(t *testing.T) gitHubClient {
+			return fakeRoleApp(t, "303", "zenchron-integration", http.StatusOK, engineeringWithoutMerge)
+		}, "integration GitHub App cannot be confirmed to grant what merges need: Repository merge needs Contents: Read and write"},
+		"integration cannot be read": {fullMerge, func(t *testing.T) gitHubClient {
+			return fakeRoleApp(t, "303", "zenchron-integration", http.StatusBadGateway, "")
+		}, "integration GitHub App cannot be confirmed"},
+		"no integration identity": {engineeringWithoutMerge, func(*testing.T) gitHubClient { return gitHubClient{} },
+			"Repository publication and merge needs Contents: Read and write"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			registry := newWorkerRegistry()
+			appInstallation(t, &registry.github, test.engineering)
+			registry.githubIntegration = test.integration(t)
+			got := registry.dispatchPreflight(t.Context())
+			if test.want == "" && got != "" || !strings.Contains(got, test.want) {
+				t.Fatalf("preflight = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
