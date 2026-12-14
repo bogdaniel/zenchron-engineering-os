@@ -202,7 +202,13 @@ flowchart LR
   text. A creation reservation also records the hash of the exact text it sends (`requested_hash`) before sending, so
   when a lost create answer is reconciled the issue is compared with that text: an edit made on GitHub in between is
   a conflict, never the adopted baseline (#944). A reservation recorded before this hash existed reconciles as
-  `unknown`. Linked (not created) issues have no baseline and are never compared. The Structure card shows both versions
+  `unknown`.
+- Rollback across #944: `requested_hash` is stored only on a pending creation reservation, and a binary from before
+  #944 loads objectives refusing unknown fields, so it fails to start, naming the field, while any reservation is
+  pending. Before downgrading: stop creating issues, let every pending creation resolve (retry **Create issue**, or wait
+  for the background reconciliation that runs every minute) until no work item shows an unconfirmed creation, then
+  stop the control plane and keep a backup of the data directory. Do not delete the fingerprint to force a downgrade:
+  the older binary would then adopt an edited issue as in sync. Resolved links no longer carry the field. Linked (not created) issues have no baseline and are never compared. The Structure card shows both versions
   summarized with **Keep GitHub version** and **Re-apply Zenchron version** (Live); Mock shows an illustrative,
   disabled conflict. Zenchron does not yet push later item edits to an in-sync issue on its own.
 - Issue import (#628): an Objective's Structure card has **Import GitHub issues** (Live; disabled with a reason in
