@@ -134,6 +134,23 @@ flowchart LR
     agent-runs API (`GET /api/v1/agent-runs`, `GET /api/v1/agent-runs/{id}` and the others) reports this same total as
     `usage`, so the dashboard's monthly budget, spend trend, report export and agent totals count every attempt
     (#947); `attempt_log` keeps each attempt's own usage.
+  - Usage is complete, partial or unknown (#1000). An attempt cut off by a cancellation, an interruption or a failure
+    reports what it observed with `partial: true`: every count (and cost) is a lower bound, never a total. A run's
+    `usage` is partial when any attempt reported partial usage or when an attempt that may have called the provider
+    reported none (it ran the provider phase, or has no worker-measured phases: still running, a lost lease, or a
+    worker older than #276); publication and integration attempts never call a provider. A measured zero is complete;
+    no observation at all is no `usage`, never zero. Usage is per attempt and replaced only within that attempt
+    (a CLI's final usage event, the native harness's per-call sum), and a duplicate result report is refused with 409,
+    so nothing is counted twice. The delivery report lists a partial run's unreported part as
+    `input_tokens_for_some_runs`, `output_tokens_for_some_runs`, `cost_usd_for_some_runs` and
+    `cached_input_tokens_for_some_runs`; child delivery rows carry `usage_partial_runs`, evaluation cohorts and
+    system status `runs_with_partial_usage`, and the routing budget counts a partial run in `unknown_cost_runs`
+    while adding its known spend. The dashboard shows partial sums as "at least …".
+  - Mixed versions: `partial` is omitted when false, so complete reports and stored runs are unchanged, and runs
+    recorded before #1000 read as complete. The control plane decodes worker results strictly (unknown fields are
+    refused), so a control plane older than #1000 refuses a partial report with HTTP 400 and the attempt then ends as
+    a lost lease. Upgrade the control plane before its workers. An older dashboard ignores the field and shows a
+    partial sum without its "at least" qualifier.
   - `input_tokens` and `output_tokens`: sums from runs that have usage; `runs_with_usage` shows coverage over
     `model_runs`, the runs that call a model (the integrate unit's runs do not). Missing usage for some model runs is
     listed in `measurements.unknown`.

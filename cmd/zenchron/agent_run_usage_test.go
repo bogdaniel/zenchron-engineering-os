@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
@@ -138,5 +140,99 @@ func TestRunAPIUsageKeepsUnknownCostAndLegacyRuns(t *testing.T) {
 		AttemptLog: []agentRunAttempt{{Attempt: 1}}})
 	if legacy.Usage == nil || legacy.Usage.InputTokens != 70 || legacy.Usage.CostUSD == nil || *legacy.Usage.CostUSD != 1.25 {
 		t.Fatalf("legacy run usage = %+v, want its last reported usage", legacy.Usage)
+	}
+}
+
+// #1000: a run's total is a lower bound, marked partial, when any counted attempt reported partial usage or an attempt
+// that may have called the provider reported none. A measured zero is complete; an unknown cost stays unknown; runs
+// recorded before per-attempt usage keep their last reported usage.
+func TestRunTotalMarksPartialAndUnreportedAttempts(t *testing.T) {
+	cost := 1.5
+	finished := time.Now()
+	complete := &workerapi.Usage{InputTokens: 100, OutputTokens: 10, CostUSD: &cost}
+	partial := &workerapi.Usage{InputTokens: 40, OutputTokens: 4, Partial: true}
+	publication := []workerapi.AttemptPhase{{Name: workerapi.PhasePublication, Seconds: 1}}
+	execution := []workerapi.AttemptPhase{{Name: workerapi.PhaseProviderExecution, Seconds: 1}}
+	for name, test := range map[string]struct {
+		run         agentRun
+		input       int64
+		partial     bool
+		costUnknown bool
+	}{
+		"partial attempt":   {agentRun{AttemptLog: []agentRunAttempt{{Usage: complete}, {Usage: partial}}}, 140, true, true},
+		"lost lease":        {agentRun{AttemptLog: []agentRunAttempt{{Usage: complete}, {FinishedAt: &finished}}}, 100, true, false},
+		"provider no usage": {agentRun{AttemptLog: []agentRunAttempt{{Usage: complete}, {Phases: execution}}}, 100, true, false},
+		"publish only":      {agentRun{AttemptLog: []agentRunAttempt{{Usage: complete}, {Phases: publication}}}, 100, false, false},
+		"measured zero":     {agentRun{AttemptLog: []agentRunAttempt{{Usage: &workerapi.Usage{}}}}, 0, false, true},
+		"pre-#276 attempt":  {agentRun{AttemptLog: []agentRunAttempt{{FinishedAt: &finished}, {Usage: complete}}}, 100, true, false},
+		"legacy run":        {agentRun{Usage: complete, AttemptLog: []agentRunAttempt{{FinishedAt: &finished}}}, 100, false, false},
+	} {
+		total := test.run.totalUsage()
+		if total == nil || total.InputTokens != test.input || total.Partial != test.partial ||
+			(total.CostUSD == nil) != test.costUnknown {
+			t.Errorf("%s: total = %+v, want input %d partial %t cost unknown %t", name, total, test.input, test.partial,
+				test.costUnknown)
+		}
+	}
+}
+
+// #1000: an interrupted attempt's partial usage is kept through the infrastructure-interruption path, a retried attempt
+// adds to it, a duplicate result report is refused without counting twice, and the total survives a restart. Every
+// aggregate that sums run usage says the sum is a lower bound.
+func TestInterruptedAttemptUsageIsKeptAsPartialAcrossRetryAndRestart(t *testing.T) {
+	harness := newGraphHarness(t)
+	graph := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"), unitJSON("integrate", unitIntegrate, "", "review-api"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
+	harness.report(harness.claimUnit("api"), workerapi.AgentRunResult{Status: "failed",
+		TerminationReason: workerapi.TerminationProviderUnavailable, Error: "rate limited",
+		Usage: &workerapi.Usage{InputTokens: 90, OutputTokens: 9, Partial: true}})
+	second := harness.claimUnit("api")
+	diff := "diff --git a/api.go b/api.go\n+++ b/api.go\n+change\n"
+	result := workerapi.AgentRunResult{Status: "succeeded", TerminationReason: workerapi.TerminationCompleted,
+		CommitSHA: commit(1), BaseCommit: commit(9), Diff: &diff, Output: "Done.", Verification: workerapi.VerificationPassed,
+		Usage: usageOf(100, 0, 10), Result: `{"handoff":{"summary":"api","notes":["n"]}}`, Attempts: second.Attempts}
+	harness.report(second, result)
+	body, _ := json.Marshal(result)
+	if _, status := harness.finish(second.ID, string(body)); status != http.StatusConflict {
+		t.Fatalf("duplicate result report returned HTTP %d, want 409", status)
+	}
+	check := func(when string) {
+		t.Helper()
+		total := publicAgentRun(harness.store.items[second.ID]).Usage
+		if total == nil || total.InputTokens != 190 || total.OutputTokens != 19 || !total.Partial {
+			t.Fatalf("%s: run usage = %+v, want 190/19 tokens marked partial", when, total)
+		}
+		report, _ := harness.deliveryReport(graph.ID)
+		if !slices.Contains(report.Measurements.Unknown, "input_tokens_for_some_runs") {
+			t.Fatalf("%s: delivery report unknown = %v, want the partial run named", when, report.Measurements.Unknown)
+		}
+		if row := harness.deliveryRow(); row.UsagePartialRuns != 1 || row.InputTokens != 190 {
+			t.Fatalf("%s: objective delivery row = %d partial runs, %d input tokens", when, row.UsagePartialRuns,
+				row.InputTokens)
+		}
+	}
+	check("before restart")
+	harness.restart()
+	check("after restart")
+	if status := summarizeStoredRunUsage(harness.store); status.RunsWithPartialUsage != 1 {
+		t.Fatalf("system status usage = %+v, want one partial run", status)
+	}
+}
+
+// #1000: evaluation cohorts and the product budget never present a partial run's usage or cost as complete.
+func TestUsageAggregatesQualifyPartialRuns(t *testing.T) {
+	cost := 2.0
+	partial := &workerapi.Usage{InputTokens: 50, OutputTokens: 5, CostUSD: &cost, Partial: true}
+	evaluation := evaluateAgents([]runOutcome{{Role: "producer", Status: "cancelled", Usage: partial}})
+	if cohort := evaluation.Cohorts[0]; cohort.RunsWithUsage != 1 || cohort.RunsWithPartialUsage != 1 ||
+		cohort.InputTokens != 50 {
+		t.Fatalf("cohort = %d runs with usage, %d partial, %d input", cohort.RunsWithUsage, cohort.RunsWithPartialUsage,
+			cohort.InputTokens)
+	}
+	budget := productBudgetOf(product{ID: "p"}, []archivedRun{{Usage: partial}})
+	if budget.SpentKnownUSD != 2 || budget.UnknownCostRuns != 1 {
+		t.Fatalf("budget = $%.2f known with %d unknown-cost runs, want $2.00 and the partial run counted unknown",
+			budget.SpentKnownUSD, budget.UnknownCostRuns)
 	}
 }
