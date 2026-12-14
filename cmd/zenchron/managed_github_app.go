@@ -41,6 +41,10 @@ func valueFreeGitHubAppError(message string, cause error) error {
 // normalizeManagedGitHubAppEnvironment validates every configured role and copies its key into the managed home. It
 // returns only configured roles' settings, and refuses a partial role or two roles sharing an App, installation or key.
 func normalizeManagedGitHubAppEnvironment(home string, environment map[string]string) (map[string]string, bool, error) {
+	// Refused settings must leave nothing behind, so the roles are checked together before any key is copied.
+	if err := validateGitHubAppRoles(func(key string) string { return strings.TrimSpace(environment[key]) }); err != nil {
+		return nil, false, err
+	}
 	normalized := map[string]string{}
 	for _, role := range gitHubRoles {
 		appIDKey, installationIDKey, privateKeyPathKey := role.environmentKeys()

@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -46,6 +47,29 @@ func parseConfigureGitHubAppArguments(args []string) (gitHubRole, map[string]str
 	}
 	appIDKey, installationIDKey, privateKeyPathKey := selected.environmentKeys()
 	return selected, map[string]string{appIDKey: *appID, installationIDKey: *installationID, privateKeyPathKey: *privateKey}, nil
+}
+
+// mergeConfiguredGitHubAppRole merges one role's configure values into every saved role's settings. The merged roles are
+// validated with the source key before the key is copied, so a refused role leaves no key in the managed home.
+func mergeConfiguredGitHubAppRole(home string, values map[string]string) (map[string]string, error) {
+	appEnvironment, err := savedManagedGitHubAppEnvironment()
+	if err != nil {
+		return nil, errors.New("saved GitHub App settings could not be read; no managed configuration was changed")
+	}
+	merged := maps.Clone(appEnvironment)
+	maps.Copy(merged, values)
+	if err := validateGitHubAppRoles(func(key string) string { return strings.TrimSpace(merged[key]) }); err != nil {
+		return nil, fmt.Errorf("GitHub App settings were not changed: %w", err)
+	}
+	roleEnvironment, configured, err := normalizeManagedGitHubAppEnvironment(home, values)
+	if err != nil || !configured {
+		return nil, errors.New("GitHub App settings could not be validated; no managed configuration was changed")
+	}
+	maps.Copy(appEnvironment, roleEnvironment)
+	if err := validateGitHubAppRoles(func(key string) string { return appEnvironment[key] }); err != nil {
+		return nil, fmt.Errorf("GitHub App settings were not changed: %w", err)
+	}
+	return appEnvironment, nil
 }
 
 // savedManagedGitHubAppEnvironment returns every role's non-empty saved settings; none when no LaunchAgent exists.
