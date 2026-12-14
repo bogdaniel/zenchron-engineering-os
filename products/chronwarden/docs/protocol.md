@@ -5,8 +5,9 @@ then reads one response from stdout. Any other arguments exit 2 with no output.
 
 ## Request
 
-UTF-8 and at most 64 KiB, with LF line endings (CRLF is `malformed`). The first line is `chronwarden/1`. Then come `key value` lines, then a line `end`. Only a
-final newline may follow `end`. Every value is a single token, with no whitespace.
+UTF-8 and at most 64 KiB, with LF line endings (CRLF is `malformed`). The first line is `chronwarden/1`. Then come `key value` lines, then a line `end`. Every line,
+`end` included, ends with LF, and nothing follows the newline after `end` (`trailing-data`); without it the request
+is `missing-end`. Every value is a single token, with no whitespace.
 
 | key | required | value |
 |---|---|---|

@@ -234,9 +234,11 @@ fn parse<'a>(input: &'a [u8], extra_fields: &[&str]) -> Result<Request<'a>, &'st
             return Err("duplicate-field");
         }
     }
-    // Only the newline that terminates "end" may follow.
-    if !matches!((lines.next(), lines.next()), (Some(""), None) | (None, _)) {
-        return Err("trailing-data");
+    // "end" must be terminated by its newline, and nothing may follow it: one encoding per request.
+    match (lines.next(), lines.next()) {
+        (Some(""), None) => {}
+        (None, _) => return Err("missing-end"),
+        _ => return Err("trailing-data"),
     }
     Ok(request)
 }
