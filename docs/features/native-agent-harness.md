@@ -60,8 +60,10 @@ flowchart LR
   (`cache_write_input_tokens` on the wire, #256 K0). A negative count or cached input above input makes that
   dimension unknown, never a smaller known number. A failed or cancelled call keeps what earlier calls reported as a
   lower bound marked `partial` on the wire (#1000), so an interrupted attempt's streamed turns are not lost; with no
-  call answered the usage is unknown, never a reported zero. Until K0 widens the wire, a native attempt with unknown
-  input or output reports no usage rather than a wrong number.
+  call answered the usage is unknown, never a reported zero. An answered call that omits a count keeps the earlier
+  calls' sum for it as a partial lower bound; a count never observed stays unknown. The wire's input and output
+  counts cannot say unknown, so an attempt that knows only one of them reports it with `partial` set and the other
+  as a lower bound of zero; one that knows neither reports no usage.
 
 ## Typed result (#256 K5)
 
