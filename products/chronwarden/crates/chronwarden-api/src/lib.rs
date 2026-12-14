@@ -12,7 +12,7 @@ use chronwarden_core::{
 };
 
 pub const PROTOCOL: &str = "chronwarden/1";
-/// Requests larger than this are refused unread. A valid request is under 1 KiB.
+/// Requests larger than this are refused after reading one byte past it. A valid request is under 1 KiB.
 pub const MAX_REQUEST_BYTES: usize = 16 * 1024;
 
 const FIELDS: [&str; 12] = [
@@ -76,7 +76,8 @@ pub fn check_subject(input: &[u8]) -> Response {
         }
     };
     let request = match fields.get("request") {
-        Some(id) if is_valid_identifier(id) => Some((*id).to_owned()),
+        // "-" marks an unvalidated request in responses, so it cannot be a real id.
+        Some(id) if is_valid_identifier(id) && *id != "-" => Some((*id).to_owned()),
         Some(_) => {
             return Response {
                 request: None,
@@ -119,7 +120,13 @@ fn parse(input: &[u8]) -> Result<Fields<'_>, &'static str> {
     let mut lines = text.split('\n');
     match lines.next() {
         Some(PROTOCOL) => {}
-        Some(line) if line.starts_with("chronwarden/") => return Err("unsupported-version"),
+        Some(line)
+            if line.strip_prefix("chronwarden/").is_some_and(|version| {
+                !version.is_empty() && version.bytes().all(|b| b.is_ascii_digit())
+            }) =>
+        {
+            return Err("unsupported-version");
+        }
         _ => return Err("malformed"),
     }
     let mut fields = Fields::new();
@@ -168,6 +175,16 @@ fn commit(fields: &Fields<'_>, key: &str) -> Result<Commit, Failure> {
     Ok(Commit::parse(required(fields, key)?)?)
 }
 
+/// Canonical decimal only: no sign and no leading zero, so one number has one encoding.
+fn pull_request_number(text: &str) -> Result<u64, Failure> {
+    let canonical =
+        text.bytes().all(|b| b.is_ascii_digit()) && !(text.len() > 1 && text.starts_with('0'));
+    if !canonical {
+        return Err(Failure::Protocol("invalid-field"));
+    }
+    text.parse().map_err(|_| Failure::Protocol("invalid-field"))
+}
+
 fn evaluate(fields: &Fields<'_>) -> Result<bool, Failure> {
     let mode = match required(fields, "mode")? {
         "delivery" => {
@@ -179,9 +196,7 @@ fn evaluate(fields: &Fields<'_>) -> Result<bool, Failure> {
         }
         "standalone" => {
             forbid(fields, &["run", "run-head"])?;
-            let number = required(fields, "pull-request")?
-                .parse()
-                .map_err(|_| Failure::Protocol("invalid-field"))?;
+            let number = pull_request_number(required(fields, "pull-request")?)?;
             SubjectMode::StandalonePullRequest { number }
         }
         "retrospective" => {

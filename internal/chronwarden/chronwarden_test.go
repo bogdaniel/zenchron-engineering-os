@@ -3,6 +3,7 @@ package chronwarden
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -72,6 +73,9 @@ func TestEncodeRefusesInjectedOrEmptyValues(t *testing.T) {
 		func(s *Subject) { s.Repository = "" },
 		func(s *Subject) { s.Request = "req 1" },
 		func(s *Subject) { s.Mode = "merge" },
+		func(s *Subject) { s.Request = "-" },
+		func(s *Subject) { s.Run, s.RunHead, s.Mode = "run\xc2\xa07", a, "delivery" },
+		func(s *Subject) { s.Repository = strings.Repeat("r", 201) },
 	} {
 		subject := standalone()
 		mutate(&subject)
@@ -82,12 +86,18 @@ func TestEncodeRefusesInjectedOrEmptyValues(t *testing.T) {
 }
 
 func TestEveryFixtureResponseParses(t *testing.T) {
-	responses, _ := filepath.Glob(filepath.Join(fixtureDir, "*.response"))
-	if len(responses) < 17 {
+	responses, err := filepath.Glob(filepath.Join(fixtureDir, "*.response"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(responses) < 21 {
 		t.Fatalf("found %d fixture responses", len(responses))
 	}
 	for _, path := range responses {
-		data, _ := os.ReadFile(path)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if _, err := ParseResponse(data, "req-1"); err != nil {
 			t.Errorf("%s: %v", filepath.Base(path), err)
 		}
@@ -107,6 +117,8 @@ func TestParseResponseFailsClosed(t *testing.T) {
 	for name, data := range map[string]string{
 		"other request":         strings.Replace(ok, "req-1", "req-2", 1),
 		"other request's error": "chronwarden/1\nrequest req-2\nstatus error\ncode malformed\nend\n",
+		"bare status":           strings.Replace(ok, "status accepted", "accepted", 1),
+		"non-ascii code":        "chronwarden/1\nrequest req-1\nstatus error\ncode \xff\xfe\nend\n",
 		"unvalidated accept":    strings.Replace(ok, "req-1", "-", 1),
 		"newer version":         strings.Replace(ok, "/1", "/2", 1),
 		"no end":                strings.Replace(ok, "end\n", "", 1),
@@ -119,6 +131,17 @@ func TestParseResponseFailsClosed(t *testing.T) {
 		if result, err := ParseResponse([]byte(data), "req-1"); err == nil {
 			t.Errorf("%s: parsed %+v", name, result)
 		}
+	}
+}
+
+func TestOutputBufferStaysBoundedWhenCopiedInto(t *testing.T) {
+	buffer := &limitedBuffer{limit: maxResponseBytes}
+	// exec copies child output with io.Copy, which prefers ReadFrom when present.
+	if _, err := io.Copy(buffer, strings.NewReader(strings.Repeat("x", 1<<20))); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(buffer.Bytes()); got != maxResponseBytes {
+		t.Fatalf("kept %d bytes, limit %d", got, maxResponseBytes)
 	}
 }
 

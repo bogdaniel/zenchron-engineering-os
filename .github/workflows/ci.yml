@@ -51,7 +51,10 @@ jobs:
           cache: true
       - name: Go host against the real binary
         working-directory: .
-        run: CHRONWARDEN_BIN=$PWD/products/chronwarden/target/release/chronwarden go test -tags chronwarden_integration ./internal/chronwarden -run TestRealBinary -count=1 -v
+        run: |
+          CHRONWARDEN_BIN=$PWD/products/chronwarden/target/release/chronwarden go test -tags chronwarden_integration ./internal/chronwarden -run TestRealBinary -count=1 -v | tee go-real.log
+          grep -q -- '--- PASS: TestRealBinary' go-real.log
+        shell: bash # -eo pipefail
 
   dashboard:
     runs-on: ubuntu-latest

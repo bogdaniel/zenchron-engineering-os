@@ -55,6 +55,9 @@ type Result struct {
 // values that are empty or contain whitespace, so a host bug cannot inject
 // extra fields.
 func (subject Subject) Encode() ([]byte, error) {
+	if subject.Request == "-" {
+		return nil, errors.New("chronwarden: request id \"-\" is reserved for unvalidated responses")
+	}
 	fields := [][2]string{{"request", subject.Request}, {"repository", subject.Repository}, {"mode", subject.Mode}}
 	switch subject.Mode {
 	case "delivery":
@@ -72,8 +75,8 @@ func (subject Subject) Encode() ([]byte, error) {
 	var out bytes.Buffer
 	out.WriteString(protocol + "\n")
 	for _, field := range fields {
-		if field[1] == "" || strings.ContainsFunc(field[1], isSpace) {
-			return nil, fmt.Errorf("chronwarden: field %s must be a non-empty token", field[0])
+		if !validToken(field[1]) {
+			return nil, fmt.Errorf("chronwarden: field %s must be 1-200 visible ASCII characters", field[0])
 		}
 		out.WriteString(field[0] + " " + field[1] + "\n")
 	}
@@ -81,8 +84,14 @@ func (subject Subject) Encode() ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-func isSpace(r rune) bool {
-	return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\v' || r == '\f'
+// maxTokenLength matches the core's identifier limit; longer values are refused before the call.
+const maxTokenLength = 200
+
+func validToken(value string) bool {
+	if value == "" || len(value) > maxTokenLength {
+		return false
+	}
+	return !strings.ContainsFunc(value, func(r rune) bool { return r < '!' || r > '~' })
 }
 
 // ParseResponse validates a response to the request with the given id. An
@@ -96,7 +105,10 @@ func ParseResponse(data []byte, request string) (Result, error) {
 	if !ok || (echoed != request && echoed != "-") {
 		return Result{}, fmt.Errorf("chronwarden: response is for request %q, want %q", echoed, request)
 	}
-	status, _ := strings.CutPrefix(lines[2], "status ")
+	status, ok := strings.CutPrefix(lines[2], "status ")
+	if !ok {
+		return Result{}, errors.New("chronwarden: malformed response status")
+	}
 	body := lines[3 : len(lines)-2]
 	var result Result
 	switch {
@@ -107,7 +119,7 @@ func ParseResponse(data []byte, request string) (Result, error) {
 		if ok {
 			code, ok = strings.CutPrefix(body[0], "code ")
 		}
-		if !ok || code == "" || strings.ContainsFunc(code, isSpace) {
+		if !ok || !validToken(code) {
 			return Result{}, errors.New("chronwarden: malformed response code")
 		}
 		result = Result{Status: status, Code: code}
@@ -119,9 +131,11 @@ func ParseResponse(data []byte, request string) (Result, error) {
 
 var statusExit = map[string]int{"accepted": 0, "rejected": 1, "error": 2}
 
-// CheckSubject runs "binary subject check" once. It kills the whole process
-// group on timeout or cancellation, bounds stdout and stderr, and requires the
-// exit code to agree with the response status.
+// CheckSubject runs "binary subject check" once. On timeout or cancellation it
+// kills the child's process group (not descendants that leave it with setsid;
+// the Rust core starts none). It bounds stdout and stderr and requires the exit
+// code to agree with the response status. A nil error does not mean the subject
+// is valid: callers must require Status "accepted".
 func CheckSubject(ctx context.Context, binary string, subject Subject) (Result, error) {
 	request, err := subject.Encode()
 	if err != nil {
@@ -141,10 +155,6 @@ func CheckSubject(ctx context.Context, binary string, subject Subject) (Result, 
 	command.Cancel = func() error { return syscall.Kill(-command.Process.Pid, syscall.SIGKILL) }
 	command.WaitDelay = exitGrace
 	runErr := command.Run()
-	// Reap anything the core left behind in its group, even after a normal exit.
-	if command.Process != nil {
-		_ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
-	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return Result{}, fmt.Errorf("chronwarden: subject check stopped: %w", ctxErr)
 	}
@@ -167,17 +177,19 @@ func CheckSubject(ctx context.Context, binary string, subject Subject) (Result, 
 }
 
 // limitedBuffer keeps at most limit bytes and discards the rest, so the child
-// never blocks on a full pipe. A truncated response fails ParseResponse.
+// never blocks on a full pipe. A truncated response fails ParseResponse. It
+// deliberately does not embed bytes.Buffer: that would expose ReadFrom, which
+// io.Copy prefers over Write, bypassing the limit.
 type limitedBuffer struct {
-	bytes.Buffer
-	limit int
+	buffer bytes.Buffer
+	limit  int
 }
 
-func (buffer *limitedBuffer) Write(data []byte) (int, error) {
-	room := buffer.limit - buffer.Len()
-	if len(data) > room {
-		buffer.Buffer.Write(data[:max(room, 0)])
-		return len(data), nil
-	}
-	return buffer.Buffer.Write(data)
+func (limited *limitedBuffer) Write(data []byte) (int, error) {
+	room := max(limited.limit-limited.buffer.Len(), 0)
+	limited.buffer.Write(data[:min(len(data), room)])
+	return len(data), nil
 }
+
+func (limited *limitedBuffer) Bytes() []byte  { return limited.buffer.Bytes() }
+func (limited *limitedBuffer) String() string { return limited.buffer.String() }
