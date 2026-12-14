@@ -433,7 +433,11 @@ func (store *workGraphStore) newUnitRun(graph *workGraph, unit *workUnit, runs m
 	case unitIntegrate:
 		// #988: a later round starts from what the published pull request shows, so its candidate can update that pull
 		// request by a fast-forward instead of opening a second one.
-		if delivery, continues := store.deliveryOfLocked(graph, runs); continues {
+		delivery, problem, continues := store.deliveryOfLocked(graph, runs)
+		if problem != "" {
+			return agentRun{}, "Refused: " + problem + "."
+		}
+		if continues {
 			item.DeliveryRunID, item.DeliveryHead = delivery.opener.ID, delivery.head.CommitSHA
 			item.Merge = append(item.Merge, delivery.headInput())
 		}
@@ -470,7 +474,11 @@ func (store *workGraphStore) newUnitRun(graph *workGraph, unit *workUnit, runs m
 		// #992: once the graph's pull request exists, a producer builds on what it shows, so its candidate merges with
 		// the delivery head instead of conflicting with integrated work its own branch never contained.
 		if unit.Kind == unitProduce {
-			if delivery, continues := store.deliveryOfLocked(graph, runs); continues {
+			delivery, problem, continues := store.deliveryOfLocked(graph, runs)
+			if problem != "" {
+				return agentRun{}, "Refused: " + problem + "."
+			}
+			if continues {
 				item.BuildOn = append([]workerapi.MergeInput{delivery.headInput()}, item.BuildOn...)
 			}
 		}

@@ -443,7 +443,7 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 	var recovered *workGraph
 	if plan.RecoversGraphID != "" {
 		// #992: a recovery continues one failed or cancelled graph of the same objective, and nothing else.
-		if problem := store.recoveryProblemLocked(item.ID, plan.planProposal, &recovered); problem != "" {
+		if problem := store.recoveryProblemLocked(access, item.ID, project, plan.planProposal, &recovered); problem != "" {
 			store.mu.Unlock()
 			http.Error(w, problem, http.StatusConflict)
 			return

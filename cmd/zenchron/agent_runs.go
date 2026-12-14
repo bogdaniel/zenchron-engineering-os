@@ -791,6 +791,17 @@ func (store *agentRunStore) unitRuns(graphID string) map[string]agentRun {
 	return runs
 }
 
+// anyRun returns a run whether it is live or archived. An archived run whose record cannot be read is an error, so a
+// caller never mistakes it for a run that does not exist.
+func (store *agentRunStore) anyRun(id string) (agentRun, bool, error) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if item, live := store.items[id]; live {
+		return item, true, nil
+	}
+	return store.archivedLocked(id)
+}
+
 func unitRunsForGraph(items map[string]agentRun, graphID string) map[string]agentRun {
 	runs := map[string]agentRun{}
 	for id, item := range items {
