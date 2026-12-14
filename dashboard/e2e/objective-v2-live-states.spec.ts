@@ -334,6 +334,17 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     await expectStableCapture(page, structure.getByText('Completed, not yet accepted'), `objective-live-acceptance-pending-${viewport.width}.png`);
   });
 
+  test(`Live delivery names the merging GitHub identity at ${viewport.width}`, async ({ page }) => {
+    const mergedAs = { role: 'integration', actor_login: 'zenchron-integration[bot]' };
+    await routeLive(page, { objectives: [{ ...workItem, status: 'completed', progress: 100,
+      delivery: { ...delivery, merged_as: mergedAs } }] });
+    await page.setViewportSize(viewport);
+    await page.goto(`/?mode=live&objective=${itemID}&tab=structure#objectives`);
+    const structure = page.getByRole('region', { name: 'Structure' });
+    await expect(structure).toContainText('Merged abcdef1 by alex as zenchron-integration[bot] (integration identity) on');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+
   test(`Live accepted at ${viewport.width}`, async ({ page }) => {
     await routeLive(page, { objectives: [{ ...workItem, status: 'completed', progress: 100, delivery, acceptance: {
       accepted_by: 'alex', accepted_at: now, revision: 3, evidence: 'Paid with a test card', basis: 'work_graphs', graph_ids: [graphID] } }] });

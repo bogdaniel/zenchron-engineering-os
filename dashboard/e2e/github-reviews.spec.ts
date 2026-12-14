@@ -55,13 +55,15 @@ test('Live Reviews merges the exact inspected pull request head through the cont
     mergeRequest = route.request().postDataJSON() as { head_sha: string };
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
       status: 'merged', head_sha: headSHA, commit_sha: commitSHA, message: 'Pull Request successfully merged',
+      merged_by: { role: 'integration', actor_login: 'zenchron-integration[bot]' },
     }) });
   });
   await page.goto('/?mode=live#reviews');
   const merge = page.getByRole('button', { name: 'Merge to protected branch' });
   await expect(merge).toBeEnabled();
   await merge.click();
-  await expect(page.locator('.reviews-preview-action-message')).toHaveText(`PR #42 merged at ${commitSHA.slice(0, 12)}.`);
+  await expect(page.locator('.reviews-preview-action-message')).toHaveText(
+    `PR #42 merged at ${commitSHA.slice(0, 12)}. Merged as zenchron-integration[bot] (integration identity).`);
   expect(mergeRequest).toEqual({ head_sha: headSHA });
 });
 

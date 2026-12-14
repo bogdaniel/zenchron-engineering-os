@@ -5,6 +5,7 @@ import { plansSchema, workGraphSchema } from './orchestration';
 import type { GraphMessage, ObjectivePlan, WorkGraph } from './orchestration';
 import { storySchema } from './storiesData';
 import type { Story } from './storiesData';
+import { gitHubActorLabel } from './gitHubIdentity';
 import type { ObjectiveDetails, Objective, RequirementEvidence } from './objectivesView';
 
 // ponytail: newest 50 events only; page through the WorkGraph reports when an Objective outgrows this.
@@ -132,7 +133,8 @@ function pullRequests(subtree: Objective[], loaded: LoadedEvidence): PullRequest
     const governed = subtree.find((item) => item.delivery?.pull_request_url === url)?.delivery;
     const observed = reports.find((report) => report.pull_request_url === url)?.pull_request_external_state;
     if (governed) {
-      return { ...row, status: 'Merged', detail: `merged by ${governed.merged_by} on ${day(governed.merged_at)}` };
+      const as = governed.merged_as ? ` as ${gitHubActorLabel(governed.merged_as)}` : '';
+      return { ...row, status: 'Merged', detail: `merged by ${governed.merged_by}${as} on ${day(governed.merged_at)}` };
     }
     if (!observed) return { ...row, status: 'Published', detail: 'GitHub state not observed' };
     const status = observed.merged ? 'Merged'

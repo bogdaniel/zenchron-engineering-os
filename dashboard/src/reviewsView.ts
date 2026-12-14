@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import type { AgentRun } from './agentsData';
 import type { Project } from './projects';
+import { gitHubActorLabel, gitHubActorSchema } from './gitHubIdentity';
 
 const githubItem = z.object({
   number: z.number(), title: z.string(), state: z.string(), html_url: z.string(), body: z.string().optional(),
@@ -19,7 +20,7 @@ const reviewResultSchema = z.object({
   head_sha: z.string(), published_as: z.enum(['COMMENT', 'REQUEST_CHANGES']),
   agent_run_linked: z.boolean().optional(), agent_run_queued: z.boolean().optional(),
   feedback_sync_error: z.string().optional(),
-  published_by: z.object({ role: z.string(), actor_login: z.string().optional() }).optional(),
+  published_by: gitHubActorSchema.optional(),
 });
 type ReviewResult = z.infer<typeof reviewResultSchema>;
 const selfReviewComment = 'GitHub does not accept change requests from the pull request author, so it recorded a comment';
@@ -43,14 +44,11 @@ function reviewOutcome(event: ReviewEvent, result: ReviewResult) {
     : 'Changes requested on GitHub.';
 }
 
-/** Names the GitHub identity the control plane published the review as, so a legacy engineering binding is visible. */
 function publisherNote(publisher: ReviewResult['published_by']) {
-  if (!publisher) return '';
-  const account = publisher.actor_login ?? 'an unconfirmed account';
-  const identity = publisher.role === 'engineering (legacy)' ? 'engineering identity, legacy binding' : `${publisher.role} identity`;
-  return ` Published as ${account} (${identity}).`;
+  return publisher ? ` Published as ${gitHubActorLabel(publisher)}.` : '';
 }
-const mergeResultSchema = z.object({ commit_sha: z.string(), head_sha: z.string(), message: z.string() });
+const mergeResultSchema = z.object({ commit_sha: z.string(), head_sha: z.string(), message: z.string(),
+  merged_by: gitHubActorSchema.optional() });
 export type GitHubPullRequest = z.infer<typeof pullRequestSchema>[number];
 export type GitHubIssue = z.infer<typeof issueSchema>[number];
 export type ReviewSection = 'pull-requests' | 'issues' | 'local-branches';
@@ -303,7 +301,8 @@ export function useLiveReviews(
         .then(async (response) => {
           const result = mergeResultSchema.parse(await response.json());
           await queryClient.invalidateQueries();
-          return `PR #${pullRequest.number} merged at ${result.commit_sha.slice(0, 12)}.`;
+          const mergedAs = result.merged_by ? ` Merged as ${gitHubActorLabel(result.merged_by)}.` : '';
+          return `PR #${pullRequest.number} merged at ${result.commit_sha.slice(0, 12)}.${mergedAs}`;
         });
     } : undefined,
   };
