@@ -165,6 +165,19 @@ func TestAcceptanceRefusesForgedTestOutput(t *testing.T) {
 	}
 }
 
+// #970: the -json run maps a failure event to a failed acceptance on its own, not only through go test ./....
+func TestHiddenTestsOutcomeReportsAFailure(t *testing.T) {
+	item := controlCase(t, hiddenHeader+"func TestHiddenControl(t *testing.T) {\n\tt.Fatal(\"no\")\n}\n")
+	repository, _ := controlCandidate(t, nil)
+	if err := item.WriteHiddenTests(repository); err != nil {
+		t.Fatal(err)
+	}
+	outcome, err := hiddenTestsOutcome(repository, item)
+	if err != nil || outcome.Passed || !strings.Contains(outcome.Output, "pricing/TestHiddenControl: fail") {
+		t.Fatalf("hiddenTestsOutcome = %+v, %v; want the failure named", outcome, err)
+	}
+}
+
 // #970: a hidden file that declares no test protects nothing, so the case is invalid.
 func TestAcceptanceRefusesHiddenFilesWithoutTests(t *testing.T) {
 	helper := hiddenHeader + "func helper(t *testing.T) {\n\tt.Helper()\n}\n"
