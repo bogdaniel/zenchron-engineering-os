@@ -33,15 +33,16 @@ jobs:
         working-directory: products/chronwarden
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # rustup reads rust-toolchain.toml and installs the pinned toolchain.
-      - run: rustup show active-toolchain
+      # With no argument, rustup installs the toolchain pinned in rust-toolchain.toml.
+      - run: rustup toolchain install
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: tests ran, none skipped
+        shell: bash # -eo pipefail: a failing cargo test is not masked by tee
         run: |
           cargo test --workspace --locked 2>&1 | tee test.log
           grep -Eq 'test result: ok\. [1-9][0-9]* passed' test.log
-          ! grep -Eq '[1-9][0-9]* ignored|[1-9][0-9]* filtered out' test.log
+          if grep -Eq '[1-9][0-9]* ignored|[1-9][0-9]* filtered out' test.log; then exit 1; fi
       - run: cargo test --workspace --doc --locked
       - run: cargo build --workspace --release --locked
 
