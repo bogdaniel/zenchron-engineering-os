@@ -768,6 +768,16 @@ func appendRunReview(item *agentRun, observation runReview) {
 	}
 }
 
+// importedReview reports whether GitHub review id reached the run as imported feedback: it is the newest import, or a
+// webhook recorded it as imported. A lower id alone is no proof, since a review refused as Zenchron's own never moves
+// ImportedReviewID.
+// ponytail: a sync import keeps no observation, so an echo imported by sync and followed by a newer import is no
+// longer recognized here; record sync observations too if that order shows up.
+func (item agentRun) importedReview(id int64) bool {
+	return id == item.ImportedReviewID ||
+		slices.ContainsFunc(item.GitHubReviews, func(known runReview) bool { return known.ID == id && known.Imported })
+}
+
 // importReview hands one GitHub change request to a run as feedback and remembers that it was imported.
 // With queue set it also starts a follow-up attempt when the run and the caller allow one.
 func (store *agentRunStore) importReview(

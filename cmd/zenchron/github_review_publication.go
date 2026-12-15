@@ -317,7 +317,9 @@ func (registry *workerRegistry) answerPublishedReview(
 		// #232: approval text is recorded on the run, never as a change request. #68 D1: the published ids are
 		// remembered in the same update as the recorded comment; when recording fails, the echo or a sync still brings
 		// the review to the run.
-		// ponytail: an echo handled before this update lands is still admitted once; pre-correlation is #1017 B10.
+		// ponytail: under a personal token an echo handled before this update lands is admitted once, attributed to the
+		// token's owner, and this recording then skips it as imported; refusing that echo by correlating it with the
+		// unresolved intent (actor, head, marker) is not built.
 		updated, status, message := registry.runs.recordReview(
 			accessFor(r), run.ID, r.PathValue("id"), review.body, review.event == "REQUEST_CHANGES", false, review.reviewIDs,
 		)

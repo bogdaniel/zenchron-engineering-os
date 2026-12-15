@@ -156,6 +156,9 @@ func (registry *workerRegistry) settleReviewIntents(
 		if len(matches) == 0 && readAt.Sub(intent.intent.Time) < reviewIntentSettleAfter {
 			continue
 		}
+		// ponytail: one listing without a match after reviewIntentSettleAfter is taken as final, so a review GitHub
+		// creates or lists later still than that is published a second time by the next submission; re-list before
+		// that POST, or keep failed intents reconcilable, if GitHub's lag ever exceeds the window.
 		receipt := intent.latest
 		receipt.Outcome, receipt.ObjectID = gitHubActionFailed, ""
 		receipt.Reason = "not among the pull request's GitHub reviews after the publication timeout; it was not published"
@@ -218,8 +221,10 @@ func (registry *workerRegistry) recordReconciledReview(
 }
 
 // settlePublishedReviews settles the pull request's unresolved intents with the reviews a sync already read, so a
-// review published before a crash reaches its run without another submission. It never publishes; when the
-// publication lock stays busy or the audit is unreadable, the next sync or publication settles them instead.
+// review published before a crash reaches its run without another submission. Intents are settled against the pull
+// request's live head, as a publication settles them, never the head the run last recorded. It never publishes; when
+// the publication lock stays busy, or the audit or the pull request is unreadable, the next sync or publication settles
+// them instead.
 func (registry *workerRegistry) settlePublishedReviews(
 	ctx context.Context, access requestAccess, owner, repository string, item agentRun, reviews []gitHubReview,
 	readAt time.Time,
@@ -235,7 +240,10 @@ func (registry *workerRegistry) settlePublishedReviews(
 	defer unlock()
 	intents, err := registry.loadReviewIntents(owner+"/"+repository, item.PullRequestNumber)
 	if err == nil && slices.ContainsFunc(intents, reviewIntent.unresolved) {
-		_, err = registry.settleReviewIntents(access, "", intents, reviews, readAt, item.CommitSHA, &item)
+		var pull gitHubPullRequest
+		if pull, err = registry.github.pullRequest(ctx, owner, repository, item.PullRequestNumber); err == nil {
+			_, err = registry.settleReviewIntents(access, "", intents, reviews, readAt, pull.Head.SHA, &item)
+		}
 	}
 	if err != nil {
 		log.Printf("review publications on %s/%s#%d were not settled: %v", owner, repository, item.PullRequestNumber, err)

@@ -103,8 +103,9 @@ func (store *agentRunStore) reviewRun(w http.ResponseWriter, r *http.Request, re
 // caller may dispatch work to the run's worker; feedback alone never starts work on someone's machine.
 // publishedReviewIDs are the GitHub ids of the review being recorded, when Zenchron published it; they are remembered
 // only together with the recorded comment, so its echo is never second feedback and a failed recording leaves the echo
-// or a sync as the route to the run (#68 D1). A review whose id is already remembered was recorded before and is not
-// recorded again, which makes reconciling a publication after a crash idempotent (#1017).
+// or a sync as the route to the run (#68 D1). A review whose id is already remembered, or whose echo was already
+// imported, reached the run before and is not recorded again, which makes reconciling a publication after a crash or
+// after its echo idempotent (#1017).
 func (store *agentRunStore) recordReview(
 	access requestAccess, runID, projectID, comment string, requestChanges, requireQueue bool, publishedReviewIDs []int64,
 ) (agentRun, int, string) {
@@ -128,7 +129,8 @@ func (store *agentRunStore) recordReview(
 		if held != "" && requestChanges && requireQueue {
 			return http.StatusConflict, held
 		}
-		if slices.ContainsFunc(publishedReviewIDs, item.publishedReview) {
+		if slices.ContainsFunc(publishedReviewIDs, item.publishedReview) ||
+			slices.ContainsFunc(publishedReviewIDs, item.importedReview) {
 			return 0, ""
 		}
 		if status, message := store.recordReviewLocked(item, access, comment, requestChanges, requireQueue); status != 0 {
