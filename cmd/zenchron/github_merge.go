@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"mime"
 	"net/http"
 	"net/url"
 	"slices"
@@ -57,131 +56,125 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 		http.Error(w, "GitHub pull request merges require an authorized local operator", http.StatusForbidden)
 		return
 	}
-	operator := accessFor(r).user
-	if operator == "" {
-		http.Error(w, "sign in with GitHub before merging a pull request", http.StatusForbidden)
-		return
-	}
 	owner, repository, ok := registry.projectRepository(w, r)
 	if !ok {
 		return
 	}
-	number, err := strconv.Atoi(r.PathValue("number"))
-	if err != nil || number < 1 {
-		http.Error(w, "pull request number is invalid", http.StatusBadRequest)
+	merge, ok := parseMergeAttempt(w, r)
+	if !ok {
 		return
 	}
-	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || contentType != "application/json" {
-		http.Error(w, "merge request must use application/json", http.StatusUnsupportedMediaType)
+	merge.owner, merge.repository, merge.binding = owner, repository, registry.bindingFor(gitHubRoleIntegration)
+	merge.audit = merge.binding.audit(merge.operator, "pull_request_merge", owner+"/"+repository, merge.number, merge.head)
+	// An agent or any other process reaching the loopback port has no operator session, so it cannot merge.
+	if merge.operator == "" {
+		registry.refuseGitHubAction(w, &merge.audit, http.StatusForbidden, "sign in with GitHub before merging a pull request")
 		return
 	}
-	var input struct {
-		HeadSHA string `json:"head_sha"`
-		// AsDelegate merges under a product delivery delegation instead of a human GitHub approval (#632).
-		AsDelegate string `json:"as_delegate"`
-	}
-	if !decodeJSONBody(w, r, &input) {
+	if !merge.binding.client.authConfigured() {
+		registry.refuseGitHubAction(w, &merge.audit, http.StatusServiceUnavailable,
+			"GitHub authentication is not configured on the control plane; nothing was merged")
 		return
 	}
-	input.HeadSHA = strings.ToLower(strings.TrimSpace(input.HeadSHA))
-	if !fullGitSHA(input.HeadSHA) {
-		http.Error(w, "expected head SHA must be a full lowercase Git commit SHA", http.StatusBadRequest)
+	actor, err := merge.binding.client.actorLogin(r.Context())
+	if err != nil && !merge.binding.legacy() {
+		registry.refuseGitHubAction(w, &merge.audit, http.StatusServiceUnavailable,
+			"the integration GitHub identity is unavailable; nothing was merged through another identity")
 		return
 	}
-	if !registry.github.authConfigured() {
-		http.Error(w, "GitHub authentication is not configured on the control plane", http.StatusServiceUnavailable)
-		return
-	}
-	pull, err := registry.github.pullRequest(r.Context(), owner, repository, number)
+	merge.audit.ActorLogin = actor
+	registry.mergeBoundPullRequest(w, r, &merge)
+}
+
+// mergeBoundPullRequest re-reads the pull request, its checks, reviews and the merger's permission through the bound
+// identity, and merges through that same identity only when every governed requirement holds on the exact head.
+func (registry *workerRegistry) mergeBoundPullRequest(w http.ResponseWriter, r *http.Request, merge *mergeAttempt) {
+	client, owner, repository, number, head := merge.binding.client, merge.owner, merge.repository, merge.number, merge.head
+	refuse := func(status int, message string) { registry.refuseGitHubAction(w, &merge.audit, status, message) }
+	pull, err := client.pullRequest(r.Context(), owner, repository, number)
 	if err != nil {
-		http.Error(w, "GitHub pull request state is unavailable; nothing was merged", http.StatusBadGateway)
+		refuse(http.StatusBadGateway, "GitHub pull request state is unavailable; nothing was merged")
 		return
 	}
-	if pull.Number != number || pull.State != "open" || pull.MergedAt != nil {
-		http.Error(w, "pull request is no longer open", http.StatusConflict)
+	if problem := pullRequestMergeProblem(pull, number, head); problem != "" {
+		refuse(http.StatusConflict, problem)
 		return
 	}
-	if pull.Head.SHA != input.HeadSHA {
-		http.Error(w, "pull request head changed; refresh and review the current revision", http.StatusConflict)
+	if status, conflict := registry.mergeConflict(r.Context(), merge.binding, merge.audit.ActorLogin, pull); conflict != "" {
+		refuse(status, conflict)
 		return
 	}
-	if pull.Draft {
-		http.Error(w, "draft pull requests cannot be merged", http.StatusConflict)
-		return
-	}
-	if pull.Mergeable == nil {
-		http.Error(w, "GitHub has not finished computing mergeability; refresh and try again", http.StatusConflict)
-		return
-	}
-	if !*pull.Mergeable || pull.MergeableState != "clean" {
-		http.Error(w, mergeabilityMessage(pull.MergeableState), http.StatusConflict)
-		return
-	}
-	checks, err := registry.github.commitCheckRuns(r.Context(), owner, repository, input.HeadSHA)
+	checks, err := client.commitCheckRuns(r.Context(), owner, repository, head)
 	if err != nil {
-		http.Error(w, "current pull request checks are unavailable ("+gitHubFailureDetail(err)+"); nothing was merged", http.StatusBadGateway)
+		refuse(http.StatusBadGateway, "current pull request checks are unavailable ("+gitHubFailureDetail(err)+"); nothing was merged")
 		return
 	}
-	status, err := registry.github.commitStatus(r.Context(), owner, repository, input.HeadSHA)
+	status, err := client.commitStatus(r.Context(), owner, repository, head)
 	if err != nil {
-		http.Error(w, "current pull request status checks are unavailable ("+gitHubFailureDetail(err)+"); nothing was merged", http.StatusBadGateway)
+		refuse(http.StatusBadGateway, "current pull request status checks are unavailable ("+gitHubFailureDetail(err)+"); nothing was merged")
 		return
 	}
-	reviews, err := registry.github.pullRequestReviews(r.Context(), owner, repository, number)
+	reviews, err := client.pullRequestReviews(r.Context(), owner, repository, number)
 	if err != nil {
-		http.Error(w, "current pull request reviews are unavailable ("+gitHubFailureDetail(err)+"); nothing was merged", http.StatusBadGateway)
+		refuse(http.StatusBadGateway, "current pull request reviews are unavailable ("+gitHubFailureDetail(err)+"); nothing was merged")
 		return
 	}
 	if reviewer := outstandingChangeRequest(reviews); reviewer != "" {
-		http.Error(w, "review from @"+reviewer+" still requests changes; obtain a fresh approval on GitHub", http.StatusConflict)
+		refuse(http.StatusConflict, "review from @"+reviewer+" still requests changes; obtain a fresh approval on GitHub")
 		return
 	}
 	// #632: a valid merge grant replaces the human approval, never review, verification, assurance or CI.
 	var delegated agentRun
 	var grant *deliveryDelegation
 	var passedChecks []string
-	if delegate := strings.TrimSpace(input.AsDelegate); delegate != "" {
+	operator := merge.operator
+	if delegate := strings.TrimSpace(merge.asDelegate); delegate != "" {
 		if registry.runs == nil {
-			http.Error(w, "no delivery delegation is available", http.StatusForbidden)
+			refuse(http.StatusForbidden, "no delivery delegation is available")
 			return
 		}
 		var problem string
-		delegated, grant, problem = registry.runs.delegatedMergeCheck(accessFor(r), delegate, "github.com/"+owner+"/"+repository, number, input.HeadSHA)
+		delegated, grant, problem = registry.runs.delegatedMergeCheck(accessFor(r), delegate, "github.com/"+owner+"/"+repository, number, head)
 		if problem != "" {
-			http.Error(w, "delegated merge refused: "+problem, http.StatusConflict)
+			refuse(http.StatusConflict, "delegated merge refused: "+problem)
 			return
 		}
 		if pull.Base.Ref != "" && delegated.BaseBranch != "" && pull.Base.Ref != delegated.BaseBranch {
-			http.Error(w, "delegated merge refused: the pull request targets "+pull.Base.Ref+", not the candidate's branch "+delegated.BaseBranch, http.StatusConflict)
+			refuse(http.StatusConflict, "delegated merge refused: the pull request targets "+pull.Base.Ref+", not the candidate's branch "+delegated.BaseBranch)
 			return
 		}
 		var ok bool
 		if ok, passedChecks = strictCIPassed(checks, status); !ok {
-			http.Error(w, "delegated merge refused: every CI check on the exact head must finish and at least one must succeed; skipped or neutral checks do not count", http.StatusConflict)
+			refuse(http.StatusConflict, "delegated merge refused: every CI check on the exact head must finish and at least one must succeed; skipped or neutral checks do not count")
 			return
 		}
 		operator = grant.DelegatedBy
-	} else if !hasCurrentApproval(reviews, input.HeadSHA) {
-		http.Error(w, "a trusted human approval on the current pull request head is required", http.StatusConflict)
+		merge.audit.Authorization = "delivery delegation of " + grant.Delegate + " granted by " + grant.DelegatedBy +
+			"; verified candidate " + head
+	} else if approval, approved := currentHumanApproval(reviews, head, registry.runtimeActors(r.Context())); approved {
+		merge.audit.Authorization = fmt.Sprintf("human approval review %d by %s of the exact head", approval.ID,
+			strings.ToLower(approval.User.Login))
+	} else {
+		refuse(http.StatusConflict, "a trusted human approval on the current pull request head is required")
 		return
 	}
 	if grant == nil && !hasSuccessfulCheck(checks, status) {
-		http.Error(w, "at least one successful CI check on the current pull request head is required", http.StatusConflict)
+		refuse(http.StatusConflict, "at least one successful CI check on the current pull request head is required")
 		return
 	}
-	permission, err := registry.github.collaboratorPermission(r.Context(), owner, repository, operator)
+	permission, err := client.collaboratorPermission(r.Context(), owner, repository, operator)
 	if err != nil {
-		http.Error(w, "GitHub could not verify your repository merge permission; nothing was merged", http.StatusBadGateway)
+		refuse(http.StatusBadGateway, "GitHub could not verify your repository merge permission; nothing was merged")
 		return
 	}
 	if !canMergeWithPermission(permission) {
-		http.Error(w, "your GitHub account lacks write permission to merge this repository", http.StatusForbidden)
+		refuse(http.StatusForbidden, "your GitHub account lacks write permission to merge this repository")
 		return
 	}
-	method, err := registry.github.pullRequestMergeMethod(r.Context(), owner, repository)
+	merge.audit.Authorization += "; " + operator + " has " + permission + " permission"
+	method, err := client.pullRequestMergeMethod(r.Context(), owner, repository)
 	if err != nil {
-		http.Error(w, "GitHub repository merge settings are unavailable; nothing was merged", http.StatusBadGateway)
+		refuse(http.StatusBadGateway, "GitHub repository merge settings are unavailable; nothing was merged")
 		return
 	}
 	// #632: no one merges a Zenchron-published candidate planned against a superseded requirement. Checked last, with
@@ -189,21 +182,38 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 	// confirmed during the merge-method read or the merge request itself is missed; reconcile the merged delivery
 	// against staleness, or lease the merge against confirmation, if that window matters.
 	if problem := registry.staleMergeCandidate(owner+"/"+repository, number); problem != "" {
-		http.Error(w, "merge refused: "+problem, http.StatusConflict)
+		refuse(http.StatusConflict, "merge refused: "+problem)
 		return
 	}
-	result, err := registry.github.mergePullRequest(r.Context(), owner, repository, number, input.HeadSHA, method)
-	if err != nil {
-		http.Error(w, githubMergeFailure(err), mergeFailureStatus(err))
+	result, ok := registry.sendAuditedMerge(w, r, merge, method)
+	if !ok {
 		return
 	}
-	registry.recordGovernedMerge(owner+"/"+repository, number, operator, grant, delegated, input.HeadSHA, result.SHA, passedChecks)
+	registry.recordGovernedMerge(owner+"/"+repository, number, operator, grant, delegated, head, result.SHA, passedChecks, merge.audit)
 	writeJSON(w, http.StatusOK, struct {
-		Status    string `json:"status"`
-		CommitSHA string `json:"commit_sha"`
-		HeadSHA   string `json:"head_sha"`
-		Message   string `json:"message"`
-	}{"merged", result.SHA, input.HeadSHA, result.Message})
+		Status    string            `json:"status"`
+		CommitSHA string            `json:"commit_sha"`
+		HeadSHA   string            `json:"head_sha"`
+		Message   string            `json:"message"`
+		MergedBy  gitHubActionActor `json:"merged_by"`
+	}{"merged", result.SHA, head, result.Message, gitHubActionActor{merge.binding.role, merge.audit.ActorLogin}})
+}
+
+// pullRequestMergeProblem names why pull, as GitHub reports it now, may not be merged at head, or returns "".
+func pullRequestMergeProblem(pull gitHubPullRequest, number int, head string) string {
+	switch {
+	case pull.Number != number || pull.State != "open" || pull.MergedAt != nil:
+		return "pull request is no longer open"
+	case pull.Head.SHA != head:
+		return "pull request head changed; refresh and review the current revision"
+	case pull.Draft:
+		return "draft pull requests cannot be merged"
+	case pull.Mergeable == nil:
+		return "GitHub has not finished computing mergeability; refresh and try again"
+	case !*pull.Mergeable || pull.MergeableState != "clean":
+		return mergeabilityMessage(pull.MergeableState)
+	}
+	return ""
 }
 
 func mergeabilityMessage(state string) string {
@@ -253,13 +263,15 @@ func latestPullRequestDecisions(reviews []gitHubReview) []gitHubReview {
 	return decisions
 }
 
-func hasCurrentApproval(reviews []gitHubReview, head string) bool {
+// currentHumanApproval returns a trusted human approval of the exact head; an approval by Zenchron's own GitHub identity
+// never counts, while its change request still blocks through outstandingChangeRequest.
+func currentHumanApproval(reviews []gitHubReview, head string, actors runtimeActors) (gitHubReview, bool) {
 	for _, review := range latestPullRequestDecisions(reviews) {
-		if review.State == "APPROVED" && review.CommitID == head && trustedGitHubAuthor(review.AuthorAssociation) {
-			return true
+		if review.State == "APPROVED" && review.CommitID == head && actors.humanFeedbackAuthor(review.User.Login, review.AuthorAssociation) {
+			return review, true
 		}
 	}
-	return false
+	return gitHubReview{}, false
 }
 
 func hasSuccessfulCheck(checks []gitHubCheckRun, status gitHubCommitStatus) bool {

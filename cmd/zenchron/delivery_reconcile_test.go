@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,8 @@ func operatorMerge(t *testing.T, harness *graphHarness) int {
 			_, _ = w.Write([]byte(`{"allow_squash_merge":true}`))
 		case base + "/collaborators/" + localOperator + "/permission", base + "/collaborators/local%20operator/permission":
 			_, _ = w.Write([]byte(`{"permission":"write"}`))
+		case "/user":
+			_, _ = w.Write([]byte(`{"login":"maya-operator"}`))
 		case base + "/pulls/23/merge":
 			_, _ = w.Write([]byte(`{"sha":"` + commit(7) + `","merged":true,"message":"merged"}`))
 		default:
@@ -39,6 +42,7 @@ func operatorMerge(t *testing.T, harness *graphHarness) int {
 	defer provider.Close()
 	registry := harness.store.registry
 	registry.github.apiURL, registry.github.client, registry.github.token = provider.URL, provider.Client(), "token"
+	registry.actionAuditPath = filepath.Join(t.TempDir(), gitHubActionAuditFile)
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/projects/"+testProjectID+"/pull-requests/23/merge",
 		strings.NewReader(`{"head_sha":"`+commit(4)+`"}`))
 	request.RemoteAddr = "127.0.0.1:1234"
@@ -63,7 +67,12 @@ func TestOperatorMergeDeliversTheObjective(t *testing.T) {
 		t.Fatalf("operator merge audit = %#v", audited.MergeAudit)
 	}
 	item, _ := harness.store.graphs.objectives.get(harness.graph().ObjectiveID)
-	if item.Status != "completed" || item.Delivery == nil || item.Delivery.MergedBy != localOperator || item.Acceptance != nil {
+	if audited.MergeAudit.Role != legacyEngineeringBinding || audited.MergeAudit.ActorLogin != "maya-operator" ||
+		audited.MergeAudit.Outcome != gitHubActionSucceeded || !strings.Contains(audited.MergeAudit.Authorization, "review 1 by owner") {
+		t.Fatalf("operator merge identity = %#v", audited.MergeAudit)
+	}
+	if item.Status != "completed" || item.Delivery == nil || item.Delivery.MergedBy != localOperator || item.Acceptance != nil ||
+		item.Delivery.MergedAs == nil || *item.Delivery.MergedAs != (gitHubActionActor{legacyEngineeringBinding, "maya-operator"}) {
 		t.Fatalf("objective = %s, delivery %#v", item.Status, item.Delivery)
 	}
 }

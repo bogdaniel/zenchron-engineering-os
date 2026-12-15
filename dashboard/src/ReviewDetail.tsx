@@ -25,22 +25,38 @@ const detailTabs = [
 ] as const;
 const gitHubWritesUnavailable = 'This data source cannot write to GitHub';
 
-type Draft = { value: string; set: (value: string) => void };
+/**
+ * head is the head whose diff the operator viewed on the Code changes tab, independent of the draft text;
+ * acceptCurrentHead re-binds it after a re-review and is absent until a head was viewed and the current head's diff loaded.
+ */
+type Draft = { value: string; set: (value: string) => void; head?: string; acceptCurrentHead?: () => void };
+const shortHead = (sha?: string) => sha ? sha.slice(0, 12) : 'an unknown revision';
 export type RunDiff = { data?: { diff: string; truncated: boolean }; isLoading: boolean; isError: boolean };
 
 
 function PullRequestComposer({ source, pullRequest, draft }: { source: ReviewsSource; pullRequest: GitHubPullRequest; draft: Draft }) {
+  // #1060: a draft is sent only for the head it was written against; a refresh that moves the head blocks it.
+  const headMoved = Boolean(draft.value.trim()) && draft.head !== pullRequest.head.sha;
   const review = useMutation({
-    mutationFn: (event: ReviewEvent) => source.github!.submitReview(pullRequest.number, event, draft.value.trim()),
+    mutationFn: (event: ReviewEvent) => source.github!.submitReview(pullRequest, draft.head, event, draft.value.trim()),
     onSuccess: () => draft.set(''),
   });
-  const blocked = !source.github || !draft.value.trim() || review.isPending;
+  const blocked = !source.github || !draft.value.trim() || review.isPending || headMoved;
   return <div className="reviews-github-composer">
     <Textarea aria-label="GitHub pull request review" placeholder="Leave a review comment or describe the changes needed…"
       value={draft.value} onChange={(event) => draft.set(event.currentTarget.value)}
       maxLength={1000} minRows={2} maxRows={3} disabled={!source.github || review.isPending} classNames={composerClasses}
       title={source.github ? undefined : gitHubWritesUnavailable} />
-    <small>GitHub records the review under the configured control-plane token owner.</small>
+    <small>GitHub records the review as the review identity, or as the engineering identity while no review identity is configured.</small>
+    {headMoved && <div className="reviews-stale-head">
+      <span className="reviews-action-error" role="alert">
+        {draft.head ? `The pull request head moved from ${shortHead(draft.head)} to ${shortHead(pullRequest.head.sha)} after `
+          + 'this review was started.' : `No diff for the current head ${shortHead(pullRequest.head.sha)} was inspected before `
+          + 'this review was started.'} Review the current changes before submitting.
+      </span>
+      <Button className="reviews-compact-action" variant="surface" disabled={!draft.acceptCurrentHead}
+        onClick={draft.acceptCurrentHead}>I reviewed the current head</Button>
+    </div>}
     {review.isError && <span className="reviews-action-error" role="alert">{review.error.message}</span>}
     {review.isSuccess && <span className="reviews-action-success" role="status">{review.data}</span>}
     <div>

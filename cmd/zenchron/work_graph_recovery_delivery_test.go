@@ -137,7 +137,7 @@ func publishedGraphWithRoutedChangeRequest(t *testing.T) (*graphHarness, agentRu
 	if err := json.Unmarshal([]byte(reviewEvent{id: 8, body: "Reject empty CSV rows."}.json(opener)), &event); err != nil {
 		t.Fatal(err)
 	}
-	if outcome, _ := harness.store.applyReviewEvent(requestAccess{}, event); !strings.HasPrefix(outcome, "finding routed") {
+	if outcome, _ := harness.store.applyReviewEvent(requestAccess{}, runtimeActors{}, event); !strings.HasPrefix(outcome, "finding routed") {
 		t.Fatalf("change request outcome = %q", outcome)
 	}
 	return harness, opener

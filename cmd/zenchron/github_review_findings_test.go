@@ -288,7 +288,7 @@ func TestGitHubChangeRequestOnAPublishedGraphRoutesAFindingToTheProducers(t *tes
 		if err := json.Unmarshal([]byte(event.json(run)), &parsed); err != nil {
 			t.Fatal(err)
 		}
-		outcome, status := harness.store.applyReviewEvent(requestAccess{}, parsed)
+		outcome, status := harness.store.applyReviewEvent(requestAccess{}, runtimeActors{}, parsed)
 		if status != 0 {
 			t.Fatalf("review event = %d %s", status, outcome)
 		}
@@ -382,7 +382,7 @@ func TestGitHubChangeRequestOnAClosedPullRequestRoutesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	closed.PullRequest.Merged = true
-	if outcome, _ := harness.store.applyReviewEvent(requestAccess{}, closed); outcome != "recorded; the pull request is no longer open" ||
+	if outcome, _ := harness.store.applyReviewEvent(requestAccess{}, runtimeActors{}, closed); outcome != "recorded; the pull request is no longer open" ||
 		harness.graph().Status != graphCompleted {
 		t.Fatalf("review of a merged pull request = %q, graph %s", outcome, harness.graph().Status)
 	}

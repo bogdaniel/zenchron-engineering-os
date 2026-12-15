@@ -55,13 +55,15 @@ test('Live Reviews merges the exact inspected pull request head through the cont
     mergeRequest = route.request().postDataJSON() as { head_sha: string };
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
       status: 'merged', head_sha: headSHA, commit_sha: commitSHA, message: 'Pull Request successfully merged',
+      merged_by: { role: 'integration', actor_login: 'zenchron-integration[bot]' },
     }) });
   });
   await page.goto('/?mode=live#reviews');
   const merge = page.getByRole('button', { name: 'Merge to protected branch' });
   await expect(merge).toBeEnabled();
   await merge.click();
-  await expect(page.locator('.reviews-preview-action-message')).toHaveText(`PR #42 merged at ${commitSHA.slice(0, 12)}.`);
+  await expect(page.locator('.reviews-preview-action-message')).toHaveText(
+    `PR #42 merged at ${commitSHA.slice(0, 12)}. Merged as zenchron-integration[bot] (integration identity).`);
   expect(mergeRequest).toEqual({ head_sha: headSHA });
 });
 
@@ -72,12 +74,14 @@ test('Reviews syncs provider queues and submits GitHub PR reviews', async ({ pag
   const projectID = 'fedcbafedcbafedcbafedcbafedcbafe';
   const runID = 'abcdefabcdefabcdefabcdefabcdefab';
   const headSHA = '0123456789abcdef0123456789abcdef01234567';
-  const submittedReviews: { body: string; event: string }[] = [];
+  const submittedReviews: { body: string; event: string; head_sha: string }[] = [];
   const issueComments: { body: string; number: number }[] = [];
   const issueStates: string[] = [];
   let issueState = 'open';
   let canQueue = true;
   let requestChangesRecordedAsComment = false;
+  let headMoved = false;
+  let publishedBy: { role: string; actor_login: string } | undefined;
   // Other specs share the isolated control plane and leave agent runs; this test asserts an empty run list.
   await page.route('**/api/v1/agent-runs', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
   await page.route('**/api/v1/projects', (route) => route.fulfill({
@@ -140,12 +144,17 @@ test('Reviews syncs provider queues and submits GitHub PR reviews', async ({ pag
     status: 200, contentType: 'application/json', body: JSON.stringify({ head_sha: headSHA, diff: 'diff --git a/README.md b/README.md' }),
   }));
   await page.route(`**/api/v1/projects/${projectID}/pull-requests/*/reviews`, async (route) => {
-    const review = route.request().postDataJSON() as { body: string; event: string };
+    const review = route.request().postDataJSON() as { body: string; event: string; head_sha: string };
     submittedReviews.push(review);
+    if (headMoved) {
+      await route.fulfill({ status: 409, contentType: 'text/plain',
+        body: 'pull request head changed; refresh and review the current revision; review was not submitted' });
+      return;
+    }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
-      status: 'submitted', agent_run_linked: true,
+      status: 'submitted', head_sha: review.head_sha, agent_run_linked: true,
       agent_run_queued: review.event === 'REQUEST_CHANGES' && canQueue,
-      github_request_changes_recorded_as_comment: requestChangesRecordedAsComment,
+      published_as: requestChangesRecordedAsComment ? 'COMMENT' : review.event, published_by: publishedBy,
     }) });
   });
   const writes: string[] = [];
@@ -338,24 +347,40 @@ test('Reviews syncs provider queues and submits GitHub PR reviews', async ({ pag
   await expect(page.getByRole('status')).toHaveText('Comment submitted to GitHub and attached to the agent run.');
   await page.getByLabel('GitHub pull request review').fill('Please add retry coverage before merging.');
   requestChangesRecordedAsComment = true;
+  publishedBy = { role: 'engineering (legacy)', actor_login: 'zenchron-engineering[bot]' };
   await page.locator('.reviews-detail-tab-panel').getByRole('button', { name: 'Request changes' }).click();
-  await expect(page.getByRole('status')).toHaveText('GitHub recorded a comment; the agent run queued the requested changes.');
+  await expect(page.getByRole('status')).toHaveText('GitHub does not accept change requests from the pull request author, ' +
+    'so it recorded a comment; the agent run queued the requested changes. ' +
+    'Published as zenchron-engineering[bot] (engineering identity, legacy binding).');
   requestChangesRecordedAsComment = false;
   canQueue = false;
+  publishedBy = { role: 'review', actor_login: 'zenchron-review[bot]' };
   await page.getByLabel('GitHub pull request review').fill('Keep this feedback until the worker is available.');
   await page.locator('.reviews-detail-tab-panel').getByRole('button', { name: 'Request changes' }).click();
   await expect(page.getByRole('status')).toHaveText(
-    'Changes requested on GitHub; run feedback stored, but the agent is not eligible for another pass yet.',
+    'Changes requested on GitHub; run feedback stored, but the agent is not eligible for another pass yet. ' +
+    'Published as zenchron-review[bot] (review identity).',
   );
+  await page.screenshot({ path: 'test-results/github-reviews-published-by-1512.png', fullPage: false });
+  publishedBy = undefined;
+  headMoved = true;
+  await page.getByLabel('GitHub pull request review').fill('This review targets a head that has moved.');
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(page.locator('.reviews-github-composer').getByRole('alert')).toHaveText(
+    'pull request head changed; refresh and review the current revision; review was not submitted');
+  await expect(page.getByLabel('GitHub pull request review')).toHaveValue('This review targets a head that has moved.');
+  headMoved = false;
+  // Every review names the head the reviewer saw, so the control plane can bind it to that exact commit.
   expect(submittedReviews).toEqual([
-    { body: 'Thanks for adding the API coverage.', event: 'COMMENT' },
-    { body: 'Please add retry coverage before merging.', event: 'REQUEST_CHANGES' },
-    { body: 'Keep this feedback until the worker is available.', event: 'REQUEST_CHANGES' },
+    { body: 'Thanks for adding the API coverage.', event: 'COMMENT', head_sha: headSHA },
+    { body: 'Please add retry coverage before merging.', event: 'REQUEST_CHANGES', head_sha: headSHA },
+    { body: 'Keep this feedback until the worker is available.', event: 'REQUEST_CHANGES', head_sha: headSHA },
+    { body: 'This review targets a head that has moved.', event: 'COMMENT', head_sha: headSHA },
   ]);
   // #43 was the last pull request selected, so returning to the queue reviews that one.
   expect(writes).toEqual([
     `POST /api/v1/projects/${projectID}/issues/51/comments`, `PATCH /api/v1/projects/${projectID}/issues/51`,
-    `PATCH /api/v1/projects/${projectID}/issues/51`, ...Array(3).fill(`POST /api/v1/projects/${projectID}/pull-requests/43/reviews`),
+    `PATCH /api/v1/projects/${projectID}/issues/51`, ...Array(4).fill(`POST /api/v1/projects/${projectID}/pull-requests/43/reviews`),
   ]);
   await detailTabs.getByRole('button', { name: 'Code changes' }).click();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -382,6 +407,9 @@ test('Reviews syncs provider queues and submits GitHub PR reviews', async ({ pag
   await expect(page.locator('.reviews-detail-heading')).toContainText('#42 Improve agent review flow');
   const codeChangesTab = detailTabs.getByRole('button', { name: 'Code changes' });
   const conversationsTab = detailTabs.getByRole('button', { name: 'Conversations' });
+  // #1060: a review is bound to the head whose diff was viewed for this pull request, so read #42's diff first.
+  await codeChangesTab.click();
+  await expect(page.locator('.reviews-pr-diff .view-lines')).toContainText('+return retry(ctx)');
   await codeChangesTab.focus();
   await page.keyboard.press('Tab');
   await expect(conversationsTab).toBeFocused();
@@ -395,8 +423,8 @@ test('Reviews syncs provider queues and submits GitHub PR reviews', async ({ pag
   await expect(mobileComment).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('status')).toHaveText('Comment submitted to GitHub and attached to the agent run.');
-  expect(submittedReviews).toHaveLength(4);
-  expect(submittedReviews.at(-1)).toEqual({ body: 'Keyboard feedback from the phone layout.', event: 'COMMENT' });
+  expect(submittedReviews).toHaveLength(5);
+  expect(submittedReviews.at(-1)).toEqual({ body: 'Keyboard feedback from the phone layout.', event: 'COMMENT', head_sha: headSHA });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 

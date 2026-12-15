@@ -130,17 +130,17 @@ func (store *agentRunStore) pullRequestStatus(w http.ResponseWriter, r *http.Req
 		http.Error(w, "GitHub reviews are unavailable", http.StatusBadGateway)
 		return
 	}
-	stage := humanReviewStage(item, pull.Head.SHA, reviews)
+	stage := humanReviewStage(item, pull.Head.SHA, reviews, store.registry.runtimeActors(r.Context()))
 	writeJSON(w, http.StatusOK, pullRequestStatus{Number: pull.Number, URL: pull.HTMLURL, State: pull.State,
 		Merged: pull.MergedAt != nil, HeadSHA: pull.Head.SHA, ReviewStage: stage,
 		MergeBlockedByReview: outstandingChangeRequest(reviews) != "", Checks: checks, Reviews: reviews})
 }
 
-func humanReviewStage(item agentRun, headSHA string, reviews []gitHubReview) string {
+func humanReviewStage(item agentRun, headSHA string, reviews []gitHubReview, actors runtimeActors) string {
 	var latestImportedRequest gitHubReview
 	var latestRequest gitHubReview
 	for _, review := range reviews {
-		if review.State != "CHANGES_REQUESTED" || !trustedGitHubAuthor(review.AuthorAssociation) {
+		if review.State != "CHANGES_REQUESTED" || !actors.humanFeedbackAuthor(review.User.Login, review.AuthorAssociation) {
 			continue
 		}
 		if latestRequest.ID == 0 || laterGitHubReview(review, latestRequest) {
@@ -158,7 +158,7 @@ func humanReviewStage(item agentRun, headSHA string, reviews []gitHubReview) str
 		var latestCurrentApproval gitHubReview
 		hasOutstandingRequest := false
 		for _, review := range latestPullRequestDecisions(reviews) {
-			if !trustedGitHubAuthor(review.AuthorAssociation) {
+			if !actors.humanFeedbackAuthor(review.User.Login, review.AuthorAssociation) {
 				continue
 			}
 			if review.State == "CHANGES_REQUESTED" {
@@ -179,7 +179,7 @@ func humanReviewStage(item agentRun, headSHA string, reviews []gitHubReview) str
 	requestOnCurrentHead := false
 	importedRequestOnCurrentHead := false
 	for _, review := range reviews {
-		if review.State != "CHANGES_REQUESTED" || !trustedGitHubAuthor(review.AuthorAssociation) {
+		if review.State != "CHANGES_REQUESTED" || !actors.humanFeedbackAuthor(review.User.Login, review.AuthorAssociation) {
 			continue
 		}
 		if review.CommitID == headSHA {
@@ -244,13 +244,14 @@ func (store *agentRunStore) syncReviews(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "GitHub reviews are unavailable", http.StatusBadGateway)
 		return
 	}
+	actors := store.registry.runtimeActors(r.Context())
 	if item.GraphID != "" && store.graphs != nil {
-		store.syncGraphReviews(w, r, item, owner, repository, reviews)
+		store.syncGraphReviews(w, r, actors, item, owner, repository, reviews)
 		return
 	}
 	pending := slices.DeleteFunc(reviews, func(review gitHubReview) bool {
 		return review.ID <= item.ImportedReviewID || review.State != "CHANGES_REQUESTED" ||
-			strings.TrimSpace(review.Body) == "" || !trustedGitHubAuthor(review.AuthorAssociation)
+			strings.TrimSpace(review.Body) == "" || !actors.humanFeedbackAuthor(review.User.Login, review.AuthorAssociation)
 	})
 	importedCount := 0
 	for index, review := range pending {
@@ -277,7 +278,8 @@ func (store *agentRunStore) syncReviews(w http.ResponseWriter, r *http.Request) 
 // syncGraphReviews admits a WorkGraph run's GitHub reviews through the same admission a webhook delivery uses, so a
 // change request reaches the graph's producers (#272) instead of re-running the integration run on its own.
 func (store *agentRunStore) syncGraphReviews(
-	w http.ResponseWriter, r *http.Request, item agentRun, owner, repository string, reviews []gitHubReview,
+	w http.ResponseWriter, r *http.Request, actors runtimeActors, item agentRun, owner, repository string,
+	reviews []gitHubReview,
 ) {
 	pull, err := store.registry.github.pullRequest(r.Context(), owner, repository, item.PullRequestNumber)
 	if err != nil {
@@ -290,7 +292,7 @@ func (store *agentRunStore) syncGraphReviews(
 		if review.State != "CHANGES_REQUESTED" {
 			continue
 		}
-		outcome, status := store.admitPullRequestReview(accessFor(r), item.ID, pull.Head.Ref, open, review)
+		outcome, status := store.admitPullRequestReview(accessFor(r), actors, item.ID, pull.Head.Ref, open, review)
 		if status != 0 {
 			http.Error(w, outcome, status)
 			return

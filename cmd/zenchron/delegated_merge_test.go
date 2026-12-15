@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -142,6 +143,8 @@ func TestDelegatedMergeThroughTheEndpointIsAudited(t *testing.T) {
 				_, _ = w.Write([]byte(`{"allow_squash_merge":true}`))
 			case base + "/collaborators/" + localOperator + "/permission", base + "/collaborators/local%20operator/permission":
 				_, _ = w.Write([]byte(`{"permission":"write"}`))
+			case "/user":
+				_, _ = w.Write([]byte(`{"login":"maya-operator"}`))
 			case base + "/pulls/23/merge":
 				merged++
 				_, _ = w.Write([]byte(`{"sha":"` + commit(6) + `","merged":true,"message":"merged"}`))
@@ -152,6 +155,7 @@ func TestDelegatedMergeThroughTheEndpointIsAudited(t *testing.T) {
 		}))
 		registry := harness.store.registry
 		registry.github.apiURL, registry.github.client, registry.github.token = provider.URL, provider.Client(), "token"
+		registry.actionAuditPath = filepath.Join(t.TempDir(), gitHubActionAuditFile)
 		request := httptest.NewRequest(http.MethodPost, "/api/v1/projects/"+testProjectID+"/pull-requests/23/merge",
 			strings.NewReader(`{"head_sha":"`+commit(4)+`","as_delegate":"`+delegate+`"}`))
 		request.RemoteAddr = "127.0.0.1:1234"

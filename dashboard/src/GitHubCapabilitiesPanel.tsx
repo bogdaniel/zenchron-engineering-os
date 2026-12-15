@@ -78,7 +78,8 @@ function IdentitySection({ identity }: { identity: Identity }) {
         {identity.settings_url && <> · <SettingsLink url={identity.settings_url} /></>}</dd></div>
     </dl>
     <CapabilityList capabilities={identity.capabilities}
-      label={identity.role === 'engineering' ? 'GitHub capabilities' : `${title} GitHub App permissions`} />
+      label={identity.role === 'engineering' ? 'GitHub capabilities' : `${title} GitHub App permissions`}
+      unconfigured={identity.role !== 'engineering' && identity.state === 'unconfigured'} />
     {identity.repositories.length > 0 && <details className="github-identity-repositories">
       <summary>Accessible repositories ({identity.repositories.length}{identity.repositories_complete ? '' : ', first 1,000 only'})</summary>
       <ul aria-label={`Repositories the ${identity.role} identity reaches`}>
@@ -97,13 +98,18 @@ function IdentitySection({ identity }: { identity: Identity }) {
   </section>;
 }
 
-function CapabilityList({ capabilities, label }: { capabilities: Capability[]; label: string }) {
+/** An unconfigured review or integration role lists what it would need as not configured, not as missing access;
+ * engineering keeps its unknown state and reason (#720). */
+function CapabilityList({ capabilities, label, unconfigured = false }:
+  { capabilities: Capability[]; label: string; unconfigured?: boolean }) {
   return <ul className="github-capabilities" aria-label={label}>
     {capabilities.map((capability) => <li key={capability.key}>
       <div><b>{capability.label}</b><small>Needs {capability.permission.replaceAll('_', ' ')}: {capability.required}
         {capability.granted ? ` · granted: ${capability.granted}` : ''}</small></div>
-      <Badge color={stateColor[capability.state]} variant="light">{capability.state}</Badge>
-      {capability.state !== 'verified' && <p>{capability.detail}</p>}
+      {unconfigured
+        ? <Badge color="yellow" variant="light">not configured</Badge>
+        : <Badge color={stateColor[capability.state]} variant="light">{capability.state}</Badge>}
+      {!unconfigured && capability.state !== 'verified' && <p>{capability.detail}</p>}
     </li>)}
   </ul>;
 }

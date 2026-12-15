@@ -178,7 +178,7 @@ func routeChangeRequest(t *testing.T, harness *graphHarness, runID, branch strin
 	if err := json.Unmarshal([]byte(reviewEvent{id: id, body: body, branch: branch}.json(run)), &event); err != nil {
 		t.Fatal(err)
 	}
-	if outcome, _ := harness.store.applyReviewEvent(requestAccess{}, event); !strings.HasPrefix(outcome, "finding routed") {
+	if outcome, _ := harness.store.applyReviewEvent(requestAccess{}, runtimeActors{}, event); !strings.HasPrefix(outcome, "finding routed") {
 		t.Fatalf("change request %d outcome = %q", id, outcome)
 	}
 }

@@ -190,7 +190,36 @@ func (auth *gitHubAppAuth) accessToken(ctx context.Context, client gitHubClient)
 	return auth.token, nil
 }
 
-// signedJWT loads the key once and signs a fresh App JWT; the caller holds auth.mu.
+// actorLogin names the GitHub account this client writes as: the personal token's owner, which takes precedence as in
+// requestBytes, or else the App's bot account.
+func (client gitHubClient) actorLogin(ctx context.Context) (string, error) {
+	if client.token == "" && client.appAuth != nil {
+		identity, err := client.appAuth.identity(ctx, client)
+		if err != nil {
+			return "", err
+		}
+		return identity.actorLogin(), nil
+	}
+	body, err := client.requestBytes(ctx, http.MethodGet, "/user", "application/vnd.github+json", nil, nil)
+	if err != nil {
+		return "", fmt.Errorf("read the GitHub token owner: %w", err)
+	}
+	var user struct {
+		Login string `json:"login"`
+	}
+	if err := json.Unmarshal(body, &user); err != nil || user.Login == "" {
+		return "", fmt.Errorf("GitHub returned an unreadable token owner")
+	}
+	return user.Login, nil
+}
+
+// authoredBy reports whether this client's own account opened pull; an unknown account counts as someone else.
+func (client gitHubClient) authoredBy(ctx context.Context, pull gitHubPullRequest) bool {
+	login, err := client.actorLogin(ctx)
+	return err == nil && strings.EqualFold(login, pull.User.Login)
+}
+
+// signedJWT loads the private key once and signs a fresh App JWT; the caller holds auth.mu.
 func (auth *gitHubAppAuth) signedJWT() (string, error) {
 	if auth.privateKey == nil {
 		key, err := loadGitHubAppPrivateKey(auth.privateKeyPath)

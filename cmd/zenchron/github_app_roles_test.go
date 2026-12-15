@@ -191,3 +191,42 @@ func TestGitHubAppRolesRefuseSharedAppOrKey(t *testing.T) {
 		t.Fatalf("engineering alone refused: %v", err)
 	}
 }
+
+// An App's actor login comes from the cached identity read: one GET /app serves repeated lookups, and the token lock is
+// never held while GitHub answers.
+func TestActorLoginReusesTheIdentityCacheWithoutHoldingTheTokenLock(t *testing.T) {
+	auth := &gitHubAppAuth{appID: "123", installationID: "456", privateKeyPath: writeRoleTestKey(t)}
+	appReads, lockedDuringRead := 0, false
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/app/installations/456/access_tokens" {
+			if !auth.mu.TryLock() {
+				lockedDuringRead = true
+			} else {
+				auth.mu.Unlock()
+			}
+		}
+		switch r.URL.Path {
+		case "/app":
+			appReads++
+			_, _ = w.Write([]byte(`{"id":123,"slug":"zenchron-review"}`))
+		case "/app/installations/456/access_tokens":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"token":"ghs_test","expires_at":"` + time.Now().Add(time.Hour).UTC().Format(time.RFC3339) + `"}`))
+		case "/installation/repositories":
+			_, _ = w.Write([]byte(`{"total_count":0,"repositories":[]}`))
+		default:
+			t.Errorf("unexpected GitHub request %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(provider.Close)
+	client := gitHubClient{apiURL: provider.URL, client: provider.Client(), appAuth: auth}
+	for range 2 {
+		if login, err := client.actorLogin(t.Context()); err != nil || login != "zenchron-review[bot]" {
+			t.Fatalf("actor login = %q %v", login, err)
+		}
+	}
+	if appReads != 1 || lockedDuringRead {
+		t.Fatalf("GET /app read %d times, token lock held during a read: %v", appReads, lockedDuringRead)
+	}
+}

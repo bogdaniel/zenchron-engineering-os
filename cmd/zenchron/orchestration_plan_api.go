@@ -365,7 +365,7 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	// #720: a delivery that GitHub verifiably cannot publish, merge or verify is refused before any work is dispatched.
-	if missing := store.runs.registry.github.dispatchPreflight(r.Context()); missing != "" {
+	if missing := store.runs.registry.dispatchPreflight(r.Context()); missing != "" {
 		http.Error(w, "this plan cannot be delivered: "+missing, http.StatusConflict)
 		return
 	}

@@ -9,13 +9,15 @@ import (
 // objectiveDelivery records the governed merge that delivered an item's current scope (#721). It is separate from
 // Acceptance: delivery is a fact Zenchron observed, acceptance is a person's decision.
 type objectiveDelivery struct {
-	RunID          string    `json:"run_id"`
-	GraphID        string    `json:"graph_id"`
-	PullRequestURL string    `json:"pull_request_url"`
-	MergeCommit    string    `json:"merge_commit"`
-	MergedBy       string    `json:"merged_by"`
-	MergedAt       time.Time `json:"merged_at"`
-	RecordedAt     time.Time `json:"recorded_at"`
+	RunID          string `json:"run_id"`
+	GraphID        string `json:"graph_id"`
+	PullRequestURL string `json:"pull_request_url"`
+	MergeCommit    string `json:"merge_commit"`
+	MergedBy       string `json:"merged_by"`
+	// MergedAs is the GitHub identity that performed the merge; deliveries recorded before identities have none.
+	MergedAs   *gitHubActionActor `json:"merged_as,omitempty"`
+	MergedAt   time.Time          `json:"merged_at"`
+	RecordedAt time.Time          `json:"recorded_at"`
 }
 
 type mergedCandidate struct {
@@ -104,6 +106,9 @@ func (store *objectiveStore) markDelivered() {
 		item.Delivery = &objectiveDelivery{RunID: candidate.run.ID, GraphID: candidate.run.GraphID,
 			PullRequestURL: candidate.run.PullRequestURL, MergeCommit: audit.MergeCommit, MergedBy: audit.By,
 			MergedAt: audit.At, RecordedAt: now}
+		if audit.Role != "" {
+			item.Delivery.MergedAs = &gitHubActionActor{Role: audit.Role, ActorLogin: audit.ActorLogin}
+		}
 		// The merge is recorded either way; an item with an open descendant stays in progress until it closes (#624).
 		if store.openDescendantLocked(item.ID, 0) == "" {
 			item.Status, item.Progress = "completed", 100
@@ -123,15 +128,18 @@ func (store *objectiveStore) markDelivered() {
 	}
 }
 
-// recordGovernedMerge stores the audit of a merge Zenchron performed for a pull request it published, then reconciles
-// the delivery of the item it belongs to. Failures are logged: the merge on GitHub already happened, and the
-// background reconciliation retries the delivery once the audit is stored.
+// recordGovernedMerge stores the audit of a merge Zenchron performed for a pull request it published, naming the GitHub
+// identity from audit, then reconciles the delivery of the item it belongs to. Failures are logged: the merge on GitHub
+// already happened, and the background reconciliation retries the delivery once the audit is stored. Every merge,
+// published by Zenchron or not, is already in the GitHub action audit.
 func (registry *workerRegistry) recordGovernedMerge(repository string, number int, operator string, grant *deliveryDelegation,
-	delegated agentRun, head, mergeCommit string, passedChecks []string) {
+	delegated agentRun, head, mergeCommit string, passedChecks []string, audit gitHubActionAudit) {
 	if registry.runs == nil {
 		return
 	}
-	run, record := delegated, mergeRecord{By: operator, HeadSHA: head, MergeCommit: mergeCommit, Checks: passedChecks, At: time.Now().UTC()}
+	run, record := delegated, mergeRecord{By: operator, HeadSHA: head, MergeCommit: mergeCommit, Checks: passedChecks,
+		At: time.Now().UTC(), Role: audit.Role, ActorLogin: audit.ActorLogin, InstallationID: audit.InstallationID,
+		Authorization: audit.Authorization, Outcome: audit.Outcome}
 	if grant != nil {
 		record.By, record.DelegatedBy, record.GrantProduct = "delegate:"+grant.Delegate, grant.DelegatedBy, delegated.ProjectID
 	} else {

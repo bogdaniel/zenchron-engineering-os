@@ -9,7 +9,8 @@ acceptance, which stays a separate, person-only record.
 ```mermaid
 flowchart LR
   Operator[Operator or delegate] -->|"POST /api/v1/projects/{id}/pull-requests/{number}/merge"| Merge[github_merge.go]
-  Merge -->|gates: review, verification, exact-head CI, approval or delegation| GitHub[GitHub merge API]
+  Merge -->|gates: review, verification, exact-head CI, approval or delegation; through the merge-bound GitHub identity| GitHub[GitHub merge API]
+  Merge -->|every attempt| ActionAudit[(github-actions.audit.jsonl)]
   GitHub -->|merge commit| Record[recordGovernedMerge]
   Record -->|merge_audit on the published run| Runs[(agent-runs.json)]
   Record --> Reconcile[reconcileDeliveries]
@@ -25,9 +26,11 @@ flowchart LR
 
 - Every merge Zenchron performs for a pull request it published records `merge_audit` on that run: `by` is the
   delegate (`delegate:<name>`, with `delegated_by`) or the signed-in operator, plus the candidate, head and merge
-  commit, and the CI checks that passed under a delegation.
+  commit, the CI checks that passed under a delegation, and the GitHub identity that merged (`role`, `actor_login`,
+  `installation_id`, `authorization`, `outcome`; see [GitHub identities](github-identities.md)).
 - `reconcileDeliveries` then marks the run's WorkGraph objective `completed` with a `delivery` record: run, graph,
-  pull request URL, merge commit, who merged, when it merged and when it was recorded. It runs right after the merge
+  pull request URL, merge commit, who merged, the GitHub identity it merged as (`merged_as`, absent for merges
+  recorded before identities), when it merged and when it was recorded. It runs right after the merge
   and in the control plane's background loop, so a merge whose reconciliation was interrupted is recorded after a
   restart.
 - It is idempotent: an item that already records a delivery is never changed again, so a person who reopens delivered

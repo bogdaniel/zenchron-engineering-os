@@ -1,0 +1,283 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"mime"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// legacyEngineeringBinding names a review or merge through the engineering identity while its own role is not
+// configured. It keeps existing installations working, is shown in every response and audit record, and never approves.
+const legacyEngineeringBinding = "engineering (legacy)"
+
+// gitHubBinding is the GitHub identity an operation is performed as, decided from configuration and never on failure.
+type gitHubBinding struct {
+	role   string
+	client gitHubClient
+}
+
+func (binding gitHubBinding) legacy() bool { return binding.role == legacyEngineeringBinding }
+
+// bindingFor is role's identity whenever any of its settings exists, so a broken identity refuses instead of acting as
+// engineering; only an unconfigured role uses the legacy engineering binding.
+func (registry *workerRegistry) bindingFor(role gitHubRole) gitHubBinding {
+	if client := registry.gitHubFor(role); role != gitHubRoleEngineering && client.appAuth != nil {
+		return gitHubBinding{role: string(role), client: client}
+	}
+	return gitHubBinding{role: legacyEngineeringBinding, client: registry.github}
+}
+
+type reviewPublication struct {
+	owner, repository string
+	number            int
+	body, event, head string
+	operator          string
+	binding           gitHubBinding
+	audit             gitHubActionAudit
+}
+
+func (registry *workerRegistry) reviewGitHubPullRequest(w http.ResponseWriter, r *http.Request) {
+	if !localOrAuthorizedClient(r) {
+		http.Error(w, "GitHub reviews are available only from a local client", http.StatusForbidden)
+		return
+	}
+	owner, repository, ok := registry.projectRepository(w, r)
+	if !ok {
+		return
+	}
+	review, ok := parseReviewPublication(w, r)
+	if !ok {
+		return
+	}
+	review.owner, review.repository, review.binding = owner, repository, registry.bindingFor(gitHubRoleReview)
+	review.audit = review.binding.audit(review.operator, "pull_request_review:"+review.event, owner+"/"+repository,
+		review.number, review.head)
+	review.audit.Authorization = "signed-in operator session; exact reviewed head"
+	if review.operator == "" {
+		review.audit.Authorization = "no operator session; exact reviewed head"
+	}
+	// Only an approval needs to know who approves, for the producer/reviewer conflict check; comments and change
+	// requests without a session keep working as before identities were bound, and are audited without an actor.
+	if review.operator == "" && review.event == "APPROVE" {
+		registry.refuseGitHubAction(w, &review.audit, http.StatusForbidden, "sign in with GitHub before approving a review")
+		return
+	}
+	if review.event == "APPROVE" && review.binding.legacy() {
+		registry.refuseGitHubAction(w, &review.audit, http.StatusConflict,
+			"APPROVE is published only through a configured review GitHub App; configure the review identity first")
+		return
+	}
+	if !review.binding.client.authConfigured() {
+		registry.refuseGitHubAction(w, &review.audit, http.StatusServiceUnavailable,
+			"the "+review.binding.role+" GitHub identity is not configured; review was not submitted")
+		return
+	}
+	registry.publishReview(w, r, &review)
+}
+
+// parseReviewPublication reads the review request; it answers malformed input itself.
+func parseReviewPublication(w http.ResponseWriter, r *http.Request) (reviewPublication, bool) {
+	number, err := strconv.Atoi(r.PathValue("number"))
+	if err != nil || number < 1 {
+		http.Error(w, "pull request number is invalid", http.StatusBadRequest)
+		return reviewPublication{}, false
+	}
+	var input struct {
+		Body    string `json:"body"`
+		Event   string `json:"event"`
+		HeadSHA string `json:"head_sha"`
+	}
+	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || contentType != "application/json" {
+		http.Error(w, "review request must use application/json", http.StatusUnsupportedMediaType)
+		return reviewPublication{}, false
+	}
+	if !decodeJSONBody(w, r, &input) {
+		return reviewPublication{}, false
+	}
+	input.Body = strings.TrimSpace(input.Body)
+	if input.Body == "" || len(input.Body) > 1000 {
+		http.Error(w, "review body must be between 1 and 1000 bytes", http.StatusBadRequest)
+		return reviewPublication{}, false
+	}
+	if input.Event != "COMMENT" && input.Event != "REQUEST_CHANGES" && input.Event != "APPROVE" {
+		http.Error(w, "review event must be COMMENT, REQUEST_CHANGES or APPROVE", http.StatusBadRequest)
+		return reviewPublication{}, false
+	}
+	input.HeadSHA = strings.ToLower(strings.TrimSpace(input.HeadSHA))
+	if !fullGitSHA(input.HeadSHA) {
+		http.Error(w, "head_sha must be the full reviewed pull request head SHA; reload the dashboard and review again",
+			http.StatusBadRequest)
+		return reviewPublication{}, false
+	}
+	return reviewPublication{number: number, body: input.Body, event: input.Event, head: input.HeadSHA,
+		operator: accessFor(r).user}, true
+}
+
+// publishReview checks the bound identity, the exact head and every producer/reviewer conflict, then publishes once
+// through the bound identity. Nothing is ever sent through another identity.
+func (registry *workerRegistry) publishReview(w http.ResponseWriter, r *http.Request, review *reviewPublication) {
+	client := review.binding.client
+	actor, err := client.actorLogin(r.Context())
+	if err != nil && !review.binding.legacy() {
+		registry.refuseGitHubAction(w, &review.audit, http.StatusServiceUnavailable,
+			"the review GitHub identity is unavailable; nothing was published through another identity")
+		return
+	}
+	review.audit.ActorLogin = actor
+	pull, err := client.pullRequest(r.Context(), review.owner, review.repository, review.number)
+	if err != nil {
+		review.audit.Outcome, review.audit.Reason = gitHubActionFailed, "pull request details are unavailable"
+		registry.auditOrLog(review.audit)
+		http.Error(w, "GitHub pull request details are unavailable; review was not submitted", http.StatusBadGateway)
+		return
+	}
+	if !strings.EqualFold(pull.Head.SHA, review.head) {
+		registry.refuseGitHubAction(w, &review.audit, http.StatusConflict,
+			"pull request head changed; refresh and review the current revision; review was not submitted")
+		return
+	}
+	run := registry.reviewedRun(review.owner, review.repository, pull.Number)
+	if status, conflict := registry.reviewConflict(r.Context(), review, actor, pull, run); conflict != "" {
+		registry.refuseGitHubAction(w, &review.audit, status, conflict)
+		return
+	}
+	review.audit.Outcome = gitHubActionUnknown
+	if err := registry.appendGitHubActionAudit(review.audit); err != nil {
+		log.Printf("GitHub review could not be audited before publication: %v", err)
+		http.Error(w, "the GitHub action audit is unavailable; review was not submitted", http.StatusServiceUnavailable)
+		return
+	}
+	publishedAs, ok := registry.submitBoundReview(w, r, review, pull)
+	if !ok {
+		return
+	}
+	registry.answerPublishedReview(w, r, review, run, publishedAs, actor)
+}
+
+// reviewedRun is the run that published the pull request, if Zenchron published it.
+func (registry *workerRegistry) reviewedRun(owner, repository string, number int) *agentRun {
+	if registry.runs == nil {
+		return nil
+	}
+	runID, found := registry.runs.findByPullRequest("github.com/"+owner+"/"+repository, number)
+	if !found {
+		return nil
+	}
+	run, found := registry.runs.get(runID)
+	if !found {
+		return nil
+	}
+	return &run
+}
+
+// reviewConflict names why the bound identity or operator may not review this candidate. A configured review identity
+// may not review a pull request it or the engineering identity authored, and is never the engineering identity; an
+// operator may not approve a candidate they started or authorized for publication.
+func (registry *workerRegistry) reviewConflict(
+	ctx context.Context, review *reviewPublication, actor string, pull gitHubPullRequest, run *agentRun,
+) (int, string) {
+	if review.event == "APPROVE" && run != nil && producedBy(*run, review.head, review.operator) {
+		return http.StatusConflict, "you started or authorized publication of this candidate; another person must approve it"
+	}
+	if review.binding.legacy() {
+		return 0, ""
+	}
+	if strings.EqualFold(actor, pull.User.Login) {
+		return http.StatusConflict, "the review GitHub identity authored this pull request and cannot review it"
+	}
+	if !registry.github.authConfigured() {
+		return 0, ""
+	}
+	engineering, err := registry.github.actorLogin(ctx)
+	if err != nil {
+		return http.StatusServiceUnavailable,
+			"the engineering GitHub identity could not be confirmed distinct from the review identity; review was not submitted"
+	}
+	if strings.EqualFold(engineering, actor) {
+		return http.StatusConflict, "the review and engineering GitHub identities are the same account; review was not submitted"
+	}
+	return 0, ""
+}
+
+// producedBy reports whether operator started run or authorized publishing its candidate head.
+func producedBy(run agentRun, head, operator string) bool {
+	if strings.EqualFold(run.CreatedBy, operator) {
+		return true
+	}
+	return slices.ContainsFunc(run.PublicationAuthorizations, func(authorization publicationAuthorization) bool {
+		return strings.EqualFold(authorization.CommitSHA, head) &&
+			(strings.EqualFold(authorization.By, operator) || strings.EqualFold(authorization.DelegatedBy, operator))
+	})
+}
+
+// submitBoundReview publishes the review and audits the result. Only the legacy binding records a change request on its
+// own pull request as a comment, as GitHub requires; a configured review identity never reaches that case.
+func (registry *workerRegistry) submitBoundReview(
+	w http.ResponseWriter, r *http.Request, review *reviewPublication, pull gitHubPullRequest,
+) (string, bool) {
+	client, publishedAs := review.binding.client, review.event
+	objectID, err := client.submitPullRequestReview(r.Context(), review.owner, review.repository, review.number,
+		review.head, review.body, review.event)
+	if errors.Is(err, errGitHubUnprocessableEntity) && review.event == "REQUEST_CHANGES" && review.binding.legacy() &&
+		client.authoredBy(r.Context(), pull) {
+		review.audit.Reason = "GitHub refuses change requests from the pull request author; recorded as a comment"
+		publishedAs, review.audit.Operation = "COMMENT", "pull_request_review:COMMENT"
+		objectID, err = client.submitPullRequestReview(r.Context(), review.owner, review.repository, review.number,
+			review.head, review.body, "COMMENT")
+	}
+	review.audit.Outcome, review.audit.ObjectID = gitHubActionSucceeded, objectID
+	var answered gitHubHTTPError
+	switch {
+	case errors.As(err, &answered) || errors.Is(err, errGitHubUnprocessableEntity):
+		review.audit.Outcome = gitHubActionFailed
+	case err != nil:
+		review.audit.Outcome = gitHubActionUnknown
+	}
+	registry.auditOrLog(review.audit)
+	switch {
+	case errors.Is(err, errGitHubUnprocessableEntity):
+		http.Error(w, "GitHub rejected this review (HTTP 422); check the pull request state and reviewer permissions",
+			http.StatusBadGateway)
+		return "", false
+	case err != nil:
+		http.Error(w, "GitHub could not submit this review; verify token permissions and provider access", http.StatusBadGateway)
+		return "", false
+	}
+	return publishedAs, true
+}
+
+// answerPublishedReview links the published review to the run that produced the pull request and answers.
+func (registry *workerRegistry) answerPublishedReview(
+	w http.ResponseWriter, r *http.Request, review *reviewPublication, run *agentRun, publishedAs, actor string,
+) {
+	result := struct {
+		Status            string            `json:"status"`
+		HeadSHA           string            `json:"head_sha"`
+		PublishedAs       string            `json:"published_as"`
+		PublishedBy       gitHubActionActor `json:"published_by"`
+		AgentRunLinked    bool              `json:"agent_run_linked"`
+		AgentRunQueued    bool              `json:"agent_run_queued"`
+		FeedbackSyncError string            `json:"feedback_sync_error,omitempty"`
+	}{Status: "submitted", HeadSHA: review.head, PublishedAs: publishedAs, PublishedBy: gitHubActionActor{review.binding.role, actor}}
+	if run == nil {
+		writeJSON(w, http.StatusOK, result)
+		return
+	}
+	// #232: approval text is recorded on the run, never as a change request.
+	updated, status, message := registry.runs.recordReview(
+		accessFor(r), run.ID, r.PathValue("id"), review.head, review.body, review.event == "REQUEST_CHANGES", false,
+	)
+	if status == 0 {
+		result.AgentRunLinked = true
+		result.AgentRunQueued = updated.Status == "queued"
+	} else if status != http.StatusNotFound {
+		result.FeedbackSyncError = message
+	}
+	writeJSON(w, http.StatusOK, result)
+}

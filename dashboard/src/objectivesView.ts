@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
+import { gitHubActorSchema } from './gitHubIdentity';
 import { loadProducts, workflowHistorySchema } from './productEditor';
 import { loadWorkflows } from './workflowModel';
 
@@ -54,7 +55,7 @@ const objectiveSchema = z.object({
     verdicts: z.array(z.object({ criterion: z.string(), met: z.boolean(), evidence: z.string() })).default([]),
   })).default([]),
   delivery: z.object({ run_id: z.string(), graph_id: z.string(), pull_request_url: z.string(), merge_commit: z.string(),
-    merged_by: z.string(), merged_at: z.string(), recorded_at: z.string() }).optional(),
+    merged_by: z.string(), merged_as: gitHubActorSchema.optional(), merged_at: z.string(), recorded_at: z.string() }).optional(),
   acceptance: z.object({ accepted_by: z.string(), accepted_at: z.string(), revision: z.number(), evidence: z.string(),
     basis: z.enum(['work_graphs', 'attestation']).default('attestation'),
     graph_ids: z.array(z.string()).default([]) }).optional(),

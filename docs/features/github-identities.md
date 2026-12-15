@@ -1,12 +1,14 @@
 # GitHub identities
 
 The control plane can hold three purpose-specific GitHub App identities: **engineering** publishes pull requests and
-synchronizes issues, **review** will publish reviews, and **integration** will merge exact, governed candidates. Each
+synchronizes issues, **review** publishes reviews, and **integration** merges exact, governed candidates. Each
 role is its own GitHub App, with its own installation, key and token cache. The control plane refuses to start when a
 role is partially configured or two roles share an App, installation or key. The Integrations page reports each
-identity's actor, permissions, reachable repositories and unreachable projects. This document covers slices S2 and S3:
-configuration, separation and reporting. Review publication (S4) and merges (S6) still use the engineering identity.
-Binding them to the review and integration identities, and the GitHub action audit, are outstanding.
+identity's actor, permissions, reachable repositories and unreachable projects. Review publication is bound to the
+review identity, refuses producer/reviewer conflicts and is audited in `github-actions.audit.jsonl`; Zenchron's own
+App identities are never admitted as feedback or human approval. Governed and delegated merges are bound to the
+integration identity in the same way, and every merge attempt is audited. This document covers slices S2, S3, S4 and
+S6; automated verdict publication (S5) is outstanding.
 
 ## Feature diagram
 
@@ -26,6 +28,25 @@ flowchart LR
   Report -->|registered project remotes| Unreachable[unreachable projects]
   Supervisor[managed_process.go managedWorkerEnvironment] -->|strips every ZENCHRON_GITHUB_ variable| Worker[zenchron-worker]
   Worker -->|key paths denied to the sandbox| Sandbox[provider sandbox]
+  Reviews[Reviews page: reviewsView.ts] -->|POST /api/v1/projects/ID/pull-requests/N/reviews with head_sha, signed-in operator for APPROVE| Publish[github_review_publication.go]
+  Publish -->|review role configured| ReviewApp[githubReview: actor from cached GET /app]
+  Publish -->|review role unconfigured: COMMENT or REQUEST_CHANGES only| Legacy[github: engineering legacy binding]
+  Publish -->|APPROVE without session or review App, unavailable identity, moved head, conflict| Refused[403, 409 or 503, nothing sent]
+  ReviewApp -->|POST /repos/O/R/pulls/N/reviews commit_id = head_sha| GitHub[(GitHub)]
+  Legacy -->|POST /repos/O/R/pulls/N/reviews commit_id = head_sha| GitHub
+  Publish -->|unknown before the POST, then the outcome, refusals too| Audit[(github-actions.audit.jsonl)]
+  Webhook[POST /api/v1/github/webhook, sync-reviews, merge, PR status] -->|runtimeActors: every configured App actor| Actors[github_runtime_actors.go]
+  Actors -->|own identity: never feedback or human approval| Admission[admitPullRequestReview, applyReviewCommentEvent, syncReviews, humanReviewStage, currentHumanApproval]
+  MergeUI[Reviews page: Merge to protected branch] -->|POST /api/v1/projects/ID/pull-requests/N/merge with head_sha, as_delegate optional, signed-in operator| Merge[github_merge.go, github_merge_identity.go]
+  Merge -->|integration role configured| IntegrationApp[githubIntegration: actor from cached GET /app]
+  Merge -->|integration role unconfigured| LegacyMerge[github: engineering legacy binding]
+  Merge -->|no session, unavailable identity, author or review or engineering account, stale head, missing approval or grant| MergeRefused[403, 409 or 503, nothing sent]
+  IntegrationApp -->|GET pull, check-runs, status, reviews, collaborator permission, repository; PUT /repos/O/R/pulls/N/merge sha = head_sha| GitHub
+  LegacyMerge -->|same reads and PUT merge| GitHub
+  Merge -->|unknown before the PUT, then the outcome, refusals too, any pull request| Audit
+  Merge -->|recordGovernedMerge: merge_audit with role, actor_login, installation_id, authorization, outcome| Runs[(agent-runs.json)]
+  Runs -->|reconcileDeliveries: delivery.merged_as| Objectives[(objectives.json: Structure and delivery evidence)]
+  PlanApproval[POST /api/v1/objectives/ID/plans/REV/approve] -->|registry.dispatchPreflight: merge needs on the merge-bound identity| Preflight[github_capabilities.go]
 ```
 
 ## Behavior
@@ -81,11 +102,90 @@ flowchart LR
 - The Integrations page shows one section per identity. Each shows the role, actor, availability, each permission with
   its state, the accessible repositories (collapsible), the registered projects it cannot reach, any failure, and a
   fix with the role's configure command.
+- Actor logins: every App's actor login comes from one owner, the cached identity read (`GET /app`, 5 minutes or 30
+  seconds after a failure). No lock is held while GitHub answers. A personal token's owner is read with `GET /user`.
+- IDs: App and installation IDs are compared without leading zeros, so `0101` and `101` are the same App.
+  `configure` checks the merged roles, saved and new, before it copies a key, so a refused configuration leaves no key
+  in the managed home.
+- Review publication (`POST /api/v1/projects/{id}/pull-requests/{number}/reviews`):
+  - The binding is decided from configuration, never on failure. With any review setting present it is the review
+    identity; otherwise it is the engineering identity, shown as `engineering (legacy)`.
+  - A review identity that cannot be confirmed answers 503, and nothing is sent through another identity.
+  - `APPROVE` is published only through a configured review identity. The legacy binding refuses it with 409.
+  - A signed-in operator is required only for `APPROVE`, because the producer/reviewer conflict check needs to know who
+    approves; a sessionless approval gets 403 and the refusal is audited. `COMMENT` and `REQUEST_CHANGES` without a
+    session behave as before identities were bound (a missing token still answers 503) and are audited with an empty
+    `actor` and `authorization` "no operator session; exact reviewed head".
+  - Conflicts, with a review identity configured, answer 409: its actor authored the pull request, or it is the same
+    account as the engineering identity (an unconfirmable engineering identity answers 503). Under either binding, an
+    operator who started the run or authorized publishing the candidate head cannot approve it.
+  - The review is bound to the exact head (`commit_id`). Only the legacy binding records a self-authored change
+    request as a comment, as GitHub requires.
+  - The response's `published_by` names the role and actor login; the Reviews status line repeats it.
+- Governed merge (`POST /api/v1/projects/{id}/pull-requests/{number}/merge`, #389, and its delegated form, #632):
+  - The binding is decided from configuration, never on failure: the integration identity whenever any integration
+    setting exists, otherwise the engineering identity as `engineering (legacy)`.
+  - The whole decision goes through the bound identity: the pull request, its check runs and commit status, its
+    reviews, the merger's collaborator permission, the repository's merge methods, and the `PUT` merge with
+    `sha = head_sha`. Nothing is read or sent through another identity for the decision.
+  - An integration identity that cannot be confirmed (`GET /app` fails or names another App) answers 503 and no merge
+    is sent through any identity.
+  - With the integration identity bound, 409 refuses a pull request its actor authored, and an integration actor that
+    is the review or engineering account. A configured review or engineering identity that cannot be read answers 503,
+    because the accounts cannot be confirmed distinct.
+  - A signed-in operator is required. A process on the loopback port without a session, such as an agent, gets 403
+    and the refusal is audited.
+  - An approval authorizes only the exact head it was submitted on (`commit_id`), and only a trusted human's
+    approval counts; an approval by Zenchron's own review App never does (`currentHumanApproval`). A delegated merge
+    still requires the run's verified candidate to be the exact head.
+  - The response's `merged_by` names the role and actor login; the Reviews status line repeats it.
+  - Every attempt is audited in `github-actions.audit.jsonl` as operation `pull_request_merge`, including pull
+    requests Zenchron did not publish. `authorization` names the human approval review and its author, or the
+    delivery delegation and who granted it, plus the merger's permission. `object_id` is the merge commit. An
+    `unknown` record is written before the `PUT`; if it cannot be written, nothing is merged. A GitHub read that
+    fails is `failed`; a `PUT` GitHub answered with an error is `failed`; a `PUT` without a readable answer stays
+    `unknown`, to check on GitHub before retrying.
+  - For a pull request Zenchron published, the run's `merge_audit` gains `role`, `actor_login`,
+    `installation_id`, `authorization` and `outcome`, and the delivered item's `delivery` gains `merged_as`
+    (role and actor login). The Objective Structure card and delivery evidence show it as "by alex as
+    zenchron-integration[bot] (integration identity)".
+- Plan approval preflight: with an integration identity configured, delivery needs every integration permission to be
+  verified on its installation (an unknown permission refuses, since merges never fall back), and engineering's
+  Contents: Read and write is no longer required. Without one, the engineering preflight is unchanged.
+- Audit: `github-actions.audit.jsonl` in the control plane's data directory is append-only (0600), written through the
+  access audit's writer. Each record has `time`, `actor` (the signed-in operator, empty for a sessionless review), `role`, `app_id`,
+  `actor_login`, `installation_id`, `operation`, `repository`, `number`, `candidate_sha`, `authorization`,
+  `outcome` (`succeeded`, `refused`, `failed` or `unknown`), `object_id` (GitHub's review ID) and `reason`. It never
+  holds a token, JWT, key path, review body or GitHub response body. An `unknown` record is written before the POST; if
+  it cannot be written, nothing is published. An `unknown` record with no later record is an interrupted publication to
+  check on GitHub. A memory-only control plane has no audit file and publishes no review.
+- Self-feedback: reviews and inline comments by any configured App identity's actor are refused as feedback in
+  `admitPullRequestReview` (webhook and sync), `applyReviewCommentEvent`, `syncReviews`, all three
+  `humanReviewStage` checks and `hasCurrentApproval`, on top of `author_association`. A bot approval never counts as
+  a human approval or clears a pending human re-review (#198); a bot change request still blocks the merge through
+  `outstandingChangeRequest`. If a configured App's login cannot be read, every `[bot]` account is refused. A
+  personal token's owner is a person and is not treated as a runtime actor.
 - Not yet built:
-  - Review publication and merges are not yet bound to the review and integration identities (S4 and S6).
-  - No GitHub action is audited yet. `github-actions.audit.jsonl` lands with the first action that publishes
-    through a new identity (S4); this slice performs only reads.
+  - Automated verdict publication with an outbox and reconciliation (#1017, S5).
+  - Live Reviews does not offer `APPROVE`; only the API accepts it.
   - Branch pushes still use the worker's own Git credentials.
+
+## Assumptions
+
+These owner decisions are applied as stated:
+
+1. When the review role is not configured, operator reviews (`COMMENT` and `REQUEST_CHANGES`) keep using the
+   engineering identity as a visible, audited `engineering (legacy)` binding, so existing installations keep working.
+   Once the role is configured there is no fallback: a failure answers 503 and nothing is sent through another identity.
+   Governed and delegated merges apply the same rule to the integration role.
+2. `APPROVE` is only ever published through a configured review identity, never through the engineering or legacy
+   binding, never on a pull request the review actor authored, and never without a signed-in operator. Comments and
+   change requests need no session, so existing callers keep working.
+3. Automated verdict publication with an outbox and reconciliation (#1017 S5) is out of scope.
+
+Interpretation made here: "a run whose producer is the requesting reviewer" is read as the signed-in operator who
+started the run or authorized publishing its candidate head. That operator may still comment or request changes, which
+is the normal remediation loop, but may not approve.
 
 ## Setup
 
@@ -94,7 +194,7 @@ Secrets or Workflows.
 
 | Permission | Engineering | Review | Integration |
 |---|---|---|---|
-| Contents | Read and write | Read | Read and write |
+| Contents | Read and write (Read once an integration App is configured) | Read | Read and write |
 | Pull requests | Read and write | Read and write | Read and write |
 | Issues | Read | Read | — |
 | Checks | Read | Read and write | Read |
@@ -118,6 +218,22 @@ report shows it as an optional capability. Workflows: Read and write is needed o
 
 Never paste keys or tokens into prompts, issues or logs; the CLI, startup errors and the report print no values.
 
+The managed supervisor strips every `ZENCHRON_GITHUB_` variable from the worker. A worker started outside the managed
+installation, including by `./dev.sh`, inherits the shell's environment instead, so do not export App settings in a
+shell that starts workers. Keys outside the managed home are then protected only by the sandbox's deny of every home
+directory (`confidentialRoots`).
+
+## Compatibility and rollback
+
+- New fields are additive. A `merge_audit` or `delivery` written before this change loads unchanged and has no
+  identity fields; the dashboard shows no identity for it. The merge API's request is unchanged and its response only
+  gains `merged_by`.
+- `agent-runs.json` and `objectives.json` are read with `DisallowUnknownFields`. After the first merge under this
+  version, an older binary refuses to load them (fail closed). Rolling back requires restoring pre-upgrade copies of both
+  files; keep a backup of the data directory before upgrading. `github-actions.audit.jsonl` is not read by the control
+  plane and needs nothing.
+- The merge endpoint now needs the GitHub action audit file: a memory-only control plane merges nothing.
+
 ## Verification
 
 - `go test ./cmd/zenchron -run 'TestGitHubAppRoles|TestGitHubAppTokenIsForgottenAfter401|TestReviewAndIntegrationNeverUsePersonalToken|TestConfigureGitHubAppDefaultRoleIsEngineering|TestManagedGitHubAppRoles|TestLaunchEnvironmentPreservesGitHubAppRoleSettings|TestManagedGitHubAppStatusReportsEachRole|TestManagedWorkerReceivesOnlyExecutionCredentials|TestGitHubCapabilitiesReportEachIdentity|TestGitHubIdentityFailsClosed|TestGitHubAppConfigurationRefusesBeforeCopyingKeys|TestManagedGitHubAppRefusesInvalidLaterRoleBeforeCopyingKeys|TestGitHubIdentityAcceptsAnAppIDWithALeadingZero|TestBrokenOrMissingRoleKeepsEngineeringWorking' -count=1`
@@ -133,10 +249,34 @@ Never paste keys or tokens into prompts, issues or logs; the CLI, startup errors
   - the prefix strip from the worker environment;
   - the per-identity report: actor, unreachable project, fail-closed states, a key belonging to another App, and no
     secrets in the JSON.
+- `go test ./cmd/zenchron -run 'TestReviewPublication|TestLegacyEngineeringReviewBindingNeverApproves|TestRuntimeActorReviewsAreNeverAdmittedAsFeedback|TestAppApprovalDoesNotSatisfyHumanApproval|TestReviewAppApproveTextCreatesNoRemediation|TestActorLoginReusesTheIdentityCacheWithoutHoldingTheTokenLock|TestGitHubAppConfigurationRefusesBeforeCopyingKeys|TestReviewGitHubPullRequest' -count=1`
+  covers:
+  - review publication through the review identity, the 503 with no engineering write, and the legacy binding that
+    never approves;
+  - the signed-in operator requirement for `APPROVE` only, and every conflict refusal;
+  - the audit fields, the unknown-then-outcome records, and the absence of tokens, keys and response bodies;
+  - refusal of runtime actors as feedback and approval, with a forged `COLLABORATOR` association (#68, #198, #232);
+  - one cached `GET /app` per App with no lock held across it;
+  - leading-zero IDs and the merged check before any key copy.
+- `go test ./cmd/zenchron -run 'TestMerge|TestStaleApprovalCannotAuthorizeChangedCandidate|TestDispatchPreflightUsesMergeBoundIdentity|TestGitHubPullRequestMergeRequiresCurrentGovernedState|TestDelegatedMerge|TestOperatorMergeDeliversTheObjective' -count=1`
+  covers:
+  - merges through the integration identity only, with no engineering repository request, and the 503 with no merge
+    through any identity when it is unavailable;
+  - the legacy engineering binding when integration is unconfigured;
+  - refusal of an integration actor that authored the pull request or is the review or engineering account;
+  - a stale human approval and a current review App approval never authorizing the changed head;
+  - the audit of every attempt, published by Zenchron or not, its fields and the absence of tokens and response bodies,
+    and the identity on `merge_audit` and `delivery.merged_as`;
+  - the plan approval preflight against the merge-bound identity, fail closed;
+  - the unchanged governed and delegated merge gates.
 - `go test ./cmd/zenchron-worker -run 'TestConfidentialRootsCoverHomeAndEveryCheckout|TestProviderEnvironmentInheritsOnlyNamedVariables' -count=1`
   covers the new key paths denied to the sandbox and reserved from repository environments.
 - `cd dashboard && npm run test:e2e -- e2e/github-capabilities.spec.ts` covers three identities, a missing review
-  identity, an unreachable repository and a long repository list, at 1672×941 and 390×844 without horizontal scroll.
+  identity shown as not configured rather than lacking access, an unreachable repository and a long repository list, at
+  1672×941 and 390×844 without horizontal scroll. `e2e/github-reviews.spec.ts` covers the publishing identity in the
+  Reviews status line, and the merging identity after a merge. `e2e/objective-v2-live-states.spec.ts` (`Live delivery
+  names the merging GitHub identity`) covers it on the Structure card at both sizes without horizontal scroll.
 - The existing `TestGitHubApp*`, `TestManagedGitHubApp*` and `TestGitHubCapabilities*` tests are unchanged and pass.
-- Not covered by tests; needs the owner's live installations: GitHub attributing actions to the separate Apps, and
-  uninstalling an App to revoke it.
+- Not covered by tests; needs the owner's live installations: GitHub attributing actions to the separate Apps, a
+  review App's real review, whether App approvals satisfy branch protection, the integration App merging one eligible
+  candidate and refusing a changed head, and uninstalling an App to revoke it.

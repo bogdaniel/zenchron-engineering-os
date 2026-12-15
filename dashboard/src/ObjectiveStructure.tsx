@@ -3,6 +3,7 @@ import { IconHierarchy } from '@tabler/icons-react';
 import { ObjectiveAcceptance } from './ObjectiveAcceptance';
 import { GitHubIssueSummary, MockGitHubIssueConflict } from './ObjectiveGitHubIssue';
 import { GitHubIssueImport } from './ObjectiveGitHubIssueImport';
+import { gitHubActorLabel } from './gitHubIdentity';
 import type { Objective } from './objectivesView';
 
 const kindLabels: Record<Objective['kind'], string> = { objective: 'Objective', task: 'Task', subtask: 'Subtask' };
@@ -50,7 +51,8 @@ export function ObjectiveStructure({ item, items, live, workflows = [], onSelect
         + `${item.requirement_refs.length === 1 ? '' : 's'}, pinned at approval; see the product's Stories tab`
         : 'None linked'}</dd>
       <dt>Delivery</dt>
-      <dd>{item.delivery ? <span>Merged {item.delivery.merge_commit.slice(0, 7)} by {item.delivery.merged_by} on{' '}
+      <dd>{item.delivery ? <span>Merged {item.delivery.merge_commit.slice(0, 7)} by {item.delivery.merged_by}
+        {item.delivery.merged_as && ` as ${gitHubActorLabel(item.delivery.merged_as)}`} on{' '}
         {new Date(item.delivery.merged_at).toLocaleDateString()}
         {item.delivery.pull_request_url && <> · <a href={item.delivery.pull_request_url} target="_blank" rel="noreferrer">
           pull request</a></>}</span> : 'Not delivered through a governed merge'}</dd>

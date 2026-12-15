@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -105,6 +106,8 @@ func TestGitHubPullRequestMergeRequiresCurrentGovernedState(t *testing.T) {
 					_, _ = w.Write([]byte(`{"allow_squash_merge":true,"allow_merge_commit":false,"allow_rebase_merge":false}`))
 				case "/repos/acme/platform/collaborators/operator/permission":
 					_, _ = w.Write([]byte(`{"permission":"` + test.permission + `"}`))
+				case "/user":
+					_, _ = w.Write([]byte(`{"login":"maya-operator"}`))
 				case "/repos/acme/platform/pulls/12/merge":
 					mergeCalls++
 					if r.Method != http.MethodPut {
@@ -130,6 +133,7 @@ func TestGitHubPullRequestMergeRequiresCurrentGovernedState(t *testing.T) {
 			defer provider.Close()
 			registry := newWorkerRegistry()
 			registry.github.apiURL, registry.github.client = provider.URL, provider.Client()
+			registry.actionAuditPath = filepath.Join(t.TempDir(), gitHubActionAuditFile)
 			registry.projects["worker:project"] = projectRecord{ID: "project", GitRemote: "github.com/acme/platform"}
 			request := httptest.NewRequest(http.MethodPost, "/api/v1/projects/project/pull-requests/12/merge",
 				strings.NewReader(`{"head_sha":"`+mergeHead+`"}`))
