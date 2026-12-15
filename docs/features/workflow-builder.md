@@ -156,7 +156,9 @@ flowchart LR
   unrecorded version is 404; a non-positive or non-numeric version is 400.
 - History that cannot be read (invalid, another workflow's, or a recorded copy of the current version that differs from
   `workflows.json`, as after a reset main file) fails the read and the save with 500 instead of serving the wrong
-  definition. A recorded version above the current one, left by a main write that failed, is ignored.
+  definition. Recorded versions above the current one mean `workflows.json` was restored or rolled back without its
+  history: they stay readable, but saving that workflow is refused with 409 so no pinned version number is reused.
+  Recover by restoring `workflows.json` and `workflows.json.revisions/` together from the same backup.
 - Nothing is pruned, because pinned versions must stay readable; one workflow's history is capped at 16 MiB, after
   which that workflow's saves fail closed without affecting other workflows.
 
