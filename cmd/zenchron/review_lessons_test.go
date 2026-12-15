@@ -178,3 +178,22 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 		t.Fatalf("a proposer who may see the objective lost its lesson under the policy:\n%s", context)
 	}
 }
+
+// #1031: a context policy that withholds review lessons leaves the section out of the reviewer's pack and manifest.
+func TestContextPolicyWithholdsReviewLessons(t *testing.T) {
+	harness, current := reviewLessonsHarness(t)
+	objectiveID := harness.objectiveOf(harness.productID)
+	harness.finishedGraph(strings.Repeat("1", 32), objectiveID, "cart.go", "Total drifts")
+	harness.finishedGraph(strings.Repeat("2", 32), objectiveID, "cart.go", "Rounding lost")
+	run := agentRun{GraphID: current, UnitKey: "check", Profile: &agentProfile{
+		ContextPolicySnapshot: &contextPolicy{Exclude: []string{contextReviewLessons}}}}
+	if context := harness.store.graphs.runContextText(t, run); strings.Contains(context, "review_findings") ||
+		strings.Contains(context, "review lessons") {
+		t.Fatalf("a policy withholding review lessons did not withhold them:\n%s", context)
+	}
+	run.Profile.ContextPolicySnapshot = &contextPolicy{Exclude: []string{contextUpstreamHandoffs}}
+	if context := harness.store.graphs.runContextText(t, run); !strings.Contains(context, "- review lessons: ") ||
+		!strings.Contains(context, "review_findings") {
+		t.Fatalf("a policy withholding other context withheld review lessons:\n%s", context)
+	}
+}

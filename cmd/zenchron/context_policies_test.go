@@ -24,6 +24,9 @@ func TestContextPolicyWithholdsOnlyOptionalContext(t *testing.T) {
 	if code := call(store.createContextPolicy, http.MethodPost, `{"name":"bad","exclude":["acceptance"]}`, "").Code; code != http.StatusBadRequest {
 		t.Fatalf("a policy excluding acceptance criteria = %d, want 400", code)
 	}
+	if code := call(store.createContextPolicy, http.MethodPost, `{"name":"no-lessons","exclude":["review_lessons"]}`, "").Code; code != http.StatusCreated {
+		t.Fatalf("a policy withholding review lessons = %d, want 201", code)
+	}
 	var policy contextPolicy
 	response := call(store.createContextPolicy, http.MethodPost, `{"name":"independent-review","exclude":["upstream_handoffs"]}`, "")
 	if err := json.NewDecoder(response.Body).Decode(&policy); err != nil || response.Code != http.StatusCreated ||
