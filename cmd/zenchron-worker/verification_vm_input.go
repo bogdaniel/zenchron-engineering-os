@@ -40,12 +40,13 @@ func writeVMInput(
 	if err := writeTarFile(writer, "manifest.json", encoded); err != nil {
 		return err
 	}
-	if err := writeCandidateArchive(ctx, writer, gitDir, manifest.Commit); err != nil {
-		return fmt.Errorf("archive the candidate: %w", err)
-	}
 	candidateGit, err := candidateGitDirectory(ctx, directory, gitDir, manifest.Commit)
 	if err != nil {
 		return err
+	}
+	// Archive from the worker's own minimal Git directory, so the run's Git directory is never modified.
+	if err := writeCandidateArchive(ctx, writer, candidateGit, manifest.Commit); err != nil {
+		return fmt.Errorf("archive the candidate: %w", err)
 	}
 	if err := writeTarTree(writer, "candidate/.git", candidateGit); err != nil {
 		return fmt.Errorf("pack the candidate's Git directory: %w", err)
@@ -95,9 +96,31 @@ func writeTarFile(writer *tar.Writer, name string, content []byte) error {
 	return err
 }
 
-// writeCandidateArchive copies `git archive` of the commit under candidate/.
-func writeCandidateArchive(ctx context.Context, writer *tar.Writer, gitDir, commit string) error {
+// writeCandidateArchive copies `git archive` of the commit under candidate/. gitDir is the worker's own candidate Git
+// directory, never the run's. Its temporary info/attributes, which wins over the tree's .gitattributes, turns off
+// the repository's distribution rules, so export-ignore drops nothing and export-subst rewrites nothing (#972). No
+// global or system configuration applies, so the host's autocrlf or filter commands do not change the files; the
+// candidate's own text, eol and ident attributes still apply as in a checkout.
+func writeCandidateArchive(ctx context.Context, writer *tar.Writer, gitDir, commit string) (err error) {
+	info := filepath.Join(gitDir, "info")
+	createdInfo := os.Mkdir(info, 0o700) == nil
+	if createdInfo {
+		// Removing the info/ it created leaves the guest's Git directory as candidateGitDirectory built it.
+		defer func() { err = errors.Join(err, os.Remove(info)) }()
+	}
+	// O_EXCL: an attributes file this function did not write is never replaced or removed.
+	attributes := filepath.Join(info, "attributes")
+	override, err := os.OpenFile(attributes, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return fmt.Errorf("write the export attribute override: %w", err)
+	}
+	defer func() { err = errors.Join(err, os.Remove(attributes)) }()
+	_, writeErr := override.WriteString("* -export-ignore -export-subst\n")
+	if err := errors.Join(writeErr, override.Close()); err != nil {
+		return err
+	}
 	archive := gitCommand(ctx, "--git-dir="+gitDir, "archive", "--format=tar", commit)
+	archive.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
 	stdout, err := archive.StdoutPipe()
 	if err != nil {
 		return err
@@ -105,15 +128,22 @@ func writeCandidateArchive(ctx context.Context, writer *tar.Writer, gitDir, comm
 	if err := archive.Start(); err != nil {
 		return err
 	}
-	reader := tar.NewReader(stdout)
+	// Wait exactly once on every path; kill first on failure so git is not left blocked writing the pipe (#973).
+	if err := copyCandidateEntries(writer, tar.NewReader(stdout)); err != nil {
+		_ = archive.Process.Kill()
+		_ = archive.Wait()
+		return err
+	}
+	return archive.Wait()
+}
+
+func copyCandidateEntries(writer *tar.Writer, reader *tar.Reader) error {
 	for {
 		header, err := reader.Next()
 		if errors.Is(err, io.EOF) {
-			break
+			return nil
 		}
 		if err != nil {
-			_ = archive.Process.Kill()
-			_ = archive.Wait()
 			return err
 		}
 		if header.Typeflag == tar.TypeXGlobalHeader {
@@ -127,7 +157,6 @@ func writeCandidateArchive(ctx context.Context, writer *tar.Writer, gitDir, comm
 			return err
 		}
 	}
-	return archive.Wait()
 }
 
 // writeTarTree adds a host directory under prefix: directories, regular files and symbolic links only.
@@ -436,7 +465,6 @@ func runWithSizeCap(owner *worktreeOwner, command *exec.Cmd, directory string, l
 	if err != nil {
 		return fmt.Errorf("%w: %v", errModuleDownloadNotStarted, err)
 	}
-	defer sweep()
 	exited := make(chan error, 1)
 	go func() { exited <- command.Wait() }()
 	ticker := time.NewTicker(vmPollInterval)
@@ -444,11 +472,17 @@ func runWithSizeCap(owner *worktreeOwner, command *exec.Cmd, directory string, l
 	for {
 		select {
 		case err := <-exited:
+			// Sweep first so nothing left in the group writes after the final measurement (#969).
+			sweep()
+			if directorySize(directory) > limit {
+				return fmt.Errorf("%w: its Go modules exceed %d MiB", errVMInputRejected, limit>>20)
+			}
 			return err
 		case <-ticker.C:
 			if directorySize(directory) > limit {
 				_ = command.Cancel()
 				<-exited
+				sweep()
 				return fmt.Errorf("%w: its Go modules exceed %d MiB", errVMInputRejected, limit>>20)
 			}
 		}

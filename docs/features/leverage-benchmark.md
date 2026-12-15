@@ -21,6 +21,9 @@ flowchart LR
   RES -. hidden acceptance tests: gofmt -l, go vet, go test on the candidate .-> RES
   RES -- zenchron-benchmark validate --> VAL[Schema, sign and coverage checks]
   RES -- zenchron-benchmark compare A B --> CMP[Side-by-side rows and unknowns]
+  DIRECT -. candidate commit .-> FREV[benchmarks/final_review.py: git clone, claude -p]
+  GOV -. candidate commit .-> FREV
+  FREV -- outcome reviewed or failed, earlier file kept as .n.previous --> FR[(results/*/final-review/*.json)]
 ```
 
 ## Behavior
@@ -38,6 +41,26 @@ flowchart LR
   entries are carried as notes, and outages, supervision and escaped defects stay unknown.
 - `benchmarks/results/279-*.json` are the #279 records (direct baseline, the successful attempt, and all seven
   attempts). A test pins their SHA-256; a correction is a new file with a note.
+- Hidden acceptance tests must be compiled by `go test ./...`: a case naming one the toolchain would ignore (an `_` or
+  `.` prefix, another GOOS/GOARCH, an unsatisfied build constraint, a `testdata` directory) is refused when it is
+  read, and acceptance asks `go list` that each hidden file is selected. A hidden file must declare at least one
+  `TestXxx` function, found by parsing the trusted case file; after `go test ./...` passes, acceptance runs those
+  tests with `go test -json`, one package at a time, and grants a pass only when each run exits successfully,
+  reports a package `pass` event and a `pass` event for every hidden test, and left an evidence file that a
+  harness-owned `TestMain`, written beside the hidden tests, creates only after `m.Run` returns 0. Each package
+  gets its own fresh evidence directory, so packages such as `a/b` and `a_b` cannot share evidence. A nonzero
+  exit, a skip, a failure, no event, or test output from a process that never completed `m.Run` (a candidate
+  `TestMain`, which collides with the harness one, or an `init` that prints a pass and exits) is a failed
+  acceptance; a hidden file that declares its own `TestMain` is refused (#970). This is a benchmark test-discovery
+  control that catches hidden tests that did not really run, not an adversarial oracle: candidate code shares the
+  test process, so code that reads the evidence variable can write the file itself.
+- `benchmarks/final_review.py` moves any earlier file at its output path aside, to `<out>.<n>.previous` with the next
+  free `n`, before any setup that can fail (reading the case or the prompt, cloning), and always writes this
+  attempt's outcome, a setup failure included: `"outcome": "reviewed"` with the review, or `"outcome": "failed"` with the error and no review.
+  It needs a complete successful Claude Code envelope whose result is exactly one JSON verdict, and it refuses a
+  verdict that contradicts its findings: the prompt asks for `block` exactly when a high or medium finding exists. The
+  18 recorded 2026-12-11 final reviews all satisfy that rule (#962). Run its checks with
+  `python3 -m unittest benchmarks/test_final_review.py` (a stub `claude`, no model call).
 
 ## Live results, 2026-12-09 (n = 1 per case)
 

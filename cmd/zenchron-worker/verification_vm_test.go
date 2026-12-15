@@ -450,6 +450,27 @@ func TestVerificationVMResultsAreBoundToTheSession(t *testing.T) {
 	}
 }
 
+// #964: a command that passed while a background process still held its output passes, and its evidence says the
+// collected output is incomplete; a command whose output was complete carries no such note.
+func TestVerificationVMEvidenceMarksIncompleteOutput(t *testing.T) {
+	manifest := vmManifest{Nonce: "n1", Run: "r1", Commit: "c1", Commands: [][]string{{"go", "test"}, {"npm", "test"}}}
+	results := `{"nonce":"n1","run":"r1","commit":"c1","command":0,"exit":0,"output_incomplete":true}
+{"nonce":"n1","run":"r1","commit":"c1","command":1,"exit":0}
+{"nonce":"n1","run":"r1","commit":"c1","done":true}
+`
+	var events []string
+	status, err := judgeVMResults([]byte(results), manifest, nil, func(_, message string) { events = append(events, message) })
+	if err != nil || status != workerapi.VerificationPassed || len(events) != 2 {
+		t.Fatalf("status %q, %v, events %q", status, err, events)
+	}
+	if !strings.HasPrefix(events[0], "passed: go test") || !strings.Contains(events[0], "output incomplete") {
+		t.Errorf("first command's evidence = %q, want the incomplete-output note", events[0])
+	}
+	if events[1] != "passed: npm test" {
+		t.Errorf("second command's evidence = %q", events[1])
+	}
+}
+
 // #873 check groups: host groups run confined on macOS first, then the VM groups in one guest session.
 func TestVerifyCandidateRunsHostGroupsThenOneVMSession(t *testing.T) {
 	fixture := newVMFixture(t, verificationRunID, map[string]string{"candidate.txt": "committed\n"})

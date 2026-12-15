@@ -1,12 +1,19 @@
 package main
 
 import (
+	"bytes"
+	"cmp"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"go/parser"
+	"go/token"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -108,7 +115,141 @@ func acceptance(repository, commit string, item benchmark.CaseFile) (benchmark.A
 			return benchmark.Acceptance{Output: "go " + strings.Join(args, " ") + ": " + string(output)}, nil
 		}
 	}
+	// Only a pass needs proof that the hidden tests ran; go test passing means every package loaded.
+	if err := requireHiddenTestsSelected(dir, item); err != nil {
+		return benchmark.Acceptance{}, err
+	}
+	return hiddenTestsOutcome(dir, item)
+}
+
+// evidenceVariable names the file the harness-owned TestMain creates once m.Run has returned 0. Candidate code in
+// the same process can read it too, so the file shows the hidden tests ran, not that a candidate could not forge it.
+const evidenceVariable = "ZENCHRON_ACCEPTANCE_EVIDENCE"
+
+// evidenceMainFile is the harness-owned TestMain written beside the hidden tests, formatted with their package name
+// and evidenceVariable.
+const evidenceMainFile = `package %s
+
+import (
+	"os"
+	"testing"
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if code == 0 && os.WriteFile(os.Getenv(%q), nil, 0o600) != nil {
+		code = 1
+	}
+	os.Exit(code)
+}
+`
+
+// hiddenTestsOutcome runs the case's protected hidden tests with go test -json, one package at a time, and passes
+// only when each run exits successfully, reports a package pass event and a pass event for every hidden test, and the
+// harness-owned TestMain left that run's evidence file: a nonzero exit, a skip, a failure, no event, or test output
+// printed by a process that never completed m.Run (a candidate TestMain, an init that exits) is a failed acceptance
+// (#970). A candidate TestMain in a hidden-test package collides with the harness one and fails to build.
+// go test passing only proves the hidden files compiled.
+// This is a benchmark test-discovery control that catches hidden tests that did not really run; it is not an
+// adversarial oracle: candidate code runs in the same process and can write the evidence file itself.
+// ponytail: same-process evidence; run the hidden tests in a harness-built binary without candidate init code if
+// candidates must be treated as adversaries.
+func hiddenTestsOutcome(dir string, item benchmark.CaseFile) (benchmark.Acceptance, error) {
+	tests, err := item.HiddenTestNames()
+	if err != nil {
+		return benchmark.Acceptance{}, err
+	}
+	evidence, err := os.MkdirTemp("", "zenchron-benchmark-evidence-")
+	if err != nil {
+		return benchmark.Acceptance{}, err
+	}
+	defer os.RemoveAll(evidence)
+	var problems []string
+	for _, directory := range slices.Sorted(maps.Keys(tests)) {
+		if err := writeEvidenceMain(dir, directory, item); err != nil {
+			return benchmark.Acceptance{}, err
+		}
+		// A fresh directory per package: its evidence file cannot exist before this run or be another package's.
+		own, err := os.MkdirTemp(evidence, "package-")
+		if err != nil {
+			return benchmark.Acceptance{}, err
+		}
+		proof := filepath.Join(own, "pass")
+		names := tests[directory]
+		run := exec.Command("go", "test", "-json", "-count=1", "-run", "^("+strings.Join(names, "|")+")$",
+			"./"+directory)
+		run.Dir, run.Env = dir, append(os.Environ(), evidenceVariable+"="+proof)
+		output, runErr := run.Output()
+		problems = append(problems, hiddenRunProblems(directory, names, output, runErr, proof)...)
+	}
+	if len(problems) > 0 {
+		slices.Sort(problems)
+		return benchmark.Acceptance{Output: "hidden tests: " + strings.Join(problems, "; ")}, nil
+	}
 	return benchmark.Acceptance{Passed: true}, nil
+}
+
+// hiddenRunProblems judges one package's go test -json run of its hidden tests; no problem means a pass. Like the
+// acceptance go test ./..., a nonzero exit fails whatever the events say.
+func hiddenRunProblems(directory string, names []string, output []byte, runErr error, proof string) []string {
+	var problems []string
+	if runErr != nil {
+		problems = append(problems, fmt.Sprintf("go test ./%s: %v", directory, runErr))
+	}
+	outcomes := map[string]string{}
+	for line := range bytes.Lines(output) {
+		var event struct{ Action, Test string }
+		if json.Unmarshal(line, &event) != nil || !slices.Contains([]string{"pass", "fail", "skip"}, event.Action) {
+			continue
+		}
+		outcomes[event.Test] = event.Action
+	}
+	if outcomes[""] != "pass" {
+		problems = append(problems, directory+": no package pass event")
+	}
+	for _, name := range names {
+		if outcome := outcomes[name]; outcome != "pass" {
+			problems = append(problems, fmt.Sprintf("%s/%s: %s", directory, name, cmp.Or(outcome, "did not run")))
+		}
+	}
+	if _, err := os.Stat(proof); err != nil {
+		problems = append(problems, directory+": the hidden tests did not complete m.Run")
+	}
+	return problems
+}
+
+// writeEvidenceMain writes the harness-owned TestMain into directory, in the package of its hidden tests.
+func writeEvidenceMain(dir, directory string, item benchmark.CaseFile) error {
+	for file, content := range item.HiddenTests {
+		if filepath.ToSlash(filepath.Dir(file)) != directory {
+			continue
+		}
+		parsed, err := parser.ParseFile(token.NewFileSet(), file, content, parser.PackageClauseOnly)
+		if err != nil {
+			return fmt.Errorf("hidden test %q: %w", file, err)
+		}
+		return os.WriteFile(filepath.Join(dir, directory, "zz_zenchron_acceptance_main_test.go"),
+			fmt.Appendf(nil, evidenceMainFile, parsed.Name.Name, evidenceVariable), 0o600)
+	}
+	return fmt.Errorf("no hidden test in %s", directory)
+}
+
+// requireHiddenTestsSelected asks the toolchain which test files go test ./... compiles and fails when a hidden
+// test is not among them: an ignored hidden test would otherwise pass acceptance without running (#970).
+func requireHiddenTestsSelected(dir string, item benchmark.CaseFile) error {
+	output, err := command(dir, "go", "list", "-f", "{{$dir := .Dir}}{{range .TestGoFiles}}{{$dir}}/{{.}}\n{{end}}"+
+		"{{range .XTestGoFiles}}{{$dir}}/{{.}}\n{{end}}", "./...")
+	if err != nil {
+		return fmt.Errorf("list test files: %w: %s", err, output)
+	}
+	// exec sets PWD to dir, so the toolchain reports paths under dir as given.
+	selected := strings.Split(string(output), "\n")
+	for file := range item.HiddenTests {
+		if !slices.Contains(selected, filepath.Join(dir, file)) {
+			return fmt.Errorf("hidden test %s is not selected by go test ./...; the case is invalid", file)
+		}
+	}
+	return nil
 }
 
 // direct runs the direct arm of a case with Codex CLI and prints its result.

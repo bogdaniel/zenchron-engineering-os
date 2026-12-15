@@ -122,8 +122,11 @@ type vmResult struct {
 	Command int    `json:"command"`
 	Exit    int    `json:"exit"`
 	Output  string `json:"output"`
-	Done    bool   `json:"done"`
-	Error   string `json:"error"`
+	// OutputIncomplete says the guest stopped collecting output a background process still held after the command
+	// exited (#964); an older guest never sets it.
+	OutputIncomplete bool   `json:"output_incomplete"`
+	Done             bool   `json:"done"`
+	Error            string `json:"error"`
 	// Rejected says the candidate's input could not be unpacked in the guest, for example on a full disk.
 	Rejected string `json:"rejected"`
 }
@@ -224,6 +227,10 @@ func runGuest(
 		select {
 		case waitErr := <-exited:
 			sweep()
+			if stopReason == "" {
+				// The final sizes decide, so a guest that exits before the next poll meets the same limit (#969).
+				stopReason = oversizedLog(console, vmConsoleLimit, results, vmResultLimit)
+			}
 			if waitErr != nil && stopReason == "" && ctx.Err() == nil {
 				waitErr = fmt.Errorf("%w: %s", waitErr, output.String())
 			}
@@ -248,6 +255,11 @@ func oversizedLog(console string, consoleLimit int64, results string, resultLimi
 	}
 	return ""
 }
+
+// incompleteOutputNote qualifies a passed command whose output the guest stopped collecting (#964). A failed
+// command's output may be incomplete too, but the guest cannot tell, so it carries no note.
+const incompleteOutputNote = " (output incomplete: a background process still held the output when the command " +
+	"exited, so later output was not collected)"
 
 // judgeVMResults reads the guest's result lines, which are untrusted: each must carry this session's nonce, run
 // and commit, commands must report in order, and the session must end with a done line.
@@ -284,6 +296,11 @@ func judgeVMResults(data []byte, manifest vmManifest, exitErr error, emit func(k
 		if line.Exit != 0 {
 			emit("verification", fmt.Sprintf("failed: %s\n%s", label, truncateText(line.Output, verificationOutputTail)))
 			return workerapi.VerificationFailed, nil
+		}
+		if line.OutputIncomplete {
+			// The reporter keeps only the head of a long message, so the label gives way to the note.
+			label = truncateText(label, workerapi.MaxEventMessageSize-len("passed: ")-len(incompleteOutputNote)) +
+				incompleteOutputNote
 		}
 		emit("verification", "passed: "+label)
 		next++

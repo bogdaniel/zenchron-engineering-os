@@ -26,9 +26,11 @@ as the shop scenario's `TestShopperJourney` can run without reaching the host, t
 - **Inputs.** A tar on the read-only input disk, written by the worker and capped at 1 GiB: `manifest.json`
   (commands, run, commit, nonce, host time, and the repository's environment; written first), `candidate/` (`git
   archive` of the exact commit verification's Git copy names as HEAD: the committed candidate, or the authorized
-  publication commit), `candidate/.git`, `gomodcache/` and `npm-cache/` (the project's existing offline npm cache,
-  when there is one). Nothing else: no home directory, checkout, the worker's `.git`, credentials, sockets, keychain
-  or Docker socket.
+  publication commit; taken from the candidate's own Git directory with the repository's `export-ignore` and
+  `export-subst` rules off and without the worker's global or system Git configuration, so it is the committed tree
+  as a checkout with the candidate's own `text`/`eol`/`ident` attributes produces it, #972), `candidate/.git`,
+  `gomodcache/` and `npm-cache/` (the project's existing offline npm cache, when there is one). Nothing else: no
+  home directory, checkout, the worker's `.git`, credentials, sockets, keychain or Docker socket.
 - **Candidate Git (#868, image 3).** `candidate/.git` is a fresh repository built on the host with plumbing only
   (`rev-list --objects --no-walk`, `pack-objects`, `index-pack`; no fetch, no upload-pack, hooks disabled). It holds
   the candidate commit, its tree and blobs, shallow at that commit, on one branch named `candidate`. It has no
@@ -77,6 +79,12 @@ as the shop scenario's `TestShopperJourney` can run without reaching the host, t
   the clone as uid 1000 in `/work/candidate`, with `GOPROXY=off`, `GOTOOLCHAIN=local`, `npm_config_offline=true`.
   The candidate's `/dev` is a tmpfs with null, zero, full, random, urandom, tty, ptmx and shm only: no block device,
   no serial port. After every command the init kills the command's process group; after the last it powers off.
+  Output is read for at most one second after the command exits, so a background helper that holds it open cannot
+  stall the session (#964). The command's exit stands, but its result line then carries `output_incomplete` and the
+  worker's evidence reads "passed: <command> (output incomplete: ...)": output written after that second was not
+  collected. The worker shortens a long command label so the note always fits the 1,000-byte event the control plane
+  stores. A failed command's log may be incomplete in the same way, but it is not marked, because Go reports the held
+  output only after a successful exit; read a failed command's output as possibly cut short.
 - **Unpacking failures.** When the guest cannot unpack the candidate's files or dependencies, for example because they
   fill the run disk or its inodes, it reports a `rejected` line with the session's nonce. That is the candidate's
   failure, not a retried environment error. Errors before the manifest is read (mounting the disk, a missing manifest)
