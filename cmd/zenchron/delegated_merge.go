@@ -276,6 +276,8 @@ func (store *agentRunStore) delegatedMergeCheck(access requestAccess, delegate, 
 		return run, nil, fmt.Sprintf("the pull request head %s is not the verified candidate %s; the changed head needs review and verification first", shortCommit(head), shortCommit(run.CommitSHA))
 	case run.Verification != "passed":
 		return run, nil, "Zenchron verification of the candidate has not passed (" + cmp.Or(run.Verification, "not run") + ")"
+	case run.mutationGuardProblem(head) != "":
+		return run, nil, run.mutationGuardProblem(head)
 	}
 	if _, _, _, reviewed := store.graphs.publicationBinding(run, head); !reviewed {
 		return run, nil, "the independent reviews of the integrated candidate are not current and accepted"

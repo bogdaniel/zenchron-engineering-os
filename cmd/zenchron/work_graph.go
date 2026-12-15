@@ -141,6 +141,8 @@ type workGraph struct {
 	VerificationPreference     string `json:"verification_preference,omitempty"`
 	VerificationPolicyReason   string `json:"verification_policy_reason,omitempty"`
 	VerificationPolicyRevision int    `json:"verification_policy_revision,omitempty"`
+	// VerificationMutationGuard is the mutation guard mode frozen with them (#1024); only the integrate unit runs it.
+	VerificationMutationGuard string `json:"verification_mutation_guard,omitempty"`
 	// Revision counts every persisted change to the graph.
 	Revision    int    `json:"revision"`
 	Status      string `json:"status"`

@@ -431,6 +431,8 @@ func (store *workGraphStore) newUnitRun(graph *workGraph, unit *workUnit, runs m
 	profile := integratorProfile
 	switch unit.Kind {
 	case unitIntegrate:
+		// #1024: the guard runs on the combined candidate that is published and merged, not on every producer's.
+		item.VerificationMutationGuard = graph.VerificationMutationGuard
 		// #988: a later round starts from what the published pull request shows, so its candidate can update that pull
 		// request by a fast-forward instead of opening a second one.
 		delivery, problem, continues := store.deliveryOfLocked(graph, runs)
