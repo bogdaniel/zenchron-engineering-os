@@ -105,3 +105,46 @@ func TestSyncReviewsSkipsOwnPublishedReview(t *testing.T) {
 		t.Fatalf("last feedback = %q, expected the maintainer review", last)
 	}
 }
+
+// #68 D1: when recording a published change request on the run fails (here: the pull request is being published), the
+// id is not remembered either, so a later sync still delivers the operator's feedback to the run.
+func TestFailedRecordingOfOwnChangeRequestLeavesSyncAsFeedbackRoute(t *testing.T) {
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	run := harness.publishedRun()
+	const request = "Handle the empty body too."
+	setPublishing := func(publishing bool) {
+		if _, status, message := harness.store.update(run.ID, func(item *agentRun) (int, string) {
+			item.Publishing = publishing
+			return 0, ""
+		}); status != 0 {
+			t.Fatalf("set publishing: %d %s", status, message)
+		}
+	}
+	setPublishing(true)
+	harness.store.registry.actionAuditPath = filepath.Join(t.TempDir(), gitHubActionAuditFile)
+	payload := `{"body":"` + request + `","event":"REQUEST_CHANGES","head_sha":"` + run.CommitSHA + `"}`
+	publish := httptest.NewRequest(http.MethodPost, "/api/v1/projects/"+testProjectID+"/pull-requests/23/reviews",
+		strings.NewReader(payload))
+	publish.RemoteAddr = "127.0.0.1:12345"
+	publish = withRequestAccess(publish, requestAccess{user: "operator"})
+	publish.Header.Set("Content-Type", "application/json")
+	publish.SetPathValue("id", testProjectID)
+	publish.SetPathValue("number", "23")
+	response := httptest.NewRecorder()
+	harness.store.registry.reviewGitHubPullRequest(response, publish)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"agent_run_linked":false`) {
+		t.Fatalf("publish change request: HTTP %d %s", response.Code, response.Body.String())
+	}
+	if after := harness.run(run.ID); len(after.PublishedReviewIDs) != 0 {
+		t.Fatalf("unrecorded publication remembered as handled: %v", after.PublishedReviewIDs)
+	}
+	setPublishing(false)
+	harness.reviews = fmt.Sprintf(`[{"id":%d,"state":"CHANGES_REQUESTED","commit_id":%q,"body":%q,`+
+		`"author_association":"OWNER","user":{"login":"zenchron-bot"}}]`, publishedReviewID, run.CommitSHA, request)
+	if response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/sync-reviews", ""); response.Code != http.StatusOK {
+		t.Fatalf("sync-reviews: HTTP %d %s", response.Code, response.Body.String())
+	}
+	if after := harness.run(run.ID); len(after.ReviewComments) != 1 || after.ImportedReviewID != publishedReviewID {
+		t.Fatalf("operator change request lost: comments=%d imported=%d", len(after.ReviewComments), after.ImportedReviewID)
+	}
+}
