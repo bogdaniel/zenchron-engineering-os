@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -288,5 +289,52 @@ func TestDispatchPreflightUsesMergeBoundIdentity(t *testing.T) {
 				t.Fatalf("preflight = %q, want %q", got, test.want)
 			}
 		})
+	}
+}
+
+// A configured App ID written with a leading zero names the same App GitHub returns, so it is not a key mismatch.
+func TestGitHubIdentityAcceptsAnAppIDWithALeadingZero(t *testing.T) {
+	registry := newWorkerRegistry()
+	registry.github = gitHubClient{}
+	registry.githubReview = fakeRoleApp(t, "102", "zenchron-review", http.StatusOK,
+		`{"contents":"read","issues":"read","pull_requests":"write","checks":"write","statuses":"read"}`)
+	registry.githubReview.appAuth.appID = "0102"
+	registry.githubIntegration = gitHubClient{}
+
+	_, identities, _ := identityReports(t, registry)
+	review := identities[gitHubRoleReview]
+	if review.ActorLogin != "zenchron-review[bot]" || strings.Contains(strings.Join(review.Failures, " "), "different GitHub App") {
+		t.Fatalf("review identity configured as 0102 = %#v", review)
+	}
+}
+
+// A review identity whose key cannot be read, and an integration identity left unconfigured, leave a working
+// engineering identity available, and the roles still pass startup validation.
+func TestBrokenOrMissingRoleKeepsEngineeringWorking(t *testing.T) {
+	registry := newWorkerRegistry()
+	registry.projects["api"] = projectRecord{ID: "api", Name: "API", GitRemote: "github.com/acme/api"}
+	registry.github = fakeRoleApp(t, "101", "zenchron-engineering", http.StatusOK,
+		`{"contents":"write","issues":"write","pull_requests":"write","checks":"read","statuses":"read"}`, "acme/api")
+	unreadableKey := filepath.Join(t.TempDir(), "missing.pem")
+	registry.githubReview = gitHubClient{apiURL: registry.github.apiURL, client: registry.github.client,
+		appAuth: &gitHubAppAuth{appID: "102", installationID: "9102", privateKeyPath: unreadableKey}}
+	registry.githubIntegration = gitHubClient{}
+
+	environment := map[string]string{"ZENCHRON_GITHUB_APP_ID": "101", "ZENCHRON_GITHUB_INSTALLATION_ID": "9101",
+		"ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH": registry.github.appAuth.privateKeyPath,
+		"ZENCHRON_GITHUB_REVIEW_APP_ID":        "102", "ZENCHRON_GITHUB_REVIEW_INSTALLATION_ID": "9102",
+		"ZENCHRON_GITHUB_REVIEW_APP_PRIVATE_KEY_PATH": unreadableKey}
+	if err := validateGitHubAppRoles(func(key string) string { return environment[key] }); err != nil {
+		t.Fatalf("an unreadable review key refused the engineering configuration: %v", err)
+	}
+	report, identities, body := identityReports(t, registry)
+	if report.AuthMethod != gitHubAuthMethodApp || identities[gitHubRoleEngineering].State != "available" {
+		t.Fatalf("engineering with a broken review role: %s", body)
+	}
+	if identities[gitHubRoleReview].State != capabilityUnavailable || identities[gitHubRoleIntegration].State != "unconfigured" {
+		t.Fatalf("review or integration did not fail closed: %s", body)
+	}
+	if missing := registry.github.dispatchPreflight(context.Background()); missing != "" {
+		t.Fatalf("engineering preflight with a broken review role = %q", missing)
 	}
 }
