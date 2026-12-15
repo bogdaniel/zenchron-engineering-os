@@ -227,3 +227,43 @@ func TestMergeWithoutACredentialSendsNothingAndReadsNothing(t *testing.T) {
 		t.Fatalf("merge without a credential = %v after %d requests", err, requests)
 	}
 }
+
+// #1026 amendment: the operator and the delegate merge through one handler, and every gate that is not about the
+// merge authority refuses both the same way.
+func TestSharedMergeGatesRefuseOperatorAndDelegateAlike(t *testing.T) {
+	changes := `[{"id":1,"state":"APPROVED","commit_id":"` + commit(4) + `","author_association":"OWNER","submitted_at":"2026-12-06T10:00:00Z","user":{"login":"owner"}},` +
+		`{"id":2,"state":"CHANGES_REQUESTED","commit_id":"` + commit(4) + `","author_association":"MEMBER","submitted_at":"2026-12-06T10:01:00Z","user":{"login":"reviewer"}}]`
+	for _, test := range []struct {
+		name, path, body string
+		wantStatus       int
+		wantMessage      string
+	}{
+		{"draft", "/repos/acme/platform/pulls/23", strings.Replace(openPullRequest(commit(4)), `"draft":false`, `"draft":true`, 1),
+			http.StatusConflict, "draft pull requests cannot be merged"},
+		{"head moved", "/repos/acme/platform/pulls/23", openPullRequest(commit(5)), http.StatusConflict, "head changed"},
+		{"conflicts", "/repos/acme/platform/pulls/23", strings.Replace(openPullRequest(commit(4)), `"clean"`, `"dirty"`, 1),
+			http.StatusConflict, "conflicting changes"},
+		{"change request", "/repos/acme/platform/pulls/23/reviews", changes, http.StatusConflict, "still requests changes"},
+		{"read permission", "/repos/acme/platform/collaborators/" + localOperator + "/permission", `{"permission":"read"}`,
+			http.StatusForbidden, "lacks write permission"},
+	} {
+		for _, asDelegate := range []bool{false, true} {
+			harness, run, _ := publishedCandidate(t, false)
+			provider := &prerequisiteGitHub{base: "main"}
+			override := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				// The client escapes the login twice, so the operator's permission path arrives as local%20operator.
+				if r.URL.Path == strings.ReplaceAll(test.path, " ", "%20") {
+					_, _ = w.Write([]byte(test.body))
+					return
+				}
+				provider.ServeHTTP(w, r)
+			})
+			response := mergeUncertain(t, harness, override, asDelegate, time.Second)
+			audited, _ := harness.store.get(run.ID)
+			if response.Code != test.wantStatus || !strings.Contains(response.Body.String(), test.wantMessage) ||
+				provider.merges != 0 || audited.MergeAudit != nil {
+				t.Errorf("%s (delegate %v) = %d %s", test.name, asDelegate, response.Code, response.Body.String())
+			}
+		}
+	}
+}
