@@ -170,6 +170,29 @@ finding defects:
 - Failure and decomposition lessons stay with planners. Producers, standalone PR review, missed defects and false
   positives as lessons, and citation of the graphs a lesson rests on are not implemented.
 
+#### Rollback with a `review_lessons` policy
+
+A context policy that excludes `review_lessons` is stored in the unchanged `<data dir>/agents.json` shape (state
+version 1). A control plane from before #1031 validates every stored policy, active or disabled, against the classes
+it knows, so it refuses to start instead of dropping the exclusion:
+
+```text
+initialize control-plane state: load agent profiles: invalid context policy "<policy id>"
+```
+
+Recovery:
+
+- The safe path is to stay on, or return to, a binary that knows `review_lessons`.
+- To roll back anyway, first remove `review_lessons` from each such policy with this binary
+  (`PUT /api/v1/context-policies/{id}` without it), which recomputes the policy's digest; a hand edit of `exclude`
+  without the digest is refused the same way. Do not delete the policy entry: profiles that reference it would then
+  freeze no policy and lose every exclusion. The older binary gives reviewers no review lessons at all, so it exposes
+  none, but after returning to this binary the edited policy no longer withholds them from plans proposed later:
+  re-add `review_lessons` before proposing, or accept that exposure explicitly. Plans proposed before the edit keep
+  the snapshot they froze.
+- A rollback also gives up the other #1031 protections, which an older binary has no stored field to refuse on: it
+  teaches planners from a plan without a recorded proposer under an enforced access policy.
+
 ## Routing recommendations
 
 `GET /api/v1/projects/{id}/agent-routing?role=producer|reviewer&capabilities=a,b&independent_of=<agent id>` judges every
@@ -216,6 +239,9 @@ agent profile for a role on a project. It recommends only; plan assignments and 
   an anonymous plan under an enforced access policy teaches neither its reviewers nor its planner; legacy index
   entries teach no GitHub inline comment finding until re-indexed; a withdrawal after archiving stops teaching across
   a restart and repeats idempotently; a context policy withholds review lessons.
+- `go test ./cmd/zenchron -run TestContextPolicyDowngradeRefusesAndLegacyPolicyLoads -count=1`: a `review_lessons`
+  policy keeps the stored shape, is refused by the classes an older binary knows and survives a restart; a policy an
+  older binary wrote loads unchanged and withholds only its own classes.
 - `go test ./cmd/zenchron -run TestEscapedDefect -count=1`: links and refusals (merge-audit candidate, not the run's
   later head; unresolvable or hidden objective; invalid records; ungranted delegate; unreadable repository); unknown
   without records, verified zero only with an attestation, recorded with a defect; withdrawal; remediation only by a

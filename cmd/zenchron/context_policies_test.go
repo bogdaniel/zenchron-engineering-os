@@ -4,8 +4,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // #54: a context policy is operator-owned, versioned and content-addressed; it may withhold only optional context
@@ -58,5 +62,63 @@ func TestContextPolicyWithholdsOnlyOptionalContext(t *testing.T) {
 	}
 	if full := graph.inbox(graph.unit("check"), true); !strings.Contains(full, "trust me") {
 		t.Fatalf("inbox without a policy lost the handoff: %q", full)
+	}
+}
+
+// #1031: a policy that withholds review lessons is stored in the unchanged agents.json shape, so a binary that does
+// not know the review_lessons class refuses to load it (validStoredContextPolicy) instead of dropping the exclusion;
+// this binary keeps it across a restart, and a policy an older binary wrote loads unchanged and withholds only what it
+// names.
+func TestContextPolicyDowngradeRefusesAndLegacyPolicyLoads(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agents.json")
+	store, err := openAgentProfileStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	body := strings.NewReader(`{"name":"no-lessons","exclude":["review_lessons"]}`)
+	store.createContextPolicy(response, jsonRequest(http.MethodPost, "/", body))
+	var created contextPolicy
+	if err := json.NewDecoder(response.Body).Decode(&created); err != nil || response.Code != http.StatusCreated {
+		t.Fatalf("create policy = %d %#v", response.Code, created)
+	}
+	var stored struct {
+		Version  int                      `json:"version"`
+		Policies map[string]contextPolicy `json:"context_policies"`
+	}
+	if data, err := os.ReadFile(path); err != nil || json.Unmarshal(data, &stored) != nil || stored.Version != stateFileVersion ||
+		!slices.Equal(stored.Policies[created.ID].Exclude, []string{contextReviewLessons}) {
+		t.Fatalf("stored state = %#v (%v)", stored, err)
+	}
+
+	// An older binary validates the same record against the classes it knows, which lack review_lessons.
+	current := excludableContextClasses
+	excludableContextClasses = slices.DeleteFunc(slices.Clone(current), func(class string) bool { return class == contextReviewLessons })
+	_, err = openAgentProfileStore(path)
+	excludableContextClasses = current
+	if err == nil || !strings.Contains(err.Error(), "invalid context policy") {
+		t.Fatalf("older binary loading a review_lessons policy = %v, want a refusal", err)
+	}
+
+	reopened, err := openAgentProfileStore(path)
+	if err != nil || !reopened.contextPolicySnapshotLocked(created.ID).withholds(contextReviewLessons) {
+		t.Fatalf("restart lost the review_lessons exclusion: %v", err)
+	}
+
+	// A policy an older binary wrote: the same shape and digest, without review_lessons.
+	legacy := contextPolicy{ID: "0123456789abcdef0123456789abcdef", Name: "legacy", Exclude: []string{contextUpstreamHandoffs},
+		Status: "active", Version: 3, Digest: contextPolicyDigest("legacy", []string{contextUpstreamHandoffs}), UpdatedAt: time.Now().UTC()}
+	legacyPath := filepath.Join(t.TempDir(), "agents.json")
+	if err := writeStateFile(legacyPath, map[string]any{"version": stateFileVersion, "items": map[string]any{},
+		"context_policies": map[string]contextPolicy{legacy.ID: legacy}}); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := openAgentProfileStore(legacyPath)
+	if err != nil {
+		t.Fatalf("legacy policy = %v", err)
+	}
+	snapshot := loaded.contextPolicySnapshotLocked(legacy.ID)
+	if snapshot == nil || snapshot.Version != 3 || !snapshot.withholds(contextUpstreamHandoffs) || snapshot.withholds(contextReviewLessons) {
+		t.Fatalf("legacy policy loaded as %#v, want its own exclusions only", snapshot)
 	}
 }
