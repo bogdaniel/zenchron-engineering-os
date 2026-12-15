@@ -143,3 +143,38 @@ test('Mock Structure shows the GitHub issue import disabled', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Import GitHub issues…' })).toBeDisabled();
   await expect(page.getByText('Live only')).toBeVisible();
 });
+
+test('Live GitHub issue dialog allows confirming manual recovery of a sent pending creation', async ({ page }) => {
+  const posted: unknown[] = [];
+  const pendingTask = {
+    ...task,
+    github_issue: {
+      repository: 'acme/shop', number: 0, url: '', title: '', state: '', synced_at: '2026-12-05T10:00:00Z',
+      created_by_zenchron: false, pending: true, sent: true,
+    },
+  };
+  await page.route('**/api/v1/**', (route) => route.fulfill(json([])));
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill(json({ authenticated: true, local: true, login: 'Local workspace' })));
+  await page.route('**/api/v1/products', (route) => route.fulfill(json([{ id: task.product_id, name: 'Shop', description: '',
+    repository_ids: ['r'.repeat(32)], created_at: task.created_at, updated_at: task.updated_at }])));
+  await page.route('**/api/v1/projects', (route) => route.fulfill(json([{ id: 'r'.repeat(32), name: 'shop', branch: 'main',
+    git_remote: 'github.com/acme/shop', worker_id: 'w'.repeat(32), worker_name: 'local', last_seen: task.created_at,
+    worker_status: 'online' }])));
+  await page.route('**/api/v1/objectives', (route) => route.fulfill(json([pendingTask])));
+  await page.route(`**/api/v1/objectives/${task.id}/github-issue`, async (route) => {
+    posted.push(route.request().postDataJSON());
+    await route.fulfill(json(task));
+  });
+  await page.setViewportSize({ width: 1672, height: 941 });
+  const port = Number((globalThis as { process?: { env?: Record<string, string> } }).process?.env?.ZENCHRON_E2E_DASHBOARD_PORT) || 4173;
+  await page.goto(`http://zenchron.test:${port}/?objective=${task.id}#objectives`);
+  await page.getByRole('button', { name: 'More objective actions' }).click();
+  await page.getByRole('menuitem', { name: 'GitHub issue…' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox', { name: 'Product repository' }).click();
+  await page.getByRole('option', { name: 'github.com/acme/shop' }).click();
+  await dialog.getByRole('textbox', { name: 'Existing issue number' }).fill('101');
+  await dialog.getByRole('checkbox', { name: /Confirm linking this issue in acme\/shop/ }).check();
+  await dialog.getByRole('button', { name: 'Link existing issue' }).click();
+  expect(posted).toEqual([{ project_id: 'r'.repeat(32), number: 101, confirm_pending_link: true }]);
+});

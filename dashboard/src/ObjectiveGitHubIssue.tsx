@@ -134,6 +134,7 @@ export function GitHubIssueDialog({ item, opened, onClose, onChanged }: {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState('');
   const [confirmNotCreated, setConfirmNotCreated] = useState(false);
+  const [confirmPendingLink, setConfirmPendingLink] = useState(false);
   const unknownOutcome = Boolean(item.github_issue?.pending && item.github_issue.sent);
   const options = useGitHubRepositoryOptions(item, opened);
 
@@ -142,7 +143,8 @@ export function GitHubIssueDialog({ item, opened, onClose, onChanged }: {
     setError('');
     try {
       await send(`/api/v1/objectives/${encodeURIComponent(item.id)}/github-issue`,
-        kind === 'link' ? { project_id: projectID, number }
+        kind === 'link'
+          ? { project_id: projectID, number, ...(unknownOutcome && confirmPendingLink ? { confirm_pending_link: true } : {}) }
           : { project_id: projectID, create: true, ...(confirmNotCreated ? { confirm_not_created: true } : {}) });
       onChanged();
       onClose();
@@ -163,6 +165,8 @@ export function GitHubIssueDialog({ item, opened, onClose, onChanged }: {
       <Button size="xs" variant="light" disabled={!projectID || !number || Boolean(saving)} loading={saving === 'link'}
         onClick={() => void submit('link')}>Link existing issue</Button>
     </div>
+    {unknownOutcome && <Checkbox size="xs" checked={confirmPendingLink} onChange={(event) => setConfirmPendingLink(event.currentTarget.checked)}
+      label={`Confirm linking this issue in ${item.github_issue?.repository} even if its Zenchron marker was removed`} />}
     <p className="objective-decomposition-note">Or open a new issue. It contains only this item's title and description,
       plus a hidden marker that prevents duplicates. Story conversations, requirements and attachments are never
       published. Closing the issue does not accept the work.</p>
