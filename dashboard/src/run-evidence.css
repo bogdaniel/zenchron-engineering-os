@@ -94,6 +94,12 @@
   justify-content: flex-start;
   overflow-y: auto;
 }
+.reviews-evidence-run-count {
+  margin: 0;
+  color: #ded8e8;
+  font-size: 12px;
+  text-align: left;
+}
 @media (max-width: 760px) {
   .run-evidence-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* The stacked workspace has a fixed inline height that leaves the detail pane too short for evidence.

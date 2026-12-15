@@ -42,12 +42,12 @@ const eventsSchema = z.array(z.object({
 }));
 const syncReviewsResultSchema = z.object({ imported: z.number().int().nonnegative() });
 const pullRequestSchema = z.object({
-  state: z.string(), merged: z.boolean(),
+  state: z.string(), merged: z.boolean(), head_sha: z.string().optional(),
   review_stage: z.enum(['feedback_not_addressed', 'remediation_in_progress', 'awaiting_human_rereview', 'fresh_approval_received']).optional(),
   merge_blocked_by_review: z.boolean().optional(),
   checks: z.array(z.object({ name: z.string(), status: z.string(), conclusion: z.string().nullable().optional() })).nullable(),
   reviews: z.array(z.object({
-    id: z.number(), state: z.string(), user: z.object({ login: z.string() }),
+    id: z.number(), state: z.string(), user: z.object({ login: z.string() }), commit_id: z.string().optional(),
   })).nullable().optional(),
 });
 
@@ -62,7 +62,8 @@ const reviewStageLabels: Record<string, string> = {
 };
 
 type Check = { name: string; status: string; conclusion?: string | null };
-type Review = { id: number; state: string; author: string };
+/** commitID is the head a review was submitted on. */
+type Review = { id: number; state: string; author: string; commitID?: string };
 
 /** What still stands between the run's pull request and a merge decision, from its checks and reviews. */
 function outstanding(checks: Check[], reviews: Review[]) {
@@ -134,7 +135,9 @@ export function RunEvidence({ run }: { run: EvidenceRun }) {
   });
   const usage = run.usage
     ? `${run.usage.input_tokens.toLocaleString()} input · ${run.usage.output_tokens.toLocaleString()} output tokens`
-      + (run.usage.cost_usd === undefined ? '' : ` · $${run.usage.cost_usd.toFixed(2)} reported`)
+      // #947: cost totals every attempt; one attempt without a reported cost makes the total unknown, never partial.
+      + (run.usage.cost_usd === undefined ? ' · cost unknown (not reported by every attempt)'
+        : ` · $${run.usage.cost_usd.toFixed(2)} reported`)
     : 'Not reported';
   const facts: [string, ReactNode][] = [
     ['Issue', run.issue_number
@@ -154,11 +157,17 @@ export function RunEvidence({ run }: { run: EvidenceRun }) {
   // GitHub's live answer when it has loaded; otherwise what webhooks stored for the published commit.
   const checks: Check[] = pullRequest.data?.checks
     ?? (run.checks ?? []).filter((check) => check.commit_sha === run.commit_sha);
-  const reviews: Review[] = pullRequest.data?.reviews?.map((review) => ({ id: review.id, state: review.state, author: review.user.login }))
-    ?? run.github_reviews ?? [];
+  const reviews: Review[] = pullRequest.data?.reviews?.map((review) => ({ id: review.id, state: review.state,
+    author: review.user.login, commitID: review.commit_id }))
+    ?? run.github_reviews?.map((review) => ({ ...review, commitID: review.commit_sha })) ?? [];
+  // Only GitHub's live answer knows the current head, so review staleness is shown only while that read works.
+  const head = pullRequest.data?.head_sha;
   const received = new Map((run.github_reviews ?? []).map((review) => [review.id, review]));
   if (pullRequest.data) facts.push(['Pull request status', pullRequest.data.merged ? 'Merged'
     : pullRequest.data.state === 'open' ? 'Open' : 'Closed without merge']);
+  if (head) facts.push(['Pull request head', <code>{head}</code>]);
+  if (head && run.commit_sha) facts.push(['Head vs result commit', head === run.commit_sha ? 'Same commit'
+    : 'Differs: the pull request shows a commit other than this run\'s result']);
   if (pullRequest.data?.review_stage) facts.push(['Human review', reviewStageLabels[pullRequest.data.review_stage]]);
   if (pullRequest.data?.merge_blocked_by_review) facts.push(['Merge status', 'Blocked by an outstanding change request']);
   if (run.pull_request_number !== undefined) facts.push(['Review and CI', outstanding(checks, reviews)]);
@@ -218,6 +227,8 @@ export function RunEvidence({ run }: { run: EvidenceRun }) {
         : <ul>{reviews.map((review) => <li key={review.id}>
           <b>{review.author}</b>
           <span>{reviewStates[review.state.toLowerCase()] ?? review.state}
+            {review.commitID ? ` · submitted on ${shortCommit(review.commitID)}` : ''}
+            {review.commitID && head && review.commitID !== head ? ', not the current head' : ''}
             {received.get(review.id)?.queued ? ' · follow-up attempt queued'
               : received.get(review.id)?.imported ? ' · feedback imported' : ''}</span>
         </li>)}</ul>}

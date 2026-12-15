@@ -79,8 +79,8 @@ function IssueComposer({ source, issue, draft }: { source: ReviewsSource; issue:
 
 /** The middle pane: the selected pull request, issue, or agent-run branch with its pipeline, tabs, and actions. */
 export function ReviewDetail({
-  source, section, view, pullRequest, issue, run, selectedItemFilteredOut, pullRequestDiff, runDiff, detailTab, onDetailTab,
-  draft, message, onMessage,
+  source, section, view, pullRequest, issue, run, evidenceRun, evidenceRunCount = 0, selectedItemFilteredOut, pullRequestDiff,
+  runDiff, detailTab, onDetailTab, draft, message, onMessage,
 }: {
   source: ReviewsSource;
   section: ReviewSection;
@@ -88,6 +88,9 @@ export function ReviewDetail({
   pullRequest?: GitHubPullRequest;
   issue?: GitHubIssue;
   run?: AgentRun;
+  /** The newest run that published the selected pull request; kept apart from `run`, which drives local-branch actions. */
+  evidenceRun?: AgentRun;
+  evidenceRunCount?: number;
   selectedItemFilteredOut: boolean;
   pullRequestDiff: PullRequestDiff;
   runDiff: RunDiff;
@@ -99,6 +102,7 @@ export function ReviewDetail({
   onMessage: (message: string) => void;
 }) {
   const local = section === 'local-branches';
+  const shownEvidenceRun = run ?? evidenceRun;
   const item = pullRequest ?? issue;
   const listing = section === 'issues' ? source.issues : source.pullRequests;
   const noun = section === 'issues' ? 'issue' : 'pull request';
@@ -187,8 +191,10 @@ export function ReviewDetail({
         {issue && <IssueComposer source={source} issue={issue} draft={draft} />}
         {pullRequest && <PullRequestComposer source={source} pullRequest={pullRequest} draft={draft} />}
       </div>
-    </div> : detailTab === 'evidence' && run ? <div className="reviews-change-empty reviews-detail-tab-panel">
-      <RunEvidence run={run} />
+    </div> : detailTab === 'evidence' && shownEvidenceRun ? <div className="reviews-change-empty reviews-detail-tab-panel">
+      {!run && evidenceRunCount > 1 && <p className="reviews-evidence-run-count" role="status">
+        {evidenceRunCount} agent runs published this pull request; showing the newest.</p>}
+      <RunEvidence run={shownEvidenceRun} />
     </div> : detailTab !== 'code-changes' ? <div className="reviews-change-empty reviews-detail-tab-panel">
       {detailTab === 'ai-suggestions' ? <div role="status"><IconSparkles size={24} />
         <b>{view.context ? `AI Suggestions · ${view.context.suggestionCount}`
