@@ -60,11 +60,14 @@ flowchart LR
 - **Criterion evidence** (#707) gets `evidence_class` by what was executed against the criterion: a recorded browser
   check `CONFIRMED` (failed) or `NO_COUNTEREXAMPLE_FOUND` (passed), superseded or withdrawn `NOT_TESTED`; Zenchron's
   verification `NOT_TESTED`, because no verify command is linked to a criterion; a provider's report and a reviewer's
-  verdict `UNVERIFIED`. The criterion status is unchanged, so "evidenced" next to "unverified" is intended: #707 policy
-  accepts an independent review, while the class records that no executed check stands behind it. Regression evidence
+  verdict `UNVERIFIED`. The criterion status is unchanged, so "evidenced" next to "unverified" or "not tested" is intended:
+  #707 policy accepts an independent review or Zenchron's passed verification of the commit as evidence for its status,
+  while the class records that no executed check of the criterion itself stands behind it. Regression evidence
   (#734) is classed the same way.
-- **Independence.** A review by the producer's own agent profile (#907) is reported with "(not independent: the
-  producer's own agent profile)" and never counts as independent evidence for the producer's criteria.
+- **Independence.** A review by the agent profile of a run that produced the reviewed commit (#907) is reported with
+  kind `same_profile_review` and its verdict unchanged as `result`. It never counts as independent evidence for the
+  producer's criteria, but its `block` still fails the criterion. The producer side is the run whose commit is the
+  reviewed one, not the unit's latest run.
 - **Counts.** `measurements.findings` still counts every finding message, protocol failures included; `finding_evidence`
   lists the same messages with their class.
 - **Compatibility.** All report fields are additive and derived; there is no state change, so a rollback is a binary
@@ -73,7 +76,7 @@ flowchart LR
 ## Verification
 
 ```sh
-go test ./cmd/zenchron -run 'TestReviewFindingIsUnverifiedAndBlockingWhateverItsSeverity|TestFindingEvidenceClassFollowsAPersonsRecordOnTheExactHead|TestZenchronFindingsAreConfirmedByTheWorkersReceipt|TestUnboundReceiptNeverConfirms|TestMissingResultFindingIsAProtocolFailureNotADefect|TestReviewOutcomeSeparatesFailuresFromABlock|TestCriterionEvidenceClassesClaimOnlyWhatWasExecuted|TestReviewByTheProducersProfileIsNotIndependentEvidence|TestReviewerCannotSupplyAnEvidenceClass' -count=1
+go test ./cmd/zenchron -run 'TestReviewFindingIsUnverifiedAndBlockingWhateverItsSeverity|TestFindingEvidenceClassFollowsAPersonsRecordOnTheExactHead|TestZenchronFindingsAreConfirmedByTheWorkersReceipt|TestUnboundReceiptNeverConfirms|TestMissingResultFindingIsAProtocolFailureNotADefect|TestReviewOutcomeSeparatesFailuresFromABlock|TestCriterionEvidenceClassesClaimOnlyWhatWasExecuted|TestReviewByTheProducersProfileIsNotIndependentEvidence|TestReviewIndependenceFollowsTheRunThatProducedTheCommit|TestPassedFindingEvidenceNeverOutweighsFailedOnTheSameCommit|TestReviewerCannotSupplyAnEvidenceClass' -count=1
 cd dashboard && ZENCHRON_E2E_DASHBOARD_PORT=4199 npm run test:e2e -- e2e/objective-v2-live-states.spec.ts --grep 'finding evidence'
 ```
 

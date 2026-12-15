@@ -43,6 +43,8 @@ flowchart LR
   - `zenchron_verified`: the worker's verification of that commit;
   - `independent_review`: a review unit's verdict on that exact commit, or a review unit's own verdict for its
     criteria;
+  - `same_profile_review`: a review unit's verdict on that exact commit by the agent profile of a run that produced
+    it (#907, #1022); it never makes a criterion evidenced, but its `block` fails it;
   - `browser`: a check recorded through `POST /api/v1/agent-runs/{id}/evidence`.
 
   The statuses:
