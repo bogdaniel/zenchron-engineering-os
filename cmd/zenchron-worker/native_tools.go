@@ -97,14 +97,19 @@ func (tools *confinedTools) Execute(ctx context.Context, call agentkernel.ToolCa
 		if problem := repositoryPathProblem(arguments.Path); problem != "" || arguments.Content == nil {
 			return refuse(nonEmpty(problem, "write_file needs content"))
 		}
-		// #1001: a write whose target already holds the content changes nothing, which only the host can observe.
+		// #1001: the write always runs in the sandbox, so a refusal, failure or cancellation stays one. It changed
+		// nothing only when the target already held the content and the write itself succeeded.
 		digest := sha256.Sum256([]byte(*arguments.Content))
-		if current := tools.run(ctx, "read_file", []string{"/bin/cat", "--", arguments.Path}, ""); current.Status ==
-			agentkernel.ToolOK && current.Unchanged.Digest == digest {
-			return agentkernel.ToolResult{Status: agentkernel.ToolOK, Unchanged: &agentkernel.Unchanged{Digest: digest}}
+		before := tools.run(ctx, "read_file", []string{"/bin/cat", "--", arguments.Path}, "")
+		written := tools.run(ctx, call.Name, []string{"/bin/sh", "-c", `mkdir -p -- "$(dirname -- "$1")" && cat > "$1"`,
+			"write_file", arguments.Path}, *arguments.Content)
+		// ponytail: the read and the write are two sandboxed processes, so a writer outside this run's tool calls that
+		// changes the target between them can make one successful write count as unchanged, and a blocking target can
+		// hold the call for two tool timeouts. Lock the target if that ever matters.
+		if written.Status == agentkernel.ToolOK && before.Status == agentkernel.ToolOK && before.Unchanged.Digest == digest {
+			written.Unchanged = &agentkernel.Unchanged{Digest: digest}
 		}
-		argv, stdin = []string{"/bin/sh", "-c", `mkdir -p -- "$(dirname -- "$1")" && cat > "$1"`, "write_file",
-			arguments.Path}, *arguments.Content
+		return written
 	case "search":
 		if strings.TrimSpace(arguments.Pattern) == "" {
 			return refuse("search needs a pattern")

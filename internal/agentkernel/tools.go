@@ -37,9 +37,9 @@ type ToolResult struct {
 	Error     string     `json:"error,omitempty"`
 	Truncated bool       `json:"truncated"`
 	// Unchanged is the host executor's own observation that this call changed no state (#1001). Only a tool whose
-	// semantics establish that sets it: a read, a write whose target already held the content, a call refused before
-	// anything ran. Nil means the call changed state or its effect is unknown (side effects, polling, waiting), and such
-	// a call never counts towards no progress. The model neither sees nor sets it.
+	// semantics establish that sets it: a read, a successful write whose target already held the content, a call
+	// refused before anything ran. Nil means the call changed state or its effect is unknown (side effects, polling,
+	// waiting), and such a call never counts towards no progress. The model neither sees nor sets it.
 	Unchanged *Unchanged `json:"-"`
 }
 

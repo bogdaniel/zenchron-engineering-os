@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/agentkernel"
@@ -262,5 +264,131 @@ func TestNativeToolsReadsCompareTheFullResult(t *testing.T) {
 					result.Error)
 			}
 		})
+	}
+}
+
+// confinedToolsFixture runs native tools directly in the host sandbox over a fresh worktree; readOnly is a directory
+// the sandbox lets the tools read but not write, as it does an agent's Git directory or npm cache.
+func confinedToolsFixture(t *testing.T) (tools *confinedTools, worktree, readOnly string) {
+	t.Helper()
+	if !claudeSandboxAvailable() {
+		t.Skip("the host sandbox exists on macOS only")
+	}
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	worktree, readOnly = filepath.Join(base, "worktree"), filepath.Join(base, "cache")
+	for _, directory := range []string{worktree, runTempDirectory(worktree), readOnly} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	owner, err := acquireWorktree(context.Background(), worktree, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(owner.release)
+	tools, err = newConfinedTools(runWorkspace{path: worktree, tempDir: runTempDirectory(worktree), owner: owner,
+		readPaths: []string{readOnly}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tools, worktree, readOnly
+}
+
+func writeFileCall(t *testing.T, path, content string) agentkernel.ToolCall {
+	t.Helper()
+	arguments, err := json.Marshal(map[string]string{"path": path, "content": content})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return toolCall("w", "write_file", string(arguments))
+}
+
+// #1001 review: a target the agent may read but not write stays a failed write even when it already holds the content,
+// so the refusal reaches the model and never counts as a call that changed nothing.
+func TestNativeToolsSameContentWriteToANonWritableTargetIsNotUnchanged(t *testing.T) {
+	const content = "package a\n"
+	cases := map[string]func(t *testing.T, worktree, readOnly string){
+		"read-only file": func(t *testing.T, worktree, _ string) {
+			if os.Geteuid() == 0 {
+				t.Skip("root writes a read-only file")
+			}
+			if err := os.WriteFile(filepath.Join(worktree, "target"), []byte(content), 0o444); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"sandbox-denied target": func(t *testing.T, worktree, readOnly string) {
+			// Writable by file mode, denied by the sandbox profile.
+			if err := os.WriteFile(filepath.Join(readOnly, "target"), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(readOnly, "target"), filepath.Join(worktree, "target")); err != nil {
+				t.Fatal(err)
+			}
+		},
+	}
+	for name, prepare := range cases {
+		t.Run(name, func(t *testing.T) {
+			tools, worktree, readOnly := confinedToolsFixture(t)
+			prepare(t, worktree, readOnly)
+			if read := tools.Execute(context.Background(), toolCall("r", "read_file", `{"path":"target"}`)); read.Status !=
+				agentkernel.ToolOK || read.Output != content {
+				t.Fatalf("the target is not readable, so this does not test a refused write: %+v", read)
+			}
+			written := tools.Execute(context.Background(), writeFileCall(t, "target", content))
+			if written.Status == agentkernel.ToolOK || written.Unchanged != nil ||
+				!strings.Contains(written.Error, "write_file failed") {
+				t.Fatalf("same-content write to a non-writable target = %+v, want a failed write not observed unchanged",
+					written)
+			}
+		})
+	}
+}
+
+// #1001 review: a write cancelled while it runs is an error and never observed as unchanged, even though the target
+// held the content when it was read. The target is a FIFO, so the test controls when the read and the write run.
+func TestNativeToolsWriteCancelledDuringTheWriteIsNotUnchanged(t *testing.T) {
+	tools, worktree, _ := confinedToolsFixture(t)
+	pipe := filepath.Join(worktree, "pipe")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Larger than a pipe's buffer, so the write blocks until it is cancelled.
+	content := strings.Repeat("x", 1<<20)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	writing := make(chan *os.File, 1)
+	go func() {
+		defer close(writing)
+		// Feed the pre-write read the same content.
+		feeder, err := os.OpenFile(pipe, os.O_WRONLY, 0)
+		if err != nil {
+			return
+		}
+		_, _ = feeder.WriteString(content)
+		_ = feeder.Close()
+		// This open returns only once the write has opened the FIFO; nothing reads, so the write blocks.
+		reader, err := os.OpenFile(pipe, os.O_RDONLY, 0)
+		if err != nil {
+			return
+		}
+		cancel()
+		writing <- reader
+	}()
+	t.Cleanup(func() {
+		// Releases the goroutine if the write never opened the FIFO.
+		if release, err := os.OpenFile(pipe, os.O_RDWR, 0); err == nil {
+			_ = release.Close()
+		}
+		if reader := <-writing; reader != nil {
+			_ = reader.Close()
+		}
+	})
+	result := tools.Execute(ctx, writeFileCall(t, "pipe", content))
+	if result.Status == agentkernel.ToolOK || result.Unchanged != nil {
+		t.Fatalf("a write cancelled while running = status %q error %q unchanged %v, want an error not observed unchanged",
+			result.Status, result.Error, result.Unchanged)
 	}
 }
