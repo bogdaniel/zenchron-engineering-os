@@ -52,6 +52,9 @@ type observationGitHub struct {
 	checkStatus map[string]int
 	checkTotal  map[string]int
 	checkReads  map[string]int
+	// rules are the required status checks the rulesets of a branch name, as {"context", "integration_id"} records.
+	rules      map[string][]map[string]any
+	ruleStatus int
 }
 
 func treeOf(head string) string      { return "e" + head[1:] }
@@ -98,6 +101,19 @@ func (fake *observationGitHub) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		_ = json.NewEncoder(w).Encode(record)
+	case strings.HasPrefix(path, "/rules/branches/"):
+		fake.calls["rules"]++
+		if fake.ruleStatus != 0 {
+			w.WriteHeader(fake.ruleStatus)
+			return
+		}
+		required := fake.rules[strings.TrimPrefix(path, "/rules/branches/")]
+		if len(required) == 0 {
+			_ = json.NewEncoder(w).Encode([]any{})
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]any{map[string]any{"type": "required_status_checks",
+			"parameters": map[string]any{"required_status_checks": required}}})
 	case strings.HasPrefix(path, "/branches/"):
 		fake.calls["branch"]++
 		tip, ok := fake.branches[strings.TrimPrefix(path, "/branches/")]
@@ -158,7 +174,7 @@ func newObservationHarness(t *testing.T) *observationHarness {
 	fake := &observationGitHub{repoID: observedGitHubID, otherID: otherGitHubID, pullRepoID: observedGitHubID, finished: map[int]string{},
 		branches: map[string]string{"main": sha("a")}, oversized: map[string]bool{}, unrelated: map[string]bool{},
 		calls: map[string]int{}, checks: map[string][]map[string]any{}, checkStatus: map[string]int{}, checkTotal: map[string]int{},
-		checkReads: map[string]int{}}
+		checkReads: map[string]int{}, rules: map[string][]map[string]any{}}
 	server := httptest.NewServer(http.HandlerFunc(fake.serve))
 	t.Cleanup(server.Close)
 	registry := newWorkerRegistry()

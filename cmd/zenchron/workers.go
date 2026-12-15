@@ -140,6 +140,9 @@ func newPersistentMux(dataDir string, oauth *authConfig) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	if oauth != nil {
+		pullRequests.access = oauth.access
+	}
 	return controlPlane{Handler: newMuxWithStores(objectives, workflows, agents, products, registry, runs),
 		objectives: objectives, pullRequests: pullRequests}, nil
 }

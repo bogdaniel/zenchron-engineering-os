@@ -74,6 +74,7 @@ type pullRequestObservationStore struct {
 	runs         *agentRunStore
 	rotation     int
 	checkReads   map[checkReadKey]checkRead // in memory: a restart costs one more read of each parked head
+	access       *accessPolicy              // nil without a policy: routed check failures are then unenforced
 	now          func() time.Time
 }
 
@@ -224,6 +225,7 @@ func (store *pullRequestObservationStore) reconcile(ctx context.Context) {
 		listed[repositoryID] = repositoryID != 0
 	}
 	store.observeChecks(ctx, tick, parked, listed)
+	store.routeFailedChecks(ctx, tick, parked)
 }
 
 // refreshScope keeps a repository in scope while an active product links one of its projects, whether or not a worker
