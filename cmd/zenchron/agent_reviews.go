@@ -91,7 +91,8 @@ func (store *agentRunStore) reviewRun(w http.ResponseWriter, r *http.Request, re
 		http.Error(w, "review comment is invalid", http.StatusBadRequest)
 		return
 	}
-	item, status, message := store.recordReview(accessFor(r), runID, "", input.Comment, requestChanges, true)
+	// A run review answers the run's own branch diff, so it names no published head (reviewedHead "").
+	item, status, message := store.recordReview(accessFor(r), runID, "", "", input.Comment, requestChanges, true)
 	if status != 0 {
 		http.Error(w, message, status)
 		return
@@ -101,8 +102,10 @@ func (store *agentRunStore) reviewRun(w http.ResponseWriter, r *http.Request, re
 
 // recordReview stores feedback on a finished run. A change request queues another pass only when the
 // caller may dispatch work to the run's worker; feedback alone never starts work on someone's machine.
+// A non-empty reviewedHead is the published head the feedback was written against; the run accepts it only while that
+// head is still its candidate, so feedback never lands on, or requeues, a candidate nobody reviewed (#1060).
 func (store *agentRunStore) recordReview(
-	access requestAccess, runID, projectID, comment string, requestChanges, requireQueue bool,
+	access requestAccess, runID, projectID, reviewedHead, comment string, requestChanges, requireQueue bool,
 ) (agentRun, int, string) {
 	// #824: a change request does not requeue work of a graph held by a security withdrawal. The graph lock is taken
 	// before the run lock, as for run results; paths that do not require a queue stay held at lease instead.
@@ -120,6 +123,9 @@ func (store *agentRunStore) recordReview(
 	updated, status, message := store.update(runID, func(item *agentRun) (int, string) {
 		if projectID != "" && item.ProjectID != projectID {
 			return http.StatusNotFound, "agent run not found"
+		}
+		if reviewedHead != "" && !strings.EqualFold(item.CommitSHA, reviewedHead) {
+			return http.StatusConflict, "the agent run's candidate is not the reviewed head; feedback was not applied"
 		}
 		if held != "" && requestChanges && requireQueue {
 			return http.StatusConflict, held

@@ -271,7 +271,7 @@ func (registry *workerRegistry) answerPublishedReview(
 	}
 	// #232: approval text is recorded on the run, never as a change request.
 	updated, status, message := registry.runs.recordReview(
-		accessFor(r), run.ID, r.PathValue("id"), review.body, review.event == "REQUEST_CHANGES", false,
+		accessFor(r), run.ID, r.PathValue("id"), review.head, review.body, review.event == "REQUEST_CHANGES", false,
 	)
 	if status == 0 {
 		result.AgentRunLinked = true

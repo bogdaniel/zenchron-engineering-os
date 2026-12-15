@@ -407,6 +407,9 @@ test('Reviews syncs provider queues and submits GitHub PR reviews', async ({ pag
   await expect(page.locator('.reviews-detail-heading')).toContainText('#42 Improve agent review flow');
   const codeChangesTab = detailTabs.getByRole('button', { name: 'Code changes' });
   const conversationsTab = detailTabs.getByRole('button', { name: 'Conversations' });
+  // #1060: a review is bound to the head whose diff was viewed for this pull request, so read #42's diff first.
+  await codeChangesTab.click();
+  await expect(page.locator('.reviews-pr-diff .view-lines')).toContainText('+return retry(ctx)');
   await codeChangesTab.focus();
   await page.keyboard.press('Tab');
   await expect(conversationsTab).toBeFocused();
