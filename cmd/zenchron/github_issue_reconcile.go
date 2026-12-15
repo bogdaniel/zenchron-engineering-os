@@ -76,13 +76,17 @@ type controlPlane struct {
 	objectives *objectiveStore
 }
 
-// runBackground reconciles unconfirmed GitHub issue creations and merged deliveries until ctx is cancelled.
+// runBackground reconciles unconfirmed GitHub issue creations, merged deliveries and pushed pull request continuations
+// until ctx is cancelled.
 func (plane controlPlane) runBackground(ctx context.Context) {
 	ticker := time.NewTicker(issueReconcileInterval)
 	defer ticker.Stop()
 	for {
 		plane.objectives.reconcilePendingIssues(ctx)
 		plane.objectives.reconcileDeliveries()
+		if plane.objectives.runs != nil {
+			plane.objectives.runs.observePushedContinuations(ctx)
+		}
 		select {
 		case <-ctx.Done():
 			return
