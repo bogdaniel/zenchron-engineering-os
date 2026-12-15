@@ -39,8 +39,10 @@ type gitHubIssueLink struct {
 	RequestedHash string `json:"requested_hash,omitempty"`
 	Sent          bool   `json:"sent,omitempty"`
 	// ConfirmedNotCreatedBy records the person who, after an unknown outcome, confirmed that no issue was created and
-	// so allowed this new creation.
-	ConfirmedNotCreatedBy string `json:"confirmed_not_created_by,omitempty"`
+	// so allowed this new creation. ConfirmedPendingLinkBy records the person who manually reconciled a pending
+	// creation to a known issue whose hidden marker was no longer present (#943).
+	ConfirmedNotCreatedBy  string `json:"confirmed_not_created_by,omitempty"`
+	ConfirmedPendingLinkBy string `json:"confirmed_pending_link_by,omitempty"`
 	// ImportedBy is the person who imported the issue as a new Task (#628).
 	ImportedBy string `json:"imported_by,omitempty"`
 	// ParentIssue is the parent work item's issue this issue was attached to as a native sub-issue; SubIssueProblem
@@ -110,6 +112,9 @@ func (store *objectiveStore) linkGitHubIssue(w http.ResponseWriter, r *http.Requ
 		Create    bool   `json:"create"`
 		// ConfirmNotCreated is a person's statement, after checking GitHub, that an unconfirmed creation made nothing.
 		ConfirmNotCreated bool `json:"confirm_not_created"`
+		// ConfirmPendingLink is a person's deliberate confirmation to reconcile an unknown-outcome creation to Number
+		// when the issue no longer carries Zenchron's hidden marker (#943).
+		ConfirmPendingLink bool `json:"confirm_pending_link"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
@@ -129,21 +134,32 @@ func (store *objectiveStore) linkGitHubIssue(w http.ResponseWriter, r *http.Requ
 		http.NotFound(w, r)
 		return
 	}
+	pendingRecovery := false
 	switch {
 	case item.GitHubIssue != nil && !item.GitHubIssue.Pending:
 		http.Error(w, "this work item is already linked to a GitHub issue", http.StatusConflict)
 		return
 	case item.GitHubIssue != nil && !input.Create:
-		http.Error(w, "an issue creation for this work item is unresolved; retry create so it is reconciled first", http.StatusConflict)
-		return
+		if !item.GitHubIssue.Sent {
+			http.Error(w, "an issue creation for this work item is unresolved; retry create so it is reconciled first", http.StatusConflict)
+			return
+		}
+		pendingRecovery = true
 	}
 	owner, repository, status, err := store.issueRepositoryOf(access, item, input.ProjectID)
 	if err != nil {
 		http.Error(w, err.Error(), status)
 		return
 	}
+	by := cmp.Or(access.user, localOperator)
 	if input.Create {
-		if item, status, err = store.reserveIssue(id, owner+"/"+repository, cmp.Or(access.user, localOperator), input.ConfirmNotCreated); err != nil {
+		if item, status, err = store.reserveIssue(id, owner+"/"+repository, by, input.ConfirmNotCreated); err != nil {
+			http.Error(w, err.Error(), status)
+			return
+		}
+		defer store.releaseIssue(id)
+	} else if pendingRecovery {
+		if item, status, err = store.reservePendingLink(id, owner+"/"+repository); err != nil {
 			http.Error(w, err.Error(), status)
 			return
 		}
@@ -158,10 +174,22 @@ func (store *objectiveStore) linkGitHubIssue(w http.ResponseWriter, r *http.Requ
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
+	now := time.Now().UTC()
 	link := gitHubIssueLink{Repository: owner + "/" + repository, Number: issue.Number, URL: issue.HTMLURL, Title: issue.Title,
-		State: issue.State, SyncedAt: time.Now().UTC()}
-	if created {
-		link = item.GitHubIssue.createdLink(issue, item.Revision, link.SyncedAt)
+		State: issue.State, SyncedAt: now}
+	if pendingRecovery {
+		hasMarker := strings.Contains(issue.Body, workItemMarker(item.ID))
+		if !hasMarker && !input.ConfirmPendingLink {
+			http.Error(w, fmt.Sprintf("issue #%d in %s does not carry this work item's hidden marker; verify on GitHub that it is the created issue and confirm linking it",
+				issue.Number, item.GitHubIssue.Repository), http.StatusConflict)
+			return
+		}
+		link = item.GitHubIssue.createdLink(issue, item.Revision, now)
+		if !hasMarker {
+			link.ConfirmedPendingLinkBy = by
+		}
+	} else if created {
+		link = item.GitHubIssue.createdLink(issue, item.Revision, now)
 	}
 	status, err = store.recordIssueLink(id, link)
 	if err != nil {
@@ -265,6 +293,31 @@ func (store *objectiveStore) markIssueSent(id string) error {
 		return fmt.Errorf("could not record the issue creation; nothing was created")
 	}
 	return nil
+}
+
+// reservePendingLink locks a sent pending creation for manual reconciliation by issue number in its reserved
+// repository, preventing concurrent creation or linking against a different repository (#943).
+func (store *objectiveStore) reservePendingLink(id, repository string) (objective, int, error) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if store.issueInFlight[id] {
+		return objective{}, http.StatusConflict, fmt.Errorf("an issue for this work item is being created; wait and reload")
+	}
+	item := store.items[id]
+	if item.GitHubIssue == nil || !item.GitHubIssue.Pending {
+		return objective{}, http.StatusConflict, fmt.Errorf("this work item was linked to a GitHub issue meanwhile")
+	}
+	if !item.GitHubIssue.Sent {
+		return objective{}, http.StatusConflict, fmt.Errorf("an issue creation for this work item is unresolved; retry create so it is reconciled first")
+	}
+	if !strings.EqualFold(item.GitHubIssue.Repository, repository) {
+		return objective{}, http.StatusConflict, fmt.Errorf("an issue creation for this work item is pending in %s; link the issue in that repository first", item.GitHubIssue.Repository)
+	}
+	if store.issueInFlight == nil {
+		store.issueInFlight = map[string]bool{}
+	}
+	store.issueInFlight[id] = true
+	return item, 0, nil
 }
 
 func (store *objectiveStore) releaseIssue(id string) {
