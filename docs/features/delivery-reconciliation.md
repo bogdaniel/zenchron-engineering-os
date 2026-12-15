@@ -15,6 +15,10 @@ flowchart LR
   Prereq -->|"GET /repos/{owner}/{repo}/pulls/{n} in the prerequisite's repository: merged_at, base.ref"| GitHubRead[GitHub pull request API]
   Prereq -->|"base = candidate base; every prerequisite met, or 409/502 and nothing merged"| GitHub[GitHub merge API]
   GitHub -->|merge commit| Record[recordGovernedMerge]
+  GitHub -->|"no answer, 5xx or unreadable success: GET /repos/{owner}/{repo}/pulls/{n} once"| Settle[github_merge_reconcile.go]
+  Settle -->|merged at the reviewed head| Record
+  Settle -->|"moved, closed or merged elsewhere: 409; open or unreadable: 502, kept in memory"| Merge
+  Merge -->|"next request of that pull request: one read; merged now"| Settle
   Record -->|merge_audit on the published run| Runs[(agent-runs.json)]
   Record --> Reconcile[reconcileDeliveries]
   Background[controlPlane.runBackground, every minute and at start] --> Reconcile
@@ -42,6 +46,26 @@ flowchart LR
   person's decision).
 - Ancestors lose their acceptance when a descendant is delivered, as with any descendant change.
 - A merge made directly on GitHub, outside Zenchron, is not reconciled.
+- Operator and delegate merges share one handler and every gate that is not about the merge authority: open, exact
+  head, not a draft, clean mergeability, no outstanding change request, repository permission, merge method and the
+  prerequisites below. They differ only in a human approval versus a delivery grant (with Zenchron's candidate gates),
+  and in CI strictness (#1026).
+- Uncertain merge outcome (#1026). The merge request always carries the reviewed head as `sha` and is sent at most
+  once per request. When GitHub gives no definite answer (no response, a timeout, a reset, a 5xx, or a success whose
+  body does not confirm a merged commit), Zenchron reads the pull request once, and never sends a second merge:
+  - merged at the reviewed head with a merge commit: recorded and answered as a merge, with "confirmed by re-reading"
+    and GitHub's `merged_by` in the message;
+  - merged at another head, head moved, or closed without a merge: 409, nothing recorded;
+  - still open at the reviewed head, or the read fails: 502 "check it on GitHub, then retry the merge to record it".
+    The control plane keeps that request's authority (operator or grant, checks, prerequisites) in memory. The next
+    merge request of the pull request first reads it once: if GitHub has since merged it at that head, the merge is
+    recorded on the original request's authority and no merge request is sent; otherwise the request goes through
+    every gate as a new one.
+  A 4xx (422 included) is GitHub's definite refusal and is not re-read. A GitHub App token that cannot be minted means
+  nothing was sent, so nothing is read. Worst case, a merge request adds one read bounded by the client's 10 s timeout.
+- Outstanding on #1026: the remembered unknown outcome is lost on a control-plane restart; the merge's `merged_by` is
+  shown but not compared with Zenchron's identity (needs #1074), so a person merging the same head in the same window
+  is recorded as Zenchron's merge.
 - Merge order between dependent work (#1043). Before either an operator or a delegate merges a pull request Zenchron
   published, with the head pinned and after every other gate, the merge path checks the work the candidate's item waits
   for: every item that the item or one of its ancestors lists in `depends_on`, together with each such item's
@@ -85,5 +109,11 @@ flowchart LR
   repository; one merged into a side branch refuses), refuse unreadable, open-descendant and ancestor prerequisites,
   merge a three-item stack in order, still refuse after a restart, and refuse a retargeted Zenchron pull request with
   each path's refusal prefix; a met merge records `merge_audit.prerequisites`.
+- `go test ./cmd/zenchron -run 'TestGitHubMergeReconciles|TestRetriedMergeRecords|TestMergeWithoutACredential' -count=1`:
+  502, reset, timeout and unconfirmed answers settle by one read; open or unreadable answers 502 and records nothing;
+  moved, closed or merged elsewhere answers 409; 409 and 422 are not re-read; an already merged pull request sends no
+  merge; a merge GitHub completes later is recorded by the next request on both paths, without a second merge request.
+- `go test ./cmd/zenchron -run 'TestSharedMergeGates' -count=1`: draft, moved head, conflicts, a change request and
+  read permission refuse operator and delegate alike.
 - `cd dashboard && npm run test:e2e -- e2e/requirement-coverage.spec.ts`: an item completed by hand shows "Not
   delivered through a governed merge" beside its acceptance control.
