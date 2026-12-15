@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -273,3 +274,33 @@ func TestGitHubIdentityAcceptsAnAppIDWithALeadingZero(t *testing.T) {
 	}
 }
 
+// A review identity whose key cannot be read, and an integration identity left unconfigured, leave a working
+// engineering identity available, and the roles still pass startup validation.
+func TestBrokenOrMissingRoleKeepsEngineeringWorking(t *testing.T) {
+	registry := newWorkerRegistry()
+	registry.projects["api"] = projectRecord{ID: "api", Name: "API", GitRemote: "github.com/acme/api"}
+	registry.github = fakeRoleApp(t, "101", "zenchron-engineering", http.StatusOK,
+		`{"contents":"write","issues":"write","pull_requests":"write","checks":"read","statuses":"read"}`, "acme/api")
+	unreadableKey := filepath.Join(t.TempDir(), "missing.pem")
+	registry.githubReview = gitHubClient{apiURL: registry.github.apiURL, client: registry.github.client,
+		appAuth: &gitHubAppAuth{appID: "102", installationID: "9102", privateKeyPath: unreadableKey}}
+	registry.githubIntegration = gitHubClient{}
+
+	environment := map[string]string{"ZENCHRON_GITHUB_APP_ID": "101", "ZENCHRON_GITHUB_INSTALLATION_ID": "9101",
+		"ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH": registry.github.appAuth.privateKeyPath,
+		"ZENCHRON_GITHUB_REVIEW_APP_ID":        "102", "ZENCHRON_GITHUB_REVIEW_INSTALLATION_ID": "9102",
+		"ZENCHRON_GITHUB_REVIEW_APP_PRIVATE_KEY_PATH": unreadableKey}
+	if err := validateGitHubAppRoles(func(key string) string { return environment[key] }); err != nil {
+		t.Fatalf("an unreadable review key refused the engineering configuration: %v", err)
+	}
+	report, identities, body := identityReports(t, registry)
+	if report.AuthMethod != gitHubAuthMethodApp || identities[gitHubRoleEngineering].State != "available" {
+		t.Fatalf("engineering with a broken review role: %s", body)
+	}
+	if identities[gitHubRoleReview].State != capabilityUnavailable || identities[gitHubRoleIntegration].State != "unconfigured" {
+		t.Fatalf("review or integration did not fail closed: %s", body)
+	}
+	if missing := registry.github.dispatchPreflight(context.Background()); missing != "" {
+		t.Fatalf("engineering preflight with a broken review role = %q", missing)
+	}
+}
