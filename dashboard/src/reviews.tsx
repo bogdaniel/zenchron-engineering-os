@@ -128,6 +128,9 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
   useEffect(() => {
     if (viewedHead && !inspectedHead) setInspection({ selectionKey, head: viewedHead });
   }, [viewedHead, inspectedHead, selectionKey]);
+  // #1106: the composer and Merge share this one re-bind; it can only bind the listed head once its diff has loaded.
+  const acceptCurrentHead = inspectedHead && pullRequestDiff.headSHA
+    ? () => setInspection({ selectionKey, head: pullRequestDiff.headSHA! }) : undefined;
   const runDiff = useQuery({
     queryKey: ['agent-run-diff', section, run?.id, run?.diff_attempt],
     queryFn: () => loadDiff(run!.id),
@@ -248,15 +251,14 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
           <ReviewDetail key={selectionKey} source={source} section={section} view={view} pullRequest={pullRequest} issue={issue} run={run}
             selectedItemFilteredOut={selectedItemFilteredOut} pullRequestDiff={pullRequestDiff} runDiff={runDiff}
             detailTab={detailTab} onDetailTab={setDetailTab}
-            draft={{ value: selectionDraft, set: setSelectionDraft, head: inspectedHead,
-              acceptCurrentHead: inspectedHead && pullRequestDiff.headSHA
-                ? () => setInspection({ selectionKey, head: pullRequestDiff.headSHA! }) : undefined }}
+            draft={{ value: selectionDraft, set: setSelectionDraft, head: inspectedHead, acceptCurrentHead }}
             message={selectionMessage} onMessage={setSelectionMessage} />
         </Panel>
         <Separator id="detail-summary-separator" className="reviews-resize-handle" aria-label="Resize review detail and summary" />
         <Panel id="summary" className="reviews-pane" minSize={stacked ? '300px' : '205px'}>
           <ReviewSummary source={source} view={view} pullRequest={pullRequest} issue={issue}
-            inspectedHeadSHA={pullRequestDiff.headSHA} diffLoading={pullRequestDiff.loading} diffError={pullRequestDiff.error}
+            inspectedHeadSHA={inspectedHead} acceptCurrentHead={acceptCurrentHead}
+            diffLoading={pullRequestDiff.loading} diffError={pullRequestDiff.error}
             status={pullRequest && source.pullRequestStatus(pullRequest)}
             context={section === 'local-branches' ? 'Local branch context' : pullRequest ? 'GitHub pull request context'
               : issue ? 'GitHub issue context' : 'Select a GitHub item for context'}

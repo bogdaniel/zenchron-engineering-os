@@ -13,7 +13,7 @@ const serveRequestedHead = (route: Route, requestedHead: string) => route.fulfil
 
 /** Pull request 42 of one connected repository; its listed head and diff responses are controlled by the test. */
 async function servePullRequest(page: Page, serveDiff: (route: Route, requestedHead: string) => Promise<void> = serveRequestedHead) {
-  const server = { listedHead: firstHead, submittedReviews: [] as Review[] };
+  const server = { listedHead: firstHead, submittedReviews: [] as Review[], mergeRequests: [] as { head_sha: string }[] };
   await page.route('**/api/v1/auth/session', (route) => route.fulfill({ status: 200, contentType: 'application/json',
     body: JSON.stringify({ authenticated: true, local: true, login: 'Local workspace' }) }));
   await page.route('**/api/v1/agent-runs', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
@@ -42,6 +42,14 @@ async function servePullRequest(page: Page, serveDiff: (route: Route, requestedH
       agent_run_queued: false,
     }) });
   });
+  await page.route(`**/api/v1/projects/${projectID}/pull-requests/42/merge`, async (route) => {
+    const request = route.request().postDataJSON() as { head_sha: string };
+    server.mergeRequests.push(request);
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      status: 'merged', head_sha: request.head_sha, commit_sha: 'fedcba9876543210fedcba9876543210fedcba98',
+      message: 'Pull Request successfully merged',
+    }) });
+  });
   return server;
 }
 
@@ -54,6 +62,9 @@ async function moveListedHead(page: Page, server: { listedHead: string }, head: 
 const detailSection = (page: Page, name: string) =>
   page.getByRole('group', { name: 'Review detail sections' }).getByRole('button', { name, exact: true });
 const inspectedHeadLabel = (page: Page) => page.locator('.reviews-governance-row b').nth(2);
+const mergeButton = (page: Page) => page.getByRole('button', { name: 'Merge to protected branch' });
+const summaryAcknowledge = (page: Page) => page.locator('.reviews-summary')
+  .getByRole('button', { name: 'I reviewed the current head for merge' });
 const movedNotice = `The pull request head moved from ${short(firstHead)} to ${short(newerHead)} after this review ` +
   'was started. Review the current changes before submitting.';
 
@@ -68,7 +79,7 @@ test('a review drafted on one head is never published against a newer head', asy
   await reviewInput.fill('Written against the first head.');
 
   await moveListedHead(page, server, newerHead);
-  await expect(inspectedHeadLabel(page)).toHaveText(short(newerHead));
+  await expect(inspectedHeadLabel(page)).toHaveText(short(firstHead));
   const composer = page.locator('.reviews-github-composer');
   await expect(composer.getByRole('alert')).toHaveText(movedNotice);
   await expect(composer.getByRole('button', { name: 'Request changes' })).toBeDisabled();
@@ -94,7 +105,9 @@ test('a review typed after a newer diff replaced the viewed one in place needs a
   await expect(detailSection(page, 'Code changes')).toHaveAttribute('aria-pressed', 'true');
 
   await moveListedHead(page, server, newerHead);
-  await expect(inspectedHeadLabel(page)).toHaveText(short(newerHead));
+  // The newer head's diff has loaded on the viewed tab once it can be acknowledged; the bound head stays the first one.
+  await expect(summaryAcknowledge(page)).toBeEnabled();
+  await expect(inspectedHeadLabel(page)).toHaveText(short(firstHead));
   await detailSection(page, 'Conversations').click();
   const reviewInput = page.getByLabel('GitHub pull request review');
   await reviewInput.fill('Written from the first head diff.');
@@ -138,7 +151,8 @@ test('a review is blocked until the current head diff is viewed, even after it l
   const reviewInput = page.getByLabel('GitHub pull request review');
   await reviewInput.fill('Written without reading the diff.');
   releaseDiff();
-  await expect(inspectedHeadLabel(page)).toHaveText(short(firstHead));
+  // The label reads "Loading" until the held diff arrives; a diff loaded behind another tab is still not inspected.
+  await expect(inspectedHeadLabel(page)).toHaveText('Not inspected');
 
   const composer = page.locator('.reviews-github-composer');
   await expect(composer.getByRole('alert')).toHaveText(`No diff for the current head ${short(firstHead)} was inspected ` +
@@ -169,7 +183,7 @@ for (const [scenario, diffForNewerHead] of [['still serves the inspected head', 
     await expect(inspectedHeadLabel(page)).toHaveText(short(firstHead));
 
     await moveListedHead(page, server, newerHead);
-    await expect(inspectedHeadLabel(page)).not.toHaveText(short(firstHead));
+    await expect(page.locator('.reviews-summary').getByRole('alert')).toBeVisible();
     await detailSection(page, 'Conversations').click();
     await page.getByLabel('GitHub pull request review').fill('Written from the first head diff.');
 
@@ -188,3 +202,73 @@ for (const [scenario, diffForNewerHead] of [['still serves the inspected head', 
     expect(server.submittedReviews, 'a review written from another head diff is never published').toEqual([]);
   });
 }
+
+test('merge is disabled when the diff loaded only behind another tab', async ({ page }) => {
+  // #1106: merge sends the head the operator viewed, never a diff that loaded unseen.
+  await page.setViewportSize({ width: 1672, height: 941 });
+  let releaseDiff = () => {};
+  const diffHeld = new Promise<void>((resolve) => { releaseDiff = resolve; });
+  const server = await servePullRequest(page, async (route, requestedHead) => {
+    await diffHeld;
+    // A hunk makes the Files Changed tile render, a visible signal that the diff loaded.
+    await route.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ head_sha: requestedHead, diff: 'diff --git a/retry.go b/retry.go\n@@ -1 +1 @@\n-a\n+b' }) });
+  });
+  await page.goto('/?mode=live#reviews');
+  await detailSection(page, 'Conversations').click();
+  releaseDiff();
+  await expect(page.locator('.reviews-summary-stats .files b')).toHaveText('1');
+  await expect(inspectedHeadLabel(page)).toHaveText('Not inspected');
+  await expect(mergeButton(page)).toBeDisabled();
+  await mergeButton(page).click({ force: true });
+  expect(server.mergeRequests, 'an unviewed head is never merged').toEqual([]);
+
+  await detailSection(page, 'Code changes').click();
+  await expect(inspectedHeadLabel(page)).toHaveText(short(firstHead));
+  await expect(mergeButton(page)).toBeEnabled();
+  await mergeButton(page).click();
+  await expect(page.locator('.reviews-preview-action-message')).toBeVisible();
+  expect(server.mergeRequests).toEqual([{ head_sha: firstHead }]);
+});
+
+test('a viewed head replaced by a newer head blocks merge until acknowledged, then merges the newer head', async ({ page }) => {
+  await page.setViewportSize({ width: 1672, height: 941 });
+  const server = await servePullRequest(page);
+  await page.goto('/?mode=live#reviews');
+  await expect(inspectedHeadLabel(page)).toHaveText(short(firstHead));
+  await expect(mergeButton(page)).toBeEnabled();
+  await detailSection(page, 'Conversations').click();
+  const reviewInput = page.getByLabel('GitHub pull request review');
+  await reviewInput.fill('Written against the first head.');
+  await detailSection(page, 'Code changes').click();
+
+  await moveListedHead(page, server, newerHead);
+  const summaryAlert = page.locator('.reviews-summary').getByRole('alert');
+  await expect(summaryAlert).toHaveText(`The pull request head moved from ${short(firstHead)} to ${short(newerHead)} after it ` +
+    'was inspected. Review the current changes before merging.');
+  await expect(summaryAcknowledge(page)).toBeEnabled();
+  await expect(mergeButton(page)).toBeDisabled();
+  await expect(inspectedHeadLabel(page)).toHaveText(short(firstHead));
+  await mergeButton(page).click({ force: true });
+  expect(server.mergeRequests, 'a head replaced after inspection is never merged').toEqual([]);
+  await page.screenshot({ path: test.info().outputPath('merge-stale-head-desktop.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await summaryAlert.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('merge-stale-head-mobile.png') });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1672, height: 941 });
+
+  // One binding: acknowledging for merge also re-binds the composer draft to the current head.
+  await summaryAcknowledge(page).click();
+  await expect(summaryAlert).toHaveCount(0);
+  await expect(inspectedHeadLabel(page)).toHaveText(short(newerHead));
+  await mergeButton(page).click();
+  await expect(page.locator('.reviews-preview-action-message')).toBeVisible();
+  expect(server.mergeRequests).toEqual([{ head_sha: newerHead }]);
+  await detailSection(page, 'Conversations').click();
+  const composer = page.locator('.reviews-github-composer');
+  await expect(composer.getByRole('alert')).toHaveCount(0);
+  await composer.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(composer.getByRole('status')).toBeVisible();
+  expect(server.submittedReviews).toEqual([{ body: 'Written against the first head.', event: 'COMMENT', head_sha: newerHead }]);
+});
