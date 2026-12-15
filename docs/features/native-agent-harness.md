@@ -61,9 +61,9 @@ flowchart LR
   dimension unknown, never a smaller known number. A failed or cancelled call keeps what earlier calls reported as a
   lower bound marked `partial` on the wire (#1000), so an interrupted attempt's streamed turns are not lost; with no
   call answered the usage is unknown, never a reported zero. An answered call that omits a count keeps the earlier
-  calls' sum for it as a partial lower bound; a count never observed stays unknown. The wire's input and output
-  counts cannot say unknown, so an attempt that knows only one of them reports it with `partial` set and the other
-  as a lower bound of zero; one that knows neither reports no usage.
+  calls' sum for it as a partial lower bound; a count never observed stays unknown. On the wire an unknown input or
+  output count is `null`, never zero, so an attempt that knows only one of them reports it and `null` for the
+  other; one that knows neither reports no usage.
 
 ## Typed result (#256 K5)
 

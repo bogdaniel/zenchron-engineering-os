@@ -148,9 +148,15 @@ flowchart LR
     failure, a nonzero exit) marks the usage of its last usage event partial, since the provider may have used more
     afterwards; a Codex `turn.completed` is never taken as final. A native attempt keeps each count it observed: a
     later answered call that omits a count leaves the earlier sum as a partial lower bound, a count never observed stays
-    unknown, and on the wire an unknown input or output count is a lower bound of zero under `partial`, never a
-    measured zero. A measured zero is complete;
-    no observation at all is no `usage`, never zero. Usage is per attempt and replaced only within that attempt
+    unknown. On the wire, in stored runs and in the run API, `input_tokens` and `output_tokens` are each `null`
+    when the provider did not report that count, and `0` only when it measured zero; the native harness and the Codex
+    and Claude Code parsers send `null` for a count they did not observe. A run's total keeps a count reported by
+    only some attempts as their sum, marked `partial`, and leaves a count no attempt reported `null`; known dollars
+    stay a lower bound either way. A measured zero is complete;
+    no observation at all is no `usage`, never zero. Aggregates over runs (delivery report, child delivery rows,
+    system status, evaluation cohorts) add the known counts and count a run with a `null` count as a lower bound
+    (`*_for_some_runs`, `usage_partial_runs`, `runs_with_partial_usage`); they do not say which count was missing.
+    The dashboard shows a run's `null` count as "unknown" in run evidence and the Agent Spend CSV. Usage is per attempt and replaced only within that attempt
     (a CLI's final usage event, the native harness's per-call sum), and a duplicate result report is refused with 409,
     so nothing is counted twice. The delivery report lists a partial run's unreported part as
     `input_tokens_for_some_runs`, `output_tokens_for_some_runs`, `cost_usd_for_some_runs` and
@@ -172,9 +178,12 @@ flowchart LR
     any worker whose protocol version or release revision differs from its own with HTTP 409 (`workers.go`). The
     dashboard is served from the same release, and the menu-bar companion is reinstalled on activation. An unmanaged
     deployment has no such check: upgrade the control plane before its workers. An older dashboard or menu bar
-    ignores the field and shows a partial sum without its "at least" qualifier. Rollback: the control plane loads
+    ignores the field and shows a partial sum without its "at least" qualifier. A `null` token count is not an
+    unknown field, so a control plane from before nullable counts decodes it as 0 without refusing it: in an unmanaged
+    deployment, upgrade the control plane before its workers. Workers and stored runs from before nullable counts
+    always carry both numbers and read as measured. Rollback: the control plane loads
     `agent-runs.json` and archived runs strictly, so a release older than #1000 cannot load state that already holds
-    a partial usage; the managed updater's automatic rollback runs only when the new release fails its startup health
+    a partial usage, and one from before nullable counts reads a stored `null` count as 0; the managed updater's automatic rollback runs only when the new release fails its startup health
     check, and the durable-state schema version is unchanged.
   - `input_tokens` and `output_tokens`: sums from runs that have usage; `runs_with_usage` shows coverage over
     `model_runs`, the runs that call a model (the integrate unit's runs do not). Missing usage for some model runs is
