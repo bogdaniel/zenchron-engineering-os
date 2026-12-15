@@ -224,3 +224,98 @@ func TestReviewIntentSeveralMatchesSettleAsPublished(t *testing.T) {
 		t.Fatalf("posts=%d receipt=%v", posts, receipt)
 	}
 }
+
+// settleOnRun points the harness's audit at a fresh file and writes an unknown REQUEST_CHANGES intent for run's head
+// that GitHub lists as review publishedReviewID, as a crash after GitHub's write leaves it.
+func settleOnRun(t *testing.T, harness *deliveryHarness, run agentRun, request string) {
+	t.Helper()
+	registry := harness.store.registry
+	registry.actionAuditPath = filepath.Join(t.TempDir(), gitHubActionAuditFile)
+	operation := appendReviewIntent(t, registry, harnessActor, run.CommitSHA, "REQUEST_CHANGES", request)
+	harness.reviews = listReviews(t, listedReview(publishedReviewID, harnessActor, "CHANGES_REQUESTED", run.CommitSHA,
+		request, operation))
+}
+
+// finishPass returns a requeued run to succeeded on the same head, as a finished remediation pass leaves it.
+func finishPass(t *testing.T, harness *deliveryHarness, runID string) {
+	t.Helper()
+	if _, status, message := harness.store.update(runID, func(item *agentRun) (int, string) {
+		item.Status = "succeeded"
+		return 0, ""
+	}); status != 0 {
+		t.Fatalf("finish pass: %d %s", status, message)
+	}
+}
+
+func syncRunReviews(t *testing.T, harness *deliveryHarness, runID string) {
+	t.Helper()
+	if response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+runID+"/sync-reviews", ""); response.Code != http.StatusOK {
+		t.Fatalf("sync-reviews: HTTP %d %s", response.Code, response.Body.String())
+	}
+}
+
+// Under a personal-token binding the echo of a review published before a crash passes admission and is imported as
+// feedback before its intent is settled. Settling it later must not record it again or queue a second pass.
+func TestReviewIntentSettledAfterImportedEchoIsNotRecordedAgain(t *testing.T) {
+	t.Setenv("ZENCHRON_GITHUB_WEBHOOK_SECRET", webhookSecret)
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	run := harness.publishedRun()
+	const request = "Handle the empty body too."
+	settleOnRun(t, harness, run, request)
+	echo := reviewEvent{id: publishedReviewID, body: request, author: harnessActor, association: "OWNER"}.json(run)
+	if response := deliver(harness.server, webhookSecret, "pull_request_review", "echo-1", echo); response.Code != http.StatusOK {
+		t.Fatalf("echo: HTTP %d %s", response.Code, response.Body.String())
+	}
+	if imported := harness.run(run.ID); imported.Status != "queued" || imported.ImportedReviewID != publishedReviewID {
+		t.Fatalf("echo was not imported: status=%s imported=%d", imported.Status, imported.ImportedReviewID)
+	}
+	finishPass(t, harness, run.ID)
+	syncRunReviews(t, harness, run.ID)
+	after := harness.run(run.ID)
+	if len(after.ReviewComments) != 1 || after.Status != "succeeded" {
+		t.Fatalf("settled intent recorded the imported echo again: comments=%#v status=%s", after.ReviewComments, after.Status)
+	}
+	if outcomes := outcomesOf(auditLines(t, harness.store.registry.actionAuditPath)); !slices.Equal(outcomes, []any{"unknown", "succeeded"}) {
+		t.Fatalf("audit outcomes = %v", outcomes)
+	}
+}
+
+// A crash after the review was recorded on the run but before its receipt leaves the intent unknown with its id
+// already remembered. Settling it writes the receipt and records nothing twice.
+func TestReviewIntentCrashAfterRecordingBeforeReceiptRecordsOnce(t *testing.T) {
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	run := harness.publishedRun()
+	const request = "Handle the empty body too."
+	settleOnRun(t, harness, run, request)
+	if _, status, message := harness.store.recordReview(requestAccess{user: "operator"}, run.ID, "", request, true, false,
+		[]int64{publishedReviewID}); status != 0 {
+		t.Fatalf("record before the crash: %d %s", status, message)
+	}
+	finishPass(t, harness, run.ID)
+	syncRunReviews(t, harness, run.ID)
+	after := harness.run(run.ID)
+	if len(after.ReviewComments) != 1 || after.Status != "succeeded" {
+		t.Fatalf("settled intent recorded twice: comments=%#v status=%s", after.ReviewComments, after.Status)
+	}
+	if outcomes := outcomesOf(auditLines(t, harness.store.registry.actionAuditPath)); !slices.Equal(outcomes, []any{"unknown", "succeeded"}) {
+		t.Fatalf("audit outcomes = %v", outcomes)
+	}
+}
+
+// sync-reviews settles an intent against the pull request's live head, not the head the run last recorded: a change
+// request on H1 settled after H2 was pushed outside Zenchron is remembered, never recorded or queued as feedback.
+func TestReviewIntentSyncSettlesAgainstLivePullRequestHead(t *testing.T) {
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	run := harness.publishedRun()
+	settleOnRun(t, harness, run, "Fix the first head.")
+	harness.mu.Lock()
+	harness.pullHead = strings.Repeat("c", 40)
+	harness.mu.Unlock()
+	syncRunReviews(t, harness, run.ID)
+	after := harness.run(run.ID)
+	if len(after.ReviewComments) != 0 || after.Status == "queued" ||
+		!slices.Equal(after.PublishedReviewIDs, []int64{publishedReviewID}) {
+		t.Fatalf("change request on the earlier head became feedback: status=%s comments=%#v published=%v",
+			after.Status, after.ReviewComments, after.PublishedReviewIDs)
+	}
+}
