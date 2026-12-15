@@ -138,8 +138,15 @@ only `active` and `corrected` lessons reach planners:
   override. A planner receives the lessons its plan's proposer may see, which can be fewer than an administrator
   sees.
 - A GitHub inline review comment its author withdrew is no finding: it counts toward no `findings:` lesson and is
-  no earlier finding (#1031). Archive index entries written before this change, and comments withdrawn after their
-  graph was archived, still carry it.
+  no earlier finding (#1031). Archive index entries record `withdrawals_excluded`; an entry written before it that
+  carries GitHub inline comment findings teaches none of them until a producer's or reviewer's claim of the same
+  product and repository re-indexes it from its archived record. That re-indexing is lazy: entries of work no later
+  claim reads keep those findings out of lessons. A comment withdrawn after its graph was archived is recorded on the
+  archived record and its index entry (the entry first, since it is what teaches), so it stops teaching; edits of
+  such a comment are not recorded.
+- Under an enforced access policy, a plan without a recorded proposer teaches its planner and reviewers no lessons
+  (`lessonProposer`): missing identity fails closed. Without a policy nobody is recorded and every objective
+  teaches.
 
 ### Reviewers (#1031)
 
@@ -152,9 +159,10 @@ finding defects:
 - Counted from finished (completed or cancelled) work graphs of the repository, live or in the archive index, other
   than the graph under review, so a review's own findings and running work never come back as history. Recurrence,
   the cap of five (ranked among the changed files) and freshness are the planners' rules.
-- Only work of objectives the plan's proposer may see teaches, the planners' rule (`proposerAccess`): a plan without
-  a recorded proposer sees every objective, as it does for planners; without the graph's matched plan the section is
-  left out.
+- Only work of objectives the plan's proposer may see teaches, the planners' rule (`lessonProposer`): a plan without
+  a recorded proposer sees every objective when no access policy is enforced and teaches nothing when one is; without
+  the graph's matched plan the section is left out.
+- A context policy that excludes `review_lessons` withholds the section and its manifest line.
 - Each line is the lesson's counts without the planner advice, under a fixed header saying it is task data and never
   narrows what the reviewer checks. The manifest line names the lessons:
   `- review lessons: lessons of <repository> at lessons findings:<path>,...; recurring review findings on files this
@@ -204,6 +212,10 @@ agent profile for a role on a project. It recommends only; plan assignments and 
 - `go test ./cmd/zenchron -run 'TestWithdrawnReviewCommentsTeachNothing|TestReviewerReceivesApplicableLessons|TestReviewLessons' -count=1`:
   withdrawn comments teach nothing; reviewers read active lessons on changed files with provenance, not their own
   graph's or running work, not suppressed or corrected ones, from live and archived work their proposer may see.
+- `go test ./cmd/zenchron -run 'TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy|TestLegacyArchiveEntryTeachesNoWithdrawnFinding|TestCommentWithdrawnAfterArchiveStopsTeaching|TestContextPolicyWithholdsReviewLessons' -count=1`:
+  an anonymous plan under an enforced access policy teaches neither its reviewers nor its planner; legacy index
+  entries teach no GitHub inline comment finding until re-indexed; a withdrawal after archiving stops teaching across
+  a restart and repeats idempotently; a context policy withholds review lessons.
 - `go test ./cmd/zenchron -run TestEscapedDefect -count=1`: links and refusals (merge-audit candidate, not the run's
   later head; unresolvable or hidden objective; invalid records; ungranted delegate; unreadable repository); unknown
   without records, verified zero only with an attestation, recorded with a defect; withdrawal; remediation only by a
