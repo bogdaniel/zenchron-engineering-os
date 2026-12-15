@@ -279,7 +279,8 @@ func (registry *workerRegistry) answerPublishedReview(
 	// the same update as the recorded comment; when recording fails, the echo or a sync still brings the review to the run.
 	// ponytail: an echo handled before this update lands is still admitted once; pre-correlation is #1017 B10.
 	updated, status, message := registry.runs.recordReview(
-		accessFor(r), run.ID, r.PathValue("id"), review.body, review.event == "REQUEST_CHANGES", false, review.reviewID,
+		accessFor(r), run.ID, r.PathValue("id"), review.head, review.body, review.event == "REQUEST_CHANGES", false,
+		review.reviewID,
 	)
 	if status == 0 {
 		result.AgentRunLinked = true

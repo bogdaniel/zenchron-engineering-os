@@ -587,7 +587,7 @@ func TestGitHubReviewFeedbackReturnsToAgentRun(t *testing.T) {
 		PullRequestURL: "https://github.com/acme/platform/pull/23",
 		ProjectName:    "platform", WorkerID: testWorkerID, WorkerName: "worker", Branch: workerapi.AgentRunBranch(runID),
 		BaseBranch: "main", Prompt: "Add a feature", Status: "succeeded", Attempts: 1, DiffAvailable: true,
-		CreatedAt: time.Now(), UpdatedAt: time.Now(), Profile: &profile}
+		CommitSHA: testPullRequestHead, CreatedAt: time.Now(), UpdatedAt: time.Now(), Profile: &profile}
 	registry.runs = store
 
 	callReview := func(event, body string) map[string]any {
@@ -630,7 +630,7 @@ func TestGitHubReviewFeedbackReturnsToAgentRun(t *testing.T) {
 		ProjectID: testProjectID, ProjectName: "platform", WorkerID: testWorkerID, WorkerName: "worker",
 		Branch: workerapi.AgentRunBranch(waitingRunID), BaseBranch: "main", Prompt: "Add another feature", Status: "succeeded",
 		Attempts: 1, DiffAvailable: true, CreatedAt: time.Now(), UpdatedAt: time.Now(), Profile: &profile,
-		Repository: "github.com/acme/platform", PullRequestNumber: 23}
+		Repository: "github.com/acme/platform", PullRequestNumber: 23, CommitSHA: testPullRequestHead}
 	// The provider stub serves one pull request, so hand its identity to the second run.
 	item.PullRequestNumber = 0
 	store.items[runID] = item
