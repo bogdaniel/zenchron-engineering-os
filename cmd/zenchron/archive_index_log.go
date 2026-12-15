@@ -23,10 +23,23 @@ type indexLine[T any] struct {
 	Entry T      `json:"entry"`
 }
 
-// loadIndexLog reads every entry of an index log into entries. A final line without its newline was being appended
-// when the process stopped; its record is still live, so the fragment is cut off and archived again later. Any other
-// line that does not decode is corruption and is reported, never skipped. Fields this binary does not know are
-// ignored, so a binary rolled back past a release that added an index field still starts.
+func parseIndexLine[T any](line []byte, number int) (indexLine[T], error) {
+	var entry indexLine[T]
+	if err := json.Unmarshal(line, &entry); err != nil {
+		return indexLine[T]{}, fmt.Errorf("archive index line %d is invalid: %w", number, err)
+	}
+	if entry.ID == "" {
+		return indexLine[T]{}, fmt.Errorf("archive index line %d names no id", number)
+	}
+	return entry, nil
+}
+
+// loadIndexLog reads every entry of an index log into entries. An incomplete JSON fragment at EOF without a newline
+// was being appended when the process stopped; its record is still live, so the fragment is cut off and archived
+// again later. A complete final JSON entry whose trailing newline was lost is preserved and its newline restored so
+// later appends start cleanly. Malformed complete lines and any non-final invalid lines are reported as corruption,
+// never skipped or truncated. Fields this binary does not know are ignored, so a binary rolled back past a release
+// that added an index field still starts.
 func loadIndexLog[T any](path string, entries map[string]T) error {
 	file, err := os.OpenFile(path, os.O_RDWR, 0)
 	if errors.Is(err, os.ErrNotExist) {
@@ -44,21 +57,39 @@ func loadIndexLog[T any](path string, entries map[string]T) error {
 			if len(line) == 0 {
 				return nil
 			}
-			if err := file.Truncate(offset); err != nil {
-				return fmt.Errorf("cut the interrupted last line of the archive index: %w", err)
+			if !json.Valid(line) {
+				if err := json.NewDecoder(bytes.NewReader(line)).Decode(new(any)); err == nil {
+					return fmt.Errorf("archive index line %d has trailing data after JSON value", number)
+				}
+				if err := file.Truncate(offset); err != nil {
+					return fmt.Errorf("cut the interrupted last line of the archive index: %w", err)
+				}
+				if err := file.Sync(); err != nil {
+					return fmt.Errorf("sync archive index after cutting interrupted last line: %w", err)
+				}
+				return nil
 			}
+			entry, err := parseIndexLine[T](line, number)
+			if err != nil {
+				return err
+			}
+			// Restore the missing trailing newline so subsequent O_APPEND writes do not concatenate onto this record.
+			if _, err := file.WriteAt([]byte{'\n'}, offset+int64(len(line))); err != nil {
+				return fmt.Errorf("restore archive index trailing newline: %w", err)
+			}
+			if err := file.Sync(); err != nil {
+				return fmt.Errorf("sync archive index after restoring trailing newline: %w", err)
+			}
+			entries[entry.ID] = entry.Entry
 			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("read archive index: %w", err)
 		}
 		offset += int64(len(line))
-		var entry indexLine[T]
-		if err := json.Unmarshal(line, &entry); err != nil {
-			return fmt.Errorf("archive index line %d is invalid: %w", number, err)
-		}
-		if entry.ID == "" {
-			return fmt.Errorf("archive index line %d names no id", number)
+		entry, err := parseIndexLine[T](line, number)
+		if err != nil {
+			return err
 		}
 		entries[entry.ID] = entry.Entry
 	}
