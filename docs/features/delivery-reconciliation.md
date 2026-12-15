@@ -58,14 +58,19 @@ flowchart LR
   - merged at another head, head moved, or closed without a merge: 409, nothing recorded;
   - still open at the reviewed head, or the read fails: 502 "check it on GitHub, then retry the merge to record it".
     The control plane keeps that request's authority (operator or grant, checks, prerequisites) in memory. The next
-    merge request of the pull request first reads it once: if GitHub has since merged it at that head, the merge is
-    recorded on the original request's authority and no merge request is sent; otherwise the request goes through
-    every gate as a new one.
+    merge request of the pull request for the same head first reads it once: if GitHub has since merged it at that
+    head, the merge is recorded on the original request's authority and no merge request is sent; otherwise the
+    request goes through every gate as a new one. A request for another head leaves the remembered outcome alone, and
+    a request that merges the pull request itself, or learns its merge did not land, forgets it, so the merge is never
+    recorded twice or re-attributed.
   A 4xx (422 included) is GitHub's definite refusal and is not re-read. A GitHub App token that cannot be minted means
   nothing was sent, so nothing is read. Worst case, a merge request adds one read bounded by the client's 10 s timeout.
 - Outstanding on #1026: the remembered unknown outcome is lost on a control-plane restart; the merge's `merged_by` is
-  shown but not compared with Zenchron's identity (needs #1074), so a person merging the same head in the same window
-  is recorded as Zenchron's merge.
+  shown but not compared with Zenchron's identity (needs #1074), so a person merging the same head on GitHub while an
+  unknown outcome is remembered (with no time limit, until a request settles it or a restart) is recorded as
+  Zenchron's merge. A retry that settles a remembered outcome is not re-gated on the retrying user's permission or
+  grant: it records the earlier request's authority. Required-check strictness still differs between the operator
+  (one successful check) and the delegate (every check finished) paths, pending an owner decision.
 - Merge order between dependent work (#1043). Before either an operator or a delegate merges a pull request Zenchron
   published, with the head pinned and after every other gate, the merge path checks the work the candidate's item waits
   for: every item that the item or one of its ancestors lists in `depends_on`, together with each such item's
@@ -113,6 +118,9 @@ flowchart LR
   502, reset, timeout and unconfirmed answers settle by one read; open or unreadable answers 502 and records nothing;
   moved, closed or merged elsewhere answers 409; 409 and 422 are not re-read; an already merged pull request sends no
   merge; a merge GitHub completes later is recorded by the next request on both paths, without a second merge request.
+- `go test ./cmd/zenchron -run 'TestMergeMadeByALaterRequest|TestUnknownOutcomeSettlesOnly' -count=1`: a later
+  request's own merge forgets the earlier unknown outcome, so a third request answers 409 and leaves the audit's
+  attribution alone; a request for another head does not consume or record the remembered outcome.
 - `go test ./cmd/zenchron -run 'TestSharedMergeGates' -count=1`: draft, moved head, conflicts, a change request and
   read permission refuse operator and delegate alike.
 - `cd dashboard && npm run test:e2e -- e2e/requirement-coverage.spec.ts`: an item completed by hand shows "Not
