@@ -59,6 +59,7 @@ flowchart LR
 - Refusals name the prerequisite and return 409 with nothing merged: not completed, missing, pull request not merged
   (closed included) or merged into another branch, two different pull requests in the item's current scope, or a work graph or run that cannot be
   read. A GitHub read error returns 502. More than 50 unrecorded prerequisite pull requests refuse instead of reading.
+- A delegate's refusal starts with `delegated merge refused:`, an operator's with `merge refused:`.
 - A Zenchron pull request whose GitHub base is not its candidate's base branch is refused on both paths: Zenchron does
   not merge a stacked or retargeted candidate it never verified on that branch. A merge of a Zenchron pull request
   whose work graph or item can no longer be read is refused on the operator path too.
@@ -82,6 +83,6 @@ flowchart LR
   refuse until every prerequisite is completed and merged into the right base (its pull request read from its own
   repository; one merged into a side branch refuses), refuse
   unreadable, open-descendant and ancestor prerequisites, merge a three-item stack in order, still refuse after a
-  restart, and refuse a retargeted Zenchron pull request; a met merge records `merge_audit.prerequisites`.
+  restart, and refuse a retargeted Zenchron pull request with each path's refusal prefix; a met merge records `merge_audit.prerequisites`.
 - `cd dashboard && npm run test:e2e -- e2e/requirement-coverage.spec.ts`: an item completed by hand shows "Not
   delivered through a governed merge" beside its acceptance control.

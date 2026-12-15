@@ -302,7 +302,9 @@ func TestMergeRefusesRetargetedZenchronPullRequest(t *testing.T) {
 		provider := &prerequisiteGitHub{base: "feature/a"}
 		response := mergeThrough(t, harness, provider, asDelegate)
 		audited, _ := harness.store.get(run.ID)
-		if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "targets feature/a, not its candidate's base main") ||
+		prefix := map[bool]string{false: "merge refused: ", true: "delegated merge refused: "}[asDelegate]
+		if response.Code != http.StatusConflict || !strings.HasPrefix(response.Body.String(), prefix) ||
+			!strings.Contains(response.Body.String(), "targets feature/a, not its candidate's base main") ||
 			provider.merges != 0 || audited.MergeAudit != nil {
 			t.Fatalf("retargeted merge (delegate %v) = %d %s", asDelegate, response.Code, response.Body.String())
 		}

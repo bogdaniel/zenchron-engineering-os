@@ -187,7 +187,11 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 	// against confirmation and reopening (#1026) if that window matters.
 	prerequisites, problem, refusal := registry.mergePrerequisites(r.Context(), owner, repository, pull)
 	if problem != "" {
-		http.Error(w, "merge refused: "+problem, refusal)
+		prefix := "merge refused: "
+		if grant != nil {
+			prefix = "delegated merge refused: "
+		}
+		http.Error(w, prefix+problem, refusal)
 		return
 	}
 	result, err := registry.github.mergePullRequest(r.Context(), owner, repository, number, input.HeadSHA, method)
