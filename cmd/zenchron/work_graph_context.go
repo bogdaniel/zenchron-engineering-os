@@ -45,7 +45,16 @@ or, when the candidate must not be integrated as it is:
 ` + "```" + workerapi.ResultFence + `
 {"review":{"verdict":"block","findings":[{"title":"...","detail":"...","file":"path/in/repo","line":1,"severity":"high"}]}}
 ` + "```" + `
-Severity is high, medium, or low. Report only defects in this candidate that must be fixed; do not change files.
+Severity is high, medium, or low. Report as ordinary findings only defects in this candidate that must be fixed; do
+not change files. When correctness depends on external behavior you could not observe (a provider, service or
+dependency contract), report it as a finding with "classification":"external-assumption", a one-line
+"contract_source" naming the document and version you relied on, and a "consequence" saying what breaks if that
+contract is false. Never classify a defect in this candidate that way. External assumptions never block: accept may
+carry only them, for example
+` + "```" + workerapi.ResultFence + `
+{"review":{"verdict":"accept","findings":[{"title":"...","detail":"...","severity":"medium","classification":"external-assumption","contract_source":"https://provider.example/docs v2","consequence":"..."}]}}
+` + "```" + `
+and block needs at least one finding that is not one.
 If you cannot inspect the candidate (the workspace is unreadable, the diff is truncated, or required checks cannot
 run), do not file a finding against the authors; report {"review":{"verdict":"unable","reason":"..."}} with a reason
 of at most 1000 bytes instead. Your sandbox refuses network listeners: a test that fails with "bind: operation not

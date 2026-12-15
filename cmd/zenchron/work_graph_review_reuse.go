@@ -9,7 +9,8 @@ import (
 // 2026-12-11): the integrated tree is byte-identical to the tree that review accepted, and the review had the same
 // reviewer profile, persona, instructions, acceptance and capabilities. A final review with confirmed requirements
 // has an extra mandate (work_graph_context.go) and is never reused, and so is one whose integrate unit names its own
-// acceptance or has findings or decisions addressed to it. A unit that already ran a review never reuses one, so its own
+// acceptance or has findings or decisions addressed to it, and so is one that recorded an external assumption nothing has
+// revalidated (#1032). A unit that already ran a review never reuses one, so its own
 // verdict on a tree is never overruled. Any difference means a fresh review.
 func (store *workGraphStore) reusableReview(graph *workGraph, unit *workUnit, runs map[string]agentRun) (*workUnit, bool) {
 	if unit.Kind != unitReview || len(unit.RunIDs) > 0 || graph.addressedFindingsOrDecisions(unit.Key) {
@@ -32,7 +33,7 @@ func (store *workGraphStore) reusableReview(graph *workGraph, unit *workUnit, ru
 		review, reviewExists := graph.current(earlier, runs)
 		produced, producedExists := graph.current(reviewed, runs)
 		if reviewed.Kind != unitProduce || len(target.Acceptance) > 0 && !slices.Equal(target.Acceptance, reviewed.Acceptance) ||
-			!reviewExists || !producedExists || review.BaseCommit != reviewed.Candidate ||
+			!reviewExists || !producedExists || review.BaseCommit != reviewed.Candidate || graph.recordedAssumption(review.ID) ||
 			produced.CommitSHA != reviewed.Candidate || produced.CommitTreeSHA != integrated.CommitTreeSHA {
 			continue
 		}

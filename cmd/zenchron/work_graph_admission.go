@@ -56,6 +56,11 @@ type reviewFinding struct {
 	Severity string `json:"severity"`
 	// Unit optionally names the produce unit that owns the finding.
 	Unit string `json:"unit"`
+	// Classification "external-assumption" marks a finding that rests on external behavior the reviewer could not
+	// observe; it then names its contract source and the consequence if that contract is false (#1032).
+	Classification string `json:"classification"`
+	ContractSource string `json:"contract_source"`
+	Consequence    string `json:"consequence"`
 }
 
 func tooLong(limit int, values ...string) bool {
@@ -94,15 +99,23 @@ func parseUnitResult(raw string) (unitResult, error) {
 		return result, nil
 	}
 	blocked, unable := result.Review.Verdict == "block", result.Review.Verdict == reviewUnable
-	if (result.Review.Verdict != "accept" && !blocked && !unable) || blocked != (len(result.Review.Findings) > 0) ||
+	// External assumptions never block (#1032, as in the Chronwarden core): accept may carry only them, and block needs a
+	// finding that is not one.
+	blocking := slices.ContainsFunc(result.Review.Findings, func(finding reviewFinding) bool {
+		return finding.Classification != classificationExternalAssumption
+	})
+	if (result.Review.Verdict != "accept" && !blocked && !unable) || blocked != blocking || (unable && len(result.Review.Findings) > 0) ||
 		len(result.Review.Findings) > 10 || unable != (strings.TrimSpace(result.Review.Reason) != "") || len(result.Review.Reason) > 1000 {
-		return unitResult{}, fmt.Errorf("review needs the verdict accept without findings, block with 1 to 10 findings, " +
-			"or unable with a reason of at most 1000 bytes")
+		return unitResult{}, fmt.Errorf("review needs the verdict accept with no findings but external assumptions, block with " +
+			"1 to 10 findings of which one is not an external assumption, or unable with a reason of at most 1000 bytes and no findings")
 	}
 	for _, finding := range result.Review.Findings {
 		if strings.TrimSpace(finding.Title) == "" || len(finding.Title) > 200 || len(finding.Detail) > 2000 ||
 			len(finding.File) > 300 || finding.Line < 0 || !slices.Contains([]string{"", "high", "medium", "low"}, finding.Severity) {
 			return unitResult{}, fmt.Errorf("a finding needs a title of at most 200 bytes, a detail of at most 2000, and a severity of high, medium, or low")
+		}
+		if err := finding.assumptionProblem(); err != nil {
+			return unitResult{}, err
 		}
 	}
 	return result, nil
@@ -328,12 +341,20 @@ func (graph *workGraph) admitReview(
 		note(failure)
 	case result.Review.Verdict == "accept":
 		unit.Verdict = "accept"
+		// Recorded before the acceptance note, so escaped-defect evidence still reads the acceptance as the last word.
+		for _, assumption := range result.Review.Findings {
+			graph.recordAssumption(origin, assumption)
+		}
 		note(acceptedCandidateNote + shortCommit(run.BaseCommit) + ".")
 	default:
 		unit.Verdict = "block"
 		var order []string
 		earliest, held := map[string]graphMessage{}, map[string][]graphMessage{}
 		for _, finding := range result.Review.Findings {
+			if finding.Classification == classificationExternalAssumption {
+				graph.recordAssumption(origin, finding)
+				continue
+			}
 			message := origin
 			owner := graph.findingOwner(target, finding, owners)
 			message.Type, message.To = messageFinding, []string{owner}

@@ -56,6 +56,9 @@ type engineeringKnowledgeFinding struct {
 	CreatedAt    time.Time `json:"created_at"`
 	Addressed    bool      `json:"addressed"`
 	SourceCommit string    `json:"source_commit"`
+	// Classification and ContractSource label an external assumption (#1032); an archived one keeps only its label.
+	Classification string `json:"classification,omitempty"`
+	ContractSource string `json:"contract_source,omitempty"`
 }
 
 type engineeringKnowledgeDecision struct {
@@ -198,7 +201,7 @@ func (response *engineeringKnowledge) addIndexedFindings(item knowledgeArchiveEn
 	for _, finding := range item.entry.Findings {
 		response.Findings = append(response.Findings, engineeringKnowledgeFinding{GraphID: item.id,
 			ObjectiveID: item.entry.ObjectiveID, Repository: item.entry.Repository, Title: finding.Title,
-			File: finding.File, CreatedAt: finding.CreatedAt, Addressed: finding.Addressed})
+			File: finding.File, CreatedAt: finding.CreatedAt, Addressed: finding.Addressed, Classification: finding.Classification})
 	}
 }
 
@@ -215,7 +218,8 @@ func (response *engineeringKnowledge) addGraph(graph *workGraph) {
 			response.Findings = append(response.Findings, engineeringKnowledgeFinding{GraphID: graph.ID,
 				MessageID: message.ID, ObjectiveID: graph.ObjectiveID, Repository: graph.Repository, Unit: message.From,
 				Title: message.Title, File: message.File, CreatedAt: message.CreatedAt,
-				Addressed: graph.answered(index, message), SourceCommit: message.Commit})
+				Addressed: graph.answered(index, message), SourceCommit: message.Commit,
+				Classification: message.Classification, ContractSource: message.ContractSource})
 			continue
 		}
 		resolution, resolved := resolutions[message.ID]

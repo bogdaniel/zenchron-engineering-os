@@ -45,6 +45,8 @@ type indexedFinding struct {
 	Title     string    `json:"title"`
 	CreatedAt time.Time `json:"created_at"`
 	Addressed bool      `json:"addressed,omitempty"`
+	// Classification keeps an external assumption (#1032) labelled once its graph is archived.
+	Classification string `json:"classification,omitempty"`
 }
 
 // maxIndexedFindings is how many of its newest findings an archived graph's index entry keeps.
@@ -60,7 +62,7 @@ func (graph *workGraph) findings(files []string) []indexedFinding {
 			continue
 		}
 		found = append(found, indexedFinding{File: message.File, Title: promptLine(message.Title, maxContextTitleSize),
-			CreatedAt: message.CreatedAt, Addressed: graph.answered(index, message)})
+			CreatedAt: message.CreatedAt, Addressed: graph.answered(index, message), Classification: message.Classification})
 	}
 	slices.SortStableFunc(found, func(a, b indexedFinding) int { return b.CreatedAt.Compare(a.CreatedAt) })
 	return found

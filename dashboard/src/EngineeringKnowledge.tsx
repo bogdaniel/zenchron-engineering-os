@@ -14,6 +14,7 @@ const engineeringKnowledgeSchema = z.object({
     graph_id: z.string(), message_id: z.string(), objective_id: z.string(), repository: z.string(),
     unit: z.string(), title: z.string(), file: z.string(), created_at: z.string().datetime(),
     addressed: z.boolean(), source_commit: z.string(),
+    classification: z.string().optional(), contract_source: z.string().optional(),
   })),
   decisions: z.array(z.object({
     graph_id: z.string(), message_id: z.string(), objective_id: z.string(), unit: z.string(),
@@ -56,6 +57,10 @@ const sourceHref = (objectiveID: string, graphID: string) => livePageHref('objec
 });
 const formatTime = (value: string) => new Date(value).toLocaleString();
 const shortCommit = (value: string) => value ? value.slice(0, 12) : 'unrecorded';
+type KnowledgeFinding = z.infer<typeof engineeringKnowledgeSchema>['findings'][number];
+// #1032: a handoff never addresses an external assumption, and nothing revalidates one yet.
+const findingStatus = (item: KnowledgeFinding) => item.classification === 'external-assumption'
+  ? 'External assumption · not revalidated' : item.addressed ? 'Addressed' : 'Open';
 
 function SourceLink({ objectiveID, graphID, children }: {
   objectiveID: string; graphID: string; children: React.ReactNode;
@@ -100,7 +105,8 @@ export function EngineeringKnowledge({ productID, mock = false }: {
       {data.findings.map((item, index) => <li key={`${item.graph_id}-${item.message_id}-${index}`}>
         <SourceLink objectiveID={item.objective_id} graphID={item.graph_id}>
           {item.title || item.file || 'Untitled finding'}</SourceLink>
-        <small>{item.repository} · {item.file || 'file unrecorded'} · {item.addressed ? 'Addressed' : 'Open'}</small>
+        <small>{item.repository} · {item.file || 'file unrecorded'} · {findingStatus(item)}</small>
+        {item.contract_source && <small>Contract source: {item.contract_source}</small>}
         <small>Recorded {formatTime(item.created_at)} · source commit {shortCommit(item.source_commit)}</small>
       </li>)}</ul>
       {data.truncated.findings && <p role="status">

@@ -20,7 +20,7 @@ heading and refers to this map as the canonical registry. Where the two differ, 
 | Backlog advancement | `cmd/zenchron/backlog.go` | #59/#269. |
 | Agent identities, capabilities, personas | `cmd/zenchron/agents.go`, persona records | |
 | Agent, model and account eligibility, independence, routing | `cmd/zenchron/plan_routing.go`, `agent_routing.go` | The historical `agentkernel/routing` is not adopted. |
-| Agent communication: handoffs, findings, decisions, collaboration | WorkGraph messages, `cmd/zenchron/work_graph*.go` (`graphMessage`) | #271 extends this. There is no separate chat or message store. |
+| Agent communication: handoffs, findings, decisions, collaboration | WorkGraph messages, `cmd/zenchron/work_graph*.go` (`graphMessage`) | #271 extends this. There is no separate chat or message store. External assumptions (#1032) are classified findings on `graphMessage` (`external_assumptions.go`); there is no separate registry, and revalidation evidence is owned by #1023/#1024 under #292. |
 | Decisions and authority | `cmd/zenchron/run_decision.go` and the objective/story decision paths | Only a person or delegate resolves a decision. |
 | Context compilation | `cmd/zenchron/context_pack.go`, `work_graph_context.go`, `engineering_context.go` | The historical `agentkernel/context` is **not** adopted. Its token budgeting extends this compiler. |
 | Runtime context projection, deduplication, compaction | Shared optimization functions over authorized context (#276) | Not a second compiler. |

@@ -32,6 +32,7 @@
 .work-messages > li.finding .work-message-head b, .work-message-head em { color: #ee8b9d; font-style: normal; }
 .work-messages > li.decision_request .work-message-head b { color: #f0c06d; }
 .work-messages > li > b { color: #e5e0ee; overflow-wrap: anywhere; }
+.work-messages > li > .work-message-assumption { color: #a7a1b8; overflow-wrap: anywhere; }
 .work-messages small { color: #9d97aa; font-weight: 400; }
 .work-messages p { overflow-wrap: anywhere; }
 .work-graph code, .work-messages code { color: #b9b3c9; font-size: 10px; }

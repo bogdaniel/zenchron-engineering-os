@@ -17,13 +17,19 @@ const finding = (id: string, line: number, revision: number, body: string, withd
   title: `GitHub change request 23 by octocat inline comment #${id}`, body, file: 'api.go', line, severity: 'high',
   review_comment_revision: revision, review_comment_withdrawn: withdrawn, created_at: now,
 });
+// #1032: an external assumption a reviewer recorded, addressed to nobody; its contract source is untrusted text.
+const assumption = { id: 'assumption', type: 'finding', from: 'review-api', to: [], commit: 'a'.repeat(40),
+  title: 'Provider retries are idempotent', body: 'The client relies on the provider deduplicating retries.',
+  file: 'api.go', line: 3, severity: 'medium', classification: 'external-assumption',
+  contract_source: `https://provider.example/docs/retries-and-idempotency-keys-for-every-endpoint?version=2 <a href="https://evil.example">not a link</a>`,
+  consequence: 'A retried charge is billed twice.', created_at: now };
 const graph = { id: graphID, objective_id: objectiveID, objective_title: objective.title, plan_revision: 1, revision: 4,
   status: 'completed', project_name: 'platform', base_branch: 'main', max_parallel: 2, created_at: now, updated_at: now,
   units: [{ key: 'integrate', kind: 'integrate', title: 'Integrate', instructions: '', acceptance: [], depends_on: [],
     capabilities: [], state: 'completed', run_ids: [runID], pull_request_url: pullRequestURL }],
   messages: [finding('edited', 12, 2,
     `A GitHub reviewer requested changes.\n<<<GitHub review\n${maliciousText}\n>>>`),
-  finding('withdrawn', 18, 3, 'The reviewer withdrew this inline comment.', true)] };
+  finding('withdrawn', 18, 3, 'The reviewer withdrew this inline comment.', true), assumption] };
 const plan = { objective_id: objectiveID, revision: 1, status: 'approved', project_id: 'ef'.repeat(16),
   summary: 'One producer and an integration unit.', max_parallel: 2, units: [], graph_id: graphID, created_at: now };
 const integration = { id: runID, agent_id: '0'.repeat(32), agent_name: 'Zenchron integrator', project_id: 'ef'.repeat(16),
@@ -64,6 +70,14 @@ for (const viewport of viewports) {
     await expect(edited.locator('p').locator('img, b')).toHaveCount(0);
     const withdrawn = graphRegion.getByRole('listitem').filter({ hasText: 'The reviewer withdrew this inline comment.' });
     await expect(withdrawn.getByText('Withdrawn', { exact: true })).toBeVisible();
+    const recorded = graphRegion.getByRole('listitem').filter({ hasText: assumption.title });
+    await expect(recorded.getByText('External assumption · not revalidated')).toBeVisible();
+    await expect(recorded.getByText(`Contract source: ${assumption.contract_source}`)).toBeVisible();
+    await expect(recorded.getByText(`If the contract is false: ${assumption.consequence}`)).toBeVisible();
+    await expect(recorded.getByRole('link')).toHaveCount(0);
+    await expect(recorded.locator('img, b b')).toHaveCount(0);
+    await recorded.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath(`external-assumption-${viewport.width}.png`) });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
     await page.goto('/?mode=live#reviews');

@@ -109,15 +109,19 @@ type graphMessage struct {
 	From string   `json:"from"`
 	To   []string `json:"to,omitempty"`
 	// RunID and Attempt name the execution that produced the message; a person's message has neither.
-	RunID                  string    `json:"run_id,omitempty"`
-	Attempt                int       `json:"attempt,omitzero"`
-	Commit                 string    `json:"commit,omitempty"`
-	Title                  string    `json:"title,omitempty"`
-	Body                   string    `json:"body,omitempty"`
-	Notes                  []string  `json:"notes,omitempty"`
-	File                   string    `json:"file,omitempty"`
-	Line                   int       `json:"line,omitzero"`
-	Severity               string    `json:"severity,omitempty"`
+	RunID    string   `json:"run_id,omitempty"`
+	Attempt  int      `json:"attempt,omitzero"`
+	Commit   string   `json:"commit,omitempty"`
+	Title    string   `json:"title,omitempty"`
+	Body     string   `json:"body,omitempty"`
+	Notes    []string `json:"notes,omitempty"`
+	File     string   `json:"file,omitempty"`
+	Line     int      `json:"line,omitzero"`
+	Severity string   `json:"severity,omitempty"`
+	// Classification, ContractSource and Consequence mark an external assumption a reviewer recorded (#1032).
+	Classification         string    `json:"classification,omitempty"`
+	ContractSource         string    `json:"contract_source,omitempty"`
+	Consequence            string    `json:"consequence,omitempty"`
 	ReviewCommentRevision  int       `json:"review_comment_revision,omitempty"`
 	ReviewCommentUpdatedAt time.Time `json:"review_comment_updated_at,omitempty"`
 	ReviewCommentWithdrawn bool      `json:"review_comment_withdrawn,omitempty"`
@@ -328,6 +332,8 @@ func (graph *workGraph) add(message graphMessage) int {
 	// Callers validate their inputs well below these bounds; truncation here is the backstop that makes growth finite.
 	message.Title, message.Body = truncateUTF8(message.Title, maxMessageTitle), truncateUTF8(message.Body, maxMessageBody)
 	message.File = truncateUTF8(message.File, maxMessageFile)
+	message.ContractSource = truncateUTF8(message.ContractSource, maxContractSource)
+	message.Consequence = truncateUTF8(message.Consequence, maxAssumptionConsequence)
 	message.Notes = slices.Clone(message.Notes[:min(len(message.Notes), maxMessageNotes)])
 	for index := range message.Notes {
 		message.Notes[index] = truncateUTF8(message.Notes[index], maxMessageNote)

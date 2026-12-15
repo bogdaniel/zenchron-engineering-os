@@ -251,7 +251,8 @@ func (store *workGraphStore) productKnowledgeSource(access requestAccess, produc
 		if message.ID != messageID {
 			continue
 		}
-		if message.Type != messageFinding {
+		// An external assumption is not curated until it can be revalidated (#1032): frozen context would carry it as fact.
+		if message.Type != messageFinding || message.Classification == classificationExternalAssumption {
 			return productKnowledge{}, http.StatusConflict
 		}
 		if message.RunID == "" || graph.PlanHash == "" {

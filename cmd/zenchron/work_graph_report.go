@@ -408,7 +408,8 @@ func buildDeliveryReport(graph workGraph, runs map[string]agentRun, plan *object
 	if missingRunRecords {
 		report.UnknownEvidence = append(report.UnknownEvidence, "missing_run_records")
 	}
-	measured.Findings = countMessages(graph.Messages, messageFinding)
+	// External assumptions (#1032) are not defects in the candidate, so they are not counted as findings.
+	measured.Findings = countMessages(graph.Messages, messageFinding) - countAssumptions(graph.Messages)
 	measured.DecisionsRequested = countMessages(graph.Messages, messageDecisionRequest)
 	measured.DecisionsResolved = countMessages(graph.Messages, messageDecisionResolution)
 	publicationAuthorizations := 0
