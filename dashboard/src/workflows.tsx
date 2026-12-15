@@ -163,6 +163,9 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
   const [settingsTab, setSettingsTab] = useState<NodeSettingsTab>('Properties');
   const [definition, setDefinition] = useState<Pick<WorkflowDraft, 'name' | 'description' | 'status'>>(
     { name: '', description: '', status: 'draft' });
+  const [draftBaseVersion, setDraftBaseVersion] = useState<number | null>(null);
+  const [saveConflict, setSaveConflict] = useState(false);
+  const [reloadCount, setReloadCount] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [createName, setCreateName] = useState('');
   const [createDescription, setCreateDescription] = useState('');
@@ -200,10 +203,27 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
   const save = async () => {
     if (!activeWorkflow) return;
     try {
-      report(await source.save(activeWorkflow.id, { ...definition, ...serializeGraph() }));
+      const saved = await source.save(activeWorkflow.id, {
+        ...definition,
+        ...serializeGraph(),
+        ...(draftBaseVersion !== null ? { expected_version: draftBaseVersion } : {}),
+      });
+      setDraftBaseVersion(saved.version);
+      setSaveConflict(false);
+      report(saved.notice);
     } catch (error) {
+      if ((error as { status?: number } | null)?.status === 409) {
+        setSaveConflict(true);
+        source.refresh?.();
+      }
       report(errorMessage(error, 'Save failed'), true);
     }
+  };
+  const reloadLatest = () => {
+    loadedWorkflowId.current = '';
+    setSaveConflict(false);
+    setReloadCount((count) => count + 1);
+    report('Reloaded latest workflow version');
   };
   const createWorkflow = async () => {
     setCreateError('');
@@ -244,6 +264,8 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
     if (current.id === loadedWorkflowId.current) return;
     let isCurrent = true;
     loadedWorkflowId.current = current.id;
+    setDraftBaseVersion(current.version);
+    setSaveConflict(false);
     setDefinition({ name: current.name, description: current.description, status: current.status });
     const { nodes: workflowNodes, edges: workflowEdges } = workflowGraph(current);
     const { positions } = source.describe(current);
@@ -273,7 +295,7 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
       if (isCurrent) report('Auto layout unavailable; arrange nodes manually', true);
     });
     return () => { isCurrent = false; };
-  }, [activeWorkflow, setEdges, setNodes]);
+  }, [activeWorkflow, reloadCount, setEdges, setNodes]);
   const onConnect = (connection: Connection) => setEdges((current) => addEdge({
     ...connection, id: crypto.randomUUID(), type: 'smoothstep',
     className: workflowEdgeClass(kindOf(connection.source), kindOf(connection.target)),
@@ -428,6 +450,11 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
             disabled={source.saving} onClick={save}>
             Save
           </Button>
+          {saveConflict && draftBaseVersion !== null && activeWorkflow.version > draftBaseVersion && (
+            <Button className="workflow-toolbar-action" variant="light" type="button" onClick={reloadLatest}>
+              Reload latest (v{activeWorkflow.version})
+            </Button>
+          )}
           <Button className="workflow-publish workflow-toolbar-action" variant="glow" leftSection={<IconUpload size={15} />} disabled={!publish}
             title={publish ? undefined : 'Workflow publishing is not connected'}
             onClick={() => publish && report(publish())}>Publish</Button>

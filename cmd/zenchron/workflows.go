@@ -251,11 +251,12 @@ func (store *workflowStore) create(w http.ResponseWriter, r *http.Request) {
 
 func (store *workflowStore) save(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Name        string         `json:"name"`
-		Description string         `json:"description"`
-		Status      string         `json:"status"`
-		Nodes       []workflowNode `json:"nodes"`
-		Edges       []workflowEdge `json:"edges"`
+		Name            string         `json:"name"`
+		Description     string         `json:"description"`
+		Status          string         `json:"status"`
+		Nodes           []workflowNode `json:"nodes"`
+		Edges           []workflowEdge `json:"edges"`
+		ExpectedVersion *int           `json:"expected_version,omitempty"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
@@ -285,6 +286,12 @@ func (store *workflowStore) save(w http.ResponseWriter, r *http.Request) {
 	if !accessFor(r).owns(item.CreatedBy) {
 		store.mu.Unlock()
 		http.Error(w, "only the workflow's creator or an administrator can change it", http.StatusForbidden)
+		return
+	}
+	if input.ExpectedVersion != nil && *input.ExpectedVersion != item.Version {
+		store.mu.Unlock()
+		http.Error(w, fmt.Sprintf("workflow changed since version %d was read (current version %d); reload and retry",
+			*input.ExpectedVersion, item.Version), http.StatusConflict)
 		return
 	}
 	previous := item
