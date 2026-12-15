@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -208,6 +209,36 @@ func TestPushedRemediationIsRecordedWithoutAPersonOnceGitHubShowsIt(t *testing.T
 	}
 	if observed != 1 || recorded != 1 {
 		t.Fatalf("service observation events = %d, publication events = %d, want 1 each", observed, recorded)
+	}
+}
+
+func TestCancelledBackgroundPassReleasesEveryLeasedContinuation(t *testing.T) {
+	harness, _, integration := remediationReadyToPublish(t)
+	harness.authorizePublication(integration.ID, commit(5))
+	harness.heartbeatWithFeatures(workerapi.FeaturePublishBranch)
+	harness.report(harness.claimUnit("integrate"), workerapi.AgentRunResult{CommitSHA: commit(5), BranchPushed: true,
+		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
+
+	run, _ := harness.store.get(integration.ID)
+	ids := []string{run.ID}
+	for index := 1; index < 3; index++ {
+		copy := run
+		copy.ID = fmt.Sprintf("%032x", index)
+		harness.store.mu.Lock()
+		harness.store.items[copy.ID] = copy
+		harness.store.mu.Unlock()
+		ids = append(ids, copy.ID)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	controlPlane{objectives: harness.store.graphs.objectives}.runBackground(ctx)
+
+	for _, id := range ids {
+		current, exists := harness.store.get(id)
+		if !exists || current.Publishing || current.Publication != publicationPullRequestFailed {
+			t.Errorf("cancelled pass left continuation %q in state %#v, exists=%t", id, current, exists)
+		}
 	}
 }
 

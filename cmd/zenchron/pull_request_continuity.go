@@ -117,9 +117,12 @@ const maxContinuationObservations = 10
 // authorizes nothing, writes nothing to GitHub and only finishes what publishResult would record on a person's retry.
 // It runs from the control plane's background loop, so it survives logout, session expiry and restart.
 func (store *agentRunStore) observePushedContinuations(ctx context.Context) {
-	for _, item := range store.leasePushedContinuations() {
+	leased := store.leasePushedContinuations()
+	for index, item := range leased {
 		if ctx.Err() != nil {
-			store.releasePublishing(item)
+			for _, remaining := range leased[index:] {
+				store.releasePublishing(remaining)
+			}
 			return
 		}
 		store.observePushedContinuation(ctx, item)
