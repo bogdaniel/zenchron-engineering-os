@@ -60,6 +60,14 @@ func (client gitHubClient) get(ctx context.Context, path string, query url.Value
 	return json.Unmarshal(body, target)
 }
 
+func (client gitHubClient) getEscapedPath(ctx context.Context, path string, query url.Values, target any) error {
+	body, err := client.requestBytesWithEscapedPath(ctx, http.MethodGet, path, "application/vnd.github+json", query, nil)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(body, target)
+}
+
 func (client gitHubClient) issueComments(
 	ctx context.Context, owner, repository string, number, total int,
 ) ([]gitHubIssueComment, bool, error) {

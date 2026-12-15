@@ -36,6 +36,24 @@ type reviewSubject struct {
 	ObservedAt time.Time   `json:"observed_at"`
 }
 
+func (subject reviewSubject) valid() bool {
+	if subject == (reviewSubject{}) {
+		return true
+	}
+	if !validSubjectTarget(subject.Target) || !fullGitSHA(subject.Head) || !fullGitSHA(subject.Base) ||
+		!fullGitSHA(subject.MergeBase) || !fullGitSHA(subject.Tree) || subject.ObservedAt.IsZero() {
+		return false
+	}
+	switch subject.Mode {
+	case subjectModeStandalone:
+		return subject.RunID == "" && subject.RunHead == ""
+	case subjectModeDelivery:
+		return validHexID(subject.RunID) && fullGitSHA(subject.RunHead)
+	default:
+		return false
+	}
+}
+
 func validSubjectTarget(ref string) bool {
 	return ref != "" && len(ref) <= maxSubjectTargetSize && !strings.Contains(ref, "..") &&
 		!strings.ContainsFunc(ref, func(character rune) bool { return character < 0x20 || character == 0x7f })
@@ -51,7 +69,7 @@ func (client gitHubClient) branchTip(ctx context.Context, owner, repository, ref
 			SHA string `json:"sha"`
 		} `json:"commit"`
 	}
-	if err := client.get(ctx, "/repos/"+owner+"/"+repository+"/branches/"+ref, nil, &branch); err != nil {
+	if err := client.getEscapedPath(ctx, "/repos/"+owner+"/"+repository+"/branches/"+url.PathEscape(ref), nil, &branch); err != nil {
 		return "", fmt.Errorf("read target %s: %w", ref, err)
 	}
 	if !fullGitSHA(branch.Commit.SHA) {
@@ -79,6 +97,9 @@ func (client gitHubClient) pullRequestSubject(
 	}
 	subject := reviewSubject{Target: pull.Base.Ref, Mode: subjectModeStandalone, Head: pull.Head.SHA, Base: base}
 	if producer != nil {
+		if !validHexID(producer.ID) {
+			return reviewSubject{}, errors.New("producing run ID is invalid")
+		}
 		if !fullGitSHA(producer.CommitSHA) {
 			return reviewSubject{}, fmt.Errorf("producing run %s has no full commit SHA", producer.ID)
 		}
