@@ -164,8 +164,14 @@ test('a review is blocked until the current head diff is viewed, even after it l
 
   await detailSection(page, 'Code changes').click();
   await detailSection(page, 'Conversations').click();
-  await expect(composer.getByRole('alert')).toHaveCount(0);
+  await expect(composer.getByRole('alert')).toHaveText(`No diff for the current head ${short(firstHead)} was inspected before ` +
+    'this review was started. Review the current changes before submitting.');
   await expect(reviewInput).toHaveValue('Written without reading the diff.');
+  await expect(composer.getByRole('button', { name: 'I reviewed the current head' })).toBeEnabled();
+  await expect(composer.getByRole('button', { name: 'Comment', exact: true })).toBeDisabled();
+  expect(server.submittedReviews, 'viewing the diff alone does not bind the existing draft').toEqual([]);
+  await composer.getByRole('button', { name: 'I reviewed the current head' }).click();
+  await expect(composer.getByRole('alert')).toHaveCount(0);
   await composer.getByRole('button', { name: 'Comment', exact: true }).click();
   await expect(composer.getByRole('status')).toBeVisible();
   expect(server.submittedReviews).toEqual([

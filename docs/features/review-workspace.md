@@ -45,7 +45,7 @@ flowchart LR
     Shell -->|projects, runs| Page
     Live -->|"POST /api/v1/projects/{id}/pull-requests/{number}/reviews"| API
     Live -->|"POST /api/v1/projects/{id}/pull-requests/{number}/merge · head viewed on Code changes or acknowledged"| API
-    Summary -->|"I reviewed the current head for merge → same inspection binding as the composer"| Page
+    Summary -->|"I reviewed the current head for merge → merge binding only"| Page
     Live -->|"POST /api/v1/projects/{id}/issues/{number}/comments"| API
     Live -->|"PATCH /api/v1/projects/{id}/issues/{number}"| API
     Local -->|"POST /api/v1/agent-runs/{id}/comments, /request-changes, /cancel"| API
@@ -126,8 +126,10 @@ Live only:
   that loaded behind another tab (including after a Merge Governance or Trusted-main shortcut) does not count, and the
   Inspected head row reads Not inspected. If a refresh moves the head, Merge stays disabled and an alert names both
   heads until "I reviewed the current head for merge" re-binds it, which is available once the current head's diff
-  loads. This is the same per-pull-request binding the review composer uses, so acknowledging in either place re-binds
-  both. The request carries that bound head, and the control plane still refuses with 409 if the live head differs. The
+  loads. Merge acknowledgement changes only the merge binding; it never re-binds a review draft. A draft preserves its
+  original reviewed head, or stays unbound if it was started before inspection. After viewing the current diff, the
+  operator must explicitly reconfirm it in the composer before publication. The request carries its bound head, and the
+  control plane still refuses with 409 if the live head differs. The
   control plane
   requires a trusted human approval and successful CI evidence for that SHA from a check run or commit status, rejects
   outstanding change requests, and requires GitHub to report the pull request clean and mergeable. It verifies the
@@ -175,5 +177,6 @@ Mock only:
   focused worker test checks follow-up execution on the existing worktree. `npm run typecheck` validates the dashboard
   types.
 - `cd dashboard && npm run test:e2e -- e2e/github-review-head-binding.spec.ts`: Merge stays disabled and sends nothing
-  when the diff loaded only behind another tab, then merges the head once Code changes is viewed; a viewed head replaced
-  by a newer one blocks Merge until acknowledged, then merges the newer head and re-binds the review draft too.
+  when the diff loaded only behind another tab, then merges the head once Code changes is viewed; an unbound draft
+  requires explicit confirmation after its diff is viewed; and a viewed H1 replaced by H2 blocks both merge and review
+  publication until their separate acknowledgements, with merge acknowledgement leaving the H1 review draft stale.
