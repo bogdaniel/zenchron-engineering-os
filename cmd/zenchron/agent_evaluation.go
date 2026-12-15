@@ -120,8 +120,11 @@ type agentCohort struct {
 	InputTokens         int64          `json:"input_tokens"`
 	OutputTokens        int64          `json:"output_tokens"`
 	RunsWithUsage       int            `json:"runs_with_usage"`
-	CostUSD             float64        `json:"cost_usd"`
-	RunsWithCost        int            `json:"runs_with_cost"`
+	// RunsWithPartialUsage counts the runs of RunsWithUsage whose usage and cost are a lower bound (#1000), or whose
+	// report left a token count unknown.
+	RunsWithPartialUsage int     `json:"runs_with_partial_usage"`
+	CostUSD              float64 `json:"cost_usd"`
+	RunsWithCost         int     `json:"runs_with_cost"`
 	// Engineering outcomes beyond execution (#820), from runs whose WorkGraph finished. ReviewedUnits is the
 	// denominator for produce units with reviewers: accepted by every reviewer, accepted without a review finding,
 	// findings from reviewers and from later stages, remediation passes. ReviewVerdicts is the denominator for
@@ -237,8 +240,12 @@ func (cohort *agentCohort) add(outcome runOutcome) {
 	cohort.AttestedCandidates += outcome.attestedClean
 	if usage := outcome.Usage; usage != nil {
 		cohort.RunsWithUsage++
-		cohort.InputTokens += usage.InputTokens
-		cohort.OutputTokens += usage.OutputTokens
+		input, output, lowerBound := usage.KnownTokens()
+		if lowerBound {
+			cohort.RunsWithPartialUsage++
+		}
+		cohort.InputTokens += input
+		cohort.OutputTokens += output
 		if usage.CostUSD != nil {
 			cohort.RunsWithCost++
 			cohort.CostUSD += *usage.CostUSD

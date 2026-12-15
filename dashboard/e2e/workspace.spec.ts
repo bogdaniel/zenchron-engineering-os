@@ -677,6 +677,12 @@ test('Product Workspace links runs to Reviews and resolves decisions through its
     project_name: 'nova-platform', worker_id: 'c'.repeat(32), worker_name: 'Mac Studio', branch: 'feature/export',
     prompt: 'Update export', status: 'succeeded', attempts: 1, created_at: createdAt, updated_at: createdAt,
     graph_id: graphID, unit_key: 'api', usage: { input_tokens: 1234, output_tokens: 567, cost_usd: 0.05 },
+  }, {
+    // #1000: a run whose provider did not report its input count makes the token sums a lower bound, not its cost.
+    id: '8'.repeat(32), agent_id: 'd'.repeat(32), agent_name: 'Code Reviewer', project_id: projectID,
+    project_name: 'nova-platform', worker_id: 'c'.repeat(32), worker_name: 'Mac Studio', branch: 'feature/export',
+    prompt: 'Update export', status: 'succeeded', attempts: 1, created_at: createdAt, updated_at: createdAt,
+    graph_id: graphID, unit_key: 'api', usage: { input_tokens: null, output_tokens: 3 },
   }])));
   await page.route('**/api/v1/work-graphs/*/decisions/*', async (route) => {
     action = { method: route.request().method(), path: new URL(route.request().url()).pathname,
@@ -699,7 +705,8 @@ test('Product Workspace links runs to Reviews and resolves decisions through its
   const execution = page.getByRole('region', { name: 'Work graph for Ship Platform v3.0' });
   const runID = '9'.repeat(32);
   await expect(page.getByRole('status', { name: 'Provider usage for Ship Platform v3.0' }))
-    .toHaveText('Provider-reported usage (1 of 2 runs): 1,234 input / 567 output tokens · $0.05 provider-reported cost for 1 run');
+    .toHaveText('Provider-reported usage (2 of 2 runs): at least 1,234 input / 570 output tokens'
+      + ' · $0.05 provider-reported cost for 1 run');
   await expect(execution.getByRole('link', { name: `Open run ${runID} in Reviews` }))
     .toHaveAttribute('href', `/?run=${runID}&mode=live#reviews`);
   const capture = page.getByRole('region', { name: 'Curate findings from Ship Platform v3.0' });

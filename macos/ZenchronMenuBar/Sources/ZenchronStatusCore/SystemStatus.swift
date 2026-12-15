@@ -111,6 +111,8 @@ public struct SystemStatus: Decodable, Equatable {
     public struct Usage: Decodable, Equatable {
         public let runs: Int
         public let runsWithUsage: Int
+        /// Runs of runsWithUsage whose usage and cost are a lower bound (#1000); absent from an older control plane.
+        public let runsWithPartialUsage: Int?
         public let inputTokens: Int64?
         public let outputTokens: Int64?
         public let runsWithCost: Int
@@ -119,11 +121,15 @@ public struct SystemStatus: Decodable, Equatable {
         enum CodingKeys: String, CodingKey {
             case runs
             case runsWithUsage = "runs_with_usage"
+            case runsWithPartialUsage = "runs_with_partial_usage"
             case inputTokens = "input_tokens"
             case outputTokens = "output_tokens"
             case runsWithCost = "runs_with_cost"
             case costUSD = "cost_usd"
         }
+
+        /// The token and cost sums are a lower bound ("at least") when any counted run's usage is partial.
+        public var isLowerBound: Bool { (runsWithPartialUsage ?? 0) > 0 }
     }
 
     public let revision: String?
@@ -217,6 +223,8 @@ public struct SystemStatus: Decodable, Equatable {
               work.runningUnits >= 0, work.waitingUnits >= 0, work.failedUnits >= 0,
               work.openDecisions >= 0, validUpdateStates.contains(updateState),
               usage.map({ $0.runs >= 0 && $0.runsWithUsage >= 0 && $0.runsWithUsage <= $0.runs &&
+                  ($0.runsWithPartialUsage.map { $0 >= 0 } ?? true) &&
+                  ($0.runsWithPartialUsage ?? 0) <= $0.runsWithUsage &&
                   $0.runsWithCost >= 0 && $0.runsWithCost <= $0.runs &&
                   ($0.inputTokens.map { $0 >= 0 } ?? true) && ($0.outputTokens.map { $0 >= 0 } ?? true) &&
                   ($0.costUSD.map { $0 >= 0 && $0.isFinite } ?? true) }) ?? true,

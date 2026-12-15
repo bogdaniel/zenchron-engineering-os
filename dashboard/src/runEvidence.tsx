@@ -13,7 +13,10 @@ export const runEvidenceFields = {
   publication_authorizations: z.array(z.object({ commit_sha: z.string(), graph_id: z.string().optional(),
     graph_revision: z.number().optional(), plan_revision: z.number().optional(), plan_hash: z.string().optional(),
     by: z.string(), at: z.string(), attempt: z.number() })).optional(),
-  usage: z.object({ input_tokens: z.number(), output_tokens: z.number(), cost_usd: z.number().optional() }).optional(),
+  // partial (#1000): an attempt was cut off before reporting everything it used, so every figure is a lower bound. A
+  // null token count is one the provider did not report: unknown, never zero.
+  usage: z.object({ input_tokens: z.number().nullable(), output_tokens: z.number().nullable(),
+    cost_usd: z.number().optional(), partial: z.boolean().optional() }).optional(),
   attempt_log: z.array(z.object({
     attempt: z.number(), worker_id: z.string(), started_at: z.string(), finished_at: z.string().optional(),
     status: z.string().optional(), termination_reason: z.string().optional(), commit_sha: z.string().optional(),
@@ -133,7 +136,8 @@ export function RunEvidence({ run }: { run: EvidenceRun }) {
     queryFn: () => loadJSON(`/api/v1/agent-runs/${run.id}/pull-request`, pullRequestSchema, 'Pull request status'),
   });
   const usage = run.usage
-    ? `${run.usage.input_tokens.toLocaleString()} input · ${run.usage.output_tokens.toLocaleString()} output tokens`
+    ? `${run.usage.partial ? 'At least ' : ''}${run.usage.input_tokens?.toLocaleString() ?? 'unknown'} input · `
+      + `${run.usage.output_tokens?.toLocaleString() ?? 'unknown'} output tokens`
       + (run.usage.cost_usd === undefined ? '' : ` · $${run.usage.cost_usd.toFixed(2)} reported`)
     : 'Not reported';
   const facts: [string, ReactNode][] = [

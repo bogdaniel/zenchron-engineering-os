@@ -548,7 +548,9 @@ func firstNonEmpty(values ...string) string {
 
 // sumUsage adds up what the providers reported and names what none of them did.
 func (measured *deliveryMeasurements) sumUsage(graph workGraph, runs map[string]agentRun) {
-	missingUsage, missingCost := 0, 0
+	// partialUsage counts runs whose sums are a lower bound (#1000); their unreported part is named like missing usage.
+	// partialTokens adds runs whose report left a token count unknown, so only their token sums are a lower bound.
+	missingUsage, missingCost, partialUsage, partialTokens := 0, 0, 0, 0
 	for _, unit := range graph.Units {
 		// Zenchron integrates candidates itself: no model runs, so no usage or cost is missing for those runs.
 		if unit.Kind == unitIntegrate {
@@ -569,11 +571,18 @@ func (measured *deliveryMeasurements) sumUsage(graph workGraph, runs map[string]
 				continue
 			}
 			measured.RunsWithUsage++
+			if usage.Partial {
+				partialUsage++
+			}
+			input, output, lowerBound := usage.KnownTokens()
+			if lowerBound {
+				partialTokens++
+			}
 			if measured.InputTokens == nil {
 				measured.InputTokens, measured.OutputTokens = new(int64), new(int64)
 			}
-			*measured.InputTokens += usage.InputTokens
-			*measured.OutputTokens += usage.OutputTokens
+			*measured.InputTokens += input
+			*measured.OutputTokens += output
 			if usage.CachedInputTokens != nil {
 				measured.RunsWithCachedInput++
 				if measured.CachedInputTokens == nil {
@@ -597,15 +606,15 @@ func (measured *deliveryMeasurements) sumUsage(graph workGraph, runs map[string]
 	}
 	if measured.CostUSD == nil {
 		measured.Unknown = append(measured.Unknown, "cost_usd")
-	} else if missingCost > 0 {
+	} else if missingCost > 0 || partialUsage > 0 {
 		measured.Unknown = append(measured.Unknown, "cost_usd_for_some_runs")
 	}
-	if measured.InputTokens != nil && missingUsage > 0 {
+	if measured.InputTokens != nil && missingUsage+partialTokens > 0 {
 		measured.Unknown = append(measured.Unknown, "input_tokens_for_some_runs", "output_tokens_for_some_runs")
 	}
 	if measured.CachedInputTokens == nil {
 		measured.Unknown = append(measured.Unknown, "cached_input_tokens")
-	} else if measured.RunsWithCachedInput < measured.RunsWithUsage || missingUsage > 0 {
+	} else if measured.RunsWithCachedInput < measured.RunsWithUsage || missingUsage+partialTokens > 0 {
 		measured.Unknown = append(measured.Unknown, "cached_input_tokens_for_some_runs")
 	}
 }

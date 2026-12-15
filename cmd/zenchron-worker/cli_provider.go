@@ -71,6 +71,9 @@ type cliEvent struct {
 	output       string
 	failure      string
 	usage        *workerapi.Usage
+	// finalUsage says usage is the provider's final account of the whole stream (Claude Code's result event), so it is
+	// complete however the process ends afterwards (#1000).
+	finalUsage bool
 }
 
 // runWorkspace is where one attempt executes and what its processes may see beyond it.
@@ -392,6 +395,7 @@ type cliSession struct {
 	output       string
 	failure      string
 	usage        *workerapi.Usage
+	finalUsage   bool
 	timeout      string
 }
 
@@ -412,7 +416,7 @@ func (session *cliSession) handle(line []byte) {
 			session.failure = event.failure
 		}
 		if event.usage != nil {
-			session.usage = event.usage
+			session.usage, session.finalUsage = event.usage, event.finalUsage
 		}
 	}
 	session.mu.Unlock()
@@ -463,32 +467,49 @@ func (session *cliSession) watch(ctx context.Context, limits runLimits, cancel c
 func (session *cliSession) result(ctx context.Context, waitErr error, stderr string) (executionResult, error) {
 	session.mu.Lock()
 	defer session.mu.Unlock()
-	result := executionResult{output: session.output, usage: session.usage, reason: workerapi.TerminationCompleted}
+	reason, err := session.termination(ctx, waitErr, stderr)
+	result := executionResult{output: session.output, usage: session.usage, reason: reason}
+	// #1000: only a stream that finished, or whose final account was observed, reports complete usage. Any other end (a
+	// timeout, a cancellation, a provider failure, a nonzero exit) may follow usage the provider never reported.
+	if err != nil && !session.finalUsage {
+		result.usage = lowerBound(session.usage)
+	}
+	return result, err
+}
+
+// termination classifies how the provider stream ended; a nil error is a finished run.
+func (session *cliSession) termination(ctx context.Context, waitErr error, stderr string) (string, error) {
 	switch {
 	case session.timeout != "":
-		result.reason = session.timeout
-		return result, fmt.Errorf("provider stopped after %s", session.timeout)
+		return session.timeout, fmt.Errorf("provider stopped after %s", session.timeout)
 	case ctx.Err() != nil:
-		result.reason = workerapi.TerminationCancelled
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			result.reason = workerapi.TerminationWallClock
+			return workerapi.TerminationWallClock, ctx.Err()
 		}
-		return result, ctx.Err()
+		return workerapi.TerminationCancelled, ctx.Err()
 	case session.failure != "":
-		result.reason = workerapi.TerminationProviderExit
 		failure := providerFailure{message: session.failure}
 		if until, unavailable := providerUnavailableUntil(session.failure, time.Now()); unavailable {
-			result.reason, failure.unavailableUntil = workerapi.TerminationProviderUnavailable, until
+			failure.unavailableUntil = until
+			return workerapi.TerminationProviderUnavailable, failure
 		}
-		return result, failure
+		return workerapi.TerminationProviderExit, failure
 	case waitErr != nil:
-		result.reason = workerapi.TerminationProviderExit
-		return result, fmt.Errorf("provider exited: %w: %s", waitErr, stderr)
+		return workerapi.TerminationProviderExit, fmt.Errorf("provider exited: %w: %s", waitErr, stderr)
 	case strings.TrimSpace(session.output) == "":
-		result.reason = workerapi.TerminationProviderExit
-		return result, errors.New("provider finished without a final message")
+		return workerapi.TerminationProviderExit, errors.New("provider finished without a final message")
 	}
-	return result, nil
+	return workerapi.TerminationCompleted, nil
+}
+
+// lowerBound marks observed usage as a lower bound (#1000): the provider may have used more after its last usage event.
+func lowerBound(usage *workerapi.Usage) *workerapi.Usage {
+	if usage == nil {
+		return nil
+	}
+	partial := *usage
+	partial.Partial = true
+	return &partial
 }
 
 // lineWriter hands complete output lines to handle. Oversized lines are dropped, not buffered.

@@ -60,7 +60,7 @@ func TestFinishedWorkGraphsAreArchivedAndStayResolvable(t *testing.T) {
 	api := harness.claimUnit("api")
 	harness.report(api, workerapi.AgentRunResult{CommitSHA: commit(1), BaseCommit: commit(9), Output: "Done.",
 		Verification: workerapi.VerificationPassed, Result: `{"handoff":{"summary":"api"}}`,
-		Usage: &workerapi.Usage{InputTokens: 1000, OutputTokens: 100, CostUSD: &cost}})
+		Usage: &workerapi.Usage{InputTokens: new(int64(1000)), OutputTokens: new(int64(100)), CostUSD: &cost}})
 	if response := harness.call(http.MethodPost, "/api/v1/work-graphs/"+graph.ID+"/cancel", ""); response.Code >= http.StatusBadRequest {
 		t.Fatalf("cancel graph returned HTTP %d: %s", response.Code, response.Body.String())
 	}

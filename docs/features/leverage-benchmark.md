@@ -33,8 +33,10 @@ flowchart LR
 - `validate` refuses negative values, cached tokens above input, acceptance met above criteria, unknown modes or
   stages, missing providers, source or outcome, and malformed base commits; corpus files need unique, complete cases.
 - `from-report` builds a Zenchron result from a WorkGraph delivery report. Token, cached-token and cost sums are kept
-  only when every run of the graph reported them; a partial sum is left unknown with its coverage in a note, as is a
-  human-action count the report marks incomplete. Keys the report lacks stay unknown, the report's own `unknown`
+  only when every run of the graph reported them completely; a partial sum is left unknown with its coverage in a
+  note, as is a sum the report lists as a lower bound (`input_tokens_for_some_runs`, `output_tokens_for_some_runs`,
+  `cached_input_tokens_for_some_runs` or `cost_usd_for_some_runs`, #1000: a run cut off before it reported
+  everything it used) and a human-action count the report marks incomplete. Keys the report lacks stay unknown, the report's own `unknown`
   entries are carried as notes, and outages, supervision and escaped defects stay unknown.
 - `benchmarks/results/279-*.json` are the #279 records (direct baseline, the successful attempt, and all seven
   attempts). A test pins their SHA-256; a correction is a new file with a note.

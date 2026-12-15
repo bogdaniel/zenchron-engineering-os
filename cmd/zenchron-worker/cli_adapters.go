@@ -88,9 +88,9 @@ func parseCodexEvent(line []byte) cliEvent {
 			Message string `json:"message"`
 		} `json:"error"`
 		Usage *struct {
-			InputTokens       int64  `json:"input_tokens"`
+			InputTokens       *int64 `json:"input_tokens"`
 			CachedInputTokens *int64 `json:"cached_input_tokens"`
-			OutputTokens      int64  `json:"output_tokens"`
+			OutputTokens      *int64 `json:"output_tokens"`
 		} `json:"usage"`
 		Item struct {
 			ID       string `json:"id"`
@@ -112,11 +112,10 @@ func parseCodexEvent(line []byte) cliEvent {
 		if event.Usage == nil {
 			return cliEvent{}
 		}
-		// Codex counts cached input inside input_tokens.
+		// Codex counts cached input inside input_tokens. A count it omits stays unknown, never zero (#1000).
 		usage := &workerapi.Usage{InputTokens: event.Usage.InputTokens, OutputTokens: event.Usage.OutputTokens,
 			CachedInputTokens: event.Usage.CachedInputTokens}
-		return cliEvent{usage: usage, kind: "usage",
-			message: fmt.Sprintf("%d input tokens, %d output tokens", usage.InputTokens, usage.OutputTokens)}
+		return cliEvent{usage: usage, kind: "usage", message: usageMessage(usage)}
 	case "turn.failed":
 		return cliEvent{kind: "error", message: event.Error.Message, failure: nonEmpty(event.Error.Message, "turn failed")}
 	case "error":
@@ -238,10 +237,10 @@ func parseClaudeEvent(line []byte) []cliEvent {
 		Result  string   `json:"result"`
 		Cost    *float64 `json:"total_cost_usd"`
 		Usage   struct {
-			Input         int64  `json:"input_tokens"`
+			Input         *int64 `json:"input_tokens"`
 			CacheCreation *int64 `json:"cache_creation_input_tokens"`
 			CacheRead     *int64 `json:"cache_read_input_tokens"`
-			Output        int64  `json:"output_tokens"`
+			Output        *int64 `json:"output_tokens"`
 		} `json:"usage"`
 		Message struct {
 			Content []struct {
@@ -268,16 +267,16 @@ func parseClaudeEvent(line []byte) []cliEvent {
 		}
 	case "result":
 		// Claude Code reports cache reads and writes apart from input; both are part of the input. Writes are new input,
-		// not reuse. A missing count stays unknown (#276, #256 K0).
+		// not reuse. A missing count stays unknown (#276, #256 K0, #1000).
 		usage := &workerapi.Usage{InputTokens: event.Usage.Input, OutputTokens: event.Usage.Output, CostUSD: event.Cost,
 			CachedInputTokens: event.Usage.CacheRead, CacheWriteInputTokens: event.Usage.CacheCreation}
 		for _, part := range []*int64{event.Usage.CacheRead, event.Usage.CacheCreation} {
-			if part != nil {
-				usage.InputTokens += *part
+			if part != nil && usage.InputTokens != nil {
+				usage.InputTokens = new(*usage.InputTokens + *part)
 			}
 		}
-		result := cliEvent{usage: usage, kind: "usage",
-			message: fmt.Sprintf("%d input tokens, %d output tokens", usage.InputTokens, usage.OutputTokens)}
+		// The result event is Claude Code's account of the whole session, also when it reports a failure.
+		result := cliEvent{usage: usage, finalUsage: true, kind: "usage", message: usageMessage(usage)}
 		if event.IsError || event.Subtype != "success" {
 			result.failure = nonEmpty(event.Result, event.Subtype)
 			return []cliEvent{result}
@@ -310,4 +309,15 @@ func nonEmpty(value, fallback string) string {
 		return fallback
 	}
 	return value
+}
+
+// usageMessage is the progress line for a usage report; a count the provider did not report reads as unknown.
+func usageMessage(usage *workerapi.Usage) string {
+	count := func(n *int64) string {
+		if n == nil {
+			return "unknown"
+		}
+		return strconv.FormatInt(*n, 10)
+	}
+	return count(usage.InputTokens) + " input tokens, " + count(usage.OutputTokens) + " output tokens"
 }

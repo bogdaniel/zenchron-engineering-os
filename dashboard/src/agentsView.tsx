@@ -89,6 +89,10 @@ function reportedCost(runs: AgentRun[]) {
   const costs = runs.flatMap((run) => run.usage?.cost_usd === undefined ? [] : [run.usage.cost_usd]);
   return costs.length ? costs.reduce((sum, cost) => sum + cost, 0) : undefined;
 }
+/** A cost that includes a partial run (#1000) is a lower bound. */
+const atLeast = (runs: AgentRun[], figure: string | undefined) =>
+  figure !== undefined && runs.some((run) => run.usage?.partial && run.usage.cost_usd !== undefined)
+    ? `at least ${figure}` : figure;
 const mean = (values: number[]) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : undefined;
 const money = (value: number | undefined) => value === undefined ? undefined : `$${value.toFixed(2)}`;
 function duration(seconds: number | undefined) {
@@ -106,7 +110,7 @@ function liveView(items: Agent[], runs: AgentRun[], state: {
     state.runsLoading ? 'Loading…' : state.runsError ? unavailable : value ?? unavailable;
   const recent = runsInLast30Days(runs);
   const rate = successRate(recent);
-  const cost = money(reportedCost(recent));
+  const cost = atLeast(recent, money(reportedCost(recent)));
   const runsOf = (agent: Agent) => runs.filter((run) => run.agent_id === agent.id);
   const latest = newest(runs);
   const latestWithPullRequest = latest.find((run) => run.pull_request_number !== undefined);
@@ -183,7 +187,7 @@ function liveView(items: Agent[], runs: AgentRun[], state: {
       input: run.issue_title || run.prompt || run.branch,
       status: run.status === 'succeeded' ? 'Success' : run.status[0].toUpperCase() + run.status.slice(1),
       duration: duration(runSeconds(run)) ?? '—',
-      cost: money(run.usage?.cost_usd) ?? '—',
+      cost: atLeast([run], money(run.usage?.cost_usd)) ?? '—',
       time: relativeRunTime(run.updated_at),
     })),
     variables: [],

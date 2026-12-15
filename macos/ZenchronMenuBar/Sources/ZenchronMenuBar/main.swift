@@ -109,13 +109,14 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ].joined(separator: " · ")
             menu.addItem(NSMenuItem(title: work, action: nil, keyEquivalent: ""))
             if let usage = status.usage {
+                let atLeast = usage.isLowerBound ? "at least " : ""
                 let tokens = usage.inputTokens.flatMap { input in
                     usage.outputTokens.map { output in
-                        "\(input) in / \(output) out · \(usage.runsWithUsage)/\(usage.runs) stored runs"
+                        "\(atLeast)\(input) in / \(output) out · \(usage.runsWithUsage)/\(usage.runs) stored runs"
                     }
                 } ?? "tokens unknown · \(usage.runsWithUsage)/\(usage.runs) stored runs"
                 let cost = usage.costUSD.map {
-                    String(format: "$%.4f · cost %d/%d runs", $0, usage.runsWithCost, usage.runs)
+                    atLeast + String(format: "$%.4f · cost %d/%d runs", $0, usage.runsWithCost, usage.runs)
                 } ?? "cost unknown · \(usage.runsWithCost)/\(usage.runs) runs"
                 menu.addItem(NSMenuItem(title: "Usage · \(tokens) · \(cost)", action: nil, keyEquivalent: ""))
             } else {

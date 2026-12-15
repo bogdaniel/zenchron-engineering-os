@@ -109,10 +109,15 @@ function coverage(count: number | undefined, metrics: Measurements) {
   return metrics.model_runs === undefined ? `${count} runs, model-run total unknown` : `${count} of ${metrics.model_runs} model runs`;
 }
 
-// costState is known only when every model run reported a cost; a partial sum is never presented as the total.
+// costState is known only when every model run reported a cost and none was cut off before reporting all of it
+// (#1000); a partial sum is never presented as the total.
 export function costState(metrics: Measurements): 'known' | 'partial' | 'unknown' {
   if (metrics.cost_usd === undefined || metrics.runs_with_cost === 0) return 'unknown';
-  return metrics.model_runs !== undefined && metrics.runs_with_cost >= metrics.model_runs ? 'known' : 'partial';
+  return everyModelRunReportedCost(metrics) && !metrics.unknown.includes('cost_usd_for_some_runs') ? 'known' : 'partial';
+}
+
+function everyModelRunReportedCost(metrics: Measurements) {
+  return metrics.model_runs !== undefined && metrics.runs_with_cost >= metrics.model_runs;
 }
 
 function authorizer(by: string) {
@@ -282,12 +287,14 @@ function ReportDetails({ loaded }: { loaded: LoadedReport }) {
       <dt>Required approvals</dt><dd>{metrics.required_approvals_complete === undefined ? 'Not reported'
         : metrics.required_approvals_complete ? 'All recorded' : 'Not all recorded'}</dd>
       <dt>Recorded human actions</dt><dd>{metrics.human_actions} recorded; complete total unknown</dd>
-      <dt>Provider reported tokens</dt><dd>{metrics.input_tokens === undefined ? 'Unknown' : `${metrics.input_tokens} input / ${metrics.output_tokens ?? 'unknown'} output`}
+      <dt>Provider reported tokens</dt><dd>{metrics.input_tokens === undefined ? 'Unknown'
+        : `${unknown.has('input_tokens_for_some_runs') ? 'at least ' : ''}${metrics.input_tokens} input / ${metrics.output_tokens ?? 'unknown'} output`}
         {` · usage on ${coverage(metrics.runs_with_usage, metrics)}`}</dd>
       <dt>Cached input tokens</dt><dd>{metrics.cached_input_tokens === undefined ? 'Unknown'
         : `${metrics.cached_input_tokens} of the input tokens`}{` · reported on ${coverage(metrics.runs_with_cached_input, metrics)}`}</dd>
       <dt>Provider reported cost</dt><dd>{costState(metrics) === 'unknown' ? 'Unknown'
-        : `$${metrics.cost_usd!.toFixed(4)}${costState(metrics) === 'partial' ? ' (partial: not every model run reported a cost)' : ''}`}
+        : costState(metrics) === 'known' ? `$${metrics.cost_usd!.toFixed(4)}`
+          : `at least $${metrics.cost_usd!.toFixed(4)}${everyModelRunReportedCost(metrics) ? '' : ' (partial: not every model run reported a cost)'}`}
         {` · cost reported on ${coverage(metrics.runs_with_cost, metrics)}`}</dd>
       <dt>Compiled context</dt><dd>{metrics.context_bytes === undefined ? 'Unknown'
         : `${metrics.context_bytes} bytes over ${metrics.attempts_with_context ?? 'unknown'} attempts`}

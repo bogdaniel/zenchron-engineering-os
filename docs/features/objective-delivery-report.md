@@ -129,11 +129,62 @@ flowchart LR
     by Claude Code and the native harness and unknown for Codex. The worker boundary refuses impossible counts (negative,
     or cached plus cache-write above input). Per-attempt totals treat it like cached input.
   - Usage is recorded per attempt (#276), so a remediation pass or a retried attempt adds its tokens instead of
-    replacing the earlier attempt's. A run's cached input or cost is unknown when any of its reporting attempts did
-    not report it. Runs recorded before per-attempt usage count their last reported usage. Every run response of the
+    replacing the earlier attempt's. A run's cached input is unknown when any of its reporting attempts did not report
+    it or did not report its input count, so cached input never exceeds the known input (#1000). A cost reported by only some attempts is kept as a lower bound and marks the run's usage partial (#1000): $1.25
+    reported by one attempt and no cost by a retried one reads "at least $1.25"; a cost no attempt reported stays
+    unknown. Runs recorded before per-attempt usage count their last reported usage. Every run response of the
     agent-runs API (`GET /api/v1/agent-runs`, `GET /api/v1/agent-runs/{id}` and the others) reports this same total as
     `usage`, so the dashboard's monthly budget, spend trend, report export and agent totals count every attempt
     (#947); `attempt_log` keeps each attempt's own usage.
+  - Usage is complete, partial or unknown (#1000). An attempt cut off by a cancellation, an interruption or a failure
+    reports what it observed with `partial: true`: every count (and cost) is a lower bound, never a total. A run's
+    `usage` is partial when any attempt reported partial usage or when an attempt that may have called the provider
+    reported none (it ran the provider phase, or has no worker-measured phases: still running, a lost lease, or a
+    worker older than #276); publication and integration attempts never call a provider.
+    This is transient while an attempt runs: it has no phases yet, so a run whose earlier attempt reported usage reads
+    as partial ("at least") until the running attempt's result is recorded. A CLI attempt's usage is complete only
+    when its stream finished, or when the provider's final account was observed (Claude Code's `result` event, which
+    covers the whole session even when it reports a failure). Any other end (a timeout, a cancellation, a provider
+    failure, a nonzero exit) marks the usage of its last usage event partial, since the provider may have used more
+    afterwards; a Codex `turn.completed` is never taken as final. A native attempt keeps each count it observed: a
+    later answered call that omits a count leaves the earlier sum as a partial lower bound, a count never observed stays
+    unknown. On the wire, in stored runs and in the run API, `input_tokens` and `output_tokens` are each `null`
+    when the provider did not report that count, and `0` only when it measured zero; the native harness and the Codex
+    and Claude Code parsers send `null` for a count they did not observe. A run's total keeps a count reported by
+    only some attempts as their sum, marked `partial`, and leaves a count no attempt reported `null`; known dollars
+    stay a lower bound either way. A measured zero is complete;
+    no observation at all is no `usage`, never zero. Aggregates over runs (delivery report, child delivery rows,
+    system status, evaluation cohorts) add the known counts and count a run with a `null` count as a lower bound
+    (`*_for_some_runs`, `usage_partial_runs`, `runs_with_partial_usage`); they do not say which count was missing.
+    The dashboard shows a run's `null` count as "unknown" in run evidence and the Agent Spend CSV. Usage is per attempt and replaced only within that attempt
+    (a CLI's final usage event, the native harness's per-call sum), and a duplicate result report is refused with 409,
+    so nothing is counted twice. The delivery report lists a partial run's unreported part as
+    `input_tokens_for_some_runs`, `output_tokens_for_some_runs`, `cost_usd_for_some_runs` and
+    `cached_input_tokens_for_some_runs`; child delivery rows carry `usage_partial_runs`, evaluation cohorts and
+    system status `runs_with_partial_usage`, and the routing budget counts a partial run in `unknown_cost_runs`
+    while adding its known spend; routing never calls a cohort's cost known when it includes a partial run. The
+    dashboard and the macOS menu bar show partial sums as "at least …", and the governed benchmark's `from-report`
+    leaves a sum the report lists as incomplete unknown instead of recording it as complete.
+  - Remaining gap, tracked under #1000: Claude Code reports usage only in its final `result` event. A Claude Code
+    attempt cut off before that event has no usage at all (the run then reads partial or unknown, never complete);
+    recovering its per-message usage from the stream is not implemented.
+  - Mixed versions: `partial` is omitted when false, so complete reports and stored runs are unchanged, and runs
+    recorded before #1000 read as complete. The control plane decodes worker results strictly (unknown fields are
+    refused), so a control plane older than #1000 refuses a partial report with HTTP 400 and the attempt then ends as
+    a lost lease; a worker older than #1000 reports cut-off usage without `partial`, so it reads as complete. In a
+    managed installation the two never mix: the updater waits for active CLI attempts, stops the old control plane
+    and local worker together, then starts the new release's control plane and, once it is healthy, the local worker
+    from the same release (`managed_runtime.go` `startRelease`); a managed control plane refuses the heartbeat of
+    any worker whose protocol version or release revision differs from its own with HTTP 409 (`workers.go`). The
+    dashboard is served from the same release, and the menu-bar companion is reinstalled on activation. An unmanaged
+    deployment has no such check: upgrade the control plane before its workers. An older dashboard or menu bar
+    ignores the field and shows a partial sum without its "at least" qualifier. A `null` token count is not an
+    unknown field, so a control plane from before nullable counts decodes it as 0 without refusing it: in an unmanaged
+    deployment, upgrade the control plane before its workers. Workers and stored runs from before nullable counts
+    always carry both numbers and read as measured. Rollback: the control plane loads
+    `agent-runs.json` and archived runs strictly, so a release older than #1000 cannot load state that already holds
+    a partial usage, and one from before nullable counts reads a stored `null` count as 0; the managed updater's automatic rollback runs only when the new release fails its startup health
+    check, and the durable-state schema version is unchanged.
   - `input_tokens` and `output_tokens`: sums from runs that have usage; `runs_with_usage` shows coverage over
     `model_runs`, the runs that call a model (the integrate unit's runs do not). Missing usage for some model runs is
     listed in `measurements.unknown`.
@@ -176,6 +227,12 @@ flowchart LR
 
 ## Verification
 
+- Partial usage (#1000): `go test ./cmd/zenchron -run 'TestRunTotalMarksPartialAndUnreportedAttempts|TestInterruptedAttemptUsageIsKeptAsPartialAcrossRetryAndRestart|TestUsageAggregatesQualifyPartialRuns|TestMixedKnownAndUnknownCostIsKeptAsALowerBound|TestRunAPIUsageKeepsUnknownCostAndLegacyRuns' -count=1`,
+  `go test ./cmd/zenchron-worker -run 'TestCLIUsageIsPartialUnlessTheFinalReportWasObserved|TestCLIRunCancellationReportsObservedUsageAsPartial|TestNativeHarnessInterruptedAttemptReportsPartialUsage|TestNativeHarnessReportsAnIncompleteAccountAsPartial' -count=1`,
+  `go test ./internal/agentkernel -run 'TestRunKeepsReportedUsageOfAnInterruptedExecutionAsPartial|TestRunKeepsObservedCountsWhenAnAnsweredCallOmitsThem' -count=1`,
+  `go test ./internal/benchmark -run TestFromDeliveryReportLeavesPartialRunSumsUnknown -count=1`, the menu-bar status
+  self-check (see the macOS menu-bar companion doc), and
+  `cd dashboard && npm run test:e2e -- e2e/delivery-stage-time.spec.ts --grep 'partial usage and cost'`.
 - Stage time (#276): `go test ./cmd/zenchron -run 'TestAttemptPhasesArePersistedOnTheirAttempt|TestDeliveryReportSumsAttemptStages' -count=1`,
   `go test ./cmd/zenchron-worker -run 'TestAttemptClock|TestValidAttemptPhases|TestCLIRunCommitsVerifiedChange' -count=1`,
   and `cd dashboard && npm run test:e2e -- e2e/orchestration.spec.ts --grep 'delivery report shows an unknown result attempt|delivery report retries'`.

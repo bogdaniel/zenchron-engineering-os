@@ -33,11 +33,13 @@ func TestLocalSystemStatusSummarizesRecordedWorkAndUpdate(t *testing.T) {
 		Providers: []workerapi.ProviderStatus{{ID: workerapi.ProviderCodex, Ready: true}}}
 	cost := 0.25
 	runs := &agentRunStore{items: map[string]agentRun{
-		"with-cost":    {ID: "with-cost", Usage: &workerapi.Usage{InputTokens: 120, OutputTokens: 30, CostUSD: &cost}},
-		"without-cost": {ID: "without-cost", Usage: &workerapi.Usage{InputTokens: 80, OutputTokens: 10}},
-		"unknown":      {ID: "unknown"},
-		"active":       {ID: "active", Status: "running", LeaseUntil: time.Now().Add(time.Minute)},
-		"publishing":   {ID: "publishing", Publishing: true},
+		"with-cost": {ID: "with-cost", Usage: &workerapi.Usage{InputTokens: new(int64(120)), OutputTokens: new(int64(30)),
+			CostUSD: &cost}},
+		"without-cost": {ID: "without-cost", Usage: &workerapi.Usage{InputTokens: new(int64(80)),
+			OutputTokens: new(int64(10))}},
+		"unknown":    {ID: "unknown"},
+		"active":     {ID: "active", Status: "running", LeaseUntil: time.Now().Add(time.Minute)},
+		"publishing": {ID: "publishing", Publishing: true},
 	}}
 	graphs := &workGraphStore{runs: runs, graphs: map[string]*workGraph{
 		"graph": {ID: "graph", ObjectiveID: "objective", ObjectiveTitle: "Ship the dashboard",

@@ -70,8 +70,13 @@ func Run(ctx context.Context, provider Provider, binding Binding, messages []Mes
 	}
 	result := Result{Transcript: slices.Clone(messages), Usage: TokenUsage{Input: Count(0), Output: Count(0),
 		CachedInput: Count(0), CacheWriteInput: Count(0)}}
+	answered := false
 	end := func(outcome Outcome, detail string) Result {
 		result.Outcome, result.Detail = outcome, detail
+		// With no call answered, a partial account holds no observation: it is unknown, never a reported zero.
+		if result.Usage.Partial && !answered {
+			result.Usage = TokenUsage{}
+		}
 		return result
 	}
 	if len(specs) > 0 && executor == nil {
@@ -96,6 +101,16 @@ func Run(ctx context.Context, provider Provider, binding Binding, messages []Mes
 		if outcome != "" {
 			return end(outcome, detail)
 		}
+		// The first answered call is the account's first observation: a count it omits stays unknown, never zero. Later
+		// calls add to it; a failed call before it already marked the account partial.
+		reported := response.Usage.plausible()
+		if answered {
+			result.Usage = result.Usage.add(reported)
+		} else {
+			reported.Partial = reported.Partial || result.Usage.Partial
+			result.Usage = reported
+		}
+		answered = true
 		result.Transcript = append(result.Transcript, Message{Role: RoleAssistant, Content: response.Text,
 			ToolCalls: response.ToolCalls, Replay: response.Replay})
 		observe(Event{Kind: EventTurn, Text: response.Text, Usage: response.Usage})
@@ -136,11 +151,11 @@ func turn(ctx context.Context, provider Provider, request ProviderRequest, limit
 		result.ProviderCalls++
 		response, err := provider.Complete(ctx, request)
 		if err == nil {
-			result.Usage = result.Usage.add(response.Usage.plausible())
 			return response, "", ""
 		}
-		// A failed call may still have used tokens the provider did not report, so the account becomes unknown.
-		result.Usage = result.Usage.add(TokenUsage{})
+		// A failed call may still have used tokens the provider did not report, so what earlier calls reported stays as
+		// a lower bound, marked partial (#1000).
+		result.Usage.Partial = true
 		var failure *ProviderError
 		if !errors.As(err, &failure) {
 			return ProviderResponse{}, OutcomeFailed, "the provider returned an untyped error: " + err.Error()

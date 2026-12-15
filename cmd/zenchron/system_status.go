@@ -43,12 +43,15 @@ type systemStatus struct {
 }
 
 type systemStatusUsage struct {
-	Runs          int      `json:"runs"`
-	RunsWithUsage int      `json:"runs_with_usage"`
-	InputTokens   *int64   `json:"input_tokens,omitempty"`
-	OutputTokens  *int64   `json:"output_tokens,omitempty"`
-	RunsWithCost  int      `json:"runs_with_cost"`
-	CostUSD       *float64 `json:"cost_usd,omitempty"`
+	Runs          int `json:"runs"`
+	RunsWithUsage int `json:"runs_with_usage"`
+	// RunsWithPartialUsage counts the runs of RunsWithUsage whose usage and cost are a lower bound (#1000), or whose
+	// report left a token count unknown.
+	RunsWithPartialUsage int      `json:"runs_with_partial_usage"`
+	InputTokens          *int64   `json:"input_tokens,omitempty"`
+	OutputTokens         *int64   `json:"output_tokens,omitempty"`
+	RunsWithCost         int      `json:"runs_with_cost"`
+	CostUSD              *float64 `json:"cost_usd,omitempty"`
 }
 
 const maxSystemStatusLinks = 5
@@ -250,12 +253,16 @@ func summarizeStoredRunUsage(runs *agentRunStore) *systemStatusUsage {
 			continue
 		}
 		usage.RunsWithUsage++
+		input, output, lowerBound := runUsage.KnownTokens()
+		if lowerBound {
+			usage.RunsWithPartialUsage++
+		}
 		if tokensValid {
-			if runUsage.InputTokens > maxTokenTotal-inputTokens || runUsage.OutputTokens > maxTokenTotal-outputTokens {
+			if input > maxTokenTotal-inputTokens || output > maxTokenTotal-outputTokens {
 				tokensValid = false
 			} else {
-				inputTokens += runUsage.InputTokens
-				outputTokens += runUsage.OutputTokens
+				inputTokens += input
+				outputTokens += output
 			}
 		}
 		if runUsage.CostUSD == nil {

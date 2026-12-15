@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -39,7 +40,7 @@ func TestNativeHarnessRunsAnAttemptThroughTheWorkerLifecycle(t *testing.T) {
 		t.Fatalf("native run result = status %q reason %q version %q output %q", result.Status, result.TerminationReason,
 			result.ProviderVersion, result.Output)
 	}
-	if result.Usage == nil || result.Usage.InputTokens != 120 || result.Usage.OutputTokens != 8 ||
+	if result.Usage == nil || *result.Usage.InputTokens != 120 || *result.Usage.OutputTokens != 8 ||
 		result.Usage.CachedInputTokens == nil || *result.Usage.CachedInputTokens != 20 ||
 		result.Usage.CacheWriteInputTokens == nil || *result.Usage.CacheWriteInputTokens != 0 {
 		t.Fatalf("usage = %+v", result.Usage)
@@ -129,5 +130,50 @@ func TestNativeHarnessFinalMessageCarriesTheTypedResult(t *testing.T) {
 	}
 	if result := harness.lastResult(); result.Result != `{"verdict":"accept"}` {
 		t.Fatalf("native typed result = %q (status %q, error %q)", result.Result, result.Status, result.Error)
+	}
+}
+
+// #1000: a native attempt stopped after streamed turns reports what those turns used as a partial lower bound, so the
+// control plane keeps it instead of recording no usage.
+func TestNativeHarnessInterruptedAttemptReportsPartialUsage(t *testing.T) {
+	harness, _, _ := kernelHarness(t, scripted.Step{Response: agentkernel.ProviderResponse{Text: "Reading.",
+		Stop: agentkernel.StopToolUse, ToolCalls: []agentkernel.ToolCall{{ID: "1", Name: "read_file"}},
+		Usage: agentkernel.TokenUsage{Input: agentkernel.Count(90), Output: agentkernel.Count(9),
+			CachedInput: agentkernel.Count(30), CacheWriteInput: agentkernel.Count(0)}}}, scripted.Step{Block: true})
+	harness.runner.limits.wallClock = 200 * time.Millisecond
+	if err := harness.process(); err != nil {
+		t.Fatalf("process run: %v", err)
+	}
+	result := harness.lastResult()
+	if result.TerminationReason != workerapi.TerminationWallClock || result.Usage == nil || !result.Usage.Partial ||
+		*result.Usage.InputTokens != 90 || *result.Usage.OutputTokens != 9 || result.Usage.CachedInputTokens == nil ||
+		*result.Usage.CachedInputTokens != 30 {
+		t.Fatalf("interrupted native run = reason %q usage %+v, want 90/9 tokens marked partial", result.TerminationReason,
+			result.Usage)
+	}
+}
+
+// #1000: a count the native account did not report reaches the control plane as unknown (null), never as a measured
+// zero, so a missing input stays apart from an observed zero input; a measured zero stays zero.
+func TestNativeHarnessKeepsEachUnreportedCountUnknown(t *testing.T) {
+	for name, test := range map[string]struct {
+		usage agentkernel.TokenUsage
+		want  string
+	}{
+		"input missing": {agentkernel.TokenUsage{Output: agentkernel.Count(7), CachedInput: agentkernel.Count(30)},
+			`{"input_tokens":null,"output_tokens":7,"cached_input_tokens":30}`},
+		"output missing": {agentkernel.TokenUsage{Input: agentkernel.Count(90)}, `{"input_tokens":90,"output_tokens":null}`},
+		"measured zero": {agentkernel.TokenUsage{Input: agentkernel.Count(0), Output: agentkernel.Count(0)},
+			`{"input_tokens":0,"output_tokens":0}`},
+	} {
+		harness, _, _ := kernelHarness(t, scripted.Step{Response: agentkernel.ProviderResponse{Text: "Done.",
+			Stop: agentkernel.StopEnd, Usage: test.usage}})
+		if err := harness.process(); err != nil {
+			t.Fatalf("%s: process run: %v", name, err)
+		}
+		reported, err := json.Marshal(harness.lastResult().Usage)
+		if err != nil || string(reported) != test.want {
+			t.Errorf("%s: reported usage = %s (%v), want %s", name, reported, err, test.want)
+		}
 	}
 }

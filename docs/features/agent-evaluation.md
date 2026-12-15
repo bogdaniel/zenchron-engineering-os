@@ -46,7 +46,8 @@ flowchart LR
   code), `reviewer` (read-only profile), or `unknown` without a profile.
 - A cohort reports runs, succeeded, failed, cancelled, first-attempt successes, termination reasons (provider exit,
   timeouts, lease loss, verification failure and so on, kept apart), verification passed and failed, median active
-  seconds over attempts, and token and cost sums with `runs_with_usage` and `runs_with_cost` as denominators.
+  seconds over attempts, and token and cost sums with `runs_with_usage` and `runs_with_cost` as denominators;
+  `runs_with_partial_usage` counts runs whose usage is a lower bound (#1000), so the sums are then "at least".
 - Evidence: `insufficient` below 5 runs, `limited` below 20, `moderate` from 20.
 - Access: runs of repositories the caller may not read change no cohort and no count.
 - Archived runs are evaluated from the outcome stored in the archive index. Runs archived before outcomes were

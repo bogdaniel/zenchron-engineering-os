@@ -308,8 +308,10 @@ type MergeResult struct {
 
 // Usage carries only what the provider reported. CostUSD is nil when the provider reports no cost.
 type Usage struct {
-	InputTokens  int64    `json:"input_tokens"`
-	OutputTokens int64    `json:"output_tokens"`
+	// InputTokens and OutputTokens are null when the provider did not report that count (#1000): unknown, never a
+	// measured zero, which is 0. Workers and records from before #1000 always carry both, so they read as measured.
+	InputTokens  *int64   `json:"input_tokens"`
+	OutputTokens *int64   `json:"output_tokens"`
 	CostUSD      *float64 `json:"cost_usd,omitempty"`
 	// CachedInputTokens is the part of InputTokens the provider served from its prompt cache (#276); nil when the
 	// provider did not report it, which is unknown, not zero.
@@ -317,21 +319,35 @@ type Usage struct {
 	// CacheWriteInputTokens is the part of InputTokens the provider wrote to its prompt cache, billed at its own rate by
 	// API providers (#256 K0); nil when the provider did not report it.
 	CacheWriteInputTokens *int64 `json:"cache_write_input_tokens,omitempty"`
+	// Partial says the attempt used more than it could report, such as a provider call cut off by a cancellation, an
+	// interruption or a failure (#1000): every count is then a lower bound. Absent means the report is complete.
+	Partial bool `json:"partial,omitempty"`
 }
 
 // ValidUsage reports whether reported counts are possible: none negative, and the cached and cache-write parts within
-// the input they belong to.
+// the input they belong to when that input is known.
 func (usage Usage) ValidUsage() bool {
-	cached, written := int64(0), int64(0)
-	if usage.CachedInputTokens != nil {
-		cached = *usage.CachedInputTokens
-	}
-	if usage.CacheWriteInputTokens != nil {
-		written = *usage.CacheWriteInputTokens
+	input, output, cached, written := knownCount(usage.InputTokens), knownCount(usage.OutputTokens),
+		knownCount(usage.CachedInputTokens), knownCount(usage.CacheWriteInputTokens)
+	if input < 0 || output < 0 || cached < 0 || written < 0 || (usage.CostUSD != nil && *usage.CostUSD < 0) {
+		return false
 	}
 	// Compared by subtraction so huge counts cannot overflow past the check.
-	return usage.InputTokens >= 0 && usage.OutputTokens >= 0 && (usage.CostUSD == nil || *usage.CostUSD >= 0) &&
-		cached >= 0 && written >= 0 && cached <= usage.InputTokens && written <= usage.InputTokens-cached
+	return usage.InputTokens == nil || (cached <= input && written <= input-cached)
+}
+
+// KnownTokens returns the reported input and output counts, an unknown one as zero, and whether a sum of them is a
+// lower bound: the report is partial or a count is unknown (#1000).
+func (usage Usage) KnownTokens() (input, output int64, lowerBound bool) {
+	return knownCount(usage.InputTokens), knownCount(usage.OutputTokens),
+		usage.Partial || usage.InputTokens == nil || usage.OutputTokens == nil
+}
+
+func knownCount(count *int64) int64 {
+	if count == nil {
+		return 0
+	}
+	return *count
 }
 
 type AgentRunResult struct {
