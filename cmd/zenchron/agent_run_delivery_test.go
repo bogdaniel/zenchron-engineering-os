@@ -155,9 +155,6 @@ func (harness *deliveryHarness) serveGitHub(w http.ResponseWriter, r *http.Reque
 			harness.pullNumber, state, mergedAt, harness.pullNumber, harness.pullRef, harness.pullHead)
 	case r.Method == http.MethodGet && r.URL.Path == fmt.Sprintf("%s/pulls/%d/reviews", repository, harness.pullNumber):
 		_, _ = io.WriteString(w, harness.reviews)
-	case r.Method == http.MethodPost && r.URL.Path == fmt.Sprintf("%s/pulls/%d/reviews", repository, harness.pullNumber):
-		// GitHub answers a published review with its id; publishedReviewID is the one a later echo carries.
-		_, _ = fmt.Fprintf(w, `{"id":%d}`, publishedReviewID)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, repository+"/commits/") && strings.HasSuffix(r.URL.Path, "/check-runs"):
 		harness.checkHead = strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, repository+"/commits/"), "/check-runs")
 		_, _ = fmt.Fprintf(w, `{"check_runs":[{"id":1,"name":"go","status":"completed","conclusion":"success","head_sha":%q}]}`, harness.checkHead)
