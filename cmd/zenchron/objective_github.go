@@ -56,6 +56,11 @@ type gitHubIssueLink struct {
 	ConflictAt      time.Time `json:"conflict_at,omitzero"`
 	GitHubTitle     string    `json:"github_title,omitempty"`
 	GitHubBody      string    `json:"github_body,omitempty"`
+	// PendingWriteHash and PendingWriteRevision durably record an intended GitHub PATCH before it is sent, so if
+	// saving the post-PATCH snapshot fails or the process restarts, the next refresh or retry reconciles the exact
+	// intended result without a second PATCH or false conflict (#945).
+	PendingWriteHash     string `json:"pending_write_hash,omitempty"`
+	PendingWriteRevision int    `json:"pending_write_revision,omitempty"`
 }
 
 // workItemMarker is the hidden line that identifies the issue Zenchron opened for a work item, so a retried
