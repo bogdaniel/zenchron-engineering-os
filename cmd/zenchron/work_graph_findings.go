@@ -36,8 +36,9 @@ func (store *workGraphStore) addOperatorFinding(w http.ResponseWriter, r *http.R
 	store.change(w, r, func(graph *workGraph) (int, string) {
 		integrate := graph.integrateUnit()
 		switch {
-		case graph.Status != graphActive:
-			return http.StatusConflict, "only an active work graph's candidate can be returned for remediation"
+		case graph.Status != graphActive && !store.heldByFindingsLocked(graph):
+			return http.StatusConflict, "only an active work graph's candidate, or one held by open finding obligations, " +
+				"can be returned for remediation"
 		case integrate == nil || integrate.Candidate != input.CandidateSHA:
 			return http.StatusConflict, "the finding must name the current integrated candidate"
 		}
@@ -49,6 +50,25 @@ func (store *workGraphStore) addOperatorFinding(w http.ResponseWriter, r *http.R
 			Title: input.Title, Body: input.Body, Severity: "high"})
 		return 0, ""
 	})
+}
+
+// heldByFindingsLocked reports whether graph is blocked because its integrated candidate has open finding obligations
+// (#1025). A person who observes one still unresolved there returns the candidate as on an active graph, which keeps
+// the remediation loop and its attempt bounds reachable. It takes the run lock, so the caller holds the graph lock.
+func (store *workGraphStore) heldByFindingsLocked(graph *workGraph) bool {
+	integrate := graph.integrateUnit()
+	if graph.Status != graphBlocked || integrate == nil || store.runs == nil {
+		return false
+	}
+	runs := store.runs.unitRuns(graph.ID)
+	run, exists := graph.current(integrate, runs)
+	if !exists {
+		return false
+	}
+	problem := graph.findingObligationProblem(run, integrate.Candidate)
+	projected := *integrate
+	_, reason := graph.unitState(&projected, runs, false)
+	return problem != "" && reason == problem
 }
 
 // integrateUnit returns the graph's integrate unit, if any.

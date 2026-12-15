@@ -353,3 +353,48 @@ func TestHeldAndWithdrawnFindingsRemainObligations(t *testing.T) {
 		t.Fatalf("evidence on another candidate resolved obligations: open %v", open)
 	}
 }
+
+// #1025: a person who observes a finding still unresolved on the new head records failed evidence and returns that
+// candidate for remediation, although the open obligation has blocked the graph. The producer's next pass is bounded
+// as before, and the next head needs its own evidence.
+func TestFailedFindingEvidenceStillLetsAPersonReturnTheCandidate(t *testing.T) {
+	harness, runID, lineage := obligationGraph(t)
+	if response := harness.findingEvidence(runID, commit(5), "failed", "", lineage); response.Code != http.StatusCreated {
+		t.Fatalf("failed finding evidence = HTTP %d: %s", response.Code, response.Body.String())
+	}
+	graph := harness.graph()
+	if graph.Status != graphBlocked {
+		t.Fatalf("graph with an open obligation is %s, want blocked", graph.Status)
+	}
+	if response := harness.call(http.MethodPost, "/api/v1/work-graphs/"+graph.ID+"/findings", `{"candidate_sha":"`+commit(5)+
+		`","title":"Export still drops rows","body":"Reproduced the reported case on this head."}`); response.Code != http.StatusOK {
+		t.Fatalf("returning the blocked candidate = HTTP %d: %s", response.Code, response.Body.String())
+	}
+	harness.handOff(harness.claimUnit("api"), commit(3), "api")
+	next := harness.integrate(commit(6))
+	harness.verdict(harness.claimUnit("check"), commit(6), acceptCandidate)
+	operator := messagesOf(harness.graph(), messageFinding)[1].ID
+	if integrate := harness.unit("integrate"); integrate.State != unitBlocked || !strings.Contains(integrate.Reason, lineage) {
+		t.Fatalf("remediated head integrate is %s %q, want blocked on %s", integrate.State, integrate.Reason, lineage)
+	}
+	harness.evidenceFindings(next.ID, commit(6), lineage, operator)
+	if integrate := harness.unit("integrate"); integrate.State != unitAwaitingPublication {
+		t.Fatalf("after remediation and evidence integrate is %s %q", integrate.State, integrate.Reason)
+	}
+}
+
+// #1025: only a graph held by its open finding obligations is returned while blocked; one that also waits for a
+// person's decision on the integration is not.
+func TestABlockedGraphAwaitingADecisionRefusesAnOperatorFinding(t *testing.T) {
+	harness, _, _ := obligationGraph(t)
+	graph := harness.graph()
+	harness.store.graphs.mu.Lock()
+	harness.store.graphs.graphs[graph.ID].add(graphMessage{Type: messageDecisionRequest, From: "integrate", To: []string{"operator"},
+		Title: "Which export format?", Body: "CSV or JSON?"})
+	harness.store.graphs.mu.Unlock()
+	response := harness.call(http.MethodPost, "/api/v1/work-graphs/"+graph.ID+"/findings", `{"candidate_sha":"`+commit(5)+
+		`","title":"Export still drops rows","body":"Reproduced the reported case on this head."}`)
+	if response.Code != http.StatusConflict {
+		t.Fatalf("finding on a graph awaiting a decision = HTTP %d: %s, want 409", response.Code, response.Body.String())
+	}
+}
