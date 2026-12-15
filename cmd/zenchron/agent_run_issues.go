@@ -328,6 +328,14 @@ func (store *agentRunStore) publishedRunForPullRequest(repository string, number
 	return store.newestRunForPullRequestLocked(repository, number, true)
 }
 
+// newestRunForPullRequest returns the newest run on a pull request, published or not. It owns the pull request's check
+// runs: the check_run webhook and the pull request observation admit only to it.
+func (store *agentRunStore) newestRunForPullRequest(repository string, number int) (agentRun, bool) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	return store.newestRunForPullRequestLocked(repository, number, false)
+}
+
 func issuePromptSection(item agentRun) string {
 	if item.IssueNumber == 0 {
 		return ""

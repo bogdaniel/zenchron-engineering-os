@@ -236,14 +236,7 @@ type gitHubWebhookEvent struct {
 			Login string `json:"login"`
 		} `json:"user"`
 	} `json:"comment"`
-	CheckRun struct {
-		gitHubCheckRun
-		HeadSHA      string    `json:"head_sha"`
-		CompletedAt  time.Time `json:"completed_at"`
-		PullRequests []struct {
-			Number int `json:"number"`
-		} `json:"pull_requests"`
-	} `json:"check_run"`
+	CheckRun checkRunReport `json:"check_run"`
 }
 
 // gitHubWebhook receives GitHub deliveries for pull-request reviews and check runs. A delivery is
@@ -782,46 +775,86 @@ func (store *agentRunStore) importReview(
 	return updated, imported, status, message
 }
 
+// Outcomes of admitting a check run, as the webhook answers them; deferredOutcome is one too.
+const (
+	checkRecorded      = "check recorded"
+	checkNotAdmissible = "ignored: not a completed check run"
+	checkForeignPull   = "ignored: the check run belongs to another pull request"
+	checkNotNewer      = "ignored: a newer result of this check is already recorded"
+	checkLimitReached  = "ignored: the run already holds the maximum number of checks"
+)
+
+const maxCheckNameSize = 200
+
+// admissible reports whether a check run can be admitted at all: completed, named, and for a full commit SHA.
+func (check checkRunReport) admissible() bool {
+	return check.Status == "completed" && check.Name != "" && check.HeadSHA != "" && validCommitSHA(check.HeadSHA)
+}
+
 // applyCheckRunEvent stores a completed check run on the run whose published commit it checked. A
 // failed check is evidence shown with the run; it never starts work by itself.
 func (store *agentRunStore) applyCheckRunEvent(event gitHubWebhookEvent) (string, int) {
-	check := event.CheckRun
-	if event.Action != "completed" || check.Name == "" || check.HeadSHA == "" {
-		return "ignored: not a completed check run", 0
+	if event.Action != "completed" || !event.CheckRun.admissible() {
+		return checkNotAdmissible, 0
 	}
-	repository := webhookRepository(event)
-	store.mu.Lock()
-	runID := ""
-	for id, item := range store.items {
-		if sameRepository(item.Repository, repository) && item.PullRequestNumber > 0 && item.CommitSHA == check.HeadSHA {
-			runID = id
-			break
-		}
-	}
-	item := store.items[runID]
-	store.mu.Unlock()
+	runID := store.checkedRun(webhookRepository(event), event.CheckRun)
 	if runID == "" {
 		return deferredOutcome, 0
 	}
-	// GitHub lists the pull requests of a check run except for forks; when it does, it must name the run's.
-	if len(check.PullRequests) > 0 && !slices.ContainsFunc(check.PullRequests, func(pull struct {
+	return store.admitCheckRun(runID, event.CheckRun)
+}
+
+// checkedRun returns the run a check run belongs to: the newest run of a pull request of repository, when its commit is
+// the one the check ran on, among the pull requests GitHub lists when it lists any. The pull request observation admits
+// only to that same run, so a webhook and a poll never admit one check to two runs.
+func (store *agentRunStore) checkedRun(repository string, check checkRunReport) string {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	for _, item := range store.items {
+		if !sameRepository(item.Repository, repository) || item.PullRequestNumber < 1 || item.CommitSHA != check.HeadSHA ||
+			!check.names(item.PullRequestNumber) {
+			continue
+		}
+		if newest, found := store.newestRunForPullRequestLocked(item.Repository, item.PullRequestNumber, false); found &&
+			newest.ID == item.ID {
+			return item.ID
+		}
+	}
+	return ""
+}
+
+// names reports whether GitHub lists the pull request for the check run; it lists none for forks, which names all.
+func (check checkRunReport) names(number int) bool {
+	return len(check.PullRequests) == 0 || slices.ContainsFunc(check.PullRequests, func(pull struct {
 		Number int `json:"number"`
 	}) bool {
-		return pull.Number == item.PullRequestNumber
-	}) {
-		return "ignored: the check run belongs to another pull request", 0
+		return pull.Number == number
+	})
+}
+
+// admitCheckRun stores one completed check run on runID when it checked the run's current published commit and, when
+// GitHub lists pull requests, names the run's. A check is identified by its name: a later result replaces an earlier
+// one and an earlier one arriving late is ignored. A failure is also written once to the run's event log. The
+// check_run webhook and the pull request observation both admit through it, serialized by the run store.
+func (store *agentRunStore) admitCheckRun(runID string, check checkRunReport) (string, int) {
+	if !check.admissible() {
+		return checkNotAdmissible, 0
 	}
-	observation := runCheck{Name: truncateUTF8(check.Name, 200), Status: truncateUTF8(check.Status, maxObservationWord),
+	observation := runCheck{Name: truncateUTF8(check.Name, maxCheckNameSize), Status: truncateUTF8(check.Status, maxObservationWord),
 		Conclusion: truncateUTF8(check.Conclusion, maxObservationWord),
 		URL:        check.HTMLURL, CommitSHA: check.HeadSHA, CompletedAt: check.CompletedAt}
 	if len(observation.URL) > 2048 || !strings.HasPrefix(observation.URL, "https://") {
 		observation.URL = ""
 	}
-	outcome := "check recorded"
-	_, status, message := store.update(runID, func(item *agentRun) (int, string) {
+	outcome := checkRecorded
+	updated, status, message := store.update(runID, func(item *agentRun) (int, string) {
 		// The commit may have moved on between the lookup and this update.
 		if item.CommitSHA != check.HeadSHA {
 			outcome = deferredOutcome
+			return 0, ""
+		}
+		if !check.names(item.PullRequestNumber) {
+			outcome = checkForeignPull
 			return 0, ""
 		}
 		// Results for a commit the run has since replaced say nothing about its current candidate.
@@ -829,12 +862,12 @@ func (store *agentRunStore) applyCheckRunEvent(event gitHubWebhookEvent) (string
 		index := slices.IndexFunc(checks, func(known runCheck) bool { return known.Name == observation.Name })
 		switch {
 		case index >= 0 && !observation.CompletedAt.After(checks[index].CompletedAt):
-			outcome = "ignored: a newer result of this check is already recorded"
+			outcome = checkNotNewer
 			return 0, ""
 		case index >= 0:
 			checks[index] = observation
 		case len(checks) >= maxRunChecks:
-			outcome = "ignored: the run already holds the maximum number of checks"
+			outcome = checkLimitReached
 			return 0, ""
 		default:
 			checks = append(checks, observation)
@@ -845,8 +878,8 @@ func (store *agentRunStore) applyCheckRunEvent(event gitHubWebhookEvent) (string
 	if status != 0 {
 		return message, status
 	}
-	if outcome == "check recorded" && observation.Conclusion != "success" && observation.Conclusion != "neutral" && observation.Conclusion != "skipped" {
-		store.appendEvents(runID, item.Attempts, workerapi.AgentRunEvent{Kind: "error",
+	if outcome == checkRecorded && observation.Conclusion != "success" && observation.Conclusion != "neutral" && observation.Conclusion != "skipped" {
+		store.appendEvents(runID, updated.Attempts, workerapi.AgentRunEvent{Kind: "error",
 			Message: fmt.Sprintf("GitHub check %q finished with %s on %s", observation.Name, observation.Conclusion, observation.CommitSHA[:min(12, len(observation.CommitSHA))])})
 	}
 	return outcome, 0
