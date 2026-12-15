@@ -348,8 +348,14 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 	if event.Action != "deleted" && (line == nil || *line < 1) {
 		return "ignored: review comment has no line", 0
 	}
+	if event.Action == "deleted" && (event.PullRequest.State != "open" || event.PullRequest.Merged) {
+		return store.withdrawArchivedReviewComment(event)
+	}
 	runID, found := store.findByPullRequest(webhookRepository(event), event.PullRequest.Number)
 	if !found {
+		if event.Action == "deleted" {
+			return store.withdrawArchivedReviewComment(event)
+		}
 		return "ignored: no run published this pull request", 0
 	}
 	previousRun, _ := store.get(runID)
