@@ -24,6 +24,7 @@ sequenceDiagram
   API->>Deliveries: Delivery id seen before? then answer "duplicate"
   API->>Runs: Find the run by repository + pull request number
   API->>API: Branch and review commit must equal the run's branch and published commit
+  API->>Runs: Review id Zenchron published (published_review_ids)? ignore: no observation, no import
   API->>API: Reviewer must be OWNER, MEMBER, or COLLABORATOR
   API->>Policy: May the user who started the run still touch the repository and the worker?
   API->>Runs: Under one update, re-check the review id; append observation and, when imported, feedback + import id
@@ -87,7 +88,9 @@ sequenceDiagram
   (three per run), its worker reports the provider ready, and the user who started the run may still touch the
   repository and dispatch to that worker under the current access policy. Otherwise the text is kept as feedback and
   nothing is queued. A run started without an access policy has no recorded creator; under a policy its reviews are
-  kept as feedback only. Approvals and comment reviews are stored as observations.
+  kept as feedback only. Approvals and comment reviews are stored as observations. A review whose id Zenchron
+  published from the dashboard (`published_review_ids`) is ignored without an observation, an import or a queued
+  pass, whoever GitHub names as its author (#68 D1).
 - **Inline review comments (#887, #888).** A newly created inline comment can arrive before or after its parent
   review. Up to 20 bounded comments are persisted per run while waiting for the parent; they are routed only after a
   trusted `CHANGES_REQUESTED` review for the current candidate is admitted and the run creator still has repository

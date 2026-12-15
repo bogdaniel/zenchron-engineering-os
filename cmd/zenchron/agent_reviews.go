@@ -92,7 +92,7 @@ func (store *agentRunStore) reviewRun(w http.ResponseWriter, r *http.Request, re
 		return
 	}
 	// A run review answers the run's own branch diff, so it names no published head (reviewedHead "").
-	item, status, message := store.recordReview(accessFor(r), runID, "", "", input.Comment, requestChanges, true)
+	item, status, message := store.recordReview(accessFor(r), runID, "", "", input.Comment, requestChanges, true, 0)
 	if status != 0 {
 		http.Error(w, message, status)
 		return
@@ -104,8 +104,12 @@ func (store *agentRunStore) reviewRun(w http.ResponseWriter, r *http.Request, re
 // caller may dispatch work to the run's worker; feedback alone never starts work on someone's machine.
 // A non-empty reviewedHead is the published head the feedback was written against; the run accepts it only while that
 // head is still its candidate, so feedback never lands on, or requeues, a candidate nobody reviewed (#1060).
+// A positive publishedReviewID is the GitHub id of the change request being recorded; it is remembered only together
+// with the recorded comment, so its echo is never second feedback and a failed recording leaves the echo or a sync as
+// the route to the run (#68 D1).
 func (store *agentRunStore) recordReview(
 	access requestAccess, runID, projectID, reviewedHead, comment string, requestChanges, requireQueue bool,
+	publishedReviewID int64,
 ) (agentRun, int, string) {
 	// #824: a change request does not requeue work of a graph held by a security withdrawal. The graph lock is taken
 	// before the run lock, as for run results; paths that do not require a queue stay held at lease instead.
@@ -130,7 +134,13 @@ func (store *agentRunStore) recordReview(
 		if held != "" && requestChanges && requireQueue {
 			return http.StatusConflict, held
 		}
-		return store.recordReviewLocked(item, access, comment, requestChanges, requireQueue)
+		if status, message := store.recordReviewLocked(item, access, comment, requestChanges, requireQueue); status != 0 {
+			return status, message
+		}
+		if publishedReviewID > 0 {
+			item.rememberPublishedReview(publishedReviewID)
+		}
+		return 0, ""
 	})
 	if status == http.StatusInternalServerError {
 		return agentRun{}, status, "could not persist agent run review"

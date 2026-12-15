@@ -89,6 +89,9 @@ type agentRun struct {
 	Usage            *workerapi.Usage  `json:"usage,omitempty"`
 	AttemptLog       []agentRunAttempt `json:"attempt_log,omitempty"`
 	ImportedReviewID int64             `json:"imported_review_id,omitempty"`
+	// PublishedReviewIDs are the change requests Zenchron published on this run's pull request; their GitHub echoes are
+	// never feedback and never move ImportedReviewID, so an earlier human review is still admitted (#68 D1).
+	PublishedReviewIDs []int64 `json:"published_review_ids,omitempty"`
 	// CreatedBy is the GitHub login that started the run under an access policy.
 	CreatedBy string `json:"created_by,omitempty"`
 	// Checks and GitHubReviews are what GitHub webhooks reported for the published commit and pull request.
@@ -346,6 +349,7 @@ func validStoredAgentRun(item agentRun) bool {
 		len(item.VerificationPolicyReason) <= 200 && item.VerificationPolicyRevision >= 0 &&
 		len(item.AttemptLog) <= maxAgentRunAttempts+1+maxInfrastructureInterruptions && validPublication(item.Publication) &&
 		validRunObservations(item.Checks, item.GitHubReviews) && len(item.CreatedBy) <= 100 &&
+		validPublishedReviewIDs(item.PublishedReviewIDs) &&
 		validPendingReviewComments(item.PendingReviewComments) && validReviewCommentEvents(item.ReviewCommentEvents) &&
 		validPublicationAuthorizations(item.PublicationAuthorizations, item.Attempts) &&
 		(!item.PublishOnly || (item.Status == "queued" || item.Status == "running") && item.PullRequestEnabled &&

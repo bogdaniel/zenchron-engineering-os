@@ -8,6 +8,9 @@ import (
 
 const runtimeActorIgnored = "ignored: Zenchron's own GitHub identity is never feedback"
 
+// ownPublicationIgnored answers the echo of a change request Zenchron published under any identity (#68 D1).
+const ownPublicationIgnored = "ignored: Zenchron published this review"
+
 // runtimeActors are the GitHub accounts Zenchron's own App identities act as. Their reviews and comments are never
 // human feedback or human approval, whatever author_association GitHub reports (#68, #198, #232). A personal token's
 // owner is a person and is not listed.

@@ -663,6 +663,9 @@ func (store *agentRunStore) admitPullRequestReview(
 	if actors.includes(review.User.Login) {
 		return runtimeActorIgnored, 0
 	}
+	if item.publishedReview(review.ID) {
+		return ownPublicationIgnored, 0
+	}
 	if review.User.Login == "" || len(review.User.Login) > 100 || !trustedGitHubAuthor(review.AuthorAssociation) {
 		return "ignored: the reviewer is not an owner, member, or collaborator", 0
 	}
@@ -773,7 +776,8 @@ func (store *agentRunStore) importReview(
 	comment := truncateUTF8(review.User.Login+" on GitHub: "+strings.TrimSpace(review.Body), maxAgentRunCommentSize)
 	imported := false
 	updated, status, message := store.update(item.ID, func(item *agentRun) (int, string) {
-		if review.ID <= item.ImportedReviewID {
+		// #68 D1: rechecked under the lock, since the caller's snapshot may predate the publication being remembered.
+		if review.ID <= item.ImportedReviewID || item.publishedReview(review.ID) {
 			return 0, ""
 		}
 		if status, message := store.recordReviewLocked(item, access, comment, queue, false); status != 0 {

@@ -80,6 +80,9 @@ sequenceDiagram
         API->>API: Match run ID and project from isolated branch
         alt Run candidate commit_sha equals head_sha
             API->>API: Persist dashboard review feedback on the run
+            opt Recorded, REQUEST_CHANGES published and GitHub returned its review id
+                API->>API: Remember the id in the same update (published_review_ids); its echo is never feedback
+            end
             opt REQUEST_CHANGES and worker can accept another code pass
                 API->>API: Requeue the same run and branch
             end
@@ -177,7 +180,12 @@ says GitHub recorded a comment because the publishing identity authored the pull
 one where the publishing login cannot be read, is returned as a provider rejection naming the pull-request state and
 reviewer-permission check. Reviews and inline comments by any of Zenchron's own App identities are never admitted as
 feedback, never satisfy the human approval gate and never clear a pending human re-review, whatever association GitHub
-reports; their change requests still block a merge (#68, #198). Approve is not offered in Live Reviews; it shows the
+reports; their change requests still block a merge (#68, #198). A change request Zenchron itself published, also
+through a personal token, is recognized by the review id GitHub returned (`published_review_ids` on the run), never by
+author or body: its webhook echo and its sync-reviews listing are never a second feedback entry or a second pass, and an
+earlier human review is still imported (#68 D1). An echo arriving before the id is stored, or a publication whose id was
+not readable, is still admitted once (#1017 B10). The id is stored only with the recorded feedback, so a publication
+whose recording failed is still imported once by the echo or a sync. Approve is not offered in Live Reviews; it shows the
 control disabled and states the reason. Issue comments are submitted as top-level comments
 authored as the configured App or personal-token owner.
 
@@ -192,7 +200,8 @@ separation, bounded PR diff reads, issue-comment and issue-state payloads, PR-nu
 local-client/auth/event validation, including the self-authored 422-to-comment fallback and persisted change request.
 `TestReviewPublication*`, `TestLegacyEngineeringReviewBindingNeverApproves`, `TestRuntimeActorReviewsAreNeverAdmittedAsFeedback`,
 `TestAppApprovalDoesNotSatisfyHumanApproval` and `TestReviewAppApproveTextCreatesNoRemediation` cover identity binding,
-refusals, the audit and self-feedback refusal. `TestReviewGitHubPullRequestBindsExactHead` checks `commit_id`, the 409 with no POST on a moved head, and the 400 for a
+refusals, the audit and self-feedback refusal. `TestOwnPublishedChangeRequestEchoIsNotSecondFeedback` and
+`TestSyncReviewsSkipsOwnPublishedReview` cover the own-publication echo in personal-token mode. `TestReviewGitHubPullRequestBindsExactHead` checks `commit_id`, the 409 with no POST on a moved head, and the 400 for a
 missing or short `head_sha`; `TestReviewGitHubPullRequestReportsSelfChangeRequestAsComment` checks that the fallback
 applies only to the publishing login's own pull request and is reported as `published_as`;
 `TestReviewFeedbackAdmitsOnlyTheReviewedHead` checks that run feedback is admitted only on the reviewed head. It

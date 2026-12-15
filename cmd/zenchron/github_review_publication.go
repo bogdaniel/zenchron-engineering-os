@@ -39,6 +39,8 @@ type reviewPublication struct {
 	operator          string
 	binding           gitHubBinding
 	audit             gitHubActionAudit
+	// reviewID is the id GitHub gave a published change request; 0 when it published none or the id is unreadable.
+	reviewID int64
 }
 
 func (registry *workerRegistry) reviewGitHubPullRequest(w http.ResponseWriter, r *http.Request) {
@@ -249,6 +251,10 @@ func (registry *workerRegistry) submitBoundReview(
 		http.Error(w, "GitHub could not submit this review; verify token permissions and provider access", http.StatusBadGateway)
 		return "", false
 	}
+	if publishedAs == "REQUEST_CHANGES" {
+		// An unreadable id stays 0: the echo is then admitted once, as before #68 D1 (deferred to #1017 B10).
+		review.reviewID, _ = strconv.ParseInt(objectID, 10, 64)
+	}
 	return publishedAs, true
 }
 
@@ -269,9 +275,12 @@ func (registry *workerRegistry) answerPublishedReview(
 		writeJSON(w, http.StatusOK, result)
 		return
 	}
-	// #232: approval text is recorded on the run, never as a change request.
+	// #232: approval text is recorded on the run, never as a change request. #68 D1: the published id is remembered in
+	// the same update as the recorded comment; when recording fails, the echo or a sync still brings the review to the run.
+	// ponytail: an echo handled before this update lands is still admitted once; pre-correlation is #1017 B10.
 	updated, status, message := registry.runs.recordReview(
 		accessFor(r), run.ID, r.PathValue("id"), review.head, review.body, review.event == "REQUEST_CHANGES", false,
+		review.reviewID,
 	)
 	if status == 0 {
 		result.AgentRunLinked = true
@@ -280,4 +289,36 @@ func (registry *workerRegistry) answerPublishedReview(
 		result.FeedbackSyncError = message
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+// publishedReview reports whether Zenchron published the GitHub review id on this run's pull request (#68 D1). Such a
+// review is the operator's own feedback, already recorded from the dashboard; its echo is never feedback again.
+func (run agentRun) publishedReview(id int64) bool {
+	return slices.Contains(run.PublishedReviewIDs, id)
+}
+
+// rememberPublishedReview records a change request Zenchron published on the run's pull request; the run's store lock
+// is held. ponytail: keeps the newest maxRunReviews ids, so a run's 21st own change request evicts the first, which a
+// later non-graph sync could import; the run's feedback history (maxAgentRunComments) is normally full long before that.
+func (item *agentRun) rememberPublishedReview(id int64) {
+	if item.publishedReview(id) {
+		return
+	}
+	item.PublishedReviewIDs = append(slices.Clone(item.PublishedReviewIDs), id)
+	if len(item.PublishedReviewIDs) > maxRunReviews {
+		item.PublishedReviewIDs = item.PublishedReviewIDs[len(item.PublishedReviewIDs)-maxRunReviews:]
+	}
+}
+
+// validPublishedReviewIDs bounds the persisted ids: positive, distinct and at most maxRunReviews.
+func validPublishedReviewIDs(ids []int64) bool {
+	if len(ids) > maxRunReviews {
+		return false
+	}
+	for index, id := range ids {
+		if id < 1 || slices.Contains(ids[:index], id) {
+			return false
+		}
+	}
+	return true
 }

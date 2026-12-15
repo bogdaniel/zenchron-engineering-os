@@ -146,7 +146,7 @@ func humanReviewStage(item agentRun, headSHA string, reviews []gitHubReview, act
 		if latestRequest.ID == 0 || laterGitHubReview(review, latestRequest) {
 			latestRequest = review
 		}
-		if review.ID <= item.ImportedReviewID &&
+		if item.reviewHandled(review.ID) &&
 			(latestImportedRequest.ID == 0 || laterGitHubReview(review, latestImportedRequest)) {
 			latestImportedRequest = review
 		}
@@ -184,10 +184,10 @@ func humanReviewStage(item agentRun, headSHA string, reviews []gitHubReview, act
 		}
 		if review.CommitID == headSHA {
 			requestOnCurrentHead = true
-			importedRequestOnCurrentHead = importedRequestOnCurrentHead || review.ID <= item.ImportedReviewID
+			importedRequestOnCurrentHead = importedRequestOnCurrentHead || item.reviewHandled(review.ID)
 			continue
 		}
-		if review.ID <= item.ImportedReviewID {
+		if item.reviewHandled(review.ID) {
 			importedRequestOnOlderHead = true
 		}
 	}
@@ -207,6 +207,12 @@ func humanReviewStage(item agentRun, headSHA string, reviews []gitHubReview, act
 		return "feedback_not_addressed"
 	}
 	return ""
+}
+
+// reviewHandled reports whether a GitHub review already reached the run as feedback: imported from GitHub, or published
+// by Zenchron itself after the dashboard recorded it (#68 D1).
+func (item agentRun) reviewHandled(id int64) bool {
+	return id <= item.ImportedReviewID || item.publishedReview(id)
 }
 
 func laterGitHubReview(candidate, previous gitHubReview) bool {
@@ -250,7 +256,7 @@ func (store *agentRunStore) syncReviews(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	pending := slices.DeleteFunc(reviews, func(review gitHubReview) bool {
-		return review.ID <= item.ImportedReviewID || review.State != "CHANGES_REQUESTED" ||
+		return item.reviewHandled(review.ID) || review.State != "CHANGES_REQUESTED" ||
 			strings.TrimSpace(review.Body) == "" || !actors.humanFeedbackAuthor(review.User.Login, review.AuthorAssociation)
 	})
 	importedCount := 0
