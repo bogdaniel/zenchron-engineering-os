@@ -194,8 +194,14 @@ export function ReviewDetail({
     </div> : detailTab === 'evidence' && shownEvidenceRun ? <div className="reviews-change-empty reviews-detail-tab-panel">
       {!run && evidenceRunCount > 1 && <p className="reviews-evidence-run-count" role="status">
         {evidenceRunCount} agent runs published this pull request; showing the newest.</p>}
-      <RunEvidence run={shownEvidenceRun} />
-    </div> : detailTab !== 'code-changes' ? <div className="reviews-change-empty reviews-detail-tab-panel">
+      <RunEvidence run={shownEvidenceRun} pullRequestHead={pullRequest?.head.sha} />
+    </div> : detailTab === 'evidence' && pullRequest && (source.runs.loading || source.runs.failed)
+      ? <div className="reviews-change-empty reviews-detail-tab-panel">
+        <IconShieldCheck size={24} aria-hidden="true" />
+        <b>{source.runs.loading ? 'Loading evidence' : 'Evidence unknown'}</b>
+        {source.runs.loading ? <span role="status">Loading agent runs to find the run that published this pull request…</span>
+          : <span role="alert">Agent runs could not be loaded, so this pull request's evidence is unknown. Refresh to retry.</span>}
+      </div> : detailTab !== 'code-changes' ? <div className="reviews-change-empty reviews-detail-tab-panel">
       {detailTab === 'ai-suggestions' ? <div role="status"><IconSparkles size={24} />
         <b>{view.context ? `AI Suggestions · ${view.context.suggestionCount}`
           : view.diff ? source.notes.suggestions[0] : 'AI suggestions unavailable'}</b>

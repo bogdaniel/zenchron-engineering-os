@@ -23,7 +23,7 @@ function publishedRun(id: string, overrides: Record<string, unknown> = {}) {
   };
 }
 
-async function mockReviews(page: Page, runs: unknown[], pullRequestStatus: number | undefined = undefined) {
+async function mockReviews(page: Page, runs: unknown[] | 'pending' | number, pullRequestStatus: number | undefined = undefined) {
   await page.route('**/api/v1/auth/session', (route) => route.fulfill(json({ authenticated: true, local: true, login: 'E2E' })));
   await page.route('**/api/v1/projects', (route) => route.fulfill(json([{
     id: projectID, name: 'platform', branch: 'main', git_remote: 'github.com/acme/platform', worker_id: workerID,
@@ -36,7 +36,9 @@ async function mockReviews(page: Page, runs: unknown[], pullRequestStatus: numbe
   }])));
   await page.route(`**/api/v1/projects/${projectID}/issues`, (route) => route.fulfill(json([])));
   await page.route(`**/api/v1/projects/${projectID}/pull-requests/23/diff?**`, (route) => route.fulfill(json({ head_sha: head, diff: '' })));
-  await page.route('**/api/v1/agent-runs', (route) => route.fulfill(json(runs)));
+  // 'pending' never answers the runs list; a number answers it with that error status.
+  await page.route('**/api/v1/agent-runs', (route) => runs === 'pending' ? undefined
+    : route.fulfill(typeof runs === 'number' ? { status: runs, body: 'unavailable' } : json(runs)));
   await page.route('**/api/v1/agent-runs/*/events', (route) => route.fulfill(json([
     { sequence: 1, attempt: 1, at: at(29), kind: 'status', message: 'Published pull request #23' },
   ])));
@@ -73,6 +75,12 @@ for (const viewport of viewports) {
     await expect(reviews.filter({ hasText: 'omar' })).toHaveText('omarApproved · submitted on cccccccccccc');
     await expect(page.getByRole('button', { name: 'Import change requests from GitHub' })).toBeVisible();
     await expect(page.getByText('runs published this pull request')).toHaveCount(0);
+    // The pipeline and the summary pane agree with the Evidence tab on the same screen.
+    await expect(page.getByLabel('Review pipeline').locator('.reviews-stage small'))
+      .toHaveText(['Open', 'Verification passed', 'Unavailable', '1 passed', 'Blocked by review']);
+    await expect(page.locator('.reviews-checks-heading')).toHaveText('Required checks1 passed · required set not reported');
+    await expect(page.locator('.reviews-preview-checks span')).toHaveText(['gosuccess']);
+    await expect(page.getByRole('button', { name: 'Merge to protected branch' })).toBeDisabled();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await fact(page, 'Pull request head').scrollIntoViewIfNeeded();
     await page.screenshot({ path: `test-results/pr-evidence-${viewport.name}.png` });
@@ -103,7 +111,30 @@ test('pull request evidence reports a failed status read and keeps the recorded 
     .toHaveText('Pull request status unavailable (502)');
   await expect(fact(page, 'Result commit')).toHaveText('aaaaaaaaaaaa');
   await expect(fact(page, 'Usage')).toHaveText('10 input · 2 output tokens · $0.50 reported');
-  await expect(fact(page, 'Pull request head')).toHaveCount(0);
+  // The open pull request list still names the head, so staleness survives a failed live read.
+  await expect(fact(page, 'Pull request head')).toHaveText(head);
   await expect(page.getByRole('region', { name: 'Pull request reviews' }).getByRole('listitem'))
-    .toHaveText('mayaChanges requested · submitted on aaaaaaaaaaaa');
+    .toHaveText('mayaChanges requested · submitted on aaaaaaaaaaaa, not the current head');
+});
+
+test('pull request evidence says the agent runs are loading instead of claiming none exist', async ({ page }) => {
+  await mockReviews(page, 'pending');
+  await openEvidence(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Loading agent runs' }))
+    .toHaveText('Loading agent runs to find the run that published this pull request…');
+  await expect(page.getByText('Evidence unavailable')).toHaveCount(0);
+  await expect(page.getByLabel('Review pipeline').locator('.reviews-stage small').nth(3)).toHaveText('Unavailable');
+});
+
+test('pull request evidence reports a failed agent runs read instead of claiming none exist', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockReviews(page, 500);
+  await openEvidence(page);
+  // The runs list retries before it reports failure.
+  await expect(page.getByRole('alert').filter({ hasText: 'Agent runs could not be loaded' }))
+    .toHaveText('Agent runs could not be loaded, so this pull request\'s evidence is unknown. Refresh to retry.', { timeout: 15_000 });
+  await expect(page.getByText('Evidence unavailable')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.getByText('Evidence unknown').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'test-results/pr-evidence-runs-failed-mobile.png' });
 });

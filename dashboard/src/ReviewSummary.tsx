@@ -57,7 +57,7 @@ export function ReviewSummary({ source, context, copy, view, status, pullRequest
     </div>
     <div className="reviews-checks-heading"><b>Required checks</b><span>{view.checks?.summary ?? 'Unavailable'}</span></div>
     {view.checks ? <div className="reviews-check-empty reviews-preview-checks">
-      {view.checks.items.map(([label, duration]) => <span key={label}>✓ {label}<b>{duration}</b></span>)}
+      {view.checks.items.map(([label, duration]) => <span key={label}>{label}<b>{duration}</b></span>)}
     </div> : <div className="reviews-check-empty"><IconLock size={16} /> Checks and policy results need provider data.</div>}
     <div className="reviews-summary-actions">
       <div className="reviews-summary-review-actions">

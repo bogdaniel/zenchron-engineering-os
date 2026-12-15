@@ -15,6 +15,7 @@ import { mockPullRequestDiff, useMockReviews } from './review-preview';
 import { ReviewDetail } from './ReviewDetail';
 import { ReviewQueue } from './ReviewQueue';
 import { ReviewSummary } from './ReviewSummary';
+import { useRunPullRequest, withRunEvidence } from './runEvidence';
 import { loadDiff, summarizeDiff, useLivePullRequestDiff, useLiveReviews } from './reviewsView';
 import type { DetailTab, ReviewSection } from './reviewsView';
 import './reviews.css';
@@ -137,7 +138,8 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
     const more = runDiff.data.truncated ? '+' : '';
     return { files: `${files}${more}`, added: `+${added}${more}`, removed: `−${removed}${more}` };
   }, [runDiff.data]);
-  const pullRequestView = source.view(pullRequest, pullRequestDiff.patch);
+  const linkedPullRequest = useRunPullRequest(publishedRuns[0]);
+  const pullRequestView = withRunEvidence(source.view(pullRequest, pullRequestDiff.patch), publishedRuns[0], linkedPullRequest);
   const view = section === 'local-branches'
     ? { ...pullRequestView, stats: runStats ?? {}, governance: { target: run?.base_branch } } : pullRequestView;
 
