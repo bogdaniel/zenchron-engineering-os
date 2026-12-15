@@ -96,22 +96,31 @@ func writeTarFile(writer *tar.Writer, name string, content []byte) error {
 	return err
 }
 
-// writeCandidateArchive copies `git archive` of the commit under candidate/.
+// writeCandidateArchive copies `git archive` of the commit under candidate/. gitDir is the worker's own candidate Git
+// directory, never the run's. Its temporary info/attributes, which wins over the tree's .gitattributes, turns off
+// the repository's distribution rules, so export-ignore drops nothing and export-subst rewrites nothing (#972). No
+// global or system configuration applies, so the host's autocrlf or filter commands do not change the files; the
+// candidate's own text, eol and ident attributes still apply as in a checkout.
 func writeCandidateArchive(ctx context.Context, writer *tar.Writer, gitDir, commit string) (err error) {
-	// The verified files are the commit's files: the repository's export-ignore and export-subst rules shape
-	// distribution archives, not candidates (#972). info/attributes outranks the tree's .gitattributes.
-	attributes := filepath.Join(gitDir, "info", "attributes")
-	if _, statErr := os.Lstat(attributes); !errors.Is(statErr, fs.ErrNotExist) {
-		return fmt.Errorf("refusing to override existing %s: %v", attributes, statErr)
+	info := filepath.Join(gitDir, "info")
+	createdInfo := os.Mkdir(info, 0o700) == nil
+	if createdInfo {
+		// Removing the info/ it created leaves the guest's Git directory as candidateGitDirectory built it.
+		defer func() { err = errors.Join(err, os.Remove(info)) }()
 	}
-	if err := os.MkdirAll(filepath.Dir(attributes), 0o700); err != nil {
-		return err
-	}
-	if err := os.WriteFile(attributes, []byte("* -export-ignore -export-subst\n"), 0o600); err != nil {
-		return err
+	// O_EXCL: an attributes file this function did not write is never replaced or removed.
+	attributes := filepath.Join(info, "attributes")
+	override, err := os.OpenFile(attributes, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return fmt.Errorf("write the export attribute override: %w", err)
 	}
 	defer func() { err = errors.Join(err, os.Remove(attributes)) }()
+	_, writeErr := override.WriteString("* -export-ignore -export-subst\n")
+	if err := errors.Join(writeErr, override.Close()); err != nil {
+		return err
+	}
 	archive := gitCommand(ctx, "--git-dir="+gitDir, "archive", "--format=tar", commit)
+	archive.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
 	stdout, err := archive.StdoutPipe()
 	if err != nil {
 		return err

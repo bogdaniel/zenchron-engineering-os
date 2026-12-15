@@ -22,3 +22,16 @@ func TestVerificationVMGivesReadOnlyCandidateGit(t *testing.T) {
 	}
 	fixture.requireGuestGone(t)
 }
+
+// #972: a committed fixture the repository excludes from distribution archives is in the guest's working tree.
+func TestVerificationVMKeepsExportIgnoredFixtures(t *testing.T) {
+	fixture := newVMFixture(t, verificationRunID, map[string]string{
+		".gitattributes": "testdata export-ignore\n", "testdata/golden.txt": "gold\n",
+	})
+	status, err := fixture.verify(context.Background(), 2*time.Minute, []string{"sh", "-c",
+		`test "$(cat testdata/golden.txt)" = gold && test -z "$(git status --porcelain)"`})
+	if err != nil || status != workerapi.VerificationPassed {
+		t.Fatalf("verification = %q, %v: %s", status, err, strings.Join(fixture.events, "\n"))
+	}
+	fixture.requireGuestGone(t)
+}
