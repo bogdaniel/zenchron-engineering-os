@@ -49,9 +49,13 @@ func (store *workflowStore) revisionsPath(id string) (string, error) {
 	return filepath.Join(store.path+".revisions", id+".json"), nil
 }
 
-// loadRevisionsLocked reads the recorded versions of current, ascending and ending at most at current's version.
-// A store without a path keeps no history. Invalid history, or a recorded copy of the current version that differs
-// from workflows.json (a replaced or reset main file), is an error rather than a definition served as the wrong one.
+// errRevisionHistoryAhead reports recorded versions above the current one: workflows.json was restored or rolled back
+// behind its history. A save would reuse a version number a plan or WorkGraph may be pinned to, so it is refused.
+var errRevisionHistoryAhead = errors.New("revision history holds versions above the current one")
+
+// loadRevisionsLocked reads the recorded versions of current, ascending. A store without a path keeps no history.
+// Invalid history, or a recorded copy of the current version that differs from workflows.json (a replaced or reset
+// main file), is an error rather than a definition served as the wrong one.
 func (store *workflowStore) loadRevisionsLocked(current workflow) ([]workflow, error) {
 	if store.path == "" {
 		return nil, nil
@@ -74,12 +78,12 @@ func (store *workflowStore) loadRevisionsLocked(current workflow) ([]workflow, e
 			return nil, fmt.Errorf("revision history of %q holds an invalid revision", current.ID)
 		}
 	}
-	// Versions above the current one are left over from a main write that failed after the history was written.
-	revisions := slices.DeleteFunc(state.Revisions, func(item workflow) bool { return item.Version > current.Version })
-	if len(revisions) == 0 || revisions[len(revisions)-1].Version != current.Version {
+	revisions := state.Revisions
+	index := slices.IndexFunc(revisions, func(item workflow) bool { return item.Version == current.Version })
+	if index < 0 {
 		return revisions, nil
 	}
-	recorded, err := json.Marshal(revisions[len(revisions)-1])
+	recorded, err := json.Marshal(revisions[index])
 	if err != nil {
 		return nil, err
 	}
@@ -100,6 +104,9 @@ func (store *workflowStore) recordRevisionLocked(current workflow) error {
 	if err != nil || store.path == "" {
 		return err
 	}
+	if len(revisions) > 0 && revisions[len(revisions)-1].Version > current.Version {
+		return fmt.Errorf("workflow %q: %w", current.ID, errRevisionHistoryAhead)
+	}
 	if len(revisions) > 0 && revisions[len(revisions)-1].Version == current.Version {
 		return nil
 	}
@@ -113,41 +120,44 @@ func (store *workflowStore) recordRevisionLocked(current workflow) error {
 	return writeStateFile(path, workflowRevisionState{Version: stateFileVersion, Revisions: append(revisions, current)})
 }
 
-// historyLocked returns every readable version of a workflow, ascending; the last one is the current version.
-func (store *workflowStore) historyLocked(id string) ([]workflow, bool, error) {
+// historyLocked returns every readable version of a workflow, ascending, and the current version, which is among
+// them. Recorded versions above the current one stay readable: plans and WorkGraphs may be pinned to them.
+func (store *workflowStore) historyLocked(id string) ([]workflow, int, bool, error) {
 	current, exists := store.items[id]
 	if !exists {
-		return nil, false, nil
+		return nil, 0, false, nil
 	}
 	revisions, err := store.loadRevisionsLocked(current)
 	if err != nil {
-		return nil, true, err
+		return nil, 0, true, err
 	}
-	if len(revisions) > 0 && revisions[len(revisions)-1].Version == current.Version {
-		revisions = revisions[:len(revisions)-1]
+	index, recorded := slices.BinarySearchFunc(revisions, current.Version,
+		func(item workflow, version int) int { return item.Version - version })
+	if !recorded {
+		revisions = slices.Insert(revisions, index, current)
 	}
-	return append(revisions, current), true, nil
+	return revisions, current.Version, true, nil
 }
 
-func (store *workflowStore) readHistory(w http.ResponseWriter, r *http.Request) ([]workflow, bool) {
+func (store *workflowStore) readHistory(w http.ResponseWriter, r *http.Request) ([]workflow, int, bool) {
 	store.mu.RLock()
-	history, exists, err := store.historyLocked(r.PathValue("id"))
+	history, current, exists, err := store.historyLocked(r.PathValue("id"))
 	store.mu.RUnlock()
 	if !exists {
 		http.NotFound(w, r)
-		return nil, false
+		return nil, 0, false
 	}
 	if err != nil {
 		http.Error(w, "could not read workflow revision history", http.StatusInternalServerError)
-		return nil, false
+		return nil, 0, false
 	}
-	return history, true
+	return history, current, true
 }
 
 // versions answers GET /api/v1/workflows/{id}/versions: the recorded versions newest first, and the ranges of
 // versions that are not recorded because an earlier release saved over them. Any signed-in user may read workflows.
 func (store *workflowStore) versions(w http.ResponseWriter, r *http.Request) {
-	history, ok := store.readHistory(w, r)
+	history, current, ok := store.readHistory(w, r)
 	if !ok {
 		return
 	}
@@ -163,7 +173,7 @@ func (store *workflowStore) versions(w http.ResponseWriter, r *http.Request) {
 			SavedAt: item.UpdatedAt, NodeCount: len(item.Nodes), EdgeCount: len(item.Edges)})
 	}
 	slices.Reverse(items)
-	writeJSON(w, http.StatusOK, map[string]any{"current": previous, "items": items, "missing": missing})
+	writeJSON(w, http.StatusOK, map[string]any{"current": current, "items": items, "missing": missing})
 }
 
 // version answers GET /api/v1/workflows/{id}/versions/{version} with that version's full definition.
@@ -173,7 +183,7 @@ func (store *workflowStore) version(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "workflow version must be a positive integer", http.StatusBadRequest)
 		return
 	}
-	history, ok := store.readHistory(w, r)
+	history, _, ok := store.readHistory(w, r)
 	if !ok {
 		return
 	}

@@ -221,13 +221,22 @@ func TestWorkflowRevisionHistoryFailsClosed(t *testing.T) {
 			t.Errorf("%s: save = HTTP %d, version %d", name, response.Code, h.store.items[h.id].Version)
 		}
 	}
-	// A version above the current one is left over from a main write that failed after history was written.
+	// A recorded version above the current one means workflows.json went back behind its history: reads keep
+	// serving every recorded version, and a save is refused instead of reusing a pinned version number.
 	future := h.store.items[h.id]
 	future.Version = 9
+	future.Name = "Pinned ninth"
 	ahead, _ := json.Marshal(workflowRevisionState{Version: stateFileVersion, Revisions: []workflow{state.Revisions[0], future}})
 	write(string(ahead))
-	if list := h.list(); len(list.Items) != 2 || list.Items[0].Version != 2 {
-		t.Fatalf("history with a leftover future version = %#v", list)
+	if list := h.list(); list.Current != 2 || len(list.Items) != 3 || list.Items[0].Version != 9 ||
+		list.Items[1].Version != 2 || h.revision("9").Name != "Pinned ninth" {
+		t.Fatalf("history with a recorded future version = %#v", list)
+	}
+	if response := h.saveLabel("Must not save"); response.Code != http.StatusConflict || h.store.items[h.id].Version != 2 {
+		t.Fatalf("save behind recorded history = HTTP %d, version %d", response.Code, h.store.items[h.id].Version)
+	}
+	if kept, err := os.ReadFile(revisions); err != nil || string(kept) != string(ahead) {
+		t.Fatalf("refused save changed revision history: %v", err)
 	}
 	// History that cannot be written stops the save before workflows.json changes.
 	if err := os.Remove(revisions); err != nil {
@@ -242,6 +251,32 @@ func TestWorkflowRevisionHistoryFailsClosed(t *testing.T) {
 	reopened, err := openWorkflowStore(h.store.path)
 	if err != nil || reopened.items[h.id].Version != 2 || reopened.items[h.id].Nodes[1].Data.Label != "Second" {
 		t.Fatalf("failed save changed workflows.json: %v %#v", err, reopened.items[h.id])
+	}
+}
+
+func TestWorkflowRevisionsRefuseSaveAfterMainFileRestoredFromBackup(t *testing.T) {
+	h := newRevisionHarness(t)
+	h.saveLabel("Second")
+	backup, err := os.ReadFile(h.store.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.saveLabel("Third")
+	h.saveLabel("Fourth")
+	if err := os.WriteFile(h.store.path, backup, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := openWorkflowStore(h.store.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.store = reopened
+	if response := h.saveLabel("Different third"); response.Code != http.StatusConflict || h.store.items[h.id].Version != 2 {
+		t.Fatalf("save after restore = HTTP %d, version %d", response.Code, h.store.items[h.id].Version)
+	}
+	if h.revision("3").Nodes[1].Data.Label != "Third" || h.revision("2").Nodes[1].Data.Label != "Second" ||
+		h.revision("1").Version != 1 {
+		t.Fatal("recorded versions changed or became unreadable after a restore")
 	}
 }
 
