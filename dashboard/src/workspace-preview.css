@@ -411,6 +411,13 @@
 .story-actions { margin: 0; padding: 0; border: 0; min-width: 0; }
 .story-actions:disabled { opacity: 0.72; }
 .product-delegation { display: grid; gap: 8px; }
+.product-authority, .product-authority section { display: grid; gap: 8px; min-width: 0; }
+.product-authority p { margin: 0; }
+.product-authority-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; }
+.product-authority-facts, .product-authority-list { font-size: var(--page-description-size); }
+.product-authority-facts dt { color: var(--text-muted); }
+.product-authority-facts dd, .product-authority-list { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.product-authority-list { padding-left: 18px; }
 .product-delegation-limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .product-backlog { display: grid; gap: 6px; border-top: 1px solid var(--border-subtle); padding-top: 10px; }
 .product-backlog-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }

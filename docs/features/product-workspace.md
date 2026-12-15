@@ -135,6 +135,9 @@ flowchart LR
     Worker -->|"heartbeat deletion_results · deleted or refused"| CP
     CP --> Deletions[(checkout-deletions.json)]
     Worker -->|"holds project worktree lock; removes only the confirmed, fully pushed checkout"| Checkout[("<projects root>/<name>")]
+    Page -->|"Configuration tab · Live only"| Authority["ProductAuthority.tsx<br/>review policy and delivery authority, read-only"]
+    Authority -->|"GET /api/v1/products/{id}/engineering-policy"| CP
+    Authority -->|"product.delivery_delegation from GET /api/v1/products"| CP
 ```
 
 ## Knowledge withdrawal
@@ -420,6 +423,33 @@ Live:
   [Story workspace](story-workspace.md). Mock hides it, as it hides History and Configuration. Live tabs are
   content-sized so all ten tabs and the focus selector fit at 1672 px.
 
+### Review policy and delivery authority (#1030)
+
+The Live Configuration tab shows a read-only "Review policy and delivery authority" card next to Plan approval
+delegation. It has no control that changes policy or authority; the only button is Retry after a failed read.
+
+- Engineering policy: "No engineering policy is configured for this product." until a first version is saved;
+  otherwise the version, a short `sha256:` digest, who changed it ("Editor not recorded" for an anonymous local
+  caller) and when, the required reviews of each produce unit, the reviewer role, the independence dimensions by their
+  backend names, and whether routing is deterministic. A policy with `min_reviews: 0` reads "No review obligation:
+  plans are not checked for reviews." The card states that approved plans keep executing as approved, that proposals
+  are checked against the current version at approval, and that earlier versions are not kept.
+- Delivery delegation: "No delivery delegation" when the product has none; otherwise the delegate, who granted it and
+  when, its source, its repositories (by name, or by ID marked "name not visible to you"), and a state of Active,
+  Paused or Expired. Expired follows `deliveryDelegation.covers` (`expires_at` at or before now) but uses this
+  browser's clock, which the card says. A paused or expired grant reads "No effect while paused/expired."
+- The effects list follows every consumer of the grant: in its repositories, publish verified candidates, cancel runs,
+  record work graph changes and run evidence, and merge (only with `merge`, still subject to every governed merge
+  check and the delegating person's GitHub permission); in this product, create objectives, requirements,
+  decomposition requests and story proposals, and approve plans (only with `approve_plans`). Missing permissions are
+  listed as "Not granted". The card says the grant and Plan approval delegation are separate.
+- `deliveryGrant` accepts a grant from any visible product that lists the repository, so grants on other products
+  that cover this product's repositories are listed too.
+- The grant is validated in the card, not in the shared product schema: an unreadable grant shows an alert in the card
+  and never reads as "No delivery delegation", and the rest of the workspace still loads.
+- Mock hides the Configuration tab, so the card has no preview data. Autonomy levels (ADR #1102, proposed), merge
+  queue state (#1043, #1086, #1099) and service identities (#1074) are not shown.
+
 ## Data boundaries
 
 - Products, descriptions, default workflow IDs, configuration revisions, and repository ID links persist in `products.json`; product names are
@@ -439,6 +469,12 @@ Live:
   integrations or records that are not implemented yet.
 
 ## Verification
+
+`dashboard/e2e/product-authority.spec.ts` seeds policies and grants through the existing APIs and checks the
+review policy and delivery authority card: configured, unconfigured and `min_reviews: 0` policies, a grant with its
+effects and a grant on another product covering the same repositories, Active, Expired, Paused and unreadable grants,
+loading, error with Retry, long values, the absence of editing controls, and no horizontal scroll at 1672×941 and
+390×844.
 
 Focused Go tests cover product validation, create/update/list, default-workflow plan pinning, and restart persistence.
 `repository_intelligence_test.go` covers access, freshness and collection bounds; `engineering_knowledge_test.go` covers

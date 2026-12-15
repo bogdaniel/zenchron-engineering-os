@@ -24,6 +24,8 @@ export const productSchema = z.object({
     workflow_ids: z.array(z.string()), agent_ids: z.array(z.string()), repository_ids: z.array(z.string()),
     max_parallel: z.number().int(), max_plans_per_item: z.number().int(), max_runs_per_month: z.number().int(),
     advance_backlog: z.boolean().default(false), max_active_items: z.number().int().optional() }).optional(),
+  // Delivery grant (#632); ProductAuthority validates it, so one unreadable grant cannot break every product view.
+  delivery_delegation: z.unknown().optional(),
   created_at: z.string(),
   updated_at: z.string(),
 });
