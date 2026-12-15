@@ -273,3 +273,15 @@ func TestMutationGuardRecordStaysValidForLongPaths(t *testing.T) {
 		}
 	}
 }
+
+// #1024: the guard mutates the committed bytes only; a verify command that rewrote a changed file leaves it unsupported
+// rather than labelling evidence about other bytes with the commit.
+func TestMutationGuardBindsToTheCommittedSource(t *testing.T) {
+	fixture := newGuardFixture(t, map[string]string{"auth/limit.go": guardCandidate})
+	rewrite := [][]string{{"sh", "-c", "printf '\\n' >> auth/limit.go"}}
+	status, risk, err := fixture.verify(context.Background(), workerapi.MutationGuardRequired, rewrite)
+	if err != nil || status != workerapi.VerificationFailed || risk == nil || risk.Guard != workerapi.GuardUnsupported ||
+		len(risk.Mutants) != 0 || !strings.Contains(risk.Reason, "auth/limit.go") || !risk.Valid() {
+		t.Fatalf("verify = %q, %+v, %v; want failed and unsupported naming auth/limit.go", status, risk, err)
+	}
+}

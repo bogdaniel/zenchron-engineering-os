@@ -89,9 +89,14 @@ func (guard *mutationGuard) verify(ctx context.Context, host runWorkspace, split
 			"Only isolated VM verify groups are configured; the guard reruns host verify groups only.", nil)
 		return guard.decide(risk, emit), risk, nil
 	}
-	sites, err := guard.sites(host.path)
+	sites, rewritten, err := guard.sites(ctx, host.path)
 	if err != nil {
 		return "", nil, err
+	}
+	if rewritten != "" {
+		risk := guard.record(workerapi.GuardUnsupported, "Verification changed "+rewritten+
+			" from the commit, so no mutant of it would test the commit.", nil)
+		return guard.decide(risk, emit), risk, nil
 	}
 	if len(sites) == 0 {
 		risk := guard.record(workerapi.GuardUnsupported,
@@ -145,11 +150,12 @@ func (guard *mutationGuard) outcome(mutants []workerapi.GuardMutant, sites int, 
 }
 
 // sites are the if conditions that start on a changed line of a changed, regular, non-test, non-generated Go file of
-// the candidate: sites in files a risk domain names first, guards that only test err last.
-func (guard *mutationGuard) sites(worktree string) ([]mutationSite, error) {
+// the candidate whose path a record can carry: sites in files a risk domain names first, guards that only test err
+// last. A site file whose bytes on disk are no longer the commit's is returned as rewritten, with no sites.
+func (guard *mutationGuard) sites(ctx context.Context, worktree string) ([]mutationSite, string, error) {
 	root, err := os.OpenRoot(worktree)
 	if err != nil {
-		return nil, fmt.Errorf("open the worktree for the mutation guard: %w", err)
+		return nil, "", fmt.Errorf("open the worktree for the mutation guard: %w", err)
 	}
 	defer root.Close()
 	var sites []mutationSite
@@ -167,6 +173,13 @@ func (guard *mutationGuard) sites(worktree string) ([]mutationSite, error) {
 		if !readable || generatedGoFile.Match(source) {
 			continue
 		}
+		committed, err := committedSource(ctx, worktree, guard.commit, name, source)
+		if err != nil {
+			return nil, "", err
+		}
+		if !committed {
+			return nil, name, nil
+		}
 		risky := slices.ContainsFunc(workerapi.ClassifyChange([]string{name}, guard.change.goLines),
 			func(domain workerapi.RiskDomain) bool { return domain.Name != workerapi.RiskUnknown })
 		sites = append(sites, ifSites(name, source, guard.change.hunks[name], risky)...)
@@ -174,7 +187,26 @@ func (guard *mutationGuard) sites(worktree string) ([]mutationSite, error) {
 	slices.SortStableFunc(sites, func(a, b mutationSite) int {
 		return cmp.Or(compareTrueFirst(a.risky, b.risky), compareTrueFirst(!a.errorCheck, !b.errorCheck))
 	})
-	return sites[:min(len(sites), workerapi.MaxGuardMutants)], nil
+	return sites[:min(len(sites), workerapi.MaxGuardMutants)], "", nil
+}
+
+// committedSource reports whether source is exactly the blob commit holds at name, comparing object IDs so a large
+// committed blob is never read.
+func committedSource(ctx context.Context, worktree, commit, name string, source []byte) (bool, error) {
+	blob, err := gitOutput(ctx, "-C", worktree, "rev-parse", "--verify", "--quiet", commit+":"+name)
+	if err != nil {
+		if ctx.Err() != nil {
+			return false, fmt.Errorf("the mutation guard stopped: %w", ctx.Err())
+		}
+		return false, nil // the commit has no such file, so these bytes are not the commit's
+	}
+	hash := gitCommand(ctx, "-C", worktree, "hash-object", "--stdin")
+	hash.Stdin = bytes.NewReader(source)
+	disk, err := hash.Output()
+	if err != nil {
+		return false, fmt.Errorf("hash %s for the mutation guard: %w", name, err)
+	}
+	return strings.TrimSpace(string(disk)) == strings.TrimSpace(blob), nil
 }
 
 func compareTrueFirst(a, b bool) int {
