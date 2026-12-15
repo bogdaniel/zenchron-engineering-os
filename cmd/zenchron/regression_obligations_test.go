@@ -157,7 +157,9 @@ func TestRegressionObligationBlocksALaterChangeUntilFreshEvidence(t *testing.T) 
 	}
 	harness.report(harness.claimUnit("api"), workerapi.AgentRunResult{CommitSHA: commit(2), BaseCommit: commit(9), Diff: &diff,
 		Output: "Restored.", Verification: workerapi.VerificationPassed, Result: `{"handoff":{"summary":"api"}}`})
-	fixed := harness.publish(harness.integrate(commit(8), diff), commit(8), diff)
+	remediated := harness.integrate(commit(8), diff)
+	harness.resolveFindings(remediated.ID, commit(8))
+	fixed := harness.publish(remediated, commit(8), diff)
 	harness.evidence(fixed, commit(8), "passed", "")
 	// The obligation's earlier evidence (the first delivery's, and the failure on 7777) is no proof for 8888.
 	if problem := harness.gate(fixed, commit(8)); !strings.Contains(problem, "regression obligation "+obligation[:8]) {

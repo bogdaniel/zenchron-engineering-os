@@ -39,6 +39,7 @@ func remediationReadyToPublish(t *testing.T) (*graphHarness, agentRun, workerapi
 	harness.report(integration, workerapi.AgentRunResult{CommitSHA: commit(5), BaseCommit: commit(9), Output: "Merged.",
 		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	harness.verdict(harness.claimUnit("check"), commit(5), `{"review":{"verdict":"accept"}}`)
+	harness.resolveFindings(integration.ID, commit(5))
 	return harness, opener, integration
 }
 
@@ -128,6 +129,7 @@ func TestASecondChangeRequestOnTheUpdatedPullRequestIsRemediatedOnIt(t *testing.
 	harness.report(second, workerapi.AgentRunResult{CommitSHA: commit(6), BaseCommit: commit(9), Output: "Merged.",
 		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	harness.verdict(harness.claimUnit("check"), commit(6), `{"review":{"verdict":"accept"}}`)
+	harness.resolveFindings(second.ID, commit(6))
 	harness.authorizePublication(second.ID, commit(6))
 	publish := harness.claimUnit("integrate")
 	harness.pullHead = commit(6)

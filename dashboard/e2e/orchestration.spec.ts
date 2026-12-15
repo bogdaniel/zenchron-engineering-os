@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { recordFindingEvidence } from './finding-evidence';
 
 const dashboardPort = Number((globalThis as typeof globalThis & {
   process?: { env?: Record<string, string | undefined> };
@@ -776,6 +777,9 @@ test('an objective plan approved in the dashboard runs through decision, review,
   const messages = panel.getByRole('list', { name: 'Handoffs, findings, and decisions' });
   await expect(messages).toContainText('by local operator');
   await expect(messages).toContainText('E2E finding', { timeout: 120_000 });
+  // #1025: the accepting re-review does not resolve the finding; a person's evidence on the candidate does.
+  await expect(units.getByRole('listitem').nth(3)).toContainText('Finding obligations', { timeout: 180_000 });
+  await recordFindingEvidence(page, created.objectiveID);
   await expect(panel.getByRole('region', { name: 'Work graph for Orchestrated export' })).toContainText('5 of 5 units done', { timeout: 180_000 });
   await expect(units.getByRole('listitem').nth(0)).toContainText('completed');
   await expect(units.getByRole('listitem').nth(1)).toContainText('completed');

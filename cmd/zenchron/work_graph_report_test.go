@@ -170,6 +170,7 @@ func TestWorkGraphReportMeasuresACompletedRun(t *testing.T) {
 		Output:       "private provider transcript sentinel",
 		Verification: workerapi.VerificationPassed, Result: string(merged)})
 	harness.verdict(harness.claimUnit("review-all"), commit(4), `{"review":{"verdict":"accept"}}`)
+	harness.resolveFindings(integration.ID, commit(4))
 	harness.authorizePublication(integration.ID, commit(4))
 	publication := harness.claimUnit("integrate")
 	harness.pullHead = commit(4)
