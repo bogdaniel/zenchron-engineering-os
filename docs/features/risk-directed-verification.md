@@ -17,13 +17,13 @@ flowchart LR
   Run -->|"claim: AgentRunCommand.mutation_guard (integrate unit only in a graph)"| W[worker runner.verify]
   W -->|"git diff base...commit, worker Git, before repository code runs"| R[workerapi.ClassifyChange]
   R -->|domains| VC[verifyCandidate: host and VM groups]
-  VC -->|passed and selected| M["mutationGuard: invert ≤3 changed if guards, rerun host groups, restore bytes"]
+  VC -->|passed and selected| M["mutationGuard: committed bytes only; invert ≤3 changed if guards, rerun host groups, restore bytes"]
   M -.->|journal worktree.mutation| PW[prepareWorktree restores a mutant a stopped worker left]
   VC --> E[AgentRunResult.risk_verification for commit]
   M --> E
   E -->|"PUT /api/v1/workers/{id}/agent-runs/{run}"| Stored[(agent-runs.json: run.risk_verification)]
   Stored --> Gate{"mutationGuardProblem(head): required needs killed or not_selected for head"}
-  Gate --> Pub["POST /api/v1/agent-runs/{id}/publish (graph)"]
+  Gate --> Pub["POST /api/v1/agent-runs/{id}/publish (graph or single run)"]
   Gate --> Merge[delegatedMergeCheck]
   Gate --> Criteria[criteria report: passed or unverified]
   Stored --> UI[Reviews run evidence and delivery report rows]
@@ -33,10 +33,10 @@ flowchart LR
 
 - **Policy mode.** The verification policy has `mutation_guard`: `off` (the default, and what a policy saved
   before this field loads as), `advisory` or `required`. Only the local operator or a configured administrator may
-  change it, with the policy's revision and history. A run freezes the mode with its preference; an approved plan
-  freezes it on the graph. In a WorkGraph only the integrate unit receives it, so the guard runs on the combined
-  candidate that is published and merged; producer units receive `off`. Changing the policy never reaches queued
-  runs or approved plans.
+  change it, with the policy's revision and history. A PUT that leaves the field out, as a client older than it does,
+  keeps the saved mode. A run freezes the mode with its preference; an approved plan freezes it on the graph. In a
+  WorkGraph only the integrate unit receives it, so the guard runs on the combined candidate that is published and
+  merged; producer units receive `off`. Changing the policy never reaches queued runs or approved plans.
 - **Classification.** The worker reads `git diff base...commit` with its own Git before verification runs any
   repository code, at most 4 MiB. Domains, each with the first path in path order that put it there:
   - `security`: a path token such as auth, oauth, access, credential, secret, token, permission, delegation,
@@ -48,10 +48,14 @@ flowchart LR
     `file-size-exceptions.tsv`;
   - `unknown`: any other changed file except Markdown, text and images, and a change that cannot be read or is too
     large. Unknown fails safe: it selects the guard like any domain.
+
+  A path over 256 bytes or with a backslash still classifies, but its domain is recorded without a path and its file
+  is no mutation site, so the record stays valid and the worker's result is never refused for it.
 - **Selection.** The guard is `not_selected` when the mode is off, when no domain applies, or when verification did
   not pass. It is `unsupported` when no verify commands are configured, when only VM verify groups exist, when no
-  changed line of a regular, non-test, non-generated Go file starts an `if` condition, when a VM group never saw a
-  surviving mutant, or when a mutant ran out of time.
+  changed line of a regular, non-test, non-generated Go file starts an `if` condition, when verification left such a
+  file's bytes different from the commit's (compared by Git object ID; the guard never mutates other bytes), when a
+  VM group never saw a surviving mutant, or when a mutant ran out of time.
 - **Mutants.** Sites in files a named domain covers come first, and `err != nil` / `err == nil` guards last. The
   condition is spliced as `!(cond)` at its byte offsets, so formatting checks cannot tell. Each mutant gets twice
   the candidate's own host verification time, at least one minute, within one shared budget of the verification
@@ -67,10 +71,10 @@ flowchart LR
 - **Evidence.** `AgentRunResult.risk_verification` names its commit, which must equal the result's commit. The run
   keeps the latest record. Publication re-verification of an already delivered candidate runs no guard, so the
   delivered record stands. An older control plane sends no mode, and the worker then reports no record.
-- **Gate.** Under `required`, a graph's publication, the delegated merge and the criteria report accept passed
-  verification only with a `killed` or `not_selected` record for that exact head. A missing record (an older
-  worker) or a record of an earlier commit refuses, and the criterion is `unverified`, so only claimed. Single runs
-  are enforced by the worker, which does not push a candidate whose verification failed.
+- **Gate.** Under `required`, publication (of a graph or a single run), the delegated merge and the criteria report
+  accept passed verification only with a `killed` or `not_selected` record for that exact head. A missing record
+  (an older worker) or a record of an earlier commit refuses, and the criterion is `unverified`, so only claimed. The
+  worker also does not push a candidate whose verification the required guard failed.
 - **Dashboard.** Settings → Execution and verification has a Mutation guard select. Reviews run evidence and the
   delivery report rows show "Risk: domains · mutation guard outcome kills of mutants · reason", and name a record of
   an earlier commit.
