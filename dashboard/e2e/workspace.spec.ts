@@ -376,7 +376,7 @@ test('Live Product Workspace shows real data, honest gaps, and saves product edi
   await expect(configurationHistory).toContainText('Nova Core');
   expect(writes).toEqual([{ method: 'PUT', path: `/api/v1/products/${novaID}`,
     body: { name: 'Nova Core', description: 'Developer platform', repository_ids: [projectID],
-      default_workflow_id: 'release', monthly_budget_cents: 7500 } }]);
+      default_workflow_id: 'release', monthly_budget_cents: 7500, expected_revision: 1 } }]);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.workspace-mock-directory')).toBeHidden();
@@ -584,7 +584,7 @@ test('Live Product Workspace saves a default workflow and carries it into object
   await dialog.getByRole('button', { name: 'Save product' }).click();
   expect(writes).toEqual([{ method: 'PUT', path: `/api/v1/products/${novaID}`,
     body: { name: 'Nova Platform', description: 'Developer platform', repository_ids: [projectID],
-      default_workflow_id: 'release', monthly_budget_cents: 0 } }]);
+      default_workflow_id: 'release', monthly_budget_cents: 0, expected_revision: 1 } }]);
 
   await page.getByRole('link', { name: 'Create objective for Nova Platform' }).click();
   await expect(page).toHaveURL(/workflow=release/);
