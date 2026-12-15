@@ -21,7 +21,8 @@ const (
 
 var independenceDimensions = []string{independenceProfile, independenceProvider, independenceVendorFamily}
 
-// vendorFamily groups providers by the model vendor behind them; a provider not listed is its own family.
+// vendorFamily groups providers by the model vendor behind them. A provider not listed, such as a native endpoint,
+// has no known family ("") and so never counts as vendor-independent (#1021): it may serve any vendor's model.
 func vendorFamily(provider string) string {
 	switch provider {
 	case "codex-cli":
@@ -29,7 +30,22 @@ func vendorFamily(provider string) string {
 	case "claude-code":
 		return "anthropic"
 	}
-	return provider
+	return ""
+}
+
+// differs reports whether a reviewer differs from an author in one independence dimension. It is the one home of the
+// dimensions' meaning; an unknown dimension is never satisfied.
+func differs(dimension string, author, reviewer agentProfile) bool {
+	switch dimension {
+	case independenceProfile:
+		return reviewer.ID != "" && reviewer.ID != author.ID
+	case independenceProvider:
+		return reviewer.Provider != author.Provider
+	case independenceVendorFamily:
+		family := vendorFamily(reviewer.Provider)
+		return family != "" && vendorFamily(author.Provider) != "" && family != vendorFamily(author.Provider)
+	}
+	return false
 }
 
 // policyObligations are what a product's plans must contain. They are compiled against every proposed plan and again
@@ -124,25 +140,43 @@ func (store *agentProfileStore) policyProblems(productID string, proposal planPr
 			problems = append(problems, fmt.Sprintf("engineering policy v%d requires a review of %q by a %q", policy.Version, producer.Key, role))
 		}
 	}
+	return append(problems, policy.reviewerProblems(proposal, profiles)...)
+}
+
+// reviewerProblems holds every review unit, including the integration review that gates publication, to the policy's
+// independence (#1021): a review the policy's dimensions forbid is refused, not merely left uncounted.
+func (policy engineeringPolicy) reviewerProblems(proposal planProposal, profiles map[string]agentProfile) []string {
+	if len(policy.Obligations.Independence) == 0 {
+		return nil
+	}
+	units := make(map[string]planUnit, len(proposal.Units))
+	for _, unit := range proposal.Units {
+		units[unit.Key] = unit
+	}
+	var problems []string
+	for _, review := range proposal.Units {
+		if review.Kind != unitReview || len(review.DependsOn) != 1 {
+			continue
+		}
+		for _, producer := range proposal.reviewedProducers(units[review.DependsOn[0]]) {
+			if !policy.Obligations.independent(profiles[producer.AgentID], profiles[review.AgentID]) {
+				problems = append(problems, fmt.Sprintf("engineering policy v%d refuses %q as a review of %q: every reviewer must be %s",
+					policy.Version, review.Key, producer.Key, policy.Obligations.describe()))
+			}
+		}
+	}
 	return problems
 }
 
 // independent reports whether a reviewer differs from the producer in every required dimension. A reviewer is never
 // independent of a producer with the same profile.
 func (obligations policyObligations) independent(producer, reviewer agentProfile) bool {
-	if reviewer.ID == "" || reviewer.ID == producer.ID {
+	if !differs(independenceProfile, producer, reviewer) {
 		return false
 	}
 	for _, dimension := range obligations.Independence {
-		switch dimension {
-		case independenceProvider:
-			if reviewer.Provider == producer.Provider {
-				return false
-			}
-		case independenceVendorFamily:
-			if vendorFamily(reviewer.Provider) == vendorFamily(producer.Provider) {
-				return false
-			}
+		if !differs(dimension, producer, reviewer) {
+			return false
 		}
 	}
 	return true

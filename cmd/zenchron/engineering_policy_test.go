@@ -49,7 +49,7 @@ func TestEngineeringPolicyObligationsFailPlansClosed(t *testing.T) {
 		unitJSON("api", unitProduce, harness.profile.ID), unitJSON("ui", unitProduce, harness.second.ID),
 		unitJSON("review-api", unitReview, claude.ID, "api"), unitJSON("review-ui", unitReview, claude.ID, "ui"),
 		unitJSON("integrate", unitIntegrate, "", "review-api", "review-ui"),
-		unitJSON("review-all", unitReview, harness.reviewer.ID, "integrate")))
+		unitJSON("review-all", unitReview, claude.ID, "integrate")))
 	if result.StatusCode != http.StatusCreated {
 		t.Fatalf("vendor-independent plan = HTTP %d", result.StatusCode)
 	}
