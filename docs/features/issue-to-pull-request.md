@@ -183,7 +183,7 @@ that exits successfully is therefore not reported as delivered work unless verif
   after the push, `POST /api/v1/agent-runs/{id}/publish` retries without duplicating the matching PR or reopening a
   closed PR.
 - A change request from the dashboard, one delivered by a [GitHub webhook](github-webhooks.md), or one imported
-  from GitHub with `sync-reviews`, queues another attempt on the
+  from GitHub with `sync-reviews` for the run's current commit (as the webhook admits it, #1090), queues another attempt on the
   same branch and worktree. The new candidate remains local until its exact SHA is authorized, directly or by a delegate; the next
   publish-only pass updates the existing pull request. A run has at most three execution attempts; a run with an
   existing PR can use one additional publish-only claim after a changed candidate is explicitly authorized. When
