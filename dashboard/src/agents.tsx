@@ -177,6 +177,7 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
       name: selected.name, description: selected.description, provider: selected.provider, model: selected.model,
       status: selected.status, system_prompt: selected.system_prompt, goal_prompt: selected.goal_prompt,
       tools: selected.tools, persona_id: selected.persona_id ?? '',
+      instruction_pack_ids: selected.instruction_pack_ids, context_policy_id: selected.context_policy_id,
     });
   }
   function editSection(tab: string) {

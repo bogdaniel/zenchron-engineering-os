@@ -5,7 +5,10 @@ const agentToolSchema = z.enum(['code.search', 'code.write', 'docs.search', 'git
 export const agentSchema = z.object({
   id: z.string(), name: z.string(), description: z.string(), provider: z.string(), model: z.string(),
   status: z.enum(['active', 'disabled']), system_prompt: z.string(), goal_prompt: z.string(),
-  tools: z.array(agentToolSchema), persona_id: z.string().optional(), version: z.number(), updated_at: z.string(),
+  tools: z.array(agentToolSchema), persona_id: z.string().optional(),
+  instruction_pack_ids: z.array(z.string()).optional(),
+  context_policy_id: z.string().optional(),
+  version: z.number(), updated_at: z.string(),
 });
 export const agentPersonaSchema = z.object({
   id: z.string(), name: z.string(), role: z.string(), responsibilities: z.array(z.string()), instructions: z.string(),
@@ -48,6 +51,8 @@ export const agentInputSchema = z.object({
   system_prompt: z.string().max(20_000),
   goal_prompt: z.string().max(5_000),
   persona_id: z.string().optional().default(''),
+  instruction_pack_ids: z.array(z.string()).optional(),
+  context_policy_id: z.string().optional(),
   tools: z.array(agentToolSchema),
 });
 export const runInputSchema = z.object({
