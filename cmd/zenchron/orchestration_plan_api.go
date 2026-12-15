@@ -240,12 +240,25 @@ func readOnlyCLIProfile(profile agentProfile) bool {
 		!slices.Contains(profile.Tools, "code.write")
 }
 
+// activeReadOnlyCLIProfile returns the frozen active profile snapshot (including active persona, instruction packs,
+// and context policy) for id when it may run a read-only pass (#960).
+func activeReadOnlyCLIProfile(agents *agentProfileStore, id string) (agentProfile, bool) {
+	agents.mu.RLock()
+	profile, exists := agents.items[strings.ToLower(id)]
+	agents.mu.RUnlock()
+	if !exists {
+		return agentProfile{}, false
+	}
+	profile, exists = agents.activeSnapshot(profile)
+	return profile, exists && readOnlyCLIProfile(profile)
+}
+
 // queuePlanner queues the run in which a read-only agent proposes a plan for the objective.
 func (store *workGraphStore) queuePlanner(
 	item objective, project projectRecord, agentID, user string,
 ) (agentRun, int, string) {
-	profile, exists := store.agentProfiles()[agentID]
-	if !exists || !readOnlyCLIProfile(profile) {
+	profile, exists := activeReadOnlyCLIProfile(store.agents, agentID)
+	if !exists {
 		return agentRun{}, http.StatusConflict, "planner_agent_id must name an active, read-only Codex or Claude Code profile"
 	}
 	prompt := "Plan the engineering work for this objective: " + item.Title + store.agents.policyGuidance(item.ProductID)

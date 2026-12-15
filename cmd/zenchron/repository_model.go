@@ -172,10 +172,8 @@ func (store *objectiveStore) requestRepositoryModel(w http.ResponseWriter, r *ht
 		http.Error(w, "a repository model needs an online checkout of this active product that you may dispatch to", http.StatusConflict)
 		return
 	}
-	store.runs.agents.mu.RLock()
-	profile, known := store.runs.agents.items[strings.ToLower(input.AgentID)]
-	store.runs.agents.mu.RUnlock()
-	if !known || !readOnlyCLIProfile(profile) {
+	profile, known := activeReadOnlyCLIProfile(store.runs.agents, input.AgentID)
+	if !known {
 		http.Error(w, "agent_id must name an active, read-only Codex or Claude Code profile", http.StatusConflict)
 		return
 	}

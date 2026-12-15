@@ -162,10 +162,8 @@ func (store *objectiveStore) startDecomposition(w http.ResponseWriter, r *http.R
 		http.Error(w, "decomposition needs an Objective in an active product and an online checkout of its repositories you may dispatch to", http.StatusConflict)
 		return
 	}
-	store.runs.agents.mu.RLock()
-	profile, known := store.runs.agents.items[strings.ToLower(agentID)]
-	store.runs.agents.mu.RUnlock()
-	if !known || !readOnlyCLIProfile(profile) {
+	profile, known := activeReadOnlyCLIProfile(store.runs.agents, agentID)
+	if !known {
 		http.Error(w, "agent_id must name an active, read-only Codex or Claude Code profile", http.StatusConflict)
 		return
 	}

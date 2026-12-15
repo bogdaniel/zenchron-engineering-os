@@ -65,11 +65,9 @@ func (store *storyStore) resolveDiscoveryDecision(w http.ResponseWriter, r *http
 		return
 	}
 	run, _ := store.runs.get(waiting.RunID)
-	store.runs.agents.mu.RLock()
-	profile, exists := store.runs.agents.items[run.AgentID]
-	store.runs.agents.mu.RUnlock()
+	profile, exists := activeReadOnlyCLIProfile(store.runs.agents, run.AgentID)
 	project, online := store.runs.registry.onlineProject(run.ProjectID)
-	if !exists || !readOnlyCLIProfile(profile) || !online || !access.allows(project.GitRemote) || !access.mayDispatchTo(project.WorkerID) {
+	if !exists || !online || !access.allows(project.GitRemote) || !access.mayDispatchTo(project.WorkerID) {
 		http.Error(w, "the pass's read-only agent and checkout must still be active, online and yours to dispatch to", http.StatusConflict)
 		return
 	}
