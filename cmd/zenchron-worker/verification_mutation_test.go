@@ -259,3 +259,17 @@ func TestPrepareWorktreeRecoversInterruptedMutation(t *testing.T) {
 		t.Fatal("prepareWorktree() followed a journal outside the worktree")
 	}
 }
+
+// #1024: a changed Go file whose path the record cannot carry is classified and its record stays valid, in every mode;
+// it is no mutation site, since a mutant must name its file.
+func TestMutationGuardRecordStaysValidForLongPaths(t *testing.T) {
+	long := "auth/" + strings.Repeat("a", 100) + "/" + strings.Repeat("b", 100) + "/" + strings.Repeat("c", 100) + "/limit.go"
+	for _, mode := range []string{workerapi.MutationGuardOff, workerapi.MutationGuardRequired} {
+		fixture := newGuardFixture(t, map[string]string{long: guardCandidate})
+		_, risk, err := fixture.verify(context.Background(), mode, [][]string{{"true"}})
+		if err != nil || risk == nil || !risk.Valid() || len(risk.Mutants) != 0 ||
+			!slices.Equal(risk.Domains, []workerapi.RiskDomain{{Name: workerapi.RiskSecurity}}) {
+			t.Fatalf("%s: verify = %+v, %v; want a valid record with the security domain and no mutants", mode, risk, err)
+		}
+	}
+}

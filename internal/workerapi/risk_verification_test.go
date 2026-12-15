@@ -39,6 +39,20 @@ func TestClassifyChangeDomains(t *testing.T) {
 	}
 }
 
+// #1024: a changed path the record cannot carry (over-long, or with a backslash) still classifies the change, but is
+// left out of the evidence, so the record stays valid and the worker's result is never refused for it.
+func TestClassifyChangeKeepsUnrepresentablePathsOutOfEvidence(t *testing.T) {
+	long := "src/auth/" + strings.Repeat("deep/", 60) + "Login.java"
+	for name, file := range map[string]string{"300-byte path": long, "backslash": "cmd/auth\\login.go"} {
+		domains := ClassifyChange([]string{file}, nil)
+		risk := RiskVerification{Commit: testCommit, Domains: domains, Guard: GuardNotSelected, Reason: "off"}
+		if !slices.Equal(domains, []RiskDomain{{Name: RiskSecurity}}) || !risk.Valid() {
+			t.Errorf("%s: ClassifyChange() = %v, Valid() = %v; want security without a path, valid", name, domains,
+				risk.Valid())
+		}
+	}
+}
+
 func TestRiskVerificationValid(t *testing.T) {
 	valid := RiskVerification{Commit: testCommit, Domains: []RiskDomain{{RiskSecurity, "a/auth.go"}}, Guard: GuardKilled,
 		Reason: "killed 1 of 1", Mutants: []GuardMutant{{File: "a/auth.go", Line: 3, Killed: true}}}

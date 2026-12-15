@@ -160,7 +160,7 @@ func (guard *mutationGuard) sites(worktree string) ([]mutationSite, error) {
 			}
 		}
 	}) {
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || !filepath.IsLocal(name) {
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || !workerapi.ValidRiskPath(name) {
 			continue
 		}
 		source, readable := readRegularFile(root, name)

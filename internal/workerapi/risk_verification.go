@@ -83,14 +83,14 @@ func (risk RiskVerification) Valid() bool {
 	seen := map[string]bool{}
 	for _, domain := range risk.Domains {
 		if !slices.Contains(riskDomainOrder, domain.Name) || seen[domain.Name] ||
-			domain.Path != "" && !validRiskPath(domain.Path) {
+			domain.Path != "" && !ValidRiskPath(domain.Path) {
 			return false
 		}
 		seen[domain.Name] = true
 	}
 	killed, survived := 0, 0
 	for _, mutant := range risk.Mutants {
-		if !validRiskPath(mutant.File) || mutant.Line < 1 || mutant.Killed && mutant.TimedOut {
+		if !ValidRiskPath(mutant.File) || mutant.Line < 1 || mutant.Killed && mutant.TimedOut {
 			return false
 		}
 		if mutant.Killed {
@@ -112,7 +112,8 @@ func (risk RiskVerification) Valid() bool {
 	return false
 }
 
-func validRiskPath(name string) bool {
+// ValidRiskPath is a path a record can carry: inside the repository, at most 256 bytes, without a backslash.
+func ValidRiskPath(name string) bool {
 	return len(name) <= maxRiskPathSize && filepath.IsLocal(name) && !strings.ContainsRune(name, '\\')
 }
 
@@ -136,11 +137,15 @@ func tokenSet(words string) map[string]bool {
 
 // ClassifyChange names the risk domains of a change from its changed paths and the changed lines of its Go files
 // (#1024). It is pure and deterministic: the same change always yields the same domains, each with the first path, in
-// path order, that put it there.
+// path order, that put it there. A path the record cannot carry still classifies, but leaves its domain without a path.
 func ClassifyChange(files []string, changedGoLines map[string][]string) []RiskDomain {
 	first := map[string]string{}
 	mark := func(domain, name string) {
-		if _, found := first[domain]; !found {
+		if _, found := first[domain]; found {
+			return
+		}
+		first[domain] = ""
+		if ValidRiskPath(name) {
 			first[domain] = name
 		}
 	}
