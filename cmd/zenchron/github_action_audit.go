@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -12,8 +15,10 @@ import (
 // gitHubActionAuditFile is the append-only record of privileged GitHub actions, next to the control plane's state.
 const gitHubActionAuditFile = "github-actions.audit.jsonl"
 
-// Outcomes of an audited GitHub action. unknown means the request may have reached GitHub without an answer; an
-// unknown record with no later record for the same action is an interrupted publication to reconcile on GitHub.
+// Outcomes of an audited GitHub action. unknown means the request may have reached GitHub without an answer. For a
+// review, the unknown record written before the POST is its intent (operation_id) and is reconciled against GitHub's
+// reviews before anything else is published on that pull request (github_review_intents.go); for a merge, an unknown
+// record with no later record is an interrupted merge to check on GitHub.
 const (
 	gitHubActionSucceeded = "succeeded"
 	gitHubActionRefused   = "refused"
@@ -38,12 +43,20 @@ type gitHubActionAudit struct {
 	Outcome        string    `json:"outcome"`
 	ObjectID       string    `json:"object_id,omitempty"`
 	Reason         string    `json:"reason,omitempty"`
+	// OperationID names a review publication's intent and its receipt; refusals before the intent carry none.
+	OperationID string `json:"operation_id,omitempty"`
 }
 
-// appendGitHubActionAudit appends one record through the access audit's writer, which truncates a partial line.
+// appendGitHubActionAudit appends one record through the access audit's writer, which truncates a partial line. Appends
+// are serialized, since that truncation is to a size read before the write and reviews read the audit back as an outbox.
 func (registry *workerRegistry) appendGitHubActionAudit(record gitHubActionAudit) error {
 	if registry.actionAuditPath == "" {
 		return errors.New("the GitHub action audit has no file")
+	}
+	registry.actionAuditMu.Lock()
+	defer registry.actionAuditMu.Unlock()
+	if err := cutUnterminatedRecord(registry.actionAuditPath); err != nil {
+		return err
 	}
 	record.Time = time.Now().UTC()
 	line, err := json.Marshal(record)
@@ -55,6 +68,32 @@ func (registry *workerRegistry) appendGitHubActionAudit(record gitHubActionAudit
 		return err
 	}
 	return appendAuditEntry(file, registry.actionAuditPath, append(line, '\n'))
+}
+
+// cutUnterminatedRecord removes a record a crash left without its newline. It was never acted on, since every GitHub
+// action follows a completed append; left in place, the next record would be glued to it and both would be unreadable.
+func cutUnterminatedRecord(path string) error {
+	file, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || info.Size() == 0 {
+		return err
+	}
+	last := make([]byte, 1)
+	if _, err := file.ReadAt(last, info.Size()-1); err != nil || last[0] == '\n' {
+		return err
+	}
+	contents, err := io.ReadAll(file)
+	if err != nil {
+		return err
+	}
+	return os.Truncate(path, int64(bytes.LastIndexByte(contents, '\n')+1))
 }
 
 // gitHubActionActor names the identity an action was performed as, in an API answer.

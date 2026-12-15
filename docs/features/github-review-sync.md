@@ -54,33 +54,52 @@ sequenceDiagram
     UI->>API: POST PR review (COMMENT, REQUEST_CHANGES or APPROVE, head_sha = inspected head)
     API->>API: Validate repository, PR number, event, body, full head_sha
     API->>API: Bind review identity if configured, else engineering (legacy)
-    alt No signed-in operator, APPROVE without a review identity, or identity not configured
+    alt APPROVE without a signed-in operator, or identity not configured
         API-->>UI: 403, 409 or 503 refused and audited; nothing posted
     end
     API->>GH: Bound identity: actor login from the cached GET /app identity (or GET /user)
-    alt Review identity cannot be confirmed
+    alt Bound identity's actor cannot be read (legacy included)
         API-->>UI: 503; nothing sent through another identity
     end
+    API->>API: Take the review publication lock (at most 30 s)
     API->>GH: Bound identity: GET /pulls/{number} (current head and author)
     alt Current head differs from head_sha, or a producer/reviewer conflict
         API-->>UI: 409 refused and audited; nothing posted
     end
-    API->>API: Append unknown-outcome record to github-actions.audit.jsonl
-    API->>GH: Bound identity: POST /pulls/{number}/reviews (commit_id = head_sha)
+    opt Legacy binding and APPROVE
+        API->>API: Publish as COMMENT; approval_requirement in the answer and receipt
+    end
+    API->>API: loadReviewIntents for the pull request (unreadable audit: 503, nothing posted)
+    opt An intent is unresolved
+        API->>GH: GET /pulls/{number}/reviews once
+        API->>API: Match actor + head + operation marker; record a match on the run once, then write its receipt
+        alt Still unconfirmed (no match, intent under a minute old) or GitHub unreadable
+            API-->>UI: 409 or 502; nothing posted
+        end
+    end
+    alt Same decision already succeeded
+        API-->>UI: 200 status already_published; nothing posted or recorded
+    end
+    API->>API: Append intent (unknown + operation_id) to github-actions.audit.jsonl
+    API->>GH: Bound identity: POST /pulls/{number}/reviews (commit_id = head_sha, body + hidden marker)
     alt GitHub accepts the requested review event
         GH-->>API: Submitted review (published_as = event)
     else Legacy binding, REQUEST_CHANGES returns HTTP 422 and the publishing login authored the pull request
         API->>GH: POST /pulls/{number}/reviews (COMMENT, commit_id = head_sha)
         GH-->>API: Comment submitted (published_as = COMMENT)
-    else Any other failure
-        API-->>UI: 502 GitHub rejected the review
+    else GitHub answered 4xx
+        API-->>UI: 502 GitHub rejected the review (receipt failed)
+    else 5xx, timeout or lost connection
+        API-->>UI: 502 not confirmed (receipt unknown); resubmitting checks GitHub first
     end
-    API->>API: Append outcome record (succeeded, failed or unknown, review ID)
+    opt 2xx without a readable id
+        API->>GH: GET /pulls/{number}/reviews once to recover it
+    end
     opt PR branch maps to an agent run
         API->>API: Match run ID and project from isolated branch
         alt Run candidate commit_sha equals head_sha
-            API->>API: Persist dashboard review feedback on the run
-            opt Recorded, REQUEST_CHANGES published and GitHub returned its review id
+            API->>API: Persist dashboard review feedback on the run, unless its id was already imported from an echo
+            opt Recorded and GitHub's review id is known
                 API->>API: Remember the id in the same update (published_review_ids); its echo is never feedback
             end
             opt REQUEST_CHANGES and worker can accept another code pass
@@ -90,6 +109,7 @@ sequenceDiagram
             API->>API: Leave the run untouched (feedback_sync_error)
         end
     end
+    API->>API: Append the receipt (succeeded, review ID)
     API-->>UI: Submission, head_sha, published_as, published_by and run-sync status
     UI->>API: POST issue comment
     API->>API: Validate local client, repository, issue number, body, configured auth
@@ -129,8 +149,10 @@ without credentials. Private reads need repository read access. Creating pull re
 and submitting PR reviews need **Pull requests: write**. Posting issue comments and changing issue state needs **Issues:
 write** or **Pull requests: write** ([GitHub issue comments](https://docs.github.com/en/rest/issues/comments#create-an-issue-comment), [GitHub issues](https://docs.github.com/en/rest/issues/issues#update-an-issue)). The control plane can authenticate with a GitHub App installation configured by `ZENCHRON_GITHUB_APP_ID`, `ZENCHRON_GITHUB_INSTALLATION_ID`, and `ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH`. In the managed installation, `auth github-app configure` stores the App IDs and managed key path in the existing owner-only LaunchAgent plist and copies the PEM into an owner-only file outside release directories. Reinstall and self-update preserve the plist environment; the supervisor passes these settings only to the control plane. The control plane signs an RS256 JWT, mints an installation token, and caches the token until one minute before GitHub's one-hour expiry. A configured `ZENCHRON_GITHUB_TOKEN` takes precedence as a personal-token fallback. Authenticated check-run and commit-status reads require **Checks: read** and **Commit statuses: read**. **Actions: read** is optional and enables authenticated GitHub Actions history in Reports. The worker uses workstation Git credentials to push and never receives GitHub API credentials. The dashboard
 never receives them either. The review body is limited to 1,000 bytes, and only `COMMENT`, `REQUEST_CHANGES` and
-`APPROVE` events are accepted. `APPROVE` is published only through a configured review identity; the dashboard does not
-offer it yet.
+`APPROVE` events are accepted. `APPROVE` is published as an approval only through a configured review identity; the
+legacy binding publishes it as a `COMMENT` with `approval_requirement` in the answer. The dashboard does not offer it yet.
+Each publication is an audited intent reconciled with GitHub's reviews before any retry, so one decision is never
+published twice (see the review outbox in [GitHub identities](github-identities.md)).
 
 Reviews are published as the review identity when any review setting is configured, and never through another identity
 when it fails: an identity that cannot be confirmed answers HTTP 503 and nothing is sent. Without a review identity,
@@ -183,8 +205,8 @@ feedback, never satisfy the human approval gate and never clear a pending human 
 reports; their change requests still block a merge (#68, #198). A change request Zenchron itself published, also
 through a personal token, is recognized by the review id GitHub returned (`published_review_ids` on the run), never by
 author or body: its webhook echo and its sync-reviews listing are never a second feedback entry or a second pass, and an
-earlier human review is still imported (#68 D1). An echo arriving before the id is stored, or a publication whose id was
-not readable, is still admitted once (#1017 B10). The id is stored only with the recorded feedback, so a publication
+earlier human review is still imported (#68 D1). An echo arriving before the id is stored is still admitted once, under a
+personal token, and the recording then skips it, so it is never a second entry or pass (#1017); a publication whose id was not readable gets it from one listing of the reviews. The id is stored only with the recorded feedback, so a publication
 whose recording failed is still imported once by the echo or a sync. Approve is not offered in Live Reviews; it shows the
 control disabled and states the reason. Issue comments are submitted as top-level comments
 authored as the configured App or personal-token owner.
@@ -201,7 +223,8 @@ local-client/auth/event validation, including the self-authored 422-to-comment f
 `TestReviewPublication*`, `TestLegacyEngineeringReviewBindingNeverApproves`, `TestRuntimeActorReviewsAreNeverAdmittedAsFeedback`,
 `TestAppApprovalDoesNotSatisfyHumanApproval` and `TestReviewAppApproveTextCreatesNoRemediation` cover identity binding,
 refusals, the audit and self-feedback refusal. `TestOwnPublishedChangeRequestEchoIsNotSecondFeedback` and
-`TestSyncReviewsSkipsOwnPublishedReview` cover the own-publication echo in personal-token mode. `TestReviewGitHubPullRequestBindsExactHead` checks `commit_id`, the 409 with no POST on a moved head, and the 400 for a
+`TestSyncReviewsSkipsOwnPublishedReview` cover the own-publication echo in personal-token mode. `TestReviewIntent*`
+cover the publication outbox: timeouts, 5xx, unreadable ids, duplicate ticks, head changes, crash and restart. `TestReviewGitHubPullRequestBindsExactHead` checks `commit_id`, the 409 with no POST on a moved head, and the 400 for a
 missing or short `head_sha`; `TestReviewGitHubPullRequestReportsSelfChangeRequestAsComment` checks that the fallback
 applies only to the publishing login's own pull request and is reported as `published_as`;
 `TestReviewFeedbackAdmitsOnlyTheReviewedHead` checks that run feedback is admitted only on the reviewed head. It

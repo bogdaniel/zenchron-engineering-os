@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -44,6 +45,9 @@ type deliveryHarness struct {
 	lastPullBody   string
 	reviews        string
 	issueComments  []string
+	// reviewPosts counts published reviews; reviewPostID is the id GitHub answers with (publishedReviewID when 0).
+	reviewPosts  int
+	reviewPostID int64
 	// duringPullCreate, when set, runs while GitHub is answering a pull-request creation.
 	duringPullCreate func()
 }
@@ -159,7 +163,8 @@ func (harness *deliveryHarness) serveGitHub(w http.ResponseWriter, r *http.Reque
 		_, _ = io.WriteString(w, harness.reviews)
 	case r.Method == http.MethodPost && r.URL.Path == fmt.Sprintf("%s/pulls/%d/reviews", repository, harness.pullNumber):
 		// GitHub answers a published review with its id; publishedReviewID is the one a later echo carries.
-		_, _ = fmt.Fprintf(w, `{"id":%d}`, publishedReviewID)
+		harness.reviewPosts++
+		_, _ = fmt.Fprintf(w, `{"id":%d}`, cmp.Or(harness.reviewPostID, publishedReviewID))
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, repository+"/commits/") && strings.HasSuffix(r.URL.Path, "/check-runs"):
 		harness.checkHead = strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, repository+"/commits/"), "/check-runs")
 		_, _ = fmt.Fprintf(w, `{"check_runs":[{"id":1,"name":"go","status":"completed","conclusion":"success","head_sha":%q}]}`, harness.checkHead)

@@ -30,11 +30,14 @@ flowchart LR
   Worker -->|key paths denied to the sandbox| Sandbox[provider sandbox]
   Reviews[Reviews page: reviewsView.ts] -->|POST /api/v1/projects/ID/pull-requests/N/reviews with head_sha, signed-in operator for APPROVE| Publish[github_review_publication.go]
   Publish -->|review role configured| ReviewApp[githubReview: actor from cached GET /app]
-  Publish -->|review role unconfigured: COMMENT or REQUEST_CHANGES only| Legacy[github: engineering legacy binding]
-  Publish -->|APPROVE without session or review App, unavailable identity, moved head, conflict| Refused[403, 409 or 503, nothing sent]
+  Publish -->|review role unconfigured; APPROVE sent as COMMENT with approval_requirement| Legacy[github: engineering legacy binding]
+  Publish -->|APPROVE without session, unreadable actor, moved head, conflict, unconfirmed earlier intent, unreadable audit| Refused[403, 409, 502 or 503, nothing sent]
   ReviewApp -->|POST /repos/O/R/pulls/N/reviews commit_id = head_sha| GitHub[(GitHub)]
   Legacy -->|POST /repos/O/R/pulls/N/reviews commit_id = head_sha| GitHub
-  Publish -->|unknown before the POST, then the outcome, refusals too| Audit[(github-actions.audit.jsonl)]
+  Publish -->|under one bounded lock: loadReviewIntents, then intent unknown + operation_id before the POST, receipt after| Audit[(github-actions.audit.jsonl)]
+  Publish -->|unresolved intent: GET /repos/O/R/pulls/N/reviews once, match actor + head + marker| GitHub
+  Sync[POST /api/v1/agent-runs/ID/sync-reviews] -->|settlePublishedReviews with the reviews it read and GET /repos/O/R/pulls/N live head| Audit
+  Publish -->|settled or published review: recordReview once by review id, skipped when its echo was imported; earlier head: ids remembered only| Runs[(agent-runs.json)]
   Webhook[POST /api/v1/github/webhook, sync-reviews, merge, PR status] -->|runtimeActors: every configured App actor| Actors[github_runtime_actors.go]
   Actors -->|own identity: never feedback or human approval| Admission[admitPullRequestReview, applyReviewCommentEvent, syncReviews, humanReviewStage, currentHumanApproval]
   MergeUI[Reviews page: Merge to protected branch] -->|POST /api/v1/projects/ID/pull-requests/N/merge with head_sha, as_delegate optional, signed-in operator| Merge[github_merge.go, github_merge_identity.go]
@@ -111,7 +114,11 @@ flowchart LR
   - The binding is decided from configuration, never on failure. With any review setting present it is the review
     identity; otherwise it is the engineering identity, shown as `engineering (legacy)`.
   - A review identity that cannot be confirmed answers 503, and nothing is sent through another identity.
-  - `APPROVE` is published only through a configured review identity. The legacy binding refuses it with 409.
+  - `APPROVE` is published as an approval only through a configured review identity. The legacy binding publishes it
+    as a `COMMENT` and answers `published_as: "COMMENT"` with `approval_requirement` "approval by the configured
+    review GitHub App is still required"; the receipt's `reason` names it too (#1017).
+  - The publishing account must be readable under every binding, legacy included: a review whose author is unknown
+    could not be matched on GitHub after an unknown outcome, so an unreadable actor answers 503 and nothing is sent.
   - A signed-in operator is required only for `APPROVE`, because the producer/reviewer conflict check needs to know who
     approves; a sessionless approval gets 403 and the refusal is audited. `COMMENT` and `REQUEST_CHANGES` without a
     session behave as before identities were bound (a missing token still answers 503) and are audited with an empty
@@ -153,12 +160,41 @@ flowchart LR
   verified on its installation (an unknown permission refuses, since merges never fall back), and engineering's
   Contents: Read and write is no longer required. Without one, the engineering preflight is unchanged.
 - Audit: `github-actions.audit.jsonl` in the control plane's data directory is append-only (0600), written through the
-  access audit's writer. Each record has `time`, `actor` (the signed-in operator, empty for a sessionless review), `role`, `app_id`,
-  `actor_login`, `installation_id`, `operation`, `repository`, `number`, `candidate_sha`, `authorization`,
-  `outcome` (`succeeded`, `refused`, `failed` or `unknown`), `object_id` (GitHub's review ID) and `reason`. It never
-  holds a token, JWT, key path, review body or GitHub response body. An `unknown` record is written before the POST; if
-  it cannot be written, nothing is published. An `unknown` record with no later record is an interrupted publication to
-  check on GitHub. A memory-only control plane has no audit file and publishes no review.
+  access audit's writer. Appends are serialized; a record a crash left without its newline was never acted on and is cut
+  before the next append. Each record has `time`, `actor` (the signed-in operator, empty for a sessionless review),
+  `role`, `app_id`, `actor_login`, `installation_id`, `operation`, `repository`, `number`, `candidate_sha`,
+  `authorization`, `outcome` (`succeeded`, `refused`, `failed` or `unknown`), `object_id` (GitHub's review ID),
+  `reason` and, for a review publication's intent and receipts, `operation_id`. It never holds a token, JWT, key
+  path, review body or GitHub response body. A memory-only control plane has no audit file and publishes no review.
+- Review outbox (#1017 B03, `github_review_intents.go`):
+  - The `unknown` record written before the POST is the publication's intent. Its `operation_id` is derived from the
+    repository, pull request, exact head, actor login, operator, requested event and text (identifiers case-folded, the
+    text never). The receipt is the next record with that `operation_id`; refusals carry none.
+  - The posted body ends with a hidden `<!-- zenchron-operation: ID -->` marker. A GitHub review matches an intent
+    only when GitHub names the intent's actor login and exact head and the body carries the marker; the marker alone
+    never matches. Imported review text has the marker removed.
+  - Publication is serialized by one lock, waited on for at most 30 seconds. Under it the pull request's head is read,
+    the audit's intents for that pull request are loaded, and any unresolved intent is reconciled with one listing of
+    its reviews (30-second budget) before anything is sent:
+    - a match settles it as `succeeded` (several matches name every id in the reason), records it on the run once and
+      remembers every id, then writes the receipt;
+    - no match settles it as `failed` only when the intent is at least one minute older than the listing (the client
+      timeout is 10 seconds); until then the request answers 409 "not confirmed on GitHub yet" and nothing is sent.
+  - The same decision already `succeeded` answers 200 `status: "already_published"` with nothing sent or recorded.
+    Since the text is part of the decision, an operator cannot post the identical event and text on the same head
+    twice through Zenchron (for example a second `COMMENT` "LGTM"); changing the text or the head is a new decision.
+  - An answered 4xx is `failed`. A 5xx, timeout or lost connection is `unknown` and answers 502 "Submit it again in
+    a minute: GitHub is checked first". A 2xx without a readable id recovers it from one listing.
+  - Feedback is recorded before the receipt, and recording is idempotent by review id, so a crash in between records
+    nothing twice. An intent settled after the head moved is never recorded or queued on the new head; its ids are only
+    remembered, so its echo is not imported as feedback there. A review whose echo was already imported as feedback
+    (personal token, echo before settlement) is not recorded again and queues no second pass.
+  - `sync-reviews` settles the pull request's intents with the reviews it already read and the pull request's live head
+    (one more read, only when an intent is unresolved), so a review published before a
+    crash reaches its run without another submission.
+  - An unreadable or malformed audit answers 503 and nothing is published. Repair: stop the control plane, check the
+    pull request's reviews on GitHub, move the malformed line out of `github-actions.audit.jsonl` into a separate
+    file, and restart. An intent whose line was removed is no longer reconciled.
 - Self-feedback: reviews and inline comments by any configured App identity's actor are refused as feedback in
   `admitPullRequestReview` (webhook and sync), `applyReviewCommentEvent`, `syncReviews`, all three
   `humanReviewStage` checks and `hasCurrentApproval`, on top of `author_association`. A bot approval never counts as
@@ -170,17 +206,26 @@ flowchart LR
   `published_review_ids` (newest 20) in the same update that records the feedback, and that id is never admitted
   again: the webhook and both sync paths skip it by id, never by author or body, and it never moves
   `imported_review_id`, so an earlier human review is still admitted. The review stage treats it as handled feedback. Limits:
-  - An echo handled before the id is stored (between GitHub's answer and the run update), or a publication whose id
-    GitHub did not return readably (timeout, 5xx, unreadable answer, or the legacy 422 fallback after a first POST
-    that landed), is admitted once, as before (#1017 B10).
+  - An echo handled before the id is stored (between GitHub's answer and the run update) is admitted once, as before
+    (attributed to the token's owner); the later recording or settlement then skips it, so it is one entry and one pass.
+    Correlating that echo with the unresolved intent to refuse it is not built. A publication without a readable id
+    gets it from the outbox's reconciliation; only when that listing
+    fails too does its echo stay unrecognized.
   - If recording fails (publication in progress, security hold, full history), the response carries
     `feedback_sync_error` and the id is not stored either; once the run accepts feedback again, the echo or a later
     sync imports the review once, attributed to the publishing account. One pass, never two.
   - The import rechecks the id under the run lock, so a sync or webhook snapshot taken before the id was stored does
     not admit the echo once the id is stored.
-  - Approvals and comment reviews are not remembered; their echoes stay observations as before.
+  - Since #1017 the ids of comment and approval reviews are remembered too, so recording is idempotent by id.
 - Not yet built:
-  - Automated verdict publication with an outbox and reconciliation (#1017, S5).
+  - Automated verdict publication, internal finding and decision IDs, inline locations and a durable internal review
+    disposition separate from the GitHub event (#1017; needs #1022/#1041 admitted findings).
+  - Settling intents from the webhook or a startup sweep; only the next publication or sync-reviews settles them.
+  - Refusing a personal-token echo by correlating it with an unresolved intent (actor, head, marker).
+  - Residual duplicate window: an intent with no matching review one minute after it was written is settled `failed`
+    on one listing, and the next submission posts again; a review GitHub creates or lists later than that is then on
+    the pull request twice.
+  - Reconciling an `unknown` governed merge the same way.
   - Live Reviews does not offer `APPROVE`; only the API accepts it.
   - Branch pushes still use the worker's own Git credentials.
 
@@ -194,8 +239,9 @@ These owner decisions are applied as stated:
    Governed and delegated merges apply the same rule to the integration role.
 2. `APPROVE` is only ever published through a configured review identity, never through the engineering or legacy
    binding, never on a pull request the review actor authored, and never without a signed-in operator. Comments and
-   change requests need no session, so existing callers keep working.
-3. Automated verdict publication with an outbox and reconciliation (#1017 S5) is out of scope.
+   change requests need no session, so existing callers keep working. Since #1017's second-audit refinement, a legacy
+   `APPROVE` is published as a truthful `COMMENT` with the approval requirement visible, instead of being refused.
+3. Automated verdict publication (#1017 S5) is out of scope. The operator publication outbox is in scope (#1017 B03).
 
 Interpretation made here: "a run whose producer is the requesting reviewer" is read as the signed-in operator who
 started the run or authorized publishing its candidate head. That operator may still comment or request changes, which
@@ -247,6 +293,11 @@ directory (`confidentialRoots`).
   files; keep a backup of the data directory before upgrading. `github-actions.audit.jsonl` is not read by the control
   plane and needs nothing.
 - The merge endpoint now needs the GitHub action audit file: a memory-only control plane merges nothing.
+- #1017 outbox: `operation_id` is additive; records written before it have none and are never reconciled (check them
+  on GitHub as before). The control plane now reads the audit back before each review publication and each
+  sync-reviews. An older binary never reads the audit and ignores the field, so a rollback only loses deduplication.
+  Published review bodies gain the hidden marker. A legacy binding whose `GET /user` fails now refuses (503) instead of
+  publishing without a known author, and a legacy `APPROVE` is published as `COMMENT` instead of answering 409.
 - `published_review_ids` on a run is additive. After the first dashboard change request under this version, an older
   binary refuses `agent-runs.json` (`DisallowUnknownFields`); rolling back means restoring the pre-upgrade backup, as
   above.
@@ -281,6 +332,14 @@ directory (`confidentialRoots`).
   review stage during and after remediation, and the load-time bounds of `published_review_ids` (#68 D1).
   `TestFailedRecordingOfOwnChangeRequestLeavesSyncAsFeedbackRoute` covers a publication whose recording fails: no id is
   stored and a later sync imports the review.
+- `go test ./cmd/zenchron -run 'TestReviewIntent|TestGitHubPullRequestReview422ExplainsProviderRejection' -count=1`
+  covers the outbox against a deterministic fake GitHub: a timeout after GitHub created the review (reconciled, not
+  republished), a timeout without one (409 inside the window, then published once), a 5xx after creation (unknown, not
+  republished), an unreadable 2xx (id recovered), duplicate ticks sequential and concurrent, the same text as another
+  event or case being another decision, a head change (earlier intent settled, never posted or recorded on the new head,
+  its echo not imported), crash before and after the write with a restart, a crash remnant, a corrupt audit, the marker
+  alone or on another head never correlating, several matches, a legacy actor that cannot be read, and the intent's
+  identity fields. The legacy `APPROVE` as `COMMENT` is covered by `TestLegacyEngineeringReviewBindingNeverApproves`.
 - `go test ./cmd/zenchron -run 'TestMerge|TestStaleApprovalCannotAuthorizeChangedCandidate|TestDispatchPreflightUsesMergeBoundIdentity|TestGitHubPullRequestMergeRequiresCurrentGovernedState|TestDelegatedMerge|TestOperatorMergeDeliversTheObjective' -count=1`
   covers:
   - merges through the integration identity only, with no engineering repository request, and the 503 with no merge

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -104,6 +105,9 @@ func TestListGitHubIssuesDoesNotReturnPartialResultsWhenPageFails(t *testing.T) 
 }
 
 func TestGitHubIssuesAndPullRequestsUseRemoteAndKeepDistinct(t *testing.T) {
+	// #1017: the posted body is the operator's text followed by its operation marker.
+	operationMarkedBody := regexp.MustCompile(`^Please fix the retry behavior\.\n\n<!-- zenchron-operation: [0-9a-f]{32} -->$`)
+	reviewReads := 0
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer test-token" || r.Header.Get("X-GitHub-Api-Version") != "2022-11-28" {
 			t.Errorf("GitHub request headers/query = %#v / %s", r.Header, r.URL.RawQuery)
@@ -163,6 +167,12 @@ func TestGitHubIssuesAndPullRequestsUseRemoteAndKeepDistinct(t *testing.T) {
 		case "/user":
 			_, _ = w.Write([]byte(`{"login":"zenchron-bot"}`))
 		case "/repos/acme/platform/pulls/12/reviews":
+			if r.Method == http.MethodGet {
+				// #1017: an accepted review whose ID is unreadable is looked up once in the review list.
+				reviewReads++
+				w.Write([]byte(`[]`))
+				break
+			}
 			if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
 				t.Errorf("review request method/content type = %s / %q", r.Method, r.Header.Get("Content-Type"))
 			}
@@ -172,7 +182,7 @@ func TestGitHubIssuesAndPullRequestsUseRemoteAndKeepDistinct(t *testing.T) {
 				Event    string `json:"event"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&review); err != nil || review.CommitID != testPullRequestHead ||
-				review.Body != "Please fix the retry behavior." || review.Event != "REQUEST_CHANGES" {
+				!operationMarkedBody.MatchString(review.Body) || review.Event != "REQUEST_CHANGES" {
 				t.Errorf("submitted review = %#v, decode error %v", review, err)
 			}
 			w.WriteHeader(http.StatusOK)
@@ -302,6 +312,9 @@ func TestGitHubIssuesAndPullRequestsUseRemoteAndKeepDistinct(t *testing.T) {
 		t.Fatalf("pull request review returned HTTP %d", response.StatusCode)
 	}
 	response.Body.Close()
+	if reviewReads != 1 {
+		t.Fatalf("review list reads after an unreadable accepted review = %d, want 1", reviewReads)
+	}
 }
 
 func TestGitHubIssueCommentRequiresLoopbackTokenAndValidBody(t *testing.T) {
@@ -649,6 +662,10 @@ func TestGitHubReviewFeedbackReturnsToAgentRun(t *testing.T) {
 func TestGitHubPullRequestReview422ExplainsProviderRejection(t *testing.T) {
 	t.Setenv("ZENCHRON_GITHUB_TOKEN", "test-token")
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/user" {
+			_, _ = w.Write([]byte(`{"login":"zenchron-bot"}`))
+			return
+		}
 		if r.Method == http.MethodGet {
 			_, _ = w.Write([]byte(`{"number":23,"user":{"login":"maya"},"head":{"sha":"` + testPullRequestHead + `"}}`))
 			return

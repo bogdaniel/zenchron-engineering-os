@@ -195,8 +195,9 @@ func TestReviewPublicationUsesReviewIdentityWithoutFallback(t *testing.T) {
 	}
 }
 
-// Without a review identity, comments and change requests keep the visible, audited legacy engineering binding, and
-// APPROVE is refused because only a configured review identity approves.
+// Without a review identity, comments and change requests keep the visible, audited legacy engineering binding, and an
+// APPROVE is published truthfully as a COMMENT with the approval still required named, because only a configured
+// review identity approves (#1017).
 func TestLegacyEngineeringReviewBindingNeverApproves(t *testing.T) {
 	engineering := newEngineering()
 	engineering.author = "maya"
@@ -206,16 +207,26 @@ func TestLegacyEngineeringReviewBindingNeverApproves(t *testing.T) {
 		!strings.Contains(response.Body.String(), `"actor_login":"maya-operator"`) {
 		t.Fatalf("legacy comment = %d %s", response.Code, response.Body.String())
 	}
-	response = publishReview(t, registry, "maya", "APPROVE")
-	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "configured review GitHub App") {
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/projects/"+testProjectID+"/pull-requests/23/reviews",
+		strings.NewReader(`{"body":"Ship it.","event":"APPROVE","head_sha":"`+testPullRequestHead+`"}`))
+	request.RemoteAddr = "127.0.0.1:12345"
+	request = withRequestAccess(request, requestAccess{user: "maya"})
+	request.Header.Set("Content-Type", "application/json")
+	request.SetPathValue("id", testProjectID)
+	request.SetPathValue("number", "23")
+	response = httptest.NewRecorder()
+	registry.reviewGitHubPullRequest(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"published_as":"COMMENT"`) ||
+		!strings.Contains(response.Body.String(), `"approval_requirement":"approval by the configured review GitHub App is still required"`) {
 		t.Fatalf("legacy approval = %d %s", response.Code, response.Body.String())
 	}
-	if len(engineering.reviews) != 1 || engineering.reviews[0]["event"] != "COMMENT" {
+	if len(engineering.reviews) != 2 || engineering.reviews[0]["event"] != "COMMENT" || engineering.reviews[1]["event"] != "COMMENT" {
 		t.Fatalf("engineering reviews = %#v", engineering.reviews)
 	}
 	records, _ := readGitHubActionAudit(t, registry)
-	if len(records) != 3 || records[1].Role != legacyEngineeringBinding || records[1].Outcome != gitHubActionSucceeded ||
-		records[2].Operation != "pull_request_review:APPROVE" || records[2].Outcome != gitHubActionRefused {
+	if len(records) != 4 || records[1].Role != legacyEngineeringBinding || records[1].Outcome != gitHubActionSucceeded ||
+		records[3].Operation != "pull_request_review:COMMENT" || records[3].Outcome != gitHubActionSucceeded ||
+		!strings.Contains(records[3].Reason, "approval by the configured review GitHub App is still required") {
 		t.Fatalf("legacy audit = %#v", records)
 	}
 }
