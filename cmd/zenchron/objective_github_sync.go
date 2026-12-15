@@ -97,14 +97,25 @@ func (client gitHubClient) updateIssueText(ctx context.Context, owner, repositor
 // writes the work item's current title and description back to the issue.
 func (store *objectiveStore) resolveGitHubIssueText(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Keep       string `json:"keep"`
-		AsDelegate string `json:"as_delegate"`
+		Keep                string  `json:"keep"`
+		AsDelegate          string  `json:"as_delegate"`
+		ExpectedRevision    *int    `json:"expected_revision,omitempty"`
+		ExpectedGitHubTitle *string `json:"expected_github_title,omitempty"`
+		ExpectedGitHubBody  *string `json:"expected_github_body,omitempty"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
 	}
 	if input.Keep != "github" && input.Keep != "zenchron" {
 		http.Error(w, `keep must be "github" or "zenchron"`, http.StatusBadRequest)
+		return
+	}
+	if (input.ExpectedGitHubTitle == nil) != (input.ExpectedGitHubBody == nil) {
+		http.Error(w, "expected_github_title and expected_github_body must be supplied together", http.StatusBadRequest)
+		return
+	}
+	if input.ExpectedRevision != nil && *input.ExpectedRevision < 1 {
+		http.Error(w, "expected_revision must be positive", http.StatusBadRequest)
 		return
 	}
 	if strings.TrimSpace(cmp.Or(input.AsDelegate, r.URL.Query().Get("as_delegate"))) != "" || !localOrAuthorizedClient(r) {
@@ -129,6 +140,10 @@ func (store *objectiveStore) resolveGitHubIssueText(w http.ResponseWriter, r *ht
 		http.Error(w, "GitHub's text was never compared for this link; adopt it first, then edit the work item", http.StatusConflict)
 		return
 	}
+	if input.ExpectedRevision != nil && item.Revision != *input.ExpectedRevision {
+		http.Error(w, "the work item changed since the conflict was shown; review the new version and decide again", http.StatusConflict)
+		return
+	}
 	owner, repository, _ := strings.Cut(link.Repository, "/")
 	client := store.runs.registry.github
 	issue, err := client.issue(r.Context(), owner, repository, link.Number)
@@ -136,9 +151,13 @@ func (store *objectiveStore) resolveGitHubIssueText(w http.ResponseWriter, r *ht
 		http.Error(w, "GitHub did not answer; the conflict is kept", http.StatusBadGateway)
 		return
 	}
-	// The person decided on the text they were shown; a newer edit on GitHub is shown first, never adopted or
-	// overwritten unseen.
-	if link.SyncState == issueTextConflict && (issue.Title != link.GitHubTitle || issue.Body != link.GitHubBody) {
+	// The person decided on the text they were shown; a newer edit on GitHub (including one another tab already
+	// refreshed into the shared link) is shown first, never adopted or overwritten unseen (#942).
+	expectedTitle, expectedBody := link.GitHubTitle, link.GitHubBody
+	if input.ExpectedGitHubTitle != nil {
+		expectedTitle, expectedBody = *input.ExpectedGitHubTitle, *input.ExpectedGitHubBody
+	}
+	if link.SyncState == issueTextConflict && (issue.Title != expectedTitle || issue.Body != expectedBody) {
 		if _, status, err := store.updateIssueLink(id, link.Number, func(current *gitHubIssueLink) {
 			current.observe(issue, time.Now().UTC())
 		}); err != nil {
@@ -146,6 +165,10 @@ func (store *objectiveStore) resolveGitHubIssueText(w http.ResponseWriter, r *ht
 			return
 		}
 		http.Error(w, "the GitHub issue changed again since it was shown; review the new text and decide again", http.StatusConflict)
+		return
+	}
+	if current, ok := store.get(id); !ok || (input.ExpectedRevision != nil && current.Revision != *input.ExpectedRevision) || current.Revision != item.Revision {
+		http.Error(w, "the work item changed since the conflict was shown; review the new version and decide again", http.StatusConflict)
 		return
 	}
 	if input.Keep == "zenchron" {
