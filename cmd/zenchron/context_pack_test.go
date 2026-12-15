@@ -8,7 +8,7 @@ import (
 // runContextText is the compiled context of run; a failure to compile fails the test.
 func (store *workGraphStore) runContextText(t *testing.T, run agentRun) string {
 	t.Helper()
-	text, _, err := store.runContext(run)
+	text, _, err := store.runContext(run, false)
 	if err != nil {
 		t.Fatalf("compile context: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestContextPackReuseAndInvalidation(t *testing.T) {
 	run := agentRun{GraphID: harness.graph().ID, UnitKey: "api"}
 	pack := func() contextPackRecord {
 		t.Helper()
-		_, record, err := graphs.runContext(run)
+		_, record, err := graphs.runContext(run, false)
 		if err != nil {
 			t.Fatal(err)
 		}

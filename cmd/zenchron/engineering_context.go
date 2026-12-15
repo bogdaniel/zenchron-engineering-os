@@ -66,13 +66,14 @@ func (store *workGraphStore) earlierFindings(graph *workGraph, productID string,
 	var failures []error
 	legacyReads, skipped := 0, 0
 	reindexed := map[string]archivedGraph{}
+	epoch := store.withdrawalEpoch()
 	for _, id := range store.archivedByRepository[graph.Repository] {
 		entry := store.archived[id]
 		if _, live := store.graphs[id]; live || id == graph.ID || !finishedGraph(entry.Status) || !ofThisProduct(entry.ObjectiveID) {
 			continue
 		}
-		if entry.FindingsIndexed {
-			add(id, entry.Findings)
+		if entry.FindingsIndexed && !entry.withdrawalsUnknown() {
+			add(id, entry.teachableFindings(epoch))
 			continue
 		}
 		if legacyReads == maxLegacyFindingReads {
@@ -85,8 +86,8 @@ func (store *workGraphStore) earlierFindings(graph *workGraph, productID string,
 			failures = append(failures, err)
 			continue
 		}
-		add(id, other.findings(files))
 		reindexed[id] = other.archiveEntry()
+		add(id, reindexed[id].teachableFindings(epoch))
 	}
 	store.reindexArchivedLocked(reindexed)
 	unreadable := ""

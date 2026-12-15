@@ -17,9 +17,11 @@ const (
 	contextProductContext       = "product_context"
 	contextObjectiveDescription = "objective_description"
 	contextUpstreamHandoffs     = "upstream_handoffs"
+	contextReviewLessons        = "review_lessons"
 )
 
-var excludableContextClasses = []string{contextObjectiveDescription, contextProductContext, contextUpstreamHandoffs}
+var excludableContextClasses = []string{contextObjectiveDescription, contextProductContext, contextUpstreamHandoffs,
+	contextReviewLessons}
 
 // contextPolicy is a versioned, content-addressed, operator-owned rule for context selection. It grants no authority,
 // and editing it affects only new plan revisions: plans freeze the version they were proposed with.
@@ -85,7 +87,7 @@ func (policy *contextPolicy) withholds(class string) bool {
 }
 
 const contextPolicyFieldsError = "a context policy needs a name of at most 100 bytes and may exclude only " +
-	"objective_description, product_context and upstream_handoffs"
+	"objective_description, product_context, upstream_handoffs and review_lessons"
 
 func (store *agentProfileStore) listContextPolicies(w http.ResponseWriter, _ *http.Request) {
 	store.mu.RLock()

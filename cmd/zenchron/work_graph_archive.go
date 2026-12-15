@@ -34,8 +34,33 @@ type archivedGraph struct {
 	RecoversGraphID string `json:"recovers_graph_id,omitempty"`
 	// FindingsIndexed marks an entry recorded with its findings; an entry from before this field is read from its
 	// record when a producer's context needs its findings.
-	FindingsIndexed bool             `json:"findings_indexed,omitempty"`
-	Findings        []indexedFinding `json:"findings,omitempty"`
+	FindingsIndexed bool `json:"findings_indexed,omitempty"`
+	// WithdrawalsExcluded marks an entry indexed without withdrawn review comments (#1031).
+	WithdrawalsExcluded bool `json:"withdrawals_excluded,omitempty"`
+	// WithdrawalsEpoch is its record's (#1031). Its inline comment findings teach only while that epoch is current.
+	WithdrawalsEpoch string           `json:"withdrawals_epoch,omitempty"`
+	Findings         []indexedFinding `json:"findings,omitempty"`
+}
+
+// teachableFindings are the entry's findings that may teach while epoch is the withdrawal-tracking epoch. Unless the
+// entry proves its withdrawals (#1031), its GitHub inline comment findings, the only ones their author can withdraw,
+// teach nothing: an entry indexed before withdrawn review comments were left out may still carry one, and a record of
+// an earlier epoch may have lost a withdrawal while an older binary ran.
+func (entry archivedGraph) teachableFindings(epoch string) []indexedFinding {
+	if entry.WithdrawalsExcluded && epoch != "" && entry.WithdrawalsEpoch == epoch {
+		return entry.Findings
+	}
+	return slices.DeleteFunc(slices.Clone(entry.Findings), func(finding indexedFinding) bool {
+		return inlineCommentFinding(finding.Title)
+	})
+}
+
+// withdrawalsUnknown reports whether the entry was indexed before withdrawn review comments were left out and carries
+// an inline comment finding that may have been withdrawn, so it is worth indexing again from its record.
+func (entry archivedGraph) withdrawalsUnknown() bool {
+	return !entry.WithdrawalsExcluded && slices.ContainsFunc(entry.Findings, func(finding indexedFinding) bool {
+		return inlineCommentFinding(finding.Title)
+	})
 }
 
 // indexedFinding is what a producer's engineering context shows of a finding, recorded at archive time so a claim
@@ -52,11 +77,12 @@ type indexedFinding struct {
 // reviews routinely report more.
 const maxIndexedFindings = 50
 
-// findings lists the graph's findings, newest first; on files only, when files is given.
+// findings lists the graph's findings, newest first; on files only, when files is given. A review comment its author
+// withdrew is no finding: it teaches no lesson and is no earlier finding (#1031).
 func (graph *workGraph) findings(files []string) []indexedFinding {
 	var found []indexedFinding
 	for index, message := range graph.Messages {
-		if message.Type != messageFinding || (files != nil && !slices.Contains(files, message.File)) {
+		if message.Type != messageFinding || message.ReviewCommentWithdrawn || (files != nil && !slices.Contains(files, message.File)) {
 			continue
 		}
 		found = append(found, indexedFinding{File: message.File, Title: promptLine(message.Title, maxContextTitleSize),
@@ -66,10 +92,11 @@ func (graph *workGraph) findings(files []string) []indexedFinding {
 	return found
 }
 
-// archiveEntry is the index entry a graph is archived with.
+// archiveEntry is the index entry of a graph, live or read from its archived record. Every binary records withdrawals
+// on live graphs; an archived record proves them only in its WithdrawalsEpoch, which the entry keeps.
 func (graph *workGraph) archiveEntry() archivedGraph {
 	entry := graph.summary()
-	entry.FindingsIndexed = true
+	entry.FindingsIndexed, entry.WithdrawalsExcluded, entry.WithdrawalsEpoch = true, true, graph.WithdrawalsEpoch
 	entry.Findings = graph.findings(nil)
 	entry.Findings = entry.Findings[:min(len(entry.Findings), maxIndexedFindings)]
 	return entry
@@ -85,6 +112,15 @@ func (graph *workGraph) summary() archivedGraph {
 		}
 	}
 	return entry
+}
+
+// withdrawalEpoch is the current withdrawal-tracking epoch (#1031); empty, so nothing archived proves its withdrawals,
+// for a store without runs.
+func (store *workGraphStore) withdrawalEpoch() string {
+	if store.runs == nil {
+		return ""
+	}
+	return store.runs.deliveries.withdrawalEpoch()
 }
 
 func (store *workGraphStore) graphArchiveIndexPath() string {
@@ -243,8 +279,11 @@ func (store *workGraphStore) archiveFinishedLocked() (int, error) {
 	}
 	slices.Sort(ids)
 	entries := make(map[string]archivedGraph, len(ids))
+	epoch := store.withdrawalEpoch()
 	for _, id := range ids {
-		graph := store.graphs[id]
+		record := *store.graphs[id]
+		record.WithdrawalsEpoch = epoch
+		graph := &record
 		if err := store.writeArchivedLocked(id+".json", graph); err != nil {
 			return 0, fmt.Errorf("archive work graph %s: %w", id, err)
 		}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -432,5 +433,50 @@ func TestWebhookFollowUpRunsOnlyWhileTheRunCreatorKeepsAccess(t *testing.T) {
 	harness.server.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusUnauthorized {
 		t.Errorf("GET on the webhook path returned HTTP %d", recorder.Code)
+	}
+}
+
+// #1031: the deliveries file carries the withdrawal-tracking epoch as its last id. It stays within the limit a binary
+// from before the marker loads, survives restarts and remembering, and a full file from such a binary gives up its
+// oldest delivery for it.
+func TestWebhookDeliveriesKeepTheEpochMarkerWithinTheOlderLimit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agent-runs.json.deliveries")
+	type olderShape struct {
+		Version int      `json:"version"`
+		IDs     []string `json:"ids"`
+	}
+	full := olderShape{Version: stateFileVersion}
+	for index := range maxRememberedDeliveries {
+		full.IDs = append(full.IDs, fmt.Sprintf("delivery-%d", index))
+	}
+	if err := writeStateFile(path, full); err != nil {
+		t.Fatal(err)
+	}
+	saved := func() []string {
+		var state olderShape
+		if _, err := loadStateFile(path, &state); err != nil || len(state.IDs) > maxRememberedDeliveries {
+			t.Fatalf("the deliveries file does not load in the older shape: %d ids, %v", len(state.IDs), err)
+		}
+		return state.IDs
+	}
+	deliveries, err := openWebhookDeliveries(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	epoch := deliveries.withdrawalEpoch()
+	ids := saved()
+	if epoch == "" || ids[len(ids)-1] != withdrawalEpochPrefix+epoch || deliveries.seen("delivery-0") ||
+		!deliveries.seen(fmt.Sprintf("delivery-%d", maxRememberedDeliveries-1)) {
+		t.Fatalf("epoch %q, last saved id %q", epoch, ids[len(ids)-1])
+	}
+	if err := deliveries.remember("delivery-new"); err != nil {
+		t.Fatal(err)
+	}
+	if ids := saved(); ids[len(ids)-1] != withdrawalEpochPrefix+epoch || ids[len(ids)-2] != "delivery-new" {
+		t.Fatalf("remembering moved the epoch marker: %q", ids[len(ids)-2:])
+	}
+	reopened, err := openWebhookDeliveries(path)
+	if err != nil || reopened.withdrawalEpoch() != epoch || !reopened.seen("delivery-new") {
+		t.Fatalf("a restart changed the epoch or forgot a delivery: %v", err)
 	}
 }

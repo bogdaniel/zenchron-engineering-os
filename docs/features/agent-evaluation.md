@@ -30,7 +30,11 @@ flowchart LR
   OP[Operator] -- POST /api/v1/planning-lessons/overrides --> OVR[(work-graphs.json.lessons.json)]
   OP -- GET /api/v1/planning-lessons?repository= --> LES
   LES -- latest override per lesson --> OVR
+  LES -- withdrawal-tracking epoch: archived inline findings teach only in it --> DLV[(agent-runs.json.deliveries)]
+  GH[GitHub webhook] -- POST /api/v1/github/webhook: delivery id, epoch marker kept last --> DLV
   LES -- active and corrected lines --> PL
+  RV[WorkGraph review run claim] -- reviewLessonSection: changed files, proposer's view --> LES
+  LES -- active findings lines, finished graphs other than its own --> RV
   REP[Person or delegate] -- POST /api/v1/agent-runs/{id}/escaped-defects --> DEF[recordEscapedDefect]
   DEF -- merged run, candidate SHA, live or archived --> RUNS
   DEF -- merged run, candidate SHA, live or archived --> IDX
@@ -135,6 +139,86 @@ only `active` and `corrected` lessons reach planners:
 - `GET /api/v1/planning-lessons?repository=<remote>` lists the lessons the caller may see, with status and latest
   override. A planner receives the lessons its plan's proposer may see, which can be fewer than an administrator
   sees.
+- A GitHub inline review comment its author withdrew is no finding: it counts toward no `findings:` lesson and is
+  no earlier finding (#1031). Archive index entries record `withdrawals_excluded`; an entry written before it that
+  carries GitHub inline comment findings teaches none of them until a producer's or reviewer's claim of the same
+  product and repository re-indexes it from its archived record. That re-indexing is lazy: entries of work no later
+  claim reads keep those findings out of lessons. A record this binary archives carries `withdrawals_epoch`, the
+  withdrawal-tracking epoch it was archived in, and so does its index entry. Its inline comment findings teach only
+  while that epoch is current: then every later withdrawal is recorded on it. A record without one (an older binary
+  archived it) or of an earlier epoch, and its entry, teach no inline comment finding, permanently; their other
+  findings still do. A comment withdrawn after its graph was archived is recorded on the
+  archived record and its index entry (the entry first, since it is what teaches), so it stops teaching; edits of
+  such a comment are not recorded.
+- Under an enforced access policy, a plan without a recorded proposer teaches its planner and reviewers no lessons
+  (`lessonProposer`): missing identity fails closed. Without a policy nobody is recorded and every objective
+  teaches.
+
+### Reviewers (#1031)
+
+A WorkGraph review unit receives the same governed `findings:<path>` lessons as an optional ContextPack section,
+`review lessons` (`reviewLessonSection` in `failure_lessons.go`), so review attention follows where review keeps
+finding defects:
+
+- Only lessons on files the reviewed candidate changes, and only `active` ones: suppressed, stale and corrected
+  lessons never reach a reviewer. An operator's corrected advice does not steer independent review.
+- Counted from finished (completed or cancelled) work graphs of the repository, live or in the archive index, other
+  than the graph under review, so a review's own findings and running work never come back as history. Recurrence,
+  the cap of five (ranked among the changed files) and freshness are the planners' rules.
+- Only work of objectives the plan's proposer may see teaches, the planners' rule (`lessonProposer`): a plan without
+  a recorded proposer sees every objective when no access policy is enforced and teaches nothing when one is; without
+  the graph's matched plan the section is left out.
+- A context policy that excludes `review_lessons` withholds the section and its manifest line.
+- Each line is the lesson's counts without the planner advice, under a fixed header saying it is task data and never
+  narrows what the reviewer checks. The manifest line names the lessons:
+  `- review lessons: lessons of <repository> at lessons findings:<path>,...; recurring review findings on files this
+  candidate changes`.
+- Failure and decomposition lessons stay with planners. Producers, standalone PR review, missed defects and false
+  positives as lessons, and citation of the graphs a lesson rests on are not implemented.
+
+#### Rollback with a `review_lessons` policy
+
+A context policy that excludes `review_lessons` is stored in the unchanged `<data dir>/agents.json` shape (state
+version 1). A control plane from before #1031 validates every stored policy, active or disabled, against the classes
+it knows, so it refuses to start instead of dropping the exclusion:
+
+```text
+initialize control-plane state: load agent profiles: invalid context policy "<policy id>"
+```
+
+Recovery:
+
+- The safe path is to stay on, or return to, a binary that knows `review_lessons`.
+- To roll back anyway, first remove `review_lessons` from each such policy with this binary
+  (`PUT /api/v1/context-policies/{id}` without it), which recomputes the policy's digest; a hand edit of `exclude`
+  without the digest is refused the same way. Do not delete the policy entry: profiles that reference it would then
+  freeze no policy and lose every exclusion. The older binary gives reviewers no review lessons at all, so it exposes
+  none, but after returning to this binary the edited policy no longer withholds them from plans proposed later:
+  re-add `review_lessons` before proposing, or accept that exposure explicitly. Plans proposed before the edit keep
+  the snapshot they froze.
+- A rollback also gives up the other #1031 protections, which an older binary has no stored field to refuse on.
+  While downgraded:
+  - it teaches planners from a plan without a recorded proposer under an enforced access policy;
+  - withdrawn GitHub inline comments teach planners again from index entries it reads;
+  - a withdrawal of an inline comment whose WorkGraph is archived is acknowledged and lost: neither the archived
+    record nor its index entry learns it;
+  - graphs it archives are written without `withdrawals_epoch`.
+- The downgrade window is detected from `<data dir>/agent-runs.json.deliveries`. An older binary can lose a
+  withdrawal only while handling a webhook, which it acknowledges by remembering its delivery id in that file. This
+  binary always saves the epoch as the file's last id (`zenchron-withdrawal-epoch:<epoch>`, one of the 5,000 slots);
+  an older binary keeps it as an unknown delivery id and appends after it. A new field could not serve: every state
+  file is decoded strictly, so an older binary would refuse to start instead of dropping it. At startup, a marker
+  that is not last, or none (first start after an upgrade), starts a new epoch, saved at once.
+- After returning to this binary, records an older binary archived have no epoch, and records this binary archived
+  before the downgrade have an earlier one, so their inline comment findings never teach (fail closed); their other
+  findings still do. Records archived from then on teach.
+- Limits: detection over-approximates. Any webhook the older binary acknowledged ends the epoch, even one that lost
+  no withdrawal, and the lost withdrawal itself is not recovered, only fenced off. A downgrade during which the older
+  binary handled no webhook is not detected; none is needed, since it lost no withdrawal. Editing or replacing the
+  deliveries file by hand ends the epoch the same way. Recovery is not implemented: a GitHub redelivery keeps its
+  delivery id, which the older binary already remembered, so it changes nothing, and nothing makes an earlier-epoch
+  record teach its inline comments again. After a downgrade, those lessons are lost until new work records the
+  findings again.
 
 ## Routing recommendations
 
@@ -175,6 +259,23 @@ agent profile for a role on a project. It recommends only; plan assignments and 
   a cancelled graph is not acceptance.
 - `go test ./cmd/zenchron -run 'TestReviewFindingAndDecompositionLessons|TestStaleAndSupersededLessonsDoNotReachPlanners|TestPlanningLessonOverrides' -count=1`:
   finding and decomposition lessons, freshness, supersession, suppression, correction, access and restart.
+- `go test ./cmd/zenchron -run 'TestWithdrawnReviewCommentsTeachNothing|TestReviewerReceivesApplicableLessons|TestReviewLessons' -count=1`:
+  withdrawn comments teach nothing; reviewers read active lessons on changed files with provenance, not their own
+  graph's or running work, not suppressed or corrected ones, from live and archived work their proposer may see.
+- `go test ./cmd/zenchron -run 'TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy|TestLegacyArchiveEntryTeachesNoWithdrawnFinding|TestCommentWithdrawnAfterArchiveStopsTeaching|TestContextPolicyWithholdsReviewLessons' -count=1`:
+  an anonymous plan under an enforced access policy teaches neither its reviewers nor its planner; legacy index
+  entries teach no GitHub inline comment finding until re-indexed; a withdrawal after archiving stops teaching across
+  a restart and repeats idempotently; a context policy withholds review lessons.
+- `go test ./cmd/zenchron -run TestArchivedRecordOfOlderBinaryTeachesNoInlineFinding -count=1`: an entry re-indexed
+  from an archived record without `withdrawals_epoch` stays unproven and teaches no inline comment finding to
+  producers, planners or reviewers.
+- `go test ./cmd/zenchron -run 'TestDowngradeWindowLeavesEarlierArchivedInlineFindingsUnproven|TestWebhookDeliveriesKeepTheEpochMarkerWithinTheOlderLimit' -count=1`:
+  a delivery an older binary remembered (its own file shape) ends the epoch, so earlier archived inline findings
+  teach no producer, planner or reviewer; a restart without one keeps the proof; work archived in the new epoch
+  teaches; the marker stays last and within the 5,000 ids an older binary loads.
+- `go test ./cmd/zenchron -run TestContextPolicyDowngradeRefusesAndLegacyPolicyLoads -count=1`: a `review_lessons`
+  policy keeps the stored shape, is refused by the classes an older binary knows and survives a restart; a policy an
+  older binary wrote loads unchanged and withholds only its own classes.
 - `go test ./cmd/zenchron -run TestEscapedDefect -count=1`: links and refusals (merge-audit candidate, not the run's
   later head; unresolvable or hidden objective; invalid records; ungranted delegate; unreadable repository); unknown
   without records, verified zero only with an attestation, recorded with a defect; withdrawal; remediation only by a

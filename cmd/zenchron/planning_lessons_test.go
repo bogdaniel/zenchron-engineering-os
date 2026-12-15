@@ -43,6 +43,29 @@ func TestReviewFindingAndDecompositionLessons(t *testing.T) {
 	}
 }
 
+// #1031: a review comment its author withdrew on GitHub teaches no lesson, is no earlier finding and is not served as
+// engineering knowledge, while the comment that stands still counts.
+func TestWithdrawnReviewCommentsTeachNothing(t *testing.T) {
+	now := time.Now().UTC()
+	graph := func(id string, withdrawn bool) *workGraph {
+		return &workGraph{ID: id, Status: graphCompleted, Messages: []graphMessage{{Type: messageFinding, From: "check",
+			Title: "Cart total drifts in " + id, File: "cart.go", CreatedAt: now, ReviewCommentWithdrawn: withdrawn}}}
+	}
+	standing, withdrawn := graph("standing", false), graph("withdrawn", true)
+	if lessons := findingLessons([]archivedGraph{standing.archiveEntry(), withdrawn.archiveEntry()}); len(lessons) != 0 {
+		t.Fatalf("a withdrawn comment counted toward a lesson: %+v", lessons)
+	}
+	if found := withdrawn.findings([]string{"cart.go"}); len(found) != 0 {
+		t.Fatalf("a withdrawn comment is an earlier finding: %+v", found)
+	}
+	var knowledge engineeringKnowledge
+	knowledge.addGraph(withdrawn)
+	knowledge.addGraph(standing)
+	if len(knowledge.Findings) != 1 || knowledge.Findings[0].GraphID != "standing" {
+		t.Fatalf("engineering knowledge serves a withdrawn comment: %+v", knowledge.Findings)
+	}
+}
+
 // #822: a lesson whose latest occurrence is past the freshness window is stale, and one the failing role has since
 // succeeded at supersedingSuccesses times is superseded; neither reaches a planner.
 func TestStaleAndSupersededLessonsDoNotReachPlanners(t *testing.T) {
