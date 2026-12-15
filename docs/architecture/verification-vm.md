@@ -26,9 +26,11 @@ as the shop scenario's `TestShopperJourney` can run without reaching the host, t
 - **Inputs.** A tar on the read-only input disk, written by the worker and capped at 1 GiB: `manifest.json`
   (commands, run, commit, nonce, host time, and the repository's environment; written first), `candidate/` (`git
   archive` of the exact commit verification's Git copy names as HEAD: the committed candidate, or the authorized
-  publication commit), `candidate/.git`, `gomodcache/` and `npm-cache/` (the project's existing offline npm cache,
-  when there is one). Nothing else: no home directory, checkout, the worker's `.git`, credentials, sockets, keychain
-  or Docker socket.
+  publication commit; taken from the candidate's own Git directory with the repository's `export-ignore` and
+  `export-subst` rules off and without the worker's global or system Git configuration, so it is the committed tree
+  as a checkout with the candidate's own `text`/`eol`/`ident` attributes produces it, #972), `candidate/.git`,
+  `gomodcache/` and `npm-cache/` (the project's existing offline npm cache, when there is one). Nothing else: no
+  home directory, checkout, the worker's `.git`, credentials, sockets, keychain or Docker socket.
 - **Candidate Git (#868, image 3).** `candidate/.git` is a fresh repository built on the host with plumbing only
   (`rev-list --objects --no-walk`, `pack-objects`, `index-pack`; no fetch, no upload-pack, hooks disabled). It holds
   the candidate commit, its tree and blobs, shallow at that commit, on one branch named `candidate`. It has no
