@@ -70,6 +70,15 @@ func (registry *workerRegistry) mergePrerequisites(ctx context.Context, owner, r
 		if state.MergedAt == nil {
 			return nil, fmt.Sprintf("prerequisite %s's pull request #%d is not merged", strconv.Quote(waiting.item.Title), number), http.StatusConflict
 		}
+		// Merged elsewhere, such as into a side or stack branch, its change is not on the base this candidate merges into.
+		base := waiting.opener.BaseBranch
+		if sameRepository(waiting.opener.Repository, run.Repository) {
+			base = run.BaseBranch
+		}
+		if base == "" || state.Base.Ref != base {
+			return nil, fmt.Sprintf("prerequisite %s's pull request #%d was merged into %s, not %s", strconv.Quote(waiting.item.Title),
+				number, cmp.Or(state.Base.Ref, "no branch"), cmp.Or(base, "a known base")), http.StatusConflict
+		}
 		met = append(met, mergePrerequisite{ItemID: waiting.item.ID, PullRequestURL: waiting.opener.PullRequestURL})
 	}
 	return met, "", 0

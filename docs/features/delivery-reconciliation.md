@@ -12,7 +12,7 @@ flowchart LR
   Merge -->|gates: review, verification, exact-head CI, approval or delegation| Prereq[pull_request_prerequisites.go]
   Prereq -->|"depends_on of the item and its ancestors, with descendants: completed"| Objectives
   Prereq -->|current-scope graph and the run that opened its pull request| Graphs
-  Prereq -->|"GET /repos/{owner}/{repo}/pulls/{n} in the prerequisite's repository: merged_at"| GitHubRead[GitHub pull request API]
+  Prereq -->|"GET /repos/{owner}/{repo}/pulls/{n} in the prerequisite's repository: merged_at, base.ref"| GitHubRead[GitHub pull request API]
   Prereq -->|"base = candidate base; every prerequisite met, or 409/502 and nothing merged"| GitHub[GitHub merge API]
   GitHub -->|merge commit| Record[recordGovernedMerge]
   Record -->|merge_audit on the published run| Runs[(agent-runs.json)]
@@ -49,10 +49,15 @@ flowchart LR
   `work-graphs.json` and `agent-runs.json`; there is no separate edge store, so they survive a restart and follow
   edits. Each item must exist and be `completed`. It is met when it records a governed `delivery`, or when Zenchron
   published no pull request for it in its current scope (graphs planned at or after its last scope change), which is
-  a person's completion. Otherwise its pull request, read from its own repository, must be merged on GitHub; a merge
-  made directly on GitHub satisfies it.
+  a person's completion. Otherwise its pull request, read from its own repository, must be merged on GitHub into the
+  candidate's base branch (in the candidate's repository) or into the base Zenchron published it against (in another
+  repository); a merge made directly on GitHub satisfies it. A prerequisite pull request retargeted to a side or stack
+  branch and merged there refuses, since its change is not on the candidate's base.
+- Policy: the prerequisite's merged head is not compared with the head Zenchron published for it. Commits pushed to
+  the prerequisite pull request before a person merged it still satisfy the gate, as AGENTS.md §13.1 only requires the
+  predecessor to be merged; that pull request's own review and CI gates on GitHub govern those commits.
 - Refusals name the prerequisite and return 409 with nothing merged: not completed, missing, pull request not merged
-  (closed included), two different pull requests in the item's current scope, or a work graph or run that cannot be
+  (closed included) or merged into another branch, two different pull requests in the item's current scope, or a work graph or run that cannot be
   read. A GitHub read error returns 502. More than 50 unrecorded prerequisite pull requests refuse instead of reading.
 - A Zenchron pull request whose GitHub base is not its candidate's base branch is refused on both paths: Zenchron does
   not merge a stacked or retargeted candidate it never verified on that branch. A merge of a Zenchron pull request
@@ -74,7 +79,8 @@ flowchart LR
   is audited and delivers; a merge recorded before an interruption is delivered by the next reconciliation; a merge of
   a graph planned before the last scope change does not deliver.
 - `go test ./cmd/zenchron -run 'TestMergeRefuses|TestMergeWaits|TestStacked|TestPrerequisite' -count=1`: both paths
-  refuse until every prerequisite is completed and merged (its pull request read from its own repository), refuse
+  refuse until every prerequisite is completed and merged into the right base (its pull request read from its own
+  repository; one merged into a side branch refuses), refuse
   unreadable, open-descendant and ancestor prerequisites, merge a three-item stack in order, still refuse after a
   restart, and refuse a retargeted Zenchron pull request; a met merge records `merge_audit.prerequisites`.
 - `cd dashboard && npm run test:e2e -- e2e/requirement-coverage.spec.ts`: an item completed by hand shows "Not

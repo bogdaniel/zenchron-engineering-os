@@ -11,7 +11,7 @@ import (
 
 // prerequisiteGitHub serves pull request 23 of acme/platform, the published candidate, eligible for an operator and a
 // delegated merge, plus every prerequisite pull request in pulls ("merged", "open" or "error") by path, and counts
-// merges.
+// merges. A "merged" pull request was merged into main, a "merged-side" one into scratch/side.
 type prerequisiteGitHub struct {
 	base   string
 	pulls  map[string]string
@@ -24,8 +24,10 @@ func (provider *prerequisiteGitHub) ServeHTTP(w http.ResponseWriter, r *http.Req
 		switch state {
 		case "error":
 			http.Error(w, "unavailable", http.StatusInternalServerError)
-		case "merged":
-			_, _ = fmt.Fprintf(w, `{"number":31,"state":"closed","merged_at":"2026-12-14T10:00:00Z","head":{"sha":"%s"}}`, commit(8))
+		case "merged", "merged-side":
+			base := map[string]string{"merged": "main", "merged-side": "scratch/side"}[state]
+			_, _ = fmt.Fprintf(w, `{"number":31,"state":"closed","merged_at":"2026-12-14T10:00:00Z","head":{"sha":"%s"},"base":{"ref":"%s"}}`,
+				commit(8), base)
 		default:
 			_, _ = fmt.Fprintf(w, `{"number":31,"state":"open","head":{"sha":"%s"}}`, commit(8))
 		}
@@ -156,7 +158,9 @@ func TestMergeRefusesUntilEveryPrerequisiteIsMerged(t *testing.T) {
 			"completed by a person, no PR":  {status: "completed", code: http.StatusOK},
 			"completed with its PR open":    {status: "completed", published: true, pull: "open", code: http.StatusConflict, reason: "pull request #31 is not merged"},
 			"completed with its PR merged":  {status: "completed", published: true, pull: "merged", code: http.StatusOK},
-			"its PR state unavailable":      {status: "completed", published: true, pull: "error", code: http.StatusBadGateway, reason: "nothing was merged"},
+			"its PR merged into a side branch": {status: "completed", published: true, pull: "merged-side", code: http.StatusConflict,
+				reason: "pull request #31 was merged into scratch/side, not main"},
+			"its PR state unavailable": {status: "completed", published: true, pull: "error", code: http.StatusBadGateway, reason: "nothing was merged"},
 		} {
 			harness, run, _ := publishedCandidate(t, false)
 			repository := ""
@@ -264,6 +268,7 @@ func TestStackedPullRequestsMergeInOrder(t *testing.T) {
 	}{
 		{"in_progress", "open", http.StatusConflict, `prerequisite "Middle" is not completed`},
 		{"completed", "open", http.StatusConflict, "pull request #31 is not merged"},
+		{"completed", "merged-side", http.StatusConflict, "pull request #31 was merged into scratch/side, not main"},
 		{"completed", "merged", http.StatusOK, ""},
 	} {
 		setStatus(harness, middle, want.middleStatus)
