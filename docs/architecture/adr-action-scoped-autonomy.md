@@ -13,6 +13,24 @@ preconditions are hard-coded in `delegated_merge.go`"; gap "Autonomy and risk se
 note: that document's row `A03` (`:42`) is the intake of PRs no run published, a different item from this issue's
 "M3.1 A03"; this ADR is the authority item and is referred to as #1014.
 
+### Existing owners reconciled
+
+- **#176 (independent PR review role, open).** Owns review execution and GitHub review actions. This ADR only scopes
+  who may publish them: today COMMENT / REQUEST_CHANGES by a local or signed-in person (`github.go:563-597`); a delegate
+  path is the proposed C4 field `publish_reviews`.
+- **#844 (dependency-aware merge policy, closed).** Delivered as reviewer policy in `AGENTS.md` §13.1 (commit
+  `3e1c8360`), not as runtime enforcement; `m3.1-reconciliation.md:87` records that dependent PRs are not ordered.
+  Delegated merge does not read it; ordering stays with #1043.
+- **#198 (human review clearance, open).** Preserved: a trusted change request on the current head keeps the PR
+  awaiting a person, and only a later trusted APPROVED on the exact head yields `fresh_approval_received`
+  (`agent_run_issues.go:139-174`). Zenchron cannot satisfy that today because it never publishes APPROVE
+  (`github.go:594-596`); COMMENT_ONLY keeps it so.
+- **#232 (feedback disposition, open).** Preserved: the webhook turns only a trusted `changes_requested` review with a
+  body into remediation feedback (`github_webhook.go:658`, `:664`), so approval text never queues a repair. Both #198
+  and #232 select reviews by GitHub association only (`github_delivery.go:51-53`); neither checks whether the reviewer
+  is the identity Zenchron published with. Whether an echo of Zenchron's own REQUEST_CHANGES is imported as human
+  feedback was not probed; the proposed rule is that it never is.
+
 ## Decision (proposed)
 
 1. **Authority is granted per action, never per trust level.** The action matrix below is the contract. L1–L4 are only
@@ -64,9 +82,9 @@ flowchart LR
 | Merge: PR not published by Zenchron | no | no | no | no | Refused for delegates (`delegated_merge.go:266-267`); a person needs a trusted approval on the head (`github_merge.go:165`, `:256-263`) |
 | Post-merge trust (trusted main) | no | no | no | no | GitHub: signed commit, required checks, merged PR into main (`github_update.go:84-87`, `:134`, `:146-151`) |
 | Adoption (successor release) | no | no | no | no | `managed_runtime.go:241-317`; reads no grant, but see below |
-| Policy edit | no | no | no | no | Last editor or admin (`engineering_policy.go:222-226`); delegate declaration not refused (C2) |
+| Policy edit | no | no | no | no | Last editor or admin **only under an access policy** (`engineering_policy.go:223-226`; `access.owns` is true for everyone when access is not enforced, `access.go:205-206`). No `localOrAuthorizedClient` gate (`engineering_policy.go:199-228`), and without sign-in the version is stored with an empty `UpdatedBy` (`:228`). Delegate declaration not refused (C2). See point 4 |
 | Grant edit (delivery, product and objective plan delegation) | no | no | no | no | Local or signed-in person (`delivery_delegation.go:57`, `plan_delegation.go:59`, objective at `:140-147`); delegate declaration not refused (C2) |
-| Workflow edit | no | no | no | no | Creator or admin (`workflows.go:285`) |
+| Workflow edit | no | no | no | no | Creator or admin **only under an access policy** (`workflows.go:285`, open when unenforced per `access.go:205-206`). No `localOrAuthorizedClient` gate (`workflows.go:252-307`); without sign-in `CreatedBy` is empty (`:228`). Delegate declaration not refused (C2) |
 | Workflow use | via plan delegation | yes | yes | yes | `planDelegation.WorkflowIDs` (`plan_delegation.go:26`, `:191`), IDs not versions |
 | Workflow schedule (advance backlog) | no | opt-in | opt-in | opt-in | `planDelegation.AdvanceBacklog` (`plan_delegation.go:35-39`) |
 | Decision resolution | no | no | no | no | Person only, delegate refused: `run_decision.go:70`, `orchestration_api.go:271` |
@@ -116,17 +134,24 @@ COMMENT. That is a different contract from COMMENT_ONLY; see decision C5.
    `ZENCHRON_UPDATE_REPOSITORY`, defaulting to `bogdaniel/zenchron-engineering-os` (`managed_runtime.go:70-73`), and only
    in managed mode. Unmanaged runs (`./dev.sh`) have no such value, and forks or the legacy repository name differ.
    Any enforcement of C1 first needs one source of truth the control plane can read, refusing when it is unknown.
-3. **Governance edits ignore a delegate declaration.** PUT/DELETE delivery-delegation, product and objective plan
-   delegation, engineering policy and workflows do not refuse `as_delegate`, unlike `run_decision.go:70`. An honest
-   delegate in the operator's session can widen its own grant or change policy and is recorded as the person. Refusing
-   the declaration stops only honest delegates; a caller that omits it is indistinguishable from the person until #1039.
-4. **A candidate may reach the control plane as the local person (plausible, not probed).** With authentication not
-   configured, a loopback caller is a person (`github.go:332-338`); mutating `/api/v1/` requests need only an
-   `Origin` matching the loopback host (`auth.go:115-120`, `system_update.go:129-141`), which a non-browser process can
-   send. Seatbelt verification allows the network except named sockets (`cmd/zenchron-worker/verification_sandbox.go:83`,
-   `:111-119`), and `docs/architecture/verification-vm.md:8` records that Seatbelt cannot isolate loopback. A
-   candidate's verification command could then call the policy or grant endpoints as "local operator". The verification
-   VM, where a repository selects it, has no host network. Next step: probe from inside the Seatbelt sandbox.
+3. **Governance edits ignore a delegate declaration in the query.** PUT/DELETE delivery-delegation, product and
+   objective plan delegation, engineering policy and workflows do not read `?as_delegate=`, unlike `run_decision.go:70`,
+   so a declaration there passes silently. A declaration in the request body is already refused with 400, but only by
+   accident on PUT: `decodeJSONBody` disallows unknown fields (`workflows.go:371`) and none of these input types
+   declares `as_delegate` (`delivery_delegation.go:75`, `plan_delegation.go:77`, `engineering_policy.go:201`,
+   `workflows.go:260`). An honest delegate that uses the query form can widen its own grant or change policy and is
+   recorded as the person. Refusing the declaration stops only honest delegates; a caller that omits it is
+   indistinguishable from the person until #1039.
+4. **A candidate may reach the control plane as the local person (plausible, not probed).** Without an access policy,
+   policy and workflow edits have no ownership check (`access.go:205-206`) and do not call `localOrAuthorizedClient`
+   (`engineering_policy.go:199-228`, `workflows.go:252-307`), so today policy edit is weaker than grant edit, which at
+   least requires a loopback caller. With authentication not configured, a loopback caller is a person
+   (`github.go:332-338`); mutating `/api/v1/` requests need only an `Origin` matching the loopback host
+   (`auth.go:115-120`, `system_update.go:129-141`), which a non-browser process can send. Seatbelt verification allows
+   the network except named sockets (`cmd/zenchron-worker/verification_sandbox.go:83`, `:111-119`), and
+   `docs/architecture/verification-vm.md:8` records that Seatbelt cannot isolate loopback. A candidate's verification
+   command could then call the policy or grant endpoints as "local operator". The verification VM, where a repository
+   selects it, has no host network. Next step: probe from inside the Seatbelt sandbox.
 5. **"Exact-head CI" for delegated merge is not GitHub's required checks.** `strictCIPassed` requires every reported
    check finished and at least one success (`delegated_merge.go:358-376`); it does not read branch rules. GitHub still
    enforces its own rules on the merge call. This matters if L4 is ever granted.
@@ -144,8 +169,9 @@ no autonomous merge of Zenchron itself as a non-goal. Today that holds only by g
   independent different-vendor review, an integration App distinct from engineering, and adoption gated separately
   (for example on who merged), since today merge implies adoption. Recommendation: A. Default until decided: B.
 - **C2. Governance edits.** Refuse any delegate declaration on the grant, plan-delegation, policy and workflow edits, as
-  `run_decision.go:70` does. Recommendation: yes; it closes the honest-delegate path only. Point 4 needs its own probe
-  and fix (authentication or VM verification), owned with #1039.
+  `run_decision.go:70` does, deliberately for both the `?as_delegate=` query and the body field, with a test for each
+  form (today only the body form is refused, by accident; point 3). Recommendation: yes; it closes the honest-delegate
+  path only. Point 4 needs its own probe and fix (authentication or VM verification), owned with #1039.
 - **C3. Risk and category.** Who assigns them: the plan declares, a person confirms, unknown is high. Needed before any
   E04 risk setting or C1(C).
 - **C4. Grant shape.** Additive `omitempty` fields on the existing `product.delivery_delegation` and `planDelegation`
@@ -165,7 +191,9 @@ no autonomous merge of Zenchron itself as a non-goal. Today that holds only by g
 | Delegated merge replaces only the human approval | Implemented | `TestDelegatedMergeCheckRefusesUntilEveryRequirementHolds`, `TestDelegatedMergeThroughTheEndpointIsAudited` |
 | Adoption only from protected, green, merged trusted main | Implemented | `github_update_test.go:27`, `:78`, `:304` |
 | A tightened policy fails approval closed | Implemented | `engineering_policy_test.go:13` |
-| Workflow edit by a non-creator refused (access enforced) | Implemented | `workflows_test.go:92-95` |
+| Workflow edit by a non-creator refused (access enforced only) | Implemented | `workflows_test.go:92-95` |
+| Policy edit by another user refused (access enforced only) | Implemented | `TestEngineeringPolicyEditRefusesAnotherUserUnderAccessPolicy` (`engineering_policy_test.go`) |
+| Policy and workflow edits need an owner without an access policy | **Does not hold** | Outstanding (point 4) |
 | Decisions are never resolved by a delegate | Implemented | `objective_decomposition_decision_test.go:127`, `story_discovery_decision_test.go:121` |
 | A merge grant cannot cause adoption of Zenchron itself | **Does not hold** | Outstanding (C1) |
 | Grant and policy edits refuse a delegate declaration | **Does not hold** | Outstanding (C2) |
