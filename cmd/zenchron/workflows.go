@@ -287,6 +287,11 @@ func (store *workflowStore) save(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "only the workflow's creator or an administrator can change it", http.StatusForbidden)
 		return
 	}
+	if err := store.recordRevisionLocked(item); err != nil {
+		store.mu.Unlock()
+		http.Error(w, "could not record workflow revision history", http.StatusInternalServerError)
+		return
+	}
 	previous := item
 	item.Name = input.Name
 	item.Description = input.Description
