@@ -658,7 +658,7 @@ func (registry *workerRegistry) reviewGitHubPullRequest(w http.ResponseWriter, r
 		return
 	}
 	run, status, message := registry.runs.recordReview(
-		accessFor(r), runID, r.PathValue("id"), input.Body, input.Event == "REQUEST_CHANGES", false,
+		accessFor(r), runID, r.PathValue("id"), input.HeadSHA, input.Body, input.Event == "REQUEST_CHANGES", false,
 	)
 	if status == 0 {
 		result.AgentRunLinked = true

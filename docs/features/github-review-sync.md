@@ -67,9 +67,13 @@ sequenceDiagram
     end
     opt PR branch maps to an agent run
         API->>API: Match run ID and project from isolated branch
-        API->>API: Persist dashboard review feedback on the run
-        opt REQUEST_CHANGES and worker can accept another code pass
-            API->>API: Requeue the same run and branch
+        alt Run candidate commit_sha equals head_sha
+            API->>API: Persist dashboard review feedback on the run
+            opt REQUEST_CHANGES and worker can accept another code pass
+                API->>API: Requeue the same run and branch
+            end
+        else Run candidate moved or is unknown
+            API->>API: Leave the run untouched (feedback_sync_error)
         end
     end
     API-->>UI: Submission, head_sha, published_as and run-sync status
@@ -127,7 +131,10 @@ Submitting an issue comment, changing issue state, or submitting a PR review is 
 `application/json`; this is a local-preview guard, not user authentication. GitHub records comments and reviews under
 the configured App or token actor; the current preview has no user identity or actor audit and must not be network-exposed. A worker push or PR creation failure keeps
 the local diff available and is shown on the branch review. When a review is submitted from the dashboard for a
-Zenchron-created PR, the control plane matches its isolated branch to the originating run and persists the comment.
+Zenchron-created PR, the control plane matches its isolated branch to the originating run and persists the comment,
+but only while the run's candidate commit is the reviewed `head_sha`. A run whose candidate moved on, or is unknown, is
+left untouched: no comment is stored and nothing is requeued, and the response reports `feedback_sync_error` beside the
+review GitHub already recorded on the reviewed head.
 `REQUEST_CHANGES` requeues that same run and branch when the worker is online with the profile's coding CLI ready, the profile has write permission,
 and has attempts remaining. If the worker cannot accept another pass, the feedback is still stored and the dashboard
 reports that no run was queued. GitHub refuses `REQUEST_CHANGES` from a pull request's own author with HTTP 422. Only
@@ -152,7 +159,8 @@ separation, bounded PR diff reads, issue-comment and issue-state payloads, PR-nu
 local-client/auth/event validation, including the self-authored 422-to-comment fallback and persisted change request.
 `TestReviewGitHubPullRequestBindsExactHead` checks `commit_id`, the 409 with no POST on a moved head, and the 400 for a
 missing or short `head_sha`; `TestReviewGitHubPullRequestReportsSelfChangeRequestAsComment` checks that the fallback
-applies only to the publishing login's own pull request and is reported as `published_as`. It
+applies only to the publishing login's own pull request and is reported as `published_as`;
+`TestReviewFeedbackAdmitsOnlyTheReviewedHead` checks that run feedback is admitted only on the reviewed head. It
 also verifies GitHub App JWT signature and claims, installation-token caching,
 configuration validation, and private-key file permissions using a local fake GitHub server. `cd dashboard && npm run test:e2e -- e2e/github-reviews.spec.ts` checks live queue rendering, issue comments,
 close/reopen, both provider review actions, the `head_sha` each review sends, the head-moved refusal, and the write
