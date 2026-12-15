@@ -19,12 +19,14 @@ limits (#256 K6, K9) are not approved yet.
 ```mermaid
 flowchart LR
   Control["Control plane<br/>POST /api/v1/workers/{id}/agent-runs/claim"] -->|AgentRunCommand| Runner["agentRunner.run<br/>cmd/zenchron-worker/agent_runner.go"]
-  Runner -->|"providers[command.Profile.Provider]"| Seam{{"agentProvider<br/>status · readyForRuns · execute · holdUnavailable"}}
+  Runner -->|"providers[command.Profile.Provider]"| Seam
+  Runner -->|"runWorkspace: denyPaths, denyPatterns, readPaths"| Kernel{{"agentProvider<br/>status · readyForRuns · execute · holdUnavailable"}}
   Seam --> CLI["cliProvider<br/>Codex / Claude Code process"]
   Seam --> Kernel["kernelProvider<br/>kernel_provider.go"]
   Kernel -->|"cliPrompt(command)"| Loop["agentkernel.Run<br/>internal/agentkernel/loop.go<br/>bounded turns, retries, output bound"]
   Loop -->|"Complete(ProviderRequest)"| Model["agentkernel.Provider<br/>scripted (tests); live adapters: K6/K9"]
   Loop -->|"Execute(ToolCall)"| Tools["confinedTools<br/>native_tools.go: read_file, search, write_file<br/>fixed argv, run under isolatedVerificationPrefix (Seatbelt)"]
+  Kernel -->|"Seatbelt profile from runWorkspace (never in ProviderRequest)"| Tools
   Kernel -->|"blocked → provider_unavailable + providerHold (#73)"| Runner
   Runner -->|"PUT …/agent-runs/{id}<br/>AgentRunResult, usage"| Control
   Runner -->|"PUT …/workers/{id}/heartbeat<br/>ProviderStatus: ready, reason, no_file_edits"| Control
@@ -47,6 +49,17 @@ flowchart LR
   - Every call runs as a process in the host sandbox verification uses (`isolatedVerificationPrefix`, Seatbelt on
     macOS), with the agent's filesystem limits, under the run's process owner. A symlink in the worktree therefore
     cannot read another run's or a confidential file.
+  - The isolation policy (`denyPaths`, `denyPatterns`, `readPaths`) exists only in the Seatbelt profile the tools
+    run under. The model receives only `cliPrompt` and tool results, never a deny glob or path, unlike Codex, which
+    puts its filesystem deny list into the session (#904).
+  - Tool commands are held to every filesystem case of the CLI isolation tests: other runs and their temporary
+    directories, other projects' npm caches, locations created after the run started, case, `/var` and
+    `/System/Volumes/Data` aliases, the home and credential directories (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`), the
+    project checkout and its `.git/config`, the shared system temporary directory, and writes to the read-only agent
+    Git directory and own npm cache.
+  - Not applicable by construction, because tools run a fixed argv and never Git: the SSH-agent socket and keychain
+    probes (enforced by the same profile, `TestIsolatedVerificationCannotReachSSHAgentSockets`,
+    `TestIsolatedVerificationCannotUseTheKeychain`) and the CLI test's Git commit and Git-config write probes.
   - Output is bounded (64 KiB, truncation marked), and each call times out after 2 minutes.
   - Without the host sandbox (Linux today, #872) a native run that needs tools ends as `worker_error`; tools never run
     unconfined.
@@ -130,6 +143,10 @@ flowchart LR
 - K7, admission-claim recovery: not applicable. Its target, the kernel's own admission store, was deliberately not
   recovered, because the control plane's run and attempt log owns admission and recovery (#902).
 - Real-model acceptance against a local endpoint: run only when a suitable model is available.
+- #904 benchmark item (CLI-Codex versus native fresh input per run): blocked on K9 credentials and spending limits.
+- Tool processes inherit the provider environment (including `HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`) without the
+  CLI's `agentEnvironment` or `GIT_CONFIG_GLOBAL=/dev/null`. Harmless while tools run a fixed argv and no Git;
+  revisit if a command-running tool is added.
 
 See #256.
 
@@ -140,7 +157,12 @@ See #256.
   unknown and implausible usage, host cancellation.
 - `go test ./cmd/zenchron-worker -run TestNativeTools` (macOS sandbox): writes and reads land in the committed candidate;
   escaping paths and Git metadata are refused before running; a symlink cannot read another run's file; without the
-  sandbox the run is refused.
+  sandbox the run is refused. `TestNativeToolsHoldTheCLIConfinementLayout` and
+  `TestNativeToolsCannotReadCredentialsHomeOrCheckouts` hold tools to the CLI isolation cases above, each with an
+  unconfined control (#904).
+- `go test ./cmd/zenchron-worker -run TestNativeHarnessSendsNoIsolationPolicyToTheModel` (macOS sandbox) and
+  `TestNativeHarnessRunsAnAttemptThroughTheWorkerLifecycle` (any platform): no model request carries a deny glob,
+  the worktrees root, the checkout or the home directory, with and without a sandbox-denied tool round (#904).
 - `go test ./cmd/zenchron-worker -run TestNativeHarness`: an attempt runs through the worker lifecycle with the worker's
   task prompt and reported usage; a rate limit takes the #73 path and holds the provider; a task failure ends as
   `provider_exit` without unknowable usage and without a hold.
