@@ -22,7 +22,7 @@ heading and refers to this map as the canonical registry. Where the two differ, 
 | Agent, model and account eligibility, independence, routing | `cmd/zenchron/plan_routing.go`, `agent_routing.go` | The historical `agentkernel/routing` is not adopted. |
 | Agent communication: handoffs, findings, decisions, collaboration | WorkGraph messages, `cmd/zenchron/work_graph*.go` (`graphMessage`) | #271 extends this. There is no separate chat or message store. |
 | Decisions and authority | `cmd/zenchron/run_decision.go` and the objective/story decision paths | Only a person or delegate resolves a decision. |
-| Context compilation | `cmd/zenchron/context_pack.go`, `work_graph_context.go`, `engineering_context.go` | The historical `agentkernel/context` is **not** adopted. Its token budgeting extends this compiler. |
+| Context compilation | `cmd/zenchron/context_pack.go`, `work_graph_context.go`, `engineering_context.go`, `review_context.go` (standalone review packs, #1016) | The historical `agentkernel/context` is **not** adopted. Its token budgeting extends this compiler. |
 | Runtime context projection, deduplication, compaction | Shared optimization functions over authorized context (#276) | Not a second compiler. |
 | Repository intelligence and knowledge | Product repository models, knowledge records (#57, #824) | The historical `agentkernel/intelligence` and `memory` are not owners. Useful algorithms may be ported into these owners (#57, #276, #54); the modules themselves are deferred, since nothing consumes them yet. |
 | Policy, authorization, delegation | Access and delegation records (`plan_delegation.go`, delivery delegation) | |
@@ -44,6 +44,7 @@ heading and refers to this map as the canonical registry. Where the two differ, 
 | Duplicate | Status | Owning issue | Plan |
 |---|---|---|---|
 | Historical `agentkernel/context.Compile` and the current ContextPack | Not imported | #256 | Port per-provider token estimation into `context_pack.go`. Do not vendor the compiler as a second owner. |
+| WorkGraph reviewer pack (`work_graph_context.go`) and the standalone review pack (`review_context.go`) | Coexisting; both compile through `compileContextPack` | #1038 | They differ in how they frame and bound the diff: the standalone pack frames each whole file, the WorkGraph pack cuts mid-file inside a plain-text fence. Coexistence is needed because delivery subjects are reviewed through the WorkGraph until #1038 unifies the entry points. Removal criteria: delivery and standalone reviews compile one reviewer pack from the review subject. |
 | Historical SQLite message store and the current WorkGraph state file | Not imported | #271 | Enforce insert-only and supersede semantics on `graph.Messages`. |
 | Historical `execution.Port` and the current `AgentRunCommand`/`AgentRunResult` plus `cliProvider` | Retired by mapping (K1 #910, K2 #911) | #256 | The loop, adapter contract and usage semantics were recovered selectively. The port was not imported: the worker-local `agentProvider` seam maps it onto the existing contract. |
 | Fenced `unitResult` prose parsing and a typed result slot | Prose parsing in use; slot not built | #271 (C5) | A typed `messages` member on `AgentRunResult` replaces parsing. Prose parsing is retired after one release of coexistence. |
