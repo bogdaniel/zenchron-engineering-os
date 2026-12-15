@@ -42,6 +42,8 @@ flowchart LR
   obligations, or when another kind cites findings; with 403 from a delivery delegate (#198: no agent resolves a
   finding); with 409 unless the run is its graph's current integrate run, every lineage is an obligation of that graph
   and the commit is the run's current candidate. Corrections follow #733 and must cite the same set.
+- **Evidence class.** The delivery report classes each obligation from this evidence, apart from its severity and
+  blocking: see [Finding evidence classes](finding-evidence-classes.md) (#1022).
 - **Gate.** While an obligation is open, the integrate unit is `blocked` with a reason naming up to ten lineages, the
   graph is `blocked`, no publication authorization is asked for or accepted (409), no publication pass runs, and the
   delegated merge check refuses with the same text. This applies also when GitHub publication is not configured, so a
