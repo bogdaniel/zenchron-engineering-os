@@ -169,6 +169,31 @@ func TestFindingEvidenceOnTheExactCandidateClearsTheObligation(t *testing.T) {
 	harness.authorizePublication(runID, commit(5))
 }
 
+func TestFindingEvidenceMustMatchCurrentIntegratedCandidate(t *testing.T) {
+	harness, runID, lineage := obligationGraph(t)
+	run, exists := harness.store.get(runID)
+	if !exists {
+		t.Fatal("integration run is missing")
+	}
+	harness.store.graphs.mu.Lock()
+	graph := harness.store.graphs.graphs[run.GraphID]
+	if graph == nil || graph.integrateUnit() == nil {
+		harness.store.graphs.mu.Unlock()
+		t.Fatal("integration graph is missing")
+	}
+	graph.integrateUnit().Candidate = commit(6)
+	harness.store.graphs.mu.Unlock()
+
+	response := harness.findingEvidence(runID, commit(5), "passed", "", lineage)
+	if response.Code != http.StatusConflict {
+		t.Fatalf("evidence for the replaced candidate = HTTP %d: %s, want 409", response.Code, response.Body.String())
+	}
+	updated, exists := harness.store.get(runID)
+	if !exists || len(updated.Evidence) != 0 {
+		t.Fatalf("stale candidate evidence was persisted: %#v (exists %v)", updated.Evidence, exists)
+	}
+}
+
 // #1025: a resolution holds for the candidate it was observed on; the next head needs its own evidence for every
 // finding so far, including one raised on the head before it.
 func TestNextHeadNeedsItsOwnFindingEvidence(t *testing.T) {

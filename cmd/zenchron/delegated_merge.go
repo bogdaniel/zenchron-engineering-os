@@ -230,12 +230,35 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 			}
 		}
 	}
+	graphID := item.GraphID
+	if finding {
+		if store.graphs == nil {
+			http.Error(w, "finding evidence belongs on the current integration run of a live work graph", http.StatusConflict)
+			return
+		}
+		// Keep the candidate stable through the run write; the graph lock always precedes the run lock.
+		store.graphs.mu.Lock()
+		defer store.graphs.mu.Unlock()
+	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	item = store.items[id]
-	if item.CommitSHA != input.CommitSHA {
+	if item.CommitSHA != input.CommitSHA || finding && item.GraphID != graphID {
 		http.Error(w, "evidence must name the run's current candidate "+item.CommitSHA, http.StatusConflict)
 		return
+	}
+	if finding {
+		graph := store.graphs.graphs[graphID]
+		if graph == nil {
+			http.Error(w, "finding evidence belongs on the current integration run of a live work graph", http.StatusConflict)
+			return
+		}
+		integrate := graph.integrateUnit()
+		if integrate == nil || integrate.Candidate != input.CommitSHA || len(integrate.RunIDs) == 0 ||
+			integrate.RunIDs[len(integrate.RunIDs)-1] != item.ID {
+			http.Error(w, "finding evidence must name the current integrated candidate", http.StatusConflict)
+			return
+		}
 	}
 	if len(item.Evidence) >= maxRunEvidence {
 		http.Error(w, "this run holds the maximum number of evidence records", http.StatusConflict)
