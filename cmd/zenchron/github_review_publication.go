@@ -275,21 +275,11 @@ func (registry *workerRegistry) answerPublishedReview(
 		writeJSON(w, http.StatusOK, result)
 		return
 	}
-	// #68 D1: the id is remembered before the review is recorded, so its GitHub echo is never second feedback even when
-	// recording fails. If it cannot be remembered the review is not recorded either: the echo is then the only feedback.
+	// #232: approval text is recorded on the run, never as a change request. #68 D1: the published id is remembered in
+	// the same update as the recorded comment; when recording fails, the echo or a sync still brings the review to the run.
 	// ponytail: an echo handled before this update lands is still admitted once; pre-correlation is #1017 B10.
-	if review.reviewID > 0 {
-		if status, message := registry.runs.rememberPublishedReview(run.ID, review.reviewID); status != 0 {
-			if status != http.StatusNotFound {
-				result.FeedbackSyncError = message
-			}
-			writeJSON(w, http.StatusOK, result)
-			return
-		}
-	}
-	// #232: approval text is recorded on the run, never as a change request.
 	updated, status, message := registry.runs.recordReview(
-		accessFor(r), run.ID, r.PathValue("id"), review.body, review.event == "REQUEST_CHANGES", false,
+		accessFor(r), run.ID, r.PathValue("id"), review.body, review.event == "REQUEST_CHANGES", false, review.reviewID,
 	)
 	if status == 0 {
 		result.AgentRunLinked = true
@@ -306,21 +296,17 @@ func (run agentRun) publishedReview(id int64) bool {
 	return slices.Contains(run.PublishedReviewIDs, id)
 }
 
-// rememberPublishedReview records a change request Zenchron published on the run's pull request.
-// ponytail: keeps the newest maxRunReviews ids, so a run's 21st own change request evicts the first, which a later
-// non-graph sync could import; the run's feedback history (maxAgentRunComments) is normally full long before that.
-func (store *agentRunStore) rememberPublishedReview(runID string, id int64) (int, string) {
-	_, status, message := store.update(runID, func(item *agentRun) (int, string) {
-		if item.publishedReview(id) {
-			return 0, ""
-		}
-		item.PublishedReviewIDs = append(slices.Clone(item.PublishedReviewIDs), id)
-		if len(item.PublishedReviewIDs) > maxRunReviews {
-			item.PublishedReviewIDs = item.PublishedReviewIDs[len(item.PublishedReviewIDs)-maxRunReviews:]
-		}
-		return 0, ""
-	})
-	return status, message
+// rememberPublishedReview records a change request Zenchron published on the run's pull request; the run's store lock
+// is held. ponytail: keeps the newest maxRunReviews ids, so a run's 21st own change request evicts the first, which a
+// later non-graph sync could import; the run's feedback history (maxAgentRunComments) is normally full long before that.
+func (item *agentRun) rememberPublishedReview(id int64) {
+	if item.publishedReview(id) {
+		return
+	}
+	item.PublishedReviewIDs = append(slices.Clone(item.PublishedReviewIDs), id)
+	if len(item.PublishedReviewIDs) > maxRunReviews {
+		item.PublishedReviewIDs = item.PublishedReviewIDs[len(item.PublishedReviewIDs)-maxRunReviews:]
+	}
 }
 
 // validPublishedReviewIDs bounds the persisted ids: positive, distinct and at most maxRunReviews.
