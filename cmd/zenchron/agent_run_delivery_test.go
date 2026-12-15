@@ -606,8 +606,11 @@ func TestProgressRenewsLeaseStoresEventsAndFencesOtherWorkersAndAttempts(t *test
 		t.Fatal(err)
 	}
 	reopened.mu.Lock()
-	persisted := reopened.loadEventsLocked(run.ID)
+	persisted, err := reopened.loadEventsLocked(run.ID)
 	reopened.mu.Unlock()
+	if err != nil {
+		t.Fatalf("loadEventsLocked: %v", err)
+	}
 	// The worker's events survive, followed by the record of who asked for the cancellation (#747).
 	if len(persisted) != 4 || persisted[2].Message != "done" || persisted[3].Message != "Cancellation requested by local operator." {
 		t.Fatalf("events after restart = %#v", persisted)
