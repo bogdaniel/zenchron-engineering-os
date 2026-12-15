@@ -258,16 +258,21 @@ test('a viewed head replaced by a newer head blocks merge until acknowledged, th
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.setViewportSize({ width: 1672, height: 941 });
 
-  // One binding: acknowledging for merge also re-binds the composer draft to the current head.
+  // The merge acknowledgement must not rebind the H1 review draft to H2.
   await summaryAcknowledge(page).click();
   await expect(summaryAlert).toHaveCount(0);
   await expect(inspectedHeadLabel(page)).toHaveText(short(newerHead));
+  await detailSection(page, 'Conversations').click();
+  const composer = page.locator('.reviews-github-composer');
+  await expect(composer.getByRole('alert')).toHaveText(movedNotice);
+  await expect(composer.getByRole('button', { name: 'Comment', exact: true })).toBeDisabled();
+  await composer.getByRole('button', { name: 'Comment', exact: true }).click({ force: true });
+  expect(server.submittedReviews, 'merge acknowledgement alone cannot publish the stale H1 draft').toEqual([]);
+  await composer.getByRole('button', { name: 'I reviewed the current head' }).click();
+  await expect(composer.getByRole('alert')).toHaveCount(0);
   await mergeButton(page).click();
   await expect(page.locator('.reviews-preview-action-message')).toBeVisible();
   expect(server.mergeRequests).toEqual([{ head_sha: newerHead }]);
-  await detailSection(page, 'Conversations').click();
-  const composer = page.locator('.reviews-github-composer');
-  await expect(composer.getByRole('alert')).toHaveCount(0);
   await composer.getByRole('button', { name: 'Comment', exact: true }).click();
   await expect(composer.getByRole('status')).toBeVisible();
   expect(server.submittedReviews).toEqual([{ body: 'Written against the first head.', event: 'COMMENT', head_sha: newerHead }]);

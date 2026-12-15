@@ -100,6 +100,7 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
   const [feedbackTarget, setFeedbackTarget] = useState('');
   const [message, setMessage] = useState('');
   const [draft, setDraft] = useState('');
+  const [reviewDraftHead, setReviewDraftHead] = useState<{ selectionKey: string; head?: string }>();
   // #1060: the head whose diff the operator viewed on the Code changes tab, bound to the selection it was viewed for.
   const [inspection, setInspection] = useState<{ selectionKey: string; head: string }>();
   const inspectedHead = inspection?.selectionKey === selectionKey ? inspection.head : undefined;
@@ -107,10 +108,12 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
     if (feedbackTarget === selectionKey) return;
     setFeedbackTarget(selectionKey);
     setDraft('');
+    setReviewDraftHead(undefined);
     setMessage('');
   }, [feedbackTarget, selectionKey]);
   const selectionMessage = feedbackTarget === selectionKey ? message : '';
   const selectionDraft = feedbackTarget === selectionKey ? draft : '';
+  const selectionReviewDraftHead = reviewDraftHead?.selectionKey === selectionKey ? reviewDraftHead.head : undefined;
   const setSelectionMessage = (value: string) => {
     setFeedbackTarget(selectionKey);
     setMessage(value);
@@ -118,6 +121,13 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
   const setSelectionDraft = (value: string) => {
     setFeedbackTarget(selectionKey);
     setDraft(value);
+    if (value && reviewDraftHead?.selectionKey !== selectionKey) {
+      setReviewDraftHead({ selectionKey, head: inspectedHead });
+    }
+  };
+  const clearSelectionDraft = () => {
+    setDraft('');
+    setReviewDraftHead(undefined);
   };
 
   const liveDiff = useLivePullRequestDiff(!designPreview, source.project?.id, pullRequest?.number, pullRequest?.head.sha);
@@ -128,9 +138,12 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
   useEffect(() => {
     if (viewedHead && !inspectedHead) setInspection({ selectionKey, head: viewedHead });
   }, [viewedHead, inspectedHead, selectionKey]);
-  // #1106: the composer and Merge share this one re-bind; it can only bind the listed head once its diff has loaded.
+  // Merge acknowledgement changes only the head used by the merge action.
   const acceptCurrentHead = inspectedHead && pullRequestDiff.headSHA
     ? () => setInspection({ selectionKey, head: pullRequestDiff.headSHA! }) : undefined;
+  // Review drafts keep their original head until the operator explicitly reconfirms in the composer.
+  const acceptCurrentReviewHead = inspectedHead && pullRequestDiff.headSHA
+    ? () => setReviewDraftHead({ selectionKey, head: pullRequestDiff.headSHA! }) : undefined;
   const runDiff = useQuery({
     queryKey: ['agent-run-diff', section, run?.id, run?.diff_attempt],
     queryFn: () => loadDiff(run!.id),
@@ -251,7 +264,8 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
           <ReviewDetail key={selectionKey} source={source} section={section} view={view} pullRequest={pullRequest} issue={issue} run={run}
             selectedItemFilteredOut={selectedItemFilteredOut} pullRequestDiff={pullRequestDiff} runDiff={runDiff}
             detailTab={detailTab} onDetailTab={setDetailTab}
-            draft={{ value: selectionDraft, set: setSelectionDraft, head: inspectedHead, acceptCurrentHead }}
+            draft={{ value: selectionDraft, set: setSelectionDraft, clear: clearSelectionDraft,
+              head: selectionReviewDraftHead, acceptCurrentHead: acceptCurrentReviewHead }}
             message={selectionMessage} onMessage={setSelectionMessage} />
         </Panel>
         <Separator id="detail-summary-separator" className="reviews-resize-handle" aria-label="Resize review detail and summary" />
