@@ -63,8 +63,12 @@ flowchart LR
   - Review and integration are App-only. They never read `ZENCHRON_GITHUB_TOKEN`; unconfigured, they authenticate
     nothing.
   - Startup and `configure` refuse a role with only some of its three settings, and two roles sharing an App ID, an
-    installation ID or a private key (compared by public-key fingerprint, so a copied key is caught). The message names
+    installation ID or a private key (compared by public-key fingerprint, so a copied key is caught). App and
+    installation IDs are compared as numbers, so `0123` and `123` are the same App. `configure` checks the merged
+    roles before it copies any key, so a refused configuration leaves no key in the managed home. The message names
     the roles, never a value.
+  - A missing or unreadable review or integration role does not weaken engineering: an unreadable key is compared by
+    path at startup, the role reports `unavailable` or `unconfigured`, and engineering stays available.
 - Tokens: each role has its own `gitHubAppAuth`, so minting, caching and expiry never cross roles. When GitHub
   answers 401 to a role's cached installation token, that token and the role's cached installation report are dropped
   and the next request mints a new token. Tokens are never persisted; a restart re-mints each role from its own
@@ -300,12 +304,14 @@ directory (`confidentialRoots`).
 
 ## Verification
 
-- `go test ./cmd/zenchron -run 'TestGitHubAppRoles|TestGitHubAppTokenIsForgottenAfter401|TestReviewAndIntegrationNeverUsePersonalToken|TestConfigureGitHubAppDefaultRoleIsEngineering|TestManagedGitHubAppRoles|TestLaunchEnvironmentPreservesGitHubAppRoleSettings|TestManagedGitHubAppStatusReportsEachRole|TestManagedWorkerReceivesOnlyExecutionCredentials|TestGitHubCapabilitiesReportEachIdentity|TestGitHubIdentityFailsClosed' -count=1`
+- `go test ./cmd/zenchron -run 'TestGitHubAppRoles|TestGitHubAppTokenIsForgottenAfter401|TestReviewAndIntegrationNeverUsePersonalToken|TestConfigureGitHubAppDefaultRoleIsEngineering|TestManagedGitHubAppRoles|TestLaunchEnvironmentPreservesGitHubAppRoleSettings|TestManagedGitHubAppStatusReportsEachRole|TestManagedWorkerReceivesOnlyExecutionCredentials|TestGitHubCapabilitiesReportEachIdentity|TestGitHubIdentityFailsClosed|TestGitHubAppConfigurationRefusesBeforeCopyingKeys|TestManagedGitHubAppRefusesInvalidLaterRoleBeforeCopyingKeys|TestGitHubIdentityAcceptsAnAppIDWithALeadingZero|TestBrokenOrMissingRoleKeepsEngineeringWorking' -count=1`
   covers:
   - separate token caches per role;
   - re-minting after a 401;
   - personal-token isolation;
-  - refusal of partial and shared configuration without values;
+  - refusal of partial and shared configuration without values, including leading-zero App and installation IDs;
+  - refusal before any key is copied, including a later role's invalid ID or source key;
+  - engineering staying available beside an unreadable review key and an unconfigured integration role;
   - the `--role` default;
   - per-role key copying, preservation and status;
   - the prefix strip from the worker environment;

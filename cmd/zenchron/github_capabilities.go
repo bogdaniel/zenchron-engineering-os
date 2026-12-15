@@ -353,7 +353,7 @@ func (auth *gitHubAppAuth) readIdentity(ctx context.Context, client gitHubClient
 	if err := json.Unmarshal(body, &app); err != nil || app.Slug == "" {
 		return gitHubAppIdentity{}, fmt.Errorf("GitHub returned an unreadable App")
 	}
-	if app.ID.String() != auth.appID {
+	if canonicalGitHubID(app.ID.String()) != canonicalGitHubID(auth.appID) {
 		return gitHubAppIdentity{}, errGitHubAppKeyMismatch
 	}
 	identity := gitHubAppIdentity{Slug: app.Slug, Repositories: []string{}}
