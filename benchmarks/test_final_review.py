@@ -2,7 +2,8 @@
 
 A stub claude on PATH stands in for the reviewer, so no model is called.
 """
-import json, os, subprocess, sys, tempfile, unittest
+import json, os, runpy, shutil, subprocess, sys, tempfile, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "final_review.py")
@@ -127,6 +128,40 @@ class FinalReviewTest(unittest.TestCase):
             with open("%s.%d.previous" % (self.out, index)) as handle:
                 outcomes.append(json.load(handle)["outcome"])
         self.assertEqual(outcomes, ["reviewed", "failed"])
+
+    # The reviewer's timeout is this attempt's failure, not a crash that leaves the earlier verdict at the output path.
+    def test_reviewer_timeout_is_recorded_as_failed(self):
+        self.assertEqual(self.review(self.envelope(json.dumps({"verdict": "accept", "findings": []}))).returncode, 0)
+        real_run = subprocess.run
+
+        def run(command, *args, **kwargs):
+            if command[0] == "claude":
+                raise subprocess.TimeoutExpired(command, 1800)
+            return real_run(command, *args, **kwargs)
+
+        argv = [SCRIPT, "small-fix", "direct", "1", self.repo, self.commit, self.commit, self.out]
+        with mock.patch("subprocess.run", side_effect=run), mock.patch.object(sys, "argv", argv):
+            with self.assertRaises(SystemExit) as exited:
+                runpy.run_path(SCRIPT, run_name="__main__")
+        self.assertTrue(exited.exception.code)
+        record = self.recorded()
+        self.assertEqual(record["outcome"], "failed")
+        self.assertNotIn("review", record)
+        self.assertIn("timed out", record["error"])
+
+    # A missing claude binary is this attempt's failure too.
+    def test_missing_reviewer_is_recorded_as_failed(self):
+        self.assertEqual(self.review(self.envelope(json.dumps({"verdict": "accept", "findings": []}))).returncode, 0)
+        only_git = os.path.join(self.dir.name, "only-git")
+        os.mkdir(only_git)
+        os.symlink(shutil.which("git"), os.path.join(only_git, "git"))
+        run = subprocess.run([sys.executable, SCRIPT, "small-fix", "direct", "1", self.repo, self.commit, self.commit,
+                              self.out], env=dict(os.environ, PATH=only_git), capture_output=True, text=True)
+        self.assertNotEqual(run.returncode, 0)
+        record = self.recorded()
+        self.assertEqual(record["outcome"], "failed")
+        self.assertNotIn("review", record)
+        self.assertIn("claude", record["error"])
 
 
 if __name__ == "__main__":
