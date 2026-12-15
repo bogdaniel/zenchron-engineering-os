@@ -220,19 +220,26 @@ func TestLegacyEngineeringReviewBindingNeverApproves(t *testing.T) {
 	}
 }
 
-// A process on the loopback port without an operator session, such as an agent, cannot publish as any identity.
-func TestReviewPublicationRequiresSignedInOperator(t *testing.T) {
+// Without an operator session a comment is still published through the bound identity and audited with no actor, but
+// an approval is refused before reaching GitHub, because the producer/reviewer conflict check needs the approver.
+func TestReviewPublicationRequiresSignedInOperatorOnlyToApprove(t *testing.T) {
 	engineering, review := newEngineering(), newReviewApp()
 	registry := reviewIdentityRegistry(t, engineering, review)
 	response := publishReview(t, registry, "", "COMMENT")
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"role":"review"`) {
+		t.Fatalf("sessionless comment = %d %s", response.Code, response.Body.String())
+	}
+	response = publishReview(t, registry, "", "APPROVE")
 	if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "sign in") {
-		t.Fatalf("sessionless review = %d %s", response.Code, response.Body.String())
+		t.Fatalf("sessionless approval = %d %s", response.Code, response.Body.String())
 	}
-	if len(engineering.requests)+len(review.requests) != 0 {
-		t.Fatalf("a sessionless review reached GitHub: %v %v", engineering.requests, review.requests)
+	if len(review.reviews) != 1 || review.reviews[0]["event"] != "COMMENT" || len(engineering.writes()) != 0 {
+		t.Fatalf("published reviews = %#v, engineering writes = %v", review.reviews, engineering.writes())
 	}
-	if records, _ := readGitHubActionAudit(t, registry); len(records) != 1 || records[0].Outcome != gitHubActionRefused {
-		t.Fatalf("sessionless refusal audit = %#v", records)
+	records, _ := readGitHubActionAudit(t, registry)
+	if len(records) != 3 || records[1].Actor != "" || records[1].Outcome != gitHubActionSucceeded ||
+		records[2].Operation != "pull_request_review:APPROVE" || records[2].Outcome != gitHubActionRefused {
+		t.Fatalf("sessionless audit = %#v", records)
 	}
 }
 

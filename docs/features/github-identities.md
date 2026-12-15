@@ -28,10 +28,10 @@ flowchart LR
   Report -->|registered project remotes| Unreachable[unreachable projects]
   Supervisor[managed_process.go managedWorkerEnvironment] -->|strips every ZENCHRON_GITHUB_ variable| Worker[zenchron-worker]
   Worker -->|key paths denied to the sandbox| Sandbox[provider sandbox]
-  Reviews[Reviews page: reviewsView.ts] -->|POST /api/v1/projects/ID/pull-requests/N/reviews with head_sha, signed-in operator| Publish[github_review_publication.go]
+  Reviews[Reviews page: reviewsView.ts] -->|POST /api/v1/projects/ID/pull-requests/N/reviews with head_sha, signed-in operator for APPROVE| Publish[github_review_publication.go]
   Publish -->|review role configured| ReviewApp[githubReview: actor from cached GET /app]
   Publish -->|review role unconfigured: COMMENT or REQUEST_CHANGES only| Legacy[github: engineering legacy binding]
-  Publish -->|no session, APPROVE without review App, unavailable identity, moved head, conflict| Refused[403, 409 or 503, nothing sent]
+  Publish -->|APPROVE without session or review App, unavailable identity, moved head, conflict| Refused[403, 409 or 503, nothing sent]
   ReviewApp -->|POST /repos/O/R/pulls/N/reviews commit_id = head_sha| GitHub[(GitHub)]
   Legacy -->|POST /repos/O/R/pulls/N/reviews commit_id = head_sha| GitHub
   Publish -->|unknown before the POST, then the outcome, refusals too| Audit[(github-actions.audit.jsonl)]
@@ -108,8 +108,10 @@ flowchart LR
     identity; otherwise it is the engineering identity, shown as `engineering (legacy)`.
   - A review identity that cannot be confirmed answers 503, and nothing is sent through another identity.
   - `APPROVE` is published only through a configured review identity. The legacy binding refuses it with 409.
-  - A signed-in operator is required, as for merges. A process on the loopback port without a session, such as an agent,
-    gets 403.
+  - A signed-in operator is required only for `APPROVE`, because the producer/reviewer conflict check needs to know who
+    approves; a sessionless approval gets 403 and the refusal is audited. `COMMENT` and `REQUEST_CHANGES` without a
+    session behave as before identities were bound (a missing token still answers 503) and are audited with an empty
+    `actor` and `authorization` "no operator session; exact reviewed head".
   - Conflicts, with a review identity configured, answer 409: its actor authored the pull request, or it is the same
     account as the engineering identity (an unconfirmable engineering identity answers 503). Under either binding, an
     operator who started the run or authorized publishing the candidate head cannot approve it.
@@ -147,7 +149,7 @@ flowchart LR
   verified on its installation (an unknown permission refuses, since merges never fall back), and engineering's
   Contents: Read and write is no longer required. Without one, the engineering preflight is unchanged.
 - Audit: `github-actions.audit.jsonl` in the control plane's data directory is append-only (0600), written through the
-  access audit's writer. Each record has `time`, `actor` (the signed-in operator), `role`, `app_id`,
+  access audit's writer. Each record has `time`, `actor` (the signed-in operator, empty for a sessionless review), `role`, `app_id`,
   `actor_login`, `installation_id`, `operation`, `repository`, `number`, `candidate_sha`, `authorization`,
   `outcome` (`succeeded`, `refused`, `failed` or `unknown`), `object_id` (GitHub's review ID) and `reason`. It never
   holds a token, JWT, key path, review body or GitHub response body. An `unknown` record is written before the POST; if
@@ -184,7 +186,8 @@ These owner decisions are applied as stated:
    Once the role is configured there is no fallback: a failure answers 503 and nothing is sent through another identity.
    Governed and delegated merges apply the same rule to the integration role.
 2. `APPROVE` is only ever published through a configured review identity, never through the engineering or legacy
-   binding, and never on a pull request the review actor authored.
+   binding, never on a pull request the review actor authored, and never without a signed-in operator. Comments and
+   change requests need no session, so existing callers keep working.
 3. Automated verdict publication with an outbox and reconciliation (#1017 S5) is out of scope.
 
 Interpretation made here: "a run whose producer is the requesting reviewer" is read as the signed-in operator who
@@ -258,7 +261,7 @@ directory (`confidentialRoots`).
   covers:
   - review publication through the review identity, the 503 with no engineering write, and the legacy binding that
     never approves;
-  - the signed-in operator requirement and every conflict refusal;
+  - the signed-in operator requirement for `APPROVE` only, and every conflict refusal;
   - the audit fields, the unknown-then-outcome records, and the absence of tokens, keys and response bodies;
   - refusal of runtime actors as feedback and approval, with a forged `COLLABORATOR` association (#68, #198, #232);
   - one cached `GET /app` per App with no lock held across it;
