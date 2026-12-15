@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -205,5 +207,23 @@ func TestRetriedMergeRecordsAnOutcomeGitHubSettledLater(t *testing.T) {
 		if merges, _ := provider.counts(); again.Code != http.StatusConflict || merges != 1 || !after.MergeAudit.At.Equal(audited.MergeAudit.At) {
 			t.Fatalf("second retry (delegate %v) = %d %s; merges %d", asDelegate, again.Code, again.Body.String(), merges)
 		}
+	}
+}
+
+// #1026: a GitHub App token that cannot be minted means no merge request was sent; it is not an unknown outcome and
+// nothing is re-read.
+func TestMergeWithoutACredentialSendsNothingAndReadsNothing(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		http.Error(w, "unexpected", http.StatusInternalServerError)
+	}))
+	defer server.Close()
+	client := gitHubClient{apiURL: server.URL, client: server.Client(),
+		appAuth: &gitHubAppAuth{appID: "1", installationID: "2", privateKeyPath: t.TempDir() + "/missing.pem"}}
+	_, err := client.mergePullRequest(context.Background(), "acme", "platform", 23, commit(4), "squash")
+	if err == nil || errors.Is(err, errMergeOutcomeUnknown) || !strings.Contains(err.Error(), "no merge request was sent") ||
+		requests != 0 {
+		t.Fatalf("merge without a credential = %v after %d requests", err, requests)
 	}
 }

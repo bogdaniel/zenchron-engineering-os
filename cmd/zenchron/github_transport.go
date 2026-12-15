@@ -29,15 +29,19 @@ func (client gitHubClient) authConfigured() bool {
 func (client gitHubClient) requestBytes(
 	ctx context.Context, method, path, accept string, query url.Values, payload []byte,
 ) ([]byte, error) {
-	token := client.token
-	if token == "" && client.appAuth != nil {
-		var err error
-		token, err = client.appAuth.accessToken(ctx, client)
-		if err != nil {
-			return nil, err
-		}
+	token, err := client.requestToken(ctx)
+	if err != nil {
+		return nil, err
 	}
 	return client.requestBytesWithToken(ctx, method, path, accept, query, payload, token)
+}
+
+// requestToken returns the personal token, or mints the GitHub App installation token.
+func (client gitHubClient) requestToken(ctx context.Context) (string, error) {
+	if client.token != "" || client.appAuth == nil {
+		return client.token, nil
+	}
+	return client.appAuth.accessToken(ctx, client)
 }
 
 func (client gitHubClient) requestBytesWithToken(
