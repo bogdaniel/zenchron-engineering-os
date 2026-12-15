@@ -14,18 +14,21 @@ function providerUsage(graphID: string, runIDs: string[], runs: AgentRun[] | und
   const linkedRuns = (runs ?? []).filter((run) => run.graph_id === graphID && runIDSet.has(run.id));
   const recorded = linkedRuns.flatMap((run) => run.usage ? [run.usage] : []);
   if (!recorded.length) return 'Provider-reported usage is unavailable for these runs.';
-  const input = recorded.reduce((sum, usage) => sum + usage.input_tokens, 0);
-  const output = recorded.reduce((sum, usage) => sum + usage.output_tokens, 0);
+  const input = recorded.reduce((sum, usage) => sum + (usage.input_tokens ?? 0), 0);
+  const output = recorded.reduce((sum, usage) => sum + (usage.output_tokens ?? 0), 0);
   const costs = recorded.flatMap((usage) => usage.cost_usd === undefined ? [] : [usage.cost_usd]);
   const coverage = `${recorded.length} of ${runIDSet.size} runs`;
-  // #1000: a partial run's figures are a lower bound, so the sums are too.
+  // #1000: a partial run's figures are a lower bound, so the sums are too; a token count a run did not report makes
+  // only the token sums a lower bound.
   const atLeast = recorded.some((usage) => usage.partial) ? 'at least ' : '';
+  const unknownCount = recorded.some((usage) => usage.input_tokens === null || usage.output_tokens === null);
+  const tokensAtLeast = unknownCount ? 'at least ' : atLeast;
   const reportedCost = costs.reduce((sum, value) => sum + value, 0).toFixed(2);
   const cost = costs.length
     ? ` · ${atLeast}$${reportedCost} provider-reported cost for ${costs.length} run${costs.length === 1 ? '' : 's'}`
     : ' · provider cost not reported';
-  return `Provider-reported usage (${coverage}): ${atLeast}${input.toLocaleString()} input / ${output.toLocaleString()} output `
-    + `tokens${cost}`;
+  return `Provider-reported usage (${coverage}): ${tokensAtLeast}${input.toLocaleString()} input / `
+    + `${output.toLocaleString()} output tokens${cost}`;
 }
 
 /** The work graphs of a product's objectives. Mock shows the one sample graph. */

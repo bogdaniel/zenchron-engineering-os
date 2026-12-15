@@ -278,7 +278,8 @@ export function useLiveReports(enabled: boolean, facts: LiveFacts, scope: Report
         ...(scopedRuns ?? []).map((run) => [run.agent_name, run.project_name, run.branch, run.status,
           run.usage?.cost_usd === undefined ? unavailable
             : run.usage.partial ? `at least ${run.usage.cost_usd}` : run.usage.cost_usd,
-          run.usage ? `${run.usage.partial ? 'at least ' : ''}${run.usage.input_tokens} input / ${run.usage.output_tokens} output tokens`
+          run.usage ? `${run.usage.partial ? 'at least ' : ''}${run.usage.input_tokens ?? 'unknown'} input / `
+            + `${run.usage.output_tokens ?? 'unknown'} output tokens`
             : unavailable,
           !run.usage ? 'Provider usage records are not connected'
             : run.usage.partial ? 'Reported by the provider; partial, an attempt was cut off' : 'Reported by the provider']),

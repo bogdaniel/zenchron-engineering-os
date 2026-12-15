@@ -595,7 +595,16 @@ test('Reports shows a partial run cost and usage as a lower bound (#1000)', asyn
     body: JSON.stringify([{ id: 'cut-off', agent_id: 'a'.repeat(32), agent_name: 'Reviewer', project_id: 'b'.repeat(32),
       project_name: 'Platform', worker_id: 'c'.repeat(32), worker_name: 'Mac', branch: 'agent/cut-off',
       prompt: 'Review changes.', status: 'cancelled', attempts: 1, created_at, updated_at: created_at,
-      usage: { input_tokens: 900, output_tokens: 90, cost_usd: 1.25, partial: true } }]) }));
+      usage: { input_tokens: 900, output_tokens: 90, cost_usd: 1.25, partial: true } },
+    // An unreported count is unknown and a measured zero is zero (#1000).
+    { id: 'no-input', agent_id: 'a'.repeat(32), agent_name: 'Reviewer', project_id: 'b'.repeat(32),
+      project_name: 'Platform', worker_id: 'c'.repeat(32), worker_name: 'Mac', branch: 'agent/no-input',
+      prompt: 'Review changes.', status: 'succeeded', attempts: 1, created_at, updated_at: created_at,
+      usage: { input_tokens: null, output_tokens: 7 } },
+    { id: 'zero', agent_id: 'a'.repeat(32), agent_name: 'Reviewer', project_id: 'b'.repeat(32),
+      project_name: 'Platform', worker_id: 'c'.repeat(32), worker_name: 'Mac', branch: 'agent/zero',
+      prompt: 'Review changes.', status: 'succeeded', attempts: 1, created_at, updated_at: created_at,
+      usage: { input_tokens: 0, output_tokens: 0 } }]) }));
   await page.addInitScript(() => {
     const originalClick = HTMLAnchorElement.prototype.click;
     HTMLAnchorElement.prototype.click = function () {
@@ -616,6 +625,10 @@ test('Reports shows a partial run cost and usage as a lower bound (#1000)', asyn
   const csv = await page.evaluate(async () => await (window as Window & { downloadedCSV?: Promise<string> }).downloadedCSV);
   expect(csv).toContain('"agent/cut-off","cancelled","at least 1.25","at least 900 input / 90 output tokens",'
     + '"Reported by the provider; partial, an attempt was cut off"');
+  expect(csv).toContain('"agent/no-input","succeeded","Unavailable","unknown input / 7 output tokens",'
+    + '"Reported by the provider"');
+  expect(csv).toContain('"agent/zero","succeeded","Unavailable","0 input / 0 output tokens",'
+    + '"Reported by the provider"');
 });
 
 test('Reports shows the cost providers reported for agent runs and never a fixture', async ({ page }) => {
