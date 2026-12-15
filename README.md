@@ -69,6 +69,7 @@ Feature docs:
 - [Control plane overview](docs/features/control-plane-overview.md)
 - [Regression obligations](docs/features/regression-obligations.md)
 - [Finding obligations](docs/features/finding-obligations.md): a blocking finding holds every later head until a person evidences it on the exact candidate (#1025)
+- [Finding evidence classes](docs/features/finding-evidence-classes.md): each finding's evidence class, derived from receipts and evidence bound to the exact commit, apart from severity and blocking (#1022)
 - [Run capacity and archive](docs/features/run-capacity-and-archive.md): guaranteed room for admitted runs; settled runs and finished WorkGraphs archived with every reference intact (#743, #744)
 - [GitHub capabilities](docs/features/github-capabilities.md)
 - [Governed issue fleet](docs/features/governed-issue-fleet.md)

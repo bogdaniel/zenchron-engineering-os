@@ -9,8 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 // supervisionMinutes names the measurement no record can supply: nothing stores how long a person
@@ -42,6 +40,8 @@ type deliveryReport struct {
 	Criteria []reportCriterion `json:"criteria"`
 	// Regressions are the product's delivered criteria the integrated candidate must still meet (#734).
 	Regressions []reportRegression `json:"regressions"`
+	// FindingEvidence is every finding with its evidence class, severity and blocking kept apart (#1022).
+	FindingEvidence []reportFinding `json:"finding_evidence"`
 }
 
 type reportPublicationAuthority struct {
@@ -217,34 +217,6 @@ type reportUnit struct {
 	Executions []reportExecution `json:"executions"`
 }
 
-type reportExecution struct {
-	RunID           string    `json:"run_id"`
-	ResultAttempt   int       `json:"result_attempt,omitzero"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	Status          string    `json:"status"`
-	ProfileID       string    `json:"profile_id,omitempty"`
-	ProfileName     string    `json:"profile_name,omitempty"`
-	ProfileVersion  int       `json:"profile_version,omitempty"`
-	Model           string    `json:"model,omitempty"`
-	PersonaID       string    `json:"persona_id,omitempty"`
-	PersonaName     string    `json:"persona_name,omitempty"`
-	PersonaVersion  int       `json:"persona_version,omitempty"`
-	Provider        string    `json:"provider,omitempty"`
-	ProviderVersion string    `json:"provider_version,omitempty"`
-	Verification    string    `json:"verification,omitempty"`
-	Attempts        int       `json:"attempts"`
-	CandidateCommit string    `json:"candidate_commit,omitempty"`
-	BaseCommit      string    `json:"base_commit_sha,omitempty"`
-	CandidateTree   string    `json:"candidate_tree_sha,omitempty"`
-	ReviewVerdict   string    `json:"review_verdict,omitempty"`
-	Publication     string    `json:"publication,omitempty"`
-	PullRequestURL  string    `json:"pull_request_url,omitempty"`
-	FailureRecorded bool      `json:"failure_recorded,omitempty"`
-	// VerificationEnvironment is where the run's latest verification ran, and VerificationPolicy why (#873).
-	VerificationEnvironment *workerapi.VerificationEnvironment `json:"verification_environment,omitempty"`
-	VerificationPolicy      string                             `json:"verification_policy,omitempty"`
-}
-
 type reportHandoff struct {
 	MessageID string   `json:"message_id"`
 	From      string   `json:"from"`
@@ -352,7 +324,7 @@ func buildDeliveryReport(graph workGraph, runs map[string]agentRun, plan *object
 		unitAttempts := unitAttemptLog(unit, runs)
 		attempts = append(attempts, unitAttempts...)
 		summary := summarizeUnit(unit, runs)
-		summary.Executions = summarizeExecutions(unit, runs)
+		summary.Executions = summarizeExecutions(graph, unit, runs)
 		if unit.Kind == unitIntegrate && hasCandidateTree(unit, runs) {
 			report.UnknownEvidence = slices.DeleteFunc(report.UnknownEvidence, func(evidence string) bool {
 				return evidence == "candidate_tree_sha"
@@ -446,6 +418,7 @@ func buildDeliveryReport(graph workGraph, runs map[string]agentRun, plan *object
 	measured.sumStages(graph, runs)
 	slices.Sort(measured.Unknown)
 	report.Criteria = criteriaEvidence(graph, runs)
+	report.FindingEvidence = findingEvidence(graph, runs)
 	return report
 }
 
@@ -472,39 +445,6 @@ func everyDecisionResolved(messages []graphMessage) bool {
 		}
 	}
 	return true
-}
-
-func summarizeExecutions(unit workUnit, runs map[string]agentRun) []reportExecution {
-	executions := make([]reportExecution, 0, len(unit.RunIDs))
-	for _, id := range unit.RunIDs {
-		run, exists := runs[id]
-		if !exists {
-			continue
-		}
-		execution := reportExecution{RunID: id, ResultAttempt: run.ResultAttempt, UpdatedAt: run.UpdatedAt,
-			Status: run.Status, Attempts: run.Attempts,
-			CandidateCommit: run.CommitSHA, BaseCommit: run.BaseCommit, CandidateTree: run.CommitTreeSHA,
-			Provider: run.Provider, ProviderVersion: run.ProviderVersion,
-			Verification: run.Verification, Publication: run.Publication, PullRequestURL: run.PullRequestURL,
-			FailureRecorded: run.Error != "", VerificationEnvironment: lastVerificationEnvironment(run),
-			VerificationPolicy: run.VerificationPolicyReason}
-		if unit.Kind != unitIntegrate {
-			// Only the integrate unit publishes in a graph; another unit's run-level state would claim a pending publication.
-			execution.Publication = ""
-		}
-		if run.Profile != nil {
-			execution.ProfileID, execution.ProfileName, execution.ProfileVersion = run.Profile.ID, run.Profile.Name, run.Profile.Version
-			execution.Model = run.Profile.Model
-			if persona := run.Profile.PersonaSnapshot; persona != nil {
-				execution.PersonaID, execution.PersonaName, execution.PersonaVersion = persona.ID, persona.Name, persona.Version
-			}
-		}
-		if result, err := parseUnitResult(run.Result); err == nil && result.Review != nil {
-			execution.ReviewVerdict = result.Review.Verdict
-		}
-		executions = append(executions, execution)
-	}
-	return executions
 }
 
 func summarizeMessages(messages []graphMessage) ([]reportHandoff, []reportDecision) {
@@ -682,14 +622,4 @@ func countMessages(messages []graphMessage, messageType string) int {
 		}
 	}
 	return count
-}
-
-// lastVerificationEnvironment is where the run's last attempt verified (#873), so the row never pairs one attempt's
-// status with another's environment. Nil when the last attempt reported none, including a requeued or running attempt
-// whose verification status is carried over from an earlier one.
-func lastVerificationEnvironment(run agentRun) *workerapi.VerificationEnvironment {
-	if len(run.AttemptLog) == 0 {
-		return nil
-	}
-	return run.AttemptLog[len(run.AttemptLog)-1].VerificationEnvironment
 }
