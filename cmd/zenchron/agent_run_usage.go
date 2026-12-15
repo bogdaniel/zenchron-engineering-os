@@ -18,7 +18,8 @@ func (item *agentRun) recordAttemptUsage(usage *workerapi.Usage) {
 // totalUsage is the run's usage over every attempt that reported some. An input or output count reported by only some
 // attempts is kept as a lower bound and marks the total partial; one no attempt reported stays unknown, never zero
 // (#1000). Cached and cache-write input are known only when
-// every reporting attempt reported them; otherwise they are unknown, never a partial sum. A cost reported by only some
+// every reporting attempt reported them and its input; otherwise they are unknown, never a partial sum, so a total
+// never holds more cached input than the input it knows. A cost reported by only some
 // attempts is kept as a lower bound and marks the total partial (#1000), so the known dollars still count and are never
 // read as the whole cost; no reported cost at all stays unknown. The total is also a lower bound, marked partial, when
 // an attempt reported partial usage or may have called the provider without reporting any. Runs recorded before
@@ -50,12 +51,13 @@ func (item agentRun) totalUsage() *workerapi.Usage {
 		total.InputTokens = addCount(total.InputTokens, usage.InputTokens, &inputMissing)
 		total.OutputTokens = addCount(total.OutputTokens, usage.OutputTokens, &outputMissing)
 		total.Partial = total.Partial || usage.Partial
-		if usage.CachedInputTokens == nil {
+		// An attempt's cached parts belong to its input: with that input unknown, summing them could exceed the known input.
+		if usage.CachedInputTokens == nil || usage.InputTokens == nil {
 			cachedKnown = false
 		} else {
 			*total.CachedInputTokens += *usage.CachedInputTokens
 		}
-		if usage.CacheWriteInputTokens == nil {
+		if usage.CacheWriteInputTokens == nil || usage.InputTokens == nil {
 			writtenKnown = false
 		} else {
 			*total.CacheWriteInputTokens += *usage.CacheWriteInputTokens

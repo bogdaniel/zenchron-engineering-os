@@ -361,3 +361,35 @@ func TestUsageAggregatesQualifyAnUnknownTokenCount(t *testing.T) {
 		t.Fatalf("cohort = %d partial runs, %d input tokens; want 1 and 90", cohort.RunsWithPartialUsage, cohort.InputTokens)
 	}
 }
+
+// #1000: an attempt whose input count is unknown cannot add its cached or cache-write counts to a total whose known
+// input excludes them: 100 input with 80 cached, then unknown input with 50 cached, must never read as 130 cached of
+// 100 input. The run total, the delivery report and the objective delivery row keep cached within the known input.
+func TestCachedInputOfAnAttemptWithUnknownInputIsNotCounted(t *testing.T) {
+	harness := newGraphHarness(t)
+	graph := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"), unitJSON("integrate", unitIntegrate, "", "review-api"),
+		unitJSON("review-integrate", unitReview, harness.reviewer.ID, "integrate")))
+	harness.report(harness.claimUnit("api"), workerapi.AgentRunResult{Status: "failed",
+		TerminationReason: workerapi.TerminationProviderUnavailable, Error: "rate limited",
+		Usage: decodeUsage(t, `{"input_tokens":100,"cached_input_tokens":80,"cache_write_input_tokens":10,"output_tokens":5}`)})
+	second := harness.claimUnit("api")
+	harness.report(second, workerapi.AgentRunResult{Status: "failed", TerminationReason: workerapi.TerminationProviderExit,
+		Error: "provider exited", Attempts: second.Attempts,
+		Usage: decodeUsage(t, `{"input_tokens":null,"cached_input_tokens":50,"cache_write_input_tokens":40,"output_tokens":5}`)})
+
+	total := publicAgentRun(harness.store.items[second.ID]).Usage
+	if total == nil || !total.ValidUsage() || total.CachedInputTokens != nil || total.CacheWriteInputTokens != nil ||
+		*total.InputTokens != 100 || !total.Partial {
+		t.Fatalf("run usage = %+v, want 100 input marked partial, cached and cache-write unknown", total)
+	}
+	measured, _ := harness.deliveryReport(graph.ID)
+	if cached := measured.Measurements.CachedInputTokens; cached != nil && (measured.Measurements.InputTokens == nil ||
+		*cached > *measured.Measurements.InputTokens) {
+		t.Fatalf("delivery report cached %d exceeds known input %v", *cached, measured.Measurements.InputTokens)
+	}
+	if row := harness.deliveryRow(); row.CachedInputTokens > row.InputTokens || row.CacheUnknownRuns != 1 {
+		t.Fatalf("objective delivery row = %d cached of %d input, %d cache-unknown runs; want cached unknown",
+			row.CachedInputTokens, row.InputTokens, row.CacheUnknownRuns)
+	}
+}

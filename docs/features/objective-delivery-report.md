@@ -130,7 +130,7 @@ flowchart LR
     or cached plus cache-write above input). Per-attempt totals treat it like cached input.
   - Usage is recorded per attempt (#276), so a remediation pass or a retried attempt adds its tokens instead of
     replacing the earlier attempt's. A run's cached input is unknown when any of its reporting attempts did not report
-    it. A cost reported by only some attempts is kept as a lower bound and marks the run's usage partial (#1000): $1.25
+    it or did not report its input count, so cached input never exceeds the known input (#1000). A cost reported by only some attempts is kept as a lower bound and marks the run's usage partial (#1000): $1.25
     reported by one attempt and no cost by a retried one reads "at least $1.25"; a cost no attempt reported stays
     unknown. Runs recorded before per-attempt usage count their last reported usage. Every run response of the
     agent-runs API (`GET /api/v1/agent-runs`, `GET /api/v1/agent-runs/{id}` and the others) reports this same total as
