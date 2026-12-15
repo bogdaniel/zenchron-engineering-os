@@ -25,7 +25,7 @@ flowchart LR
   Kernel -->|"cliPrompt(command)"| Loop["agentkernel.Run<br/>internal/agentkernel/loop.go<br/>bounded turns, retries, output bound,<br/>repeated calls the host observed unchanged"]
   Loop -->|"Complete(ProviderRequest)"| Model["agentkernel.Provider<br/>scripted (tests); live adapters: K6/K9"]
   Loop -->|"Execute(ToolCall)"| Tools["confinedTools<br/>native_tools.go: read_file, search, write_file<br/>fixed argv, run under isolatedVerificationPrefix (Seatbelt)"]
-  Tools -->|"ToolResult + Unchanged{full-result digest}<br/>reads, identical writes, refusals"| Loop
+  Tools -->|"ToolResult + Unchanged{full-result digest}<br/>reads, identical writes that succeeded, refusals"| Loop
   Kernel -->|"blocked → provider_unavailable + providerHold (#73)"| Runner
   Kernel -->|"no progress → no_progress, no hold (#1001)"| Runner
   Runner -->|"PUT …/agent-runs/{id}<br/>AgentRunResult, usage"| Control
@@ -51,8 +51,9 @@ flowchart LR
     so results that differ only past the cut are different.
   - Only the host sets `Unchanged`, and only where the tool's semantics establish that nothing changed: `read_file`
     and `search` (read-only; not when they timed out), a `write_file` whose target already held the exact content
-    (compared by digest; the write is then skipped), and a call refused before anything ran, by the executor or by the
-    loop for a tool it did not offer. The field is not serialized and the model cannot set it.
+    (compared by digest before the write) and whose write succeeded, and a call refused before anything ran, by the
+    executor or by the loop for a tool it did not offer. The write always runs in the sandbox, so a write the sandbox or
+    file mode refuses, or one cancelled while it runs, is an error the model sees and resets the count. The field is not serialized and the model cannot set it.
   - A call without the observation is progress or unknown and resets the count: a write that changed the file, a
     tool with side effects that answers with a constant success, polling or waiting on a pending job. `MaxIterations`
     bounds those.
@@ -198,5 +199,8 @@ See #256.
   (macOS sandbox, #1001): repeated identical writes end as `no_progress` after the first and the diff keeps the edit;
   writes that change the file every time continue; reads of a file past the 64 KiB bound continue while the unseen
   tail changes and end as `no_progress` when it does not; tool output is cut at the bound.
+- `go test ./cmd/zenchron-worker -run 'TestNativeToolsSameContentWriteToANonWritableTarget|TestNativeToolsWriteCancelledDuringTheWrite'`
+  (macOS sandbox, #1001): a same-content write to a read-only file or to a target the sandbox denies writes to is a
+  failed write, not observed unchanged; a write cancelled while it runs is an error, not observed unchanged.
 - `go test ./cmd/zenchron -run TestReviewerNoProgressIsAcceptedAndRecovered`: the control plane accepts `no_progress`
   and gives a review attempt ending this way the single review recovery.
