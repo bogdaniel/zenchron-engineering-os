@@ -180,3 +180,32 @@ func TestVerificationPolicyPutWithoutMutationGuardKeepsIt(t *testing.T) {
 		t.Fatalf("policy = %#v, want required kept", settings)
 	}
 }
+
+// #1024: under the required mode a single run (no WorkGraph) publishes only with guard evidence for its exact head,
+// so a worker older than the policy cannot publish around it.
+func TestRequiredMutationGuardGatesSingleRunPublication(t *testing.T) {
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	run := harness.createIssueRun()
+	harness.claim()
+	unpublished := strings.Replace(pushedResult, `"branch_pushed":true`, `"branch_pushed":false`, 1)
+	if _, status := harness.finish(run.ID, unpublished); status != http.StatusOK {
+		t.Fatalf("finish = %d", status)
+	}
+	harness.store.mu.Lock()
+	item := harness.store.items[run.ID]
+	item.VerificationMutationGuard = workerapi.MutationGuardRequired
+	harness.store.items[run.ID] = item
+	harness.store.mu.Unlock()
+	if response := harness.authorizePublication(run.ID, testCommit); response.Code != http.StatusConflict ||
+		!strings.Contains(response.Body.String(), "mutation guard") {
+		t.Fatalf("publish without guard evidence = %d %s, want 409", response.Code, response.Body.String())
+	}
+	harness.store.mu.Lock()
+	item = harness.store.items[run.ID]
+	item.RiskVerification = guardEvidence(testCommit, workerapi.GuardKilled)
+	harness.store.items[run.ID] = item
+	harness.store.mu.Unlock()
+	if response := harness.authorizePublication(run.ID, testCommit); response.Code != http.StatusAccepted {
+		t.Fatalf("publish with guard evidence = %d %s, want 202", response.Code, response.Body.String())
+	}
+}
