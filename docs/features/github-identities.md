@@ -120,13 +120,13 @@ Never paste keys or tokens into prompts, issues or logs; the CLI, startup errors
 
 ## Verification
 
-- `go test ./cmd/zenchron -run 'TestGitHubAppRoles|TestGitHubAppTokenIsForgottenAfter401|TestReviewAndIntegrationNeverUsePersonalToken|TestConfigureGitHubAppDefaultRoleIsEngineering|TestManagedGitHubAppRoles|TestLaunchEnvironmentPreservesGitHubAppRoleSettings|TestManagedGitHubAppStatusReportsEachRole|TestManagedWorkerReceivesOnlyExecutionCredentials|TestGitHubCapabilitiesReportEachIdentity|TestGitHubIdentityFailsClosed|TestGitHubAppConfigurationRefusesBeforeCopyingKeys|TestGitHubIdentityAcceptsAnAppIDWithALeadingZero|TestBrokenOrMissingRoleKeepsEngineeringWorking' -count=1`
+- `go test ./cmd/zenchron -run 'TestGitHubAppRoles|TestGitHubAppTokenIsForgottenAfter401|TestReviewAndIntegrationNeverUsePersonalToken|TestConfigureGitHubAppDefaultRoleIsEngineering|TestManagedGitHubAppRoles|TestLaunchEnvironmentPreservesGitHubAppRoleSettings|TestManagedGitHubAppStatusReportsEachRole|TestManagedWorkerReceivesOnlyExecutionCredentials|TestGitHubCapabilitiesReportEachIdentity|TestGitHubIdentityFailsClosed|TestGitHubAppConfigurationRefusesBeforeCopyingKeys|TestManagedGitHubAppRefusesInvalidLaterRoleBeforeCopyingKeys|TestGitHubIdentityAcceptsAnAppIDWithALeadingZero|TestBrokenOrMissingRoleKeepsEngineeringWorking' -count=1`
   covers:
   - separate token caches per role;
   - re-minting after a 401;
   - personal-token isolation;
   - refusal of partial and shared configuration without values, including leading-zero App and installation IDs;
-  - refusal before any key is copied;
+  - refusal before any key is copied, including a later role's invalid ID or source key;
   - engineering staying available beside an unreadable review key and an unconfigured integration role;
   - the `--role` default;
   - per-role key copying, preservation and status;
