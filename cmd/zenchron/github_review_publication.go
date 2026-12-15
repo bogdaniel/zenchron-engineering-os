@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"log"
 	"mime"
 	"net/http"
 	"slices"
@@ -39,8 +38,29 @@ type reviewPublication struct {
 	operator          string
 	binding           gitHubBinding
 	audit             gitHubActionAudit
-	// reviewID is the id GitHub gave a published change request; 0 when it published none or the id is unreadable.
-	reviewID int64
+	// publishAs is the event sent to GitHub: the requested event, or COMMENT for an approval the identity cannot give,
+	// with approvalRequirement naming the approval still needed.
+	publishAs, approvalRequirement string
+	// operationID names this decision's intent in the audit (github_review_intents.go).
+	operationID string
+	// reviewIDs are the ids GitHub gave the published review; empty when it published none or they are unreadable.
+	reviewIDs []int64
+}
+
+// legacyApprovalRequirement is the approval still needed after the legacy binding published an APPROVE as a COMMENT.
+const legacyApprovalRequirement = "approval by the configured review GitHub App is still required"
+
+// reviewPublicationResult answers a review publication. Status is submitted, or already_published when the same
+// decision was already on GitHub and nothing was sent or recorded again.
+type reviewPublicationResult struct {
+	Status              string            `json:"status"`
+	HeadSHA             string            `json:"head_sha"`
+	PublishedAs         string            `json:"published_as"`
+	PublishedBy         gitHubActionActor `json:"published_by"`
+	ApprovalRequirement string            `json:"approval_requirement,omitempty"`
+	AgentRunLinked      bool              `json:"agent_run_linked"`
+	AgentRunQueued      bool              `json:"agent_run_queued"`
+	FeedbackSyncError   string            `json:"feedback_sync_error,omitempty"`
 }
 
 func (registry *workerRegistry) reviewGitHubPullRequest(w http.ResponseWriter, r *http.Request) {
@@ -67,11 +87,6 @@ func (registry *workerRegistry) reviewGitHubPullRequest(w http.ResponseWriter, r
 	// requests without a session keep working as before identities were bound, and are audited without an actor.
 	if review.operator == "" && review.event == "APPROVE" {
 		registry.refuseGitHubAction(w, &review.audit, http.StatusForbidden, "sign in with GitHub before approving a review")
-		return
-	}
-	if review.event == "APPROVE" && review.binding.legacy() {
-		registry.refuseGitHubAction(w, &review.audit, http.StatusConflict,
-			"APPROVE is published only through a configured review GitHub App; configure the review identity first")
 		return
 	}
 	if !review.binding.client.authConfigured() {
@@ -117,21 +132,30 @@ func parseReviewPublication(w http.ResponseWriter, r *http.Request) (reviewPubli
 			http.StatusBadRequest)
 		return reviewPublication{}, false
 	}
-	return reviewPublication{number: number, body: input.Body, event: input.Event, head: input.HeadSHA,
-		operator: accessFor(r).user}, true
+	return reviewPublication{number: number, body: input.Body, event: input.Event, publishAs: input.Event,
+		head: input.HeadSHA, operator: accessFor(r).user}, true
 }
 
 // publishReview checks the bound identity, the exact head and every producer/reviewer conflict, then publishes once
-// through the bound identity. Nothing is ever sent through another identity.
+// through the bound identity. Nothing is ever sent through another identity. The actor is required for every binding,
+// legacy included, since a review whose author is unknown could not be matched on GitHub after an unknown outcome.
 func (registry *workerRegistry) publishReview(w http.ResponseWriter, r *http.Request, review *reviewPublication) {
 	client := review.binding.client
 	actor, err := client.actorLogin(r.Context())
-	if err != nil && !review.binding.legacy() {
+	if err != nil || actor == "" {
 		registry.refuseGitHubAction(w, &review.audit, http.StatusServiceUnavailable,
-			"the review GitHub identity is unavailable; nothing was published through another identity")
+			"the "+review.binding.role+" GitHub identity is unavailable; nothing was published through another identity")
 		return
 	}
 	review.audit.ActorLogin = actor
+	unlock, err := registry.lockReviewPublication(r.Context())
+	if err != nil {
+		registry.refuseGitHubAction(w, &review.audit, http.StatusServiceUnavailable,
+			"another review publication is still in progress; nothing was published, submit again")
+		return
+	}
+	defer unlock()
+	// The head is read under the lock, so a publication that waited never posts on a head that moved meanwhile.
 	pull, err := client.pullRequest(r.Context(), review.owner, review.repository, review.number)
 	if err != nil {
 		review.audit.Outcome, review.audit.Reason = gitHubActionFailed, "pull request details are unavailable"
@@ -149,10 +173,11 @@ func (registry *workerRegistry) publishReview(w http.ResponseWriter, r *http.Req
 		registry.refuseGitHubAction(w, &review.audit, status, conflict)
 		return
 	}
-	review.audit.Outcome = gitHubActionUnknown
-	if err := registry.appendGitHubActionAudit(review.audit); err != nil {
-		log.Printf("GitHub review could not be audited before publication: %v", err)
-		http.Error(w, "the GitHub action audit is unavailable; review was not submitted", http.StatusServiceUnavailable)
+	if review.event == "APPROVE" && review.binding.legacy() {
+		review.publishAs, review.approvalRequirement = "COMMENT", legacyApprovalRequirement
+		review.audit.Reason = "published as COMMENT: " + legacyApprovalRequirement
+	}
+	if !registry.prepareReviewIntent(w, r, review, pull, run) {
 		return
 	}
 	publishedAs, ok := registry.submitBoundReview(w, r, review, pull)
@@ -218,76 +243,100 @@ func producedBy(run agentRun, head, operator string) bool {
 	})
 }
 
-// submitBoundReview publishes the review and audits the result. Only the legacy binding records a change request on its
-// own pull request as a comment, as GitHub requires; a configured review identity never reaches that case.
+// submitBoundReview publishes the review with its operation marker. An answered 4xx is failed and audited; a timeout, a
+// lost connection or a 5xx may follow a review GitHub created, so it stays unknown and is reconciled before any retry.
+// Only the legacy binding records a change request on its own pull request as a comment, as GitHub requires; a
+// configured review identity never reaches that case. A success is audited by answerPublishedReview.
 func (registry *workerRegistry) submitBoundReview(
 	w http.ResponseWriter, r *http.Request, review *reviewPublication, pull gitHubPullRequest,
 ) (string, bool) {
-	client, publishedAs := review.binding.client, review.event
+	client, publishedAs := review.binding.client, review.publishAs
+	body := review.body + "\n\n" + reviewOperationMarker(review.operationID)
 	objectID, err := client.submitPullRequestReview(r.Context(), review.owner, review.repository, review.number,
-		review.head, review.body, review.event)
-	if errors.Is(err, errGitHubUnprocessableEntity) && review.event == "REQUEST_CHANGES" && review.binding.legacy() &&
+		review.head, body, publishedAs)
+	if errors.Is(err, errGitHubUnprocessableEntity) && publishedAs == "REQUEST_CHANGES" && review.binding.legacy() &&
 		client.authoredBy(r.Context(), pull) {
 		review.audit.Reason = "GitHub refuses change requests from the pull request author; recorded as a comment"
-		publishedAs, review.audit.Operation = "COMMENT", "pull_request_review:COMMENT"
+		publishedAs = "COMMENT"
 		objectID, err = client.submitPullRequestReview(r.Context(), review.owner, review.repository, review.number,
-			review.head, review.body, "COMMENT")
+			review.head, body, publishedAs)
 	}
-	review.audit.Outcome, review.audit.ObjectID = gitHubActionSucceeded, objectID
+	review.audit.Operation, review.audit.ObjectID = "pull_request_review:"+publishedAs, objectID
 	var answered gitHubHTTPError
 	switch {
-	case errors.As(err, &answered) || errors.Is(err, errGitHubUnprocessableEntity):
-		review.audit.Outcome = gitHubActionFailed
-	case err != nil:
-		review.audit.Outcome = gitHubActionUnknown
-	}
-	registry.auditOrLog(review.audit)
-	switch {
 	case errors.Is(err, errGitHubUnprocessableEntity):
+		review.audit.Outcome = gitHubActionFailed
+		registry.auditOrLog(review.audit)
 		http.Error(w, "GitHub rejected this review (HTTP 422); check the pull request state and reviewer permissions",
 			http.StatusBadGateway)
 		return "", false
-	case err != nil:
+	case errors.As(err, &answered) && answered.statusCode < http.StatusInternalServerError:
+		review.audit.Outcome = gitHubActionFailed
+		registry.auditOrLog(review.audit)
 		http.Error(w, "GitHub could not submit this review; verify token permissions and provider access", http.StatusBadGateway)
 		return "", false
+	case err != nil:
+		review.audit.Outcome = gitHubActionUnknown
+		registry.auditOrLog(review.audit)
+		http.Error(w, "GitHub did not confirm this review, so it may or may not be published. Submit it again in a minute: "+
+			"GitHub is checked first and it is never published twice", http.StatusBadGateway)
+		return "", false
 	}
-	if publishedAs == "REQUEST_CHANGES" {
-		// An unreadable id stays 0: the echo is then admitted once, as before #68 D1 (deferred to #1017 B10).
-		review.reviewID, _ = strconv.ParseInt(objectID, 10, 64)
-	}
+	review.audit.Outcome = gitHubActionSucceeded
+	review.reviewIDs = registry.publishedReviewIDs(r.Context(), review, objectID)
 	return publishedAs, true
 }
 
-// answerPublishedReview links the published review to the run that produced the pull request and answers.
+// publishedReviewIDs are the ids of the review just published: GitHub's answer or, when that is unreadable, the reviews
+// one listing matches to this intent. When neither is readable the receipt says so and the ids stay empty.
+func (registry *workerRegistry) publishedReviewIDs(ctx context.Context, review *reviewPublication, objectID string) []int64 {
+	if id, err := strconv.ParseInt(objectID, 10, 64); err == nil && id > 0 {
+		return []int64{id}
+	}
+	ctx, cancel := context.WithTimeout(ctx, reviewListingBudget)
+	defer cancel()
+	reviews, err := review.binding.client.pullRequestReviews(ctx, review.owner, review.repository, review.number)
+	matches := matchingReviews(review.audit, reviews)
+	if err != nil || len(matches) == 0 {
+		review.audit.Reason = strings.TrimPrefix(review.audit.Reason+"; GitHub accepted the review but its id is unreadable", "; ")
+		return nil
+	}
+	review.audit.ObjectID = strconv.FormatInt(matches[0].ID, 10)
+	return reviewIDs(matches)
+}
+
+// answerPublishedReview links the published review to the run that produced the pull request, writes its receipt and
+// answers. The receipt follows the recording: after a crash in between, the intent is still unknown, and reconciling it
+// records nothing twice, since recording is idempotent by review id.
 func (registry *workerRegistry) answerPublishedReview(
 	w http.ResponseWriter, r *http.Request, review *reviewPublication, run *agentRun, publishedAs, actor string,
 ) {
-	result := struct {
-		Status            string            `json:"status"`
-		HeadSHA           string            `json:"head_sha"`
-		PublishedAs       string            `json:"published_as"`
-		PublishedBy       gitHubActionActor `json:"published_by"`
-		AgentRunLinked    bool              `json:"agent_run_linked"`
-		AgentRunQueued    bool              `json:"agent_run_queued"`
-		FeedbackSyncError string            `json:"feedback_sync_error,omitempty"`
-	}{Status: "submitted", HeadSHA: review.head, PublishedAs: publishedAs, PublishedBy: gitHubActionActor{review.binding.role, actor}}
-	if run == nil {
-		writeJSON(w, http.StatusOK, result)
-		return
+	result := reviewPublicationResult{Status: "submitted", HeadSHA: review.head, PublishedAs: publishedAs,
+		PublishedBy: gitHubActionActor{review.binding.role, actor}, ApprovalRequirement: review.approvalRequirement}
+	if run != nil {
+		// #232: approval text is recorded on the run, never as a change request. #68 D1: the published ids are
+		// remembered in the same update as the recorded comment; when recording fails, the echo or a sync still brings
+		// the review to the run.
+		// ponytail: an echo handled before this update lands is still admitted once; pre-correlation is #1017 B10.
+		updated, status, message := registry.runs.recordReview(
+			accessFor(r), run.ID, r.PathValue("id"), review.body, review.event == "REQUEST_CHANGES", false, review.reviewIDs,
+		)
+		if status == 0 {
+			result.AgentRunLinked = true
+			result.AgentRunQueued = updated.Status == "queued"
+		} else if status != http.StatusNotFound {
+			result.FeedbackSyncError = message
+		}
 	}
-	// #232: approval text is recorded on the run, never as a change request. #68 D1: the published id is remembered in
-	// the same update as the recorded comment; when recording fails, the echo or a sync still brings the review to the run.
-	// ponytail: an echo handled before this update lands is still admitted once; pre-correlation is #1017 B10.
-	updated, status, message := registry.runs.recordReview(
-		accessFor(r), run.ID, r.PathValue("id"), review.body, review.event == "REQUEST_CHANGES", false, review.reviewID,
-	)
-	if status == 0 {
-		result.AgentRunLinked = true
-		result.AgentRunQueued = updated.Status == "queued"
-	} else if status != http.StatusNotFound {
-		result.FeedbackSyncError = message
-	}
+	registry.auditOrLog(review.audit)
 	writeJSON(w, http.StatusOK, result)
+}
+
+// answerAlreadyPublished answers a decision whose intent already succeeded: nothing is sent or recorded again.
+func answerAlreadyPublished(w http.ResponseWriter, review *reviewPublication, published reviewIntent) {
+	writeJSON(w, http.StatusOK, reviewPublicationResult{Status: "already_published", HeadSHA: review.head,
+		PublishedAs: strings.TrimPrefix(published.latest.Operation, "pull_request_review:"), PublishedBy: gitHubActionActor{review.binding.role, review.audit.ActorLogin},
+		ApprovalRequirement: review.approvalRequirement})
 }
 
 // publishedReview reports whether Zenchron published the GitHub review id on this run's pull request (#68 D1). Such a

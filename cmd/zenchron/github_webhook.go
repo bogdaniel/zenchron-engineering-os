@@ -773,7 +773,8 @@ func appendRunReview(item *agentRun, observation runReview) {
 func (store *agentRunStore) importReview(
 	access requestAccess, item agentRun, review gitHubReview, queue bool, observation *runReview,
 ) (agentRun, bool, int, string) {
-	comment := truncateUTF8(review.User.Login+" on GitHub: "+strings.TrimSpace(review.Body), maxAgentRunCommentSize)
+	comment := truncateUTF8(review.User.Login+" on GitHub: "+withoutReviewOperationMarker(strings.TrimSpace(review.Body)),
+		maxAgentRunCommentSize)
 	imported := false
 	updated, status, message := store.update(item.ID, func(item *agentRun) (int, string) {
 		// #68 D1: rechecked under the lock, since the caller's snapshot may predate the publication being remembered.

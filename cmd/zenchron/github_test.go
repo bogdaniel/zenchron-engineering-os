@@ -649,6 +649,10 @@ func TestGitHubReviewFeedbackReturnsToAgentRun(t *testing.T) {
 func TestGitHubPullRequestReview422ExplainsProviderRejection(t *testing.T) {
 	t.Setenv("ZENCHRON_GITHUB_TOKEN", "test-token")
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/user" {
+			_, _ = w.Write([]byte(`{"login":"zenchron-bot"}`))
+			return
+		}
 		if r.Method == http.MethodGet {
 			_, _ = w.Write([]byte(`{"number":23,"user":{"login":"maya"},"head":{"sha":"` + testPullRequestHead + `"}}`))
 			return

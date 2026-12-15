@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -214,7 +215,8 @@ func TestReviewIntentTimeoutWithoutReviewPublishesOnce(t *testing.T) {
 		t.Fatalf("GitHub received %d POSTs and lists %d reviews, want 2 and 1", posts, listed)
 	}
 	records := auditLines(t, auditPath)
-	if records[1]["outcome"] != gitHubActionFailed || records[1]["operation_id"] != records[0]["operation_id"] {
+	if outcomes := outcomesOf(operationRecords(records, records[0])); !slices.Equal(outcomes,
+		[]any{"unknown", "unknown", "failed", "unknown", "succeeded"}) {
 		t.Fatalf("the unconfirmed intent was not settled as failed before publishing again: %v", records)
 	}
 }
@@ -298,22 +300,19 @@ func TestReviewIntentDuplicateTicksPublishOnce(t *testing.T) {
 	})
 }
 
-func TestReviewIntentSameTextOtherEventConflicts(t *testing.T) {
+// The same text as another event, or in another case, is another decision, never answered as already published.
+func TestReviewIntentOtherEventOrCaseIsAnotherDecision(t *testing.T) {
 	provider := newOutboxProvider(t)
 	registry := outboxRegistry(t, provider, filepath.Join(t.TempDir(), gitHubActionAuditFile))
-	if response := submitReviewForHead(t, registry, reviewPayload("Fix X.", "COMMENT", testPullRequestHead)); response.Code != http.StatusOK {
-		t.Fatalf("comment = %d %s", response.Code, response.Body.String())
+	for _, payload := range []string{reviewPayload("Fix X.", "COMMENT", testPullRequestHead),
+		reviewPayload("Fix X.", "REQUEST_CHANGES", testPullRequestHead), reviewPayload("fix x.", "COMMENT", testPullRequestHead)} {
+		if response := submitReviewForHead(t, registry, payload); response.Code != http.StatusOK ||
+			!strings.Contains(response.Body.String(), `"status":"submitted"`) {
+			t.Fatalf("review %s = %d %s", payload, response.Code, response.Body.String())
+		}
 	}
-	response := submitReviewForHead(t, registry, reviewPayload("Fix X.", "REQUEST_CHANGES", testPullRequestHead))
-	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "already published") {
-		t.Fatalf("same text as another event = %d %s", response.Code, response.Body.String())
-	}
-	if response := submitReviewForHead(t, registry, reviewPayload("fix x.", "COMMENT", testPullRequestHead)); response.Code != http.StatusOK ||
-		!strings.Contains(response.Body.String(), `"status":"submitted"`) {
-		t.Fatalf("text differing in case = %d %s", response.Code, response.Body.String())
-	}
-	if posts, _ := provider.counts(); posts != 2 {
-		t.Fatalf("GitHub received %d POSTs, want 2", posts)
+	if posts, _ := provider.counts(); posts != 3 {
+		t.Fatalf("GitHub received %d POSTs, want 3", posts)
 	}
 }
 
@@ -338,8 +337,9 @@ func TestReviewIntentHeadChangeSettlesPendingIntent(t *testing.T) {
 		t.Fatalf("GitHub received %d POSTs and lists %#v, want one review on the new head", posts, provider.listed)
 	}
 	records := auditLines(t, auditPath)
-	if records[1]["outcome"] != gitHubActionFailed || records[1]["candidate_sha"] != testPullRequestHead ||
-		!strings.Contains(records[1]["reason"].(string), "head") {
+	earlier := operationRecords(records, records[0])
+	if outcomes := outcomesOf(earlier); !slices.Equal(outcomes, []any{"unknown", "unknown", "failed"}) ||
+		!strings.Contains(earlier[2]["reason"].(string), "head has changed") {
 		t.Fatalf("the earlier head's intent was not settled before the new head was published: %v", records)
 	}
 }
@@ -392,6 +392,40 @@ func TestReviewIntentRecordsActorInstallationAndOperation(t *testing.T) {
 	}
 	if id, _ := intent["operation_id"].(string); len(id) != 32 {
 		t.Errorf("intent operation_id = %v", intent["operation_id"])
+	}
+}
+
+// operationRecords are the audit records of intent's operation, in order.
+func operationRecords(records []map[string]any, intent map[string]any) []map[string]any {
+	var matching []map[string]any
+	for _, record := range records {
+		if intent["operation_id"] != nil && record["operation_id"] == intent["operation_id"] {
+			matching = append(matching, record)
+		}
+	}
+	return matching
+}
+
+func outcomesOf(records []map[string]any) []any {
+	outcomes := make([]any, 0, len(records))
+	for _, record := range records {
+		outcomes = append(outcomes, record["outcome"])
+	}
+	return outcomes
+}
+
+// A legacy publication whose GitHub account cannot be read is refused: after an unknown outcome its review could not be
+// matched on GitHub, so it could be published twice (#1017).
+func TestReviewIntentRequiresReadableActorForLegacyBinding(t *testing.T) {
+	provider := newOutboxProvider(t)
+	provider.actor = ""
+	response := submitReviewForHead(t, outboxRegistry(t, provider, filepath.Join(t.TempDir(), gitHubActionAuditFile)),
+		reviewPayload("Fix X.", "COMMENT", testPullRequestHead))
+	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "nothing was published") {
+		t.Fatalf("legacy publication with an unreadable actor = %d %s", response.Code, response.Body.String())
+	}
+	if posts, _ := provider.counts(); posts != 0 {
+		t.Fatalf("an unidentifiable account posted %d reviews", posts)
 	}
 }
 

@@ -30,6 +30,8 @@ func (provider *reviewHeadProvider) serve(t *testing.T) *httptest.Server {
 				"user": map[string]string{"login": provider.author}, "head": map[string]string{"sha": provider.head}})
 		case r.Method == http.MethodGet && r.URL.Path == "/user":
 			_ = json.NewEncoder(w).Encode(map[string]string{"login": provider.actor})
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/platform/pulls/23/reviews":
+			_, _ = w.Write([]byte("[]"))
 		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/platform/pulls/23/reviews":
 			var review map[string]string
 			if err := json.NewDecoder(r.Body).Decode(&review); err != nil {
