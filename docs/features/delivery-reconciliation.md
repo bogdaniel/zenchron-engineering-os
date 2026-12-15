@@ -9,7 +9,11 @@ acceptance, which stays a separate, person-only record.
 ```mermaid
 flowchart LR
   Operator[Operator or delegate] -->|"POST /api/v1/projects/{id}/pull-requests/{number}/merge"| Merge[github_merge.go]
-  Merge -->|gates: review, verification, exact-head CI, approval or delegation| GitHub[GitHub merge API]
+  Merge -->|gates: review, verification, exact-head CI, approval or delegation| Prereq[pull_request_prerequisites.go]
+  Prereq -->|"depends_on of the item and its ancestors, with descendants: completed"| Objectives
+  Prereq -->|current-scope graph and the run that opened its pull request| Graphs
+  Prereq -->|"GET /repos/{owner}/{repo}/pulls/{n} in the prerequisite's repository: merged_at"| GitHubRead[GitHub pull request API]
+  Prereq -->|"base = candidate base; every prerequisite met, or 409/502 and nothing merged"| GitHub[GitHub merge API]
   GitHub -->|merge commit| Record[recordGovernedMerge]
   Record -->|merge_audit on the published run| Runs[(agent-runs.json)]
   Record --> Reconcile[reconcileDeliveries]
@@ -38,6 +42,29 @@ flowchart LR
   person's decision).
 - Ancestors lose their acceptance when a descendant is delivered, as with any descendant change.
 - A merge made directly on GitHub, outside Zenchron, is not reconciled.
+- Merge order between dependent work (#1043). Before either an operator or a delegate merges a pull request Zenchron
+  published, with the head pinned and after every other gate, the merge path checks the work the candidate's item waits
+  for: every item that the item or one of its ancestors lists in `depends_on`, together with each such item's
+  descendants. The edges are the persisted `depends_on` of `objectives.json`, linked to pull requests through
+  `work-graphs.json` and `agent-runs.json`; there is no separate edge store, so they survive a restart and follow
+  edits. Each item must exist and be `completed`. It is met when it records a governed `delivery`, or when Zenchron
+  published no pull request for it in its current scope (graphs planned at or after its last scope change), which is
+  a person's completion. Otherwise its pull request, read from its own repository, must be merged on GitHub; a merge
+  made directly on GitHub satisfies it.
+- Refusals name the prerequisite and return 409 with nothing merged: not completed, missing, pull request not merged
+  (closed included), two different pull requests in the item's current scope, or a work graph or run that cannot be
+  read. A GitHub read error returns 502. More than 50 unrecorded prerequisite pull requests refuse instead of reading.
+- A Zenchron pull request whose GitHub base is not its candidate's base branch is refused on both paths: Zenchron does
+  not merge a stacked or retargeted candidate it never verified on that branch. A merge of a Zenchron pull request
+  whose work graph or item can no longer be read is refused on the operator path too.
+- A successful merge records the prerequisites it relied on in `merge_audit.prerequisites` (item, pull request URL
+  and, from a recorded delivery, merge commit). The Reviews merge control shows a refusal's reason as it does every
+  merge refusal. Pull requests Zenchron did not publish, and Zenchron pull requests whose items wait for nothing, merge
+  as before.
+- Outstanding on #1043/#1026: edges for pull requests Zenchron did not publish, stacks Zenchron creates and authorized
+  retargeting, a merge lease against a prerequisite reopening during the merge request, conflict repair, and the
+  dependency-update case. Only direct prerequisites are checked; their own prerequisites were checked when they merged
+  through Zenchron.
 
 ## Verification
 
@@ -46,5 +73,9 @@ flowchart LR
 - `go test ./cmd/zenchron -run 'TestOperatorMergeDelivers|TestReconciliationDelivers' -count=1`: an operator's merge
   is audited and delivers; a merge recorded before an interruption is delivered by the next reconciliation; a merge of
   a graph planned before the last scope change does not deliver.
+- `go test ./cmd/zenchron -run 'TestMergeRefuses|TestMergeWaits|TestStacked|TestPrerequisite' -count=1`: both paths
+  refuse until every prerequisite is completed and merged (its pull request read from its own repository), refuse
+  unreadable, open-descendant and ancestor prerequisites, merge a three-item stack in order, still refuse after a
+  restart, and refuse a retargeted Zenchron pull request; a met merge records `merge_audit.prerequisites`.
 - `cd dashboard && npm run test:e2e -- e2e/requirement-coverage.spec.ts`: an item completed by hand shows "Not
   delivered through a governed merge" beside its acceptance control.
