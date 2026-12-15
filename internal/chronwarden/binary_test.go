@@ -135,6 +135,11 @@ func TestOpenRefusesEachMismatch(t *testing.T) {
 	if err := os.Truncate(oversized, maxBinaryBytes+1); err != nil {
 		t.Fatal(err)
 	}
+	// A root-owned regular file; /usr/bin/true is a symlink on some Linux runners, which O_NOFOLLOW refuses first.
+	rootOwned, err := filepath.EvalSymlinks("/usr/bin/true")
+	if err != nil {
+		t.Fatal(err)
+	}
 	otherTarget, otherTree, otherDigest := good, good, good
 	otherTarget.Target = "linux/riscv64"
 	otherTree.ProductTree = "fedcba9876543210fedcba9876543210fedcba98"
@@ -149,7 +154,7 @@ func TestOpenRefusesEachMismatch(t *testing.T) {
 		"symlinked file":      {"version", link, good, ErrBinaryMissing},
 		"symlinked ancestor":  {"version", filepath.Join(linkedDir, fakeCoreName), good, ErrBinaryUnprotected},
 		"group-writable file": {"version", exposed, good, ErrBinaryUnprotected},
-		"another owner":       {"version", "/usr/bin/true", good, ErrBinaryUnprotected},
+		"another owner":       {"version", rootOwned, good, ErrBinaryUnprotected},
 		"oversized":           {"version", oversized, good, ErrBinaryCorrupted},
 		"truncated":           {"version", write("truncated", []byte("#!/bin/sh\n"), 0o700), good, ErrBinaryCorrupted},
 		"digest mismatch":     {"version", fake, otherDigest, ErrBinaryCorrupted},
