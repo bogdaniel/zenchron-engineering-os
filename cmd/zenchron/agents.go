@@ -290,12 +290,12 @@ func (store *agentProfileStore) update(w http.ResponseWriter, r *http.Request) {
 	if input.ContextPolicyID == nil {
 		profile.ContextPolicyID = previous.ContextPolicyID
 	}
-	if (input.ContextPolicyID != nil || profile.Status == "active") && !store.contextPolicyBindingValidLocked(profile.ContextPolicyID) {
+	if (profile.ContextPolicyID != previous.ContextPolicyID || profile.Status == "active") && !store.contextPolicyBindingValidLocked(profile.ContextPolicyID) {
 		store.mu.Unlock()
 		http.Error(w, "context_policy_id must name an active context policy", http.StatusBadRequest)
 		return
 	}
-	if (input.InstructionPackIDs != nil || profile.Status == "active") && !store.packBindingsValidLocked(profile.InstructionPackIDs) {
+	if (!slices.Equal(profile.InstructionPackIDs, previous.InstructionPackIDs) || profile.Status == "active") && !store.packBindingsValidLocked(profile.InstructionPackIDs) {
 		store.mu.Unlock()
 		http.Error(w, "instruction_pack_ids must name at most 4 active instruction packs", http.StatusBadRequest)
 		return

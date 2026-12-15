@@ -65,6 +65,7 @@ test('toggling and editing an agent preserves instruction packs and context poli
   expect(enablePayload.status).toBe('active');
   expect(enablePayload.instruction_pack_ids).toEqual([seeded.packID]);
   expect(enablePayload.context_policy_id).toBe(seeded.policyID);
+  await expect(page.getByRole('button', { name: 'Disable', exact: true })).toBeEnabled();
 
   // Edit description only and save; both bindings must remain intact in the saved profile.
   await page.getByRole('button', { name: 'More agent actions' }).click();
