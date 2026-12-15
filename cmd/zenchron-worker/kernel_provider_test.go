@@ -1,6 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +53,62 @@ func TestNativeHarnessRunsAnAttemptThroughTheWorkerLifecycle(t *testing.T) {
 	if len(requests) != 1 || requests[0].Messages[0].Content != cliPrompt(harness.command) {
 		t.Fatalf("the model did not receive the worker's task prompt: %+v", requests)
 	}
+	requireNoIsolationPolicy(t, harness, model)
+}
+
+// requireNoIsolationPolicy fails when any request the model received names the run's isolation policy (#904): the
+// other-run deny globs, the worktrees root (and so the npm caches beside it), the checkout or the home directory. The
+// policy belongs in the sandbox profile only. ProviderRequest is the whole model input: adapters encode only its fields.
+// Tool output names paths relative to the worktree, so an absolute path under the root in a request is a leak.
+func requireNoIsolationPolicy(t *testing.T, harness *runHarness, model *scripted.Provider) {
+	t.Helper()
+	root := filepath.Dir(harness.worktree)
+	needles, err := runIsolationPatterns(root, harness.command.ProjectID, harness.command.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	needles = append(needles, root, harness.repository)
+	if home, err := os.UserHomeDir(); err == nil && home != "" && home != "/" {
+		needles = append(needles, home)
+	}
+	wire, err := json.Marshal(model.Requests())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, needle := range needles {
+		encoded, _ := json.Marshal(needle)
+		if bytes.Contains(wire, encoded[1:len(encoded)-1]) {
+			t.Errorf("a model request carries isolation policy text %q", needle)
+		}
+	}
+}
+
+// #904: a native run whose tools hit the sandbox still sends the model only the task prompt and tool results.
+func TestNativeHarnessSendsNoIsolationPolicyToTheModel(t *testing.T) {
+	if !claudeSandboxAvailable() {
+		t.Skip("native tools need the macOS host sandbox (#872)")
+	}
+	harness, _, _ := kernelHarness(t)
+	calls := toolTurn(toolCall("link", "read_file", `{"path":"leak"}`),
+		toolCall("wlink", "write_file", `{"path":"outside/pwn","content":"x"}`),
+		toolCall("s", "search", `{"pattern":"canary"}`), toolCall("up", "read_file", `{"path":"../x"}`))
+	model := scripted.New(scripted.Step{Response: calls.Response, Before: func() {
+		secret := filepath.Join(filepath.Dir(harness.worktree), "00000000000000000000000000000002", "secret.txt")
+		plantSymlinks(t, harness.worktree, secret, map[string]string{"leak": secret, "outside": filepath.Dir(secret)})
+	}}, finalTurn)
+	harness.runner.providers[nativeScripted].(*kernelProvider).model = model
+	harness.command.Profile.Tools = []string{"code.write"}
+	if err := harness.process(); err != nil {
+		t.Fatalf("process run: %v", err)
+	}
+	requests := model.Requests()
+	if len(requests) != 2 || len(toolResults(model)) != 4 {
+		t.Fatalf("the tool round did not reach the model: %d requests, results %+v", len(requests), toolResults(model))
+	}
+	if leak := toolResults(model)["link"]; !leak.IsError {
+		t.Fatalf("the sandbox denial was not exercised: %+v", leak)
+	}
+	requireNoIsolationPolicy(t, harness, model)
 }
 
 // A rate-limited native provider takes the same #73 path as a CLI usage limit: the attempt is not charged and the

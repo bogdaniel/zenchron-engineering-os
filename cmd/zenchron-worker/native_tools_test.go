@@ -37,6 +37,22 @@ func toolResults(model *scripted.Provider) map[string]agentkernel.Message {
 	return results
 }
 
+// plantSymlinks writes the canary to secret and creates each named symlink in the worktree.
+func plantSymlinks(t *testing.T, worktree, secret string, links map[string]string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(secret), 0o700); err != nil {
+		t.Error(err)
+	}
+	if err := os.WriteFile(secret, []byte(confinementCanary), 0o600); err != nil {
+		t.Error(err)
+	}
+	for name, target := range links {
+		if err := os.Symlink(target, filepath.Join(worktree, name)); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 // #256 K4: a native agent writes and reads repository files through the host sandbox, and its writes become the
 // attempt's committed candidate like a CLI agent's.
 func TestNativeToolsWriteAndReadInsideTheSandbox(t *testing.T) {
