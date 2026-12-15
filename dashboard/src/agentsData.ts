@@ -42,7 +42,7 @@ export const agentRunSchema = z.object({
 }).extend(runEvidenceFields);
 export const agentRunsSchema = z.array(agentRunSchema);
 export const agentsSchema = z.array(agentSchema);
-export const agentInputSchema = z.object({
+const agentInputFieldsSchema = z.object({
   name: z.string().trim().min(1, 'Add an agent name').max(100),
   description: z.string().max(500),
   provider: z.string().trim().min(1, 'Add a provider identifier').max(100),
@@ -53,8 +53,16 @@ export const agentInputSchema = z.object({
   persona_id: z.string().optional().default(''),
   instruction_pack_ids: z.array(z.string()).optional(),
   context_policy_id: z.string().optional(),
+  expected_version: z.number().int().positive().optional(),
   tools: z.array(agentToolSchema),
 });
+export const agentInputSchema = z.preprocess((value) => {
+  if (value && typeof value === 'object' && !('expected_version' in value)
+    && 'version' in value && typeof (value as { version?: unknown }).version === 'number') {
+    return { ...value, expected_version: (value as { version: number }).version };
+  }
+  return value;
+}, agentInputFieldsSchema);
 export const runInputSchema = z.object({
   project_id: z.string().min(1, 'Choose an online project'),
   prompt: z.string().trim().max(5000),
@@ -64,7 +72,7 @@ export type Agent = z.infer<typeof agentSchema>;
 export type AgentPersona = z.infer<typeof agentPersonaSchema>;
 export type AgentPersonaInput = z.infer<typeof agentPersonaInputSchema>;
 export type AgentRun = z.infer<typeof agentRunSchema>;
-export type AgentInput = z.infer<typeof agentInputSchema>;
+export type AgentInput = z.infer<typeof agentInputFieldsSchema>;
 export type RunInput = z.infer<typeof runInputSchema>;
 
 export const toolOptions = [
