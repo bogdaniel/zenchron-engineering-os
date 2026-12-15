@@ -152,10 +152,6 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 			http.Error(w, "delegated merge refused: "+problem, http.StatusConflict)
 			return
 		}
-		if pull.Base.Ref != "" && delegated.BaseBranch != "" && pull.Base.Ref != delegated.BaseBranch {
-			http.Error(w, "delegated merge refused: the pull request targets "+pull.Base.Ref+", not the candidate's branch "+delegated.BaseBranch, http.StatusConflict)
-			return
-		}
 		var ok bool
 		if ok, passedChecks = strictCIPassed(checks, status); !ok {
 			http.Error(w, "delegated merge refused: every CI check on the exact head must finish and at least one must succeed; skipped or neutral checks do not count", http.StatusConflict)
@@ -184,12 +180,18 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 		http.Error(w, "GitHub repository merge settings are unavailable; nothing was merged", http.StatusBadGateway)
 		return
 	}
-	// #632: no one merges a Zenchron-published candidate planned against a superseded requirement. Checked last, with
-	// no lock held, so a revision confirmed while GitHub was being read still stops the merge. ponytail: a revision
-	// confirmed during the merge-method read or the merge request itself is missed; reconcile the merged delivery
-	// against staleness, or lease the merge against confirmation, if that window matters.
-	if problem := registry.staleMergeCandidate(owner+"/"+repository, number); problem != "" {
-		http.Error(w, "merge refused: "+problem, http.StatusConflict)
+	// #632, #1043: no one merges a Zenchron-published candidate planned against a superseded requirement, retargeted
+	// off its base, or ahead of the work its item depends on. Checked last, with no lock held, so a revision confirmed
+	// or a prerequisite reopened while GitHub was being read still stops the merge. ponytail: a change during the
+	// prerequisites' own GitHub reads, the merge-method read or the merge request itself is missed; lease the merge
+	// against confirmation and reopening (#1026) if that window matters.
+	prerequisites, problem, refusal := registry.mergePrerequisites(r.Context(), owner, repository, pull)
+	if problem != "" {
+		prefix := "merge refused: "
+		if grant != nil {
+			prefix = "delegated merge refused: "
+		}
+		http.Error(w, prefix+problem, refusal)
 		return
 	}
 	result, err := registry.github.mergePullRequest(r.Context(), owner, repository, number, input.HeadSHA, method)
@@ -197,7 +199,7 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 		http.Error(w, githubMergeFailure(err), mergeFailureStatus(err))
 		return
 	}
-	registry.recordGovernedMerge(owner+"/"+repository, number, operator, grant, delegated, input.HeadSHA, result.SHA, passedChecks)
+	registry.recordGovernedMerge(owner+"/"+repository, number, operator, grant, delegated, input.HeadSHA, result.SHA, passedChecks, prerequisites)
 	writeJSON(w, http.StatusOK, struct {
 		Status    string `json:"status"`
 		CommitSHA string `json:"commit_sha"`
