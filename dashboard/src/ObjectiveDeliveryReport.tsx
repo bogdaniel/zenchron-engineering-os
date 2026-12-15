@@ -73,7 +73,8 @@ type Report = z.infer<typeof reportSchema>;
 const criterionLabels = { evidenced: 'evidenced', claimed: 'claimed by the provider only', outstanding: 'outstanding',
   failed: 'failed' } as const;
 const evidenceLabels: Record<string, string> = { provider_reported: 'provider reported', zenchron_verified: 'Zenchron verified',
-  independent_review: 'independent review', browser: 'browser check' };
+  independent_review: 'independent review', same_profile_review: "review by the producer's own profile",
+  browser: 'browser check' };
 // Evidence classes (#1022) as readers see them; an unknown token is shown as served.
 const evidenceClassLabels: Record<string, string> = { CONFIRMED: 'confirmed', UNVERIFIED: 'unverified', DISPROVEN: 'disproven',
   NOT_TESTED: 'not tested', NO_COUNTEREXAMPLE_FOUND: 'no counterexample found' };

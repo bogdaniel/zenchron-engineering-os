@@ -315,7 +315,8 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
       attempts: 1, providers: ['codex-cli'], executions: [{ run_id: 'c'.repeat(32), status: 'failed', attempts: 1,
         review_outcome: 'provider_failure' }] };
     const report = { ...base, units: [...base.units, review], criteria: [{ ...base.criteria[0], evidence: [{ kind: 'zenchron_verified', result: 'passed',
-      source: 'run 1', evidence_class: 'NOT_TESTED' }] }], finding_evidence: [
+      source: 'run 1', evidence_class: 'NOT_TESTED' }, { kind: 'same_profile_review', result: 'accept', source: 'review review-api (run 2)',
+      evidence_class: 'UNVERIFIED' }] }], finding_evidence: [
       { message_id: 'f-1', lineage: 'f-1', origin: 'review', from: 'check', title: 'Header row is missing', severity: 'high',
         commit: '4'.repeat(40), subject: '5'.repeat(40), evidence_class: 'UNVERIFIED', basis: 'no finding evidence on 555555555555',
         blocking: true },
@@ -336,7 +337,7 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
       /^Verification failed on your commit · verification · high · confirmed · not blocking · run a{32} attempt 1/,
       /^The attempt ended without an admissible result · protocol failure · no severity · not tested · not blocking/]);
     await expect(panel.getByRole('list', { name: 'Acceptance criteria evidence' }))
-      .toContainText('Card payments succeed · evidenced · Zenchron verified: passed · evidence: not tested');
+      .toContainText("Card payments succeed · evidenced · Zenchron verified: passed · evidence: not tested; review by the producer's own profile: accept · evidence: unverified");
     await expect(panel).toContainText('Review outcome: provider failure · no verdict');
     await expect(panel).not.toContainText('Review verdict:');
     await expect(page.getByText('Loading recorded evidence…')).toHaveCount(0);
