@@ -92,6 +92,7 @@ Feature docs:
 - [GitHub issue sync and pull-request reviews](docs/features/github-review-sync.md)
 - [GitHub webhooks: reviews and CI results](docs/features/github-webhooks.md)
 - [Pull request observation and review subjects](docs/features/pull-request-observation.md)
+- [Review context for standalone pull requests](docs/features/review-context.md): exact-head ContextPack of a standalone review subject (#1016, no consumer yet)
 - [Objective orchestration: plan, parallel agents, review, integration, one pull request](docs/features/objective-orchestration.md)
 - [Objective delivery report](docs/features/objective-delivery-report.md)
 
