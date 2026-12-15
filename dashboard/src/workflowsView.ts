@@ -4,7 +4,9 @@ import { loadWorkflows, mobileWorkflowGraph, workflowSchema } from './workflowMo
 import type { ComponentType, Workflow } from './workflowModel';
 
 export const workflowStatusLabels: Record<Workflow['status'], string> = { draft: 'Draft', active: 'Active' };
-export type WorkflowDraft = Pick<Workflow, 'name' | 'description' | 'status' | 'nodes' | 'edges'>;
+export type WorkflowDraft = Pick<Workflow, 'name' | 'description' | 'status' | 'nodes' | 'edges'> & {
+  expected_version?: number;
+};
 
 export const runPreviewViews = ['Execution Graph', 'Logs', 'Outputs', 'Artifacts'] as const;
 export type RunPreviewView = typeof runPreviewViews[number];
@@ -104,8 +106,9 @@ export type WorkflowsSource = {
   /** Why the list could not be loaded. */
   error?: string;
   saving: boolean; creating: boolean;
-  /** Resolves to the confirmation to show. */
-  save: (id: string, draft: WorkflowDraft) => Promise<string>;
+  /** Resolves to the saved version and confirmation to show. */
+  save: (id: string, draft: WorkflowDraft) => Promise<{ version: number; notice: string }>;
+  refresh?: () => void;
   validate?: (id: string, draft: Pick<WorkflowDraft, 'nodes' | 'edges'>) => Promise<{ workflow_version: number; problems: string[] }>;
   create: (name: string, description: string, scope: string) => Promise<{ workflow: Workflow; notice: string }>;
   /** Absent where nothing can publish a workflow; the control is then off. */
@@ -174,7 +177,10 @@ function describeLiveWorkflow(workflow: Workflow): WorkflowView {
 }
 
 async function workflowResponse(response: Response, action: string): Promise<Workflow> {
-  if (!response.ok) throw new Error((await response.text()).trim() || `${action} failed: ${response.status}`);
+  if (!response.ok) {
+    throw Object.assign(new Error((await response.text()).trim() || `${action} failed: ${response.status}`),
+      { status: response.status });
+  }
   return workflowSchema.parse(await response.json());
 }
 
@@ -206,7 +212,11 @@ export function useLiveWorkflows(enabled: boolean): WorkflowsSource {
   return {
     workflows: query.data ?? [], loading: query.isLoading, error: query.error?.message,
     saving: save.isPending, creating: create.isPending,
-    save: async (id, draft) => `Saved v${(await save.mutateAsync({ id, draft })).version}`,
+    save: async (id, draft) => {
+      const saved = await save.mutateAsync({ id, draft });
+      return { version: saved.version, notice: `Saved v${saved.version}` };
+    },
+    refresh: () => void refresh(),
     create: async (name, description, scope) => {
       const workflow = await create.mutateAsync({ name, description, scope });
       return { workflow, notice: `Created ${workflow.name}` };

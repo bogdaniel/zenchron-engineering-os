@@ -201,7 +201,10 @@ export function useMockWorkflows(): WorkflowsSource {
   const [workflows, setWorkflows] = useState<Workflow[]>([designPreviewWorkflow]);
   return {
     workflows, loading: false, saving: false, creating: false,
-    save: async () => 'Draft acknowledged locally · changes are not persisted',
+    save: async (id) => ({
+      version: workflows.find((item) => item.id === id)?.version ?? 1,
+      notice: 'Draft acknowledged locally · changes are not persisted',
+    }),
     create: async (name, description, scope) => {
       const workflow: Workflow = {
         id: `preview-${crypto.randomUUID()}`, name, description, status: 'draft', version: 1, updated_at: new Date().toISOString(),
