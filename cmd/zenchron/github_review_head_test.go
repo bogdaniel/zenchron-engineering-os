@@ -89,7 +89,8 @@ func TestReviewGitHubPullRequestBindsExactHead(t *testing.T) {
 		t.Fatalf("review result = %#v, decode error %v", result, err)
 	}
 	if len(provider.reviews) != 1 || provider.reviews[0]["commit_id"] != testPullRequestHead ||
-		provider.reviews[0]["event"] != "REQUEST_CHANGES" || provider.reviews[0]["body"] != "Please fix the retry." {
+		provider.reviews[0]["event"] != "REQUEST_CHANGES" || !strings.HasPrefix(provider.reviews[0]["body"], "Please fix the retry.") ||
+		!strings.Contains(provider.reviews[0]["body"], "<!-- zenchron-operation: ") {
 		t.Fatalf("GitHub review payloads = %#v, want one bound to %s", provider.reviews, testPullRequestHead)
 	}
 
