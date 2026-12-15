@@ -11,6 +11,8 @@ const (
 	PhaseCandidateCommit       = "candidate_commit"
 	PhaseVerification          = "verification"
 	PhasePublication           = "publication"
+	// PhaseMutationGuard reruns verification on seeded mutants of the candidate (#1024).
+	PhaseMutationGuard = "mutation_guard"
 
 	maxPhaseSeconds = 7 * 24 * 60 * 60
 )
@@ -27,7 +29,7 @@ func ValidAttemptPhases(phases []AttemptPhase) bool {
 	for _, phase := range phases {
 		switch phase.Name {
 		case PhaseRepositoryPreparation, PhaseProviderExecution, PhaseIntegration, PhaseCandidateCommit,
-			PhaseVerification, PhasePublication:
+			PhaseVerification, PhasePublication, PhaseMutationGuard:
 		default:
 			return false
 		}
