@@ -81,15 +81,22 @@ func answerStatus(status int) func(http.ResponseWriter, *http.Request) {
 // timeout.
 func mergeUncertain(t *testing.T, harness *graphHarness, provider http.Handler, asDelegate bool, timeout time.Duration) *httptest.ResponseRecorder {
 	t.Helper()
+	return mergeUncertainAt(t, harness, provider, asDelegate, timeout, commit(4))
+}
+
+// mergeUncertainAt is mergeUncertain with the request's expected head.
+func mergeUncertainAt(t *testing.T, harness *graphHarness, provider http.Handler, asDelegate bool, timeout time.Duration,
+	head string) *httptest.ResponseRecorder {
+	t.Helper()
 	server := httptest.NewServer(provider)
 	defer server.Close()
 	client := server.Client()
 	client.Timeout = timeout
 	registry := harness.store.registry
 	registry.github.apiURL, registry.github.client, registry.github.token = server.URL, client, "token"
-	body := `{"head_sha":"` + commit(4) + `"}`
+	body := `{"head_sha":"` + head + `"}`
 	if asDelegate {
-		body = `{"head_sha":"` + commit(4) + `","as_delegate":"` + delegate + `"}`
+		body = `{"head_sha":"` + head + `","as_delegate":"` + delegate + `"}`
 	}
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/projects/"+testProjectID+"/pull-requests/23/merge", strings.NewReader(body))
 	request.RemoteAddr = "127.0.0.1:1234"
@@ -207,6 +214,62 @@ func TestRetriedMergeRecordsAnOutcomeGitHubSettledLater(t *testing.T) {
 		if merges, _ := provider.counts(); again.Code != http.StatusConflict || merges != 1 || !after.MergeAudit.At.Equal(audited.MergeAudit.At) {
 			t.Fatalf("second retry (delegate %v) = %d %s; merges %d", asDelegate, again.Code, again.Body.String(), merges)
 		}
+	}
+}
+
+// #1026: a merge the next request makes itself settles the earlier unknown outcome, so a later request neither records
+// the merge again nor rewrites its attribution with the earlier request's authority.
+func TestMergeMadeByALaterRequestSettlesTheUnknownOutcome(t *testing.T) {
+	harness, run, _ := publishedCandidate(t, false)
+	merged := func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"merged":true,"sha":"` + commit(6) + `","message":"merged"}`))
+	}
+	provider := &uncertainGitHub{prerequisiteGitHub: prerequisiteGitHub{base: "main"}, before: openPullRequest(commit(4)),
+		after: openPullRequest(commit(4)), answer: answerStatus(http.StatusServiceUnavailable)}
+	if response := mergeUncertain(t, harness, provider, true, time.Second); response.Code != http.StatusBadGateway {
+		t.Fatalf("uncertain delegated merge = %d %s", response.Code, response.Body.String())
+	}
+	provider.mu.Lock()
+	provider.answer = merged
+	provider.mu.Unlock()
+	if response := mergeUncertain(t, harness, provider, false, time.Second); response.Code != http.StatusOK {
+		t.Fatalf("operator merge = %d %s", response.Code, response.Body.String())
+	}
+	recorded, _ := harness.store.get(run.ID)
+	provider.mu.Lock()
+	provider.after = mergedPullRequest(commit(4))
+	provider.mu.Unlock()
+	again := mergeUncertain(t, harness, provider, true, time.Second)
+	audited, _ := harness.store.get(run.ID)
+	if merges, _ := provider.counts(); again.Code != http.StatusConflict || merges != 2 || audited.MergeAudit == nil ||
+		audited.MergeAudit.By != localOperator || !audited.MergeAudit.At.Equal(recorded.MergeAudit.At) {
+		t.Fatalf("third request = %d %s; merges %d, audit %#v", again.Code, again.Body.String(), merges, audited.MergeAudit)
+	}
+}
+
+// #1026: an earlier unknown outcome settles only a request for the same head; a request for another head is gated as
+// a new one and leaves the earlier outcome for a request that asks for its head.
+func TestUnknownOutcomeSettlesOnlyARequestForItsHead(t *testing.T) {
+	harness, run, _ := publishedCandidate(t, false)
+	provider := &uncertainGitHub{prerequisiteGitHub: prerequisiteGitHub{base: "main"}, before: openPullRequest(commit(4)),
+		after: openPullRequest(commit(4)), answer: answerStatus(http.StatusServiceUnavailable)}
+	if response := mergeUncertain(t, harness, provider, false, time.Second); response.Code != http.StatusBadGateway {
+		t.Fatalf("uncertain merge = %d %s", response.Code, response.Body.String())
+	}
+	provider.mu.Lock()
+	provider.after = mergedPullRequest(commit(4))
+	provider.mu.Unlock()
+	other := mergeUncertainAt(t, harness, provider, false, time.Second, commit(5))
+	audited, _ := harness.store.get(run.ID)
+	if other.Code != http.StatusConflict || audited.MergeAudit != nil {
+		t.Fatalf("request for another head = %d %s; audit %#v", other.Code, other.Body.String(), audited.MergeAudit)
+	}
+	same := mergeUncertain(t, harness, provider, false, time.Second)
+	audited, _ = harness.store.get(run.ID)
+	if merges, _ := provider.counts(); same.Code != http.StatusOK || merges != 1 || audited.MergeAudit == nil ||
+		audited.MergeAudit.MergeCommit != commit(6) {
+		t.Fatalf("request for the remembered head = %d %s; merges %d, audit %#v", same.Code, same.Body.String(), merges,
+			audited.MergeAudit)
 	}
 }
 

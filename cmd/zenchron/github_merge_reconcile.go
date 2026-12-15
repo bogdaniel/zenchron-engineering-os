@@ -59,8 +59,9 @@ func (client gitHubClient) reconcileMerge(
 }
 
 // outcome settles a merge request of head from the pull request's state. ponytail: a merge by someone else at the same
-// exact head in the window around the request is recorded as this request's; compare merged_by with the integration
-// identity's login once #1074's actorLogin is on main.
+// exact head is recorded as this request's, whenever it happened: in the window around the request, or later while an
+// unknown outcome is remembered (until a request merges the pull request itself or a restart); compare merged_by with
+// the integration identity's login once #1074's actorLogin is on main.
 func (pull mergeOutcomeState) outcome(head string, cause error) (gitHubMergeResult, error) {
 	switch {
 	case pull.MergedAt != nil && pull.Head.SHA == head && fullGitSHA(pull.MergeCommitSHA):
@@ -126,13 +127,19 @@ func (merges *uncertainMerges) take(key string) (uncertainMerge, bool) {
 	return merge, found
 }
 
-// recordSettledMerge settles an earlier merge request of this pull request whose outcome was unknown, with one read.
-// When GitHub has since merged it at the requested head, it records that merge on the earlier request's authority,
+// recordSettledMerge settles an earlier merge request of this pull request and head whose outcome was unknown, with
+// one read. When GitHub has since merged it at that head, it records that merge on the earlier request's authority,
 // answers, and returns true; no merge request is sent. Otherwise the request proceeds through every gate as a new one.
-func (registry *workerRegistry) recordSettledMerge(ctx context.Context, w http.ResponseWriter, owner, repository string, number int) bool {
+func (registry *workerRegistry) recordSettledMerge(
+	ctx context.Context, w http.ResponseWriter, owner, repository string, number int, head string,
+) bool {
 	key := uncertainMergeKey(owner, repository, number)
 	merge, found := registry.uncertainMerges.take(key)
 	if !found {
+		return false
+	}
+	if merge.head != head {
+		registry.uncertainMerges.remember(key, merge)
 		return false
 	}
 	result, err := registry.github.reconcileMerge(ctx, owner, repository, number, merge.head,

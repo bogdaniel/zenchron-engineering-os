@@ -108,7 +108,7 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 		http.Error(w, "GitHub authentication is not configured on the control plane", http.StatusServiceUnavailable)
 		return
 	}
-	if registry.recordSettledMerge(r.Context(), w, owner, repository, number) {
+	if registry.recordSettledMerge(r.Context(), w, owner, repository, number, input.HeadSHA) {
 		return
 	}
 	pull, err := registry.github.pullRequest(r.Context(), owner, repository, number)
@@ -213,9 +213,14 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 		return
 	}
 	result, err := registry.github.mergePullRequest(r.Context(), owner, repository, number, input.HeadSHA, method)
-	if errors.Is(err, errMergeOutcomeUnknown) {
-		registry.uncertainMerges.remember(uncertainMergeKey(owner, repository, number), uncertainMerge{operator: operator,
-			grant: grant, delegated: delegated, head: input.HeadSHA, passedChecks: passedChecks, prerequisites: prerequisites})
+	key := uncertainMergeKey(owner, repository, number)
+	switch {
+	case errors.Is(err, errMergeOutcomeUnknown):
+		registry.uncertainMerges.remember(key, uncertainMerge{operator: operator, grant: grant, delegated: delegated,
+			head: input.HeadSHA, passedChecks: passedChecks, prerequisites: prerequisites})
+	case err == nil, errors.Is(err, errMergeNotApplied):
+		// This request settled the pull request's merge, so an earlier unknown outcome can no longer claim it.
+		registry.uncertainMerges.take(key)
 	}
 	if err != nil {
 		http.Error(w, githubMergeFailure(err), mergeFailureStatus(err))
