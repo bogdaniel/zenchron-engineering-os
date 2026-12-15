@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -86,6 +87,17 @@ func (harness *graphHarness) grantDelegation() {
 		`","repository_ids":["`+testProjectID+`"],"publish":true,"merge":true,"approve_plans":true,"expires_at":"`+expires+`"}`); response.Code != http.StatusOK {
 		harness.t.Fatalf("grant delegation = HTTP %d: %s", response.Code, response.Body.String())
 	}
+}
+
+// productObjective makes the harness objective one of the delegation's product, so a delegate may approve its plans.
+func (harness *graphHarness) productObjective() {
+	harness.t.Helper()
+	var created objective
+	response := harness.call(http.MethodPost, "/api/v1/objectives", `{"title":"Ship usage export","product_id":"`+strings.Repeat("d", 32)+`"}`)
+	if err := json.NewDecoder(response.Body).Decode(&created); err != nil || response.Code != http.StatusCreated {
+		harness.t.Fatalf("create objective: HTTP %d, %v", response.Code, err)
+	}
+	harness.objectiveID = created.ID
 }
 
 // publishCode asks to authorize publication of candidate and returns the status.
@@ -223,6 +235,99 @@ func TestZenchronFindingsAreNotObligations(t *testing.T) {
 	}
 	if integrate := harness.unit("integrate"); integrate.State != unitAwaitingPublication {
 		t.Fatalf("integrate is %s %q, want awaiting publication", integrate.State, integrate.Reason)
+	}
+}
+
+// carriedObligation returns the message of graph that carries lineage, if any.
+func carriedObligation(graph workGraph, lineage string) (graphMessage, bool) {
+	for _, message := range graph.Messages {
+		if message.Type == messageFinding && message.Lineage == lineage {
+			return message, true
+		}
+	}
+	return graphMessage{}, false
+}
+
+// #1025: a finding the producer answered but nobody evidenced survives a recovery as an obligation. It is carried
+// without recipients, so the reused candidate is not sent back, and the successor's candidate still needs evidence
+// citing the original lineage. Spending a recovery's fresh attempts on it is a person's decision.
+func TestRecoveryCarriesAnsweredButUnevidencedObligations(t *testing.T) {
+	harness := newGraphHarness(t)
+	harness.grantDelegation()
+	harness.productObjective()
+	first := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"),
+		unitJSON("integrate", unitIntegrate, "", "review-api"), unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+	api := harness.claimUnit("api")
+	harness.handOff(api, commit(1), "api")
+	harness.verdict(harness.claimUnit("review-api"), commit(1), blockAPI)
+	lineage := messagesOf(harness.graph(), messageFinding)[0].ID
+	harness.handOff(harness.claimUnit("api"), commit(2), "api")
+	harness.verdict(harness.claimUnit("review-api"), commit(2), acceptCandidate)
+	harness.cancelGraph(first.ID)
+	proposal, _ := harness.recoveryPlan(first.ID)
+	if decision := recoveryDecision(t, proposal, "api"); !decision.Reuse {
+		t.Fatalf("an answered finding kept the accepted candidate from reuse: %#v", decision)
+	}
+	plan, response := harness.proposeRecovery(proposal)
+	if response.StatusCode != http.StatusCreated {
+		t.Fatalf("propose recovery = %d", response.StatusCode)
+	}
+	approve := fmt.Sprintf("/api/v1/objectives/%s/plans/%d/approve?as_delegate=%s", harness.objectiveID, plan.Revision,
+		url.QueryEscape(delegate))
+	if refused := harness.call(http.MethodPost, approve, ""); refused.Code != http.StatusForbidden ||
+		!strings.Contains(refused.Body.String(), "person") {
+		t.Fatalf("delegate approval of a recovery carrying obligations = %d %s, want 403", refused.Code, refused.Body.String())
+	}
+	second, status := harness.approve(plan.Revision)
+	if status != http.StatusCreated || second.unit("api").FromRun != api.ID {
+		t.Fatalf("approve recovery = %d, api %#v", status, second.unit("api"))
+	}
+	carried, found := carriedObligation(second, lineage)
+	if !found || len(carried.To) != 0 || len(carried.Notes) == 0 || !strings.Contains(carried.Notes[0], "Carried from work graph "+first.ID) {
+		t.Fatalf("recovery carried %#v (found %v), want lineage %s without recipients", carried, found, lineage)
+	}
+	harness.heartbeatWithFeatures(workerapi.FeatureAdmitCommit)
+	harness.handOff(harness.claimUnit("api"), commit(3), "api")
+	harness.verdict(harness.claimUnit("review-api"), commit(3), acceptCandidate)
+	integration := harness.integrate(commit(6))
+	harness.verdict(harness.claimUnit("check"), commit(6), acceptCandidate)
+	if integrate := harness.unit("integrate"); integrate.State != unitBlocked || !strings.Contains(integrate.Reason, lineage) {
+		t.Fatalf("successor integrate is %s %q, want blocked on %s", integrate.State, integrate.Reason, lineage)
+	}
+	harness.evidenceFindings(integration.ID, commit(6), lineage)
+	if integrate := harness.unit("integrate"); integrate.State != unitAwaitingPublication {
+		t.Fatalf("after evidence the successor integrate is %s %q", integrate.State, integrate.Reason)
+	}
+}
+
+// #1025: remediation stays within the producer's attempts. A review that keeps blocking each new head ends when the
+// run has no attempt left: the unit fails, the graph fails, and its recovery carries the unanswered obligation, with its
+// lineage, back to the producer.
+func TestExhaustedRemediationFailsAndKeepsTheObligation(t *testing.T) {
+	harness := newGraphHarness(t)
+	first := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("integrate", unitIntegrate, "", "api"), unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+	for attempt := 1; attempt <= maxAgentRunAttempts; attempt++ {
+		harness.handOff(harness.claimUnit("api"), commit(attempt), "api")
+		harness.integrate(commit(attempt + 3))
+		harness.verdict(harness.claimUnit("check"), commit(attempt+3), blockAPI)
+	}
+	findings := messagesOf(harness.graph(), messageFinding)
+	lineage := findings[len(findings)-1].ID
+	if graph := harness.graph(); graph.Status != graphFailed || !strings.Contains(graph.unit("api").Failure, "No further pass is possible") {
+		t.Fatalf("exhausted remediation left graph %s, api %q", graph.Status, graph.unit("api").Failure)
+	}
+	harness.cancelGraph(first.ID)
+	proposal, _ := harness.recoveryPlan(first.ID)
+	plan, response := harness.proposeRecovery(proposal)
+	if response.StatusCode != http.StatusCreated {
+		t.Fatalf("propose recovery = %d", response.StatusCode)
+	}
+	second, status := harness.approve(plan.Revision)
+	carried, found := carriedObligation(second, lineage)
+	if status != http.StatusCreated || !found || len(carried.To) != 1 || carried.To[0] != "api" {
+		t.Fatalf("recovery = %d carried %#v (found %v), want lineage %s sent to api", status, carried, found, lineage)
 	}
 }
 
