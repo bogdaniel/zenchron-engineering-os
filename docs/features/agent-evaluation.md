@@ -31,7 +31,7 @@ flowchart LR
   OP -- GET /api/v1/planning-lessons?repository= --> LES
   LES -- latest override per lesson --> OVR
   LES -- withdrawal-tracking epoch: archived inline findings teach only in it --> DLV[(agent-runs.json.deliveries)]
-  GH[GitHub webhook] -- POST /api/v1/github/webhook: delivery id, epoch marker kept last --> DLV
+  GH[GitHub webhook] -- POST /api/v1/github/webhook: delivery id, withdrawal_epoch --> DLV
   LES -- active and corrected lines --> PL
   RV[WorkGraph review run claim] -- reviewLessonSection: changed files, proposer's view --> LES
   LES -- active findings lines, finished graphs other than its own --> RV
@@ -176,7 +176,7 @@ finding defects:
 - Failure and decomposition lessons stay with planners. Producers, standalone PR review, missed defects and false
   positives as lessons, and citation of the graphs a lesson rests on are not implemented.
 
-#### Rollback with a `review_lessons` policy
+#### Older binary and recovery behavior
 
 A context policy that excludes `review_lessons` is stored in the unchanged `<data dir>/agents.json` shape (state
 version 1). A control plane from before #1031 validates every stored policy, active or disabled, against the classes
@@ -186,39 +186,16 @@ it knows, so it refuses to start instead of dropping the exclusion:
 initialize control-plane state: load agent profiles: invalid context policy "<policy id>"
 ```
 
-Recovery:
+An older control-plane binary rejects a stored `review_lessons` policy during startup. The webhook-delivery state also
+stores `withdrawal_epoch` as a separate field. Strict state decoding makes a binary that does not know this field
+refuse startup before it can process a webhook and lose a withdrawal from an archived graph.
 
-- The safe path is to stay on, or return to, a binary that knows `review_lessons`.
-- To roll back anyway, first remove `review_lessons` from each such policy with this binary
-  (`PUT /api/v1/context-policies/{id}` without it), which recomputes the policy's digest; a hand edit of `exclude`
-  without the digest is refused the same way. Do not delete the policy entry: profiles that reference it would then
-  freeze no policy and lose every exclusion. The older binary gives reviewers no review lessons at all, so it exposes
-  none, but after returning to this binary the edited policy no longer withholds them from plans proposed later:
-  re-add `review_lessons` before proposing, or accept that exposure explicitly. Plans proposed before the edit keep
-  the snapshot they froze.
-- A rollback also gives up the other #1031 protections, which an older binary has no stored field to refuse on.
-  While downgraded:
-  - it teaches planners from a plan without a recorded proposer under an enforced access policy;
-  - withdrawn GitHub inline comments teach planners again from index entries it reads;
-  - a withdrawal of an inline comment whose WorkGraph is archived is acknowledged and lost: neither the archived
-    record nor its index entry learns it;
-  - graphs it archives are written without `withdrawals_epoch`.
-- The downgrade window is detected from `<data dir>/agent-runs.json.deliveries`. An older binary can lose a
-  withdrawal only while handling a webhook, which it acknowledges by remembering its delivery id in that file. This
-  binary always saves the epoch as the file's last id (`zenchron-withdrawal-epoch:<epoch>`, one of the 5,000 slots);
-  an older binary keeps it as an unknown delivery id and appends after it. A new field could not serve: every state
-  file is decoded strictly, so an older binary would refuse to start instead of dropping it. At startup, a marker
-  that is not last, or none (first start after an upgrade), starts a new epoch, saved at once.
-- After returning to this binary, records an older binary archived have no epoch, and records this binary archived
-  before the downgrade have an earlier one, so their inline comment findings never teach (fail closed); their other
-  findings still do. Records archived from then on teach.
-- Limits: detection over-approximates. Any webhook the older binary acknowledged ends the epoch, even one that lost
-  no withdrawal, and the lost withdrawal itself is not recovered, only fenced off. A downgrade during which the older
-  binary handled no webhook is not detected; none is needed, since it lost no withdrawal. Editing or replacing the
-  deliveries file by hand ends the epoch the same way. Recovery is not implemented: a GitHub redelivery keeps its
-  delivery id, which the older binary already remembered, so it changes nothing, and nothing makes an earlier-epoch
-  record teach its inline comments again. After a downgrade, those lessons are lost until new work records the
-  findings again.
+Keep the data directory intact and run a compatible binary. Do not remove the policy exclusion, delete the policy,
+edit the delivery state, or restore only selected state files to force an older binary to start. Those steps can
+silently widen reviewer context or invalidate withdrawal provenance. If rollback is necessary, use an authorized,
+complete backup whose schema matches the target binary, reconcile subsequent GitHub events through the existing
+authorized synchronization path, and quarantine comments whose identity or disposition cannot be verified. Recovery
+of ambiguous historical comments is tracked by OS #1111; unverified records remain excluded from learning.
 
 ## Routing recommendations
 
@@ -262,17 +239,15 @@ agent profile for a role on a project. It recommends only; plan assignments and 
 - `go test ./cmd/zenchron -run 'TestWithdrawnReviewCommentsTeachNothing|TestReviewerReceivesApplicableLessons|TestReviewLessons' -count=1`:
   withdrawn comments teach nothing; reviewers read active lessons on changed files with provenance, not their own
   graph's or running work, not suppressed or corrected ones, from live and archived work their proposer may see.
-- `go test ./cmd/zenchron -run 'TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy|TestLegacyArchiveEntryTeachesNoWithdrawnFinding|TestCommentWithdrawnAfterArchiveStopsTeaching|TestContextPolicyWithholdsReviewLessons' -count=1`:
-  an anonymous plan under an enforced access policy teaches neither its reviewers nor its planner; legacy index
-  entries teach no GitHub inline comment finding until re-indexed; a withdrawal after archiving stops teaching across
-  a restart and repeats idempotently; a context policy withholds review lessons.
+- `go test ./cmd/zenchron -run 'TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy|TestAnonymousReviewPlanDoesNotExposeProductContextUnderAccessPolicy|TestLegacyArchiveEntryTeachesNoWithdrawnFinding|TestCommentWithdrawnAfterArchiveStopsTeaching|TestContextPolicyWithholdsReviewLessons' -count=1`:
+  an anonymous plan under an enforced access policy exposes no product context or lessons; legacy index entries teach
+  no GitHub inline comment finding until re-indexed; a withdrawal after archiving survives an attempted old-binary
+  startup and current-binary restart; a context policy withholds review lessons.
 - `go test ./cmd/zenchron -run TestArchivedRecordOfOlderBinaryTeachesNoInlineFinding -count=1`: an entry re-indexed
   from an archived record without `withdrawals_epoch` stays unproven and teaches no inline comment finding to
   producers, planners or reviewers.
-- `go test ./cmd/zenchron -run 'TestDowngradeWindowLeavesEarlierArchivedInlineFindingsUnproven|TestWebhookDeliveriesKeepTheEpochMarkerWithinTheOlderLimit' -count=1`:
-  a delivery an older binary remembered (its own file shape) ends the epoch, so earlier archived inline findings
-  teach no producer, planner or reviewer; a restart without one keeps the proof; work archived in the new epoch
-  teaches; the marker stays last and within the 5,000 ids an older binary loads.
+- `go test ./cmd/zenchron -run TestWebhookDeliveriesPersistEpochAndRefuseOlderBinary -count=1`: the epoch survives
+  restart, the newest 5,000 delivery ids remain bounded, and the previous strict state schema rejects startup.
 - `go test ./cmd/zenchron -run TestContextPolicyDowngradeRefusesAndLegacyPolicyLoads -count=1`: a `review_lessons`
   policy keeps the stored shape, is refused by the classes an older binary knows and survives a restart; a policy an
   older binary wrote loads unchanged and withholds only its own classes.

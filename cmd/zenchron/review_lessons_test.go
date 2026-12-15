@@ -188,6 +188,30 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 	}
 }
 
+func TestAnonymousReviewPlanDoesNotExposeProductContextUnderAccessPolicy(t *testing.T) {
+	harness, current := reviewLessonsHarness(t)
+	graphs := harness.store.graphs
+	const hiddenProductContext = "private product acquisition plan"
+	graphs.mu.Lock()
+	graph := graphs.graphs[current]
+	plan := &graphs.plans[graph.ObjectiveID][graph.PlanRevision-1]
+	plan.CreatedBy = ""
+	plan.ProductContext = hiddenProductContext
+	graphs.mu.Unlock()
+	run := agentRun{GraphID: current, UnitKey: "check"}
+	context, _, err := graphs.runContext(run, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(context, hiddenProductContext) {
+		t.Fatalf("an anonymous plan exposed product context under an access policy:\n%s", context)
+	}
+	context, _, err = graphs.runContext(run, false)
+	if err != nil || !strings.Contains(context, hiddenProductContext) {
+		t.Fatalf("without an access policy the reviewer lost product context: %v\n%s", err, context)
+	}
+}
+
 // archiveFinished archives every finished graph of the harness into a fresh archive directory.
 func (harness *obligationHarness) archiveFinished(ids ...string) {
 	graphs := harness.store.graphs
@@ -291,6 +315,12 @@ func TestLegacyArchiveEntryTeachesNoWithdrawnFinding(t *testing.T) {
 // withdrawal changes nothing.
 func TestCommentWithdrawnAfterArchiveStopsTeaching(t *testing.T) {
 	harness, current := reviewLessonsHarness(t)
+	deliveriesPath := filepath.Join(t.TempDir(), "agent-runs.json.deliveries")
+	deliveries, err := openWebhookDeliveries(deliveriesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness.store.deliveries = deliveries
 	objectiveID := harness.objectiveOf(harness.productID)
 	first, second := strings.Repeat("1", 32), strings.Repeat("2", 32)
 	harness.finishedGraph(first, objectiveID, "cart.go", inlineTitle(910))
@@ -321,8 +351,21 @@ func TestCommentWithdrawnAfterArchiveStopsTeaching(t *testing.T) {
 	}
 
 	// Both the index and the record keep the withdrawal across a restart.
+	var olderBinaryState struct {
+		Version int      `json:"version"`
+		IDs     []string `json:"ids"`
+	}
+	if _, err := loadStateFile(deliveriesPath, &olderBinaryState); err == nil {
+		t.Fatal("an older binary accepted the withdrawal epoch and could lose archived comment withdrawals")
+	}
+	deliveries, err = openWebhookDeliveries(deliveriesPath)
+	if err != nil || deliveries.withdrawalEpoch() != harness.store.deliveries.withdrawalEpoch() {
+		t.Fatalf("current binary changed the withdrawal epoch after the refused downgrade: %v", err)
+	}
+	harness.store.deliveries = deliveries
 	graphs.mu.Lock()
-	err := graphs.openGraphArchiveLocked()
+	graphs.knowledgePacks = nil
+	err = graphs.openGraphArchiveLocked()
 	record, _, readErr := graphs.graphLocked(first)
 	graphs.mu.Unlock()
 	if err != nil || readErr != nil {
@@ -390,82 +433,6 @@ func TestArchivedRecordOfOlderBinaryTeachesNoInlineFinding(t *testing.T) {
 	if context := harness.reviewerContext(current); !strings.Contains(context, `"cart.go" drew 3 review findings`) {
 		t.Fatalf("an unproven archived record taught its inline finding to the reviewer:\n%s", context)
 	}
-}
-
-// #1031: a binary without withdrawal tracking can acknowledge and lose a withdrawal of an archived graph's inline
-// comment, and only while handling a webhook, which always remembers its delivery. After such a downgrade window a new
-// withdrawal-tracking epoch starts, so records archived before it teach their inline comments to nobody; a restart
-// without a downgrade keeps the proof, and work archived in the new epoch teaches.
-func TestDowngradeWindowLeavesEarlierArchivedInlineFindingsUnproven(t *testing.T) {
-	harness, current := reviewLessonsHarness(t)
-	graphs := harness.store.graphs
-	path := filepath.Join(t.TempDir(), "agent-runs.json.deliveries")
-	restart := func() {
-		deliveries, err := openWebhookDeliveries(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		harness.store.deliveries = deliveries
-		graphs.mu.Lock()
-		defer graphs.mu.Unlock()
-		graphs.knowledgePacks = nil // a new process starts with no compiled packs
-		if err := graphs.openGraphArchiveLocked(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	restart()
-	objectiveID := harness.objectiveOf(harness.productID)
-	first, second := strings.Repeat("1", 32), strings.Repeat("2", 32)
-	harness.finishedGraph(first, objectiveID, "cart.go", inlineTitle(910))
-	harness.finishedGraph(second, objectiveID, "cart.go", inlineTitle(911))
-	harness.archiveFinished(first, second)
-	teaches := func(step string, findings, graphCount int, taught, untaught []string) {
-		t.Helper()
-		lesson := fmt.Sprintf(`"cart.go" drew %d review findings in %d of`, findings, graphCount)
-		if context := harness.reviewerContext(current); !strings.Contains(context, lesson) {
-			t.Fatalf("%s: the reviewer was not taught %q:\n%s", step, lesson, context)
-		}
-		if line := harness.findingLessonLine(); !strings.Contains(line, lesson) {
-			t.Fatalf("%s: planners were not taught %q: %q", step, lesson, line)
-		}
-		context := graphs.runContextText(t, agentRun{GraphID: current, UnitKey: "api"})
-		for _, title := range taught {
-			if !strings.Contains(context, title) {
-				t.Fatalf("%s: the producer was not taught %q:\n%s", step, title, context)
-			}
-		}
-		for _, title := range untaught {
-			if strings.Contains(context, title) {
-				t.Fatalf("%s: the producer was taught %q:\n%s", step, title, context)
-			}
-		}
-	}
-	restart()
-	teaches("restart without a downgrade", 4, 2, []string{inlineTitle(910), inlineTitle(911)}, nil)
-
-	// An older binary handles one webhook: it remembers the delivery the way it saves the file, in its own shape.
-	var older struct {
-		Version int      `json:"version"`
-		IDs     []string `json:"ids"`
-	}
-	if _, err := loadStateFile(path, &older); err != nil {
-		t.Fatal(err)
-	}
-	older.Version, older.IDs = stateFileVersion, append(older.IDs, "72d3162e-cc78-11e3-81ab-4c9367dc0958")
-	if err := writeStateFile(path, older); err != nil {
-		t.Fatal(err)
-	}
-	restart()
-	teaches("after a downgrade window", 2, 2, nil, []string{inlineTitle(910), inlineTitle(911)})
-	if harness.store.deliveries.seen("72d3162e-cc78-11e3-81ab-4c9367dc0958") == false {
-		t.Fatal("the delivery the older binary handled is no longer remembered")
-	}
-
-	third := strings.Repeat("3", 32)
-	harness.finishedGraph(third, objectiveID, "cart.go", inlineTitle(912))
-	harness.archiveFinished(third)
-	restart()
-	teaches("work archived in the new epoch", 4, 3, []string{inlineTitle(912)}, []string{inlineTitle(910), inlineTitle(911)})
 }
 
 // #1031: a context policy that withholds review lessons leaves the section out of the reviewer's pack and manifest.

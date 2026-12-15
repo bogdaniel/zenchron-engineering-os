@@ -436,10 +436,8 @@ func TestWebhookFollowUpRunsOnlyWhileTheRunCreatorKeepsAccess(t *testing.T) {
 	}
 }
 
-// #1031: the deliveries file carries the withdrawal-tracking epoch as its last id. It stays within the limit a binary
-// from before the marker loads, survives restarts and remembering, and a full file from such a binary gives up its
-// oldest delivery for it.
-func TestWebhookDeliveriesKeepTheEpochMarkerWithinTheOlderLimit(t *testing.T) {
+// #1031: a distinct persisted epoch makes older strict state decoders refuse startup without losing delivery history.
+func TestWebhookDeliveriesPersistEpochAndRefuseOlderBinary(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agent-runs.json.deliveries")
 	type olderShape struct {
 		Version int      `json:"version"`
@@ -453,9 +451,14 @@ func TestWebhookDeliveriesKeepTheEpochMarkerWithinTheOlderLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved := func() []string {
-		var state olderShape
-		if _, err := loadStateFile(path, &state); err != nil || len(state.IDs) > maxRememberedDeliveries {
-			t.Fatalf("the deliveries file does not load in the older shape: %d ids, %v", len(state.IDs), err)
+		var state struct {
+			Version         int      `json:"version"`
+			IDs             []string `json:"ids"`
+			WithdrawalEpoch string   `json:"withdrawal_epoch"`
+		}
+		if _, err := loadStateFile(path, &state); err != nil || len(state.IDs) > maxRememberedDeliveries ||
+			state.WithdrawalEpoch == "" {
+			t.Fatalf("the deliveries file does not load in the current shape: %d ids, %v", len(state.IDs), err)
 		}
 		return state.IDs
 	}
@@ -464,16 +467,19 @@ func TestWebhookDeliveriesKeepTheEpochMarkerWithinTheOlderLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	epoch := deliveries.withdrawalEpoch()
-	ids := saved()
-	if epoch == "" || ids[len(ids)-1] != withdrawalEpochPrefix+epoch || deliveries.seen("delivery-0") ||
+	if epoch == "" || len(saved()) != maxRememberedDeliveries || !deliveries.seen("delivery-0") ||
 		!deliveries.seen(fmt.Sprintf("delivery-%d", maxRememberedDeliveries-1)) {
-		t.Fatalf("epoch %q, last saved id %q", epoch, ids[len(ids)-1])
+		t.Fatalf("epoch %q, remembered %d ids", epoch, len(saved()))
+	}
+	var older olderShape
+	if _, err := loadStateFile(path, &older); err == nil {
+		t.Fatal("an older binary accepted the new withdrawal epoch field")
 	}
 	if err := deliveries.remember("delivery-new"); err != nil {
 		t.Fatal(err)
 	}
-	if ids := saved(); ids[len(ids)-1] != withdrawalEpochPrefix+epoch || ids[len(ids)-2] != "delivery-new" {
-		t.Fatalf("remembering moved the epoch marker: %q", ids[len(ids)-2:])
+	if ids := saved(); len(ids) != maxRememberedDeliveries || ids[len(ids)-1] != "delivery-new" || deliveries.seen("delivery-0") {
+		t.Fatalf("remembering did not retain the bounded newest delivery ids: %q", ids[len(ids)-2:])
 	}
 	reopened, err := openWebhookDeliveries(path)
 	if err != nil || reopened.withdrawalEpoch() != epoch || !reopened.seen("delivery-new") {
