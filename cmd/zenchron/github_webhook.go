@@ -676,14 +676,14 @@ func (store *agentRunStore) admitPullRequestReview(
 	switch {
 	case !requestsChanges || (item.GraphID == "" || store.graphs == nil) && !reviewableAgentRun(item):
 	case !hasReviewBody && (item.GraphID == "" || store.graphs == nil):
-	case !creator.allows(item.Repository) || !creator.mayDispatchTo(item.WorkerID):
+	case !creator.mayQueueFor(item):
 		outcome = "recorded; the run's creator may no longer queue work, import it with sync-reviews"
 	case item.GraphID != "" && store.graphs != nil && !open:
 		// A closed or merged pull request, also one merged outside Zenchron, is never remediated.
 		outcome = "recorded; the pull request is no longer open"
 	case item.GraphID != "" && store.graphs != nil:
 		// #272: a WorkGraph's published run integrates; its producers remediate, then review and integration rerun.
-		if hasReviewBody && creator.allows(item.Repository) && creator.mayDispatchTo(item.WorkerID) {
+		if hasReviewBody && creator.mayQueueFor(item) {
 			routed, err := store.graphs.externalReviewFinding(item, review, review.CommitID)
 			if err != nil {
 				return "could not record the review finding", http.StatusInternalServerError

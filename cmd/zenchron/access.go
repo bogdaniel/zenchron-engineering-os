@@ -217,6 +217,25 @@ func (access requestAccess) forUser(login string) requestAccess {
 		repositories: access.policy.Users[login], policy: access.policy}
 }
 
+// backgroundAccess is the policy for work no signed-in user requests, such as a GitHub delivery or a poll: enforced
+// under the current policy, unenforced when the control plane has none. An unreadable policy is an error.
+func (policy *accessPolicy) backgroundAccess() (requestAccess, error) {
+	if policy == nil {
+		return requestAccess{}, nil
+	}
+	file, err := policy.current()
+	if err != nil {
+		return requestAccess{}, err
+	}
+	return requestAccess{enforced: true, policy: file}, nil
+}
+
+// mayQueueFor reports whether the user may have another pass of item queued in their name: the run's repository and
+// its worker are still theirs.
+func (access requestAccess) mayQueueFor(item agentRun) bool {
+	return access.allows(item.Repository) && access.mayDispatchTo(item.WorkerID)
+}
+
 // mayDispatchTo reports whether the user may start work on a worker: their own, or a shared one.
 func (access requestAccess) mayDispatchTo(workerID string) bool {
 	if !access.enforced {
