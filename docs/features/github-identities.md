@@ -36,8 +36,8 @@ flowchart LR
   Legacy -->|POST /repos/O/R/pulls/N/reviews commit_id = head_sha| GitHub
   Publish -->|under one bounded lock: loadReviewIntents, then intent unknown + operation_id before the POST, receipt after| Audit[(github-actions.audit.jsonl)]
   Publish -->|unresolved intent: GET /repos/O/R/pulls/N/reviews once, match actor + head + marker| GitHub
-  Sync[POST /api/v1/agent-runs/ID/sync-reviews] -->|settlePublishedReviews with the reviews it read| Audit
-  Publish -->|settled or published review: recordReview once by review id; earlier head: ids remembered only| Runs[(agent-runs.json)]
+  Sync[POST /api/v1/agent-runs/ID/sync-reviews] -->|settlePublishedReviews with the reviews it read and GET /repos/O/R/pulls/N live head| Audit
+  Publish -->|settled or published review: recordReview once by review id, skipped when its echo was imported; earlier head: ids remembered only| Runs[(agent-runs.json)]
   Webhook[POST /api/v1/github/webhook, sync-reviews, merge, PR status] -->|runtimeActors: every configured App actor| Actors[github_runtime_actors.go]
   Actors -->|own identity: never feedback or human approval| Admission[admitPullRequestReview, applyReviewCommentEvent, syncReviews, humanReviewStage, currentHumanApproval]
   MergeUI[Reviews page: Merge to protected branch] -->|POST /api/v1/projects/ID/pull-requests/N/merge with head_sha, as_delegate optional, signed-in operator| Merge[github_merge.go, github_merge_identity.go]
@@ -177,12 +177,16 @@ flowchart LR
     - no match settles it as `failed` only when the intent is at least one minute older than the listing (the client
       timeout is 10 seconds); until then the request answers 409 "not confirmed on GitHub yet" and nothing is sent.
   - The same decision already `succeeded` answers 200 `status: "already_published"` with nothing sent or recorded.
+    Since the text is part of the decision, an operator cannot post the identical event and text on the same head
+    twice through Zenchron (for example a second `COMMENT` "LGTM"); changing the text or the head is a new decision.
   - An answered 4xx is `failed`. A 5xx, timeout or lost connection is `unknown` and answers 502 "Submit it again in
     a minute: GitHub is checked first". A 2xx without a readable id recovers it from one listing.
   - Feedback is recorded before the receipt, and recording is idempotent by review id, so a crash in between records
     nothing twice. An intent settled after the head moved is never recorded or queued on the new head; its ids are only
-    remembered, so its echo is not imported as feedback there.
-  - `sync-reviews` settles the pull request's intents with the reviews it already read, so a review published before a
+    remembered, so its echo is not imported as feedback there. A review whose echo was already imported as feedback
+    (personal token, echo before settlement) is not recorded again and queues no second pass.
+  - `sync-reviews` settles the pull request's intents with the reviews it already read and the pull request's live head
+    (one more read, only when an intent is unresolved), so a review published before a
     crash reaches its run without another submission.
   - An unreadable or malformed audit answers 503 and nothing is published. Repair: stop the control plane, check the
     pull request's reviews on GitHub, move the malformed line out of `github-actions.audit.jsonl` into a separate
@@ -199,7 +203,9 @@ flowchart LR
   again: the webhook and both sync paths skip it by id, never by author or body, and it never moves
   `imported_review_id`, so an earlier human review is still admitted. The review stage treats it as handled feedback. Limits:
   - An echo handled before the id is stored (between GitHub's answer and the run update) is admitted once, as before
-    (#1017 B10). A publication without a readable id gets it from the outbox's reconciliation; only when that listing
+    (attributed to the token's owner); the later recording or settlement then skips it, so it is one entry and one pass.
+    Correlating that echo with the unresolved intent to refuse it is not built. A publication without a readable id
+    gets it from the outbox's reconciliation; only when that listing
     fails too does its echo stay unrecognized.
   - If recording fails (publication in progress, security hold, full history), the response carries
     `feedback_sync_error` and the id is not stored either; once the run accepts feedback again, the echo or a later
@@ -211,6 +217,10 @@ flowchart LR
   - Automated verdict publication, internal finding and decision IDs, inline locations and a durable internal review
     disposition separate from the GitHub event (#1017; needs #1022/#1041 admitted findings).
   - Settling intents from the webhook or a startup sweep; only the next publication or sync-reviews settles them.
+  - Refusing a personal-token echo by correlating it with an unresolved intent (actor, head, marker).
+  - Residual duplicate window: an intent with no matching review one minute after it was written is settled `failed`
+    on one listing, and the next submission posts again; a review GitHub creates or lists later than that is then on
+    the pull request twice.
   - Reconciling an `unknown` governed merge the same way.
   - Live Reviews does not offer `APPROVE`; only the API accepts it.
   - Branch pushes still use the worker's own Git credentials.

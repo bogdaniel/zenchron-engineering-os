@@ -93,7 +93,7 @@ sequenceDiagram
     end
     opt PR branch maps to an agent run
         API->>API: Match run ID and project from isolated branch
-        API->>API: Persist dashboard review feedback on the run
+        API->>API: Persist dashboard review feedback on the run, unless its id was already imported from an echo
         opt Recorded and GitHub's review id is known
             API->>API: Remember the id in the same update (published_review_ids); its echo is never feedback
         end
@@ -186,8 +186,8 @@ feedback, never satisfy the human approval gate and never clear a pending human 
 reports; their change requests still block a merge (#68, #198). A change request Zenchron itself published, also
 through a personal token, is recognized by the review id GitHub returned (`published_review_ids` on the run), never by
 author or body: its webhook echo and its sync-reviews listing are never a second feedback entry or a second pass, and an
-earlier human review is still imported (#68 D1). An echo arriving before the id is stored is still admitted once (#1017
-B10); a publication whose id was not readable gets it from one listing of the reviews. The id is stored only with the recorded feedback, so a publication
+earlier human review is still imported (#68 D1). An echo arriving before the id is stored is still admitted once, under a
+personal token, and the recording then skips it, so it is never a second entry or pass (#1017); a publication whose id was not readable gets it from one listing of the reviews. The id is stored only with the recorded feedback, so a publication
 whose recording failed is still imported once by the echo or a sync. Approve is not offered in Live Reviews; it shows the
 control disabled and states the reason. Issue comments are submitted as top-level comments
 authored as the configured App or personal-token owner.
