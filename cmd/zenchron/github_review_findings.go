@@ -37,24 +37,8 @@ func (store *workGraphStore) externalReviewFinding(run agentRun, review gitHubRe
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	graph := store.graphs[run.GraphID]
-	if graph == nil {
-		return "recorded; the WorkGraph is archived, so plan a new revision to address the review", nil
-	}
-	integrate, status := graph.integrateUnit(), graph.Status
-	switch {
-	case graph.Status == graphCancelled:
-		return "recorded; the WorkGraph was cancelled", nil
-	case run.MergeAudit != nil:
-		return "recorded; the pull request was already merged", nil
-	case integrate == nil || integrate.Candidate != commit:
-		return "recorded; the review names an older candidate than the current one", nil
-	case len(graph.Messages) >= maxGraphMessages:
-		return "recorded; the WorkGraph reached its message limit", nil
-	case status == graphCompleted && !store.awaitingMergeLocked(graph):
-		return "recorded; the WorkGraph's runs were archived, so plan a new revision to address the review", nil
-	case status == graphCompleted && store.historyFullLocked() != "":
-		// #743: a reopened graph grows again, so it needs the room every changing graph keeps.
-		return "recorded; " + store.historyFullLocked(), nil
+	if refusal, _ := store.findingRefusalLocked(graph, run, commit, "review"); refusal != "" {
+		return refusal, nil
 	}
 	title := fmt.Sprintf("GitHub change request %d by %s", review.ID, review.User.Login)
 	for _, message := range graph.Messages {
@@ -62,29 +46,63 @@ func (store *workGraphStore) externalReviewFinding(run agentRun, review gitHubRe
 			return "recorded; the review was already routed to the producers", nil
 		}
 	}
-	var producers []string
-	for _, producer := range graph.producers() {
-		producers = append(producers, producer.Key)
-	}
-	// A completed graph's runs stay live while its pull request awaits a merge (awaitingMergeLocked), so it can
-	// reopen: the next reconciliation projects the producers' remediation.
-	revision, updatedAt := graph.Revision, graph.UpdatedAt
-	if graph.Status == graphCompleted {
-		graph.Status = graphActive
-	}
-	graph.Revision, graph.UpdatedAt = graph.Revision+1, time.Now().UTC()
 	// The reviewer's text cannot close the frame early.
 	// Escaped, then bounded, so escaping cannot push the closing marker past the message limit.
 	text := truncateUTF8(escapeFrameClose(strings.TrimSpace(review.Body)), maxExternalReviewBody)
 	body := externalReviewFramePrefix + text + "\n>>>"
-	graph.add(graphMessage{Type: messageFinding, From: "github:" + review.User.Login, To: producers,
-		Commit: commit, Title: title, Body: body, Severity: "high"})
-	if err := store.persistLocked(); err != nil {
-		graph.Messages, graph.Status = graph.Messages[:len(graph.Messages)-1], status
-		graph.Revision, graph.UpdatedAt = revision, updatedAt
+	if err := store.routeFindingLocked(graph, graphMessage{Type: messageFinding, From: "github:" + review.User.Login,
+		Commit: commit, Title: title, Body: body, Severity: "high"}); err != nil {
 		return "", fmt.Errorf("save the review finding: %w", err)
 	}
 	return "finding routed to the producers for a remediation pass", nil
+}
+
+// findingRefusalLocked says why a GitHub finding about candidate commit cannot be routed to the producers of graph
+// (nil when archived), and whether that is retryable; it is empty when the finding can be routed. subject names what
+// the finding came from. The caller holds store.mu.
+func (store *workGraphStore) findingRefusalLocked(graph *workGraph, run agentRun, commit, subject string) (string, bool) {
+	if graph == nil {
+		return "recorded; the WorkGraph is archived, so plan a new revision to address the " + subject, false
+	}
+	integrate := graph.integrateUnit()
+	switch {
+	case graph.Status == graphCancelled:
+		return "recorded; the WorkGraph was cancelled", false
+	case run.MergeAudit != nil:
+		return "recorded; the pull request was already merged", false
+	case integrate == nil || integrate.Candidate != commit:
+		return "recorded; the " + subject + " names an older candidate than the current one", false
+	case graph.Status == graphCompleted && !store.awaitingMergeLocked(graph):
+		return "recorded; the WorkGraph's runs were archived, so plan a new revision to address the " + subject, false
+	case graph.Status == graphCompleted && store.historyFullLocked() != "":
+		// #743: a reopened graph grows again, so it needs the room every changing graph keeps.
+		return "recorded; " + store.historyFullLocked(), true
+	case len(graph.Messages) >= maxGraphMessages:
+		return "recorded; the WorkGraph reached its message limit", false
+	}
+	return "", false
+}
+
+// routeFindingLocked addresses finding to every producer of graph and saves it, reopening a completed graph: a
+// completed graph's runs stay live while its pull request awaits a merge (awaitingMergeLocked), so the next
+// reconciliation projects the producers' remediation. A failed save changes nothing. The caller holds store.mu and
+// checked findingRefusalLocked.
+func (store *workGraphStore) routeFindingLocked(graph *workGraph, finding graphMessage) error {
+	for _, producer := range graph.producers() {
+		finding.To = append(finding.To, producer.Key)
+	}
+	status, revision, updatedAt := graph.Status, graph.Revision, graph.UpdatedAt
+	if graph.Status == graphCompleted {
+		graph.Status = graphActive
+	}
+	graph.Revision, graph.UpdatedAt = graph.Revision+1, time.Now().UTC()
+	graph.add(finding)
+	if err := store.persistLocked(); err != nil {
+		graph.Messages, graph.Status = graph.Messages[:len(graph.Messages)-1], status
+		graph.Revision, graph.UpdatedAt = revision, updatedAt
+		return err
+	}
+	return nil
 }
 
 // externalReviewCommentFinding creates one review-linked finding for an inline GitHub comment.
@@ -94,25 +112,10 @@ func (store *workGraphStore) externalReviewCommentFinding(
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	graph := store.graphs[run.GraphID]
-	if graph == nil {
-		return "recorded; the WorkGraph is archived, so plan a new revision to address the review", false, nil
+	if refusal, retry := store.findingRefusalLocked(graph, run, review.CommitSHA, "comment"); refusal != "" {
+		return refusal, retry, nil
 	}
-	integrate := graph.integrateUnit()
-	switch {
-	case graph.Status == graphCancelled:
-		return "recorded; the WorkGraph was cancelled", false, nil
-	case run.MergeAudit != nil:
-		return "recorded; the pull request was already merged", false, nil
-	case integrate == nil || integrate.Candidate != review.CommitSHA:
-		return "recorded; the comment names an older candidate than the current one", false, nil
-	case graph.Status == graphCompleted && !store.awaitingMergeLocked(graph):
-		return "recorded; the WorkGraph's runs were archived, so plan a new revision to address the review", false, nil
-	case graph.Status == graphCompleted && store.historyFullLocked() != "":
-		// #743: a reopened graph grows again, so it needs the room every changing graph keeps.
-		return "recorded; " + store.historyFullLocked(), true, nil
-	case len(graph.Messages) >= maxGraphMessages:
-		return "recorded; the WorkGraph reached its message limit", false, nil
-	case len(path) == 0 || len(path) > maxMessageFile || line < 1 || commentID < 1 || strings.TrimSpace(body) == "":
+	if len(path) == 0 || len(path) > maxMessageFile || line < 1 || commentID < 1 || strings.TrimSpace(body) == "" {
 		return "ignored: invalid review comment", false, nil
 	}
 	title := fmt.Sprintf("GitHub change request %d by %s", review.ID, review.Author)
@@ -130,26 +133,14 @@ func (store *workGraphStore) externalReviewCommentFinding(
 	if count >= maxExternalReviewComments {
 		return "recorded; the review reached its inline comment limit", false, nil
 	}
-	var producers []string
-	for _, producer := range graph.producers() {
-		producers = append(producers, producer.Key)
-	}
-	status, revision, graphUpdatedAt := graph.Status, graph.Revision, graph.UpdatedAt
-	if graph.Status == graphCompleted {
-		graph.Status = graphActive
-	}
-	graph.Revision, graph.UpdatedAt = graph.Revision+1, time.Now().UTC()
 	text := escapeFrameClose(truncateUTF8(strings.TrimSpace(body), maxExternalReviewCommentBody))
 	if updatedAt.IsZero() {
 		updatedAt = time.Now().UTC()
 	}
-	graph.add(graphMessage{Type: messageFinding, From: "github:" + review.Author, To: producers, Commit: review.CommitSHA,
-		Title: fmt.Sprintf("%s%d", commentTitlePrefix, commentID), Body: externalReviewFramePrefix + text + "\n>>>",
-		File: path, Line: line, Severity: "high", ReviewCommentRevision: 1, ReviewCommentUpdatedAt: updatedAt})
-	if err := store.persistLocked(); err != nil {
-		graph.Messages = graph.Messages[:len(graph.Messages)-1]
-		graph.Status = status
-		graph.Revision, graph.UpdatedAt = revision, graphUpdatedAt
+	if err := store.routeFindingLocked(graph, graphMessage{Type: messageFinding, From: "github:" + review.Author,
+		Commit: review.CommitSHA, Title: fmt.Sprintf("%s%d", commentTitlePrefix, commentID),
+		Body: externalReviewFramePrefix + text + "\n>>>", File: path, Line: line, Severity: "high",
+		ReviewCommentRevision: 1, ReviewCommentUpdatedAt: updatedAt}); err != nil {
 		return "", false, fmt.Errorf("save the inline review finding: %w", err)
 	}
 	return "finding routed to the producers for a remediation pass", false, nil

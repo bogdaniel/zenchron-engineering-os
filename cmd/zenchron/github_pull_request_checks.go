@@ -42,6 +42,7 @@ type parkedHead struct {
 	remote string
 	runID  string
 	commit string
+	target string
 }
 
 // parkedHeads returns the listed pull requests whose check runs are re-read: open delivery pull requests whose current
@@ -67,7 +68,7 @@ func (store *pullRequestObservationStore) parkedHeads(
 			continue
 		}
 		parked = append(parked, parkedHead{key: checkReadKey{gitHubID, pull.Number}, remote: remote, runID: run.ID,
-			commit: run.CommitSHA})
+			commit: run.CommitSHA, target: pull.Base.Ref})
 	}
 	return parked
 }

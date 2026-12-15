@@ -92,7 +92,9 @@ type agentRun struct {
 	// CreatedBy is the GitHub login that started the run under an access policy.
 	CreatedBy string `json:"created_by,omitempty"`
 	// Checks and GitHubReviews are what GitHub webhooks reported for the published commit and pull request.
-	Checks                []runCheck             `json:"checks,omitempty"`
+	Checks []runCheck `json:"checks,omitempty"`
+	// CheckFailureHead is the commit whose failed checks were decided (#1042): routed once, or left to a human.
+	CheckFailureHead      string                 `json:"check_failure_head,omitempty"`
 	GitHubReviews         []runReview            `json:"github_reviews,omitempty"`
 	PendingReviewComments []pendingReviewComment `json:"pending_review_comments,omitempty"`
 	ReviewCommentEvents   []reviewCommentEvent   `json:"review_comment_events,omitempty"`
@@ -355,7 +357,7 @@ func validStoredAgentRun(item agentRun) bool {
 		len(item.Result) <= workerapi.MaxResultSize && item.ResultAttempt >= 0 && item.ResultAttempt <= item.Attempts &&
 		validMergeInputs(item.Merge) && validMergeInputs(item.BuildOn) &&
 		(item.DeliveryRunID == "") == (item.DeliveryHead == "") && (item.DeliveryRunID == "" || validHexID(item.DeliveryRunID)) &&
-		validCommitSHA(item.DeliveryHead)
+		validCommitSHA(item.DeliveryHead) && validCommitSHA(item.CheckFailureHead)
 }
 
 func validMergeInputs(inputs []workerapi.MergeInput) bool {

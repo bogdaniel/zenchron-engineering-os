@@ -3,7 +3,8 @@
 GitHub tells the control plane when a review is submitted on a run's pull request and when a check run finishes on
 its commit. A change request from someone who can push to the repository queues a follow-up attempt of the same run,
 on the same branch and pull request, without anyone copying the review into Zenchron. Check results are stored with
-the run as evidence. Nothing is merged, and a failed check never starts work by itself.
+the run as evidence. Nothing is merged, and a failed check delivered by webhook never starts work by itself; the pull
+request observation routes a parked head's required failures once (#1042, see pull-request-observation.md).
 
 ## Feature diagram
 
@@ -110,7 +111,8 @@ sequenceDiagram
 - **Check runs.** A completed check run for the run's published commit is stored on the run by name; a later result
   for the same check replaces an earlier one, an earlier one arriving late is ignored, and results for a commit the
   run has replaced are dropped. A conclusion other than success, neutral, or skipped is also written to the run's
-  event log. Checks never change the run's status or queue an attempt. A check run is admitted only to the newest run
+  event log with its class and next action (#1042). Admission never changes the run's status or queues an attempt;
+  only the pull request observation routes a required failure, once per head. A check run is admitted only to the newest run
   of its pull request, at that run's commit. The pull request observation admits polled check runs of parked delivery
   heads through the same `admitCheckRun` (#173), so the webhook only makes admission faster; it is not required.
 - The webhook is not a session: it can only be posted to, and it grants no API access.
@@ -119,7 +121,8 @@ sequenceDiagram
 - A queued follow-up is still subject to the checks every claim makes: it is handed only to the run's worker, and
   only while that worker is granted the repository.
 - The run exposes `github_reviews` (`id`, `state`, `author`, `commit_sha`, `submitted_at`, `imported`, `queued`) and
-  `checks` (`name`, `status`, `conclusion`, `url`, `commit_sha`, `completed_at`) in `GET /api/v1/agent-runs`.
+  `checks` (`name`, `status`, `conclusion`, `url`, `commit_sha`, `completed_at`, `app_id`) and `check_failure_head` in
+  `GET /api/v1/agent-runs`.
 
 ## Verification
 

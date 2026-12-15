@@ -5,9 +5,10 @@ and ones opened outside Zenchron (#1015 B01, B04 by polling). For each pull requ
 the exact revision it last saw (#1013 A02/A03): target branch, head, target tip, merge base and tree, all read from
 GitHub by explicit SHA, plus whether a Zenchron run published it. When a subject stops describing the pull request, the
 replaced subject is kept with the change that replaced it. Nothing is reviewed, queued or written to GitHub: this is
-read-only observation, and Chronwarden (#1038) remains the only judge of whether a subject is current. Its one write
-outside its own file is admitting the completed check runs of parked delivery heads to their run (#173), as the
-`check_run` webhook does.
+read-only observation, and Chronwarden (#1038) remains the only judge of whether a subject is current. Its writes
+outside its own file are admitting the completed check runs of parked delivery heads to their run (#173), as the
+`check_run` webhook does, and handing the required checks that failed on such a head, once, to the remediation a
+GitHub change request takes (#1042).
 
 ## Feature diagram
 
@@ -17,7 +18,8 @@ sequenceDiagram
   participant Obs as pullRequestObservationStore.reconcile
   participant Products as productStore (products.json)
   participant Registry as workerRegistry.repositoryOf
-  participant Runs as agentRunStore (publishedRunForPullRequest, newestRunForPullRequest, admitCheckRun)
+  participant Runs as agentRunStore (publishedRunForPullRequest, newestRunForPullRequest, admitCheckRun, routeCheckFailures)
+  participant Graph as workGraphStore (externalCheckFinding)
   participant GH as GitHub REST (read only)
   participant File as pull-request-observations.json
   BG->>Obs: reconcile(ctx), 30 s deadline, 30-call budget
@@ -36,6 +38,16 @@ sequenceDiagram
   Obs->>GH: GET /repos/{o}/{r}/commits/{run commit}/check-runs?per_page=100&page=1
   Obs->>Runs: admitCheckRun(run, check) per completed check, as the check_run webhook does
   Obs->>File: write a check-read failure on the pull request (only when it changes)
+  Note over Obs: settled heads holding an undecided code failure (#1042)
+  Obs->>Runs: hasUndecidedCheckFailure(run, head)
+  Obs->>GH: GET /repos/{o}/{r}/branches/{target}, /rules/branches/{target}, /branches/{target}/protection
+  Obs->>Runs: routeCheckFailures(creator's current access, run, head, required checks)
+  alt WorkGraph run
+    Runs->>Graph: externalCheckFinding: one framed finding per candidate for the producers, then reconcileAll
+  else standalone run
+    Runs->>Runs: recordReviewLocked: one framed change request, requeue within the attempt limit
+  end
+  Runs->>Runs: check_failure_head = head, one status event naming the outcome (shown in Reviews)
 ```
 
 ## Behavior
@@ -95,6 +107,24 @@ sequenceDiagram
   an error. A 401 stops the repository; a 403 or 429 stops its check reads for the tick; any other failure is recorded
   on that pull request (`read check runs: …`) and cleared by the next successful read, never clearing a subject
   failure. When each head was last read is kept in memory only; after a restart each parked head is read once more.
+- **CI failure remediation (#1042).** Every admitted non-passing check is classified from its conclusion alone and
+  the class is written in its error event with what happens next: `failure` is `code_failure`; `cancelled`,
+  `skipped` and `stale` are `not_run` (never a pass); `timed_out` and `startup_failure` are `infrastructure`;
+  `action_required` is `needs_human`; anything else is `unknown`. No log, title or summary text is read. Only a code
+  failure can be routed, and only by this observation, never by the webhook: after the tick's check reads, each parked
+  head whose checks all completed (settled) and which holds a code failure without a decision gets one read of its
+  target branch's required checks (branch, rulesets, classic protection: 3 calls of the budget). The required checks
+  that failed (matched by name, and by app when the rule names one) are routed once per head, under the run
+  creator's current repository and worker access: a WorkGraph run adds one finding titled
+  `GitHub CI failed on candidate <full SHA>` for its producers through the change-request guards (archived, cancelled,
+  merged, older candidate, message limit, full history); a standalone run gets one framed change request, queued only
+  when `canRequestChanges` allows another pass (3 attempts, `code.write`, worker online), otherwise nothing is
+  written but the reason. Only the check names, quoted and framed as untrusted data with the closing marker escaped, and
+  their URL and conclusion reach a prompt. The decision is stored as the run's `check_failure_head` and written as one
+  status event, also when nothing is routed: no failed check is required, the creator lost access, the required
+  checks are unreadable (a refused read fails closed for a human), or the graph refused. An unreadable access policy,
+  a 429 or a GitHub 5xx while reading the required checks defers the decision to the next tick without rereading the
+  check runs. A new head starts a new decision; old heads stay history.
 - **Errors.** A failure of one pull request (an oversized or 404 compare, a missing target branch) is recorded on that
   pull request and the others continue. A failure to list, a 401 (revoked token or uninstalled App), or a changed
   repository ID records an error on the repository and stops it for the tick: existing records are kept as they were,
@@ -127,9 +157,9 @@ sequenceDiagram
 - **Deferred subject fields of #1013**: the integration subject, workflow and policy versions, and rejecting a subject
   with missing required intent. Retrospective subjects (Slice 5, D11) and the mapping to `internal/chronwarden.Subject`
   (Slice 4, after #1053) are not implemented.
-- **#173, partly**: completed check runs of parked delivery heads are admitted (above). Not covered, and waiting on an
-  owner decision: failed CI routing to remediation (#173 acceptance 5; admission records evidence only, and
-  classification belongs to #1042); durable records of pending transitions; legacy commit statuses
+- **#173, partly**: completed check runs of parked delivery heads are admitted, and required failures routed (above;
+  #173 acceptance 5, under owner decision C1's default recorded on #1042's PR). Not covered: durable records of pending
+  transitions; legacy commit statuses
   (`/commits/{sha}/status`); a merge done on GitHub reaching the run; polling of new review feedback (reviews still
   arrive by webhook or `syncReviews`). Long waits spend only the observation's GitHub budget, never an engineering
   attempt, but no test asserts that separately.
@@ -137,7 +167,12 @@ sequenceDiagram
   workflows, a matrix) keep only the newest result, so an older failure can be hidden by a newer success (#1042 asks
   for exact check identity).
 - **#1015 items not addressed**: webhook acceleration and delivery-ID persistence, Dependabot or bot-author handling,
-  rate-limit backoff beyond the fixed budget and the per-tick stop on 403/429, and CI failure classification (#1042).
+  rate-limit backoff beyond the fixed budget and the per-tick stop on 403/429.
+- **#1042, partly**: classification and once-per-head routing of required code failures are done. Not done: known
+  flakes and an infrastructure retry by rerunning the exact candidate (#982, needs a GitHub write, owner decision C4);
+  missing required checks; bounded, framed log ingestion; a dedicated Reviews badge beyond the event line; routing
+  without this observation (a webhook-only control plane never routes); and the H2 re-review and infra-rerun
+  demonstrations of its acceptance 2 and 4.
 
 ## Verification
 
@@ -154,5 +189,10 @@ sequenceDiagram
   500/401 fail-closed and recovery, 403/429 stopping a repository's reads, a subject failure kept, a partial page never
   settling, one record per check name, and at most 30 calls per tick while a second repository is still listed every
   tick.
+- `go test ./cmd/zenchron -run 'TestCheck|TestObservationRoutes|TestObservationDefers' -count=1`: classification and
+  required-check matching, a WorkGraph finding routed once (repeat, crash before the decision, frame-closing name), a
+  standalone pass queued once and kept across a restart, an exhausted run left to a human without a comment, no
+  routing of infrastructure, not-run, unknown, unrequired, other-app or stale results, a revoked creator, no routing
+  before every check completed, and deferral (unreadable policy, 502) versus fail-closed (403) required-check reads.
 - `go test -race ./cmd/zenchron -run TestObservationAndWebhookAdmitTheSameCheckOnce -count=1`: a webhook delivery and a
   poll of the same check, concurrently, give one record and one event.

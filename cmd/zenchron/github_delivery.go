@@ -44,6 +44,9 @@ type gitHubCheckRun struct {
 	Conclusion string `json:"conclusion"`
 	HTMLURL    string `json:"html_url"`
 	HeadSHA    string `json:"head_sha"`
+	App        struct {
+		ID int64 `json:"id"`
+	} `json:"app"`
 }
 
 // checkRunReport is a check run as admission reads it, from a check_run webhook or a commit's check runs: with when it

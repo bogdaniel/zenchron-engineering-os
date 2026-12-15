@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 // publish records run id as the newest run of pull request number, published at head.
@@ -66,6 +68,87 @@ func checkJSON(name, status, conclusion, head string, completedAt time.Time) map
 		check["conclusion"], check["completed_at"] = conclusion, completedAt
 	}
 	return check
+}
+
+// routable gives run id what another pass needs: a reviewable diff, a code-writing profile and an online worker.
+func (harness *observationHarness) routable(id string) {
+	harness.registry.mu.Lock()
+	harness.registry.workers[observedProduct] = workerRecord{ID: observedProduct, LastSeen: time.Now(),
+		Providers: []workerapi.ProviderStatus{{ID: workerapi.ProviderCodex, Ready: true}}}
+	harness.registry.mu.Unlock()
+	harness.runs.mu.Lock()
+	defer harness.runs.mu.Unlock()
+	run := harness.runs.items[id]
+	run.WorkerID, run.DiffAvailable = observedProduct, true
+	run.Profile = &agentProfile{ID: observedProduct, Name: "Engineer", Provider: workerapi.ProviderCodex, Model: "default",
+		Status: "active", SystemPrompt: "Follow AGENTS.md", Version: 1, UpdatedAt: run.CreatedAt, Tools: []string{"code.write"}}
+	harness.runs.items[id] = run
+}
+
+// require makes the rulesets of main require check name from app.
+func (harness *observationHarness) require(name string, app int) {
+	harness.withFake(func(fake *observationGitHub) {
+		fake.rules["main"] = append(fake.rules["main"], map[string]any{"context": name, "integration_id": app})
+	})
+}
+
+// statusEvents returns the messages of the run's status events.
+func (harness *observationHarness) statusEvents(id string) []string {
+	harness.runs.mu.Lock()
+	defer harness.runs.mu.Unlock()
+	var messages []string
+	for _, event := range harness.runs.loadEventsLocked(id) {
+		if event.Kind == "status" {
+			messages = append(messages, event.Message)
+		}
+	}
+	return messages
+}
+
+func fromApp(check map[string]any, app int) map[string]any {
+	check["app"] = map[string]any{"id": app}
+	return check
+}
+
+const actionsApp = 15368
+
+// #1042, #173 acceptance 5: once every check of a parked delivery head completed, the required checks that failed on
+// it queue one remediation pass of the run. A failed check the base branch does not require is only shown.
+func TestObservationRoutesARequiredCheckFailureOfAParkedHead(t *testing.T) {
+	harness := newObservationHarness(t)
+	harness.publish("run-1", 1, sha("b"))
+	harness.routable("run-1")
+	harness.require("go", actionsApp)
+	harness.setChecks(sha("b"), fromApp(checkJSON("go", "completed", "failure", sha("b"), checkCompleted), actionsApp),
+		fromApp(checkJSON("lint", "completed", "failure", sha("b"), checkCompleted), actionsApp),
+		checkJSON("docs", "in_progress", "", sha("b"), time.Time{}))
+	harness.setPulls(fakeObservedPull{number: 1, head: sha("b"), target: "main"})
+	harness.tick()
+	if run := harness.run("run-1"); run.Status != "succeeded" || len(run.ReviewComments) != 0 || harness.calls("rules") != 0 {
+		t.Fatalf("a head with a pending check was routed: %#v, rule reads %d", run, harness.calls("rules"))
+	}
+	harness.setChecks(sha("b"), fromApp(checkJSON("go", "completed", "failure", sha("b"), checkCompleted), actionsApp),
+		fromApp(checkJSON("lint", "completed", "failure", sha("b"), checkCompleted), actionsApp),
+		checkJSON("docs", "completed", "success", sha("b"), checkCompleted))
+	harness.tick()
+	run := harness.run("run-1")
+	if run.Status != "queued" || run.Attempts != 1 || len(run.ReviewComments) != 1 || !run.ReviewComments[0].RequestChanges ||
+		run.CheckFailureHead != sha("b") {
+		t.Fatalf("a required failure did not queue one pass: %#v", run)
+	}
+	if comment := run.ReviewComments[0].Body; !strings.Contains(comment, `"go"`) || strings.Contains(comment, `"lint"`) ||
+		!strings.Contains(comment, "untrusted") || !strings.HasSuffix(comment, "\n>>>") {
+		t.Fatalf("remediation comment = %q", comment)
+	}
+	if events := harness.statusEvents("run-1"); len(events) != 1 || !strings.Contains(events[0], "remediation queued") {
+		t.Fatalf("status events = %q", events)
+	}
+	harness.tick()
+	harness.later(settledCheckReread)
+	harness.tick()
+	if again := harness.run("run-1"); len(again.ReviewComments) != 1 || harness.calls("rules") != 1 {
+		t.Fatalf("the failure was routed again: %#v, rule reads %d", again, harness.calls("rules"))
+	}
 }
 
 func TestObservationAdmitsCompletedChecksOfAParkedDeliveryHead(t *testing.T) {

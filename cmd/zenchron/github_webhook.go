@@ -38,6 +38,8 @@ type runCheck struct {
 	URL         string    `json:"url,omitempty"`
 	CommitSHA   string    `json:"commit_sha"`
 	CompletedAt time.Time `json:"completed_at"`
+	// AppID is the GitHub App that reported the check, matched against the apps a branch's rules require.
+	AppID int64 `json:"app_id,omitempty"`
 }
 
 // runReview is one review GitHub reported for a run's pull request. Imported says that its text was
@@ -108,7 +110,7 @@ func validRunObservations(checks []runCheck, reviews []runReview) bool {
 	}
 	for _, check := range checks {
 		if check.Name == "" || len(check.Name) > 200 || len(check.URL) > 2048 || !validCommitSHA(check.CommitSHA) ||
-			len(check.Status) > maxObservationWord || len(check.Conclusion) > maxObservationWord {
+			len(check.Status) > maxObservationWord || len(check.Conclusion) > maxObservationWord || check.AppID < 0 {
 			return false
 		}
 	}
@@ -676,14 +678,14 @@ func (store *agentRunStore) admitPullRequestReview(
 	switch {
 	case !requestsChanges || (item.GraphID == "" || store.graphs == nil) && !reviewableAgentRun(item):
 	case !hasReviewBody && (item.GraphID == "" || store.graphs == nil):
-	case !creator.allows(item.Repository) || !creator.mayDispatchTo(item.WorkerID):
+	case !creator.mayQueueFor(item):
 		outcome = "recorded; the run's creator may no longer queue work, import it with sync-reviews"
 	case item.GraphID != "" && store.graphs != nil && !open:
 		// A closed or merged pull request, also one merged outside Zenchron, is never remediated.
 		outcome = "recorded; the pull request is no longer open"
 	case item.GraphID != "" && store.graphs != nil:
 		// #272: a WorkGraph's published run integrates; its producers remediate, then review and integration rerun.
-		if hasReviewBody && creator.allows(item.Repository) && creator.mayDispatchTo(item.WorkerID) {
+		if hasReviewBody && creator.mayQueueFor(item) {
 			routed, err := store.graphs.externalReviewFinding(item, review, review.CommitID)
 			if err != nil {
 				return "could not record the review finding", http.StatusInternalServerError
@@ -842,7 +844,7 @@ func (store *agentRunStore) admitCheckRun(runID string, check checkRunReport) (s
 	}
 	observation := runCheck{Name: truncateUTF8(check.Name, maxCheckNameSize), Status: truncateUTF8(check.Status, maxObservationWord),
 		Conclusion: truncateUTF8(check.Conclusion, maxObservationWord),
-		URL:        check.HTMLURL, CommitSHA: check.HeadSHA, CompletedAt: check.CompletedAt}
+		URL:        check.HTMLURL, CommitSHA: check.HeadSHA, CompletedAt: check.CompletedAt, AppID: max(0, check.App.ID)}
 	if len(observation.URL) > 2048 || !strings.HasPrefix(observation.URL, "https://") {
 		observation.URL = ""
 	}
@@ -879,8 +881,10 @@ func (store *agentRunStore) admitCheckRun(runID string, check checkRunReport) (s
 		return message, status
 	}
 	if outcome == checkRecorded && observation.Conclusion != "success" && observation.Conclusion != "neutral" && observation.Conclusion != "skipped" {
+		class := classifyCheck(observation.Conclusion)
 		store.appendEvents(runID, updated.Attempts, workerapi.AgentRunEvent{Kind: "error",
-			Message: fmt.Sprintf("GitHub check %q finished with %s on %s", observation.Name, observation.Conclusion, observation.CommitSHA[:min(12, len(observation.CommitSHA))])})
+			Message: fmt.Sprintf("GitHub check %q finished with %s on %.12s (%s: %s)", observation.Name, observation.Conclusion,
+				observation.CommitSHA, class, class.nextAction())})
 	}
 	return outcome, 0
 }
