@@ -37,19 +37,34 @@ func (client gitHubClient) mergePullRequest(ctx context.Context, owner, reposito
 	if err != nil {
 		return gitHubMergeResult{}, err
 	}
-	path := "/repos/" + owner + "/" + repository + "/pulls/" + strconv.Itoa(number) + "/merge"
-	response, err := client.requestBytes(ctx, http.MethodPut, path, "application/vnd.github+json", nil, payload)
+	// The token is minted first: a failure there means no merge request was sent, so there is nothing to reconcile.
+	token, err := client.requestToken(ctx)
 	if err != nil {
-		return gitHubMergeResult{}, err
+		return gitHubMergeResult{}, fmt.Errorf("GitHub credentials are unavailable; no merge request was sent: %w", err)
+	}
+	path := "/repos/" + owner + "/" + repository + "/pulls/" + strconv.Itoa(number) + "/merge"
+	response, err := client.requestBytesWithToken(ctx, http.MethodPut, path, "application/vnd.github+json", nil, payload, token)
+	if err != nil {
+		return client.settleMerge(ctx, owner, repository, number, expectedHead, err)
 	}
 	var result gitHubMergeResult
 	if err := json.Unmarshal(response, &result); err != nil {
-		return gitHubMergeResult{}, fmt.Errorf("decode GitHub merge result: %w", err)
+		return client.settleMerge(ctx, owner, repository, number, expectedHead, fmt.Errorf("decode GitHub merge result: %w", err))
 	}
 	if !result.Merged || !fullGitSHA(result.SHA) {
-		return gitHubMergeResult{}, errors.New("GitHub did not confirm a merged commit")
+		return client.settleMerge(ctx, owner, repository, number, expectedHead, errors.New("GitHub did not confirm a merged commit"))
 	}
 	return result, nil
+}
+
+// settleMerge returns a definite refusal as it is and reconciles any other failure of a sent merge request (#1026).
+func (client gitHubClient) settleMerge(
+	ctx context.Context, owner, repository string, number int, expectedHead string, cause error,
+) (gitHubMergeResult, error) {
+	if !mergeOutcomeAmbiguous(cause) {
+		return gitHubMergeResult{}, cause
+	}
+	return client.reconcileMerge(ctx, owner, repository, number, expectedHead, cause)
 }
 
 func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r *http.Request) {
@@ -91,6 +106,9 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 	}
 	if !registry.github.authConfigured() {
 		http.Error(w, "GitHub authentication is not configured on the control plane", http.StatusServiceUnavailable)
+		return
+	}
+	if registry.recordSettledMerge(r.Context(), w, owner, repository, number, input.HeadSHA) {
 		return
 	}
 	pull, err := registry.github.pullRequest(r.Context(), owner, repository, number)
@@ -195,17 +213,30 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 		return
 	}
 	result, err := registry.github.mergePullRequest(r.Context(), owner, repository, number, input.HeadSHA, method)
+	key := uncertainMergeKey(owner, repository, number)
+	switch {
+	case errors.Is(err, errMergeOutcomeUnknown):
+		registry.uncertainMerges.remember(key, uncertainMerge{operator: operator, grant: grant, delegated: delegated,
+			head: input.HeadSHA, passedChecks: passedChecks, prerequisites: prerequisites})
+	case err == nil, errors.Is(err, errMergeNotApplied):
+		// This request settled the pull request's merge, so an earlier unknown outcome can no longer claim it.
+		registry.uncertainMerges.take(key)
+	}
 	if err != nil {
 		http.Error(w, githubMergeFailure(err), mergeFailureStatus(err))
 		return
 	}
 	registry.recordGovernedMerge(owner+"/"+repository, number, operator, grant, delegated, input.HeadSHA, result.SHA, passedChecks, prerequisites)
+	writeMergeResult(w, result, input.HeadSHA)
+}
+
+func writeMergeResult(w http.ResponseWriter, result gitHubMergeResult, head string) {
 	writeJSON(w, http.StatusOK, struct {
 		Status    string `json:"status"`
 		CommitSHA string `json:"commit_sha"`
 		HeadSHA   string `json:"head_sha"`
 		Message   string `json:"message"`
-	}{"merged", result.SHA, input.HeadSHA, result.Message})
+	}{"merged", result.SHA, head, result.Message})
 }
 
 func mergeabilityMessage(state string) string {
@@ -332,6 +363,10 @@ func (client gitHubClient) pullRequestMergeMethod(ctx context.Context, owner, re
 
 func mergeFailureStatus(err error) int {
 	switch {
+	case errors.Is(err, errMergeOutcomeUnknown):
+		return http.StatusBadGateway
+	case errors.Is(err, errMergeNotApplied):
+		return http.StatusConflict
 	case strings.Contains(err.Error(), "GitHub returned HTTP 403"):
 		return http.StatusForbidden
 	case strings.Contains(err.Error(), "GitHub returned HTTP 409"):
@@ -344,6 +379,12 @@ func mergeFailureStatus(err error) int {
 }
 
 func githubMergeFailure(err error) string {
+	switch {
+	case errors.Is(err, errMergeOutcomeUnknown):
+		return "GitHub did not confirm the merge: " + err.Error() + "; check it on GitHub, then retry the merge to record it"
+	case errors.Is(err, errMergeNotApplied):
+		return err.Error() + "; refresh and review the pull request"
+	}
 	switch mergeFailureStatus(err) {
 	case http.StatusForbidden:
 		return "GitHub denied the merge because the configured credentials lack repository permission"

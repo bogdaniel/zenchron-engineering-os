@@ -33,6 +33,8 @@ type workerRegistry struct {
 	projects map[string]projectRecord
 	github   gitHubClient
 	runs     *agentRunStore
+	// uncertainMerges are merge requests GitHub may have applied without saying so (#1026).
+	uncertainMerges uncertainMerges
 	// repositoryCheckouts advances created repositories for a worker and returns its clone commands (#540).
 	repositoryCheckouts func(workerID string, projects []projectRecord, results []workerapi.CloneResult) ([]workerapi.CloneCommand, error)
 	// checkoutDeletions records deletion results and returns this worker's checkout deletion commands (#540).
