@@ -135,7 +135,9 @@ head, both review buttons are disabled and an alert says no diff for the current
 changes once the diff loads records it. If a background refresh later moves the head, including a newer diff replacing
 the viewed one in place, the buttons stay disabled and an alert names both heads; the draft is kept, and only the
 explicit "I reviewed the current head" action re-binds it, which is available only once the current head's diff has
-loaded. The dashboard refreshes the pull-request list after each submission or
+loaded. The same per-pull-request inspection binding gates Merge on the Reviews summary
+([Review workspace](review-workspace.md)); acknowledging the current head in either place re-binds both, including a
+draft written against the earlier head. The dashboard refreshes the pull-request list after each submission or
 refusal. The Reviews queue search filters the loaded list by item number, title, author, or pull-request source
 branch without another provider request.
 
