@@ -73,7 +73,12 @@ test('Live Structure card shows a GitHub edit conflict with both versions and re
     await conflict.screenshot({ path: testInfo.outputPath(`github-issue-conflict-${viewport.width}.png`) });
   }
   await page.getByRole('button', { name: 'Keep GitHub version' }).click();
-  await expect.poll(() => resolved).toEqual([{ keep: 'github' }]);
+  await expect.poll(() => resolved).toEqual([{
+    keep: 'github',
+    expected_revision: task.revision,
+    expected_github_title: 'Couriers (edited)',
+    expected_github_body: 'Rates by zone.\n\n<!-- zenchron:work-item ' + task.id + ' -->',
+  }]);
   await expect(page.getByRole('button', { name: 'Re-apply Zenchron version' })).toBeVisible();
 });
 
