@@ -1,0 +1,101 @@
+# Chronwarden host adapter
+
+`internal/chronwarden` is the Go host's client for the Chronwarden review core, which lives in the separate
+`bogdaniel/chronwarden` repository (#1037, #1038). It speaks the `chronwarden/1` subprocess protocol, runs only a
+binary whose identity it has verified, and fails closed on anything it does not fully understand. It is a candidate:
+no production path calls it, and the Go review code, including the #731/#785 cross-pass escalation in
+`work_graph_contradictions.go`, stays authoritative.
+
+## Feature diagram
+
+```mermaid
+sequenceDiagram
+  participant Host as Host caller (tests only; no production caller)
+  participant Client as internal/chronwarden
+  participant FS as Filesystem (binary and its ancestors)
+  participant Core as chronwarden binary (separate repository)
+  Host->>Client: Open(ctx, absolute path, Identity{Target, ProductTree, SHA256})
+  Client->>Client: record well formed, Target == GOOS/GOARCH
+  Client->>FS: verify: O_NOFOLLOW open, Fstat, bounded ctx-checked sha256 of the descriptor, ancestor walk, Lstat dev/inode
+  Client->>Core: exec "version" (empty env, own process group)
+  Core-->>Client: chronwarden/1, product-tree, end (consistency only)
+  Client-->>Host: *Binary
+  Host->>Client: CheckSubject(ctx, *Binary, Subject) or Decide(ctx, *Binary, Review)
+  Client->>Client: Encode in canonical field order; refuse past 64 KiB (ErrRequestTooLarge)
+  Client->>FS: verify again (same checks as Open)
+  Client->>Core: exec "subject check" or "review decide", request on stdin
+  Core-->>Client: response on stdout (at most 64 KiB), exit 0, 1 or 2
+  Client->>Client: parse, exit agrees with status, decision consistent and admitted by the request
+  Client-->>Host: Result or Decision
+```
+
+## Behavior
+
+- **Opening a binary.** `Open` refuses, with a named cause:
+  - a malformed release record, or a record for another target (`ErrBinaryUntrusted`, `ErrBinaryIncompatible`);
+  - a relative or unclean path, a missing or non-executable file, or a symlink (`ErrBinaryMissing`);
+  - a file not owned by the current user, or writable by group or others, or any ancestor directory up to `/` that is a
+    symlink, is not owned by the user or root, or is group- or world-writable (`ErrBinaryUnprotected`). There is no
+    exception for sticky directories such as `/tmp`;
+  - a file larger than 64 MiB or with another sha256 (`ErrBinaryCorrupted`);
+  - a failed or garbled `version` handshake, another protocol, or another product tree.
+  The handshake runs once, in `Open`. It is a consistency check: the pinned digest, not the tree the binary reports
+  about itself, is what authenticates it.
+- **Every use re-verifies.** `CheckSubject` and `Decide` take the `*Binary` from `Open` and repeat the whole check
+  immediately before each exec, so a binary replaced, re-linked or exposed after `Open` is refused and never runs.
+  The digest is computed from the opened descriptor, and the path must still name the same device and inode.
+- **Residual window.** Exec is by path. darwin has no `fexecve`, and Go's `os/exec` cannot exec a descriptor, so a
+  process running as the same user can still swap the file between the final check and `execve`. Other users and
+  symlink swaps are shut out. A same-user attacker can equally rewrite the host and its release record, so this is
+  outside the model. It is marked with a `ponytail:` comment in `binary.go`.
+- **Hashing is bounded.** At most 64 MiB is read, in 1 MiB chunks, with the context checked between chunks. A
+  cancelled or expired context is reported as cancellation, never as a verdict on the binary.
+- **Request bound.** Encoding stops as soon as a request outgrows the core's 64 KiB limit and returns
+  `ErrRequestTooLarge` before anything spawns. A request of exactly 65,536 bytes is sent.
+- **Child process.** The core runs with an empty environment, in its own process group, under the caller's deadline
+  (10 s by default). The whole group is killed on timeout or cancellation. Stdout is capped at 64 KiB and stderr at
+  4 KiB. Stdout past the cap is rejected even when the kept prefix parses.
+- **Wire format (chronwarden `95f30543`).**
+  - Requests are encoded in canonical field order.
+  - A `finding` or `carried` line has seven tokens: id, role, severity, classification, evidence kind, receipt and
+    check. The check names the protected check that `execution` evidence re-ran. `Encode` requires it exactly with
+    `execution` evidence and writes `-` otherwise.
+- **Response validation.** Framing, request id, status and exit code must agree. Decisions must be consistent with the
+  core's verdict precedence: a carried id listed as both `blocking` and `contradiction` gives `escalate`. They must
+  also be admitted by the request:
+  - missing roles equal required minus completed;
+  - only ids that were sent are named;
+  - a carried obligation is dropped only when this head sent execution disproofs that re-ran every protected check
+    named by its carried records, and nothing contests them.
+
+## Not done or blocked
+
+- **Cross-repository compatibility CI (design slice O4) is blocked.** It needs a credential that can read the
+  private `bogdaniel/chronwarden` repository, or a published release asset, and neither exists. No CI job was added,
+  because it would depend on a secret that does not exist. Until the owner creates the credential and makes the job
+  required, the build-tagged real-binary tests (`TestRealBinary`, `TestRealBinaryIdentity`) run only locally. Ordinary
+  green CI does not prove compatibility with the binary.
+- **No pinned release.** `TestRealBinaryIdentity` computes the digest from the binary it is given. That proves
+  compatibility, not provenance. The embedded release pin and updater install step (design slices O2 and O3) replace it.
+- **No production wiring (O5).** No production caller uses `Open`, `CheckSubject` or `Decide`.
+- **Fixtures are candidate fixtures.** `testdata/SOURCE` pins chronwarden `95f30543`
+  (`candidate/hardening-identity`, product tree `157aa021`), which is not an accepted release.
+
+## Verification
+
+- `go test ./internal/chronwarden -count=1`: the fixture, encoder, parser, host-invariant, identity (`TestOpen*`,
+  `TestEveryRunReverifiesTheOpenedBinary`), bound (`TestEncodeEnforcesTheRequestBound`,
+  `TestFileDigestIsBoundedAndCancellable`) and environment (`TestTheCoreGetsAnEmptyEnvironment`) tests. The fake core
+  is a copy of the test binary in a private directory under the package directory.
+- Real binary, run locally from a chronwarden checkout at the pinned commit:
+
+  ```sh
+  CORE=$(cd ../chronwarden && pwd -P)
+  (cd "$CORE" && CHRONWARDEN_PRODUCT_TREE=$(git rev-parse HEAD^{tree}) cargo build --locked)
+  CHRONWARDEN_BIN=$CORE/target/debug/chronwarden \
+  CHRONWARDEN_PRODUCT_TREE=$(git -C "$CORE" rev-parse HEAD^{tree}) \
+    go test -tags chronwarden_integration ./internal/chronwarden -run 'TestRealBinary' -count=1
+  ```
+
+  `CHRONWARDEN_BIN` must be a clean absolute path (no `..`, hence `pwd -P`) whose ancestors pass the ownership
+  checks above.

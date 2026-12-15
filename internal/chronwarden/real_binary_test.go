@@ -1,0 +1,80 @@
+//go:build chronwarden_integration
+
+package chronwarden
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"testing"
+	"time"
+)
+
+// openReal opens the built chronwarden binary (CHRONWARDEN_BIN, an absolute
+// path) against the product tree it was built with (CHRONWARDEN_PRODUCT_TREE).
+// The digest is computed from the supplied file, so this proves compatibility,
+// not provenance: a pinned release digest replaces it once one exists (#1038).
+func openReal(t *testing.T) *Binary {
+	t.Helper()
+	binary, tree := os.Getenv("CHRONWARDEN_BIN"), os.Getenv("CHRONWARDEN_PRODUCT_TREE")
+	if binary == "" || tree == "" {
+		t.Fatal("CHRONWARDEN_BIN and CHRONWARDEN_PRODUCT_TREE must be set")
+	}
+	file, err := os.Open(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	digest, err := fileDigest(ctx, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened, err := Open(ctx, binary, Identity{Target: runtime.GOOS + "/" + runtime.GOARCH, ProductTree: tree, SHA256: digest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return opened
+}
+
+// TestRealBinary drives the built chronwarden binary through every shared
+// fixture the Go encoder can produce.
+func TestRealBinary(t *testing.T) {
+	binary := openReal(t)
+	for name, subject := range validFixtures() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		got, err := CheckSubject(ctx, binary, subject)
+		cancel()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		want, err := ParseResponse(readFixture(t, name+".response"), "req-1")
+		if err != nil || got != want {
+			t.Errorf("%s: got %+v, fixture %+v (%v)", name, got, want, err)
+		}
+	}
+	for name, review := range validReviews() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		got, err := Decide(ctx, binary, review)
+		cancel()
+		if err != nil {
+			t.Fatalf("decide %s: %v", name, err)
+		}
+		data, err := os.ReadFile(filepath.Join(decideFixtureDir, name+".response"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := ParseDecision(data, "req-1")
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("decide %s: got %+v, fixture %+v (%v)", name, got, want, err)
+		}
+	}
+}
+
+// TestRealBinaryIdentity opens the built binary: protected path, digest and version handshake.
+func TestRealBinaryIdentity(t *testing.T) {
+	openReal(t)
+}
