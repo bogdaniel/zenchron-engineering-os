@@ -35,6 +35,27 @@ func postMergeGitHub(t *testing.T, harness *graphHarness, mergeCommit string, ru
 	registry.github.apiURL, registry.github.client, registry.github.token = provider.URL, provider.Client(), "token"
 }
 
+func TestReadRequiredChecksEscapesBranchRefSegments(t *testing.T) {
+	const base = "/repos/acme/platform"
+	client := updateTestClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.EscapedPath() {
+		case base + "/branches/feature%2Frelease":
+			_, _ = w.Write([]byte(`{"name":"feature/release"}`))
+		case base + "/rules/branches/feature%2Frelease":
+			_, _ = w.Write([]byte(`[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"go"}]}}]`))
+		case base + "/branches/feature%2Frelease/protection":
+			http.NotFound(w, r)
+		default:
+			t.Errorf("branch ref was not encoded as one path segment: %q", r.URL.EscapedPath())
+			http.NotFound(w, r)
+		}
+	}))
+	read := readRequiredChecks(t.Context(), client, base, "feature/release")
+	if read.err != nil || len(read.checks.Checks) != 1 || read.checks.Checks[0].Context != "go" {
+		t.Fatalf("required checks for slash-containing branch = %#v, error %v", read.checks, read.err)
+	}
+}
+
 // passPostMerge reports the required checks green on mergeCommit and reconciles post-merge verification and delivery.
 func passPostMerge(t *testing.T, harness *graphHarness, mergeCommit string) {
 	t.Helper()

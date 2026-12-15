@@ -276,6 +276,32 @@ func TestRequiredChecksIgnoreOptionalFailuresAndRejectFailedSameNameRun(t *testi
 	}
 }
 
+func TestRequiredChecksUseTheLatestCheckSuiteResultForARerun(t *testing.T) {
+	const base, commit = "/repos/owner/repo", "0123456789abcdef0123456789abcdef01234567"
+	client := updateTestClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case base + "/commits/" + commit + "/statuses":
+			w.Write([]byte("[]"))
+		case base + "/commits/" + commit + "/check-runs":
+			if r.URL.Query().Get("filter") != "all" {
+				t.Errorf("check runs filter = %q, want all attempts", r.URL.Query().Get("filter"))
+			}
+			w.Write([]byte(`{"check_runs":[` +
+				`{"name":"ci","status":"completed","conclusion":"failure","completed_at":"2026-12-15T10:00:00Z","check_suite":{"id":1},"app":{"id":17}},` +
+				`{"name":"ci","status":"completed","conclusion":"success","completed_at":"2026-12-15T11:00:00Z","check_suite":{"id":2},"app":{"id":17}}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	required := requiredChecks{Checks: []struct {
+		Context string `json:"context"`
+		AppID   int    `json:"app_id"`
+	}{{Context: "ci", AppID: 17}}}
+	if err := client.verifyRequiredChecks(context.Background(), base, commit, required); err != nil {
+		t.Fatalf("older failed check suite overrode the successful rerun: %v", err)
+	}
+}
+
 func TestRequiredChecksReadEveryPage(t *testing.T) {
 	const base, commit = "/repos/owner/repo", "0123456789abcdef0123456789abcdef01234567"
 	client := updateTestClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

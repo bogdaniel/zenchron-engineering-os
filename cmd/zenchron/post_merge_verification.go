@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -165,7 +166,7 @@ func postMergeVerdict(ctx context.Context, github gitHubClient, repository strin
 
 func readRequiredChecks(ctx context.Context, github gitHubClient, base, branch string) requiredChecksRead {
 	var target trustedBranch
-	if err := github.getJSON(ctx, base+"/branches/"+branch, &target); err != nil {
+	if err := github.getJSON(ctx, base+"/branches/"+url.PathEscape(branch), &target); err != nil {
 		return requiredChecksRead{err: errors.New("read target branch " + branch + ": " + err.Error())}
 	}
 	checks, err := github.requiredChecksFor(ctx, base, branch, target.Protected)
