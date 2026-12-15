@@ -111,25 +111,53 @@ function RequirementList({ rows }: { rows: RequirementEvidence[] }) {
     </li>)}</ul>;
 }
 
+function objectiveEditValues(item: Objective): ObjectiveEdit {
+  return {
+    title: item.title, description: item.description, owner: item.owner, product_id: item.product_id,
+    due_date: item.due_date, status: item.status, progress: item.progress, parent_id: item.parent_id,
+    depends_on: item.depends_on, workflow_id: item.workflow_id,
+  };
+}
+
 function ObjectiveEditForm({ item, source, ownerOptions, onSaved, onCancel }: {
   item: Objective; source: ObjectivesSource; ownerOptions: string[]; onSaved: () => void; onCancel: () => void;
 }) {
-  // Seeded once from the saved record when editing starts; the rest of the panel keeps reading the record itself.
+  // Seeded once from the saved record when editing starts; keep that edit-time revision with the draft
+  // until an explicit reload or rebase so background refreshes cannot silence concurrent edits (#963).
+  const [baseRevision, setBaseRevision] = useState(item.revision);
   const form = useForm<ObjectiveEdit>({
-    initialValues: { title: item.title, description: item.description, owner: item.owner, product_id: item.product_id,
-      due_date: item.due_date, status: item.status, progress: item.progress, parent_id: item.parent_id,
-      depends_on: item.depends_on, workflow_id: item.workflow_id },
+    initialValues: objectiveEditValues(item),
     validate: (values) => objectiveFormErrors(objectiveEditSchema, values),
   });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [saveConflict, setSaveConflict] = useState(false);
+
+  function reloadLatest() {
+    form.setValues(objectiveEditValues(item));
+    form.resetDirty();
+    setBaseRevision(item.revision);
+    setSaveError('');
+    setSaveConflict(false);
+  }
+
+  function rebaseDraft() {
+    setBaseRevision(item.revision);
+    setSaveError('');
+    setSaveConflict(false);
+  }
 
   async function save(values: ObjectiveEdit) {
     setSaving(true);
     setSaveError('');
+    setSaveConflict(false);
     try {
-      await source.update(item.id, objectiveEditSchema.parse(values));
+      await source.update(item.id, objectiveEditSchema.parse(values), baseRevision);
     } catch (error) {
+      if ((error as { status?: number } | null)?.status === 409) {
+        setSaveConflict(true);
+        source.retry?.();
+      }
       setSaveError(error instanceof Error ? error.message : 'Could not save the objective.');
       setSaving(false);
       return;
@@ -164,7 +192,17 @@ function ObjectiveEditForm({ item, source, ownerOptions, onSaved, onCancel }: {
       data={source.items.filter((other) => other.id !== item.id && other.product_id === form.values.product_id)
         .map((other) => ({ value: other.id, label: other.title }))}
       onChange={(value) => form.setFieldValue('depends_on', value)} />
-    {saveError && <Text className="form-error" role="alert">{saveError}</Text>}
+    {saveError && <div className="form-error" role="alert">
+      <Text>{saveError}</Text>
+      {saveConflict && item.revision > baseRevision && <div className="objective-form-actions">
+        <Button size="compact-xs" variant="light" type="button" onClick={reloadLatest}>
+          Reload latest (rev {item.revision})
+        </Button>
+        <Button size="compact-xs" variant="subtle" type="button" onClick={rebaseDraft}>
+          Keep my draft on rev {item.revision}
+        </Button>
+      </div>}
+    </div>}
     <div className="objective-form-actions">
       <Button variant="subtle" type="button" onClick={onCancel}>Cancel edit</Button>
       <Button className="save-objective-button" type="submit" loading={saving}>Save updates</Button>
@@ -367,7 +405,7 @@ export function ObjectiveDetail({ item, details, source, ownerOptions, sampleDat
         className={tab === id ? 'active' : ''} onClick={() => { onEditing(false); onTab(id); }}>
         <Icon size={13} aria-hidden="true" />{label}</button>)}
     </div>
-    {editing ? <ObjectiveEditForm item={item} source={source} ownerOptions={ownerOptions} onCancel={() => onEditing(false)} onSaved={() => {
+    {editing ? <ObjectiveEditForm key={item.id} item={item} source={source} ownerOptions={ownerOptions} onCancel={() => onEditing(false)} onSaved={() => {
       onEditing(false);
       onNotice(`Objective updated${source.savedSuffix}`);
     }} /> : tab === 'overview' ? <ObjectiveOverview item={item} items={source.items} live={!sampleData} details={details}

@@ -137,9 +137,13 @@ export function useMockObjectives(): ObjectivesSource {
       setItems((current) => [...current, item]);
       return Promise.resolve(item);
     },
-    update: (id, input) => {
+    update: (id, input, expectedRevision) => {
       const current = items.find((item) => item.id === id);
       if (!current) return Promise.reject(new Error('This objective is no longer in the preview.'));
+      if (expectedRevision !== current.revision) {
+        return Promise.reject(Object.assign(
+          new Error('objective changed since it was read; reload and retry'), { status: 409 }));
+      }
       const updated = { ...current, ...input, revision: current.revision + 1, updated_at: new Date().toISOString() };
       setItems((list) => list.map((item) => item.id === id ? updated : item));
       return Promise.resolve(updated);
