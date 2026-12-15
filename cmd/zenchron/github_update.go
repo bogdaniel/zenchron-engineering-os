@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,6 +47,10 @@ type branchRules []struct {
 }
 
 const githubUpdatePageSize, githubUpdateMaxPages = 100, 100
+
+// errRequiredCheckFailed marks a required check that completed without success. Any other verification error (a check
+// still running, cancelled or missing, an unreadable answer, no required checks) is not a verdict yet.
+var errRequiredCheckFailed = errors.New("a required check failed")
 
 func (client gitHubClient) trustedMain(ctx context.Context, repository string) (updater.Candidate, error) {
 	candidate := updater.Candidate{Repository: repository}
@@ -182,6 +187,38 @@ func (client gitHubClient) gitFetchCredential(ctx context.Context) (string, erro
 	return client.appAuth.accessToken(ctx, client)
 }
 
+// checkVerdict orders a required check's results from best to worst, so combining results keeps the worst.
+type checkVerdict int
+
+const (
+	checkSucceeded checkVerdict = iota
+	checkUnfinished
+	checkFailed
+)
+
+func statusVerdict(state string) checkVerdict {
+	switch state {
+	case "success":
+		return checkSucceeded
+	case "pending":
+		return checkUnfinished
+	}
+	return checkFailed
+}
+
+// runVerdict reads a cancelled or stale run as no verdict: CI cancels a superseded run, which says nothing about the commit.
+func runVerdict(status, conclusion string) checkVerdict {
+	switch {
+	case status != "completed" || conclusion == "cancelled" || conclusion == "stale":
+		return checkUnfinished
+	case conclusion == "success":
+		return checkSucceeded
+	}
+	return checkFailed
+}
+
+// verifyRequiredChecks returns nil only when every required check succeeded on commit. A completed required check that
+// did not succeed wraps errRequiredCheckFailed; every other error means no verdict yet.
 func (client gitHubClient) verifyRequiredChecks(ctx context.Context, base, commit string, required requiredChecks) error {
 	type checkKey struct {
 		name  string
@@ -189,8 +226,7 @@ func (client gitHubClient) verifyRequiredChecks(ctx context.Context, base, commi
 	}
 	type checkResult struct {
 		updated time.Time
-		success bool
-		seen    bool
+		verdict checkVerdict
 	}
 	checks := make(map[checkKey]struct{}, len(required.Contexts)+len(required.Checks))
 	for _, context := range required.Contexts {
@@ -204,16 +240,7 @@ func (client gitHubClient) verifyRequiredChecks(ctx context.Context, base, commi
 		checks[checkKey{name: check.Context, appID: appID}] = struct{}{}
 	}
 	if len(checks) == 0 {
-		return errors.New("trusted main has no required status checks configured")
-	}
-	newest := func(previous checkResult, updated time.Time, success bool) checkResult {
-		if previous.seen && updated.Before(previous.updated) {
-			return previous
-		}
-		if previous.seen && updated.Equal(previous.updated) && !success {
-			return checkResult{updated: updated, seen: true}
-		}
-		return checkResult{updated: updated, success: success, seen: true}
+		return errors.New("the branch has no required status checks configured")
 	}
 	// ponytail: caps this commit-scoped verification at 10,000 results; increase only for repositories that exceed it.
 	statuses := make(map[checkKey]checkResult)
@@ -225,23 +252,29 @@ func (client gitHubClient) verifyRequiredChecks(ctx context.Context, base, commi
 		}
 		query := url.Values{"per_page": {strconv.Itoa(githubUpdatePageSize)}, "page": {strconv.Itoa(page)}}
 		if err := client.getJSONQuery(ctx, base+"/commits/"+commit+"/statuses", query, &pageStatuses); err != nil {
-			return fmt.Errorf("read main commit statuses: %w", err)
+			return fmt.Errorf("read commit statuses: %w", err)
 		}
 		for _, status := range pageStatuses {
 			key := checkKey{name: status.Context, appID: -1}
 			if _, required := checks[key]; !required {
 				continue
 			}
-			statuses[key] = newest(statuses[key], status.UpdatedAt, status.State == "success")
+			// The newest status wins; at the same time the worse one does.
+			previous, seen := statuses[key]
+			verdict := statusVerdict(status.State)
+			if seen && (status.UpdatedAt.Before(previous.updated) || status.UpdatedAt.Equal(previous.updated) && verdict < previous.verdict) {
+				continue
+			}
+			statuses[key] = checkResult{updated: status.UpdatedAt, verdict: verdict}
 		}
 		if len(pageStatuses) < githubUpdatePageSize {
 			break
 		}
 		if page == githubUpdateMaxPages {
-			return errors.New("main commit statuses exceeded the bounded pagination limit")
+			return errors.New("commit statuses exceeded the bounded pagination limit")
 		}
 	}
-	runs := make(map[checkKey]checkResult)
+	runs := make(map[checkKey]checkVerdict)
 	for page := 1; page <= githubUpdateMaxPages; page++ {
 		var pageResult struct {
 			CheckRuns []struct {
@@ -255,18 +288,17 @@ func (client gitHubClient) verifyRequiredChecks(ctx context.Context, base, commi
 		}
 		query := url.Values{"per_page": {strconv.Itoa(githubUpdatePageSize)}, "page": {strconv.Itoa(page)}}
 		if err := client.getJSONQuery(ctx, base+"/commits/"+commit+"/check-runs", query, &pageResult); err != nil {
-			return fmt.Errorf("read main commit check runs: %w", err)
+			return fmt.Errorf("read commit check runs: %w", err)
 		}
 		for _, check := range pageResult.CheckRuns {
 			for key := range checks {
 				if key.name != check.Name || (key.appID != -1 && key.appID != check.App.ID) {
 					continue
 				}
-				passed := check.Status == "completed" && check.Conclusion == "success"
-				previous := runs[key]
-				runs[key] = checkResult{success: passed, seen: true}
-				if previous.seen {
-					runs[key] = checkResult{success: previous.success && passed, seen: true}
+				// Every run of a required check must succeed.
+				verdict := runVerdict(check.Status, check.Conclusion)
+				if previous, seen := runs[key]; !seen || verdict > previous {
+					runs[key] = verdict
 				}
 			}
 		}
@@ -274,15 +306,30 @@ func (client gitHubClient) verifyRequiredChecks(ctx context.Context, base, commi
 			break
 		}
 		if page == githubUpdateMaxPages {
-			return errors.New("main commit check runs exceeded the bounded pagination limit")
+			return errors.New("commit check runs exceeded the bounded pagination limit")
 		}
 	}
+	var failed, unfinished []string
 	for key := range checks {
 		status, hasStatus := statuses[key]
 		run, hasRun := runs[key]
-		if (!hasStatus && !hasRun) || (hasStatus && !status.success) || (hasRun && !run.success) {
-			return fmt.Errorf("required main check %q is not successful", key.name)
+		verdict := max(status.verdict, run)
+		switch {
+		case !hasStatus && !hasRun:
+			unfinished = append(unfinished, key.name)
+		case verdict == checkFailed:
+			failed = append(failed, key.name)
+		case verdict == checkUnfinished:
+			unfinished = append(unfinished, key.name)
 		}
+	}
+	slices.Sort(failed)
+	slices.Sort(unfinished)
+	if len(failed) > 0 {
+		return fmt.Errorf("required check %q did not succeed: %w", failed[0], errRequiredCheckFailed)
+	}
+	if len(unfinished) > 0 {
+		return fmt.Errorf("required check %q has not finished successfully", unfinished[0])
 	}
 	return nil
 }

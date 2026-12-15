@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -65,7 +66,7 @@ func TestTrustedMainRequiresProtectionSuccessfulChecksAndMergedPullRequest(t *te
 	}
 	mainCommit = commit
 	failedCheck = true
-	if _, err := client.trustedMain(context.Background(), "owner/repo"); err == nil || !strings.Contains(err.Error(), `required main check "ci"`) {
+	if _, err := client.trustedMain(context.Background(), "owner/repo"); !errors.Is(err, errRequiredCheckFailed) || !strings.Contains(err.Error(), `required check "ci"`) {
 		t.Fatalf("trustedMain() error = %v; want failed required check", err)
 	}
 	failedCheck = false
@@ -254,7 +255,7 @@ func TestRequiredChecksIgnoreOptionalFailuresAndRejectFailedSameNameRun(t *testi
 		t.Fatalf("optional failed status blocked a passing required check: %v", err)
 	}
 	failedRun = true
-	if err := client.verifyRequiredChecks(context.Background(), base, commit, required); err == nil || !strings.Contains(err.Error(), `required main check "ci"`) {
+	if err := client.verifyRequiredChecks(context.Background(), base, commit, required); !errors.Is(err, errRequiredCheckFailed) || !strings.Contains(err.Error(), `required check "ci"`) {
 		t.Fatalf("failed same-name check run was hidden by a passing status: %v", err)
 	}
 	for _, bothRunOrder = range []int{1, 2} {
@@ -305,5 +306,43 @@ func TestTrustedMainRejectsUnauthenticatedAndUnprotectedRepositories(t *testing.
 	client := gitHubClient{}
 	if _, err := client.trustedMain(context.Background(), "owner/repo"); err == nil || !strings.Contains(err.Error(), "authentication") {
 		t.Fatalf("trustedMain() error = %v; want auth refusal", err)
+	}
+}
+
+// #1027: only a completed required check that did not succeed is a failure; an unfinished, cancelled or missing
+// result, an unreadable GitHub answer, or no required checks at all is not yet a verdict.
+func TestRequiredChecksSeparateFailedFromUnfinished(t *testing.T) {
+	const base, commit = "/repos/owner/repo", "0123456789abcdef0123456789abcdef01234567"
+	for name, test := range map[string]struct {
+		statuses, runs string
+		required       requiredChecks
+		failed         bool
+	}{
+		"run in progress":    {"[]", `[{"name":"ci","status":"in_progress"}]`, requiredChecks{Contexts: []string{"ci"}}, false},
+		"no result":          {"[]", "[]", requiredChecks{Contexts: []string{"ci"}}, false},
+		"cancelled run":      {"[]", `[{"name":"ci","status":"completed","conclusion":"cancelled"}]`, requiredChecks{Contexts: []string{"ci"}}, false},
+		"pending status":     {`[{"context":"ci","state":"pending"}]`, "[]", requiredChecks{Contexts: []string{"ci"}}, false},
+		"unreadable":         {"", "", requiredChecks{Contexts: []string{"ci"}}, false},
+		"nothing required":   {"[]", "[]", requiredChecks{}, false},
+		"failed run":         {"[]", `[{"name":"ci","status":"completed","conclusion":"failure"}]`, requiredChecks{Contexts: []string{"ci"}}, true},
+		"failed status":      {`[{"context":"ci","state":"error"}]`, "[]", requiredChecks{Contexts: []string{"ci"}}, true},
+		"failure beats wait": {"[]", `[{"name":"ci","status":"completed","conclusion":"failure"},{"name":"ci","status":"queued"}]`, requiredChecks{Contexts: []string{"ci"}}, true},
+	} {
+		client := updateTestClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case test.statuses == "":
+				http.Error(w, "unavailable", http.StatusBadGateway)
+			case r.URL.Path == base+"/commits/"+commit+"/statuses":
+				w.Write([]byte(test.statuses))
+			case r.URL.Path == base+"/commits/"+commit+"/check-runs":
+				w.Write([]byte(`{"check_runs":` + test.runs + `}`))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		err := client.verifyRequiredChecks(context.Background(), base, commit, test.required)
+		if err == nil || errors.Is(err, errRequiredCheckFailed) != test.failed {
+			t.Errorf("%s: error = %v; want an error that is a failure: %t", name, err, test.failed)
+		}
 	}
 }
