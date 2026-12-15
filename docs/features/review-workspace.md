@@ -44,7 +44,8 @@ flowchart LR
     Shell["main.tsx"] -->|"GET /api/v1/projects, /api/v1/agent-runs"| API
     Shell -->|projects, runs| Page
     Live -->|"POST /api/v1/projects/{id}/pull-requests/{number}/reviews"| API
-    Live -->|"POST /api/v1/projects/{id}/pull-requests/{number}/merge · inspected head SHA"| API
+    Live -->|"POST /api/v1/projects/{id}/pull-requests/{number}/merge · head viewed on Code changes or acknowledged"| API
+    Summary -->|"I reviewed the current head for merge → same inspection binding as the composer"| Page
     Live -->|"POST /api/v1/projects/{id}/issues/{number}/comments"| API
     Live -->|"PATCH /api/v1/projects/{id}/issues/{number}"| API
     Local -->|"POST /api/v1/agent-runs/{id}/comments, /request-changes, /cancel"| API
@@ -121,7 +122,13 @@ Live only:
   permission and a remaining attempt. "Cancel run" is enabled while the run is queued or running. The Evidence tab
   shows `RunEvidence` ([Issue to pull request](issue-to-pull-request.md)).
 - **Governed merge.** The diff request is bound to the selected full head SHA and rechecks the SHA around the diff
-  fetch. Merge stays disabled until that exact revision is displayed, then sends the inspected SHA. The control plane
+  fetch. Merge stays disabled until the operator has viewed the current head's diff on the Code changes tab; a diff
+  that loaded behind another tab (including after a Merge Governance or Trusted-main shortcut) does not count, and the
+  Inspected head row reads Not inspected. If a refresh moves the head, Merge stays disabled and an alert names both
+  heads until "I reviewed the current head for merge" re-binds it, which is available once the current head's diff
+  loads. This is the same per-pull-request binding the review composer uses, so acknowledging in either place re-binds
+  both. The request carries that bound head, and the control plane still refuses with 409 if the live head differs. The
+  control plane
   requires a trusted human approval and successful CI evidence for that SHA from a check run or commit status, rejects
   outstanding change requests, and requires GitHub to report the pull request clean and mergeable. It verifies the
   signed-in operator has write, maintain, or admin permission on the repository before using its configured GitHub
@@ -167,3 +174,6 @@ Mock only:
   validation/submission, persistence, runtime gating, same-run requeue, feedback prompts, and diff retrieval. The
   focused worker test checks follow-up execution on the existing worktree. `npm run typecheck` validates the dashboard
   types.
+- `cd dashboard && npm run test:e2e -- e2e/github-review-head-binding.spec.ts`: Merge stays disabled and sends nothing
+  when the diff loaded only behind another tab, then merges the head once Code changes is viewed; a viewed head replaced
+  by a newer one blocks Merge until acknowledged, then merges the newer head and re-binds the review draft too.

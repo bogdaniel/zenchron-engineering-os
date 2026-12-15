@@ -15,8 +15,8 @@ const statTiles = [
 ] as const;
 
 /** The right-hand pane: description, change statistics, required checks, review actions, and merge governance. */
-export function ReviewSummary({ source, context, copy, view, status, pullRequest, issue, inspectedHeadSHA, diffLoading, diffError,
-  onOpenConversations, onMessage }: {
+export function ReviewSummary({ source, context, copy, view, status, pullRequest, issue, inspectedHeadSHA,
+  acceptCurrentHead, diffLoading, diffError, onOpenConversations, onMessage }: {
   source: ReviewsSource;
   context: string;
   copy: string;
@@ -24,7 +24,9 @@ export function ReviewSummary({ source, context, copy, view, status, pullRequest
   status?: QueueStatus;
   pullRequest?: GitHubPullRequest;
   issue?: GitHubIssue;
+  /** The head whose diff was viewed on Code changes (#1060), or re-bound with acceptCurrentHead. */
   inspectedHeadSHA?: string;
+  acceptCurrentHead?: () => void;
   diffLoading: boolean;
   diffError: Error | null;
   onOpenConversations: () => void;
@@ -78,19 +80,26 @@ export function ReviewSummary({ source, context, copy, view, status, pullRequest
         loading={mergePending} fullWidth
         title={view.mergeBlockedReason ?? (!source.merge ? 'Merging is done on GitHub; this view does not provide a merge operation'
           : inspectedHeadSHA === pullRequest?.head.sha ? undefined
-            : diffLoading ? 'Loading the current pull request revision for review'
-              : 'Inspect the current pull request diff before merging')}
+            : inspectedHeadSHA ? 'The pull request head moved; review the current head before merging'
+              : diffLoading ? 'Loading the current pull request revision for review'
+                : 'Inspect the current pull request diff before merging')}
         onClick={() => void merge()}>{view.mergeLabel}</Button>
       <Button className="reviews-summary-action" variant="surface" disabled={!source.exportEvidence || !pullRequest} fullWidth
         leftSection={<IconDownload size={14} aria-hidden="true" />}
         title={source.exportEvidence ? undefined : 'The control plane holds no evidence bundle for GitHub items'}
         onClick={() => pullRequest && source.exportEvidence?.(pullRequest)}>Export evidence</Button>
     </div>
+    {pullRequest?.head.sha && inspectedHeadSHA && inspectedHeadSHA !== pullRequest.head.sha && <div className="reviews-stale-head">
+      <span className="reviews-action-error" role="alert">The pull request head moved from {inspectedHeadSHA.slice(0, 12)} to
+        {' '}{pullRequest.head.sha.slice(0, 12)} after it was inspected. Review the current changes before merging.</span>
+      <Button className="reviews-compact-action" variant="surface" disabled={!acceptCurrentHead}
+        onClick={acceptCurrentHead}>I reviewed the current head for merge</Button>
+    </div>}
     <div className="reviews-governance-heading"><IconGitMerge size={15} /><b>Merge Governance</b></div>
     <div className="reviews-governance-row"><span>Merge strategy</span><b>{view.governance.strategy ?? 'Unavailable'}</b></div>
     <div className="reviews-governance-row"><span>Target branch</span><b>{view.governance.target || 'Unavailable'}</b></div>
     {pullRequest && <div className="reviews-governance-row"><span>Inspected head</span>
-      <b>{inspectedHeadSHA?.slice(0, 12) ?? (diffLoading ? 'Loading' : 'Unavailable')}</b></div>}
+      <b>{inspectedHeadSHA?.slice(0, 12) ?? (diffLoading ? 'Loading' : 'Not inspected')}</b></div>}
     <div className="reviews-governance-row"><span>Policy</span><b>{view.governance.policy ?? 'Unavailable'}</b></div>
     <div className="reviews-governance-row"><span>Auto-merge (when ready)</span><Switch size="xs" aria-label="Auto-merge when ready"
       classNames={{ root: 'reviews-auto-merge', track: 'reviews-auto-merge-track' }}
