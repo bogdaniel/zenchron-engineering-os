@@ -4,7 +4,7 @@ import { Badge, Button } from '@mantine/core';
 import { z } from 'zod';
 import { livePageHref } from './livePageHref';
 import './objective-delivery-report.css';
-import { verificationEnvironmentLabel } from './runEvidence';
+import { riskVerificationLabel, riskVerificationSchema, verificationEnvironmentLabel } from './runEvidence';
 
 const executionSchema = z.object({
   run_id: z.string(), result_attempt: z.number().optional(), updated_at: z.string().optional(), status: z.string(),
@@ -20,6 +20,7 @@ const executionSchema = z.object({
     cpus: z.number().optional(), memory_mib: z.number().optional(), host_groups: z.array(z.string()).optional(),
     vm_groups: z.array(z.string()).optional() }).optional(),
   verification_policy: z.string().optional(),
+  risk_verification: riskVerificationSchema.optional(),
 });
 export const reportSchema = z.object({
   graph_id: z.string(), graph_revision: z.number().optional(), objective_id: z.string(), objective_title: z.string(), plan_revision: z.number(),
@@ -202,6 +203,7 @@ function ReportDetails({ loaded }: { loaded: LoadedReport }) {
         <span>Worker-reported verification: {run.verification || 'Not run'}</span>
         {run.verification_environment && <span>{verificationEnvironmentLabel(run.verification_environment)}
           {run.verification_policy ? ` · policy: ${run.verification_policy}` : ''}</span>}
+        {run.risk_verification && <span>{riskVerificationLabel(run.risk_verification, run.candidate_commit)}</span>}
         {run.candidate_commit && <span>Commit <code>{run.candidate_commit}</code></span>}
         {run.candidate_tree_sha && <span>Tree <code>{run.candidate_tree_sha}</code></span>}
         {run.review_verdict && <span>Review verdict: {run.review_verdict}</span>}

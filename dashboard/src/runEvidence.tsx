@@ -4,12 +4,21 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import './run-evidence.css';
 
+/** A worker's risk classification and mutation guard outcome for the commit it names (#1024). */
+export const riskVerificationSchema = z.object({
+  commit: z.string(), guard: z.string(), reason: z.string(),
+  domains: z.array(z.object({ name: z.string(), path: z.string().optional() })).nullable().optional(),
+  mutants: z.array(z.object({ file: z.string(), line: z.number(), killed: z.boolean(), timed_out: z.boolean().optional() }))
+    .optional(),
+});
+
 /** Fields a run carries as execution evidence; merged into the run schema used across the dashboard. */
 export const runEvidenceFields = {
   repository: z.string().optional(), issue_number: z.number().optional(), issue_title: z.string().optional(),
   issue_url: z.string().optional(), base_commit: z.string().optional(), provider: z.string().optional(),
   provider_version: z.string().optional(), termination_reason: z.string().optional(),
   verification: z.string().optional(), publication: z.string().optional(),
+  risk_verification: riskVerificationSchema.optional(),
   publication_authorizations: z.array(z.object({ commit_sha: z.string(), graph_id: z.string().optional(),
     graph_revision: z.number().optional(), plan_revision: z.number().optional(), plan_hash: z.string().optional(),
     by: z.string(), at: z.string(), attempt: z.number() })).optional(),
@@ -103,6 +112,20 @@ const labels: Record<string, string> = {
 const label = (value: string | undefined, fallback: string) => (value ? labels[value] ?? value : fallback);
 const shortCommit = (value: string | undefined) => (value ? value.slice(0, 12) : 'None');
 
+const guardLabels: Record<string, string> = {
+  killed: 'killed', survived: 'survived', unsupported: 'unsupported', not_selected: 'not selected',
+};
+
+// riskVerificationLabel states the risk domains, the guard outcome and its reason, naming an earlier commit's record.
+export function riskVerificationLabel(risk: z.infer<typeof riskVerificationSchema>, candidate?: string) {
+  const domains = risk.domains?.length ? risk.domains.map((domain) => domain.name.replace('_', ' ')).join(', ') : 'none';
+  const mutants = risk.mutants ?? [];
+  const killed = mutants.filter((mutant) => mutant.killed).length;
+  const counted = mutants.length ? ` ${killed} of ${mutants.length}` : '';
+  const stale = candidate && risk.commit !== candidate ? ` · recorded for earlier commit ${risk.commit.slice(0, 12)}` : '';
+  return `Risk: ${domains} · mutation guard ${guardLabels[risk.guard] ?? risk.guard}${counted} · ${risk.reason}${stale}`;
+}
+
 // verificationEnvironmentLabel says where an attempt's verification ran, as its worker reported it (#873).
 export function verificationEnvironmentLabel(environment: { kind: string; platform: string; image?: string; cpus?: number;
   memory_mib?: number; host_groups?: string[]; vm_groups?: string[] }) {
@@ -146,6 +169,7 @@ export function RunEvidence({ run }: { run: EvidenceRun }) {
     ['Result commit', shortCommit(run.commit_sha)],
     ['Execution', label(run.termination_reason, active ? 'In progress' : 'Not reported')],
     ['Verification', label(run.verification, 'Not run')],
+    ...(run.risk_verification ? [['Risk verification', riskVerificationLabel(run.risk_verification, run.commit_sha)] as [string, ReactNode]] : []),
     ['Publication', label(run.publication, 'Not published')],
     ['Pull request', run.pull_request_url
       ? <a href={run.pull_request_url} target="_blank" rel="noreferrer">#{run.pull_request_number} on GitHub ↗</a> : 'None'],

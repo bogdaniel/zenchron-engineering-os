@@ -258,6 +258,40 @@ for (const viewport of viewports) {
   });
 }
 
+// #1024: the run's risk domains and mutation guard outcome are shown, and a record of an earlier commit says so.
+for (const viewport of viewports) {
+  test(`Reviews shows a run's risk domains and mutation guard outcome (${viewport.name})`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await mockWorkspace(page, { providerReady: true });
+    let risk: Record<string, unknown> = {
+      commit: 'a'.repeat(40), guard: 'killed', reason: 'Verification detected 2 of 2 inverted if guards.',
+      domains: [{ name: 'security', path: 'internal/auth/session.go' }, { name: 'ci_policy', path: '.github/workflows/ci.yml' }],
+      mutants: [{ file: 'internal/auth/session.go', line: 42, killed: true }, { file: 'internal/auth/session.go', line: 57, killed: true }],
+    };
+    await page.route('**/api/v1/agent-runs', (route) => route.fulfill(json([{ ...evidenceRun, risk_verification: risk }])));
+    await page.route(`**/api/v1/agent-runs/${runID}/diff`, (route) => route.fulfill(json({ run_id: runID, diff: '', truncated: false })));
+    await page.route(`**/api/v1/agent-runs/${runID}/events`, (route) => route.fulfill(json([])));
+    await page.route(`**/api/v1/agent-runs/${runID}/pull-request`, (route) => route.fulfill(json({
+      number: 23, url: evidenceRun.pull_request_url, state: 'open', merged: false, head_sha: 'a'.repeat(40), checks: [], reviews: [] })));
+    const fact = async () => {
+      await page.goto('/#reviews');
+      await page.getByRole('button', { name: 'Local branches' }).click();
+      await page.getByRole('group', { name: 'Review detail sections' }).getByRole('button', { name: 'Evidence' }).click();
+      return page.getByLabel('Run evidence summary').locator('div')
+        .filter({ has: page.getByText('Risk verification', { exact: true }) }).locator('dd');
+    };
+    await expect(await fact()).toHaveText(
+      'Risk: security, ci policy · mutation guard killed 2 of 2 · Verification detected 2 of 2 inverted if guards.');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.screenshot({ path: `test-results/run-risk-verification-${viewport.name}.png`, fullPage: true });
+    risk = { commit: 'b'.repeat(40), guard: 'unsupported', domains: [{ name: 'unknown' }],
+      reason: 'The change has no if guard on a changed line of non-test, non-generated Go code to invert.' };
+    await page.reload();
+    await expect(await fact()).toHaveText('Risk: unknown · mutation guard unsupported · The change has no if guard on a '
+      + 'changed line of non-test, non-generated Go code to invert. · recorded for earlier commit bbbbbbbbbbbb');
+  });
+}
+
 test('Reviews explains selected, unavailable, and unselected run summaries', async ({ page }) => {
   await mockWorkspace(page, { providerReady: true });
   let runs: unknown[] = [{ ...evidenceRun, output: undefined, error: undefined }];
