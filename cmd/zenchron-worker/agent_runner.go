@@ -492,8 +492,8 @@ func (runner *agentRunner) publishCandidate(
 	result.CommitTreeSHA = strings.TrimSpace(tree)
 	reporter.clock.enter(workerapi.PhaseVerification)
 	// Only verification that ran has an environment to report (#873).
-	result.Verification, result.VerificationEnvironment, err = runner.verify(ctx, project.Path, project.Remote,
-		result.CommitSHA, command, workspace, runner.limits.verification, reporter.emit)
+	result.Verification, result.VerificationEnvironment, _, err = runner.verify(ctx, project.Path, project.Remote, "",
+		result.CommitSHA, command, workspace, runner.limits.verification, reporter)
 	if err != nil {
 		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
 		return failed(result, workerapi.TerminationWorkerError, "The isolated verification environment is unavailable or could not be prepared.")
@@ -574,8 +574,9 @@ func (runner *agentRunner) deliver(
 	reporter.emit("status", "Committed "+result.CommitSHA[:12]+" on the run branch.")
 	reporter.clock.enter(workerapi.PhaseVerification)
 	// Only verification that ran has an environment to report (#873).
-	result.Verification, result.VerificationEnvironment, err = runner.verify(ctx, project.Path, project.Remote,
-		result.CommitSHA, command, workspace, runner.limits.verification, reporter.emit)
+	result.Verification, result.VerificationEnvironment, result.RiskVerification, err = runner.verify(ctx, project.Path,
+		project.Remote, cmp.Or(result.BaseCommit, command.BaseBranch), result.CommitSHA, command, workspace,
+		runner.limits.verification, reporter)
 	if err != nil {
 		log.Printf("agent run %s attempt %d: %v", command.ID, command.Attempts, err)
 		return failed(result, workerapi.TerminationWorkerError, "The isolated verification environment is unavailable or could not be prepared.")

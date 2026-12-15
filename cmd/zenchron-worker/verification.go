@@ -360,49 +360,65 @@ func loadRunLimits() (runLimits, error) {
 
 // verifyCandidate runs verification with Git pointed at a fresh agent Git directory: a copy of the run and base
 // branches with the committed candidate, without the checkout's configuration, remotes or other objects. Verification
-// may read it, not write it, and the checkout's own Git directory stays unreadable (#865).
+// may read it, not write it, and the checkout's own Git directory stays unreadable (#865). A guard, when the command
+// carries a mutation guard mode, then checks that verification detects seeded faults in the candidate (#1024).
 func verifyCandidate(
 	ctx context.Context, checkout string, command workerapi.AgentRunCommand, workspace runWorkspace,
-	split verificationSplit, timeout time.Duration, emit func(kind, message string),
-) (string, error) {
+	split verificationSplit, timeout time.Duration, emit func(kind, message string), guard *mutationGuard,
+) (string, *workerapi.RiskVerification, error) {
 	if len(split.host) == 0 && len(split.vm) == 0 {
-		return runVerification(ctx, workspace, nil, timeout, emit)
+		status, err := runVerification(ctx, workspace, nil, timeout, emit)
+		if err != nil {
+			return status, nil, err
+		}
+		return status, guard.skipped(status), nil
 	}
 	// A linked-worktree checkout keeps its common Git directory outside the checkout; it must be unreadable too.
 	common, err := gitOutput(ctx, "-C", checkout, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
-		return "", fmt.Errorf("find the checkout's Git directory: %w", err)
+		return "", nil, fmt.Errorf("find the checkout's Git directory: %w", err)
 	}
 	workspace.denyPaths = append(slices.Clone(workspace.denyPaths), strings.TrimSpace(common))
 	defer os.RemoveAll(agentGitDirectory(workspace.path))
 	if err := prepareAgentGitDirectory(ctx, checkout, workspace.path, command.Branch, command.BaseBranch); err != nil {
-		return "", fmt.Errorf("prepare verification's Git directory: %w", err)
+		return "", nil, fmt.Errorf("prepare verification's Git directory: %w", err)
 	}
 	// A publication verifies the authorized candidate, which the branch may have moved past or rewritten, so the
 	// candidate is fetched from the trusted checkout before HEAD names it.
 	if command.PublishCommit != "" {
 		if _, err := gitOutput(ctx, "--git-dir="+agentGitDirectory(workspace.path), "fetch", "--quiet", "--no-tags",
 			"--", checkout, command.PublishCommit); err != nil {
-			return "", fmt.Errorf("copy the candidate into verification's Git directory: %w", err)
+			return "", nil, fmt.Errorf("copy the candidate into verification's Git directory: %w", err)
 		}
 		if _, err := gitOutput(ctx, "--git-dir="+agentGitDirectory(workspace.path), "update-ref", "--no-deref", "HEAD",
 			command.PublishCommit); err != nil {
-			return "", fmt.Errorf("point verification's Git directory at the candidate: %w", err)
+			return "", nil, fmt.Errorf("point verification's Git directory at the candidate: %w", err)
 		}
 	}
 	// Host groups run first, confined; the VM groups then share one session (#873). A failure stops verification.
 	// ponytail: the host part and the VM session each get the verification timeout; share one budget if total time
 	// matters.
+	host := workspace
+	host.environment = append(slices.Clone(workspace.environment), agentGitEnvironment(workspace.path)...)
+	host.readPaths = append(slices.Clone(workspace.readPaths), agentGitDirectory(workspace.path))
+	status, baseline := workerapi.VerificationPassed, time.Duration(0)
 	if len(split.host) > 0 {
-		host := workspace
-		host.environment = append(slices.Clone(workspace.environment), agentGitEnvironment(workspace.path)...)
-		host.readPaths = append(slices.Clone(workspace.readPaths), agentGitDirectory(workspace.path))
-		status, err := runVerification(ctx, host, split.host, timeout, emit)
-		if err != nil || status != workerapi.VerificationPassed || len(split.vm) == 0 {
-			return status, err
-		}
+		started := time.Now()
+		status, err = runVerification(ctx, host, split.host, timeout, emit)
+		baseline = time.Since(started)
 	}
-	return runVMVerification(ctx, workspace, split.machine, agentGitDirectory(workspace.path), split.vm, timeout, emit)
+	if err == nil && status == workerapi.VerificationPassed && len(split.vm) > 0 {
+		status, err = runVMVerification(ctx, workspace, split.machine, agentGitDirectory(workspace.path), split.vm, timeout,
+			emit)
+	}
+	if err != nil {
+		return status, nil, err
+	}
+	if status != workerapi.VerificationPassed {
+		return status, guard.skipped(status), nil
+	}
+	// The guard reruns the host groups while verification's Git directory still holds the candidate.
+	return guard.verify(ctx, host, split, baseline, timeout, emit)
 }
 
 // runVerification executes the operator's commands in the worktree, under the attempt's ownership so

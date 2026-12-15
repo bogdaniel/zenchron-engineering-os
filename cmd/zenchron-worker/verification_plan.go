@@ -152,21 +152,28 @@ func (split verificationSplit) environment() *workerapi.VerificationEnvironment 
 }
 
 // verify runs the attempt's verification for the committed candidate: it reads the candidate's declaration, plans the
-// split, runs it, and reports where it ran only when it ran.
-func (runner *agentRunner) verify(ctx context.Context, checkout, remote, commit string, command workerapi.AgentRunCommand,
-	workspace runWorkspace, timeout time.Duration, emit func(kind, message string),
-) (string, *workerapi.VerificationEnvironment, error) {
+// split, runs it, and reports where it ran only when it ran. When the control plane sent a mutation guard mode, it
+// also classifies the candidate's change against base and runs the guard (#1024); a publication re-verifies a
+// candidate whose guard already ran when it was delivered, so it runs none.
+func (runner *agentRunner) verify(ctx context.Context, checkout, remote, base, commit string,
+	command workerapi.AgentRunCommand, workspace runWorkspace, timeout time.Duration, reporter *progressReporter,
+) (string, *workerapi.VerificationEnvironment, *workerapi.RiskVerification, error) {
 	declared, err := declaredVerification(ctx, workspace.path, commit)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	split, err := runner.config.verificationPlanFor(remote, command.VerificationPreference, declared)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
-	status, err := verifyCandidate(ctx, checkout, command, workspace, split, timeout, emit)
+	var guard *mutationGuard
+	if command.MutationGuard != "" && !command.PublishOnly {
+		guard = newMutationGuard(ctx, workspace.path, command.MutationGuard, base, commit)
+		guard.enter = reporter.clock.enter
+	}
+	status, risk, err := verifyCandidate(ctx, checkout, command, workspace, split, timeout, reporter.emit, guard)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
-	return status, split.environment(), nil
+	return status, split.environment(), risk, nil
 }

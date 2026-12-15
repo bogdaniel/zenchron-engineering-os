@@ -129,6 +129,10 @@ func prepareWorktree(ctx context.Context, root string, project discoveredProject
 		if err := restoreWorktreeGitLink(ctx, project.Path, path); err != nil {
 			return err
 		}
+		// A worker that stopped during the mutation guard left a mutant on disk; it must never reach a commit (#1024).
+		if err := recoverInterruptedMutation(ctx, path); err != nil {
+			return err
+		}
 		currentBranch, err := gitOutput(ctx, "-C", path, "branch", "--show-current")
 		if err != nil {
 			return errors.New("worktree destination belongs to a different branch")
@@ -464,7 +468,7 @@ func removeRunWorktree(ctx context.Context, project discoveredProject, path stri
 
 func removeWorktreeOwnershipFiles(worktree string) error {
 	var err error
-	for _, path := range []string{worktree + ".owner.processes", worktree + ".owner"} {
+	for _, path := range []string{worktree + ".owner.processes", worktree + ".owner", worktree + mutationJournalSuffix} {
 		if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
 			err = errors.Join(err, fmt.Errorf("remove %s: %w", path, removeErr))
 		}

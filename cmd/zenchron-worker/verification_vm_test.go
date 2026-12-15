@@ -119,10 +119,10 @@ func TestVerifyCandidateUsesTheVMTheRepositoryChose(t *testing.T) {
 	fixture := newVMFixture(t, verificationRunID, map[string]string{"candidate.txt": "committed\n"})
 	runGit(t, fixture.checkout, "worktree", "add", "-q", "-b", "run", fixture.workspace.path, "main")
 	command := workerapi.AgentRunCommand{Branch: "run", BaseBranch: "main"}
-	status, err := verifyCandidate(context.Background(), fixture.checkout, command, fixture.workspace,
+	status, _, err := verifyCandidate(context.Background(), fixture.checkout, command, fixture.workspace,
 		verificationSplit{vm: [][]string{{"sh", "-c", "grep -x committed candidate.txt && test -d .git && ! touch .git/written 2>/dev/null && test \"$(uname -s)\" = Linux"}},
 			machine: fixture.vm},
-		time.Minute, func(_, message string) { fixture.events = append(fixture.events, message) })
+		time.Minute, func(_, message string) { fixture.events = append(fixture.events, message) }, nil)
 	if err != nil || status != workerapi.VerificationPassed {
 		t.Fatalf("verification = %q, %v: %s", status, err, strings.Join(fixture.events, "\n"))
 	}
@@ -457,8 +457,8 @@ func TestVerifyCandidateRunsHostGroupsThenOneVMSession(t *testing.T) {
 	command := workerapi.AgentRunCommand{Branch: "run", BaseBranch: "main"}
 	split := verificationSplit{host: [][]string{{"sh", "-c", `test "$(uname -s)" = Darwin`}},
 		vm: [][]string{{"sh", "-c", `test "$(uname -s)" = Linux`}, {"grep", "-x", "committed", "candidate.txt"}}, machine: fixture.vm}
-	status, err := verifyCandidate(context.Background(), fixture.checkout, command, fixture.workspace, split, time.Minute,
-		func(_, message string) { fixture.events = append(fixture.events, message) })
+	status, _, err := verifyCandidate(context.Background(), fixture.checkout, command, fixture.workspace, split, time.Minute,
+		func(_, message string) { fixture.events = append(fixture.events, message) }, nil)
 	if err != nil || status != workerapi.VerificationPassed || split.environment().Kind != workerapi.VerificationEnvironmentMixed {
 		t.Fatalf("mixed verification = %q, %v: %s", status, err, strings.Join(fixture.events, "\n"))
 	}
