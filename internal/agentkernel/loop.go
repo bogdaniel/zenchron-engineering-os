@@ -2,6 +2,7 @@ package agentkernel
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"slices"
@@ -25,7 +26,17 @@ const (
 	OutcomeBlocked   Outcome = "blocked"
 	OutcomeExhausted Outcome = "exhausted"
 	OutcomeCancelled Outcome = "cancelled"
+	// OutcomeNoProgress: the model repeated one tool call NoProgressRepeats times in a row, and each time the host
+	// executor observed that the call changed nothing and returned the same full result (#1001). Detail names the call
+	// and the count.
+	OutcomeNoProgress Outcome = "no_progress"
 )
+
+// NoProgressRepeats is how many consecutive equivalent tool calls end an execution: the same name and argument bytes,
+// each observed by the host executor as changing nothing, with the same status and full-result digest.
+// ponytail: consecutive repeats only; a cycle of several calls with unchanging results still runs to MaxIterations.
+// Track a window of recent call signatures if real models are seen cycling.
+const NoProgressRepeats = 5
 
 // EventKind is what an execution reports while it runs (#256 K8).
 type EventKind string
@@ -80,6 +91,8 @@ func Run(ctx context.Context, provider Provider, binding Binding, messages []Mes
 	// The per-call output bound is the smaller of the binding's and the host's; a bound of zero or less would read as
 	// "provider default" to many adapters, which widens it, so the provider is never called with one.
 	maxOutput := min(binding.MaxOutputTokens, limits.MaxOutputTokens)
+	var previous callSignature
+	repeats := 0
 	for {
 		if ctx.Err() != nil {
 			return end(OutcomeCancelled, "the host cancelled the execution")
@@ -109,13 +122,38 @@ func Run(ctx context.Context, provider Provider, binding Binding, messages []Mes
 				}
 				result.ToolCalls++
 				observe(Event{Kind: EventTool, Tool: call.Name})
-				outcome := ToolResult{Status: ToolRefused, Error: "tool " + call.Name + " was not offered"}
+				refusal := "tool " + call.Name + " was not offered"
+				// Nothing ran, so the loop itself knows the refusal changed nothing.
+				outcome := ToolResult{Status: ToolRefused, Error: refusal,
+					Unchanged: &Unchanged{Digest: sha256.Sum256([]byte(refusal))}}
 				if slices.ContainsFunc(specs, func(spec ToolSpec) bool { return spec.Name == call.Name }) {
 					outcome = executor.Execute(ctx, call)
 				}
 				// The result answers the call that was made, whatever the executor reported.
 				outcome.CallID = call.ID
 				result.Transcript = append(result.Transcript, toolMessage(outcome))
+				// Only the executor's observation that a call changed nothing counts; the rendered text cannot, since
+				// it is truncated and a side effect can answer with a constant. A call without it is progress or
+				// unknown, and MaxIterations bounds the unknown.
+				if outcome.Unchanged == nil {
+					previous, repeats = callSignature{}, 0
+					continue
+				}
+				current := callSignature{name: call.Name, arguments: string(call.Arguments), status: outcome.Status,
+					digest: outcome.Unchanged.Digest}
+				if current != previous {
+					previous, repeats = current, 0
+				}
+				repeats++
+				if repeats < NoProgressRepeats {
+					continue
+				}
+				// A cancellation during the last call is the host's decision, not a repetition.
+				if ctx.Err() != nil {
+					return end(OutcomeCancelled, "the host cancelled the execution")
+				}
+				return end(OutcomeNoProgress, fmt.Sprintf("tool %s was called %d times in a row with the same "+
+					"arguments, changed nothing and returned the same result", call.Name, repeats))
 			}
 		case response.Stop == StopMaxTokens:
 			return end(OutcomeExhausted, "the provider stopped at the output-token bound")
@@ -127,6 +165,13 @@ func Run(ctx context.Context, provider Provider, binding Binding, messages []Mes
 			return end(OutcomeCompleted, "the provider stopped proposing tools")
 		}
 	}
+}
+
+// callSignature is what makes two unchanged tool calls equivalent: the call as proposed and its full answer.
+type callSignature struct {
+	name, arguments string
+	status          ToolStatus
+	digest          [sha256.Size]byte
 }
 
 // turn makes one model turn, retrying a retryable failure only while the retry allowance lasts.

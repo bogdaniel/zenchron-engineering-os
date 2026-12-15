@@ -57,6 +57,8 @@ const (
 	TerminationWorkerError         = "worker_error"
 	// TerminationMergeConflict ends an integration run whose inputs could not be combined.
 	TerminationMergeConflict = "merge_conflict"
+	// TerminationNoProgress ends a native attempt that kept repeating one tool call with the same result (#1001).
+	TerminationNoProgress = "no_progress"
 )
 
 // IsCLIProvider reports whether an agent profile provider runs through a locally installed coding CLI.
@@ -92,7 +94,7 @@ func ValidTerminationReason(reason string) bool {
 	switch reason {
 	case "", TerminationCompleted, TerminationProviderExit, TerminationWallClock, TerminationInactivity,
 		TerminationToolTimeout, TerminationCancelled, TerminationLeaseLost, TerminationVerification,
-		TerminationWorkerError, TerminationMergeConflict, TerminationProviderUnavailable:
+		TerminationWorkerError, TerminationMergeConflict, TerminationProviderUnavailable, TerminationNoProgress:
 		return true
 	default:
 		return false
