@@ -114,8 +114,14 @@ func (state pullRequestObservationState) validate() error {
 		repositoryID, number, found := strings.Cut(key, "/")
 		id, err := strconv.ParseInt(repositoryID, 10, 64)
 		if !found || err != nil || id < 1 || number != strconv.Itoa(item.Number) || item.Number < 1 ||
-			!slices.Contains([]string{"open", "closed", "merged"}, item.State) || len(item.History) > maxObservationHistory {
+			!slices.Contains([]string{"open", "closed", "merged"}, item.State) || len(item.History) > maxObservationHistory ||
+			!item.Current.valid() {
 			return fmt.Errorf("invalid pull request %q", key)
+		}
+		for _, change := range item.History {
+			if change.Previous != nil && (*change.Previous == (reviewSubject{}) || !change.Previous.valid()) {
+				return fmt.Errorf("invalid pull request %q history subject", key)
+			}
 		}
 	}
 	return nil

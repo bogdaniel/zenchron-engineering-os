@@ -347,20 +347,21 @@ func TestObservationTransitions(t *testing.T) {
 
 func TestObservationClassifiesOnlyPublishedRunsAsDelivery(t *testing.T) {
 	harness := newObservationHarness(t)
-	harness.runs.items["run-1"] = agentRun{ID: "run-1", Repository: "github.com/Acme/Widget", PullRequestNumber: 1,
-		Branch: "zenchron/agent-run/run-1", CommitSHA: sha("c"), CreatedAt: time.Now().UTC()}
+	runID := strings.Repeat("a", 32)
+	harness.runs.items[runID] = agentRun{ID: runID, Repository: "github.com/Acme/Widget", PullRequestNumber: 1,
+		Branch: "zenchron/agent-run/" + runID, CommitSHA: sha("c"), CreatedAt: time.Now().UTC()}
 	harness.setPulls(fakeObservedPull{number: 1, head: sha("b"), target: "main"})
 	harness.tick()
 	if item := harness.mustItem(1); item.Current.Mode != subjectModeStandalone || item.Current.RunID != "" {
 		t.Fatalf("an unpublished run made the pull request a delivery: %#v", item.Current)
 	}
-	published := harness.runs.items["run-1"]
+	published := harness.runs.items[runID]
 	published.Publication = publicationPublished
-	harness.runs.items["run-1"] = published
+	harness.runs.items[runID] = published
 	harness.tick()
 	item := harness.mustItem(1)
 	// A head pushed outside the run is recorded beside the run's head, never relabelled standalone.
-	if item.Current.Mode != subjectModeDelivery || item.Current.RunID != "run-1" || item.Current.RunHead != sha("c") ||
+	if item.Current.Mode != subjectModeDelivery || item.Current.RunID != runID || item.Current.RunHead != sha("c") ||
 		item.Current.Head != sha("b") || lastChange(item).Kind != "producer_changed" {
 		t.Fatalf("delivery observation = %#v", item)
 	}

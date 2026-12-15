@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -61,16 +62,22 @@ func TestStandaloneSubjectHasNoRunFields(t *testing.T) {
 
 func TestDeliverySubjectRecordsTheRunHeadBesideThePullRequestHead(t *testing.T) {
 	client := subjectGitHub(t, subjectTree, subjectMergeBase)
-	producer := agentRun{ID: "run-1", CommitSHA: strings.Repeat("5", 40)}
+	producer := agentRun{ID: strings.Repeat("a", 32), CommitSHA: strings.Repeat("5", 40)}
 	subject, err := client.pullRequestSubject(context.Background(), "acme", "widget", subjectPull(), subjectBase, &producer)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The host records both; deciding that they differ is Chronwarden's producer-mismatch, not the host's.
-	if subject.Mode != subjectModeDelivery || subject.RunID != "run-1" || subject.RunHead != producer.CommitSHA ||
+	if subject.Mode != subjectModeDelivery || subject.RunID != producer.ID || subject.RunHead != producer.CommitSHA ||
 		subject.Head != subjectHead {
 		t.Fatalf("delivery subject = %#v", subject)
 	}
+	producer.ID = "run-1"
+	if _, err := client.pullRequestSubject(context.Background(), "acme", "widget", subjectPull(), subjectBase, &producer); err == nil ||
+		!strings.Contains(err.Error(), "producing run ID") {
+		t.Fatalf("producer with an invalid ID was accepted: %v", err)
+	}
+	producer.ID = strings.Repeat("a", 32)
 	producer.CommitSHA = ""
 	if _, err := client.pullRequestSubject(context.Background(), "acme", "widget", subjectPull(), subjectBase, &producer); err == nil ||
 		!strings.Contains(err.Error(), "run") {
@@ -121,6 +128,25 @@ func TestSubjectRefusesIncompleteGitHubFacts(t *testing.T) {
 			_, err := subjectGitHub(t, tree, mergeBase).pullRequestSubject(context.Background(), "acme", "widget", pull, subjectBase, nil)
 			if err == nil || !strings.Contains(err.Error(), test.field) {
 				t.Fatalf("error = %v, want one naming %q", err, test.field)
+			}
+		})
+	}
+}
+
+func TestBranchTipEscapesTargetRefAsOnePathSegment(t *testing.T) {
+	for _, ref := range []string{"release/2026-q4", "release#candidate", "release?preview", "release%2Fstable"} {
+		t.Run(ref, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				want := "/repos/acme/widget/branches/" + url.PathEscape(ref)
+				if got := r.URL.EscapedPath(); got != want {
+					t.Errorf("escaped path = %q, want %q", got, want)
+				}
+				_, _ = w.Write([]byte(`{"commit":{"sha":"` + subjectBase + `"}}`))
+			}))
+			t.Cleanup(server.Close)
+			client := gitHubClient{apiURL: server.URL, token: "token", client: server.Client()}
+			if _, err := client.branchTip(context.Background(), "acme", "widget", ref); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}

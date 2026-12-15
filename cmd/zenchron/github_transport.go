@@ -29,6 +29,23 @@ func (client gitHubClient) authConfigured() bool {
 func (client gitHubClient) requestBytes(
 	ctx context.Context, method, path, accept string, query url.Values, payload []byte,
 ) ([]byte, error) {
+	return client.requestBytesWithPath(ctx, method, path, "", accept, query, payload)
+}
+
+func (client gitHubClient) requestBytesWithEscapedPath(
+	ctx context.Context, method, escapedPath, accept string, query url.Values, payload []byte,
+) ([]byte, error) {
+	requestPath, err := url.ParseRequestURI(escapedPath)
+	if err != nil || !strings.HasPrefix(escapedPath, "/") || requestPath.IsAbs() || requestPath.Host != "" ||
+		requestPath.RawQuery != "" || requestPath.Fragment != "" {
+		return nil, fmt.Errorf("GitHub request path must be absolute and contain no query or fragment")
+	}
+	return client.requestBytesWithPath(ctx, method, requestPath.Path, requestPath.EscapedPath(), accept, query, payload)
+}
+
+func (client gitHubClient) requestBytesWithPath(
+	ctx context.Context, method, path, rawPath, accept string, query url.Values, payload []byte,
+) ([]byte, error) {
 	token := client.token
 	if token == "" && client.appAuth != nil {
 		var err error
@@ -37,11 +54,17 @@ func (client gitHubClient) requestBytes(
 			return nil, err
 		}
 	}
-	return client.requestBytesWithToken(ctx, method, path, accept, query, payload, token)
+	return client.requestBytesWithTokenAndPath(ctx, method, path, rawPath, accept, query, payload, token)
 }
 
 func (client gitHubClient) requestBytesWithToken(
 	ctx context.Context, method, path, accept string, query url.Values, payload []byte, token string,
+) ([]byte, error) {
+	return client.requestBytesWithTokenAndPath(ctx, method, path, "", accept, query, payload, token)
+}
+
+func (client gitHubClient) requestBytesWithTokenAndPath(
+	ctx context.Context, method, path, rawPath, accept string, query url.Values, payload []byte, token string,
 ) ([]byte, error) {
 	base, err := url.Parse(client.apiURL)
 	if err != nil || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" ||
@@ -51,7 +74,11 @@ func (client gitHubClient) requestBytesWithToken(
 	if strings.ContainsAny(token, "\r\n") || len(token) > 4096 {
 		return nil, fmt.Errorf("GitHub credential is invalid")
 	}
+	escapedPrefix := strings.TrimRight(base.EscapedPath(), "/")
 	base.Path = strings.TrimRight(base.Path, "/") + path
+	if rawPath != "" {
+		base.RawPath = escapedPrefix + rawPath
+	}
 	if query != nil {
 		base.RawQuery = query.Encode()
 	}
