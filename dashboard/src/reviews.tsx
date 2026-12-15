@@ -115,8 +115,8 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
   };
   const setSelectionDraft = (value: string) => {
     setFeedbackTarget(selectionKey);
-    // #1060: freeze the reviewed head when drafting starts, so a background refresh never re-binds the text.
-    if (!selectionDraft.trim()) setDraftHead(pullRequest?.head.sha);
+    // #1060: freeze the head whose diff was inspected when drafting starts; a list refresh never re-binds the text.
+    if (!selectionDraft.trim()) setDraftHead(pullRequestDiff.headSHA);
     setDraft(value);
   };
 
@@ -243,7 +243,7 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
             selectedItemFilteredOut={selectedItemFilteredOut} pullRequestDiff={pullRequestDiff} runDiff={runDiff}
             detailTab={detailTab} onDetailTab={setDetailTab}
             draft={{ value: selectionDraft, set: setSelectionDraft, head: draftHead,
-              acceptCurrentHead: () => setDraftHead(pullRequest?.head.sha) }} message={selectionMessage} onMessage={setSelectionMessage} />
+              acceptCurrentHead: pullRequestDiff.headSHA ? () => setDraftHead(pullRequestDiff.headSHA) : undefined }} message={selectionMessage} onMessage={setSelectionMessage} />
         </Panel>
         <Separator id="detail-summary-separator" className="reviews-resize-handle" aria-label="Resize review detail and summary" />
         <Panel id="summary" className="reviews-pane" minSize={stacked ? '300px' : '205px'}>

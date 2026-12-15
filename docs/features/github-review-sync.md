@@ -47,9 +47,9 @@ sequenceDiagram
     API->>GH: GET /pulls/{number} (diff media type)
     GH-->>API: Bounded text diff
     API-->>UI: Diff for review
-    UI->>UI: Freeze the listed head when the review draft starts
-    alt A refresh moved the head since the draft started
-        UI->>UI: Block submission; alert names both heads until the operator confirms the current head
+    UI->>UI: Freeze the head of the inspected diff when the review draft starts
+    alt Listed head differs from the frozen head, or its diff had not loaded
+        UI->>UI: Block submission; alert names the heads until the operator confirms an inspected current head
     end
     UI->>API: POST PR review (COMMENT or REQUEST_CHANGES, head_sha = frozen head)
     API->>API: Validate repository, PR number, event, body, full head_sha, configured auth
@@ -127,10 +127,11 @@ this change must be reloaded. This follows the existing convention of the pull-r
 already refuse a missing head. The control plane re-reads the pull request, refuses with HTTP 409 and posts nothing when
 the head has moved, and otherwise sends `commit_id: head_sha` so GitHub attaches the review to that commit even if a
 push lands between the read and the write. The response reports `head_sha` and `published_as`, the event GitHub
-actually recorded. The dashboard freezes the listed head when a review draft starts and sends that head, not the latest
-listed one. If a background refresh moves the head while the draft is open, both review buttons are disabled and an
-alert names the drafted and current heads; the draft is kept, and only the explicit "I reviewed the current head"
-action re-binds it to the current head. The dashboard refreshes the pull-request list after each submission or
+actually recorded. The dashboard freezes the head of the diff the operator inspected when a review draft starts and
+sends that head, never the latest listed one. If a background refresh moves the listed head away from it, or no diff for
+the listed head had loaded when drafting started (still loading, failed, or served for another head), both review
+buttons are disabled and an alert names the heads; the draft is kept, and only the explicit "I reviewed the current
+head" action re-binds it, which is available only once the current head's diff has loaded. The dashboard refreshes the pull-request list after each submission or
 refusal. The Reviews queue search filters the loaded list by item number, title, author, or pull-request source
 branch without another provider request.
 

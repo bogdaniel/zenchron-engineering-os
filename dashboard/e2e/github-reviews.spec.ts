@@ -104,6 +104,7 @@ test('a review drafted on one head is never published against a newer head', asy
     }) });
   });
   await page.goto('/?mode=live#reviews');
+  await expect(page.locator('.reviews-governance-row b').nth(2)).toHaveText(reviewedHead.slice(0, 12));
   await page.getByRole('group', { name: 'Review detail sections' }).getByRole('button', { name: 'Conversations' }).click();
   const reviewInput = page.getByLabel('GitHub pull request review');
   await reviewInput.fill('Written against the first head.');
@@ -127,6 +128,74 @@ test('a review drafted on one head is never published against a newer head', asy
   expect(submittedReviews).toEqual([
     { body: 'Written against the first head.', event: 'REQUEST_CHANGES', head_sha: newerHead }]);
 });
+
+for (const [scenario, diffForNewerHead] of [['still serves the inspected head', 'inspected'], ['fails', 'failed']] as const) {
+  test(`a review typed after the listed head moved is blocked while the diff route ${scenario}`, async ({ page }) => {
+    // The frozen head comes from the diff the operator inspected, never from the refreshed pull request list.
+    await page.setViewportSize({ width: 1672, height: 941 });
+    const projectID = 'fedcbafedcbafedcbafedcbafedcbafe';
+    const inspectedHead = '0123456789abcdef0123456789abcdef01234567';
+    const newerHead = '89abcdef0123456789abcdef0123456789abcdef';
+    let listedHead = inspectedHead;
+    const submittedReviews: unknown[] = [];
+    await page.route('**/api/v1/auth/session', (route) => route.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ authenticated: true, local: true, login: 'Local workspace' }) }));
+    await page.route('**/api/v1/agent-runs', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+    await page.route('**/api/v1/projects', (route) => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify([{
+        id: projectID, name: 'Nova Platform', branch: 'main', git_remote: 'github.com/acme/platform',
+        worker_id: '0123456789abcdef0123456789abcdef', worker_name: 'Mac', last_seen: new Date().toISOString(),
+        worker_status: 'online',
+      }]),
+    }));
+    await page.route(`**/api/v1/projects/${projectID}/pull-requests`, (route) => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify([{
+        number: 42, title: 'Reviewed change', state: 'open', html_url: 'https://github.com/acme/platform/pull/42',
+        body: '', draft: false, updated_at: new Date().toISOString(), user: { login: 'maya' },
+        head: { ref: 'feature/reviewed-change', sha: listedHead }, base: { ref: 'main' },
+      }]),
+    }));
+    await page.route(`**/api/v1/projects/${projectID}/issues`, (route) => route.fulfill({ status: 200, body: '[]' }));
+    await page.route(`**/api/v1/projects/${projectID}/pull-requests/42/diff?**`, (route) => {
+      const requested = new URL(route.request().url()).searchParams.get('head_sha');
+      if (requested !== inspectedHead && diffForNewerHead === 'failed') {
+        return route.fulfill({ status: 502, contentType: 'text/plain', body: 'GitHub diff unavailable' });
+      }
+      return route.fulfill({ status: 200, contentType: 'application/json',
+        body: JSON.stringify({ head_sha: inspectedHead, diff: 'diff --git a/retry.go b/retry.go' }) });
+    });
+    await page.route(`**/api/v1/projects/${projectID}/pull-requests/42/reviews`, async (route) => {
+      submittedReviews.push(route.request().postDataJSON());
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+        status: 'submitted', head_sha: inspectedHead, published_as: 'COMMENT', agent_run_linked: false, agent_run_queued: false,
+      }) });
+    });
+    await page.goto('/?mode=live#reviews');
+    const inspectedHeadLabel = page.locator('.reviews-governance-row b').nth(2);
+    await expect(inspectedHeadLabel).toHaveText(inspectedHead.slice(0, 12));
+
+    listedHead = newerHead;
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+    await expect(inspectedHeadLabel).not.toHaveText(inspectedHead.slice(0, 12));
+    await page.getByRole('group', { name: 'Review detail sections' }).getByRole('button', { name: 'Conversations' }).click();
+    await page.getByLabel('GitHub pull request review').fill('Written from the first head diff.');
+
+    const composer = page.locator('.reviews-github-composer');
+    await expect(composer.getByRole('alert')).toHaveText(`No diff for the current head ${newerHead.slice(0, 12)} was ` +
+      'inspected before this review was started. Review the current changes before submitting.');
+    await expect(composer.getByRole('button', { name: 'I reviewed the current head' })).toBeDisabled();
+    await expect(composer.getByRole('button', { name: 'Request changes' })).toBeDisabled();
+    await expect(composer.getByRole('button', { name: 'Comment', exact: true })).toBeDisabled();
+    await composer.getByRole('button', { name: 'Request changes' }).click({ force: true });
+    await page.screenshot({ path: test.info().outputPath(`stale-head-${diffForNewerHead}-desktop.png`) });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(composer.getByRole('alert')).toBeVisible();
+    await composer.getByRole('alert').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath(`stale-head-${diffForNewerHead}-mobile.png`) });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect(submittedReviews, 'a review written from another head diff is never published').toEqual([]);
+  });
+}
 
 test('Reviews syncs provider queues and submits GitHub PR reviews', async ({ page }) => {
   await page.setViewportSize({ width: 1512, height: 874 });

@@ -25,7 +25,10 @@ const detailTabs = [
 ] as const;
 const gitHubWritesUnavailable = 'This data source cannot write to GitHub';
 
-/** head is the pull request head the draft was started against; acceptCurrentHead re-binds it after a re-review. */
+/**
+ * head is the head whose diff was inspected when the draft was started; acceptCurrentHead re-binds it after a re-review
+ * and is absent until the current head's diff has loaded.
+ */
 type Draft = { value: string; set: (value: string) => void; head?: string; acceptCurrentHead?: () => void };
 const shortHead = (sha?: string) => sha ? sha.slice(0, 12) : 'an unknown revision';
 export type RunDiff = { data?: { diff: string; truncated: boolean }; isLoading: boolean; isError: boolean };
@@ -47,10 +50,11 @@ function PullRequestComposer({ source, pullRequest, draft }: { source: ReviewsSo
     <small>GitHub records the review under the configured control-plane token owner.</small>
     {headMoved && <div className="reviews-stale-head">
       <span className="reviews-action-error" role="alert">
-        The pull request head moved from {shortHead(draft.head)} to {shortHead(pullRequest.head.sha)} after this review
-        was started. Review the current changes before submitting.
+        {draft.head ? `The pull request head moved from ${shortHead(draft.head)} to ${shortHead(pullRequest.head.sha)} after `
+          + 'this review was started.' : `No diff for the current head ${shortHead(pullRequest.head.sha)} was inspected before `
+          + 'this review was started.'} Review the current changes before submitting.
       </span>
-      <Button className="reviews-compact-action" variant="surface" disabled={!pullRequest.head.sha}
+      <Button className="reviews-compact-action" variant="surface" disabled={!draft.acceptCurrentHead}
         onClick={draft.acceptCurrentHead}>I reviewed the current head</Button>
     </div>}
     {review.isError && <span className="reviews-action-error" role="alert">{review.error.message}</span>}
