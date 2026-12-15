@@ -232,8 +232,9 @@ func (store *agentRunStore) publishedRun(w http.ResponseWriter, r *http.Request)
 }
 
 // syncReviews imports change requests submitted directly on GitHub for a run's pull request. Each
-// review is imported once, only from repository owners, members, or collaborators, and an eligible
-// request queues a follow-up pass on the same branch.
+// review is imported once, only from repository owners, members, or collaborators, only for the run's
+// current commit as the webhook admits it (#1090), and an eligible request queues a follow-up pass on
+// the same branch.
 func (store *agentRunStore) syncReviews(w http.ResponseWriter, r *http.Request) {
 	item, owner, repository, ok := store.publishedRun(w, r)
 	if !ok {
@@ -250,7 +251,8 @@ func (store *agentRunStore) syncReviews(w http.ResponseWriter, r *http.Request) 
 	}
 	pending := slices.DeleteFunc(reviews, func(review gitHubReview) bool {
 		return review.ID <= item.ImportedReviewID || review.State != "CHANGES_REQUESTED" ||
-			strings.TrimSpace(review.Body) == "" || !trustedGitHubAuthor(review.AuthorAssociation)
+			strings.TrimSpace(review.Body) == "" || !trustedGitHubAuthor(review.AuthorAssociation) ||
+			!item.reviewsCurrentCommit(review.CommitID)
 	})
 	importedCount := 0
 	for index, review := range pending {

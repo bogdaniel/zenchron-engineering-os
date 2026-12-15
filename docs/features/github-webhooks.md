@@ -23,7 +23,7 @@ sequenceDiagram
   API->>API: HMAC-SHA256 of the raw body with ZENCHRON_GITHUB_WEBHOOK_SECRET
   API->>Deliveries: Delivery id seen before? then answer "duplicate"
   API->>Runs: Find the run by repository + pull request number
-  API->>API: Branch and review commit must equal the run's branch and published commit
+  API->>API: Branch and review commit must equal the run's branch and current commit (reviewsCurrentCommit)
   API->>API: Reviewer must be OWNER, MEMBER, or COLLABORATOR
   API->>Policy: May the user who started the run still touch the repository and the worker?
   API->>Runs: Under one update, re-check the review id; append observation and, when imported, feedback + import id
@@ -70,6 +70,9 @@ sequenceDiagram
    admission as a webhook delivery (branch, exact commit, trusted reviewer, the creator's current access, an open pull
    request, deduplication), so the request reaches the producers as a finding (#272). It never re-runs the
    integration run on its own. Verify with `go test ./cmd/zenchron -run TestSyncReviewsRoutesAWorkGraphChangeRequestToTheProducers -count=1`.
+   For a run outside a WorkGraph, sync imports a change request only when its `commit_id` is the run's current commit,
+   the same `reviewsCurrentCommit` rule the webhook applies, re-checked under the store lock (#1090). A refused review
+   is dropped silently: the response reports `imported: 0` and no reason, as for "nothing new".
 
 ## Behavior
 
@@ -106,7 +109,11 @@ sequenceDiagram
   the same history-capacity guard as top-level review findings before reopening. Outsider comments, old commits, and
   comments for closed, merged, cancelled or archived graphs route nothing. Comment revisions and withdrawals update the
   existing finding and do not create another finding or pass by themselves.
-- A review that arrives while an attempt is still running is stored but not imported; `sync-reviews` imports it later.
+- A review that arrives while an attempt is still running is stored but not imported; `sync-reviews` imports it later,
+  only while the reviewed commit is still the run's current commit. The run's current commit is its latest candidate:
+  once an attempt produces a newer one, a review of the earlier head is refused by sync as the webhook defers it, also
+  while the newer candidate awaits publication authority and the pull request on GitHub still shows the earlier head
+  (#1090). The reviewer re-requests changes on the new head.
 - **Check runs.** A completed check run for the run's published commit is stored on the run by name; a later result
   for the same check replaces an earlier one, an earlier one arriving late is ignored, and results for a commit the
   run has replaced are dropped. A conclusion other than success, neutral, or skipped is also written to the run's

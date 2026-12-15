@@ -640,8 +640,9 @@ func (store *agentRunStore) applyReviewEvent(access requestAccess, event gitHubW
 }
 
 // admitPullRequestReview applies one submitted review of a run's pull request, whether a webhook delivered it or
-// sync-reviews read it from GitHub: the branch, exact commit, reviewer trust, deduplication and the run creator's
-// current access are checked once here, and a WorkGraph's change request is routed to its producers (#272).
+// sync-reviews read it from GitHub for a WorkGraph run: the branch, exact commit, reviewer trust, deduplication and
+// the run creator's current access are checked once here, and a WorkGraph's change request is routed to its
+// producers (#272). A non-graph sync imports through importReview, which applies the same commit rule.
 func (store *agentRunStore) admitPullRequestReview(
 	access requestAccess, runID, headRef string, open bool, review gitHubReview,
 ) (string, int) {
@@ -652,7 +653,7 @@ func (store *agentRunStore) admitPullRequestReview(
 	if headRef != item.pullRequestBranch() || !validCommitSHA(review.CommitID) {
 		return "ignored: the review is not for the run's branch", 0
 	}
-	if review.CommitID == "" || review.CommitID != item.CommitSHA {
+	if !item.reviewsCurrentCommit(review.CommitID) {
 		return deferredOutcome, 0
 	}
 	if review.User.Login == "" || len(review.User.Login) > 100 || !trustedGitHubAuthor(review.AuthorAssociation) {
@@ -757,15 +758,23 @@ func appendRunReview(item *agentRun, observation runReview) {
 	}
 }
 
+// reviewsCurrentCommit reports whether a GitHub review names the run's current commit, the only commit whose review
+// the webhook and sync-reviews admit (#1090). CommitSHA is the latest candidate, so while a newer candidate awaits
+// publication authority a review of the pull request's actual head is refused too.
+func (run agentRun) reviewsCurrentCommit(commitID string) bool {
+	return commitID != "" && commitID == run.CommitSHA
+}
+
 // importReview hands one GitHub change request to a run as feedback and remembers that it was imported.
-// With queue set it also starts a follow-up attempt when the run and the caller allow one.
+// With queue set it also starts a follow-up attempt when the run and the caller allow one. A review that is not for
+// the run's current commit, checked here under the store lock, is not imported.
 func (store *agentRunStore) importReview(
 	access requestAccess, item agentRun, review gitHubReview, queue bool, observation *runReview,
 ) (agentRun, bool, int, string) {
 	comment := truncateUTF8(review.User.Login+" on GitHub: "+strings.TrimSpace(review.Body), maxAgentRunCommentSize)
 	imported := false
 	updated, status, message := store.update(item.ID, func(item *agentRun) (int, string) {
-		if review.ID <= item.ImportedReviewID {
+		if review.ID <= item.ImportedReviewID || !item.reviewsCurrentCommit(review.CommitID) {
 			return 0, ""
 		}
 		if status, message := store.recordReviewLocked(item, access, comment, queue, false); status != 0 {
