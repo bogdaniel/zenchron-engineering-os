@@ -163,14 +163,17 @@ flowchart LR
   personal token's owner is a person and is not treated as a runtime actor.
 - Own publications (#68 D1): a change request Zenchron publishes from the dashboard, under any binding including a
   personal token, is recorded on the run when it is published. The review id GitHub returns is stored on that run as
-  `published_review_ids` (newest 20) before the feedback is recorded, and that id is never admitted again: the webhook
-  and both sync paths skip it by id, never by author or body, and it never moves `imported_review_id`, so an earlier
-  human review is still admitted. The review stage treats it as handled feedback. Limits:
+  `published_review_ids` (newest 20) in the same update that records the feedback, and that id is never admitted
+  again: the webhook and both sync paths skip it by id, never by author or body, and it never moves
+  `imported_review_id`, so an earlier human review is still admitted. The review stage treats it as handled feedback. Limits:
   - An echo handled before the id is stored (between GitHub's answer and the run update), or a publication whose id
     GitHub did not return readably (timeout, 5xx, unreadable answer, or the legacy 422 fallback after a first POST
     that landed), is admitted once, as before (#1017 B10).
-  - If the id cannot be stored, the response carries `feedback_sync_error` and the review is not recorded; the echo
-    then becomes the only feedback, attributed to the publishing account. One pass, never two.
+  - If recording fails (publication in progress, security hold, full history), the response carries
+    `feedback_sync_error` and the id is not stored either; once the run accepts feedback again, the echo or a later
+    sync imports the review once, attributed to the publishing account. One pass, never two.
+  - The import rechecks the id under the run lock, so a sync or webhook snapshot taken before the id was stored does
+    not admit the echo once the id is stored.
   - Approvals and comment reviews are not remembered; their echoes stay observations as before.
 - Not yet built:
   - Automated verdict publication with an outbox and reconciliation (#1017, S5).
@@ -266,10 +269,12 @@ directory (`confidentialRoots`).
   - refusal of runtime actors as feedback and approval, with a forged `COLLABORATOR` association (#68, #198, #232);
   - one cached `GET /app` per App with no lock held across it;
   - leading-zero IDs and the merged check before any key copy.
-- `go test ./cmd/zenchron -run 'TestOwnPublishedChangeRequestEchoIsNotSecondFeedback|TestSyncReviewsSkipsOwnPublishedReview|TestHumanReviewStageCountsOwnPublishedChangeRequest|TestValidPublishedReviewIDs' -count=1`
+- `go test ./cmd/zenchron -run 'TestOwnPublishedChangeRequestEchoIsNotSecondFeedback|TestSyncReviewsSkipsOwnPublishedReview|TestFailedRecordingOfOwnChangeRequestLeavesSyncAsFeedbackRoute|TestHumanReviewStageCountsOwnPublishedChangeRequest|TestValidPublishedReviewIDs' -count=1`
   covers the personal-token echo of an own change request delivered twice by webhook and listed by sync-reviews (no
   second feedback, no second pass, no credential-owner attribution), an earlier maintainer review still admitted, the
   review stage during and after remediation, and the load-time bounds of `published_review_ids` (#68 D1).
+  `TestFailedRecordingOfOwnChangeRequestLeavesSyncAsFeedbackRoute` covers a publication whose recording fails: no id is
+  stored and a later sync imports the review.
 - `go test ./cmd/zenchron -run 'TestMerge|TestStaleApprovalCannotAuthorizeChangedCandidate|TestDispatchPreflightUsesMergeBoundIdentity|TestGitHubPullRequestMergeRequiresCurrentGovernedState|TestDelegatedMerge|TestOperatorMergeDeliversTheObjective' -count=1`
   covers:
   - merges through the integration identity only, with no engineering repository request, and the 503 with no merge
