@@ -15,7 +15,10 @@ const publishedReviewID = 511
 // #1034 S1 (D1): GitHub sends back the change request Zenchron itself published, authored by the control plane's
 // credential owner. The echo must be neither a second feedback entry nor a second paid pass, and it must not
 // appear under the credential owner's login as if another reviewer wrote it. A genuine maintainer review submitted
-// before the echo (lower id) must still be admitted. Owners: #68 (publication identity) and #1017 (B03/B10).
+// before the echo (lower id) must still be admitted. On main that last check fails only as a knock-on effect: the
+// echo has already queued the run, and a queued run admits no review whatever its id. It shows whether the
+// ImportedReviewID high-water mark drops the lower id only once the echo is fixed. Owners: #68 (publication
+// identity) and #1017 (B03/B10).
 func TestOwnPublishedChangeRequestEchoIsNotSecondFeedback(t *testing.T) {
 	t.Setenv("ZENCHRON_GITHUB_WEBHOOK_SECRET", webhookSecret)
 	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
