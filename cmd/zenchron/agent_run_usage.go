@@ -15,7 +15,9 @@ func (item *agentRun) recordAttemptUsage(usage *workerapi.Usage) {
 	}
 }
 
-// totalUsage is the run's usage over every attempt that reported some. Cached and cache-write input are known only when
+// totalUsage is the run's usage over every attempt that reported some. An input or output count reported by only some
+// attempts is kept as a lower bound and marks the total partial; one no attempt reported stays unknown, never zero
+// (#1000). Cached and cache-write input are known only when
 // every reporting attempt reported them; otherwise they are unknown, never a partial sum. A cost reported by only some
 // attempts is kept as a lower bound and marks the total partial (#1000), so the known dollars still count and are never
 // read as the whole cost; no reported cost at all stays unknown. The total is also a lower bound, marked partial, when
@@ -23,7 +25,17 @@ func (item *agentRun) recordAttemptUsage(usage *workerapi.Usage) {
 // attempts kept usage fall back to the run's last reported usage.
 func (item agentRun) totalUsage() *workerapi.Usage {
 	var total *workerapi.Usage
-	cachedKnown, writtenKnown, unreported := true, true, false
+	cachedKnown, writtenKnown, unreported, inputMissing, outputMissing := true, true, false, false, false
+	addCount := func(sum, count *int64, missing *bool) *int64 {
+		switch {
+		case count == nil:
+			*missing = true
+			return sum
+		case sum == nil:
+			return new(*count)
+		}
+		return new(*sum + *count)
+	}
 	costReported, costMissing := false, false
 	for _, attempt := range item.AttemptLog {
 		usage := attempt.Usage
@@ -35,8 +47,8 @@ func (item agentRun) totalUsage() *workerapi.Usage {
 			total = &workerapi.Usage{CachedInputTokens: new(int64), CacheWriteInputTokens: new(int64),
 				CostUSD: new(float64)}
 		}
-		total.InputTokens += usage.InputTokens
-		total.OutputTokens += usage.OutputTokens
+		total.InputTokens = addCount(total.InputTokens, usage.InputTokens, &inputMissing)
+		total.OutputTokens = addCount(total.OutputTokens, usage.OutputTokens, &outputMissing)
 		total.Partial = total.Partial || usage.Partial
 		if usage.CachedInputTokens == nil {
 			cachedKnown = false
@@ -58,7 +70,8 @@ func (item agentRun) totalUsage() *workerapi.Usage {
 	if total == nil {
 		return item.Usage
 	}
-	total.Partial = total.Partial || unreported || (costReported && costMissing)
+	countLowerBound := (inputMissing && total.InputTokens != nil) || (outputMissing && total.OutputTokens != nil)
+	total.Partial = total.Partial || unreported || (costReported && costMissing) || countLowerBound
 	if !cachedKnown {
 		total.CachedInputTokens = nil
 	}

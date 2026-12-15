@@ -50,7 +50,8 @@ type childDelivery struct {
 	OutputTokens     int64 `json:"output_tokens"`
 	UsageUnknownRuns int   `json:"usage_unknown_runs"`
 	// UsagePartialRuns counts runs whose usage and cost are a lower bound (#1000): an attempt was cut off before it
-	// reported everything it used, so the row's sums are a lower bound whenever it is non-zero.
+	// reported everything it used, or a token count was not reported, so the row's sums are a lower bound whenever it
+	// is non-zero.
 	UsagePartialRuns int `json:"usage_partial_runs"`
 	// CachedInputTokens sums the cached part of InputTokens over runs that reported it; CacheUnknownRuns counts the
 	// rest, including runs without usage, so the cached share is never read as complete when it is not (#276).
@@ -182,15 +183,15 @@ func (store *workGraphStore) addEvidenceLocked(row *childDelivery) {
 				continue
 			}
 			seenRuns[id] = true
-			switch {
-			case run.Usage == nil:
+			if run.Usage == nil {
 				row.UsageUnknownRuns++
-			case run.Usage.Partial:
-				row.UsagePartialRuns++
-				fallthrough
-			default:
-				row.InputTokens += run.Usage.InputTokens
-				row.OutputTokens += run.Usage.OutputTokens
+			} else {
+				input, output, lowerBound := run.Usage.KnownTokens()
+				if lowerBound {
+					row.UsagePartialRuns++
+				}
+				row.InputTokens += input
+				row.OutputTokens += output
 			}
 			if run.Usage == nil || run.Usage.CachedInputTokens == nil {
 				row.CacheUnknownRuns++

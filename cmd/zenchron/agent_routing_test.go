@@ -179,7 +179,7 @@ func TestRoutingMeasuresTheProductsSpendingThisMonth(t *testing.T) {
 	cost := 0.75
 	harness.report(harness.claimUnit("api"), workerapi.AgentRunResult{CommitSHA: commit(1), BaseCommit: commit(9), Output: "Done.",
 		Verification: workerapi.VerificationPassed, Result: `{"handoff":{"summary":"api"}}`,
-		Usage: &workerapi.Usage{InputTokens: 1, OutputTokens: 1, CostUSD: &cost}})
+		Usage: &workerapi.Usage{InputTokens: new(int64(1)), OutputTokens: new(int64(1)), CostUSD: &cost}})
 	archivedCost, oldCost := 0.1, 5.0
 	harness.store.mu.Lock()
 	harness.store.archived["d0000000000000000000000000000001"] = archivedRun{GraphID: graph.ID, CreatedAt: now,

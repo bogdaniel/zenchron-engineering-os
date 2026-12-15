@@ -17,7 +17,7 @@ func TestCLIRunCancellationReportsObservedUsageAsPartial(t *testing.T) {
 	}
 	result := harness.result()
 	if result.TerminationReason != workerapi.TerminationCancelled || result.Usage == nil ||
-		result.Usage.InputTokens != 120 || !result.Usage.Partial {
+		*result.Usage.InputTokens != 120 || !result.Usage.Partial {
 		t.Fatalf("cancelled run usage = %#v, want partial 120 input tokens", result.Usage)
 	}
 }
@@ -52,7 +52,7 @@ func TestCLIUsageIsPartialUnlessTheFinalReportWasObserved(t *testing.T) {
 			}
 			result := harness.result()
 			if result.TerminationReason == workerapi.TerminationCompleted || result.Usage == nil ||
-				result.Usage.InputTokens != 120 || result.Usage.OutputTokens != 30 || result.Usage.Partial != test.partial {
+				*result.Usage.InputTokens != 120 || *result.Usage.OutputTokens != 30 || result.Usage.Partial != test.partial {
 				t.Fatalf("%s: reason %q usage %+v, want 120/30 tokens with partial %t", name, result.TerminationReason,
 					result.Usage, test.partial)
 			}

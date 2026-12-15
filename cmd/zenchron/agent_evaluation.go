@@ -120,7 +120,8 @@ type agentCohort struct {
 	InputTokens         int64          `json:"input_tokens"`
 	OutputTokens        int64          `json:"output_tokens"`
 	RunsWithUsage       int            `json:"runs_with_usage"`
-	// RunsWithPartialUsage counts the runs of RunsWithUsage whose usage and cost are a lower bound (#1000).
+	// RunsWithPartialUsage counts the runs of RunsWithUsage whose usage and cost are a lower bound (#1000), or whose
+	// report left a token count unknown.
 	RunsWithPartialUsage int     `json:"runs_with_partial_usage"`
 	CostUSD              float64 `json:"cost_usd"`
 	RunsWithCost         int     `json:"runs_with_cost"`
@@ -239,11 +240,12 @@ func (cohort *agentCohort) add(outcome runOutcome) {
 	cohort.AttestedCandidates += outcome.attestedClean
 	if usage := outcome.Usage; usage != nil {
 		cohort.RunsWithUsage++
-		if usage.Partial {
+		input, output, lowerBound := usage.KnownTokens()
+		if lowerBound {
 			cohort.RunsWithPartialUsage++
 		}
-		cohort.InputTokens += usage.InputTokens
-		cohort.OutputTokens += usage.OutputTokens
+		cohort.InputTokens += input
+		cohort.OutputTokens += output
 		if usage.CostUSD != nil {
 			cohort.RunsWithCost++
 			cohort.CostUSD += *usage.CostUSD

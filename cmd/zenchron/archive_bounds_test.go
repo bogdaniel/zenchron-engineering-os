@@ -176,7 +176,7 @@ func TestArchiveIndexesNeverBlockStartup(t *testing.T) {
 	runIndex := filepath.Join(runPath+".archive", "index.jsonl")
 	runCount := maxStateFileSize/150 + 1
 	writeIndexLines(t, runIndex, archivedRun{GraphID: strings.Repeat("a", 32), CreatedAt: created,
-		Usage: &workerapi.Usage{InputTokens: 1000, OutputTokens: 100, CostUSD: &cost}}, runCount)
+		Usage: &workerapi.Usage{InputTokens: new(int64(1000)), OutputTokens: new(int64(100)), CostUSD: &cost}}, runCount)
 	if err := writeStateFile(filepath.Join(runPath+".archive", "index.json"), runArchiveIndex{Version: stateFileVersion,
 		Runs: map[string]archivedRun{strings.Repeat("f", 32): {CreatedAt: created}}}); err != nil {
 		t.Fatal(err)
