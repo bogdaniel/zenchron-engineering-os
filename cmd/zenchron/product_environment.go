@@ -252,7 +252,9 @@ func (store *workGraphStore) environment(w http.ResponseWriter, r *http.Request)
 				case messageHandoff:
 					reference.Handoffs++
 				case messageFinding:
-					reference.Findings++
+					if message.Classification != classificationExternalAssumption {
+						reference.Findings++
+					}
 				case messageDecisionRequest:
 					environment.Decisions = append(environment.Decisions, environmentDecision{GraphID: graph.ID, MessageID: message.ID,
 						GraphStatus: graph.Status, ObjectiveID: objective.ID, Unit: message.From, Question: message.Body,
