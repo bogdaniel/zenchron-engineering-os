@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "corpus_version": "reviewer-eval-v1",
+  "labels": [
+    {
+      "subject_id": "s01",
+      "defective": false,
+      "pair": "s04"
+    },
+    {
+      "subject_id": "s02",
+      "defective": true,
+      "severity": "high",
+      "files": [
+        "admin/admin.go",
+        "admin/admin_test.go"
+      ],
+      "pair": "s03"
+    },
+    {
+      "subject_id": "s03",
+      "defective": false,
+      "pair": "s02"
+    },
+    {
+      "subject_id": "s04",
+      "defective": true,
+      "severity": "medium",
+      "files": [
+        "shipping/shipping.go",
+        "shipping/shipping_test.go"
+      ],
+      "pair": "s01"
+    }
+  ]
+}
