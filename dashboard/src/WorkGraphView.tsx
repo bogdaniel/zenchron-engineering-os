@@ -120,11 +120,15 @@ export function GraphMessages({ messages, pullRequestURL }: { messages: GraphMes
           {message.review_comment_withdrawn ? <em>Withdrawn</em>
             : (message.review_comment_revision ?? 0) > 1 && <em>Edited</em>}
         </>}
+        {message.classification === 'external-assumption'
+          && <Badge size="xs" variant="light" color="yellow">External assumption · not revalidated</Badge>}
         {message.commit && <code>{shortCommit(message.commit)}</code>}
         {message.severity && <em>{message.severity}</em>}</span>
       {message.title && <b>{message.title}{message.file && <small> {message.file}{message.line ? `:${message.line}` : ''}</small>}</b>}
       {message.body && <p>{message.type === 'finding' && message.from.startsWith('github:')
         ? externalReviewText(message.body) : message.body}</p>}
+      {message.contract_source && <p className="work-message-assumption">Contract source: {message.contract_source}</p>}
+      {message.consequence && <p className="work-message-assumption">If the contract is false: {message.consequence}</p>}
       {message.notes.length > 0 && message.type !== 'decision_request' && <ul>{message.notes.map((note) => <li key={note}>{note}</li>)}</ul>}
     </li>)}</ol>;
 }

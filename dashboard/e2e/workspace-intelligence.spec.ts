@@ -36,7 +36,11 @@ const knowledge = {
     repository: 'acme/platform',
     unit: 'billing', title: 'Validate currency before conversion', file: 'internal/billing/money.go',
     created_at: timestamp,
-    addressed: false, source_commit: '1'.repeat(40) }],
+    addressed: false, source_commit: '1'.repeat(40) },
+  { graph_id: 'c'.repeat(32), message_id: 'finding-2', objective_id: 'd'.repeat(32), repository: 'acme/platform',
+    unit: 'review-billing', title: 'Rates provider rounds half-even', file: 'internal/billing/rates.go',
+    created_at: timestamp, addressed: false, source_commit: '1'.repeat(40), classification: 'external-assumption',
+    contract_source: 'https://rates.example/docs/rounding v3' }],
   decisions: [{ graph_id: 'c'.repeat(32), message_id: 'decision-1', objective_id: 'd'.repeat(32), unit: 'billing',
     question: 'Where should tax be calculated?', resolution: 'At the invoice boundary',
     resolved_by: 'operator',
@@ -130,7 +134,14 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     await page.getByRole('button', { name: 'Knowledge', exact: true }).click();
     await expect(page.getByRole('link', { name: 'Validate currency before conversion' })).toBeVisible();
     await expect(page.getByText('Findings are truncated at 50 records')).toBeVisible();
-    await expect(page.getByText(/source commit 111111111111/)).toBeVisible();
+    await expect(page.getByText(/source commit 111111111111/).first()).toBeVisible();
+    const assumption = page.getByRole('listitem').filter({ hasText: 'Rates provider rounds half-even' });
+    await expect(assumption).toContainText('External assumption · not revalidated');
+    await expect(assumption).not.toContainText('Open');
+    await expect(assumption.getByText('Contract source: https://rates.example/docs/rounding v3')).toBeVisible();
+    await expect(assumption.getByRole('link', { name: /rates\.example/ })).toHaveCount(0);
+    await assumption.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath(`external-assumption-knowledge-${viewport.width}.png`) });
     await expect(page.getByText(/resolved \d/)).toBeVisible();
     await expect(page.getByText(/run run-1 · candidate candidate-1 · evidence evidence-1/)).toBeVisible();
     await page.screenshot({ path: test.info().outputPath(`knowledge-${viewport.width}.png`), fullPage: true });

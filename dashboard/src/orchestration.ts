@@ -34,6 +34,8 @@ const messageSchema = z.object({
   file: z.string().optional(), line: z.number().optional(), severity: z.string().optional(),
   resolves: z.string().optional(), by: z.string().optional(), created_at: z.string(),
   review_comment_revision: z.number().optional(), review_comment_withdrawn: z.boolean().optional(),
+  // #1032: an external assumption a reviewer recorded; reviewer text, shown verbatim and never as a link.
+  classification: z.string().optional(), contract_source: z.string().optional(), consequence: z.string().optional(),
 });
 export const workGraphSchema = z.object({
   id: z.string(), objective_id: z.string(), objective_title: z.string(), plan_revision: z.number(),
