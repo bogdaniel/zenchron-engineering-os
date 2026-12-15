@@ -258,6 +258,8 @@ func newMuxWithStores(
 	mux.HandleFunc("GET /api/v1/workflows", workflows.list)
 	mux.HandleFunc("POST /api/v1/workflows", workflows.create)
 	mux.HandleFunc("PUT /api/v1/workflows/{id}", workflows.save)
+	mux.HandleFunc("GET /api/v1/workflows/{id}/versions", workflows.versions)
+	mux.HandleFunc("GET /api/v1/workflows/{id}/versions/{version}", workflows.version)
 	mux.HandleFunc("POST /api/v1/workflows/{id}/validate", runs.graphs.validateWorkflow)
 	mux.HandleFunc("GET /api/v1/agents", agents.list)
 	mux.HandleFunc("POST /api/v1/agents", agents.create)

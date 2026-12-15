@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -288,6 +289,18 @@ func (store *workflowStore) save(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	previous := item
+	err := store.recordRevisionLocked(previous)
+	if errors.Is(err, errRevisionHistoryAhead) {
+		store.mu.Unlock()
+		http.Error(w, "workflow revision history is ahead of workflows.json; restore the matching "+
+			"workflows.json.revisions before saving", http.StatusConflict)
+		return
+	}
+	if err != nil {
+		store.mu.Unlock()
+		http.Error(w, "could not record workflow revision history", http.StatusInternalServerError)
+		return
+	}
 	item.Name = input.Name
 	item.Description = input.Description
 	item.Status = input.Status

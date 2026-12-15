@@ -25,7 +25,11 @@ flowchart LR
     Hook -->|"PUT /api/v1/workflows/{id}"| API
     Hook -->|"POST /api/v1/workflows/{id}/validate"| API
     API --> Validate[Validate node types and edge references]
+    Validate -->|"record superseded version first"| Revisions[("workflows.json.revisions/{id}.json<br/>append-only revision history")]
     Validate --> Store[(Versioned JSON snapshot)]
+    Reader["API client"] -->|"GET /api/v1/workflows/{id}/versions[/{version}]"| History["workflow_revisions.go"]
+    History --> Revisions
+    History --> Store
     Store -->|Non-zero saved node positions| Canvas
     Page --> Menu["Workflow menu (version badge)<br/>switch · New workflow · version history · Auto layout"]
     Page --> Palette["WorkflowPalette<br/>search · categories · click or drag to add"]
@@ -105,8 +109,9 @@ flowchart LR
   node in view.
 - The Settings tab edits the saved name, description, and status in the General card; "Save Settings" is the same
   save. Repository, target branch, execution limits, connected services, and notifications are Unavailable.
-- The version badge reads `v<version> (<Status>)`. Versions lists the current persisted revision and its save time;
-  historical revisions cannot be retrieved, compared, restored, or published.
+- The version badge reads `v<version> (<Status>)`. Versions lists the current persisted revision and its save time
+  and says that earlier versions are recorded but cannot be browsed, compared, restored, or published here yet (#1044
+  needs the owner-approved #578 amendment for those).
 - The canvas Run action remains unavailable because plans are approved from Objectives. The Run Preview makes no
   claim that a workflow ran; it directs the user to compile the workflow in an Objective plan. WorkGraph run history
   remains visible from Objectives and Product Workspace.
@@ -140,12 +145,29 @@ flowchart LR
 - Existing seeded design graphs remain stored; unsupported nodes are identified as design-only during validation.
 - Workflow definitions survive API restarts through an atomic versioned JSON snapshot. The compiler creates ordinary
   plan units and records the selected workflow ID and version in the approved plan and WorkGraph.
+- Revision history (#1044): before a save replaces a version, the control plane records that version, immutable, in
+  the workflow's own append-only file `workflows.json.revisions/<id>.json`; if that write fails the save fails and
+  nothing changes. `workflows.json` keeps its schema, so an earlier release still loads it. A plan or WorkGraph pinned
+  to a version can read exactly that definition with `GET /api/v1/workflows/{id}/versions/{version}`; a later edit
+  changes neither the graph nor that revision.
+- `GET /api/v1/workflows/{id}/versions` lists recorded versions newest first (version, name, status, save time, node
+  and edge counts) and reports as `missing` ranges the versions an earlier release saved over without recording.
+  Versions are never fabricated. Reads follow the workflow read rule: every signed-in user. An unknown workflow or
+  unrecorded version is 404; a non-positive or non-numeric version is 400.
+- History that cannot be read (invalid, another workflow's, or a recorded copy of the current version that differs from
+  `workflows.json`, as after a reset main file) fails the read and the save with 500 instead of serving the wrong
+  definition. Recorded versions above the current one mean `workflows.json` was restored or rolled back without its
+  history: they stay readable, but saving that workflow is refused with 409 so no pinned version number is reused.
+  Recover by restoring `workflows.json` and `workflows.json.revisions/` together from the same backup.
+- Nothing is pruned, because pinned versions must stay readable; one workflow's history is capped at 16 MiB, after
+  which that workflow's saves fail closed without affecting other workflows.
 
 ## Outstanding
 
 - Workflow execution is through Objective plans and WorkGraph; direct canvas execution, schedules, per-workflow
-  permissions, historical workflow versions, publishing, and component settings beyond supported assignments and
-  acceptance criteria are not implemented.
+  permissions, browsing, comparing, and restoring historical workflow versions in the dashboard, restore as a new
+  revision, publishing, and component settings beyond supported assignments and acceptance criteria are not
+  implemented. History is recorded and readable through the API (#1044); the rest waits for the #578 amendment.
 - The workflow menu is a plain list without a filter field.
 - On phones a workflow cannot be switched or edited; the page shows the first saved workflow's run detail.
 
@@ -153,6 +175,7 @@ flowchart LR
 
 ```sh
 go test ./cmd/zenchron -run 'TestWorkflow|TestDefaultWorkflowCompilesToAPlanWithTheFinalReview|TestPersistentMuxRestoresObjectivesAndWorkflows' -count=1
+go test ./cmd/zenchron -run 'TestWorkflowRevision|TestSavedWorkflowCompilesToVersionedObjectivePlan|TestProfilesAndWorkflowsAreReadable' -count=1
 cd dashboard && npm run test:e2e -- e2e/workflows-live.spec.ts
 cd dashboard && npm run test:e2e -- e2e/workflow-builder-plan.spec.ts
 cd dashboard && npm run test:e2e -- e2e/workflows.spec.ts
