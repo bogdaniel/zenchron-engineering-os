@@ -281,7 +281,10 @@ func TestIssueRunLinksIssueWorkerBranchCommitVerificationAndPullRequest(t *testi
 	if !command.PublishPullRequest || command.PublishCommit != testCommit || command.Attempts != 2 {
 		t.Fatalf("authorized worker command = %#v", command)
 	}
-	finished, status := harness.finish(run.ID, strings.Replace(pushedResult, `"attempts":1`, `"attempts":2`, 1))
+	// A publish-only attempt runs no provider, so the worker reports no usage for it (agent_runner.go sets usage only
+	// from a provider execution); the run's usage stays the first attempt's 120 tokens.
+	publishOnlyResult := strings.Replace(pushedResult, `,"usage":{"input_tokens":120,"output_tokens":30}`, "", 1)
+	finished, status := harness.finish(run.ID, strings.Replace(publishOnlyResult, `"attempts":1`, `"attempts":2`, 1))
 	if status != http.StatusOK || finished.Status != "succeeded" || finished.Publication != publicationPublished ||
 		finished.PullRequestNumber != 23 || finished.PullRequestURL != "https://github.com/acme/platform/pull/23" ||
 		finished.CommitSHA != testCommit || finished.BaseCommit != strings.Repeat("b", 40) ||
@@ -603,8 +606,11 @@ func TestProgressRenewsLeaseStoresEventsAndFencesOtherWorkersAndAttempts(t *test
 		t.Fatal(err)
 	}
 	reopened.mu.Lock()
-	persisted := reopened.loadEventsLocked(run.ID)
+	persisted, err := reopened.loadEventsLocked(run.ID)
 	reopened.mu.Unlock()
+	if err != nil {
+		t.Fatalf("loadEventsLocked: %v", err)
+	}
 	// The worker's events survive, followed by the record of who asked for the cancellation (#747).
 	if len(persisted) != 4 || persisted[2].Message != "done" || persisted[3].Message != "Cancellation requested by local operator." {
 		t.Fatalf("events after restart = %#v", persisted)

@@ -203,6 +203,8 @@ type agentRunAttempt struct {
 
 // publicAgentRun removes the fields that are only needed to build the worker command.
 func publicAgentRun(item agentRun) agentRun {
+	// Readers take usage as the run's cost, so it is the total over every attempt; attempt_log keeps each one (#947).
+	item.Usage = item.totalUsage()
 	item.Profile, item.IssueContext, item.Result, item.PublishOnly, item.PendingReviewComments = nil, "", "", false, nil
 	item.ReviewCommentEvents = nil
 	return item

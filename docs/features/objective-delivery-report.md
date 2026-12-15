@@ -130,7 +130,10 @@ flowchart LR
     or cached plus cache-write above input). Per-attempt totals treat it like cached input.
   - Usage is recorded per attempt (#276), so a remediation pass or a retried attempt adds its tokens instead of
     replacing the earlier attempt's. A run's cached input or cost is unknown when any of its reporting attempts did
-    not report it. Runs recorded before per-attempt usage count their last reported usage.
+    not report it. Runs recorded before per-attempt usage count their last reported usage. Every run response of the
+    agent-runs API (`GET /api/v1/agent-runs`, `GET /api/v1/agent-runs/{id}` and the others) reports this same total as
+    `usage`, so the dashboard's monthly budget, spend trend, report export and agent totals count every attempt
+    (#947); `attempt_log` keeps each attempt's own usage.
   - `input_tokens` and `output_tokens`: sums from runs that have usage; `runs_with_usage` shows coverage over
     `model_runs`, the runs that call a model (the integrate unit's runs do not). Missing usage for some model runs is
     listed in `measurements.unknown`.

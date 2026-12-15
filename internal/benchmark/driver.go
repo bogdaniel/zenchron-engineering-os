@@ -10,6 +10,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -187,34 +188,80 @@ func (item CaseFile) WriteHiddenTests(dir string) error {
 	return nil
 }
 
-// Usage is the token usage summed over Codex CLI turn.completed events. Turns is how many events were summed.
+// Usage is the token usage summed over Codex CLI turn.completed events. A counter is nil when any turn did not
+// report it, or when no turn completed: a missing measurement is unknown, never zero (#955). Turns is how many
+// turn.completed events were read.
 type Usage struct {
-	InputTokens, CachedInputTokens, OutputTokens int64
+	InputTokens, CachedInputTokens, OutputTokens *int64
 	Turns                                        int
 }
 
+// addMeasured adds value to *total, and makes the total unknown for good once a turn does not report the counter,
+// reports it negative, or the sum would overflow.
+func addMeasured(total **int64, value *int64) {
+	if *total == nil {
+		return
+	}
+	if value == nil || *value < 0 || *value > math.MaxInt64-**total {
+		*total = nil
+		return
+	}
+	sum := **total + *value
+	*total = &sum
+}
+
+// maxCodexEventLine is the longest codex exec --json line read; a longer one ends the stream as incomplete.
+const maxCodexEventLine = 64 << 20
+
 // ParseCodexUsage sums the usage of every turn.completed event of codex exec --json output. Lines that are not JSON
-// (Codex prints some diagnostics) are skipped.
+// objects (Codex prints some diagnostics) and events of other types are skipped. Every counter is unknown when a turn
+// started but never completed, or when the stream's completeness is lost: an object line that cannot be read (it may
+// have been a turn), a turn.completed whose usage does not decode, or a read error such as an over-limit line (#955).
 func ParseCodexUsage(jsonl []byte) Usage {
-	var usage Usage
+	zero := func() *int64 { return new(int64) }
+	usage := Usage{InputTokens: zero(), CachedInputTokens: zero(), OutputTokens: zero()}
+	started, complete := 0, true
 	scanner := bufio.NewScanner(bytes.NewReader(jsonl))
-	scanner.Buffer(make([]byte, 0, 1<<20), 64<<20)
+	scanner.Buffer(make([]byte, 0, 1<<20), maxCodexEventLine)
 	for scanner.Scan() {
-		var event struct {
-			Type  string `json:"type"`
-			Usage struct {
-				InputTokens       int64 `json:"input_tokens"`
-				CachedInputTokens int64 `json:"cached_input_tokens"`
-				OutputTokens      int64 `json:"output_tokens"`
-			} `json:"usage"`
+		line := bytes.TrimSpace(scanner.Bytes())
+		var head struct {
+			Type string `json:"type"`
 		}
-		if json.Unmarshal(scanner.Bytes(), &event) != nil || event.Type != "turn.completed" {
+		if json.Unmarshal(line, &head) != nil {
+			if bytes.HasPrefix(line, []byte("{")) {
+				complete = false
+			}
 			continue
 		}
-		usage.InputTokens += event.Usage.InputTokens
-		usage.CachedInputTokens += event.Usage.CachedInputTokens
-		usage.OutputTokens += event.Usage.OutputTokens
+		if head.Type == "turn.started" {
+			started++
+		}
+		if head.Type != "turn.completed" {
+			continue
+		}
 		usage.Turns++
+		var event struct {
+			Usage *struct {
+				InputTokens       *int64 `json:"input_tokens"`
+				CachedInputTokens *int64 `json:"cached_input_tokens"`
+				OutputTokens      *int64 `json:"output_tokens"`
+			} `json:"usage"`
+		}
+		if json.Unmarshal(line, &event) != nil {
+			complete = false
+			continue
+		}
+		if event.Usage == nil {
+			usage.InputTokens, usage.CachedInputTokens, usage.OutputTokens = nil, nil, nil
+			continue
+		}
+		addMeasured(&usage.InputTokens, event.Usage.InputTokens)
+		addMeasured(&usage.CachedInputTokens, event.Usage.CachedInputTokens)
+		addMeasured(&usage.OutputTokens, event.Usage.OutputTokens)
+	}
+	if scanner.Err() != nil || !complete || usage.Turns == 0 || started > usage.Turns {
+		usage.InputTokens, usage.CachedInputTokens, usage.OutputTokens = nil, nil, nil
 	}
 	return usage
 }
@@ -272,18 +319,21 @@ func DirectResult(item CaseFile, base string, provider Provider, seconds float64
 	result.Measurements = Measurements{WallClockSeconds: &seconds, AgentRuns: &agentRuns, MaxConcurrency: &concurrency,
 		ReviewRounds: &reviews}
 	result.Notes = append(result.Notes, "cost not reported by Codex CLI", "no review inside the direct arm")
-	var total Usage
+	zero := func() *int64 { return new(int64) }
+	total := Usage{InputTokens: zero(), CachedInputTokens: zero(), OutputTokens: zero()}
 	for _, run := range runs {
-		if run.Turns == 0 {
-			result.Notes = append(result.Notes, "a codex run reported no turn.completed usage; tokens left unknown")
-			return result
-		}
-		total.InputTokens += run.InputTokens
-		total.CachedInputTokens += run.CachedInputTokens
-		total.OutputTokens += run.OutputTokens
+		addMeasured(&total.InputTokens, run.InputTokens)
+		addMeasured(&total.CachedInputTokens, run.CachedInputTokens)
+		addMeasured(&total.OutputTokens, run.OutputTokens)
 	}
-	result.Measurements.InputTokens = &total.InputTokens
-	result.Measurements.CachedInputTokens = &total.CachedInputTokens
-	result.Measurements.OutputTokens = &total.OutputTokens
+	if total.InputTokens == nil {
+		total.CachedInputTokens = nil // cached input is a part of input; alone it cannot be validated
+	}
+	if total.InputTokens == nil || total.CachedInputTokens == nil || total.OutputTokens == nil {
+		result.Notes = append(result.Notes, "a codex run did not report every token counter; those counters left unknown")
+	}
+	result.Measurements.InputTokens = total.InputTokens
+	result.Measurements.CachedInputTokens = total.CachedInputTokens
+	result.Measurements.OutputTokens = total.OutputTokens
 	return result
 }
