@@ -65,6 +65,69 @@ test('Live Reviews merges the exact inspected pull request head through the cont
   expect(mergeRequest).toEqual({ head_sha: headSHA });
 });
 
+test('a review drafted on one head is never published against a newer head', async ({ page }) => {
+  // #1060: the draft is frozen to the head it was written against; a refetch that moves the head must not rebind it.
+  await page.setViewportSize({ width: 1672, height: 941 });
+  const projectID = 'fedcbafedcbafedcbafedcbafedcbafe';
+  const reviewedHead = '0123456789abcdef0123456789abcdef01234567';
+  const newerHead = '89abcdef0123456789abcdef0123456789abcdef';
+  let listedHead = reviewedHead;
+  const submittedReviews: { body: string; event: string; head_sha: string }[] = [];
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill({ status: 200, contentType: 'application/json',
+    body: JSON.stringify({ authenticated: true, local: true, login: 'Local workspace' }) }));
+  await page.route('**/api/v1/agent-runs', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  await page.route('**/api/v1/projects', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify([{
+      id: projectID, name: 'Nova Platform', branch: 'main', git_remote: 'github.com/acme/platform',
+      worker_id: '0123456789abcdef0123456789abcdef', worker_name: 'Mac', last_seen: new Date().toISOString(),
+      worker_status: 'online',
+    }]),
+  }));
+  await page.route(`**/api/v1/projects/${projectID}/pull-requests`, (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify([{
+      number: 42, title: 'Reviewed change', state: 'open', html_url: 'https://github.com/acme/platform/pull/42',
+      body: '', draft: false, updated_at: new Date().toISOString(), user: { login: 'maya' },
+      head: { ref: 'feature/reviewed-change', sha: listedHead }, base: { ref: 'main' },
+    }]),
+  }));
+  await page.route(`**/api/v1/projects/${projectID}/issues`, (route) => route.fulfill({ status: 200, body: '[]' }));
+  await page.route(`**/api/v1/projects/${projectID}/pull-requests/42/diff?**`, (route) => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ head_sha: new URL(route.request().url()).searchParams.get('head_sha'), diff: '' }),
+  }));
+  await page.route(`**/api/v1/projects/${projectID}/pull-requests/42/reviews`, async (route) => {
+    const review = route.request().postDataJSON() as { body: string; event: string; head_sha: string };
+    submittedReviews.push(review);
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      status: 'submitted', head_sha: review.head_sha, published_as: review.event, agent_run_linked: false,
+      agent_run_queued: false,
+    }) });
+  });
+  await page.goto('/?mode=live#reviews');
+  await page.getByRole('group', { name: 'Review detail sections' }).getByRole('button', { name: 'Conversations' }).click();
+  const reviewInput = page.getByLabel('GitHub pull request review');
+  await reviewInput.fill('Written against the first head.');
+
+  listedHead = newerHead;
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.locator('.reviews-governance-row b').nth(2)).toHaveText(newerHead.slice(0, 12));
+  const composer = page.locator('.reviews-github-composer');
+  await expect(composer.getByRole('alert')).toHaveText(`The pull request head moved from ${reviewedHead.slice(0, 12)} ` +
+    `to ${newerHead.slice(0, 12)} after this review was started. Review the current changes before submitting.`);
+  await expect(composer.getByRole('button', { name: 'Request changes' })).toBeDisabled();
+  await expect(composer.getByRole('button', { name: 'Comment', exact: true })).toBeDisabled();
+  await expect(reviewInput).toHaveValue('Written against the first head.');
+  expect(submittedReviews, 'nothing is published while the draft belongs to another head').toEqual([]);
+
+  // Re-reviewing is explicit: the operator confirms the current head, and only then can the draft be sent for it.
+  await composer.getByRole('button', { name: 'I reviewed the current head' }).click();
+  await expect(composer.getByRole('alert')).toHaveCount(0);
+  await composer.getByRole('button', { name: 'Request changes' }).click();
+  await expect(composer.getByRole('status')).toHaveText('Changes requested on GitHub.');
+  expect(submittedReviews).toEqual([
+    { body: 'Written against the first head.', event: 'REQUEST_CHANGES', head_sha: newerHead }]);
+});
+
 test('Reviews syncs provider queues and submits GitHub PR reviews', async ({ page }) => {
   await page.setViewportSize({ width: 1512, height: 874 });
   await page.route('**/api/v1/auth/session', (route) => route.fulfill({ status: 200, contentType: 'application/json',

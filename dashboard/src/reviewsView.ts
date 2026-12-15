@@ -137,7 +137,8 @@ export type ReviewsSource = {
   autoMerge?: { checked: boolean; set: (checked: boolean) => void };
   /** GitHub writes through the control plane. Each resolves with the confirmation to show. */
   github?: {
-    submitReview: (pullRequest: GitHubPullRequest, event: ReviewEvent, body: string) => Promise<string>;
+    /** headSHA is the head the review was written against, never simply the latest listed one. */
+    submitReview: (pullRequest: GitHubPullRequest, headSHA: string | undefined, event: ReviewEvent, body: string) => Promise<string>;
     commentOnIssue: (number: number, body: string) => Promise<string>;
     setIssueState: (number: number, state: 'open' | 'closed') => Promise<string>;
   };
@@ -245,10 +246,10 @@ export function useLiveReviews(
     pagination: { note: `${pulls.length} open pull request${pulls.length === 1 ? '' : 's'}`,
       reason: 'The control plane returns open items as a single page' },
     github: project && {
-      submitReview: async (pullRequest, event, body) => {
-        if (!pullRequest.head.sha) throw new Error('The pull request head is unknown; refresh before reviewing.');
+      submitReview: async (pullRequest, headSHA, event, body) => {
+        if (!headSHA) throw new Error('The pull request head is unknown; refresh before reviewing.');
         const response = await sendJSON(`/api/v1/projects/${project.id}/pull-requests/${pullRequest.number}/reviews`,
-          'POST', { body, event, head_sha: pullRequest.head.sha }, 'GitHub review failed')
+          'POST', { body, event, head_sha: headSHA }, 'GitHub review failed')
           .finally(() => queryClient.invalidateQueries({ queryKey: ['github-pull-requests', project.id] }));
         const result = reviewResultSchema.parse(await response.json());
         await queryClient.invalidateQueries({ queryKey: ['agent-runs'] });

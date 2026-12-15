@@ -25,22 +25,34 @@ const detailTabs = [
 ] as const;
 const gitHubWritesUnavailable = 'This data source cannot write to GitHub';
 
-type Draft = { value: string; set: (value: string) => void };
+/** head is the pull request head the draft was started against; acceptCurrentHead re-binds it after a re-review. */
+type Draft = { value: string; set: (value: string) => void; head?: string; acceptCurrentHead?: () => void };
+const shortHead = (sha?: string) => sha ? sha.slice(0, 12) : 'an unknown revision';
 export type RunDiff = { data?: { diff: string; truncated: boolean }; isLoading: boolean; isError: boolean };
 
 
 function PullRequestComposer({ source, pullRequest, draft }: { source: ReviewsSource; pullRequest: GitHubPullRequest; draft: Draft }) {
+  // #1060: a draft is sent only for the head it was written against; a refresh that moves the head blocks it.
+  const headMoved = Boolean(draft.value.trim()) && draft.head !== pullRequest.head.sha;
   const review = useMutation({
-    mutationFn: (event: ReviewEvent) => source.github!.submitReview(pullRequest, event, draft.value.trim()),
+    mutationFn: (event: ReviewEvent) => source.github!.submitReview(pullRequest, draft.head, event, draft.value.trim()),
     onSuccess: () => draft.set(''),
   });
-  const blocked = !source.github || !draft.value.trim() || review.isPending;
+  const blocked = !source.github || !draft.value.trim() || review.isPending || headMoved;
   return <div className="reviews-github-composer">
     <Textarea aria-label="GitHub pull request review" placeholder="Leave a review comment or describe the changes needed…"
       value={draft.value} onChange={(event) => draft.set(event.currentTarget.value)}
       maxLength={1000} minRows={2} maxRows={3} disabled={!source.github || review.isPending} classNames={composerClasses}
       title={source.github ? undefined : gitHubWritesUnavailable} />
     <small>GitHub records the review under the configured control-plane token owner.</small>
+    {headMoved && <div className="reviews-stale-head">
+      <span className="reviews-action-error" role="alert">
+        The pull request head moved from {shortHead(draft.head)} to {shortHead(pullRequest.head.sha)} after this review
+        was started. Review the current changes before submitting.
+      </span>
+      <Button className="reviews-compact-action" variant="surface" disabled={!pullRequest.head.sha}
+        onClick={draft.acceptCurrentHead}>I reviewed the current head</Button>
+    </div>}
     {review.isError && <span className="reviews-action-error" role="alert">{review.error.message}</span>}
     {review.isSuccess && <span className="reviews-action-success" role="status">{review.data}</span>}
     <div>
