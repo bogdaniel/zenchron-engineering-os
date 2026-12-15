@@ -444,3 +444,17 @@ func TestReviewerCannotSupplyAnEvidenceClass(t *testing.T) {
 	}
 }
 
+// #1022: passed finding evidence never outweighs failed evidence on the same commit, in either order.
+func TestPassedFindingEvidenceNeverOutweighsFailedOnTheSameCommit(t *testing.T) {
+	failed := runEvidence{Kind: evidenceFinding, CommitSHA: commit(5), Result: "failed", By: "first", Findings: []string{"f-1"}}
+	passed := runEvidence{Kind: evidenceFinding, CommitSHA: commit(5), Result: "passed", By: "second", Findings: []string{"f-1"}}
+	for _, records := range [][]runEvidence{{failed, passed}, {passed, failed}} {
+		for _, named := range []string{commit(4), commit(5)} {
+			subjects := subjectClasses(records, "f-1", named)
+			if len(subjects) != 1 || subjects[0].EvidenceClass != classConfirmed || subjects[0].By != "first" {
+				t.Errorf("records %s then %s naming %.6s = %#v, want confirmed by the failed record", records[0].Result,
+					records[1].Result, named, subjects)
+			}
+		}
+	}
+}
