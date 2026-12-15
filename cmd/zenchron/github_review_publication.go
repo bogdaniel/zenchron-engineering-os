@@ -58,9 +58,13 @@ func (registry *workerRegistry) reviewGitHubPullRequest(w http.ResponseWriter, r
 	review.audit = review.binding.audit(review.operator, "pull_request_review:"+review.event, owner+"/"+repository,
 		review.number, review.head)
 	review.audit.Authorization = "signed-in operator session; exact reviewed head"
-	// An agent or any other process reaching the loopback port has no operator session, so it cannot publish.
 	if review.operator == "" {
-		registry.refuseGitHubAction(w, &review.audit, http.StatusForbidden, "sign in with GitHub before publishing a review")
+		review.audit.Authorization = "no operator session; exact reviewed head"
+	}
+	// Only an approval needs to know who approves, for the producer/reviewer conflict check; comments and change
+	// requests without a session keep working as before identities were bound, and are audited without an actor.
+	if review.operator == "" && review.event == "APPROVE" {
+		registry.refuseGitHubAction(w, &review.audit, http.StatusForbidden, "sign in with GitHub before approving a review")
 		return
 	}
 	if review.event == "APPROVE" && review.binding.legacy() {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -159,6 +160,8 @@ func TestGitHubIssuesAndPullRequestsUseRemoteAndKeepDistinct(t *testing.T) {
 				t.Errorf("issue update request = %s, state = %#v", r.Method, input)
 			}
 			w.Write([]byte(`{"number":13,"state":"closed"}`))
+		case "/user":
+			_, _ = w.Write([]byte(`{"login":"zenchron-bot"}`))
 		case "/repos/acme/platform/pulls/12/reviews":
 			if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
 				t.Errorf("review request method/content type = %s / %q", r.Method, r.Header.Get("Content-Type"))
@@ -184,6 +187,7 @@ func TestGitHubIssuesAndPullRequestsUseRemoteAndKeepDistinct(t *testing.T) {
 
 	registry := newWorkerRegistry()
 	registry.github.apiURL = provider.URL
+	registry.actionAuditPath = filepath.Join(t.TempDir(), gitHubActionAuditFile)
 	registry.projects["worker:project"] = projectRecord{ID: "project", GitRemote: "github.com/acme/platform"}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/projects/{id}/pull-requests", registry.listGitHubPullRequests)
@@ -571,6 +575,7 @@ func TestGitHubReviewFeedbackReturnsToAgentRun(t *testing.T) {
 	defer provider.Close()
 	registry := newWorkerRegistry()
 	registry.github.apiURL = provider.URL
+	registry.actionAuditPath = filepath.Join(t.TempDir(), gitHubActionAuditFile)
 	registry.projects["worker:project"] = projectRecord{ID: testProjectID, GitRemote: "github.com/acme/platform"}
 	registry.workers[testWorkerID] = workerRecord{ID: testWorkerID, Name: "worker", LastSeen: time.Now(),
 		Providers: []workerapi.ProviderStatus{{ID: workerapi.ProviderCodex, Ready: true}}}
@@ -653,6 +658,7 @@ func TestGitHubPullRequestReview422ExplainsProviderRejection(t *testing.T) {
 	defer provider.Close()
 	registry := newWorkerRegistry()
 	registry.github.apiURL = provider.URL
+	registry.actionAuditPath = filepath.Join(t.TempDir(), gitHubActionAuditFile)
 	registry.projects["worker:project"] = projectRecord{ID: testProjectID, GitRemote: "github.com/acme/platform"}
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/projects/"+testProjectID+"/pull-requests/23/reviews",
 		strings.NewReader(`{"body":"Please update the PR","event":"REQUEST_CHANGES","head_sha":"`+testPullRequestHead+`"}`))
