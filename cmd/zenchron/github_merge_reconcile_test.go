@@ -1,0 +1,209 @@
+package main
+
+import (
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// uncertainGitHub serves the published candidate's pull request 23 as before until a merge request arrives and as
+// after from then on (an empty state answers 500), answers the merge request with answer, and serves everything else
+// as prerequisiteGitHub does. It counts merge requests and pull request reads.
+type uncertainGitHub struct {
+	prerequisiteGitHub
+	mu            sync.Mutex
+	before, after string
+	answer        func(http.ResponseWriter, *http.Request)
+	sent          bool
+	merges, reads int
+	unpinned      bool
+}
+
+func (provider *uncertainGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch r.URL.Path {
+	case "/repos/acme/platform/pulls/23":
+		provider.mu.Lock()
+		provider.reads++
+		state := provider.before
+		if provider.sent {
+			state = provider.after
+		}
+		provider.mu.Unlock()
+		if state == "" {
+			http.Error(w, "unavailable", http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write([]byte(state))
+	case "/repos/acme/platform/pulls/23/merge":
+		var input struct {
+			SHA string `json:"sha"`
+		}
+		decodeErr := json.NewDecoder(r.Body).Decode(&input)
+		provider.mu.Lock()
+		provider.merges++
+		provider.sent = true
+		provider.unpinned = provider.unpinned || decodeErr != nil || input.SHA != commit(4)
+		provider.mu.Unlock()
+		provider.answer(w, r)
+	default:
+		provider.prerequisiteGitHub.ServeHTTP(w, r)
+	}
+}
+
+func (provider *uncertainGitHub) counts() (merges, reads int) {
+	provider.mu.Lock()
+	defer provider.mu.Unlock()
+	return provider.merges, provider.reads
+}
+
+func openPullRequest(head string) string {
+	return `{"number":23,"state":"open","draft":false,"mergeable":true,"mergeable_state":"clean","head":{"sha":"` + head +
+		`"},"base":{"ref":"main"}}`
+}
+
+func mergedPullRequest(head string) string {
+	return `{"number":23,"state":"closed","merged_at":"2026-12-15T10:00:00Z","merge_commit_sha":"` + commit(6) +
+		`","merged_by":{"login":"zenchron-bot"},"head":{"sha":"` + head + `"},"base":{"ref":"main"}}`
+}
+
+func answerStatus(status int) func(http.ResponseWriter, *http.Request) {
+	return func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "GitHub failure", status) }
+}
+
+// mergeUncertain merges pull request 23 through the endpoint against provider, with a client that gives up after
+// timeout.
+func mergeUncertain(t *testing.T, harness *graphHarness, provider http.Handler, asDelegate bool, timeout time.Duration) *httptest.ResponseRecorder {
+	t.Helper()
+	server := httptest.NewServer(provider)
+	defer server.Close()
+	client := server.Client()
+	client.Timeout = timeout
+	registry := harness.store.registry
+	registry.github.apiURL, registry.github.client, registry.github.token = server.URL, client, "token"
+	body := `{"head_sha":"` + commit(4) + `"}`
+	if asDelegate {
+		body = `{"head_sha":"` + commit(4) + `","as_delegate":"` + delegate + `"}`
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/projects/"+testProjectID+"/pull-requests/23/merge", strings.NewReader(body))
+	request.RemoteAddr = "127.0.0.1:1234"
+	request.Header.Set("Content-Type", "application/json")
+	request.SetPathValue("id", testProjectID)
+	request.SetPathValue("number", "23")
+	request = withRequestAccess(request, requestAccess{user: localOperator})
+	response := httptest.NewRecorder()
+	registry.mergeGitHubPullRequest(response, request)
+	return response
+}
+
+// #1026: a merge request GitHub answers without a definite outcome is settled by one read of the pull request, never
+// by a second merge request; a definite refusal is reported as it is, with no read.
+func TestGitHubMergeReconcilesAnUncertainOutcome(t *testing.T) {
+	reset := func(w http.ResponseWriter, _ *http.Request) {
+		connection, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			_ = connection.(*net.TCPConn).SetLinger(0)
+			_ = connection.Close()
+		}
+	}
+	stall := func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
+	unconfirmed := func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{"merged":false}`)) }
+	tests := []struct {
+		name        string
+		before      string
+		answer      func(http.ResponseWriter, *http.Request)
+		after       string
+		wantStatus  int
+		wantMessage string
+		wantMerges  int
+		wantReads   int
+	}{
+		{"502, then merged", openPullRequest(commit(4)), answerStatus(http.StatusBadGateway), mergedPullRequest(commit(4)),
+			http.StatusOK, "confirmed by re-reading", 1, 2},
+		{"connection reset, then merged", openPullRequest(commit(4)), reset, mergedPullRequest(commit(4)),
+			http.StatusOK, "confirmed by re-reading", 1, 2},
+		{"client timeout, then merged", openPullRequest(commit(4)), stall, mergedPullRequest(commit(4)),
+			http.StatusOK, "confirmed by re-reading", 1, 2},
+		{"merged false, then merged", openPullRequest(commit(4)), unconfirmed, mergedPullRequest(commit(4)),
+			http.StatusOK, "confirmed by re-reading", 1, 2},
+		{"503, still open at the same head", openPullRequest(commit(4)), answerStatus(http.StatusServiceUnavailable),
+			openPullRequest(commit(4)), http.StatusBadGateway, "check it on GitHub", 1, 2},
+		{"502, head moved", openPullRequest(commit(4)), answerStatus(http.StatusBadGateway), openPullRequest(commit(5)),
+			http.StatusConflict, "head changed", 1, 2},
+		{"502, merged at another head", openPullRequest(commit(4)), answerStatus(http.StatusBadGateway),
+			mergedPullRequest(commit(5)), http.StatusConflict, "not the reviewed head", 1, 2},
+		{"502, closed without a merge", openPullRequest(commit(4)), answerStatus(http.StatusBadGateway),
+			strings.Replace(openPullRequest(commit(4)), `"open"`, `"closed"`, 1), http.StatusConflict, "closed", 1, 2},
+		{"502, re-read fails", openPullRequest(commit(4)), answerStatus(http.StatusBadGateway), "",
+			http.StatusBadGateway, "could not confirm", 1, 2},
+		{"409 refusal, no re-read", openPullRequest(commit(4)), answerStatus(http.StatusConflict), mergedPullRequest(commit(4)),
+			http.StatusConflict, "head or branch protection", 1, 1},
+		{"422 refusal, no re-read", openPullRequest(commit(4)), answerStatus(http.StatusUnprocessableEntity),
+			mergedPullRequest(commit(4)), http.StatusConflict, "head or branch protection", 1, 1},
+		{"already merged before the request", mergedPullRequest(commit(4)), answerStatus(http.StatusOK), mergedPullRequest(commit(4)),
+			http.StatusConflict, "no longer open", 0, 1},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			harness, run, _ := publishedCandidate(t, false)
+			provider := &uncertainGitHub{prerequisiteGitHub: prerequisiteGitHub{base: "main"}, before: test.before,
+				after: test.after, answer: test.answer}
+			response := mergeUncertain(t, harness, provider, false, 500*time.Millisecond)
+			merges, reads := provider.counts()
+			if response.Code != test.wantStatus || !strings.Contains(response.Body.String(), test.wantMessage) ||
+				merges != test.wantMerges || reads != test.wantReads || provider.unpinned {
+				t.Fatalf("merge = %d %q; merges %d, reads %d, unpinned %v", response.Code, response.Body.String(), merges,
+					reads, provider.unpinned)
+			}
+			audited, _ := harness.store.get(run.ID)
+			if test.wantStatus != http.StatusOK {
+				if audited.MergeAudit != nil {
+					t.Fatalf("an unconfirmed merge was recorded: %#v", audited.MergeAudit)
+				}
+				return
+			}
+			if !strings.Contains(response.Body.String(), commit(6)) || audited.MergeAudit == nil ||
+				audited.MergeAudit.MergeCommit != commit(6) || audited.MergeAudit.HeadSHA != commit(4) {
+				t.Fatalf("reconciled merge = %s, audit %#v", response.Body.String(), audited.MergeAudit)
+			}
+		})
+	}
+}
+
+// #1026: a merge GitHub completes after it answered 5xx and after the reconciliation read still showed the pull
+// request open is recorded by the next merge request, on the authority of the request that sent it, without a second
+// merge request; a further request is refused and leaves the audit alone.
+func TestRetriedMergeRecordsAnOutcomeGitHubSettledLater(t *testing.T) {
+	for _, asDelegate := range []bool{false, true} {
+		harness, run, _ := publishedCandidate(t, false)
+		provider := &uncertainGitHub{prerequisiteGitHub: prerequisiteGitHub{base: "main"}, before: openPullRequest(commit(4)),
+			after: openPullRequest(commit(4)), answer: answerStatus(http.StatusServiceUnavailable)}
+		if response := mergeUncertain(t, harness, provider, asDelegate, time.Second); response.Code != http.StatusBadGateway {
+			t.Fatalf("uncertain merge (delegate %v) = %d %s", asDelegate, response.Code, response.Body.String())
+		}
+		provider.mu.Lock()
+		provider.after = mergedPullRequest(commit(4))
+		provider.mu.Unlock()
+		response := mergeUncertain(t, harness, provider, asDelegate, time.Second)
+		audited, _ := harness.store.get(run.ID)
+		wantBy := map[bool]string{false: localOperator, true: "delegate:" + delegate}[asDelegate]
+		if merges, _ := provider.counts(); response.Code != http.StatusOK || merges != 1 || audited.MergeAudit == nil ||
+			audited.MergeAudit.MergeCommit != commit(6) || audited.MergeAudit.By != wantBy {
+			t.Fatalf("retry (delegate %v) = %d %s; merges %d, audit %#v", asDelegate, response.Code, response.Body.String(),
+				merges, audited.MergeAudit)
+		}
+		delivered, _ := harness.store.graphs.objectives.get(harness.graph().ObjectiveID)
+		if delivered.Delivery == nil || delivered.Delivery.MergeCommit != commit(6) {
+			t.Fatalf("a reconciled merge did not deliver (delegate %v): %#v", asDelegate, delivered.Delivery)
+		}
+		again := mergeUncertain(t, harness, provider, asDelegate, time.Second)
+		after, _ := harness.store.get(run.ID)
+		if merges, _ := provider.counts(); again.Code != http.StatusConflict || merges != 1 || !after.MergeAudit.At.Equal(audited.MergeAudit.At) {
+			t.Fatalf("second retry (delegate %v) = %d %s; merges %d", asDelegate, again.Code, again.Body.String(), merges)
+		}
+	}
+}
