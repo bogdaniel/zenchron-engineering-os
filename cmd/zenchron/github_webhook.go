@@ -663,6 +663,9 @@ func (store *agentRunStore) admitPullRequestReview(
 	if actors.includes(review.User.Login) {
 		return runtimeActorIgnored, 0
 	}
+	if item.publishedReview(review.ID) {
+		return ownPublicationIgnored, 0
+	}
 	if review.User.Login == "" || len(review.User.Login) > 100 || !trustedGitHubAuthor(review.AuthorAssociation) {
 		return "ignored: the reviewer is not an owner, member, or collaborator", 0
 	}

@@ -62,3 +62,36 @@ func TestHumanReviewStageAfterRemediationWaitsForApproval(t *testing.T) {
 		})
 	}
 }
+
+// #68 D1: a change request Zenchron published from the dashboard is recorded feedback, never imported from GitHub, yet
+// the review stage still follows its remediation like an imported one.
+func TestHumanReviewStageCountsOwnPublishedChangeRequest(t *testing.T) {
+	newHead := strings.Repeat("c", 40)
+	own := gitHubReview{ID: 511, State: "CHANGES_REQUESTED", CommitID: testCommit, AuthorAssociation: "OWNER"}
+	own.User.Login = "zenchron-bot"
+	reviews := []gitHubReview{own}
+	running := agentRun{Status: "running", CommitSHA: testCommit, PublishedReviewIDs: []int64{511}}
+	if stage := humanReviewStage(running, testCommit, reviews, runtimeActors{}); stage != "remediation_in_progress" {
+		t.Fatalf("stage while remediating the own change request = %q", stage)
+	}
+	remediated := agentRun{Status: "succeeded", CommitSHA: newHead, PublishedReviewIDs: []int64{511}}
+	if stage := humanReviewStage(remediated, newHead, reviews, runtimeActors{}); stage != "awaiting_human_rereview" {
+		t.Fatalf("stage after remediating the own change request = %q", stage)
+	}
+}
+
+func TestValidPublishedReviewIDs(t *testing.T) {
+	tooMany := make([]int64, maxRunReviews+1)
+	for index := range tooMany {
+		tooMany[index] = int64(index + 1)
+	}
+	for _, test := range []struct {
+		ids   []int64
+		valid bool
+	}{{nil, true}, {[]int64{3, 511}, true}, {[]int64{0}, false}, {[]int64{-1}, false}, {[]int64{511, 511}, false},
+		{tooMany[:maxRunReviews], true}, {tooMany, false}} {
+		if validPublishedReviewIDs(test.ids) != test.valid {
+			t.Errorf("validPublishedReviewIDs(%v) = %v", test.ids, !test.valid)
+		}
+	}
+}
