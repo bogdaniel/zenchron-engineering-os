@@ -145,17 +145,17 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 	harness.finishedGraph(strings.Repeat("1", 32), hidden, "cart.go", "Total drifts")
 	harness.finishedGraph(strings.Repeat("2", 32), hidden, "cart.go", "Rounding lost")
 	review := agentRun{GraphID: current, UnitKey: "check"}
-	reviewer := func(enforced bool) string {
-		text, _, err := graphs.runContext(review, enforced)
+	reviewer := func(access requestAccess) string {
+		text, _, err := graphs.runContext(review, access)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return text
 	}
-	if context := reviewer(true); strings.Contains(context, "review_findings") || strings.Contains(context, "review lessons") {
+	if context := reviewer(requestAccess{enforced: true, policy: &accessFile{Users: map[string][]string{}}}); strings.Contains(context, "review_findings") || strings.Contains(context, "review lessons") {
 		t.Fatalf("an anonymous plan's reviewer learned from a hidden objective under an access policy:\n%s", context)
 	}
-	if context := reviewer(false); !strings.Contains(context, "review_findings") {
+	if context := reviewer(requestAccess{}); !strings.Contains(context, "review_findings") {
 		t.Fatalf("without an access policy the reviewer lost the lesson:\n%s", context)
 	}
 
@@ -164,17 +164,17 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 	graphs.mu.Lock()
 	graphs.plans[strings.Repeat("c", 32)] = []objectivePlan{{PlannerRunID: "planner-run", Repository: repository}}
 	graphs.mu.Unlock()
-	planning := func(enforced bool) string {
-		text, _, err := graphs.runContext(agentRun{ID: "planner-run", Repository: repository}, enforced)
+	planning := func(access requestAccess) string {
+		text, _, err := graphs.runContext(agentRun{ID: "planner-run", Repository: repository}, access)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return text
 	}
-	if context := planning(true); strings.Contains(context, "review_findings") {
+	if context := planning(requestAccess{enforced: true, policy: &accessFile{Users: map[string][]string{}}}); strings.Contains(context, "review_findings") {
 		t.Fatalf("an anonymous plan's planner learned from a hidden objective under an access policy:\n%s", context)
 	}
-	if context := planning(false); !strings.Contains(context, "review_findings") {
+	if context := planning(requestAccess{}); !strings.Contains(context, "review_findings") {
 		t.Fatalf("without an access policy the planner lost the lesson:\n%s", context)
 	}
 
@@ -183,7 +183,8 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 	graph := graphs.graphs[current]
 	graphs.plans[graph.ObjectiveID][graph.PlanRevision-1].CreatedBy = "bob"
 	graphs.mu.Unlock()
-	if context := reviewer(true); !strings.Contains(context, "review_findings") {
+	policy := &accessFile{Users: map[string][]string{"bob": {repository}}}
+	if context := reviewer(requestAccess{enforced: true, policy: policy}); !strings.Contains(context, "review_findings") {
 		t.Fatalf("a proposer who may see the objective lost its lesson under the policy:\n%s", context)
 	}
 }
@@ -199,16 +200,67 @@ func TestAnonymousReviewPlanDoesNotExposeProductContextUnderAccessPolicy(t *test
 	plan.ProductContext = hiddenProductContext
 	graphs.mu.Unlock()
 	run := agentRun{GraphID: current, UnitKey: "check"}
-	context, _, err := graphs.runContext(run, true)
+	context, _, err := graphs.runContext(run, requestAccess{enforced: true, policy: &accessFile{Users: map[string][]string{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(context, hiddenProductContext) {
 		t.Fatalf("an anonymous plan exposed product context under an access policy:\n%s", context)
 	}
-	context, _, err = graphs.runContext(run, false)
+	context, _, err = graphs.runContext(run, requestAccess{})
 	if err != nil || !strings.Contains(context, hiddenProductContext) {
 		t.Fatalf("without an access policy the reviewer lost product context: %v\n%s", err, context)
+	}
+}
+
+func TestRevokedPlanCreatorCannotExposeProductlessReviewLessons(t *testing.T) {
+	const repository = "github.com/acme/platform"
+	const current = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const objectiveID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	const runID = "cccccccccccccccccccccccccccccccc"
+	const privateProductContext = "private product acquisition plan"
+	agents := newAgentProfileStore()
+	products := newProductStore()
+	objectives := newObjectiveStore(products)
+	objectives.items = map[string]objective{
+		objectiveID:                        {ID: objectiveID, Title: "Current work", CreatedBy: "alice"},
+		"dddddddddddddddddddddddddddddddd": {ID: "dddddddddddddddddddddddddddddddd", Title: "Private product-less work", CreatedBy: "alice"},
+	}
+	runs := newAgentRunStore(newWorkerRegistry(), agents)
+	graphs := newWorkGraphStore(runs, objectives, agents, newWorkflowStore())
+	plan := objectivePlan{GraphID: current, Hash: strings.Repeat("e", 64), Repository: repository, CreatedBy: "alice",
+		ProductContext: privateProductContext}
+	graphs.plans[objectiveID] = []objectivePlan{plan}
+	graphs.graphs[current] = &workGraph{ID: current, ObjectiveID: objectiveID, ObjectiveTitle: "Current work", PlanRevision: 1,
+		PlanHash: plan.Hash, Revision: 1, Status: graphActive, ProjectID: testProjectID, Repository: repository, WorkerID: testWorkerID,
+		BaseCommit: commit(9), CreatedAt: time.Now().UTC(), Units: []workUnit{
+			{planUnit: planUnit{Key: "integrate", Kind: unitIntegrate}, Candidate: testCommit, RunIDs: []string{runID}},
+			{planUnit: planUnit{Key: "check", Kind: unitReview, DependsOn: []string{"integrate"}}},
+		}}
+	for index := 1; index <= 2; index++ {
+		id := fmt.Sprintf("%032x", index)
+		graphs.graphs[id] = &workGraph{ID: id, ObjectiveID: "dddddddddddddddddddddddddddddddd", Status: graphCompleted,
+			Repository: repository, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+			Units: []workUnit{{planUnit: planUnit{Key: "api", Kind: unitProduce}}}, Messages: []graphMessage{{Type: messageFinding,
+				From: "reviewer", To: []string{"api"}, Title: fmt.Sprintf("Private product-less finding %d", index), File: "cart.go",
+				CreatedAt: time.Now().UTC()}}}
+	}
+	runs.items[runID] = agentRun{ID: runID, GraphID: current, UnitKey: "integrate", Repository: repository, CommitSHA: testCommit,
+		DiffAvailable: true, DiffAttempt: 1, Attempts: 1, CreatedAt: time.Now().UTC()}
+	runs.diffs[runID+"-1"] = "diff --git a/cart.go b/cart.go\n--- a/cart.go\n+++ b/cart.go\n@@ -1 +1 @@\n-a\n+b\n"
+
+	access := requestAccess{enforced: true, policy: &accessFile{Users: map[string][]string{"alice": {repository}}}}
+	run := agentRun{GraphID: current, UnitKey: "check"}
+	context, _, err := graphs.runContext(run, access)
+	if err != nil || !strings.Contains(context, privateProductContext) || !strings.Contains(context, "review_findings") {
+		t.Fatalf("an authorized creator lost their product context or lessons: %v\n%s", err, context)
+	}
+
+	access.policy.Users["alice"] = nil
+	context, _, err = graphs.runContext(run, access)
+	if err != nil || strings.Contains(context, privateProductContext) || strings.Contains(context, "review_findings") ||
+		strings.Contains(context, "Private product-less finding") {
+		t.Fatalf("a revoked creator's product-less objectives shaped reviewer context: %v\n%s", err, context)
 	}
 }
 
