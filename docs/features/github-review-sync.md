@@ -47,7 +47,11 @@ sequenceDiagram
     API->>GH: GET /pulls/{number} (diff media type)
     GH-->>API: Bounded text diff
     API-->>UI: Diff for review
-    UI->>API: POST PR review (COMMENT, REQUEST_CHANGES or APPROVE, head_sha)
+    UI->>UI: Record the inspected head the first time its diff is shown on the Code changes tab
+    alt No head inspected, or listed head differs from the inspected head
+        UI->>UI: Block submission; alert names the heads until the operator confirms the loaded current head
+    end
+    UI->>API: POST PR review (COMMENT, REQUEST_CHANGES or APPROVE, head_sha = inspected head)
     API->>API: Validate repository, PR number, event, body, full head_sha
     API->>API: Bind review identity if configured, else engineering (legacy)
     alt APPROVE without a signed-in operator, or identity not configured
@@ -93,12 +97,16 @@ sequenceDiagram
     end
     opt PR branch maps to an agent run
         API->>API: Match run ID and project from isolated branch
-        API->>API: Persist dashboard review feedback on the run, unless its id was already imported from an echo
-        opt Recorded and GitHub's review id is known
-            API->>API: Remember the id in the same update (published_review_ids); its echo is never feedback
-        end
-        opt REQUEST_CHANGES and worker can accept another code pass
-            API->>API: Requeue the same run and branch
+        alt Run candidate commit_sha equals head_sha
+            API->>API: Persist dashboard review feedback on the run, unless its id was already imported from an echo
+            opt Recorded and GitHub's review id is known
+                API->>API: Remember the id in the same update (published_review_ids); its echo is never feedback
+            end
+            opt REQUEST_CHANGES and worker can accept another code pass
+                API->>API: Requeue the same run and branch
+            end
+        else Run candidate moved or is unknown
+            API->>API: Leave the run untouched (feedback_sync_error)
         end
     end
     API->>API: Append the receipt (succeeded, review ID)
@@ -162,7 +170,15 @@ this change must be reloaded. This follows the existing convention of the pull-r
 already refuse a missing head. The control plane re-reads the pull request, refuses with HTTP 409 and posts nothing when
 the head has moved, and otherwise sends `commit_id: head_sha` so GitHub attaches the review to that commit even if a
 push lands between the read and the write. The response reports `head_sha` and `published_as`, the event GitHub
-actually recorded. The dashboard sends the listed head and refreshes the pull-request list after each submission or
+actually recorded. The dashboard records the inspected head the first time the
+selected pull request's diff for the listed head is shown on the Code changes tab (a diff that only loaded behind another
+tab does not count) and sends that head, never the latest listed one. The binding belongs to the pull request, not the
+draft: clearing and retyping a draft keeps it, and selecting another pull request starts with none. With no inspected
+head, both review buttons are disabled and an alert says no diff for the current head was inspected; opening Code
+changes once the diff loads records it. If a background refresh later moves the head, including a newer diff replacing
+the viewed one in place, the buttons stay disabled and an alert names both heads; the draft is kept, and only the
+explicit "I reviewed the current head" action re-binds it, which is available only once the current head's diff has
+loaded. The dashboard refreshes the pull-request list after each submission or
 refusal. The Reviews queue search filters the loaded list by item number, title, author, or pull-request source
 branch without another provider request.
 
@@ -170,7 +186,10 @@ Submitting an issue comment, changing issue state, or submitting a PR review is 
 `application/json`; for issue writes this is a local-preview guard, not user authentication. PR reviews additionally need
 a signed-in operator and are audited, as above. GitHub records issue comments under the engineering App or token actor. A worker push or PR creation failure keeps
 the local diff available and is shown on the branch review. When a review is submitted from the dashboard for a
-Zenchron-created PR, the control plane matches its isolated branch to the originating run and persists the comment.
+Zenchron-created PR, the control plane matches its isolated branch to the originating run and persists the comment,
+but only while the run's candidate commit is the reviewed `head_sha`. A run whose candidate moved on, or is unknown, is
+left untouched: no comment is stored and nothing is requeued, and the response reports `feedback_sync_error` beside the
+review GitHub already recorded on the reviewed head.
 `REQUEST_CHANGES` requeues that same run and branch when the worker is online with the profile's coding CLI ready, the profile has write permission,
 and has attempts remaining. If the worker cannot accept another pass, the feedback is still stored and the dashboard
 reports that no run was queued. An `APPROVE` records its text on the run and never queues remediation (#232). GitHub
@@ -207,11 +226,15 @@ refusals, the audit and self-feedback refusal. `TestOwnPublishedChangeRequestEch
 `TestSyncReviewsSkipsOwnPublishedReview` cover the own-publication echo in personal-token mode. `TestReviewIntent*`
 cover the publication outbox: timeouts, 5xx, unreadable ids, duplicate ticks, head changes, crash and restart. `TestReviewGitHubPullRequestBindsExactHead` checks `commit_id`, the 409 with no POST on a moved head, and the 400 for a
 missing or short `head_sha`; `TestReviewGitHubPullRequestReportsSelfChangeRequestAsComment` checks that the fallback
-applies only to the publishing login's own pull request and is reported as `published_as`. It
+applies only to the publishing login's own pull request and is reported as `published_as`;
+`TestReviewFeedbackAdmitsOnlyTheReviewedHead` checks that run feedback is admitted only on the reviewed head. It
 also verifies GitHub App JWT signature and claims, installation-token caching,
 configuration validation, and private-key file permissions using a local fake GitHub server. `cd dashboard && npm run test:e2e -- e2e/github-reviews.spec.ts` checks live queue rendering, issue comments,
 close/reopen, both provider review actions, the `head_sha` each review sends, the head-moved refusal, the publishing
-identity named in the status line, and the write requests they send. The focused `home.spec.ts`
+identity named in the status line, and the write requests they send. `e2e/github-review-head-binding.spec.ts` checks the head binding: a refresh to a new head blocks
+an H1 draft, and a review typed after H2's diff replaced H1's in place is blocked (also after clearing and retyping),
+each sending nothing until the operator confirms the new head; a draft written before any diff was viewed stays blocked
+until the Code changes tab shows it. The focused `home.spec.ts`
 Reviews test covers unavailable state and local-branch review. These checks use fixtures; a real provider write and
 private repository are not verified.
 

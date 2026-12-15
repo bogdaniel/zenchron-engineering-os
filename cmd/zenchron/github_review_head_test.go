@@ -8,6 +8,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 type reviewHeadProvider struct {
@@ -153,6 +156,60 @@ func TestReviewGitHubPullRequestReportsSelfChangeRequestAsComment(t *testing.T) 
 			var result map[string]any
 			if err := json.NewDecoder(response.Body).Decode(&result); err != nil || result["published_as"] != "COMMENT" {
 				t.Fatalf("self change request result = %#v, decode error %v", result, err)
+			}
+		})
+	}
+}
+
+// #1060 F2: the GitHub review is published against the reviewed head, and the run takes it as feedback only while
+// that head is still its candidate. A run that moved on, or whose candidate is unknown, keeps its state untouched.
+func TestReviewFeedbackAdmitsOnlyTheReviewedHead(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		candidate string
+		wantSync  bool
+	}{
+		{name: "run candidate is the reviewed head", candidate: testPullRequestHead, wantSync: true},
+		{name: "run candidate moved after the review", candidate: strings.Repeat("c", 40)},
+		{name: "run candidate is unknown", candidate: ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			provider := &reviewHeadProvider{head: testPullRequestHead, author: "maya", actor: "operator"}
+			registry := reviewHeadRegistry(t, provider)
+			registry.workers[testWorkerID] = workerRecord{ID: testWorkerID, Name: "worker", LastSeen: time.Now(),
+				Providers: []workerapi.ProviderStatus{{ID: workerapi.ProviderCodex, Ready: true}}}
+			profile := agentProfile{ID: "abcdefabcdefabcdefabcdefabcdefab", Name: "Coder", Provider: workerapi.ProviderCodex,
+				Model: "default", Status: "active", SystemPrompt: "Code", Version: 1, UpdatedAt: time.Now(),
+				Tools: []string{"code.write"}}
+			runID := "fedcbafedcbafedcbafedcbafedcbafe"
+			store := newAgentRunStore(registry, newAgentProfileStore())
+			store.items[runID] = agentRun{ID: runID, AgentID: profile.ID, AgentName: profile.Name, ProjectID: testProjectID,
+				Repository: "github.com/acme/platform", PullRequestNumber: 23, WorkerID: testWorkerID, WorkerName: "worker",
+				Branch: workerapi.AgentRunBranch(runID), BaseBranch: "main", Prompt: "Add a feature", Status: "succeeded",
+				Attempts: 1, DiffAvailable: true, CommitSHA: test.candidate, CreatedAt: time.Now(), UpdatedAt: time.Now(),
+				Profile: &profile}
+			registry.runs = store
+
+			response := submitReviewForHead(t, registry,
+				`{"body":"Please fix the retry.","event":"REQUEST_CHANGES","head_sha":"`+testPullRequestHead+`"}`)
+			if response.Code != http.StatusOK || len(provider.reviews) != 1 {
+				t.Fatalf("review returned HTTP %d: %s; GitHub reviews %#v", response.Code, response.Body.String(), provider.reviews)
+			}
+			var result map[string]any
+			if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+				t.Fatal(err)
+			}
+			item := store.items[runID]
+			if test.wantSync {
+				if result["agent_run_queued"] != true || item.Status != "queued" || len(item.ReviewComments) != 1 {
+					t.Fatalf("feedback on the reviewed head = %#v, run = %#v", result, item)
+				}
+				return
+			}
+			syncError, _ := result["feedback_sync_error"].(string)
+			if result["agent_run_linked"] == true || !strings.Contains(syncError, "reviewed head") ||
+				item.Status != "succeeded" || len(item.ReviewComments) != 0 {
+				t.Fatalf("feedback for another candidate was admitted: result = %#v, run = %#v", result, item)
 			}
 		})
 	}

@@ -150,6 +150,13 @@ func TestReviewIntentHeadChangeNeverProjectsEarlierReviewOntoNewHead(t *testing.
 	harness.mu.Lock()
 	harness.pullHead, harness.reviewPostID = next, publishedReviewID+1
 	harness.mu.Unlock()
+	// The run's own next pass produced the new head; #1060 admits feedback only on the run's current candidate.
+	if _, status, message := harness.store.update(run.ID, func(item *agentRun) (int, string) {
+		item.CommitSHA = next
+		return 0, ""
+	}); status != 0 {
+		t.Fatalf("move the run's candidate: %d %s", status, message)
+	}
 	if response := harnessReview(t, harness, "COMMENT", current, next); response.Code != http.StatusOK ||
 		!strings.Contains(response.Body.String(), `"status":"submitted"`) {
 		t.Fatalf("review on the new head = %d %s", response.Code, response.Body.String())
@@ -287,7 +294,7 @@ func TestReviewIntentCrashAfterRecordingBeforeReceiptRecordsOnce(t *testing.T) {
 	run := harness.publishedRun()
 	const request = "Handle the empty body too."
 	settleOnRun(t, harness, run, request)
-	if _, status, message := harness.store.recordReview(requestAccess{user: "operator"}, run.ID, "", request, true, false,
+	if _, status, message := harness.store.recordReview(requestAccess{user: "operator"}, run.ID, "", run.CommitSHA, request, true, false,
 		[]int64{publishedReviewID}); status != 0 {
 		t.Fatalf("record before the crash: %d %s", status, message)
 	}

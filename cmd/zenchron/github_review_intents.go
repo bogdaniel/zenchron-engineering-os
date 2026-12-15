@@ -214,7 +214,8 @@ func (registry *workerRegistry) recordReconciledReview(
 		return
 	}
 	requestChanges := intent.Operation == "pull_request_review:REQUEST_CHANGES"
-	_, status, message := registry.runs.recordReview(access, run.ID, projectID, body, requestChanges, false, ids)
+	_, status, message := registry.runs.recordReview(access, run.ID, projectID, intent.CandidateSHA, body,
+		requestChanges, false, ids)
 	if status != 0 && status != http.StatusNotFound {
 		log.Printf("reconciled GitHub review %v could not be recorded on run %s: %s", ids, run.ID, message)
 	}

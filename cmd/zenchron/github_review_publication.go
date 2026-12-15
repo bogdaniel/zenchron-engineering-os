@@ -321,7 +321,8 @@ func (registry *workerRegistry) answerPublishedReview(
 		// token's owner, and this recording then skips it as imported; refusing that echo by correlating it with the
 		// unresolved intent (actor, head, marker) is not built.
 		updated, status, message := registry.runs.recordReview(
-			accessFor(r), run.ID, r.PathValue("id"), review.body, review.event == "REQUEST_CHANGES", false, review.reviewIDs,
+			accessFor(r), run.ID, r.PathValue("id"), review.head, review.body, review.event == "REQUEST_CHANGES", false,
+			review.reviewIDs,
 		)
 		if status == 0 {
 			result.AgentRunLinked = true
