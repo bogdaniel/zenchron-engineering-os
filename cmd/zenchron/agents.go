@@ -51,6 +51,8 @@ type agentProfileInput struct {
 	// (preserve existing bindings) from explicit [] or "" (clear bindings deliberately, #948).
 	InstructionPackIDs *[]string `json:"instruction_pack_ids,omitempty"`
 	ContextPolicyID    *string   `json:"context_policy_id,omitempty"`
+	// ExpectedVersion, when sent on PUT, must match the stored version or the stale replacement is rejected (#951).
+	ExpectedVersion *int `json:"expected_version,omitempty"`
 }
 
 type agentProfileStore struct {
@@ -282,6 +284,12 @@ func (store *agentProfileStore) update(w http.ResponseWriter, r *http.Request) {
 	if !accessFor(r).owns(previous.CreatedBy) {
 		store.mu.Unlock()
 		http.Error(w, "only the profile's creator or an administrator can change it", http.StatusForbidden)
+		return
+	}
+	if input.ExpectedVersion != nil && *input.ExpectedVersion != previous.Version {
+		store.mu.Unlock()
+		http.Error(w, fmt.Sprintf("agent profile changed since version %d was read (current version %d); reload and retry",
+			*input.ExpectedVersion, previous.Version), http.StatusConflict)
 		return
 	}
 	if input.InstructionPackIDs == nil {

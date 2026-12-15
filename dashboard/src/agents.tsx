@@ -165,6 +165,7 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
   const selected = items.find((item) => item.id === selectedID) ?? visibleItems[0];
   const createForm = useForm<AgentInput>({ initialValues: blankProfile, validate: validateAgentInput });
   const editForm = useForm<AgentInput>({ initialValues: blankProfile, validate: validateAgentInput });
+  const [editBaseVersion, setEditBaseVersion] = useState<number | null>(null);
   const runForm = useForm<{ prompt: string }>({ initialValues: { prompt: '' }, validate: (values) => {
     const result = runInputSchema.safeParse({ project_id: runProjectID || '-', prompt: values.prompt, issue_number: runIssue ?? undefined });
     return result.success ? {} : { prompt: result.error.issues[0].message };
@@ -173,6 +174,7 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
 
   function resetEditForm() {
     if (!selected) return;
+    setEditBaseVersion(selected.version);
     editForm.setValues({
       name: selected.name, description: selected.description, provider: selected.provider, model: selected.model,
       status: selected.status, system_prompt: selected.system_prompt, goal_prompt: selected.goal_prompt,
@@ -201,16 +203,19 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
     setNotice(confirmation + source.savedSuffix);
   }
   function duplicateProfile(agent: Agent) {
-    const copy = agentInputSchema.safeParse({ ...agent, name: `${agent.name} Copy` });
+    const copy = agentInputSchema.safeParse({ ...agent, name: `${agent.name} Copy`, expected_version: undefined });
     if (!copy.success) { setNotice(`Could not duplicate ${agent.name}: ${copy.error.issues[0].message}`); return; }
     source.create(copy.data).then((item) => openProfile(item, `${item.name} created`))
       .catch((error: unknown) => setNotice(`Could not duplicate ${agent.name}: ${message(error)}`));
   }
   function toggleStatus(agent: Agent) {
     const status = agent.status === 'active' ? 'disabled' : 'active';
-    source.update(agent.id, agentInputSchema.parse({ ...agent, status }))
+    source.update(agent.id, agentInputSchema.parse({ ...agent, status, expected_version: agent.version }))
       .then(() => setNotice(`${agent.name} ${status === 'active' ? 'enabled' : 'disabled'}${source.savedSuffix}`))
-      .catch((error: unknown) => setNotice(`Could not change ${agent.name}: ${message(error)}`));
+      .catch((error: unknown) => {
+        void queryClient.invalidateQueries({ queryKey: ['agents'] });
+        setNotice(`Could not change ${agent.name}: ${message(error)}`);
+      });
   }
   useEffect(() => {
     if (selected && selected.id !== selectedID) setSelectedID(selected.id);
@@ -219,7 +224,7 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
     if (!selected) return;
     resetEditForm();
     setIsEditing(false);
-  }, [selected?.id, selected?.version]);
+  }, [selected?.id]);
 
   const queueRun = useMutation({
     mutationFn: async (input: RunInput & { agent_id: string }) => {
@@ -454,10 +459,15 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
                 </Menu.Dropdown>
               </Menu></div>} />
           <form onSubmit={editForm.onSubmit((values) => {
-            source.update(selected.id, agentInputSchema.parse(values)).then((item) => {
+            source.update(selected.id, agentInputSchema.parse({
+              ...values, expected_version: editBaseVersion ?? selected.version,
+            })).then((item) => {
               setIsEditing(false);
               openProfile(item, `${item.name} saved`);
-            }).catch((error: unknown) => setSubmitError(message(error)));
+            }).catch((error: unknown) => {
+              void queryClient.invalidateQueries({ queryKey: ['agents'] });
+              setSubmitError(message(error));
+            });
           })}>
             <Tabs value={detailTab} onChange={setDetailTab} className="agents-detail-tabs"
               classNames={{ list: 'agents-detail-tab-list', tab: 'agents-detail-tab' }}>
@@ -648,6 +658,11 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
             </Tabs>
             {isEditing && <div className="agents-form-status">
               {submitError && <Text className="agents-error" role="alert">{submitError}</Text>}
+              {submitError && editBaseVersion !== null && selected.version > editBaseVersion && (
+                <Button variant="light" type="button" onClick={() => { resetEditForm(); setSubmitError(''); }}>
+                  Reload latest (v{selected.version})
+                </Button>
+              )}
               <Button variant="default" type="button" onClick={() => { resetEditForm(); setIsEditing(false); }}>Cancel</Button>
               <Button className="agents-save-button" variant="glow" type="submit" loading={source.saving}>Save profile</Button>
             </div>}
