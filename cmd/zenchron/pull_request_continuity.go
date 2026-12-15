@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
@@ -106,4 +107,83 @@ func (store *agentRunStore) deliveryPullRequest(ctx context.Context, item agentR
 	}
 	pull.Number = opener.PullRequestNumber
 	return pull, ""
+}
+
+// maxContinuationObservations bounds the GitHub reads one background pass makes for pushed continuations.
+const maxContinuationObservations = 10
+
+// observePushedContinuations records, with no person signed in, the pushed remediation of a published pull request
+// once GitHub shows it (#1039). The push already happened under the exact candidate's recorded authorization; this pass
+// authorizes nothing, writes nothing to GitHub and only finishes what publishResult would record on a person's retry.
+// It runs from the control plane's background loop, so it survives logout, session expiry and restart.
+func (store *agentRunStore) observePushedContinuations(ctx context.Context) {
+	for _, item := range store.leasePushedContinuations() {
+		if ctx.Err() != nil {
+			store.releasePublishing(item)
+			return
+		}
+		store.observePushedContinuation(ctx, item)
+	}
+}
+
+// leasePushedContinuations marks up to maxContinuationObservations stranded continuations as publishing, so a
+// concurrent publish request or report cannot record the same publication twice. Publishing is not persisted, so a
+// restart releases the lease. ponytail: map order picks the runs; each stranded run is read once a pass while it is
+// in the first maxContinuationObservations, so order by age if more ever strand at once.
+func (store *agentRunStore) leasePushedContinuations() []agentRun {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if store.quiesced {
+		return nil
+	}
+	var leased []agentRun
+	for id, item := range store.items {
+		if len(leased) == maxContinuationObservations {
+			break
+		}
+		if item.Status != "succeeded" || !item.BranchPushed || item.Publishing || item.DeliveryRunID == "" ||
+			item.GraphID == "" || item.Publication != publicationPullRequestFailed || !item.publicationAuthorized(item.CommitSHA) {
+			continue
+		}
+		item.Publishing = true
+		store.items[id] = item
+		leased = append(leased, item)
+	}
+	return leased
+}
+
+// releasePublishing ends a lease that recorded nothing, unless the run moved on to another attempt meanwhile.
+func (store *agentRunStore) releasePublishing(leased agentRun) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	current, exists := store.items[leased.ID]
+	if exists && current.Attempts == leased.Attempts && current.Publishing {
+		current.Publishing = false
+		store.items[leased.ID] = current
+	}
+}
+
+// observePushedContinuation records one leased continuation as published when its authority still binds the current
+// plan and its pull request shows the candidate; anything else is left as it was, for the next pass or a person.
+func (store *agentRunStore) observePushedContinuation(ctx context.Context, item agentRun) {
+	defer store.releasePublishing(item)
+	if !store.publishable(item.Repository) || store.graphs == nil {
+		return
+	}
+	_, planRevision, planHash, bound := store.graphs.publicationBinding(item, item.CommitSHA)
+	gating, authorized := item.gatingPublicationAuthorization(item.CommitSHA, item.GraphID, planRevision, planHash)
+	if !bound || !authorized {
+		return
+	}
+	if pull, refusal := store.deliveryPullRequest(ctx, item); refusal != "" || pull.Head.SHA != item.CommitSHA {
+		return
+	}
+	published, status, message := store.publishResult(ctx, item.ID, true, false)
+	if status != 0 || published.Publication != publicationPublished {
+		log.Printf("agent run %s: record observed continuation: HTTP %d %s", item.ID, status, message)
+		return
+	}
+	store.appendEvents(item.ID, published.Attempts, workerapi.AgentRunEvent{Kind: "status", Message: fmt.Sprintf(
+		"Zenchron service observed pull request #%d showing the pushed candidate. %s",
+		published.PullRequestNumber, publicationAuthorizedMessage(gating))})
 }

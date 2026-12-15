@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -166,5 +167,67 @@ func TestAFailedPublishedGraphCanBeClosedForRecovery(t *testing.T) {
 	}
 	if response := harness.call(http.MethodGet, "/api/v1/work-graphs/"+graphID+"/recovery-plan", ""); response.Code != http.StatusOK {
 		t.Fatalf("recovery plan of the closed graph = HTTP %d: %s", response.Code, response.Body.String())
+	}
+}
+
+// #1039: a remediation pushed under recorded authority is recorded on its pull request by the control plane's own
+// background pass once GitHub shows it. Nobody signs in to call publish again, nothing is authorized anew, and a repeated
+// pass records nothing twice.
+func TestPushedRemediationIsRecordedWithoutAPersonOnceGitHubShowsIt(t *testing.T) {
+	harness, opener, integration := remediationReadyToPublish(t)
+	harness.authorizePublication(integration.ID, commit(5))
+	harness.heartbeatWithFeatures(workerapi.FeaturePublishBranch)
+	harness.report(harness.claimUnit("integrate"), workerapi.AgentRunResult{CommitSHA: commit(5), BranchPushed: true,
+		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
+	ctx := context.Background()
+	harness.store.observePushedContinuations(ctx)
+	if pending, _ := harness.store.get(integration.ID); pending.Publication != publicationPullRequestFailed || pending.Publishing {
+		t.Fatalf("a push GitHub does not show yet was recorded as %#v", pending)
+	}
+	harness.pullHead = commit(5)
+	harness.store.observePushedContinuations(ctx)
+	harness.store.observePushedContinuations(ctx)
+	published, _ := harness.store.get(integration.ID)
+	if published.Publication != publicationPublished || published.PullRequestNumber != opener.PullRequestNumber ||
+		published.PullRequestURL != opener.PullRequestURL || published.Publishing || harness.pullCreates != 1 ||
+		len(published.PublicationAuthorizations) != 1 {
+		t.Fatalf("observed remediation = %#v after %d pull request creations", published, harness.pullCreates)
+	}
+	if graph := harness.graph(); graph.Status != graphCompleted || graph.unit("integrate").PullRequestURL != opener.PullRequestURL {
+		t.Fatalf("graph after the observed remediation = %s with pull request %q", graph.Status, graph.unit("integrate").PullRequestURL)
+	}
+	observed, recorded := 0, 0
+	for _, event := range harness.events(integration.ID, "") {
+		if strings.HasPrefix(event.Message, "Zenchron service observed pull request") &&
+			strings.Contains(event.Message, localOperator+" authorized pull request creation for candidate "+commit(5)) {
+			observed++
+		}
+		if strings.HasPrefix(event.Message, "Publication: "+publicationPublished) {
+			recorded++
+		}
+	}
+	if observed != 1 || recorded != 1 {
+		t.Fatalf("service observation events = %d, publication events = %d, want 1 each", observed, recorded)
+	}
+}
+
+// #1039: the background pass only observes. A pull request changed outside Zenchron, closed or merged is left for a
+// person, exactly as a publish request would refuse it.
+func TestBackgroundObservationLeavesAPullRequestItMayNoLongerUpdate(t *testing.T) {
+	harness, _, integration := remediationReadyToPublish(t)
+	harness.authorizePublication(integration.ID, commit(5))
+	harness.heartbeatWithFeatures(workerapi.FeaturePublishBranch)
+	harness.report(harness.claimUnit("integrate"), workerapi.AgentRunResult{CommitSHA: commit(5), BranchPushed: true,
+		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
+	before := len(harness.events(integration.ID, ""))
+	for _, change := range []func(){func() { harness.pullHead = commit(7) }, func() { harness.pullHead, harness.pullMerged = commit(5), true }} {
+		change()
+		harness.store.observePushedContinuations(context.Background())
+		if run, _ := harness.store.get(integration.ID); run.Publication != publicationPullRequestFailed || run.Publishing {
+			t.Fatalf("a pull request Zenchron may not update was recorded as %#v", run)
+		}
+	}
+	if after := len(harness.events(integration.ID, "")); after != before || harness.pullCreates != 1 {
+		t.Fatalf("refused observations added %d events and made %d pull request creations", after-before, harness.pullCreates)
 	}
 }
