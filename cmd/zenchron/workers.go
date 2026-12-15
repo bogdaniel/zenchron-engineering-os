@@ -39,6 +39,8 @@ type workerRegistry struct {
 	runs              *agentRunStore
 	// actionAuditPath is the GitHub action audit; empty in memory-only control planes, which then publish nothing.
 	actionAuditPath string
+	// actionAuditMu keeps append and rollback atomic with respect to other GitHub action records.
+	actionAuditMu sync.Mutex
 	// repositoryCheckouts advances created repositories for a worker and returns its clone commands (#540).
 	repositoryCheckouts func(workerID string, projects []projectRecord, results []workerapi.CloneResult) ([]workerapi.CloneCommand, error)
 	// checkoutDeletions records deletion results and returns this worker's checkout deletion commands (#540).

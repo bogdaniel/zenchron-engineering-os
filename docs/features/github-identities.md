@@ -118,7 +118,8 @@ flowchart LR
     `actor` and `authorization` "no operator session; exact reviewed head".
   - Conflicts, with a review identity configured, answer 409: its actor authored the pull request, or it is the same
     account as the engineering identity (an unconfirmable engineering identity answers 503). Under either binding, an
-    operator who started the run or authorized publishing the candidate head cannot approve it.
+    operator who authored the pull request, started a linked run, created a linked WorkGraph, or authorized publishing
+    the candidate head cannot approve it. Missing linked WorkGraph run provenance fails closed.
   - The review is bound to the exact head (`commit_id`). Only the legacy binding records a self-authored change
     request as a comment, as GitHub requires.
   - The response's `published_by` names the role and actor login; the Reviews status line repeats it.
@@ -153,7 +154,9 @@ flowchart LR
   verified on its installation (an unknown permission refuses, since merges never fall back), and engineering's
   Contents: Read and write is no longer required. Without one, the engineering preflight is unchanged.
 - Audit: `github-actions.audit.jsonl` in the control plane's data directory is append-only (0600), written through the
-  access audit's writer. Each record has `time`, `actor` (the signed-in operator, empty for a sessionless review), `role`, `app_id`,
+  access audit's writer. A per-registry lock keeps rollback after a failed append from truncating another completed
+  action record; an unterminated tail from a prior crash is removed before the next record is appended. Each record has
+  `time`, `actor` (the signed-in operator, empty for a sessionless review), `role`, `app_id`,
   `actor_login`, `installation_id`, `operation`, `repository`, `number`, `candidate_sha`, `authorization`,
   `outcome` (`succeeded`, `refused`, `failed` or `unknown`), `object_id` (GitHub's review ID) and `reason`. It never
   holds a token, JWT, key path, review body or GitHub response body. An `unknown` record is written before the POST; if
@@ -255,6 +258,8 @@ directory (`confidentialRoots`).
     never approves;
   - the signed-in operator requirement for `APPROVE` only, and every conflict refusal;
   - the audit fields, the unknown-then-outcome records, and the absence of tokens, keys and response bodies;
+  - a partial audit append failing while a second record waits, preserving the earlier and later committed records;
+  - recovery from a crash-left unterminated audit tail before a valid record is appended;
   - refusal of runtime actors as feedback and approval, with a forged `COLLABORATOR` association (#68, #198, #232);
   - one cached `GET /app` per App with no lock held across it;
   - leading-zero IDs and the merged check before any key copy.
