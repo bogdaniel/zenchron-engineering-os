@@ -15,8 +15,9 @@ export const runEvidenceFields = {
     by: z.string(), at: z.string(), attempt: z.number() })).optional(),
   usage: z.object({ input_tokens: z.number(), output_tokens: z.number(), cost_usd: z.number().optional() }).optional(),
   attempt_log: z.array(z.object({
-    attempt: z.number(), worker_id: z.string(), started_at: z.string(), finished_at: z.string().optional(),
+    attempt: z.number(), worker_id: z.string(), execution_id: z.string().optional(), started_at: z.string(), finished_at: z.string().optional(),
     status: z.string().optional(), termination_reason: z.string().optional(), commit_sha: z.string().optional(),
+    source_baseline: z.string().optional(), result_commit_sha: z.string().optional(),
     verification_environment: z.object({ kind: z.string(), platform: z.string(), image: z.string().optional(),
       cpus: z.number().optional(), memory_mib: z.number().optional(), host_groups: z.array(z.string()).optional(),
       vm_groups: z.array(z.string()).optional() }).optional(),

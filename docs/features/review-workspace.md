@@ -47,7 +47,10 @@ flowchart LR
     Live -->|"POST /api/v1/projects/{id}/pull-requests/{number}/merge · inspected head SHA"| API
     Live -->|"POST /api/v1/projects/{id}/issues/{number}/comments"| API
     Live -->|"PATCH /api/v1/projects/{id}/issues/{number}"| API
-    Local -->|"POST /api/v1/agent-runs/{id}/comments, /request-changes · reviewed commit_sha + diff_attempt; /cancel"| API
+    Local -->|"POST /api/v1/agent-runs/{id}/comments, /request-changes · reviewed commit_sha + diff_attempt"| API
+    Local -->|"Failed commitless attempt feedback · run ID, attempt, worker execution, source baseline"| API
+    API -->|"Attempt diagnostics recorded; remediation may queue retry, never candidate approval"| Worker
+    Local -->|"POST /api/v1/agent-runs/{id}/cancel"| API
     Evidence -->|"GET /api/v1/agent-runs/{id}/events, /pull-request"| API
     Evidence -->|"POST /api/v1/agent-runs/{id}/sync-reviews, /publish"| API
     API -->|open items, head-bound diff, paged checks and reviews, operator permission, review / issue / protected merge writes| GitHub[GitHub REST API]
@@ -172,7 +175,8 @@ Mock only:
   is accepted, at 1672×941 and 390×844 without horizontal overflow; a run opened from a link asks for Code changes.
 - `go test ./cmd/zenchron -run TestRunReview`: feedback for C1 after the run moved to C2, or to a later uncommitted
   attempt, is 409 with no comment and no requeue; the current candidate (and a commit-less run at its attempt) is
-  admitted; a missing or malformed candidate is 400 with a reload message.
+  admitted; a missing or malformed candidate is 400 with a reload message. Typed feedback for a failed commitless
+  attempt records its run, attempt, worker execution, and source baseline; stale attempt provenance is rejected.
 - `cd dashboard && npm run test:e2e -- e2e/keyboard-selection.spec.ts`: local branch rows open from keyboard focus.
 - `cd dashboard && npm run test:e2e -- e2e/z_run_evidence.spec.ts e2e/z_agents.spec.ts`: run evidence at desktop and
   phone size, review import, publish retry, and request changes, cancel, and evidence against a real worker.

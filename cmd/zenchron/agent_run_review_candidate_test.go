@@ -143,3 +143,78 @@ func TestRunReviewRequiresTheReviewedCandidate(t *testing.T) {
 		assertRunReviewRefused(t, harness, before, body, http.StatusBadRequest)
 	}
 }
+
+func attemptReviewBody(comment, feedbackType string, attempt agentRunAttempt) string {
+	encoded, _ := json.Marshal(map[string]any{
+		"comment": comment, "feedback_type": feedbackType, "attempt": attempt.Attempt,
+		"execution_id": attempt.ExecutionID, "source_baseline": attempt.SourceBaseline,
+	})
+	return string(encoded)
+}
+
+func TestCommitlessAttemptFeedbackIsTypedAndAttemptBound(t *testing.T) {
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	run := harness.createIssueRun()
+	harness.claim()
+	if _, status := harness.finish(run.ID,
+		`{"status":"failed","error":"provider failed","attempts":1,"base_commit":"`+testCommit+`"}`); status != http.StatusOK {
+		t.Fatalf("attempt 1 finish returned HTTP %d", status)
+	}
+	first := harness.run(run.ID)
+	attemptA := first.AttemptLog[0]
+	if attemptA.SourceBaseline == "" || attemptA.ExecutionID == "" || attemptA.ResultCommitSHA != "" || attemptA.FinishedAt == nil {
+		t.Fatalf("attempt 1 provenance is incomplete: %#v", attemptA)
+	}
+
+	diagnostic := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/comments",
+		attemptReviewBody("Provider exited before producing a patch.", "attempt-diagnostic", attemptA))
+	if diagnostic.Code != http.StatusOK || harness.run(run.ID).Status != "failed" {
+		t.Fatalf("attempt diagnostic returned HTTP %d: %s", diagnostic.Code, diagnostic.Body.String())
+	}
+	stored := harness.run(run.ID).ReviewComments[0]
+	if stored.FeedbackType != "attempt-diagnostic" || stored.RunID != run.ID || stored.Attempt != 1 ||
+		stored.ExecutionID != attemptA.ExecutionID || stored.SourceBaseline != attemptA.SourceBaseline || stored.RequestChanges {
+		t.Fatalf("attempt diagnostic lost its provenance: %#v", stored)
+	}
+
+	remediation := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/request-changes",
+		attemptReviewBody("Retry after fixing the provider failure.", "attempt-remediation", attemptA))
+	if remediation.Code != http.StatusOK || harness.run(run.ID).Status != "queued" {
+		t.Fatalf("attempt remediation returned HTTP %d: %s", remediation.Code, remediation.Body.String())
+	}
+	if command := harness.claim(); command.Attempts != 2 {
+		t.Fatalf("follow-up claim = %#v", command)
+	}
+	if _, status := harness.finish(run.ID,
+		`{"status":"failed","error":"provider failed again","attempts":2,"base_commit":"`+testCommit+`"}`); status != http.StatusOK {
+		t.Fatalf("attempt 2 finish returned HTTP %d", status)
+	}
+	before := harness.run(run.ID)
+	attemptB := before.AttemptLog[1]
+	if attemptB.SourceBaseline == "" || attemptB.ExecutionID == "" || attemptB.ExecutionID == attemptA.ExecutionID ||
+		attemptB.Attempt != 2 || attemptB.ResultCommitSHA != "" {
+		t.Fatalf("attempt 2 provenance is incomplete: %#v", attemptB)
+	}
+	stale := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/comments",
+		attemptReviewBody("Stale feedback from attempt 1.", "attempt-diagnostic", attemptA))
+	if stale.Code != http.StatusConflict {
+		t.Fatalf("stale attempt feedback returned HTTP %d: %s", stale.Code, stale.Body.String())
+	}
+	unchanged := harness.run(run.ID)
+	if len(unchanged.ReviewComments) != len(before.ReviewComments) || unchanged.Status != before.Status ||
+		unchanged.Attempts != before.Attempts {
+		t.Fatalf("stale attempt feedback changed the run: %#v", unchanged)
+	}
+
+	current := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/comments",
+		attemptReviewBody("Attempt 2 diagnostic.", "attempt-diagnostic", attemptB))
+	if current.Code != http.StatusOK {
+		t.Fatalf("attempt 2 diagnostic returned HTTP %d: %s", current.Code, current.Body.String())
+	}
+	after := harness.run(run.ID)
+	last := after.ReviewComments[len(after.ReviewComments)-1]
+	if last.Attempt != 2 || last.ExecutionID != attemptB.ExecutionID || last.SourceBaseline != attemptB.SourceBaseline ||
+		last.FeedbackType != "attempt-diagnostic" || after.Status != "failed" || after.CommitSHA != "" {
+		t.Fatalf("attempt 2 feedback was not bound to its failed attempt: %#v", after)
+	}
+}

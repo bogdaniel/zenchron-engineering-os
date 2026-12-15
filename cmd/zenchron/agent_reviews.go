@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 const (
@@ -16,6 +18,11 @@ type agentRunComment struct {
 	Body           string    `json:"body"`
 	RequestChanges bool      `json:"request_changes"`
 	CreatedAt      time.Time `json:"created_at"`
+	FeedbackType   string    `json:"feedback_type,omitempty"`
+	RunID          string    `json:"run_id,omitempty"`
+	Attempt        int       `json:"attempt,omitempty"`
+	ExecutionID    string    `json:"execution_id,omitempty"`
+	SourceBaseline string    `json:"source_baseline,omitempty"`
 }
 
 func validAgentRunComments(comments []agentRunComment) bool {
@@ -24,6 +31,14 @@ func validAgentRunComments(comments []agentRunComment) bool {
 	}
 	for _, comment := range comments {
 		if strings.TrimSpace(comment.Body) == "" || len(comment.Body) > maxAgentRunCommentSize || comment.CreatedAt.IsZero() {
+			return false
+		}
+		if comment.FeedbackType != "" && comment.FeedbackType != "attempt-diagnostic" && comment.FeedbackType != "attempt-remediation" {
+			return false
+		}
+		if comment.FeedbackType != "" && (!validHexID(comment.RunID) || comment.Attempt < 1 ||
+			!validHexID(comment.ExecutionID) || !validCommitSHA(comment.SourceBaseline) ||
+			(comment.FeedbackType == "attempt-remediation") != comment.RequestChanges) {
 			return false
 		}
 	}
@@ -44,7 +59,11 @@ func agentRunPrompt(item agentRun) string {
 	prompt.WriteString("\n\nReviewer feedback:\n")
 	for _, comment := range item.ReviewComments {
 		prompt.WriteString("- ")
-		if comment.RequestChanges {
+		if comment.FeedbackType == "attempt-diagnostic" {
+			prompt.WriteString("Attempt diagnostic: ")
+		} else if comment.FeedbackType == "attempt-remediation" {
+			prompt.WriteString("Attempt remediation: ")
+		} else if comment.RequestChanges {
 			prompt.WriteString("Requested changes: ")
 		}
 		prompt.WriteString(comment.Body)
@@ -54,7 +73,23 @@ func agentRunPrompt(item agentRun) string {
 }
 
 func (store *agentRunStore) canRequestChanges(item agentRun) bool {
-	if !reviewableAgentRun(item) || item.implementationAttempts() >= maxAgentRunAttempts || item.Profile == nil ||
+	return reviewableAgentRun(item) && store.canDispatchChanges(item)
+}
+
+func (store *agentRunStore) canRequestAttemptRemediation(item agentRun) bool {
+	if item.Status != "failed" || item.TerminationReason == workerapi.TerminationProviderUnavailable || len(item.AttemptLog) == 0 {
+		return false
+	}
+	attempt := item.AttemptLog[len(item.AttemptLog)-1]
+	if attempt.Attempt != item.Attempts || attempt.ExecutionID == "" || attempt.FinishedAt == nil ||
+		attempt.Status != "failed" || attempt.ResultCommitSHA != "" {
+		return false
+	}
+	return store.canDispatchChanges(item)
+}
+
+func (store *agentRunStore) canDispatchChanges(item agentRun) bool {
+	if item.implementationAttempts() >= maxAgentRunAttempts || item.Profile == nil ||
 		!slices.Contains(item.Profile.Tools, "code.write") {
 		return false
 	}
@@ -83,9 +118,13 @@ func (store *agentRunStore) reviewRun(w http.ResponseWriter, r *http.Request, re
 	// #1107: the review names the candidate whose diff was viewed. The diff is keyed by attempt, and an attempt can
 	// replace the diff without committing, so the candidate is the commit (empty before any commit) at that attempt.
 	var input struct {
-		Comment     string  `json:"comment"`
-		CommitSHA   *string `json:"commit_sha"`
-		DiffAttempt int     `json:"diff_attempt"`
+		Comment        string  `json:"comment"`
+		CommitSHA      *string `json:"commit_sha"`
+		DiffAttempt    int     `json:"diff_attempt"`
+		FeedbackType   string  `json:"feedback_type"`
+		Attempt        int     `json:"attempt"`
+		ExecutionID    string  `json:"execution_id"`
+		SourceBaseline string  `json:"source_baseline"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
@@ -93,6 +132,27 @@ func (store *agentRunStore) reviewRun(w http.ResponseWriter, r *http.Request, re
 	input.Comment = strings.TrimSpace(input.Comment)
 	if input.Comment == "" || len(input.Comment) > maxAgentRunCommentSize {
 		http.Error(w, "review comment is invalid", http.StatusBadRequest)
+		return
+	}
+	if input.FeedbackType != "" {
+		want := "attempt-diagnostic"
+		if requestChanges {
+			want = "attempt-remediation"
+		}
+		if input.FeedbackType != want || input.CommitSHA != nil || input.DiffAttempt != 0 || input.Attempt < 1 ||
+			!validHexID(input.ExecutionID) || !validCommitSHA(input.SourceBaseline) {
+			http.Error(w, "attempt feedback identity is invalid; reload the run and review the current attempt", http.StatusBadRequest)
+			return
+		}
+		feedback := &attemptReviewFeedback{Type: input.FeedbackType, Attempt: input.Attempt,
+			ExecutionID: input.ExecutionID, SourceBaseline: input.SourceBaseline}
+		item, status, message := store.recordReview(accessFor(r), runID, "", nil, feedback,
+			input.Comment, requestChanges, true)
+		if status != 0 {
+			http.Error(w, message, status)
+			return
+		}
+		writeJSON(w, http.StatusOK, publicAgentRun(item))
 		return
 	}
 	if input.CommitSHA == nil || input.DiffAttempt < 1 {
@@ -106,7 +166,8 @@ func (store *agentRunStore) reviewRun(w http.ResponseWriter, r *http.Request, re
 		return
 	}
 	candidate := &reviewedCandidate{head: *input.CommitSHA, attempt: input.DiffAttempt}
-	item, status, message := store.recordReview(accessFor(r), runID, "", candidate, input.Comment, requestChanges, true)
+	item, status, message := store.recordReview(accessFor(r), runID, "", candidate, nil,
+		input.Comment, requestChanges, true)
 	if status != 0 {
 		http.Error(w, message, status)
 		return
@@ -114,12 +175,31 @@ func (store *agentRunStore) reviewRun(w http.ResponseWriter, r *http.Request, re
 	writeJSON(w, http.StatusOK, publicAgentRun(item))
 }
 
+type attemptReviewFeedback struct {
+	Type           string
+	Attempt        int
+	ExecutionID    string
+	SourceBaseline string
+}
+
+func (feedback attemptReviewFeedback) matches(runID string, item agentRun) bool {
+	if item.ID != runID || item.Status != "failed" || item.Attempts != feedback.Attempt ||
+		item.TerminationReason == workerapi.TerminationProviderUnavailable || len(item.AttemptLog) == 0 {
+		return false
+	}
+	attempt := item.AttemptLog[len(item.AttemptLog)-1]
+	return attempt.Attempt == feedback.Attempt && attempt.FinishedAt != nil && attempt.Status == "failed" &&
+		attempt.ResultCommitSHA == "" && attempt.ExecutionID != "" && attempt.ExecutionID == feedback.ExecutionID &&
+		attempt.SourceBaseline == feedback.SourceBaseline &&
+		(feedback.Type == "attempt-remediation" || feedback.Type == "attempt-diagnostic")
+}
+
 // recordReview stores feedback on a finished run. A change request queues another pass only when the
 // caller may dispatch work to the run's worker; feedback alone never starts work on someone's machine.
 // A non-nil reviewed is the candidate the feedback was written against; the run accepts it only while that is still
 // its candidate, so feedback never lands on, or requeues, a candidate nobody reviewed (#1060, #1107).
 func (store *agentRunStore) recordReview(
-	access requestAccess, runID, projectID string, reviewed *reviewedCandidate, comment string,
+	access requestAccess, runID, projectID string, reviewed *reviewedCandidate, feedback *attemptReviewFeedback, comment string,
 	requestChanges, requireQueue bool,
 ) (agentRun, int, string) {
 	// #824: a change request does not requeue work of a graph held by a security withdrawal. The graph lock is taken
@@ -142,10 +222,13 @@ func (store *agentRunStore) recordReview(
 		if reviewed != nil && !reviewed.matches(*item) {
 			return http.StatusConflict, "the agent run's candidate is not the reviewed head; feedback was not applied"
 		}
+		if feedback != nil && !feedback.matches(runID, *item) {
+			return http.StatusConflict, "the failed attempt has changed; attempt feedback was not applied"
+		}
 		if held != "" && requestChanges && requireQueue {
 			return http.StatusConflict, held
 		}
-		return store.recordReviewLocked(item, access, comment, requestChanges, requireQueue)
+		return store.recordReviewLocked(item, access, feedback, comment, requestChanges, requireQueue)
 	})
 	if status == http.StatusInternalServerError {
 		return agentRun{}, status, "could not persist agent run review"
@@ -167,9 +250,9 @@ func (candidate reviewedCandidate) matches(item agentRun) bool {
 
 // recordReviewLocked changes a run's review state while its store lock is held.
 func (store *agentRunStore) recordReviewLocked(
-	item *agentRun, access requestAccess, comment string, requestChanges, requireQueue bool,
+	item *agentRun, access requestAccess, feedback *attemptReviewFeedback, comment string, requestChanges, requireQueue bool,
 ) (int, string) {
-	if !reviewableAgentRun(*item) {
+	if feedback == nil && !reviewableAgentRun(*item) || feedback != nil && !feedback.matches(item.ID, *item) {
 		return http.StatusConflict, "only completed agent runs can be reviewed"
 	}
 	if requestChanges && item.Publishing {
@@ -178,16 +261,20 @@ func (store *agentRunStore) recordReviewLocked(
 	if len(item.ReviewComments) >= maxAgentRunComments {
 		return http.StatusConflict, "agent run review history is full"
 	}
-	canQueue := requestChanges && store.canRequestChanges(*item) && access.mayDispatchTo(item.WorkerID)
+	canQueue := requestChanges && (store.canRequestChanges(*item) || feedback != nil && store.canRequestAttemptRemediation(*item)) &&
+		access.mayDispatchTo(item.WorkerID)
 	if requestChanges && !canQueue && requireQueue {
 		return http.StatusConflict, "agent run cannot accept another code-change pass"
 	}
 	if canQueue && item.GraphID != "" && store.graphPublicationAttemptActiveLocked(item.GraphID) {
 		return http.StatusConflict, "a reviewed WorkGraph candidate is being published; retry the change request afterward"
 	}
-	item.ReviewComments = append(item.ReviewComments, agentRunComment{
-		Body: comment, RequestChanges: requestChanges, CreatedAt: time.Now().UTC(),
-	})
+	entry := agentRunComment{Body: comment, RequestChanges: requestChanges, CreatedAt: time.Now().UTC()}
+	if feedback != nil {
+		entry.FeedbackType, entry.RunID, entry.Attempt = feedback.Type, item.ID, feedback.Attempt
+		entry.ExecutionID, entry.SourceBaseline = feedback.ExecutionID, feedback.SourceBaseline
+	}
+	item.ReviewComments = append(item.ReviewComments, entry)
 	item.UpdatedAt = time.Now().UTC()
 	if canQueue {
 		item.requeue()

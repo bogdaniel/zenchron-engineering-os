@@ -196,7 +196,12 @@ export function useLiveReviews(
   const count = (value: number | undefined, query: { isLoading: boolean }) =>
     value ?? (query.isLoading ? '…' : 'Unavailable');
   const inReview = pullRequests.data?.items.filter((item) => liveStatus(item).value === 'open').length;
-  const localBranches = runs.items.filter((run) => run.diff_available || ['queued', 'running', 'cancelled'].includes(run.status));
+  const localBranches = runs.items.filter((run) => {
+    const latestAttempt = run.attempt_log?.at(-1);
+    const commitlessFailure = run.status === 'failed' && latestAttempt?.attempt === run.attempts &&
+      latestAttempt.status === 'failed' && !latestAttempt.result_commit_sha;
+    return run.diff_available || commitlessFailure || ['queued', 'running', 'cancelled'].includes(run.status);
+  });
   const listing = <T>(query: {
     data?: { items: T[]; complete: boolean }; isLoading: boolean; isError: boolean; isFetching: boolean;
   }): Listing<T> => ({

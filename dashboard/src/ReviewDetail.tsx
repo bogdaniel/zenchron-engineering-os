@@ -200,7 +200,9 @@ export function ReviewDetail({
         {run?.review_comments.length ? (
           <div className="reviews-comments" aria-label="Review comments">
             {run.review_comments.map((comment, index) => <div className="reviews-comment" key={`${comment.created_at}-${index}`}>
-              <b>{comment.request_changes ? 'Changes requested' : 'Comment'}</b><span>{comment.body}</span>
+              <b>{comment.feedback_type === 'attempt-diagnostic' ? 'Attempt diagnostic'
+                : comment.feedback_type === 'attempt-remediation' ? 'Attempt remediation'
+                  : comment.request_changes ? 'Changes requested' : 'Comment'}</b><span>{comment.body}</span>
             </div>)}
           </div>
         ) : <p className="reviews-provider-readonly" role={view.conversation.announced ? 'status' : undefined}>{local
