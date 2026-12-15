@@ -305,7 +305,7 @@ modified or untracked files. Run branches and their commits stay.
 | `failed` with `verification_failed` | Read the `verification` events for the failing command's output. Request changes to let the agent fix it. |
 | `publication` is `awaiting_authorization` | Review the exact candidate SHA and verification evidence in Reviews or Objective Workspace, then authorize it from the dashboard. |
 | `publication` is `push_failed` | The workstation could not push the authorized candidate to `origin`. Fix Git credentials, then retry the exact authorized publication. |
-| `publication` is `pull_request_failed` | The branch is on GitHub and prior human authority is recorded. Retry PR creation from the dashboard or with the same candidate SHA. |
+| `publication` is `pull_request_failed` | The branch is on GitHub and prior human authority is recorded. Retry PR creation from the dashboard or with the same candidate SHA. A WorkGraph remediation pushed to an existing pull request is also retried by the control plane every minute, with no session, once GitHub shows the candidate (#1039). |
 | Attempt log shows `lease_expired` | The worker or control plane stopped mid-run. The run was queued again automatically. |
 | Sandboxed Claude Code cannot run the build tool | The tool's cache is in the home directory. Set its cache variable under `environment` in the worker configuration to a path in the temporary directory. |
 | Old state file rejected at startup | Run records gained fields; a binary from before this change cannot read new state. Restore a backup before rolling back. |

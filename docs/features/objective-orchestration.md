@@ -65,6 +65,8 @@ flowchart LR
   Runs -->|create or reuse one pull request| GitHub[(GitHub API)]
   Worker -->|"remediation round: fast-forward push&lt;br/&gt;to the delivery's branch (publish_branch)"| Remote
   Runs -->|"GET pulls/{n}: open, own branch, expected head;&lt;br/&gt;never a second pull request"| GitHub
+  Background["control-plane background loop<br/>runBackground, every minute, no session"] -->|"pushed continuation in pull_request_failed:<br/>at most 10 a pass, authorization still binds the plan"| Runs
+  Background -->|"GET pulls/{n}: head == candidate? record published;<br/>event names the service and the authorizer"| GitHub
 ```
 
 ## Behavior
@@ -440,7 +442,12 @@ sequenceDiagram
   `publish_branch`), and the control plane records that pull request once GitHub shows the candidate there.
 - No round opens a second pull request. Publication is refused with 409 when the pull request is closed or merged, no
   longer comes from its run branch, or shows a commit other than `delivery_head` (changed outside Zenchron); a push
-  GitHub does not show yet is a retryable publication failure. Bringing in a newer main stays a governed recovery or
+  GitHub does not show yet is a retryable publication failure. The control plane's background loop retries it with no
+  person signed in (#1039): every minute, for at most 10 such runs a pass, it reads the pull request and records the
+  publication once GitHub shows the candidate, while the candidate's recorded authorization still binds the current plan
+  and its reviews. It authorizes nothing and writes nothing to GitHub; the run event names the Zenchron service and the
+  person or delegate who authorized the push. A closed, merged or externally changed pull request is left as it was for
+  a person. Bringing in a newer main stays a governed recovery or
   re-plan. A graph that published a pull request can be cancelled only once it has failed (#992): cancelling then
   records the end and frees the objective for a recovery plan, leaves the pull request untouched for an explicit
   supersession, and is still refused while a publication is in flight; an unfinished published graph cannot be
@@ -516,6 +523,7 @@ Focused Go tests, through the HTTP API with a fake GitHub (`go test ./cmd/zenchr
 | `TestCancellingAGraphStopsItsRunsAndFailedUnitsBlockTheirDependents`, `TestCancelledGraphFollowsItsRunningRunUntilItStops` | Cancellation and failure propagation |
 | `TestPublicationPassIsBoundToTheReviewedCommitAndAFailedPushIsRetried` | Only the reviewed commit is published; a failed push is retried |
 | `TestRemediationUpdatesTheReviewedPullRequest`, `TestASecondChangeRequestOnTheUpdatedPullRequestIsRemediatedOnIt`, `TestRemediationRefusesAPullRequestItMayNoLongerUpdate`, `TestPublishOnlyPushesToTheDeliveryBranch` (worker) | #988: change request → remediation → integration from the delivery head → review → publication pushes to the same branch and records the same pull request, with one creation; a worker without `publish_branch` is not given it; an unshown push is retried; an externally changed, closed or merged pull request is refused and nothing new is opened |
+| `TestPushedRemediationIsRecordedWithoutAPersonOnceGitHubShowsIt`, `TestBackgroundObservationLeavesAPullRequestItMayNoLongerUpdate` | #1039: the background pass records a pushed remediation once GitHub shows it, with no publish call, one event naming the service and the authorizer, and nothing recorded twice; a changed, closed or merged pull request is left untouched with no new events |
 | `TestAdoptedReviewRunDoesNotInheritTheVerdictOfTheRoundBeforeIt` | A verdict from before a crash cannot approve a newer candidate |
 | `TestPlanHistoryIsBoundedAndAPlanNeedsAProducer`, `TestPlansAndGraphsNeedTheRepositoryGrantNotOnlyTheObjective` | Bounded plan history; repository grant on every plan and graph read |
 | `TestRecoveryPlanReusesAcceptedProducersAndRerunsTheRest`, `TestRecoveryPlanDoesNotReuseCandidatesOfAStaleRequirement` | A failed graph's recovery plan admits the accepted producer by `from_run` and re-runs the failed producer, reviews and integration; an active graph gets 409, a caller without the repository grant 404; the proposal is accepted by the normal propose path; a changed requirement revision reuses nothing (#279) |
