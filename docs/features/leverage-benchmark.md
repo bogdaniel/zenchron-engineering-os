@@ -21,6 +21,9 @@ flowchart LR
   RES -. hidden acceptance tests: gofmt -l, go vet, go test on the candidate .-> RES
   RES -- zenchron-benchmark validate --> VAL[Schema, sign and coverage checks]
   RES -- zenchron-benchmark compare A B --> CMP[Side-by-side rows and unknowns]
+  DIRECT -. candidate commit .-> FREV[benchmarks/final_review.py: git clone, claude -p]
+  GOV -. candidate commit .-> FREV
+  FREV -- outcome reviewed or failed, earlier file kept as .n.previous --> FR[(results/*/final-review/*.json)]
 ```
 
 ## Behavior
