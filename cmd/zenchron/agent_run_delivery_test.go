@@ -515,7 +515,7 @@ func TestPullRequestPublicationBlocksConcurrentRequestChanges(t *testing.T) {
 			var changesStatus int
 			harness.duringPullCreate = func() {
 				changesStatus = harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/request-changes",
-					`{"comment":"Revise the change."}`).Code
+					harness.currentReviewBody(run.ID, "Revise the change.")).Code
 				harness.store.mu.Lock()
 				current := harness.store.items[run.ID]
 				harness.store.mu.Unlock()
@@ -540,7 +540,7 @@ func TestPullRequestPublicationBlocksConcurrentRequestChanges(t *testing.T) {
 				t.Fatalf("publication did not persist before later review action: %#v", current)
 			}
 			if response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/request-changes",
-				`{"comment":"Revise the change."}`); response.Code != http.StatusOK {
+				harness.currentReviewBody(run.ID, "Revise the change.")); response.Code != http.StatusOK {
 				t.Fatalf("request changes after publication returned HTTP %d", response.Code)
 			}
 			if current, exists = harness.store.get(run.ID); !exists || current.Status != "queued" ||
@@ -767,7 +767,7 @@ func TestVerificationFailureIsRecordedSeparatelyAndCanBeReviewed(t *testing.T) {
 		failed.TerminationReason != workerapi.TerminationVerification || failed.Publication != "" || failed.PullRequestNumber != 0 {
 		t.Fatalf("failed verification run = %#v, HTTP %d", failed, status)
 	}
-	response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/request-changes", `{"comment":"Fix the failing vet check."}`)
+	response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/request-changes", harness.currentReviewBody(run.ID, "Fix the failing vet check."))
 	var queued agentRun
 	if err := json.NewDecoder(response.Body).Decode(&queued); err != nil || response.Code != http.StatusOK ||
 		queued.Status != "queued" || queued.Verification != "" || queued.TerminationReason != "" {

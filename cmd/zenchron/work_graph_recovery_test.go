@@ -272,7 +272,7 @@ func TestDecisionRequestBlocksItsUnitUntilAPersonResolvesIt(t *testing.T) {
 	}
 	// The decision stays in the unit's context after it handed off: a later pass must not ask again.
 	harness.handOff(resumed, commit(1), "api")
-	if response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+api.ID+"/request-changes", `{"comment":"Add a header."}`); response.Code != http.StatusOK {
+	if response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+api.ID+"/request-changes", harness.currentReviewBody(api.ID, "Add a header.")); response.Code != http.StatusOK {
 		t.Fatalf("request changes returned HTTP %d", response.Code)
 	}
 	if later := harness.claimUnit("api"); later.Attempts != 3 || !strings.Contains(later.Prompt, "Use a comma.") ||

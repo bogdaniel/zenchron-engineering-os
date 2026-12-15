@@ -657,8 +657,13 @@ func (registry *workerRegistry) reviewGitHubPullRequest(w http.ResponseWriter, r
 		writeJSON(w, http.StatusOK, result)
 		return
 	}
+	// ponytail: an omitted head_sha still skips the exact-head check here, as before #1107; require it to close that gap.
+	var reviewed *reviewedCandidate
+	if input.HeadSHA != "" {
+		reviewed = &reviewedCandidate{head: input.HeadSHA}
+	}
 	run, status, message := registry.runs.recordReview(
-		accessFor(r), runID, r.PathValue("id"), input.HeadSHA, input.Body, input.Event == "REQUEST_CHANGES", false,
+		accessFor(r), runID, r.PathValue("id"), reviewed, input.Body, input.Event == "REQUEST_CHANGES", false,
 	)
 	if status == 0 {
 		result.AgentRunLinked = true

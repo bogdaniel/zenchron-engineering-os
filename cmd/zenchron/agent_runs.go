@@ -752,11 +752,14 @@ func (store *agentRunStore) diff(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "agent run diff is unavailable", http.StatusInternalServerError)
 		return
 	}
+	// The candidate is read from the same snapshot as the diff, so a review binds exactly what was displayed (#1107).
 	writeJSON(w, http.StatusOK, struct {
-		RunID     string `json:"run_id"`
-		Diff      string `json:"diff"`
-		Truncated bool   `json:"truncated"`
-	}{runID, diff, item.DiffTruncated})
+		RunID       string `json:"run_id"`
+		Diff        string `json:"diff"`
+		Truncated   bool   `json:"truncated"`
+		CommitSHA   string `json:"commit_sha"`
+		DiffAttempt int    `json:"diff_attempt"`
+	}{runID, diff, item.DiffTruncated, item.CommitSHA, item.DiffAttempt})
 }
 
 // get returns a live run, or the archived copy of a settled one: every reference to a run keeps resolving (#744).

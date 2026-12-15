@@ -80,8 +80,12 @@ func (store *agentRunStore) reviewRun(w http.ResponseWriter, r *http.Request, re
 		http.Error(w, "agent run id is invalid", http.StatusBadRequest)
 		return
 	}
+	// #1107: the review names the candidate whose diff was viewed. The diff is keyed by attempt, and an attempt can
+	// replace the diff without committing, so the candidate is the commit (empty before any commit) at that attempt.
 	var input struct {
-		Comment string `json:"comment"`
+		Comment     string  `json:"comment"`
+		CommitSHA   *string `json:"commit_sha"`
+		DiffAttempt int     `json:"diff_attempt"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
@@ -91,8 +95,18 @@ func (store *agentRunStore) reviewRun(w http.ResponseWriter, r *http.Request, re
 		http.Error(w, "review comment is invalid", http.StatusBadRequest)
 		return
 	}
-	// A run review answers the run's own branch diff, so it names no published head (reviewedHead "").
-	item, status, message := store.recordReview(accessFor(r), runID, "", "", input.Comment, requestChanges, true)
+	if input.CommitSHA == nil || input.DiffAttempt < 1 {
+		http.Error(w, "the review does not name the reviewed candidate (commit_sha and diff_attempt); "+
+			"reload the dashboard and review the current diff", http.StatusBadRequest)
+		return
+	}
+	if !validCommitSHA(*input.CommitSHA) {
+		http.Error(w, "the reviewed commit_sha is not a full commit id; reload the dashboard and review the current diff",
+			http.StatusBadRequest)
+		return
+	}
+	candidate := &reviewedCandidate{head: *input.CommitSHA, attempt: input.DiffAttempt}
+	item, status, message := store.recordReview(accessFor(r), runID, "", candidate, input.Comment, requestChanges, true)
 	if status != 0 {
 		http.Error(w, message, status)
 		return
@@ -102,10 +116,11 @@ func (store *agentRunStore) reviewRun(w http.ResponseWriter, r *http.Request, re
 
 // recordReview stores feedback on a finished run. A change request queues another pass only when the
 // caller may dispatch work to the run's worker; feedback alone never starts work on someone's machine.
-// A non-empty reviewedHead is the published head the feedback was written against; the run accepts it only while that
-// head is still its candidate, so feedback never lands on, or requeues, a candidate nobody reviewed (#1060).
+// A non-nil reviewed is the candidate the feedback was written against; the run accepts it only while that is still
+// its candidate, so feedback never lands on, or requeues, a candidate nobody reviewed (#1060, #1107).
 func (store *agentRunStore) recordReview(
-	access requestAccess, runID, projectID, reviewedHead, comment string, requestChanges, requireQueue bool,
+	access requestAccess, runID, projectID string, reviewed *reviewedCandidate, comment string,
+	requestChanges, requireQueue bool,
 ) (agentRun, int, string) {
 	// #824: a change request does not requeue work of a graph held by a security withdrawal. The graph lock is taken
 	// before the run lock, as for run results; paths that do not require a queue stay held at lease instead.
@@ -124,7 +139,7 @@ func (store *agentRunStore) recordReview(
 		if projectID != "" && item.ProjectID != projectID {
 			return http.StatusNotFound, "agent run not found"
 		}
-		if reviewedHead != "" && !strings.EqualFold(item.CommitSHA, reviewedHead) {
+		if reviewed != nil && !reviewed.matches(*item) {
 			return http.StatusConflict, "the agent run's candidate is not the reviewed head; feedback was not applied"
 		}
 		if held != "" && requestChanges && requireQueue {
@@ -136,6 +151,18 @@ func (store *agentRunStore) recordReview(
 		return agentRun{}, status, "could not persist agent run review"
 	}
 	return updated, status, message
+}
+
+// reviewedCandidate is the run candidate a reviewer saw: a published head (attempt 0, any attempt), or a run's own
+// commit, empty before it committed, at the diff attempt that was displayed.
+type reviewedCandidate struct {
+	head    string
+	attempt int
+}
+
+func (candidate reviewedCandidate) matches(item agentRun) bool {
+	return strings.EqualFold(item.CommitSHA, candidate.head) &&
+		(candidate.attempt == 0 || item.DiffAttempt == candidate.attempt)
 }
 
 // recordReviewLocked changes a run's review state while its store lock is held.

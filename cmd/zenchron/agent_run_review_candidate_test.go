@@ -1,0 +1,145 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
+)
+
+// runReviewBody is a run review naming the candidate the reviewer saw: the run's commit and its diff attempt (#1107).
+func runReviewBody(comment, commitSHA string, diffAttempt int) string {
+	encoded, _ := json.Marshal(map[string]any{"comment": comment, "commit_sha": commitSHA, "diff_attempt": diffAttempt})
+	return string(encoded)
+}
+
+// currentReviewBody reviews the run's candidate as it stands, as a reviewer who just viewed its diff would.
+func (harness *deliveryHarness) currentReviewBody(runID, comment string) string {
+	item := harness.run(runID)
+	return runReviewBody(comment, item.CommitSHA, item.DiffAttempt)
+}
+
+// reviewedCandidateRun finishes attempt 1 at testCommit (C1), requests changes on it and finishes attempt 2 with
+// secondResult, so the run's current candidate is no longer the one a reviewer of attempt 1 saw.
+func reviewedCandidateRun(t *testing.T, secondResult string) (*deliveryHarness, agentRun) {
+	t.Helper()
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	run := harness.createIssueRun()
+	harness.claim()
+	first := strings.Replace(pushedResult, `"branch_pushed":true`, `"branch_pushed":false`, 1)
+	if _, status := harness.finish(run.ID, first); status != http.StatusOK {
+		t.Fatalf("attempt 1 returned HTTP %d", status)
+	}
+	if response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/request-changes",
+		runReviewBody("Bound the retry.", testCommit, 1)); response.Code != http.StatusOK {
+		t.Fatalf("request changes on attempt 1 returned HTTP %d: %s", response.Code, response.Body.String())
+	}
+	if command := harness.claim(); command.Attempts != 2 {
+		t.Fatalf("follow-up claim = %#v", command)
+	}
+	if _, status := harness.finish(run.ID, secondResult); status != http.StatusOK {
+		t.Fatalf("attempt 2 returned HTTP %d", status)
+	}
+	return harness, harness.run(run.ID)
+}
+
+func secondCommittedAttempt(commitSHA string) string {
+	result := strings.Replace(pushedResult, `"attempts":1`, `"attempts":2`, 1)
+	result = strings.Replace(result, testCommit, commitSHA, 1)
+	return strings.Replace(result, `"branch_pushed":true`, `"branch_pushed":false`, 1)
+}
+
+// assertRunReviewRefused checks a refused review left the run exactly as it was: no comment, no requeue.
+func assertRunReviewRefused(t *testing.T, harness *deliveryHarness, before agentRun, body string, wantStatus int) {
+	t.Helper()
+	for _, action := range []string{"/comments", "/request-changes"} {
+		response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+before.ID+action, body)
+		if response.Code != wantStatus {
+			t.Fatalf("%s with %s returned HTTP %d, want %d: %s", action, body, response.Code, wantStatus, response.Body.String())
+		}
+		if wantStatus == http.StatusBadRequest && !strings.Contains(response.Body.String(), "reload") {
+			t.Fatalf("%s refusal does not tell the reviewer to reload: %q", action, response.Body.String())
+		}
+	}
+	after := harness.run(before.ID)
+	if len(after.ReviewComments) != len(before.ReviewComments) || after.Status != before.Status || after.Attempts != before.Attempts {
+		t.Fatalf("refused review changed the run: comments %d -> %d, status %s -> %s, attempts %d -> %d",
+			len(before.ReviewComments), len(after.ReviewComments), before.Status, after.Status, before.Attempts, after.Attempts)
+	}
+	if response := harness.call(http.MethodPost, "/api/v1/workers/"+testWorkerID+"/agent-runs/claim", ""); response.Code != http.StatusNoContent {
+		t.Fatalf("refused review requeued work: claim returned HTTP %d", response.Code)
+	}
+}
+
+func TestRunReviewRefusesFeedbackForAMovedCandidate(t *testing.T) {
+	secondCommit := strings.Repeat("c", 40)
+	harness, before := reviewedCandidateRun(t, secondCommittedAttempt(secondCommit))
+	if before.CommitSHA != secondCommit || before.DiffAttempt != 2 || before.Status != "succeeded" {
+		t.Fatalf("run did not move to C2: %#v", before)
+	}
+	assertRunReviewRefused(t, harness, before, runReviewBody("Stale feedback for C1.", testCommit, 1), http.StatusConflict)
+}
+
+// An attempt that reports a diff but no commit moves the diff while the commit stays C1, so the commit alone is not
+// the reviewed candidate: feedback on attempt 1's diff must not land on attempt 2's.
+func TestRunReviewRefusesAMovedAttemptOnTheSameCommit(t *testing.T) {
+	harness, before := reviewedCandidateRun(t,
+		`{"status":"failed","error":"provider failed","attempts":2,"diff":"diff --git a/b b/b\n+partial\n"}`)
+	if before.CommitSHA != testCommit || before.DiffAttempt != 2 {
+		t.Fatalf("run did not keep C1 with a new diff attempt: %#v", before)
+	}
+	assertRunReviewRefused(t, harness, before, runReviewBody("Feedback on attempt 1.", testCommit, 1), http.StatusConflict)
+}
+
+func TestRunReviewAdmitsTheReviewedCandidate(t *testing.T) {
+	secondCommit := strings.Repeat("c", 40)
+	harness, before := reviewedCandidateRun(t, secondCommittedAttempt(secondCommit))
+	response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+before.ID+"/request-changes",
+		runReviewBody("Feedback for C2.", strings.ToUpper(secondCommit), 2))
+	var queued agentRun
+	if err := json.NewDecoder(response.Body).Decode(&queued); err != nil || response.Code != http.StatusOK ||
+		queued.Status != "queued" || len(queued.ReviewComments) != len(before.ReviewComments)+1 {
+		t.Fatalf("review of the current candidate = %#v, HTTP %d, %v", queued, response.Code, err)
+	}
+	if command := harness.claim(); !strings.Contains(command.Prompt, "Feedback for C2.") {
+		t.Fatalf("follow-up claim does not carry the feedback: %#v", command)
+	}
+}
+
+// A run whose attempt failed before it committed has no commit; its candidate is the empty commit at that attempt.
+func TestRunReviewBindsACommitlessRunToItsAttempt(t *testing.T) {
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	run := harness.createIssueRun()
+	harness.claim()
+	if _, status := harness.finish(run.ID,
+		`{"status":"failed","error":"provider failed","attempts":1,"diff":"diff --git a/a b/a\n+partial\n"}`); status != http.StatusOK {
+		t.Fatalf("finish returned HTTP %d", status)
+	}
+	before := harness.run(run.ID)
+	assertRunReviewRefused(t, harness, before, runReviewBody("Wrong commit.", testCommit, 1), http.StatusConflict)
+	response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/request-changes", runReviewBody("Retry.", "", 1))
+	if response.Code != http.StatusOK || harness.run(run.ID).Status != "queued" {
+		t.Fatalf("review of the commit-less attempt returned HTTP %d: %s", response.Code, response.Body.String())
+	}
+}
+
+func TestRunReviewWithACommitRefusesAnEmptyCandidate(t *testing.T) {
+	harness, before := reviewedCandidateRun(t, secondCommittedAttempt(strings.Repeat("c", 40)))
+	assertRunReviewRefused(t, harness, before, runReviewBody("No commit named.", "", 2), http.StatusConflict)
+}
+
+func TestRunReviewRequiresTheReviewedCandidate(t *testing.T) {
+	harness, before := reviewedCandidateRun(t, secondCommittedAttempt(strings.Repeat("c", 40)))
+	for _, body := range []string{
+		`{"comment":"No candidate."}`,
+		`{"comment":"No commit.","diff_attempt":2}`,
+		`{"comment":"No attempt.","commit_sha":"` + strings.Repeat("c", 40) + `"}`,
+		runReviewBody("Malformed commit.", "abc", 2),
+		runReviewBody("Short commit.", strings.Repeat("c", 7), 2),
+		runReviewBody("Zero attempt.", strings.Repeat("c", 40), 0),
+	} {
+		assertRunReviewRefused(t, harness, before, body, http.StatusBadRequest)
+	}
+}
