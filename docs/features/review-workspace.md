@@ -38,6 +38,8 @@ flowchart LR
     Detail --> Local["LocalBranchReview.tsx<br/>run diff, comment, request changes, cancel"]
     Detail --> Evidence["RunEvidence · runEvidence.tsx"]
     Page -->|"Live: newest run publishing the selected PR (repository + number, from /api/v1/agent-runs)"| Evidence
+    Page -->|"withRunEvidence: Evidence, CI, Merge stages and checks from the same run"| Summary
+    Page -->|"GET /api/v1/agent-runs/{id}/pull-request (shared query with RunEvidence)"| API
     Live -->|"GET /api/v1/projects/{id}/pull-requests"| API[(Go control plane)]
     Live -->|"GET /api/v1/projects/{id}/issues"| API
     Page -->|"GET /api/v1/projects/{id}/pull-requests/{number}/diff · inspected head SHA"| API
@@ -101,7 +103,8 @@ Live only:
   and Review Queue the agent-run branches with a captured diff. Avg. Review Time, Merge Success Rate, and Policy Gate
   Pass are Unavailable, and no trend graphics are drawn.
 - **Pull request.** Files Changed, Lines Added, and Lines Removed are counted from the loaded diff; Commits, Risk
-  Score, Evidence Completeness, displayed Required checks, Merge strategy, and Policy are Unavailable; the merge
+  Score, Evidence Completeness, displayed Required checks, Merge strategy, and Policy are Unavailable unless a linked
+  run supplies them (below); the merge
   request checks the current GitHub head, reviews, check runs, commit statuses, and the operator's GitHub permission
   before GitHub enforces branch policy. Target branch is the
   pull request's base. The pipeline shows Open or Draft under Code review and Unavailable for the other stages. The
@@ -109,12 +112,18 @@ Live only:
   The Evidence tab shows `RunEvidence` of the newest listed agent run whose repository (compared case-insensitively,
   as the control plane does) and pull-request number match the selected pull request; when several runs match it
   says how many and shows the newest. A pull request no live run published, including one whose run was archived or
-  whose run has no recorded repository, keeps the "Evidence unavailable" state. The linked evidence adds the pull
-  request's full exact head SHA from GitHub, whether it is the run's result commit, the head each review was submitted
+  whose run has no recorded repository, keeps the "Evidence unavailable" state. While the agent runs list is loading
+  the tab says so, and when that list fails it says the evidence is unknown (an alert) instead of claiming none
+  exists. The linked evidence adds the pull
+  request's full exact head SHA from GitHub (from the open pull request list when the live status read fails), whether
+  it is the run's result commit, the head each review was submitted
   on (marked when it is not the current head; GitHub may still count such a change request), and usage with
   "cost unknown" when any attempt did not report cost. The evidence actions (import change requests, authorize or
   retry publication) appear here as they do for a local branch; the run's comment, follow-up, and cancel controls
-  stay in Local branches.
+  stay in Local branches. With a linked run, the pipeline shows the run's verification under Evidence, the reported
+  checks (failing, running, passed, or none) under CI, and Merged or Blocked by review under Merge; Required checks
+  lists the same checks and says the required set is not reported, and a merge blocked by a change request disables
+  Merge with that reason. Policy gates and an unblocked merge stay Unavailable.
   "Open pull request on GitHub" is in the overflow menu. Conversations submits a comment or a request for changes;
   feedback on a Zenchron pull request is attached to its run, and an eligible request for changes queues a follow-up.
 - **Issue.** Labels, the link to GitHub, and the description; Conversations comments on the issue and closes or
@@ -167,7 +176,9 @@ Mock only:
 - `cd dashboard && npm run test:e2e -- e2e/reviews-pull-request-evidence.spec.ts`: a Live pull request's Evidence tab
   shows the publishing run's evidence with the exact head, the head-vs-result fact, per-review heads, and unknown cost
   at 1672×941 and 390×844 without horizontal overflow; another repository's run does not link; several runs show the
-  newest with a count; a failed live status read keeps the recorded facts and the webhook-stored reviews.
+  newest with a count; a failed live status read keeps the recorded facts, the webhook-stored reviews, and staleness
+  against the listed head; the pipeline and Required checks agree with the Evidence tab; a loading or failed agent
+  runs list is reported as such (failed state checked at 390×844 without overflow).
 - `cd dashboard && npm run test:e2e -- e2e/reviews-preview.spec.ts`: the same frame in Mock with every local action,
   the Unified minimap, coloured change rows, Split view, the phone layout, and no API traffic beyond the session check.
 - `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'Reviews'`: the approved frame geometry, the
