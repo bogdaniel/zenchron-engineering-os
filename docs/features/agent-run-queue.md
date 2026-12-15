@@ -90,7 +90,8 @@ sequenceDiagram
   Worker->>CLI: Stop the CLI process group
   Worker->>Branch: Capture partial diff
   Worker->>API: Complete cancelled run with partial diff
-  Reviewer->>API: Add comment or request changes
+  Reviewer->>API: Add comment or request changes (reviewed commit_sha, diff_attempt)
+  API->>API: 409 unless the run's commit and diff attempt are still the reviewed ones
   API->>Store: Persist bounded review comment
   API->>Store: Requeue same run on request changes
   Worker->>API: Claim next attempt for the same run and branch
@@ -162,7 +163,9 @@ at most 128 KiB per attempt in a private sidecar and exposes it through
 `GET /api/v1/agent-runs/{id}/diff`. The Reviews page displays diffs from terminal runs and stores up to ten reviewer
 comments per run, each limited to 1,000 bytes.
 Request changes requeues the same run ID and branch, preserving its worktree and passing all comments to the next
-attempt. This action is available only while the assigned worker is online with the profile's provider ready and the
+attempt. Comments and change requests name the candidate the reviewer saw (`commit_sha`, `diff_attempt`) and are
+refused with 409 once the run has moved past it (#1107; see [Review workspace](review-workspace.md)).
+This action is available only while the assigned worker is online with the profile's provider ready and the
 profile has `code.write`. A run queued while its worker's CLI is not ready stays queued and the prompt is sent to no
 provider. Agent run requests and their prompts are stored locally with the rest of the control-plane state.
 
