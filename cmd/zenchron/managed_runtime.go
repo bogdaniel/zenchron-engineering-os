@@ -146,7 +146,7 @@ func runManaged() error {
 	defer signal.Stop(checks)
 	ticker := time.NewTicker(updatePollInterval)
 	defer ticker.Stop()
-	if err := runtime.checkAndUpdate(ctx, commit, false); err != nil {
+	if err := runtime.checkAndUpdate(ctx, commit); err != nil {
 		logManagedError(err)
 	}
 	for {
@@ -161,11 +161,11 @@ func runManaged() error {
 		case err := <-runtime.worker.done:
 			return runtime.stopAfterChildExit("local worker", err)
 		case <-checks:
-			if err := runtime.checkAndUpdate(ctx, commit, true); err != nil {
+			if err := runtime.checkAndUpdate(ctx, commit); err != nil {
 				logManagedError(err)
 			}
 		case <-ticker.C:
-			if err := runtime.checkAndUpdate(ctx, commit, false); err != nil {
+			if err := runtime.checkAndUpdate(ctx, commit); err != nil {
 				logManagedError(err)
 			}
 		}
@@ -233,7 +233,7 @@ func (runtime *managedRuntime) startRelease(ctx context.Context, commit string) 
 	return nil
 }
 
-func (runtime *managedRuntime) checkAndUpdate(ctx context.Context, current string, explicitRetry bool) (returnErr error) {
+func (runtime *managedRuntime) checkAndUpdate(ctx context.Context, current string) (returnErr error) {
 	runtime.status.State, runtime.status.Progress, runtime.status.BlockReason = "checking", "Checking trusted main and required checks", ""
 	runtime.status.LastAttempt = time.Now().UTC()
 	if err := runtime.writeStatus(); err != nil {
@@ -245,7 +245,7 @@ func (runtime *managedRuntime) checkAndUpdate(ctx context.Context, current strin
 		return runtime.failUpdate("blocked", "Could not verify trusted main: "+err.Error())
 	}
 	runtime.status.LatestRevision = candidate.Commit
-	if shouldDeferFailedCandidate(runtime.status, candidate.Commit, current, explicitRetry) {
+	if shouldDeferFailedCandidate(runtime.status, candidate.Commit, current) {
 		runtime.status.State, runtime.status.Progress = "failed", ""
 		runtime.status.BlockReason = runtime.status.LastFailureReason
 		return runtime.writeStatus()
@@ -254,16 +254,14 @@ func (runtime *managedRuntime) checkAndUpdate(ctx context.Context, current strin
 		runtime.status.State, runtime.status.Progress = "idle", "Running the latest trusted revision"
 		return runtime.writeStatus()
 	}
-	// #1027: a candidate that changes governance cannot authorize its own adoption; an operator's explicit retry can.
-	if !explicitRetry {
-		path, err := github.changedGovernancePath(ctx, runtime.repository, current, candidate.Commit)
-		if err != nil {
-			return runtime.failUpdate("blocked", "Could not rule out a governance change in the candidate: "+err.Error())
-		}
-		if path != "" {
-			return runtime.failUpdate("blocked", "The candidate changes governance ("+path+") and cannot authorize its own "+
-				"adoption; the previous trusted revision keeps running until an operator retries the update explicitly.")
-		}
+	// An update check, including the operator's manual check signal, does not authorize the candidate's governance.
+	path, err := github.changedGovernancePath(ctx, runtime.repository, current, candidate.Commit)
+	if err != nil {
+		return runtime.failUpdate("blocked", "Could not rule out a governance change in the candidate: "+err.Error())
+	}
+	if path != "" {
+		return runtime.failUpdate("blocked", "The candidate changes governance ("+path+") and cannot authorize its own "+
+			"adoption; the previous trusted revision keeps running until a separately authorized policy path exists.")
 	}
 	runtime.status.State, runtime.status.Progress = "building", "Building control plane, worker and dashboard from the exact trusted source"
 	if err := runtime.writeStatus(); err != nil {
@@ -342,8 +340,8 @@ func (runtime *managedRuntime) checkAndUpdate(ctx context.Context, current strin
 	return nil
 }
 
-func shouldDeferFailedCandidate(status updater.Status, candidate, current string, explicitRetry bool) bool {
-	return !explicitRetry && candidate != "" && candidate != current && candidate == status.LastFailedRevision
+func shouldDeferFailedCandidate(status updater.Status, candidate, current string) bool {
+	return candidate != "" && candidate != current && candidate == status.LastFailedRevision
 }
 
 func activationCanRollback(home, previous, candidate string) bool {

@@ -121,7 +121,7 @@ func (client gitHubClient) requiredChecksFor(ctx context.Context, base, branch s
 	for page := 1; page <= githubUpdateMaxPages; page++ {
 		var pageRules branchRules
 		query := url.Values{"per_page": {strconv.Itoa(githubUpdatePageSize)}, "page": {strconv.Itoa(page)}}
-		rulesErr := client.getJSONQuery(ctx, base+"/rules/branches/"+branch, query, &pageRules)
+		rulesErr := client.getJSONQuery(ctx, base+"/rules/branches/"+url.PathEscape(branch), query, &pageRules)
 		if rulesErr != nil {
 			if page == 1 && githubNotFound(rulesErr) {
 				break
@@ -153,7 +153,7 @@ func (client gitHubClient) requiredChecksFor(ctx context.Context, base, branch s
 	var protection struct {
 		Required requiredChecks `json:"required_status_checks"`
 	}
-	protectionErr := client.getJSON(ctx, base+"/branches/"+branch+"/protection", &protection)
+	protectionErr := client.getJSON(ctx, base+"/branches/"+url.PathEscape(branch)+"/protection", &protection)
 	if protectionErr != nil && !githubNotFound(protectionErr) {
 		return requiredChecks{}, fmt.Errorf("verify %s branch protection: %w", branch, protectionErr)
 	}
@@ -314,19 +314,21 @@ func (client gitHubClient) verifyRequiredChecks(ctx context.Context, base, commi
 			return errors.New("commit statuses exceeded the bounded pagination limit")
 		}
 	}
-	runs := make(map[checkKey]checkVerdict)
+	runs := make(map[checkKey]checkResult)
 	for page := 1; page <= githubUpdateMaxPages; page++ {
 		var pageResult struct {
 			CheckRuns []struct {
-				Name       string `json:"name"`
-				Status     string `json:"status"`
-				Conclusion string `json:"conclusion"`
-				App        struct {
+				Name        string    `json:"name"`
+				Status      string    `json:"status"`
+				Conclusion  string    `json:"conclusion"`
+				StartedAt   time.Time `json:"started_at"`
+				CompletedAt time.Time `json:"completed_at"`
+				App         struct {
 					ID int `json:"id"`
 				} `json:"app"`
 			} `json:"check_runs"`
 		}
-		query := url.Values{"per_page": {strconv.Itoa(githubUpdatePageSize)}, "page": {strconv.Itoa(page)}}
+		query := url.Values{"per_page": {strconv.Itoa(githubUpdatePageSize)}, "page": {strconv.Itoa(page)}, "filter": {"all"}}
 		if err := client.getJSONQuery(ctx, base+"/commits/"+commit+"/check-runs", query, &pageResult); err != nil {
 			return fmt.Errorf("read commit check runs: %w", err)
 		}
@@ -335,10 +337,14 @@ func (client gitHubClient) verifyRequiredChecks(ctx context.Context, base, commi
 				if key.name != check.Name || (key.appID != -1 && key.appID != check.App.ID) {
 					continue
 				}
-				// Every run of a required check must succeed.
 				verdict := runVerdict(check.Status, check.Conclusion)
-				if previous, seen := runs[key]; !seen || verdict > previous {
-					runs[key] = verdict
+				updated := check.CompletedAt
+				if updated.IsZero() {
+					updated = check.StartedAt
+				}
+				previous, seen := runs[key]
+				if !seen || updated.After(previous.updated) || updated.Equal(previous.updated) && verdict > previous.verdict {
+					runs[key] = checkResult{updated: updated, verdict: verdict}
 				}
 			}
 		}
@@ -353,7 +359,10 @@ func (client gitHubClient) verifyRequiredChecks(ctx context.Context, base, commi
 	for key := range checks {
 		status, hasStatus := statuses[key]
 		run, hasRun := runs[key]
-		verdict := max(status.verdict, run)
+		verdict := status.verdict
+		if hasRun {
+			verdict = max(verdict, run.verdict)
+		}
 		switch {
 		case !hasStatus && !hasRun:
 			unfinished = append(unfinished, key.name)

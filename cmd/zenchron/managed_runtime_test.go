@@ -79,20 +79,17 @@ func TestShutdownStopsChildrenWhenAdmissionPauseFails(t *testing.T) {
 	}
 }
 
-func TestFailedCandidateWaitsForExplicitRetryOrNewMain(t *testing.T) {
+func TestFailedCandidateWaitsForNewMain(t *testing.T) {
 	failed := "0123456789abcdef0123456789abcdef01234567"
 	newer := "abcdef0123456789abcdef0123456789abcdef01"
 	status := updater.Status{LastFailedRevision: failed}
-	if !shouldDeferFailedCandidate(status, failed, "previous", false) {
-		t.Fatal("automatic poll retried the same failed release")
+	if !shouldDeferFailedCandidate(status, failed, "previous") {
+		t.Fatal("manual or automatic update check retried the same failed release")
 	}
-	if shouldDeferFailedCandidate(status, failed, "previous", true) {
-		t.Fatal("explicit operator retry was suppressed")
-	}
-	if shouldDeferFailedCandidate(status, newer, "previous", false) {
+	if shouldDeferFailedCandidate(status, newer, "previous") {
 		t.Fatal("new trusted main was suppressed by an older failure")
 	}
-	if shouldDeferFailedCandidate(status, failed, failed, false) {
+	if shouldDeferFailedCandidate(status, failed, failed) {
 		t.Fatal("currently running failed revision remained in failed state")
 	}
 }
@@ -136,7 +133,7 @@ func TestOnlyFailedUpdatesSuppressAutomaticRetry(t *testing.T) {
 			if err != nil || status.State != test.state || status.LastFailureReason == "" {
 				t.Fatalf("persisted update status = %#v, %v", status, err)
 			}
-			if got := shouldDeferFailedCandidate(status, candidate, "previous", false); got != test.wantDefer {
+			if got := shouldDeferFailedCandidate(status, candidate, "previous"); got != test.wantDefer {
 				t.Fatalf("automatic retry defer = %t, want %t", got, test.wantDefer)
 			}
 		})

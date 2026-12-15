@@ -57,7 +57,7 @@ func adoptionRuntime(t *testing.T, github func() gitHubClient) *managedRuntime {
 func TestFailedT2KeepsThePreviousTrustedRevision(t *testing.T) {
 	conclusion, changed, compared := "failure", `{"status":"ahead","files":[]}`, 0
 	runtime := adoptionRuntime(t, adoptionGitHub(&conclusion, &changed, &compared))
-	if err := runtime.checkAndUpdate(context.Background(), commit(1), false); err == nil {
+	if err := runtime.checkAndUpdate(context.Background(), commit(1)); err == nil {
 		t.Fatal("a revision with failed required checks was adopted")
 	}
 	stored, err := updater.ReadStatus(runtime.statusPath)
@@ -66,29 +66,27 @@ func TestFailedT2KeepsThePreviousTrustedRevision(t *testing.T) {
 	}
 }
 
-// #1027: a candidate that changes governance cannot authorize its own adoption. It is held with the previous revision
-// running until an operator retries explicitly; a candidate GitHub cannot fully compare is held too.
-func TestGovernanceChangeWaitsForAnExplicitRetry(t *testing.T) {
+// #1027: an update check cannot authorize adoption of a candidate that changes governance.
+func TestGovernanceChangeWaitsForAnAuthorizedPolicyPath(t *testing.T) {
 	for name, test := range map[string]struct {
 		changed, want string
-		explicit      bool
 	}{
-		"workflow change":       {`{"status":"ahead","files":[{"filename":".github/workflows/ci.yml"}]}`, "governance (.github/workflows/ci.yml)", false},
-		"policy renamed away":   {`{"status":"ahead","files":[{"filename":"docs/old.md","previous_filename":"AGENTS.md"}]}`, "governance (AGENTS.md)", false},
-		"diverged history":      {`{"status":"diverged","files":[]}`, "not a fast-forward", false},
-		"too many files":        {`{"status":"ahead","files":[` + strings.TrimSuffix(strings.Repeat(`{"filename":"x.go"},`, maxComparedFiles), ",") + `]}`, "too many files", false},
-		"explicit retry":        {`{"status":"ahead","files":[{"filename":".github/workflows/ci.yml"}]}`, "Release build failed", true},
-		"no governance changed": {`{"status":"ahead","files":[{"filename":"cmd/zenchron/main.go"}]}`, "Release build failed", false},
+		"workflow change":       {`{"status":"ahead","files":[{"filename":".github/workflows/ci.yml"}]}`, "governance (.github/workflows/ci.yml)"},
+		"policy renamed away":   {`{"status":"ahead","files":[{"filename":"docs/old.md","previous_filename":"AGENTS.md"}]}`, "governance (AGENTS.md)"},
+		"diverged history":      {`{"status":"diverged","files":[]}`, "not a fast-forward"},
+		"too many files":        {`{"status":"ahead","files":[` + strings.TrimSuffix(strings.Repeat(`{"filename":"x.go"},`, maxComparedFiles), ",") + `]}`, "too many files"},
+		"manual update check":   {`{"status":"ahead","files":[{"filename":".github/workflows/ci.yml"}]}`, "governance (.github/workflows/ci.yml)"},
+		"no governance changed": {`{"status":"ahead","files":[{"filename":"cmd/zenchron/main.go"}]}`, "Release build failed"},
 	} {
 		conclusion, changed, compared := "success", test.changed, 0
 		runtime := adoptionRuntime(t, adoptionGitHub(&conclusion, &changed, &compared))
-		_ = runtime.checkAndUpdate(context.Background(), commit(1), test.explicit)
+		_ = runtime.checkAndUpdate(context.Background(), commit(1))
 		stored, err := updater.ReadStatus(runtime.statusPath)
 		if err != nil || stored.RunningRevision != commit(1) || !strings.Contains(stored.BlockReason, test.want) {
 			t.Errorf("%s: status = %#v, %v; want reason containing %q", name, stored, err, test.want)
 		}
-		if test.explicit && compared != 0 {
-			t.Errorf("%s: an explicit retry still consulted the governance comparison", name)
+		if compared != 1 {
+			t.Errorf("%s: update check made %d governance comparisons, want exactly one", name, compared)
 		}
 	}
 }
