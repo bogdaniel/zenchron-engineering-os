@@ -197,7 +197,7 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 		http.Error(w, githubMergeFailure(err), mergeFailureStatus(err))
 		return
 	}
-	registry.recordGovernedMerge(owner+"/"+repository, number, operator, grant, delegated, input.HeadSHA, result.SHA, passedChecks)
+	registry.recordGovernedMerge(owner+"/"+repository, pull.Base.Ref, number, operator, grant, delegated, input.HeadSHA, result.SHA, passedChecks)
 	writeJSON(w, http.StatusOK, struct {
 		Status    string `json:"status"`
 		CommitSHA string `json:"commit_sha"`

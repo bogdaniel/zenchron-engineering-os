@@ -5,12 +5,14 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"time"
 )
 
 const (
 	actionPlanApproval = "plan_approval"
 	actionDecision     = "work_graph_decision"
 	actionPublication  = "publication_authorization"
+	actionPostMerge    = "post_merge_verification"
 )
 
 type actionRequiredItem struct {
@@ -37,7 +39,18 @@ func (store *workGraphStore) actionRequired(w http.ResponseWriter, r *http.Reque
 	store.reconcileAll()
 	access := accessFor(r)
 	items := make([]actionRequiredItem, 0)
+	unverified := store.runs.unverifiedMerges(access, time.Now().UTC())
 	store.mu.Lock()
+	for _, run := range unverified {
+		var graph *workGraph
+		if run.GraphID != "" {
+			graph = store.findGraphLocked(run.GraphID)
+		}
+		if graph != nil && !store.mayRead(access, graph) {
+			continue
+		}
+		items = append(items, postMergeAction(run, graph))
+	}
 	for objectiveID, plans := range store.plans {
 		item, exists := store.objectives.get(objectiveID)
 		visible := exists && store.objectives.visible(access, item)

@@ -20,6 +20,7 @@ func TestCompletedInheritedWorkKeepsTheRevisionItWasDeliveredAgainst(t *testing.
 	if code := operatorMerge(t, harness); code != http.StatusOK {
 		t.Fatalf("operator merge = %d", code)
 	}
+	passPostMerge(t, harness, commit(7))
 	harness.store.registry.github = github
 	objectives.markDelivered()
 	if delivered, _ := objectives.get(child.ID); delivered.Status != "completed" {
