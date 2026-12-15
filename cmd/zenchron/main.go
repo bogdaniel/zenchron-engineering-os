@@ -78,6 +78,9 @@ func runControlPlane() error {
 	if _, err := loadWebhookSecret(); err != nil {
 		return err
 	}
+	if err := validateGitHubAppRoles(os.Getenv); err != nil {
+		return err
+	}
 	dataDir, err := controlPlaneDataDirectory()
 	if err != nil {
 		return err

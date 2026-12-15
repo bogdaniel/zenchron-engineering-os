@@ -20,6 +20,9 @@ func TestManagedWorkerReceivesOnlyExecutionCredentials(t *testing.T) {
 		"ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH=/private/app.pem", "ZENCHRON_ACCESS_FILE=/private/access.json",
 		"ZENCHRON_DATA_DIR=/private/state", "ZENCHRON_UPDATE_REPOSITORY=owner/repo",
 		"ZENCHRON_LOCAL_STATUS_TOKEN=menu-status-token",
+		"ZENCHRON_GITHUB_REVIEW_APP_ID=222", "ZENCHRON_GITHUB_REVIEW_APP_PRIVATE_KEY_PATH=/private/review.pem",
+		"ZENCHRON_GITHUB_INTEGRATION_INSTALLATION_ID=333", "ZENCHRON_GITHUB_INTEGRATION_APP_PRIVATE_KEY_PATH=/private/integration.pem",
+		"ZENCHRON_GITHUB_FUTURE_CREDENTIAL=future",
 	}
 	original := append([]string(nil), base...)
 	api := withEnvironment(base, map[string]string{"ZENCHRON_DATA_DIR": "/private/state"})
@@ -29,6 +32,10 @@ func TestManagedWorkerReceivesOnlyExecutionCredentials(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(api, "\n"), "ZENCHRON_DATA_DIR=/private/state") {
 		t.Fatal("API environment lost its state directory after worker environment composition")
+	}
+	// Every ZENCHRON_GITHUB_ setting is stripped by prefix, so a role or setting added later cannot be forgotten.
+	if strings.Contains(got, "ZENCHRON_GITHUB_") {
+		t.Fatalf("worker received a GitHub setting: %s", got)
 	}
 	for _, key := range []string{"ZENCHRON_GITHUB_TOKEN", "ZENCHRON_GITHUB_WEBHOOK_SECRET", "ZENCHRON_SESSION_SECRET",
 		"ZENCHRON_GITHUB_APP_ID", "ZENCHRON_GITHUB_INSTALLATION_ID", "ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH",

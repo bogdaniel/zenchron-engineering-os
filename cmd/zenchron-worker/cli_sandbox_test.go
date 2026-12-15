@@ -481,12 +481,15 @@ func TestConfidentialRootsCoverHomeAndEveryCheckout(t *testing.T) {
 	}
 	t.Setenv("ZENCHRON_DATA_DIR", "/srv-data/zenchron")
 	t.Setenv("ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH", "/keys/app.pem")
+	t.Setenv("ZENCHRON_GITHUB_REVIEW_APP_PRIVATE_KEY_PATH", "/keys/review.pem")
+	t.Setenv("ZENCHRON_GITHUB_INTEGRATION_APP_PRIVATE_KEY_PATH", "/keys/integration.pem")
 	t.Setenv("ZENCHRON_MANAGED_HOME", "/opt/zenchron-installation")
 	t.Setenv("ZENCHRON_ACCESS_FILE", "relative/access.json")
 	config, _ := os.UserConfigDir()
 	relativeAccess, _ := filepath.Abs("relative/access.json")
 	withSecrets := confidentialRoots(nil)
-	for _, want := range []string{"/srv-data/zenchron", "/keys/app.pem", "/opt/zenchron-installation", filepath.Join(config, "zenchron-installation"),
+	for _, want := range []string{"/srv-data/zenchron", "/keys/app.pem", "/keys/review.pem", "/keys/integration.pem",
+		"/opt/zenchron-installation", filepath.Join(config, "zenchron-installation"),
 		relativeAccess} {
 		if !slices.Contains(withSecrets, want) {
 			t.Errorf("confidential roots %v lack the control plane's or managed installation's %s", withSecrets, want)

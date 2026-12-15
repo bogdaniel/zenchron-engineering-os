@@ -14,6 +14,7 @@ flowchart LR
   Preflight --> Report
   Report -->|GitHub App: JWT, cached 5 minutes| GitHub[GET /app/installations/{id}: permissions, repository_selection, html_url]
   Report -->|personal token or no credential| Unknown[every capability unknown, with why]
+  Handler -->|per role: GET /app, GET /installation/repositories| Identities[identities: see github-identities.md]
   Preflight -->|a needed capability unavailable| Refuse[409 naming each missing permission and the installation settings]
 ```
 
@@ -49,6 +50,8 @@ flowchart LR
   own answer is reported when the action runs.
 - The Integrations page shows each capability with its state, the explanation for any capability that is not
   verified, and a link to the installation's GitHub settings.
+- The report also lists every control-plane identity (engineering, review, integration) with its actor, permissions
+  and reach. See [GitHub identities](github-identities.md). The top-level fields remain the engineering identity's.
 
 ## Verification
 

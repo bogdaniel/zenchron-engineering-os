@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -55,12 +58,15 @@ type gitHubCapability struct {
 	Detail     string `json:"detail"`
 }
 
+// gitHubCapabilityReport keeps the engineering identity's fields at the top level, as before identities existed, and
+// adds one entry per control-plane identity.
 type gitHubCapabilityReport struct {
-	AuthMethod          string             `json:"auth_method"`
-	RepositorySelection string             `json:"repository_selection,omitempty"`
-	SettingsURL         string             `json:"settings_url,omitempty"`
-	CheckedAt           time.Time          `json:"checked_at"`
-	Capabilities        []gitHubCapability `json:"capabilities"`
+	AuthMethod          string                 `json:"auth_method"`
+	RepositorySelection string                 `json:"repository_selection,omitempty"`
+	SettingsURL         string                 `json:"settings_url,omitempty"`
+	CheckedAt           time.Time              `json:"checked_at"`
+	Capabilities        []gitHubCapability     `json:"capabilities"`
+	Identities          []gitHubIdentityReport `json:"identities,omitempty"`
 }
 
 // gitHubInstallation is what GitHub reports about the App installation; it carries no token.
@@ -96,14 +102,7 @@ func (auth *gitHubAppAuth) readInstallation(ctx context.Context, client gitHubCl
 	if !auth.configured() || !validGitHubID(auth.appID) || !validGitHubID(auth.installationID) {
 		return gitHubInstallation{}, fmt.Errorf("the GitHub App is not fully configured")
 	}
-	if auth.privateKey == nil {
-		key, err := loadGitHubAppPrivateKey(auth.privateKeyPath)
-		if err != nil {
-			return gitHubInstallation{}, err
-		}
-		auth.privateKey = key
-	}
-	jwt, err := auth.jwt(time.Now())
+	jwt, err := auth.signedJWT()
 	if err != nil {
 		return gitHubInstallation{}, err
 	}
@@ -122,8 +121,13 @@ func (auth *gitHubAppAuth) readInstallation(ctx context.Context, client gitHubCl
 	return installation, nil
 }
 
-// capabilities reports, per capability, whether the configured credential grants it.
+// capabilities reports, per engineering capability, whether the configured credential grants it.
 func (client gitHubClient) capabilities(ctx context.Context) gitHubCapabilityReport {
+	return client.capabilityReport(ctx, gitHubCapabilityNeeds)
+}
+
+// capabilityReport reports, per need, whether the configured credential grants it.
+func (client gitHubClient) capabilityReport(ctx context.Context, needs []gitHubCapabilityNeed) gitHubCapabilityReport {
 	report := gitHubCapabilityReport{AuthMethod: client.authenticationMethod(), CheckedAt: time.Now().UTC()}
 	var installation gitHubInstallation
 	reason := ""
@@ -139,7 +143,7 @@ func (client gitHubClient) capabilities(ctx context.Context) gitHubCapabilityRep
 		}
 		report.RepositorySelection, report.SettingsURL = installation.RepositorySelection, installation.HTMLURL
 	}
-	for _, need := range gitHubCapabilityNeeds {
+	for _, need := range needs {
 		capability := gitHubCapability{Key: need.Key, dispatch: need.Dispatch, Label: need.Label, Permission: need.Permission,
 			Required: need.Level, State: capabilityUnknown, Detail: reason}
 		if reason == "" {
@@ -182,7 +186,9 @@ func (registry *workerRegistry) gitHubCapabilities(w http.ResponseWriter, r *htt
 		http.Error(w, "GitHub capabilities are shown only to a local or signed-in operator", http.StatusForbidden)
 		return
 	}
-	writeJSON(w, http.StatusOK, registry.github.capabilities(r.Context()))
+	report := registry.github.capabilities(r.Context())
+	report.Identities = registry.gitHubIdentities(r.Context(), report)
+	writeJSON(w, http.StatusOK, report)
 }
 
 func permissionCovers(granted, required string) bool {
@@ -212,4 +218,264 @@ func cmpSuffix(url string) string {
 		return ""
 	}
 	return " (" + url + ")"
+}
+
+// maxInstallationRepositoryPages bounds the repository listing at 1,000 repositories, 100 per page.
+// ponytail: a larger installation is reported as not fully listed and project reachability is not checked; page
+// further or look repositories up one by one if an installation ever reaches more.
+const maxInstallationRepositoryPages = 10
+
+var errGitHubAppKeyMismatch = errors.New("the private key belongs to a different GitHub App than the configured App ID")
+
+// gitHubRoleNeeds is each identity's least-privilege needs. Engineering's are the existing capabilities; review and
+// integration need every listed permission, so any one missing makes the identity unavailable.
+var gitHubRoleNeeds = map[gitHubRole][]gitHubCapabilityNeed{
+	gitHubRoleEngineering: gitHubCapabilityNeeds,
+	gitHubRoleReview: {
+		{"repository_access", "Repository access", "contents", "read", true},
+		{"pull_request_reviews", "Pull request reviews", "pull_requests", "write", true},
+		{"issues", "Issue and comment reads", "issues", "read", true},
+		{"assurance_checks", "Assurance check runs", "checks", "write", true},
+		{"statuses", "Commit status verification", "statuses", "read", true},
+	},
+	gitHubRoleIntegration: {
+		{"merge", "Repository merge", "contents", "write", true},
+		{"pull_requests", "Pull request merge", "pull_requests", "write", true},
+		{"checks", "CI verification", "checks", "read", true},
+		{"statuses", "Commit status verification", "statuses", "read", true},
+	},
+}
+
+// gitHubAppIdentity is who an App is on GitHub and which repositories its installation reaches; it carries no token.
+type gitHubAppIdentity struct {
+	Slug                 string
+	Repositories         []string
+	RepositoriesComplete bool
+}
+
+// gitHubIdentityReport is one control-plane identity's readiness. State is available, unavailable, unknown (engineering
+// only, as for its capabilities) or unconfigured. It carries no token, JWT, key path or GitHub response body.
+type gitHubIdentityReport struct {
+	Role                 gitHubRole         `json:"role"`
+	State                string             `json:"state"`
+	AuthMethod           string             `json:"auth_method"`
+	ActorLogin           string             `json:"actor_login,omitempty"`
+	InstallationID       string             `json:"installation_id,omitempty"`
+	RepositorySelection  string             `json:"repository_selection,omitempty"`
+	SettingsURL          string             `json:"settings_url,omitempty"`
+	Repositories         []string           `json:"repositories"`
+	RepositoriesComplete bool               `json:"repositories_complete"`
+	UnreachableProjects  []string           `json:"unreachable_projects"`
+	Capabilities         []gitHubCapability `json:"capabilities"`
+	Failures             []string           `json:"failures"`
+	Fix                  string             `json:"fix,omitempty"`
+	ConfigureCommand     string             `json:"configure_command"`
+}
+
+// identity reads the App's identity and reachable repositories, cached like the installation.
+func (auth *gitHubAppAuth) identity(ctx context.Context, client gitHubClient) (gitHubAppIdentity, error) {
+	auth.identityMu.Lock()
+	defer auth.identityMu.Unlock()
+	if auth.identityRead.After(time.Now().Add(-installationCacheTTL)) {
+		return auth.identityInfo, nil
+	}
+	if auth.identityFailure != nil && auth.identityFailed.After(time.Now().Add(-installationFailureTTL)) {
+		return gitHubAppIdentity{}, auth.identityFailure
+	}
+	identity, err := auth.readIdentity(ctx, client)
+	if err != nil {
+		auth.identityFailure, auth.identityFailed = err, time.Now()
+		return gitHubAppIdentity{}, err
+	}
+	auth.identityInfo, auth.identityRead, auth.identityFailure = identity, time.Now(), nil
+	return identity, nil
+}
+
+// readIdentity reads GET /app with the JWT, checks it is the configured App, then lists the installation's
+// repositories with an installation token.
+func (auth *gitHubAppAuth) readIdentity(ctx context.Context, client gitHubClient) (gitHubAppIdentity, error) {
+	auth.mu.Lock()
+	jwt, err := auth.signedJWT()
+	auth.mu.Unlock()
+	if err != nil {
+		return gitHubAppIdentity{}, err
+	}
+	body, err := client.requestBytesWithToken(ctx, http.MethodGet, "/app", "application/vnd.github+json", nil, nil, jwt)
+	if err != nil {
+		return gitHubAppIdentity{}, fmt.Errorf("read the GitHub App: %w", err)
+	}
+	var app struct {
+		ID   json.Number `json:"id"`
+		Slug string      `json:"slug"`
+	}
+	if err := json.Unmarshal(body, &app); err != nil || app.Slug == "" {
+		return gitHubAppIdentity{}, fmt.Errorf("GitHub returned an unreadable App")
+	}
+	if canonicalGitHubID(app.ID.String()) != canonicalGitHubID(auth.appID) {
+		return gitHubAppIdentity{}, errGitHubAppKeyMismatch
+	}
+	identity := gitHubAppIdentity{Slug: app.Slug, Repositories: []string{}}
+	for page := 1; page <= maxInstallationRepositoryPages; page++ {
+		query := url.Values{"per_page": {"100"}, "page": {strconv.Itoa(page)}}
+		body, err := client.requestBytes(ctx, http.MethodGet, "/installation/repositories", "application/vnd.github+json", query, nil)
+		if err != nil {
+			return gitHubAppIdentity{}, fmt.Errorf("list the installation's repositories: %w", err)
+		}
+		var listing struct {
+			TotalCount   int `json:"total_count"`
+			Repositories []struct {
+				FullName string `json:"full_name"`
+			} `json:"repositories"`
+		}
+		if err := json.Unmarshal(body, &listing); err != nil {
+			return gitHubAppIdentity{}, fmt.Errorf("GitHub returned an unreadable repository list")
+		}
+		for _, repository := range listing.Repositories {
+			identity.Repositories = append(identity.Repositories, "github.com/"+repository.FullName)
+		}
+		if len(listing.Repositories) < 100 || len(identity.Repositories) >= listing.TotalCount {
+			identity.RepositoriesComplete = true
+			break
+		}
+	}
+	return identity, nil
+}
+
+// gitHubIdentities reports every control-plane identity; engineering reuses the top-level report.
+func (registry *workerRegistry) gitHubIdentities(ctx context.Context, engineering gitHubCapabilityReport) []gitHubIdentityReport {
+	remotes := registry.gitHubProjectRemotes()
+	identities := make([]gitHubIdentityReport, 0, len(gitHubRoles))
+	for _, role := range gitHubRoles {
+		client, capabilities := registry.gitHubFor(role), engineering
+		if role != gitHubRoleEngineering {
+			capabilities = client.capabilityReport(ctx, gitHubRoleNeeds[role])
+		}
+		identities = append(identities, client.identityReport(ctx, role, capabilities, remotes))
+	}
+	return identities
+}
+
+func (registry *workerRegistry) gitHubFor(role gitHubRole) gitHubClient {
+	switch role {
+	case gitHubRoleReview:
+		return registry.githubReview
+	case gitHubRoleIntegration:
+		return registry.githubIntegration
+	}
+	return registry.github
+}
+
+// gitHubProjectRemotes lists the registered projects' GitHub repositories, sorted and unique.
+func (registry *workerRegistry) gitHubProjectRemotes() []string {
+	registry.mu.RLock()
+	defer registry.mu.RUnlock()
+	var remotes []string
+	for _, project := range registry.projects {
+		if _, _, ok := githubRepositoryParts(project.GitRemote); ok {
+			remotes = append(remotes, project.GitRemote)
+		}
+	}
+	slices.Sort(remotes)
+	return slices.Compact(remotes)
+}
+
+func (client gitHubClient) identityReport(
+	ctx context.Context, role gitHubRole, capabilities gitHubCapabilityReport, remotes []string,
+) gitHubIdentityReport {
+	report := gitHubIdentityReport{Role: role, AuthMethod: capabilities.AuthMethod, RepositorySelection: capabilities.RepositorySelection,
+		SettingsURL: capabilities.SettingsURL, Capabilities: capabilities.Capabilities, Repositories: []string{},
+		UnreachableProjects: []string{}, Failures: []string{}}
+	var grants []string
+	for index, capability := range report.Capabilities {
+		if capability.State == capabilityUnavailable {
+			grants = append(grants, permissionName(capability.Permission)+": "+levelName(capability.Required))
+		}
+		// Review and integration fail closed: what GitHub cannot confirm is not available.
+		if role != gitHubRoleEngineering && capability.State == capabilityUnknown {
+			report.Capabilities[index].State = capabilityUnavailable
+		}
+	}
+	if report.AuthMethod == gitHubAuthMethodApp {
+		report.InstallationID = client.appAuth.installationID
+		report.readIdentity(ctx, client, remotes)
+	}
+	report.State = report.readiness()
+	report.Fix = report.fix(grants)
+	report.ConfigureCommand = "zenchron-engineering auth github-app configure --role " + string(role) +
+		" --app-id ID --installation-id ID --private-key FILE"
+	return report
+}
+
+func (report *gitHubIdentityReport) readIdentity(ctx context.Context, client gitHubClient, remotes []string) {
+	identity, err := client.appAuth.identity(ctx, client)
+	if err != nil {
+		report.Failures = append(report.Failures, "GitHub could not confirm this App or its repositories: "+identityFailureDetail(err)+".")
+		return
+	}
+	report.ActorLogin, report.Repositories, report.RepositoriesComplete = identity.Slug+"[bot]", identity.Repositories, identity.RepositoriesComplete
+	if !identity.RepositoriesComplete {
+		return
+	}
+	for _, remote := range remotes {
+		if !slices.ContainsFunc(identity.Repositories, func(repository string) bool { return sameRepository(remote, repository) }) {
+			report.UnreachableProjects = append(report.UnreachableProjects, remote)
+		}
+	}
+}
+
+func (report gitHubIdentityReport) readiness() string {
+	if report.AuthMethod == gitHubAuthMethodMissing {
+		return "unconfigured"
+	}
+	unknown := len(report.Failures) > 0
+	for _, capability := range report.Capabilities {
+		if !capability.dispatch {
+			continue
+		}
+		if capability.State == capabilityUnavailable {
+			return capabilityUnavailable
+		}
+		unknown = unknown || capability.State == capabilityUnknown
+	}
+	if unknown && report.Role != gitHubRoleEngineering {
+		return capabilityUnavailable
+	}
+	if unknown {
+		return capabilityUnknown
+	}
+	return "available"
+}
+
+// fix says what the operator does next, naming the role so the right App is changed.
+func (report gitHubIdentityReport) fix(grants []string) string {
+	if report.State == "unconfigured" {
+		return fmt.Sprintf("No %s GitHub App is configured. Create one with only this role's permissions, install it on "+
+			"selected repositories only, and configure it with the command below.", report.Role)
+	}
+	var steps []string
+	if len(grants) > 0 {
+		steps = append(steps, fmt.Sprintf("Grant %s in the %s App's settings, then accept the updated permissions on the "+
+			"installation.", strings.Join(grants, ", "), report.Role))
+	}
+	if len(report.Failures) > 0 || report.State == capabilityUnavailable && len(grants) == 0 {
+		steps = append(steps, fmt.Sprintf("Check that the %s App is still installed and that its key belongs to it; "+
+			"configure it again with the command below if either changed.", report.Role))
+	}
+	if len(report.UnreachableProjects) > 0 {
+		steps = append(steps, fmt.Sprintf("Add the unreachable repositories to the %s App installation's selected "+
+			"repositories.", report.Role))
+	}
+	return strings.Join(steps, " ")
+}
+
+// identityFailureDetail explains a failed identity read without echoing a value or a GitHub response body.
+func identityFailureDetail(err error) string {
+	var valueFree managedGitHubAppError
+	switch {
+	case errors.Is(err, errGitHubAppKeyMismatch):
+		return errGitHubAppKeyMismatch.Error()
+	case errors.As(err, &valueFree):
+		return valueFree.message
+	}
+	return gitHubFailureDetail(err)
 }

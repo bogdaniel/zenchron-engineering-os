@@ -37,7 +37,12 @@ func (client gitHubClient) requestBytes(
 			return nil, err
 		}
 	}
-	return client.requestBytesWithToken(ctx, method, path, accept, query, payload, token)
+	body, err := client.requestBytesWithToken(ctx, method, path, accept, query, payload, token)
+	var refused gitHubHTTPError
+	if client.token == "" && client.appAuth != nil && errors.As(err, &refused) && refused.statusCode == http.StatusUnauthorized {
+		client.appAuth.forgetToken(token)
+	}
+	return body, err
 }
 
 func (client gitHubClient) requestBytesWithToken(

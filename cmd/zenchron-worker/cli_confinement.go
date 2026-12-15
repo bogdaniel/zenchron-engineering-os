@@ -30,7 +30,8 @@ var credentialDirectoryVariables = []string{"CODEX_HOME", "CLAUDE_CONFIG_DIR", "
 
 // workerSecretVariables name where the control plane and the managed installation keep their data and
 // keys. On a machine that runs both, a sandboxed command must not read them, wherever they are.
-var workerSecretVariables = []string{"ZENCHRON_DATA_DIR", "ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH", "ZENCHRON_MANAGED_HOME",
+var workerSecretVariables = []string{"ZENCHRON_DATA_DIR", "ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH",
+	"ZENCHRON_GITHUB_REVIEW_APP_PRIVATE_KEY_PATH", "ZENCHRON_GITHUB_INTEGRATION_APP_PRIVATE_KEY_PATH", "ZENCHRON_MANAGED_HOME",
 	"ZENCHRON_ACCESS_FILE"}
 
 // confidentialRoots lists what no provider sandbox may read: every home directory and mounted volume,
