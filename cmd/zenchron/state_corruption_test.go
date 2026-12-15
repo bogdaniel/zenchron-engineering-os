@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -42,9 +43,10 @@ func TestCorruptPersistedStateRefusesStartup(t *testing.T) {
 			t.Fatalf("%s: a valid file must open: %v", store.file, err)
 		}
 		breaks := map[string]func(path string) error{
-			"truncated":      writeContent(`{"version":`),
-			"unknown field":  writeContent(`{"version":1,"injected":true}`),
-			"two values":     writeContent(`{} {}`),
+			// Each break is derived from the valid file so that only the guarded property is wrong.
+			"truncated":      writeContent(valid[:len(valid)-1]),
+			"unknown field":  writeContent(strings.TrimSuffix(valid, "}") + `,"injected":true}`),
+			"two values":     writeContent(valid + " {}"),
 			"future version": writeContent(fmt.Sprintf(store.state, stateFileVersion+1)),
 			"symlink": func(path string) error {
 				target := path + ".target"
@@ -53,12 +55,8 @@ func TestCorruptPersistedStateRefusesStartup(t *testing.T) {
 				}
 				return os.Symlink(target, path)
 			},
-			"over the size limit": func(path string) error {
-				if err := os.WriteFile(path, nil, 0o600); err != nil {
-					return err
-				}
-				return os.Truncate(path, store.limit+1)
-			},
+			// Valid JSON padded with whitespace to one byte past the limit.
+			"over the size limit": writeContent(valid + strings.Repeat(" ", int(store.limit)+1-len(valid))),
 		}
 		for name, corrupt := range breaks {
 			path := filepath.Join(t.TempDir(), store.file)
