@@ -308,6 +308,43 @@ for (const viewport of [{ width: 1672, height: 941 }, { width: 390, height: 844 
     await expectStableCapture(page, report.getByText('WorkGraph execution: completed'), `objective-live-delivered-${viewport.width}.png`);
   });
 
+  test(`Live delivery report finding evidence at ${viewport.width}`, async ({ page }) => {
+    // #1022: each finding shows its evidence class apart from severity and blocking; criteria evidence shows its class.
+    const base = reportFor('blocked', 'approved');
+    const review = { key: 'check', kind: 'review', agent_name: 'Codex reviewer', state: 'failed', run_ids: ['c'.repeat(32)],
+      attempts: 1, providers: ['codex-cli'], executions: [{ run_id: 'c'.repeat(32), status: 'failed', attempts: 1,
+        review_outcome: 'provider_failure' }] };
+    const report = { ...base, units: [...base.units, review], criteria: [{ ...base.criteria[0], evidence: [{ kind: 'zenchron_verified', result: 'passed',
+      source: 'run 1', evidence_class: 'NOT_TESTED' }] }], finding_evidence: [
+      { message_id: 'f-1', lineage: 'f-1', origin: 'review', from: 'check', title: 'Header row is missing', severity: 'high',
+        commit: '4'.repeat(40), subject: '5'.repeat(40), evidence_class: 'UNVERIFIED', basis: 'no finding evidence on 555555555555',
+        blocking: true },
+      { message_id: 'f-2', lineage: 'f-2', origin: 'verification', from: 'zenchron', title: 'Verification failed on your commit',
+        severity: 'high', commit: '1'.repeat(40), subject: '1'.repeat(40), evidence_class: 'CONFIRMED',
+        basis: `run ${'a'.repeat(32)} attempt 1 failed verification of 111111111111, output sha256 0123456789ab`, blocking: false },
+      { message_id: 'f-3', lineage: 'f-3', origin: 'protocol_failure', from: 'zenchron',
+        title: 'The attempt ended without an admissible result', commit: '2'.repeat(40), evidence_class: 'NOT_TESTED',
+        basis: `run ${'b'.repeat(32)} attempt 2 ended without an admissible result`, blocking: false }] };
+    await routeLive(page, { objectives: [workItem], graphs: [graphFor('blocked')], plans: [planFor(1, 'approved')], report });
+    await page.setViewportSize(viewport);
+    await page.goto(`/?mode=live&objective=${itemID}&tab=plan&graph_id=${graphID}#objectives`);
+    const panel = page.getByRole('region', { name: 'Objective delivery report' });
+    await panel.getByRole('button', { name: 'View delivery report' }).click();
+    const findings = panel.getByRole('list', { name: 'Finding evidence' });
+    await expect(findings.getByRole('listitem')).toHaveText([
+      'Header row is missing · review · high · unverified · blocking · no finding evidence on 555555555555',
+      /^Verification failed on your commit · verification · high · confirmed · not blocking · run a{32} attempt 1/,
+      /^The attempt ended without an admissible result · protocol failure · no severity · not tested · not blocking/]);
+    await expect(panel.getByRole('list', { name: 'Acceptance criteria evidence' }))
+      .toContainText('Card payments succeed · evidenced · Zenchron verified: passed · evidence: not tested');
+    await expect(panel).toContainText('Review outcome: provider failure · no verdict');
+    await expect(panel).not.toContainText('Review verdict:');
+    await expect(page.getByText('Loading recorded evidence…')).toHaveCount(0);
+    await findings.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.screenshot({ path: test.info().outputPath(`finding-evidence-${viewport.width}.png`) });
+  });
+
   test(`Live acceptance pending at ${viewport.width}`, async ({ page }) => {
     await routeLive(page, { objectives: [{ ...workItem, status: 'completed', progress: 100, delivery }] });
     await page.setViewportSize(viewport);
