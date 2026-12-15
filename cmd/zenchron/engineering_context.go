@@ -71,7 +71,7 @@ func (store *workGraphStore) earlierFindings(graph *workGraph, productID string,
 		if _, live := store.graphs[id]; live || id == graph.ID || !finishedGraph(entry.Status) || !ofThisProduct(entry.ObjectiveID) {
 			continue
 		}
-		if entry.FindingsIndexed {
+		if entry.FindingsIndexed && !entry.withdrawalsUnknown() {
 			add(id, entry.Findings)
 			continue
 		}

@@ -162,7 +162,7 @@ func (store *workGraphStore) hasExternalReviewCommentFinding(run agentRun, revie
 	if graph == nil {
 		return false
 	}
-	title := fmt.Sprintf("GitHub change request %d by %s inline comment #%d", review.ID, review.Author, commentID)
+	title := inlineCommentTitle(review, commentID)
 	return slices.ContainsFunc(graph.Messages, func(message graphMessage) bool {
 		return message.Type == messageFinding && message.Title == title
 	})
@@ -173,33 +173,20 @@ func (store *workGraphStore) externalReviewCommentRevision(
 ) (string, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	title := inlineCommentTitle(review, commentID)
 	graph := store.graphs[run.GraphID]
 	if graph == nil {
-		return "recorded; the WorkGraph is archived", nil
+		return store.archivedReviewCommentRevision(run.GraphID, title, updatedAt, withdrawn)
 	}
-	title := fmt.Sprintf("GitHub change request %d by %s inline comment #%d", review.ID, review.Author, commentID)
 	for index := range graph.Messages {
 		message := &graph.Messages[index]
 		if message.Type != messageFinding || message.Title != title {
 			continue
 		}
-		if message.ReviewCommentWithdrawn || !updatedAt.IsZero() && !updatedAt.After(message.ReviewCommentUpdatedAt) &&
-			!(withdrawn && updatedAt.Equal(message.ReviewCommentUpdatedAt)) {
+		previous, revision, graphUpdatedAt := *message, graph.Revision, graph.UpdatedAt
+		if !graph.reviseReviewComment(index, updatedAt, path, line, body, withdrawn) {
 			return "recorded; the review comment revision is already current", nil
 		}
-		previous, revision, graphUpdatedAt := *message, graph.Revision, graph.UpdatedAt
-		message.ReviewCommentRevision++
-		message.ReviewCommentUpdatedAt = updatedAt
-		message.ReviewCommentWithdrawn = withdrawn
-		if withdrawn {
-			message.Body = "The reviewer withdrew this inline comment."
-		} else {
-			message.File, message.Line = path, line
-			text := escapeFrameClose(truncateUTF8(strings.TrimSpace(body), maxExternalReviewCommentBody))
-			message.Body = externalReviewFramePrefix + text + "\n>>>"
-		}
-		graph.Revision++
-		graph.UpdatedAt = time.Now().UTC()
 		if err := store.persistLocked(); err != nil {
 			*message = previous
 			graph.Revision, graph.UpdatedAt = revision, graphUpdatedAt
@@ -211,6 +198,84 @@ func (store *workGraphStore) externalReviewCommentRevision(
 		return "recorded; the inline review comment revision updated", nil
 	}
 	return "recorded; no routed finding exists for this inline comment", nil
+}
+
+// archivedReviewCommentRevision records a revision of an inline comment whose WorkGraph is archived. Only a withdrawal
+// is kept, so the comment stops teaching lessons and earlier findings (#1031); an edit asks nothing of an archived
+// graph. The index entry, which is what teaches, is written before the record: a failure between them leaves the
+// comment withdrawn where it teaches and the record to the next delivery. A record already withdrawn whose entry
+// still carries the comment, indexed before withdrawals were left out, has its entry rewritten. The caller holds
+// store.mu.
+func (store *workGraphStore) archivedReviewCommentRevision(graphID, title string, updatedAt time.Time, withdrawn bool) (string, error) {
+	if !withdrawn {
+		return "recorded; the WorkGraph is archived", nil
+	}
+	graph, _, err := store.graphLocked(graphID)
+	if err != nil {
+		return "", fmt.Errorf("withdraw an archived inline review finding: %w", err)
+	}
+	index := -1
+	if graph != nil {
+		index = slices.IndexFunc(graph.Messages, func(message graphMessage) bool {
+			return message.Type == messageFinding && message.Title == title
+		})
+	}
+	if index < 0 {
+		return "recorded; no routed finding exists for this inline comment", nil
+	}
+	revised := graph.reviseReviewComment(index, updatedAt, "", 0, "", true)
+	indexed := slices.ContainsFunc(store.archived[graphID].Findings, func(finding indexedFinding) bool {
+		return finding.Title == promptLine(title, maxContextTitleSize)
+	})
+	if !revised && !indexed {
+		return "recorded; the review comment revision is already current", nil
+	}
+	entry := graph.archiveEntry()
+	if store.archiveDir != "" {
+		if err := appendIndexLog(store.graphArchiveIndexPath(), map[string]archivedGraph{graphID: entry}); err != nil {
+			return "", fmt.Errorf("index the withdrawn archived inline review finding: %w", err)
+		}
+	}
+	store.indexArchivedLocked(graphID, entry)
+	if revised {
+		if err := store.writeArchivedLocked(graphID+".json", graph); err != nil {
+			return "", fmt.Errorf("save the withdrawn archived inline review finding: %w", err)
+		}
+	}
+	return "recorded; the inline review comment was withdrawn", nil
+}
+
+// reviseReviewComment applies a revision of the GitHub inline comment the finding at index came from. It is false,
+// and changes nothing, when the finding already records that revision or a later one; a withdrawal is final.
+func (graph *workGraph) reviseReviewComment(index int, updatedAt time.Time, path string, line int, body string, withdrawn bool) bool {
+	message := &graph.Messages[index]
+	if message.ReviewCommentWithdrawn || !updatedAt.IsZero() && !updatedAt.After(message.ReviewCommentUpdatedAt) &&
+		!(withdrawn && updatedAt.Equal(message.ReviewCommentUpdatedAt)) {
+		return false
+	}
+	message.ReviewCommentRevision++
+	message.ReviewCommentUpdatedAt = updatedAt
+	message.ReviewCommentWithdrawn = withdrawn
+	if withdrawn {
+		message.Body = "The reviewer withdrew this inline comment."
+	} else {
+		message.File, message.Line = path, line
+		text := escapeFrameClose(truncateUTF8(strings.TrimSpace(body), maxExternalReviewCommentBody))
+		message.Body = externalReviewFramePrefix + text + "\n>>>"
+	}
+	graph.Revision++
+	graph.UpdatedAt = time.Now().UTC()
+	return true
+}
+
+// inlineCommentTitle is the title of the finding a GitHub inline review comment is routed as.
+func inlineCommentTitle(review runReview, commentID int64) string {
+	return fmt.Sprintf("GitHub change request %d by %s inline comment #%d", review.ID, review.Author, commentID)
+}
+
+// inlineCommentFinding reports whether a finding's title is that of a routed GitHub inline review comment.
+func inlineCommentFinding(title string) bool {
+	return strings.HasPrefix(title, "GitHub change request ") && strings.Contains(title, " inline comment #")
 }
 
 // awaitingMergeLocked reports whether a completed graph published a pull request that is not merged yet. Its runs

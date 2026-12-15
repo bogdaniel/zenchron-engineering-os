@@ -34,8 +34,30 @@ type archivedGraph struct {
 	RecoversGraphID string `json:"recovers_graph_id,omitempty"`
 	// FindingsIndexed marks an entry recorded with its findings; an entry from before this field is read from its
 	// record when a producer's context needs its findings.
-	FindingsIndexed bool             `json:"findings_indexed,omitempty"`
-	Findings        []indexedFinding `json:"findings,omitempty"`
+	FindingsIndexed bool `json:"findings_indexed,omitempty"`
+	// WithdrawalsExcluded marks an entry indexed without withdrawn review comments (#1031).
+	WithdrawalsExcluded bool             `json:"withdrawals_excluded,omitempty"`
+	Findings            []indexedFinding `json:"findings,omitempty"`
+}
+
+// teachableFindings are the entry's findings that may teach. An entry indexed before withdrawn review comments were
+// left out may still carry one (#1031), so until it is indexed again from its record its GitHub inline comment
+// findings, the only ones their author can withdraw, teach nothing.
+func (entry archivedGraph) teachableFindings() []indexedFinding {
+	if !entry.withdrawalsUnknown() {
+		return entry.Findings
+	}
+	return slices.DeleteFunc(slices.Clone(entry.Findings), func(finding indexedFinding) bool {
+		return inlineCommentFinding(finding.Title)
+	})
+}
+
+// withdrawalsUnknown reports whether the entry was indexed before withdrawn review comments were left out and carries
+// an inline comment finding that may have been withdrawn.
+func (entry archivedGraph) withdrawalsUnknown() bool {
+	return !entry.WithdrawalsExcluded && slices.ContainsFunc(entry.Findings, func(finding indexedFinding) bool {
+		return inlineCommentFinding(finding.Title)
+	})
 }
 
 // indexedFinding is what a producer's engineering context shows of a finding, recorded at archive time so a claim
@@ -70,7 +92,7 @@ func (graph *workGraph) findings(files []string) []indexedFinding {
 // archiveEntry is the index entry a graph is archived with.
 func (graph *workGraph) archiveEntry() archivedGraph {
 	entry := graph.summary()
-	entry.FindingsIndexed = true
+	entry.FindingsIndexed, entry.WithdrawalsExcluded = true, true
 	entry.Findings = graph.findings(nil)
 	entry.Findings = entry.Findings[:min(len(entry.Findings), maxIndexedFindings)]
 	return entry
