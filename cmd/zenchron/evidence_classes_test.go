@@ -219,6 +219,10 @@ func TestUnboundReceiptNeverConfirms(t *testing.T) {
 			run.VerificationPreference = verificationVM
 			attempt(run).VerificationEnvironment = &workerapi.VerificationEnvironment{Kind: workerapi.VerificationEnvironmentHostConfined}
 		}},
+		{"missing required verification environment", func(run *agentRun) {
+			run.VerificationPreference = verificationVM
+			attempt(run).VerificationEnvironment = nil
+		}},
 		{"a missing run", nil},
 	}
 	for _, row := range rows {
@@ -234,6 +238,19 @@ func TestUnboundReceiptNeverConfirms(t *testing.T) {
 		if finding.EvidenceClass != classUnverified || !strings.HasPrefix(finding.Basis, "receipt not bound") {
 			t.Errorf("with %s the verification finding is %#v, want unverified with an unbound receipt", row.name, finding)
 		}
+	}
+}
+
+func TestReceiptProblemRequiresRecordedRequiredVerificationEnvironment(t *testing.T) {
+	run := agentRun{VerificationPreference: verificationVM}
+	attempt := agentRunAttempt{Attempt: 1, TerminationReason: workerapi.TerminationVerification, CommitSHA: commit(1)}
+	message := graphMessage{Commit: commit(1), OutputDigest: strings.Repeat("a", 64)}
+	if problem := receiptProblem("verification", message, run, attempt); problem == "" {
+		t.Fatal("verification receipt without an environment was accepted under an explicit VM requirement")
+	}
+	attempt.VerificationEnvironment = &workerapi.VerificationEnvironment{Kind: workerapi.VerificationEnvironmentVM}
+	if problem := receiptProblem("verification", message, run, attempt); problem != "" {
+		t.Fatalf("verification receipt with the required environment was rejected: %s", problem)
 	}
 }
 

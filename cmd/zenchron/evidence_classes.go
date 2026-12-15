@@ -206,8 +206,13 @@ func receiptProblem(origin string, message graphMessage, run agentRun, attempt a
 		return fmt.Sprintf("attempt %d verified %s, not %s", attempt.Attempt, shortCommit(attempt.CommitSHA), shortCommit(message.Commit))
 	case message.OutputDigest == "":
 		return "the finding records no output digest"
-	case environment != nil && (required == verificationHost || required == verificationVM) && environment.Kind != required:
-		return fmt.Sprintf("verification ran in %s, but the policy required %s", environment.Kind, required)
+	case required == verificationHost || required == verificationVM:
+		if environment == nil {
+			return fmt.Sprintf("verification environment is missing, but the policy required %s", required)
+		}
+		if environment.Kind != required {
+			return fmt.Sprintf("verification ran in %s, but the policy required %s", environment.Kind, required)
+		}
 	}
 	return ""
 }

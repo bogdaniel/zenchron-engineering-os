@@ -3,6 +3,8 @@ package main
 import (
 	"cmp"
 	"slices"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 // Evidence kinds (#707), weakest first: what a provider says about its own work, a verdict on the commit by the
@@ -99,11 +101,9 @@ func reviewsOf(graph workGraph, unit workUnit, commit string, runs map[string]ag
 		}
 		if run, started := graph.current(&reviewer, runs); started && run.BaseCommit == commit {
 			kind := evidenceIndependentReview
-			// #1022, #907: a verdict by the profile of a run that produced the commit is recorded under its own kind, so
-			// it never counts as independent while a BLOCK still fails the criterion.
-			if slices.ContainsFunc(unit.RunIDs, func(id string) bool {
-				return runs[id].CommitSHA == commit && sameProfile(runs[id], run)
-			}) {
+			// #1022, #907: a producer's review stays non-independent after recovery, and a review of the integrated
+			// candidate is compared with every producer that contributed to it.
+			if sameProfileReview(graph, unit, commit, run, runs) {
 				kind = evidenceSameProfileReview
 			}
 			evidence = append(evidence, reportEvidence{Kind: kind, Result: reviewer.Verdict,
@@ -111,6 +111,47 @@ func reviewsOf(graph workGraph, unit workUnit, commit string, runs map[string]ag
 		}
 	}
 	return evidence
+}
+
+func sameProfileReview(graph workGraph, unit workUnit, commit string, reviewer agentRun, runs map[string]agentRun) bool {
+	producers := []*workUnit{}
+	if unit.Kind == unitProduce {
+		producers = append(producers, &unit)
+	} else if unit.Kind == unitIntegrate {
+		producers = graph.upstreamProducers(&unit)
+	}
+	if len(producers) == 0 {
+		return true
+	}
+	for _, producer := range producers {
+		producerRuns := append(slices.Clone(producer.RunIDs), producer.FromRun)
+		matched := false
+		for _, id := range producerRuns {
+			if id == "" {
+				continue
+			}
+			producerRun, exists := runs[id]
+			if !exists || producerRun.CommitSHA == "" {
+				continue
+			}
+			if unit.Kind == unitIntegrate && !slices.ContainsFunc(unit.Inputs, func(input workerapi.MergeInput) bool {
+				return input.Commit == producerRun.CommitSHA && input.Branch == producerRun.Branch
+			}) {
+				continue
+			}
+			if unit.Kind == unitProduce && producerRun.CommitSHA != commit {
+				continue
+			}
+			matched = true
+			if sameProfile(producerRun, reviewer) {
+				return true
+			}
+		}
+		if !matched {
+			return true
+		}
+	}
+	return false
 }
 
 func criterionStatus(evidence []reportEvidence, browser bool) string {
@@ -159,5 +200,15 @@ func browserEvidence(unit workUnit, commit string, runs map[string]agentRun) []r
 
 // sameProfile reports whether two runs ran under the same agent profile.
 func sameProfile(first, second agentRun) bool {
-	return first.Profile != nil && second.Profile != nil && first.Profile.ID != "" && first.Profile.ID == second.Profile.ID
+	if first.AgentID != "" && first.AgentID == second.AgentID {
+		return true
+	}
+	if first.Profile != nil && second.Profile != nil && first.Profile.ID != "" && first.Profile.ID == second.Profile.ID {
+		return true
+	}
+	if first.AgentID == "" && (first.Profile == nil || first.Profile.ID == "") ||
+		second.AgentID == "" && (second.Profile == nil || second.Profile.ID == "") {
+		return true
+	}
+	return false
 }
