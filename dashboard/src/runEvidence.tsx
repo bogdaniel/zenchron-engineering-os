@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Button } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
+import type { PullRequestView } from './reviewsView';
 import './run-evidence.css';
 
 /** Fields a run carries as execution evidence; merged into the run schema used across the dashboard. */
@@ -42,12 +43,12 @@ const eventsSchema = z.array(z.object({
 }));
 const syncReviewsResultSchema = z.object({ imported: z.number().int().nonnegative() });
 const pullRequestSchema = z.object({
-  state: z.string(), merged: z.boolean(),
+  state: z.string(), merged: z.boolean(), head_sha: z.string().optional(),
   review_stage: z.enum(['feedback_not_addressed', 'remediation_in_progress', 'awaiting_human_rereview', 'fresh_approval_received']).optional(),
   merge_blocked_by_review: z.boolean().optional(),
   checks: z.array(z.object({ name: z.string(), status: z.string(), conclusion: z.string().nullable().optional() })).nullable(),
   reviews: z.array(z.object({
-    id: z.number(), state: z.string(), user: z.object({ login: z.string() }),
+    id: z.number(), state: z.string(), user: z.object({ login: z.string() }), commit_id: z.string().optional(),
   })).nullable().optional(),
 });
 
@@ -61,12 +62,14 @@ const reviewStageLabels: Record<string, string> = {
   fresh_approval_received: 'Fresh approval received',
 };
 
+type PullRequestStatus = z.infer<typeof pullRequestSchema>;
 type Check = { name: string; status: string; conclusion?: string | null };
-type Review = { id: number; state: string; author: string };
+/** commitID is the head a review was submitted on. */
+type Review = { id: number; state: string; author: string; commitID?: string };
 
 /** What still stands between the run's pull request and a merge decision, from its checks and reviews. */
 function outstanding(checks: Check[], reviews: Review[]) {
-  const failing = checks.filter((check) => check.status === 'completed' && !passingConclusions.includes(check.conclusion ?? '')).length;
+  const failing = checks.filter(isFailing).length;
   const pending = checks.filter((check) => check.status !== 'completed').length;
   // A comment-only review does not change the reviewer's outstanding decision.
   const latest = new Map<string, string>();
@@ -81,6 +84,46 @@ function outstanding(checks: Check[], reviews: Review[]) {
     requesters.length ? `changes requested by ${requesters.join(', ')}` : '',
   ].filter(Boolean);
   return parts.length ? parts.join(' · ') : checks.length || reviews.length ? 'Nothing outstanding' : 'No checks or reviews reported';
+}
+
+const isFailing = (check: Check) => check.status === 'completed' && !passingConclusions.includes(check.conclusion ?? '');
+
+/** GitHub's live checks when that read has loaded; otherwise what webhooks stored for the published commit. */
+function reportedChecks(run: EvidenceRun, status: PullRequestStatus | undefined): Check[] {
+  return status?.checks ?? (run.checks ?? []).filter((check) => check.commit_sha === run.commit_sha);
+}
+
+/** GitHub's live status of the pull request a run published; shared by the run's Evidence tab and the Reviews summary. */
+export function useRunPullRequest(run: EvidenceRun | undefined) {
+  return useQuery({
+    queryKey: ['agent-run-pull-request', run?.id, run?.commit_sha], enabled: Boolean(run?.pull_request_number), retry: false,
+    queryFn: () => loadJSON(`/api/v1/agent-runs/${run!.id}/pull-request`, pullRequestSchema, 'Pull request status'),
+  });
+}
+
+/**
+ * Fills the pipeline's Evidence, CI and Merge stages and the checks summary from the run that published the pull
+ * request, so they agree with its Evidence tab. GitHub does not say which checks are required, and a merge that no
+ * review blocks may still be blocked by something else, so those stay unknown.
+ */
+export function withRunEvidence(view: PullRequestView, run: EvidenceRun | undefined,
+  status: { data?: PullRequestStatus; isLoading: boolean }): PullRequestView {
+  if (!run) return view;
+  const stages = [...view.stages];
+  stages[1] = `Verification ${label(run.verification, 'not run').toLowerCase()}`;
+  if (status.isLoading) return { ...view, stages };
+  const checks = reportedChecks(run, status.data);
+  const failing = checks.filter(isFailing).length;
+  const running = checks.filter((check) => check.status !== 'completed').length;
+  stages[3] = failing ? `${failing} failing` : running ? `${running} running`
+    : checks.length ? `${checks.length} passed` : 'No checks reported';
+  const blockedByReview = !status.data?.merged && status.data?.merge_blocked_by_review;
+  if (status.data?.merged) stages[4] = 'Merged';
+  if (blockedByReview) stages[4] = 'Blocked by review';
+  const merge = blockedByReview ? { mergeBlockedReason: 'Blocked by an outstanding change request' } : {};
+  if (!checks.length) return { ...view, ...merge, stages };
+  return { ...view, ...merge, stages, checks: { summary: `${stages[3]} · required set not reported`,
+    items: checks.map((check): [string, string] => [check.name, check.conclusion || check.status]) } };
 }
 
 async function loadJSON<T>(path: string, schema: z.ZodType<T>, label: string) {
@@ -122,19 +165,19 @@ export function verificationEnvironmentLabel(environment: { kind: string; platfo
 }
 
 /** Execution evidence for one agent run: identities, verification, publication, CI checks, attempts, and events. */
-export function RunEvidence({ run }: { run: EvidenceRun }) {
+/** pullRequestHead is the head the open pull request list reports, used when GitHub's live status read fails. */
+export function RunEvidence({ run, pullRequestHead }: { run: EvidenceRun; pullRequestHead?: string }) {
   const active = run.status === 'queued' || run.status === 'running';
   const events = useQuery({
     queryKey: ['agent-run-events', run.id, run.status], refetchInterval: active ? 2_000 : false,
     queryFn: () => loadJSON(`/api/v1/agent-runs/${run.id}/events`, eventsSchema, 'Run events'),
   });
-  const pullRequest = useQuery({
-    queryKey: ['agent-run-pull-request', run.id, run.commit_sha], enabled: Boolean(run.pull_request_number), retry: false,
-    queryFn: () => loadJSON(`/api/v1/agent-runs/${run.id}/pull-request`, pullRequestSchema, 'Pull request status'),
-  });
+  const pullRequest = useRunPullRequest(run);
   const usage = run.usage
     ? `${run.usage.input_tokens.toLocaleString()} input · ${run.usage.output_tokens.toLocaleString()} output tokens`
-      + (run.usage.cost_usd === undefined ? '' : ` · $${run.usage.cost_usd.toFixed(2)} reported`)
+      // #947: cost totals every attempt; one attempt without a reported cost makes the total unknown, never partial.
+      + (run.usage.cost_usd === undefined ? ' · cost unknown (not reported by every attempt)'
+        : ` · $${run.usage.cost_usd.toFixed(2)} reported`)
     : 'Not reported';
   const facts: [string, ReactNode][] = [
     ['Issue', run.issue_number
@@ -151,14 +194,17 @@ export function RunEvidence({ run }: { run: EvidenceRun }) {
       ? <a href={run.pull_request_url} target="_blank" rel="noreferrer">#{run.pull_request_number} on GitHub ↗</a> : 'None'],
     ['Usage', usage],
   ];
-  // GitHub's live answer when it has loaded; otherwise what webhooks stored for the published commit.
-  const checks: Check[] = pullRequest.data?.checks
-    ?? (run.checks ?? []).filter((check) => check.commit_sha === run.commit_sha);
-  const reviews: Review[] = pullRequest.data?.reviews?.map((review) => ({ id: review.id, state: review.state, author: review.user.login }))
-    ?? run.github_reviews ?? [];
+  const checks = reportedChecks(run, pullRequest.data);
+  const reviews: Review[] = pullRequest.data?.reviews?.map((review) => ({ id: review.id, state: review.state,
+    author: review.user.login, commitID: review.commit_id }))
+    ?? run.github_reviews?.map((review) => ({ ...review, commitID: review.commit_sha })) ?? [];
+  const head = pullRequest.data?.head_sha ?? pullRequestHead;
   const received = new Map((run.github_reviews ?? []).map((review) => [review.id, review]));
   if (pullRequest.data) facts.push(['Pull request status', pullRequest.data.merged ? 'Merged'
     : pullRequest.data.state === 'open' ? 'Open' : 'Closed without merge']);
+  if (head) facts.push(['Pull request head', <code>{head}</code>]);
+  if (head && run.commit_sha) facts.push(['Head vs result commit', head === run.commit_sha ? 'Same commit'
+    : 'Differs: the pull request shows a commit other than this run\'s result']);
   if (pullRequest.data?.review_stage) facts.push(['Human review', reviewStageLabels[pullRequest.data.review_stage]]);
   if (pullRequest.data?.merge_blocked_by_review) facts.push(['Merge status', 'Blocked by an outstanding change request']);
   if (run.pull_request_number !== undefined) facts.push(['Review and CI', outstanding(checks, reviews)]);
@@ -218,6 +264,8 @@ export function RunEvidence({ run }: { run: EvidenceRun }) {
         : <ul>{reviews.map((review) => <li key={review.id}>
           <b>{review.author}</b>
           <span>{reviewStates[review.state.toLowerCase()] ?? review.state}
+            {review.commitID ? ` · submitted on ${shortCommit(review.commitID)}` : ''}
+            {review.commitID && head && review.commitID !== head ? ', not the current head' : ''}
             {received.get(review.id)?.queued ? ' · follow-up attempt queued'
               : received.get(review.id)?.imported ? ' · feedback imported' : ''}</span>
         </li>)}</ul>}

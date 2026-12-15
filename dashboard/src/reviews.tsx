@@ -15,6 +15,7 @@ import { mockPullRequestDiff, useMockReviews } from './review-preview';
 import { ReviewDetail } from './ReviewDetail';
 import { ReviewQueue } from './ReviewQueue';
 import { ReviewSummary } from './ReviewSummary';
+import { useRunPullRequest, withRunEvidence } from './runEvidence';
 import { loadDiff, summarizeDiff, useLivePullRequestDiff, useLiveReviews } from './reviewsView';
 import type { DetailTab, ReviewSection } from './reviewsView';
 import './reviews.css';
@@ -82,6 +83,12 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
   const run = section === 'local-branches'
     ? selectedRunID ? (designPreview ? source.runs.items : runs).find((item) => item.id === selectedRunID)
       : source.runs.items[0] : undefined;
+  // The runs that published the selected Live pull request; the server compares repositories case-insensitively too.
+  // ponytail: linear scan of the loaded runs list; index by repository and number if that list grows large
+  const publishedRuns = pullRequest && source.project && !designPreview ? runs.filter((item) =>
+    item.pull_request_number === pullRequest.number
+      && item.repository?.toLowerCase() === source.project!.git_remote.toLowerCase())
+    .sort((a, b) => b.created_at.localeCompare(a.created_at)) : [];
   const runSummary = run?.output?.trim() ? run.output : run?.error?.trim() ? run.error : undefined;
   const missingRunSummary = runsLoading ? 'Loading the requested run…' : runsFailed
     ? 'The requested run could not be loaded.' : selectedRunID
@@ -131,7 +138,8 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
     const more = runDiff.data.truncated ? '+' : '';
     return { files: `${files}${more}`, added: `+${added}${more}`, removed: `−${removed}${more}` };
   }, [runDiff.data]);
-  const pullRequestView = source.view(pullRequest, pullRequestDiff.patch);
+  const linkedPullRequest = useRunPullRequest(publishedRuns[0]);
+  const pullRequestView = withRunEvidence(source.view(pullRequest, pullRequestDiff.patch), publishedRuns[0], linkedPullRequest);
   const view = section === 'local-branches'
     ? { ...pullRequestView, stats: runStats ?? {}, governance: { target: run?.base_branch } } : pullRequestView;
 
@@ -237,6 +245,7 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
         <Separator id="queue-detail-separator" className="reviews-resize-handle" aria-label="Resize pull request queue and review detail" />
         <Panel id="detail" className="reviews-pane" minSize="340px">
           <ReviewDetail key={selectionKey} source={source} section={section} view={view} pullRequest={pullRequest} issue={issue} run={run}
+            evidenceRun={publishedRuns[0]} evidenceRunCount={publishedRuns.length}
             selectedItemFilteredOut={selectedItemFilteredOut} pullRequestDiff={pullRequestDiff} runDiff={runDiff}
             detailTab={detailTab} onDetailTab={setDetailTab}
             draft={{ value: selectionDraft, set: setSelectionDraft }} message={selectionMessage} onMessage={setSelectionMessage} />

@@ -111,9 +111,9 @@ const thread = [
   { initials: 'MP', color: 'grape', author: 'Maya Patel · 29m ago', text: 'Done — added schemaVersion in the next commit (c71e3ca)' },
 ];
 const checks: [string, string][] = [
-  ['CI / Build (8 jobs)', '3m 41s'], ['Tests (1,284)', '4m 07s'], ['Coverage (87.6% ≥ 85%)', '28s'],
-  ['Security Scan (SAST/SCA)', '1m 32s'], ['Dependency Policy', '18s'], ['Evidence Completeness (≥ 90%)', '94%'],
-  ['Policy Gates', '6s'], ['Trusted-main Criteria', '4s'],
+  ['✓ CI / Build (8 jobs)', '3m 41s'], ['✓ Tests (1,284)', '4m 07s'], ['✓ Coverage (87.6% ≥ 85%)', '28s'],
+  ['✓ Security Scan (SAST/SCA)', '1m 32s'], ['✓ Dependency Policy', '18s'], ['✓ Evidence Completeness (≥ 90%)', '94%'],
+  ['✓ Policy Gates', '6s'], ['✓ Trusted-main Criteria', '4s'],
 ];
 const defaultDateRange = 14;
 

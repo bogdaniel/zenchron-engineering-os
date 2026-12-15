@@ -210,8 +210,12 @@ in Live.
   disabled for a CLI profile and the note says to sign in on the worker and restart it.
   If the issue list cannot be loaded the dialog says so and a prompt-only run is still possible.
 - **Reviews > Local branches > Evidence.** For the selected run: issue link, provider and version, worker, branch,
-  base and result commits, execution result, verification, publication, pull-request link, reported usage, the pull
-  request's check runs, every attempt, and the event log, which refreshes every two seconds while the run is active.
+  base and result commits, execution result, verification, publication, pull-request link, reported usage (cost reads
+  "unknown" when any attempt did not report it, #947), the pull request's full exact head SHA and whether it is the
+  run's result commit, the head each review was submitted on (marked when it is not the current head; shown only
+  while GitHub's live read works), the pull request's check runs, every attempt, and the event log, which refreshes
+  every two seconds while the run is active. A Live pull request in Reviews shows the same evidence for the run that
+  published it ([Review workspace](review-workspace.md)).
   This view labels authorization only for direct runs; graph-bound publication authority is shown with its exact
   candidate, graph revision, and plan contract in the Objective Delivery Report.
   Loading, failure, and empty states are shown per section. At desktop width the evidence scrolls inside the detail
