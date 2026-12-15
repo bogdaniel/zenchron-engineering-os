@@ -380,8 +380,9 @@ func TestCommentWithdrawnAfterArchiveStopsTeaching(t *testing.T) {
 	harness.archiveFinished(first, second)
 	graphs := harness.store.graphs
 	lesson := func(count int) string { return fmt.Sprintf(`"cart.go" drew %d review findings in 2 of`, count) }
-	if context := harness.reviewerContext(current); !strings.Contains(context, lesson(4)) {
-		t.Fatalf("archived inline findings did not teach the reviewer:\n%s", context)
+	context := harness.reviewerContext(current)
+	if !strings.Contains(context, lesson(4)) || !strings.Contains(context, inlineTitle(910)) {
+		t.Fatalf("archived inline finding did not enter the reviewer's cached history:\n%s", context)
 	}
 
 	review := runReview{ID: 901, Author: "maintainer"}
@@ -397,6 +398,9 @@ func TestCommentWithdrawnAfterArchiveStopsTeaching(t *testing.T) {
 	}
 	if context := harness.reviewerContext(current); !strings.Contains(context, lesson(3)) {
 		t.Fatalf("a comment withdrawn after archiving still teaches the reviewer:\n%s", context)
+	}
+	if context := harness.reviewerContext(current); strings.Contains(context, inlineTitle(910)) {
+		t.Fatalf("a withdrawn archived comment remained in cached knowledge:\n%s", context)
 	}
 	if outcome := withdraw(); outcome != "recorded; the review comment revision is already current" {
 		t.Fatalf("repeated withdrawal after archiving = %q", outcome)
