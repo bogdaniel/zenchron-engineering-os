@@ -122,3 +122,59 @@ func TestReviewLessonsComeOnlyFromProposerVisibleObjectives(t *testing.T) {
 		t.Fatalf("visible work did not teach the reviewer:\n%s", context)
 	}
 }
+
+// #1031: under an enforced access policy a plan without a recorded proposer has nobody to scope lessons to, so
+// neither its reviewers nor its planner learn from an objective they could not see; without a policy, or with a
+// recorded proposer who may see it, the lesson stays.
+func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
+	harness, current := reviewLessonsHarness(t)
+	graphs := harness.store.graphs
+	hidden := strings.Repeat("b", 32)
+	graphs.objectives.mu.Lock()
+	graphs.objectives.items[hidden] = objective{ID: hidden, Title: "Someone else's work", CreatedBy: "bob"}
+	graphs.objectives.mu.Unlock()
+	harness.finishedGraph(strings.Repeat("1", 32), hidden, "cart.go", "Total drifts")
+	harness.finishedGraph(strings.Repeat("2", 32), hidden, "cart.go", "Rounding lost")
+	review := agentRun{GraphID: current, UnitKey: "check"}
+	reviewer := func(enforced bool) string {
+		text, _, err := graphs.runContext(review, enforced)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
+	if context := reviewer(true); strings.Contains(context, "review_findings") || strings.Contains(context, "review lessons") {
+		t.Fatalf("an anonymous plan's reviewer learned from a hidden objective under an access policy:\n%s", context)
+	}
+	if context := reviewer(false); !strings.Contains(context, "review_findings") {
+		t.Fatalf("without an access policy the reviewer lost the lesson:\n%s", context)
+	}
+
+	// The planner of an anonymous plan in the same repository is held to the same rule.
+	repository := harness.graph().Repository
+	graphs.mu.Lock()
+	graphs.plans[strings.Repeat("c", 32)] = []objectivePlan{{PlannerRunID: "planner-run", Repository: repository}}
+	graphs.mu.Unlock()
+	planning := func(enforced bool) string {
+		text, _, err := graphs.runContext(agentRun{ID: "planner-run", Repository: repository}, enforced)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
+	if context := planning(true); strings.Contains(context, "review_findings") {
+		t.Fatalf("an anonymous plan's planner learned from a hidden objective under an access policy:\n%s", context)
+	}
+	if context := planning(false); !strings.Contains(context, "review_findings") {
+		t.Fatalf("without an access policy the planner lost the lesson:\n%s", context)
+	}
+
+	// A recorded proposer who may see the objective keeps the lesson under the policy: the guard does not over-block.
+	graphs.mu.Lock()
+	graph := graphs.graphs[current]
+	graphs.plans[graph.ObjectiveID][graph.PlanRevision-1].CreatedBy = "bob"
+	graphs.mu.Unlock()
+	if context := reviewer(true); !strings.Contains(context, "review_findings") {
+		t.Fatalf("a proposer who may see the objective lost its lesson under the policy:\n%s", context)
+	}
+}

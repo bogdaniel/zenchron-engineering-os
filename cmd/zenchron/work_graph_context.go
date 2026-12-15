@@ -58,14 +58,16 @@ test to avoid a listener.`
 // result contract. No transcript of an earlier session is ever passed on. It is compiled as a ContextPack (#819):
 // named sections with provenance and a reason, where requirements, obligations, findings, decisions and the candidate
 // are mandatory and never shortened, and a mandatory part over maxMandatoryContextSize fails the claim.
-func (store *workGraphStore) runContext(run agentRun) (string, contextPackRecord, error) {
+// accessEnforced is whether the claim runs under an access policy, which decides whether a plan without a recorded
+// proposer may still teach lessons (#1031).
+func (store *workGraphStore) runContext(run agentRun, accessEnforced bool) (string, contextPackRecord, error) {
 	if store == nil {
 		return "", contextPackRecord{}, nil
 	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	if run.GraphID == "" {
-		return store.plannerContext(run.ID, run.Repository), contextPackRecord{}, nil
+		return store.plannerContext(run.ID, run.Repository, accessEnforced), contextPackRecord{}, nil
 	}
 	graph := store.graphs[run.GraphID]
 	if graph == nil || graph.unit(run.UnitKey) == nil || len(run.Merge) > 0 {
@@ -96,8 +98,9 @@ func (store *workGraphStore) runContext(run agentRun) (string, contextPackRecord
 	if graph.PlanRevision > 0 && graph.PlanRevision <= len(store.plans[graph.ObjectiveID]) {
 		plan := store.plans[graph.ObjectiveID][graph.PlanRevision-1]
 		if plan.GraphID == graph.ID && plan.Hash == graph.PlanHash {
-			access := proposerAccess(plan)
-			proposer = &access
+			if access, known := lessonProposer(plan, accessEnforced); known {
+				proposer = &access
+			}
 			revision := planRevision + " (" + shortCommit(plan.Hash) + ")"
 			var product, requirements strings.Builder
 			if !policy.withholds(contextProductContext) {
@@ -316,7 +319,7 @@ func (store *workGraphStore) candidateDiff(graphID string, target *workUnit) str
 
 // plannerContext carries the frozen product and assignment context alongside the planner's stored prompt, and the
 // repository's recurring recorded failures (#60).
-func (store *workGraphStore) plannerContext(runID, repository string) string {
+func (store *workGraphStore) plannerContext(runID, repository string, accessEnforced bool) string {
 	for objectiveID, plans := range store.plans {
 		for _, plan := range plans {
 			if plan.PlannerRunID != runID {
@@ -341,7 +344,9 @@ func (store *workGraphStore) plannerContext(runID, repository string) string {
 				context.WriteString("\n\n" + plan.WorkflowGuidance + "\n")
 			}
 			// Graph lock, then run lock: the existing order.
-			writePlanningLessons(&context, store.repositoryLessonsLocked(proposerAccess(plan), repository, time.Now().UTC()))
+			if access, known := lessonProposer(plan, accessEnforced); known {
+				writePlanningLessons(&context, store.repositoryLessonsLocked(access, repository, time.Now().UTC()))
+			}
 			if plan.RecommendedStrategy != "" {
 				fmt.Fprintf(&context, "\nRecommended team shape: %s (%s). A larger shape needs \"shape_reason\" stating which "+
 					"responsibilities are independent and why; without it the plan is refused.\n", plan.RecommendedStrategy,

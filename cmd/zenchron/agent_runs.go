@@ -606,7 +606,7 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	task, discovery := agentRunPrompt(selected), store.stories.discoveryContext(selected.ID)
-	runContext, pack, err := store.graphs.runContext(selected)
+	runContext, pack, err := store.graphs.runContext(selected, accessFor(r).enforced)
 	if err == nil && pack.Digest != "" {
 		// The task prompt and discovery context are given whole too, so they count toward the mandatory limit.
 		err = checkMandatoryContext(len(task) + len(discovery) + pack.MandatoryBytes)
