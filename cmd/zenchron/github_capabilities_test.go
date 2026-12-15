@@ -256,3 +256,20 @@ func TestGitHubIdentityFailsClosedWhenGitHubCannotConfirmIt(t *testing.T) {
 		t.Fatalf("engineering without a credential = %#v", engineering)
 	}
 }
+
+// A configured App ID written with a leading zero names the same App GitHub returns, so it is not a key mismatch.
+func TestGitHubIdentityAcceptsAnAppIDWithALeadingZero(t *testing.T) {
+	registry := newWorkerRegistry()
+	registry.github = gitHubClient{}
+	registry.githubReview = fakeRoleApp(t, "102", "zenchron-review", http.StatusOK,
+		`{"contents":"read","issues":"read","pull_requests":"write","checks":"write","statuses":"read"}`)
+	registry.githubReview.appAuth.appID = "0102"
+	registry.githubIntegration = gitHubClient{}
+
+	_, identities, _ := identityReports(t, registry)
+	review := identities[gitHubRoleReview]
+	if review.ActorLogin != "zenchron-review[bot]" || strings.Contains(strings.Join(review.Failures, " "), "different GitHub App") {
+		t.Fatalf("review identity configured as 0102 = %#v", review)
+	}
+}
+
