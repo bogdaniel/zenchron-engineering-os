@@ -254,6 +254,17 @@ func (runtime *managedRuntime) checkAndUpdate(ctx context.Context, current strin
 		runtime.status.State, runtime.status.Progress = "idle", "Running the latest trusted revision"
 		return runtime.writeStatus()
 	}
+	// #1027: a candidate that changes governance cannot authorize its own adoption; an operator's explicit retry can.
+	if !explicitRetry {
+		path, err := github.changedGovernancePath(ctx, runtime.repository, current, candidate.Commit)
+		if err != nil {
+			return runtime.failUpdate("blocked", "Could not rule out a governance change in the candidate: "+err.Error())
+		}
+		if path != "" {
+			return runtime.failUpdate("blocked", "The candidate changes governance ("+path+") and cannot authorize its own "+
+				"adoption; the previous trusted revision keeps running until an operator retries the update explicitly.")
+		}
+	}
 	runtime.status.State, runtime.status.Progress = "building", "Building control plane, worker and dashboard from the exact trusted source"
 	if err := runtime.writeStatus(); err != nil {
 		return err

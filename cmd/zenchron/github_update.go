@@ -166,6 +166,46 @@ func (client gitHubClient) requiredChecksFor(ctx context.Context, base, branch s
 	return checks, nil
 }
 
+// governancePaths are the files that decide what makes a revision trusted: CI and repository settings, agent policy and
+// the file-size gate. A candidate that changes one cannot authorize its own adoption (#1027).
+var governancePaths = []string{".github/", "AGENTS.md", "CLAUDE.md", "file-size-exceptions.tsv", "scripts/check_file_sizes.py"}
+
+// maxComparedFiles is the most changed files GitHub lists in one comparison.
+const maxComparedFiles = 300
+
+// changedGovernancePath returns the first governance file that candidate changes relative to running, or "" when none.
+// It fails when GitHub cannot show every changed file of a fast-forward from running to candidate.
+func (client gitHubClient) changedGovernancePath(ctx context.Context, repository, running, candidate string) (string, error) {
+	var comparison struct {
+		Status string `json:"status"`
+		Files  []struct {
+			Filename         string `json:"filename"`
+			PreviousFilename string `json:"previous_filename"`
+		} `json:"files"`
+	}
+	// Changed files are listed on the first page only; one commit per page keeps the response small.
+	query := url.Values{"per_page": {"1"}, "page": {"1"}}
+	if err := client.getJSONQuery(ctx, "/repos/"+repository+"/compare/"+running+"..."+candidate, query, &comparison); err != nil {
+		return "", fmt.Errorf("compare the running revision with the candidate: %w", err)
+	}
+	if comparison.Status != "ahead" {
+		return "", fmt.Errorf("the candidate is not a fast-forward of the running revision (%q)", comparison.Status)
+	}
+	if len(comparison.Files) >= maxComparedFiles {
+		return "", errors.New("the candidate changes too many files for GitHub to list them all")
+	}
+	for _, changed := range comparison.Files {
+		for _, name := range []string{changed.Filename, changed.PreviousFilename} {
+			for _, path := range governancePaths {
+				if name != "" && (name == path || strings.HasSuffix(path, "/") && strings.HasPrefix(name, path)) {
+					return name, nil
+				}
+			}
+		}
+	}
+	return "", nil
+}
+
 func verifyCurrentTrustedCandidate(ctx context.Context, client gitHubClient, candidate updater.Candidate) error {
 	latest, err := client.trustedMain(ctx, candidate.Repository)
 	if err != nil {
