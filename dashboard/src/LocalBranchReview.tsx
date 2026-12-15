@@ -17,6 +17,19 @@ async function postRunAction(runID: string, action: string, failure: string, bod
   if (!response.ok) throw new Error((await response.text()).trim() || `${failure} (${response.status})`);
 }
 
+/** The run candidate a diff shows: its commit, empty before the run committed, at the diff's attempt (#1107). */
+export type RunCandidate = { head: string; attempt?: number };
+export function runCandidate(diff?: { commit_sha?: string; diff_attempt?: number }): RunCandidate | undefined {
+  return diff?.diff_attempt ? { head: diff.commit_sha ?? '', attempt: diff.diff_attempt } : undefined;
+}
+const describeCandidate = (candidate: RunCandidate) =>
+  `${candidate.head ? `commit ${candidate.head.slice(0, 12)}` : 'no commit'} (attempt ${candidate.attempt})`;
+/**
+ * reviewed is the candidate whose diff the operator viewed on Code changes; current is the one the diff now shows.
+ * acceptCurrent re-binds the review to current and is offered only while that diff is on screen.
+ */
+export type RunReview = { reviewed?: RunCandidate; current?: RunCandidate; acceptCurrent?: () => void };
+
 /** An agent run's isolated branch diff with its commit, truncation notice, and pull-request publication state. */
 export function LocalBranchDiff({ run, diff, truncated }: { run: AgentRun; diff: string; truncated: boolean }) {
   return <div className="reviews-diff-view">
@@ -42,13 +55,21 @@ export function LocalBranchDiff({ run, diff, truncated }: { run: AgentRun; diff:
 }
 
 /** Comment on a run, request changes (queues a follow-up attempt), or cancel it while it is active. */
-export function LocalBranchActions({ run, onCommented }: { run?: AgentRun; onCommented: () => void }) {
+export function LocalBranchActions({ run, onCommented, review }: {
+  run?: AgentRun; onCommented: () => void; review: RunReview;
+}) {
   const queryClient = useQueryClient();
   const [comment, setComment] = useState('');
   const canComment = Boolean(run && ['succeeded', 'failed', 'cancelled'].includes(run.status) && run.diff_available);
+  const { reviewed, current } = review;
+  // #1107: feedback is sent only for the candidate that was viewed; a later attempt replacing the diff blocks it.
+  const bound = reviewed !== undefined && current !== undefined && reviewed.head === current.head
+    && reviewed.attempt === current.attempt;
+  const candidateMoved = reviewed !== undefined && current !== undefined && !bound;
   const reviewAction = useMutation({
-    mutationFn: ({ action, body }: { action: 'comments' | 'request-changes'; body: string }) =>
-      postRunAction(run!.id, action, 'Review action failed', { comment: body }),
+    mutationFn: ({ action, body, candidate }: { action: 'comments' | 'request-changes'; body: string; candidate: RunCandidate }) =>
+      postRunAction(run!.id, action, 'Review action failed',
+        { comment: body, commit_sha: candidate.head, diff_attempt: candidate.attempt }),
     onSuccess: async () => {
       setComment('');
       onCommented();
@@ -77,19 +98,30 @@ export function LocalBranchActions({ run, onCommented }: { run?: AgentRun; onCom
           Request changes requires an online worker with the profile's coding CLI ready, code-write permission, and a remaining attempt.
         </span>
       )}
+      {canComment && !reviewed && (
+        <span className="reviews-action-hint">Open Code changes to review this run's diff before sending feedback.</span>
+      )}
+      {canComment && candidateMoved && <div className="reviews-stale-head">
+        <span className="reviews-action-error" role="alert">
+          The diff moved from {describeCandidate(reviewed!)} to {describeCandidate(current!)} after it was reviewed.
+          Review the current changes on Code changes before submitting.
+        </span>
+        <Button className="reviews-compact-action" variant="surface" disabled={!review.acceptCurrent}
+          onClick={review.acceptCurrent}>I reviewed the current candidate</Button>
+      </div>}
       {reviewAction.isError && <span className="reviews-action-error" role="alert">{reviewAction.error.message}</span>}
       <div>
         <Button
           className="reviews-compact-action"
           variant="surface"
-          disabled={!canComment || !comment.trim() || reviewAction.isPending}
-          onClick={() => reviewAction.mutate({ action: 'comments', body: comment.trim() })}
+          disabled={!canComment || !comment.trim() || reviewAction.isPending || !bound}
+          onClick={() => reviewAction.mutate({ action: 'comments', body: comment.trim(), candidate: reviewed! })}
         >Add comment</Button>
         <Button
           className="reviews-compact-action"
           variant="glow"
-          disabled={!run?.can_request_changes || !comment.trim() || reviewAction.isPending}
-          onClick={() => reviewAction.mutate({ action: 'request-changes', body: comment.trim() })}
+          disabled={!run?.can_request_changes || !comment.trim() || reviewAction.isPending || !bound}
+          onClick={() => reviewAction.mutate({ action: 'request-changes', body: comment.trim(), candidate: reviewed! })}
         >Request changes</Button>
       </div>
     </div>

@@ -13,7 +13,10 @@ const pullRequestSchema = z.array(githubItem.extend({
   draft: z.boolean(), head: z.object({ ref: z.string(), sha: z.string().optional() }), base: z.object({ ref: z.string() }),
 }));
 const issueSchema = z.array(githubItem.extend({ labels: z.array(z.object({ name: z.string() })) }));
-const diffSchema = z.object({ run_id: z.string(), diff: z.string(), truncated: z.boolean() });
+// commit_sha and diff_attempt name the candidate this diff shows; a run review is bound to them (#1107).
+const diffSchema = z.object({
+  run_id: z.string(), diff: z.string(), truncated: z.boolean(), commit_sha: z.string().optional(), diff_attempt: z.number().optional(),
+});
 const pullRequestDiffSchema = z.object({ head_sha: z.string(), diff: z.string().max(1 << 20) });
 const reviewResultSchema = z.object({
   head_sha: z.string(), published_as: z.enum(['COMMENT', 'REQUEST_CHANGES']),

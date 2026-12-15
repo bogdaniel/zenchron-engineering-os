@@ -6,6 +6,7 @@ import {
 } from '@tabler/icons-react';
 import type { AgentRun } from './agentsData';
 import { composerClasses, LocalBranchActions, LocalBranchDiff } from './LocalBranchReview';
+import type { RunReview } from './LocalBranchReview';
 import { PanelCard } from './PanelCard';
 import { PanelHeading } from './PanelHeading';
 import { GitHubMarkdown } from './reviews-markdown';
@@ -31,7 +32,9 @@ const gitHubWritesUnavailable = 'This data source cannot write to GitHub';
  */
 type Draft = { value: string; set: (value: string) => void; head?: string; acceptCurrentHead?: () => void };
 const shortHead = (sha?: string) => sha ? sha.slice(0, 12) : 'an unknown revision';
-export type RunDiff = { data?: { diff: string; truncated: boolean }; isLoading: boolean; isError: boolean };
+export type RunDiff = {
+  data?: { diff: string; truncated: boolean; commit_sha?: string; diff_attempt?: number }; isLoading: boolean; isError: boolean;
+};
 
 
 function PullRequestComposer({ source, pullRequest, draft }: { source: ReviewsSource; pullRequest: GitHubPullRequest; draft: Draft }) {
@@ -96,7 +99,7 @@ function IssueComposer({ source, issue, draft }: { source: ReviewsSource; issue:
 /** The middle pane: the selected pull request, issue, or agent-run branch with its pipeline, tabs, and actions. */
 export function ReviewDetail({
   source, section, view, pullRequest, issue, run, selectedItemFilteredOut, pullRequestDiff, runDiff, detailTab, onDetailTab,
-  draft, message, onMessage,
+  draft, runReview, message, onMessage,
 }: {
   source: ReviewsSource;
   section: ReviewSection;
@@ -111,6 +114,8 @@ export function ReviewDetail({
   onDetailTab: (tab: DetailTab) => void;
   /** The unsent GitHub review or issue comment; the page clears it when the selection changes. */
   draft: Draft;
+  /** The local-branch review binding: the run candidate that was viewed and the one the diff now shows (#1107). */
+  runReview: RunReview;
   message: string;
   onMessage: (message: string) => void;
 }) {
@@ -246,7 +251,7 @@ export function ReviewDetail({
                       : 'Select an item from the project queue.'}</span>
               </>}
     </div>}
-    {local && <LocalBranchActions run={run} onCommented={() => onDetailTab('conversations')} />}
+    {local && <LocalBranchActions run={run} onCommented={() => onDetailTab('conversations')} review={runReview} />}
     {detailTab === 'code-changes' && pullRequest && view.diff && <ReviewContext data={view.context} />}
   </PanelCard>;
 }
