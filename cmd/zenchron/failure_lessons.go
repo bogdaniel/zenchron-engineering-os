@@ -251,7 +251,7 @@ func (store *workGraphStore) repositoryLessonsLocked(access requestAccess, repos
 	}
 	for id, entry := range store.archived {
 		if _, live := store.graphs[id]; !live && sameRepository(entry.Repository, repository) && visible(entry.ObjectiveID) {
-			entry.Findings = entry.teachableFindings()
+			entry.Findings = entry.teachableFindings(store.withdrawalEpoch())
 			graphs = append(graphs, entry)
 		}
 	}
@@ -321,7 +321,7 @@ func (store *workGraphStore) reviewLessonSection(graph *workGraph, proposer *req
 	for _, id := range store.archivedByRepository[graph.Repository] {
 		entry := store.archived[id]
 		if _, live := store.graphs[id]; !live && id != graph.ID && finishedGraph(entry.Status) && visible(entry.ObjectiveID) {
-			entry.Findings = entry.teachableFindings()
+			entry.Findings = entry.teachableFindings(store.withdrawalEpoch())
 			add(entry)
 		}
 	}

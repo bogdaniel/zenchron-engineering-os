@@ -30,6 +30,8 @@ flowchart LR
   OP[Operator] -- POST /api/v1/planning-lessons/overrides --> OVR[(work-graphs.json.lessons.json)]
   OP -- GET /api/v1/planning-lessons?repository= --> LES
   LES -- latest override per lesson --> OVR
+  LES -- withdrawal-tracking epoch: archived inline findings teach only in it --> DLV[(agent-runs.json.deliveries)]
+  GH[GitHub webhook] -- POST /api/v1/github/webhook: delivery id, epoch marker kept last --> DLV
   LES -- active and corrected lines --> PL
   RV[WorkGraph review run claim] -- reviewLessonSection: changed files, proposer's view --> LES
   LES -- active findings lines, finished graphs other than its own --> RV
@@ -141,9 +143,11 @@ only `active` and `corrected` lessons reach planners:
   no earlier finding (#1031). Archive index entries record `withdrawals_excluded`; an entry written before it that
   carries GitHub inline comment findings teaches none of them until a producer's or reviewer's claim of the same
   product and repository re-indexes it from its archived record. That re-indexing is lazy: entries of work no later
-  claim reads keep those findings out of lessons. Only a record this binary archived carries
-  `withdrawals_recorded`, its proof that every later withdrawal is recorded on it; an entry re-indexed from a record
-  without it is marked `withdrawals_unproven` and its inline comment findings teach nothing, permanently. A comment withdrawn after its graph was archived is recorded on the
+  claim reads keep those findings out of lessons. A record this binary archives carries `withdrawals_epoch`, the
+  withdrawal-tracking epoch it was archived in, and so does its index entry. Its inline comment findings teach only
+  while that epoch is current: then every later withdrawal is recorded on it. A record without one (an older binary
+  archived it) or of an earlier epoch, and its entry, teach no inline comment finding, permanently; their other
+  findings still do. A comment withdrawn after its graph was archived is recorded on the
   archived record and its index entry (the entry first, since it is what teaches), so it stops teaching; edits of
   such a comment are not recorded.
 - Under an enforced access policy, a plan without a recorded proposer teaches its planner and reviewers no lessons
@@ -198,15 +202,23 @@ Recovery:
   - withdrawn GitHub inline comments teach planners again from index entries it reads;
   - a withdrawal of an inline comment whose WorkGraph is archived is acknowledged and lost: neither the archived
     record nor its index entry learns it;
-  - graphs it archives are written without `withdrawals_recorded`.
-- After returning to this binary, records an older binary archived lack `withdrawals_recorded`, so their inline
-  comment findings never teach (fail closed); their other findings still do. A record this binary archived keeps its
-  proof even if a withdrawal reached it while downgraded and was lost; that loss cannot be detected from stored
-  state. Recovery is not implemented: a GitHub redelivery keeps its delivery id, which the older binary already
-  remembered, so it changes nothing, and no re-sync of review comments restores `withdrawals_recorded` on an older
-  record. The safe path is not to downgrade while archived graphs can still receive inline comment withdrawals; after
-  a downgrade, suppress (`POST /api/v1/planning-lessons/overrides`) any `findings:` lesson a lost withdrawal still
-  feeds.
+  - graphs it archives are written without `withdrawals_epoch`.
+- The downgrade window is detected from `<data dir>/agent-runs.json.deliveries`. An older binary can lose a
+  withdrawal only while handling a webhook, which it acknowledges by remembering its delivery id in that file. This
+  binary always saves the epoch as the file's last id (`zenchron-withdrawal-epoch:<epoch>`, one of the 5,000 slots);
+  an older binary keeps it as an unknown delivery id and appends after it. A new field could not serve: every state
+  file is decoded strictly, so an older binary would refuse to start instead of dropping it. At startup, a marker
+  that is not last, or none (first start after an upgrade), starts a new epoch, saved at once.
+- After returning to this binary, records an older binary archived have no epoch, and records this binary archived
+  before the downgrade have an earlier one, so their inline comment findings never teach (fail closed); their other
+  findings still do. Records archived from then on teach.
+- Limits: detection over-approximates. Any webhook the older binary acknowledged ends the epoch, even one that lost
+  no withdrawal, and the lost withdrawal itself is not recovered, only fenced off. A downgrade during which the older
+  binary handled no webhook is not detected; none is needed, since it lost no withdrawal. Editing or replacing the
+  deliveries file by hand ends the epoch the same way. Recovery is not implemented: a GitHub redelivery keeps its
+  delivery id, which the older binary already remembered, so it changes nothing, and nothing makes an earlier-epoch
+  record teach its inline comments again. After a downgrade, those lessons are lost until new work records the
+  findings again.
 
 ## Routing recommendations
 
@@ -255,8 +267,12 @@ agent profile for a role on a project. It recommends only; plan assignments and 
   entries teach no GitHub inline comment finding until re-indexed; a withdrawal after archiving stops teaching across
   a restart and repeats idempotently; a context policy withholds review lessons.
 - `go test ./cmd/zenchron -run TestArchivedRecordOfOlderBinaryTeachesNoInlineFinding -count=1`: an entry re-indexed
-  from an archived record without `withdrawals_recorded` stays unproven and teaches no inline comment finding to
+  from an archived record without `withdrawals_epoch` stays unproven and teaches no inline comment finding to
   producers, planners or reviewers.
+- `go test ./cmd/zenchron -run 'TestDowngradeWindowLeavesEarlierArchivedInlineFindingsUnproven|TestWebhookDeliveriesKeepTheEpochMarkerWithinTheOlderLimit' -count=1`:
+  a delivery an older binary remembered (its own file shape) ends the epoch, so earlier archived inline findings
+  teach no producer, planner or reviewer; a restart without one keeps the proof; work archived in the new epoch
+  teaches; the marker stays last and within the 5,000 ids an older binary loads.
 - `go test ./cmd/zenchron -run TestContextPolicyDowngradeRefusesAndLegacyPolicyLoads -count=1`: a `review_lessons`
   policy keeps the stored shape, is refused by the classes an older binary knows and survives a restart; a policy an
   older binary wrote loads unchanged and withholds only its own classes.

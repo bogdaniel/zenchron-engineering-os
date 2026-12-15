@@ -37,17 +37,17 @@ type archivedGraph struct {
 	FindingsIndexed bool `json:"findings_indexed,omitempty"`
 	// WithdrawalsExcluded marks an entry indexed without withdrawn review comments (#1031).
 	WithdrawalsExcluded bool `json:"withdrawals_excluded,omitempty"`
-	// WithdrawalsUnproven marks an entry indexed from an archived record that does not prove its withdrawals were
-	// recorded (no WithdrawalsRecorded): its inline comment findings teach nothing, and it is not read again.
-	WithdrawalsUnproven bool             `json:"withdrawals_unproven,omitempty"`
-	Findings            []indexedFinding `json:"findings,omitempty"`
+	// WithdrawalsEpoch is its record's (#1031). Its inline comment findings teach only while that epoch is current.
+	WithdrawalsEpoch string           `json:"withdrawals_epoch,omitempty"`
+	Findings         []indexedFinding `json:"findings,omitempty"`
 }
 
-// teachableFindings are the entry's findings that may teach. An entry indexed before withdrawn review comments were
-// left out may still carry one (#1031), so until it is indexed again from a record that proves its withdrawals its
-// GitHub inline comment findings, the only ones their author can withdraw, teach nothing.
-func (entry archivedGraph) teachableFindings() []indexedFinding {
-	if !entry.withdrawalsUnknown() {
+// teachableFindings are the entry's findings that may teach while epoch is the withdrawal-tracking epoch. Unless the
+// entry proves its withdrawals (#1031), its GitHub inline comment findings, the only ones their author can withdraw,
+// teach nothing: an entry indexed before withdrawn review comments were left out may still carry one, and a record of
+// an earlier epoch may have lost a withdrawal while an older binary ran.
+func (entry archivedGraph) teachableFindings(epoch string) []indexedFinding {
+	if entry.WithdrawalsExcluded && epoch != "" && entry.WithdrawalsEpoch == epoch {
 		return entry.Findings
 	}
 	return slices.DeleteFunc(slices.Clone(entry.Findings), func(finding indexedFinding) bool {
@@ -55,8 +55,8 @@ func (entry archivedGraph) teachableFindings() []indexedFinding {
 	})
 }
 
-// withdrawalsUnknown reports whether the entry was indexed before withdrawn review comments were left out, or from a
-// record that does not prove its withdrawals, and carries an inline comment finding that may have been withdrawn.
+// withdrawalsUnknown reports whether the entry was indexed before withdrawn review comments were left out and carries
+// an inline comment finding that may have been withdrawn, so it is worth indexing again from its record.
 func (entry archivedGraph) withdrawalsUnknown() bool {
 	return !entry.WithdrawalsExcluded && slices.ContainsFunc(entry.Findings, func(finding indexedFinding) bool {
 		return inlineCommentFinding(finding.Title)
@@ -92,21 +92,13 @@ func (graph *workGraph) findings(files []string) []indexedFinding {
 	return found
 }
 
-// archiveEntry is the index entry a live graph is archived with. Every binary records withdrawals on live graphs.
+// archiveEntry is the index entry of a graph, live or read from its archived record. Every binary records withdrawals
+// on live graphs; an archived record proves them only in its WithdrawalsEpoch, which the entry keeps.
 func (graph *workGraph) archiveEntry() archivedGraph {
 	entry := graph.summary()
-	entry.FindingsIndexed, entry.WithdrawalsExcluded = true, true
+	entry.FindingsIndexed, entry.WithdrawalsExcluded, entry.WithdrawalsEpoch = true, true, graph.WithdrawalsEpoch
 	entry.Findings = graph.findings(nil)
 	entry.Findings = entry.Findings[:min(len(entry.Findings), maxIndexedFindings)]
-	return entry
-}
-
-// archivedRecordEntry is the index entry of a graph read from its archived record. Only a record that proves its
-// withdrawals were recorded (#1031) is marked as excluding them; one last written by an older binary, which dropped
-// withdrawals of archived comments, stays unknown so its inline comment findings teach nothing.
-func (graph *workGraph) archivedRecordEntry() archivedGraph {
-	entry := graph.archiveEntry()
-	entry.WithdrawalsExcluded, entry.WithdrawalsUnproven = graph.WithdrawalsRecorded, !graph.WithdrawalsRecorded
 	return entry
 }
 
@@ -120,6 +112,15 @@ func (graph *workGraph) summary() archivedGraph {
 		}
 	}
 	return entry
+}
+
+// withdrawalEpoch is the current withdrawal-tracking epoch (#1031); empty, so nothing archived proves its withdrawals,
+// for a store without runs.
+func (store *workGraphStore) withdrawalEpoch() string {
+	if store.runs == nil {
+		return ""
+	}
+	return store.runs.deliveries.withdrawalEpoch()
 }
 
 func (store *workGraphStore) graphArchiveIndexPath() string {
@@ -278,9 +279,10 @@ func (store *workGraphStore) archiveFinishedLocked() (int, error) {
 	}
 	slices.Sort(ids)
 	entries := make(map[string]archivedGraph, len(ids))
+	epoch := store.withdrawalEpoch()
 	for _, id := range ids {
 		record := *store.graphs[id]
-		record.WithdrawalsRecorded = true
+		record.WithdrawalsEpoch = epoch
 		graph := &record
 		if err := store.writeArchivedLocked(id+".json", graph); err != nil {
 			return 0, fmt.Errorf("archive work graph %s: %w", id, err)

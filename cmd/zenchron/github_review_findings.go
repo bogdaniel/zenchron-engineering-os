@@ -230,7 +230,7 @@ func (store *workGraphStore) archivedReviewCommentRevision(graphID, title string
 	if !revised && !indexed {
 		return "recorded; the review comment revision is already current", nil
 	}
-	entry := graph.archivedRecordEntry()
+	entry := graph.archiveEntry()
 	if store.archiveDir != "" {
 		if err := appendIndexLog(store.graphArchiveIndexPath(), map[string]archivedGraph{graphID: entry}); err != nil {
 			return "", fmt.Errorf("index the withdrawn archived inline review finding: %w", err)

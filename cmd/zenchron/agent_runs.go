@@ -265,7 +265,7 @@ func newAgentRunStore(registry *workerRegistry, agents *agentProfileStore) *agen
 	secret, _ := loadWebhookSecret()
 	return &agentRunStore{items: make(map[string]agentRun), diffs: make(map[string]string),
 		events: make(map[string][]agentRunEvent), registry: registry, agents: agents,
-		webhookSecret: secret, deliveries: &webhookDeliveries{}}
+		webhookSecret: secret, deliveries: &webhookDeliveries{epoch: rand.Text()}}
 }
 
 func openAgentRunStore(path string, registry *workerRegistry, agents *agentProfileStore) (*agentRunStore, error) {
