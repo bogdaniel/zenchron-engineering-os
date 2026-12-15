@@ -159,6 +159,17 @@ flowchart LR
   a human approval or clears a pending human re-review (#198); a bot change request still blocks the merge through
   `outstandingChangeRequest`. If a configured App's login cannot be read, every `[bot]` account is refused. A
   personal token's owner is a person and is not treated as a runtime actor.
+- Own publications (#68 D1): a change request Zenchron publishes from the dashboard, under any binding including a
+  personal token, is recorded on the run when it is published. The review id GitHub returns is stored on that run as
+  `published_review_ids` (newest 20) before the feedback is recorded, and that id is never admitted again: the webhook
+  and both sync paths skip it by id, never by author or body, and it never moves `imported_review_id`, so an earlier
+  human review is still admitted. The review stage treats it as handled feedback. Limits:
+  - An echo handled before the id is stored (between GitHub's answer and the run update), or a publication whose id
+    GitHub did not return readably (timeout, 5xx, unreadable answer, or the legacy 422 fallback after a first POST
+    that landed), is admitted once, as before (#1017 B10).
+  - If the id cannot be stored, the response carries `feedback_sync_error` and the review is not recorded; the echo
+    then becomes the only feedback, attributed to the publishing account. One pass, never two.
+  - Approvals and comment reviews are not remembered; their echoes stay observations as before.
 - Not yet built:
   - Automated verdict publication with an outbox and reconciliation (#1017, S5).
   - Live Reviews does not offer `APPROVE`; only the API accepts it.
@@ -226,6 +237,9 @@ directory (`confidentialRoots`).
   files; keep a backup of the data directory before upgrading. `github-actions.audit.jsonl` is not read by the control
   plane and needs nothing.
 - The merge endpoint now needs the GitHub action audit file: a memory-only control plane merges nothing.
+- `published_review_ids` on a run is additive. After the first dashboard change request under this version, an older
+  binary refuses `agent-runs.json` (`DisallowUnknownFields`); rolling back means restoring the pre-upgrade backup, as
+  above.
 
 ## Verification
 
@@ -249,6 +263,10 @@ directory (`confidentialRoots`).
   - refusal of runtime actors as feedback and approval, with a forged `COLLABORATOR` association (#68, #198, #232);
   - one cached `GET /app` per App with no lock held across it;
   - leading-zero IDs and the merged check before any key copy.
+- `go test ./cmd/zenchron -run 'TestOwnPublishedChangeRequestEchoIsNotSecondFeedback|TestSyncReviewsSkipsOwnPublishedReview|TestHumanReviewStageCountsOwnPublishedChangeRequest|TestValidPublishedReviewIDs' -count=1`
+  covers the personal-token echo of an own change request delivered twice by webhook and listed by sync-reviews (no
+  second feedback, no second pass, no credential-owner attribution), an earlier maintainer review still admitted, the
+  review stage during and after remediation, and the load-time bounds of `published_review_ids` (#68 D1).
 - `go test ./cmd/zenchron -run 'TestMerge|TestStaleApprovalCannotAuthorizeChangedCandidate|TestDispatchPreflightUsesMergeBoundIdentity|TestGitHubPullRequestMergeRequiresCurrentGovernedState|TestDelegatedMerge|TestOperatorMergeDeliversTheObjective' -count=1`
   covers:
   - merges through the integration identity only, with no engineering repository request, and the 503 with no merge
