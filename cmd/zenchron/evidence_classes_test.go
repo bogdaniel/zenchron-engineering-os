@@ -356,25 +356,82 @@ func TestCriterionEvidenceClassesClaimOnlyWhatWasExecuted(t *testing.T) {
 	}
 }
 
-// #1022, #907: a review by the producer's own agent profile is not independent evidence for the producer's criteria.
+// #1022, #907: a review by the producer's own agent profile is not independent evidence for the producer's criteria,
+// judged by the profile of the run that produced the reviewed commit, and its BLOCK still fails the criterion.
 func TestReviewByTheProducersProfileIsNotIndependentEvidence(t *testing.T) {
+	for _, row := range []struct {
+		name, verdict, kind, status string
+		rerun                       bool
+	}{
+		{"accept", acceptCandidate, evidenceSameProfileReview, "", false},
+		{"block", blockAPI, evidenceSameProfileReview, criterionFailed, false},
+		{"block after a rerun under another profile", blockAPI, evidenceSameProfileReview, criterionFailed, true},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			harness := newGraphHarness(t)
+			harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+				unitJSON("review-api", unitReview, harness.reviewer.ID, "api"), unitJSON("integrate", unitIntegrate, "", "review-api"),
+				unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+			api := harness.claimUnit("api")
+			harness.handOff(api, commit(1), "api")
+			harness.verdict(harness.claimUnit("review-api"), commit(1), row.verdict)
+			graph := harness.graph()
+			runs := harness.store.unitRuns(graph.ID)
+			review := runs[graph.unit("review-api").RunIDs[0]]
+			review.Profile = runs[api.ID].Profile
+			runs[review.ID] = review
+			if row.rerun {
+				// A later run of the producer, under the reviewer's own profile, produced nothing; the reviewed commit is
+				// still the first run's.
+				rerun := agentRun{ID: "rerun", Profile: &harness.reviewer}
+				runs[rerun.ID] = rerun
+				producer := graph.unit("api")
+				producer.RunIDs = append(producer.RunIDs, rerun.ID)
+			}
+			for _, criterion := range criteriaEvidence(graph, runs) {
+				if criterion.Unit != "api" {
+					continue
+				}
+				index := slices.IndexFunc(criterion.Evidence, func(item reportEvidence) bool { return strings.HasPrefix(item.Source, "review ") })
+				if index < 0 {
+					t.Fatalf("%s: no review evidence in %#v", criterion.Criterion, criterion.Evidence)
+				}
+				item := criterion.Evidence[index]
+				wantResult := strings.Fields(row.name)[0]
+				if item.Kind != row.kind || item.Result != wantResult || item.EvidenceClass != classUnverified {
+					t.Errorf("%s: review evidence = %#v, want kind %s with result %s", criterion.Criterion, item, row.kind, wantResult)
+				}
+				if row.status != "" && criterion.Status != row.status {
+					t.Errorf("%s: status = %s, want %s: a same-profile BLOCK must still fail the criterion", criterion.Criterion,
+						criterion.Status, row.status)
+				}
+			}
+		})
+	}
+}
+
+// #1022, #907: a reviewer whose profile matches only a later producer run, not the one that produced the reviewed
+// commit, is independent.
+func TestReviewIndependenceFollowsTheRunThatProducedTheCommit(t *testing.T) {
 	harness := newGraphHarness(t)
 	harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
 		unitJSON("review-api", unitReview, harness.reviewer.ID, "api"), unitJSON("integrate", unitIntegrate, "", "review-api"),
 		unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
-	api := harness.claimUnit("api")
-	harness.handOff(api, commit(1), "api")
-	harness.verdict(harness.claimUnit("review-api"), commit(1), acceptCandidate)
+	harness.handOff(harness.claimUnit("api"), commit(1), "api")
+	harness.verdict(harness.claimUnit("review-api"), commit(1), blockAPI)
 	graph := harness.graph()
 	runs := harness.store.unitRuns(graph.ID)
-	review := runs[graph.unit("review-api").RunIDs[0]]
-	review.Profile = runs[api.ID].Profile
-	runs[review.ID] = review
-	for _, criterion := range classedBuild(t, graph, runs).Criteria {
-		for _, item := range criterion.Evidence {
-			if criterion.Unit == "api" && item.Kind == evidenceIndependentReview && !strings.Contains(item.Result, "not independent") {
-				t.Fatalf("a review by the producer's own profile counted as independent: %#v", item)
-			}
+	rerun := agentRun{ID: "rerun", Profile: runs[graph.unit("review-api").RunIDs[0]].Profile}
+	runs[rerun.ID] = rerun
+	graph.unit("api").RunIDs = append(graph.unit("api").RunIDs, rerun.ID)
+	for _, criterion := range criteriaEvidence(graph, runs) {
+		if criterion.Unit != "api" {
+			continue
+		}
+		if !slices.ContainsFunc(criterion.Evidence, func(item reportEvidence) bool {
+			return item.Kind == evidenceIndependentReview && item.Result == "block"
+		}) || criterion.Status != criterionFailed {
+			t.Errorf("%s = %#v, want an independent block that fails it", criterion.Criterion, criterion)
 		}
 	}
 }
@@ -386,3 +443,4 @@ func TestReviewerCannotSupplyAnEvidenceClass(t *testing.T) {
 		t.Fatal("a finding carrying evidence_class was admitted")
 	}
 }
+

@@ -5,10 +5,12 @@ import (
 	"slices"
 )
 
-// Evidence kinds (#707), weakest first: what a provider says about its own work, Zenchron's own verification of the
-// commit, an independent reviewer's verdict on it, and a recorded browser check of it.
+// Evidence kinds (#707), weakest first: what a provider says about its own work, a verdict on the commit by the
+// profile of a run that produced it (#907, never independent), Zenchron's own verification of the commit, an
+// independent reviewer's verdict on it, and a recorded browser check of it.
 const (
 	evidenceProviderReported  = "provider_reported"
+	evidenceSameProfileReview = "same_profile_review"
 	evidenceZenchronVerified  = "zenchron_verified"
 	evidenceIndependentReview = "independent_review"
 	evidenceBrowser           = "browser"
@@ -96,12 +98,15 @@ func reviewsOf(graph workGraph, unit workUnit, commit string, runs map[string]ag
 			continue
 		}
 		if run, started := graph.current(&reviewer, runs); started && run.BaseCommit == commit {
-			result := reviewer.Verdict
-			// #1022, #907: a verdict by the producer's own agent profile is recorded but never counts as independent.
-			if produced, exists := graph.current(&unit, runs); exists && sameProfile(produced, run) {
-				result += " (not independent: the producer's own agent profile)"
+			kind := evidenceIndependentReview
+			// #1022, #907: a verdict by the profile of a run that produced the commit is recorded under its own kind, so
+			// it never counts as independent while a BLOCK still fails the criterion.
+			if slices.ContainsFunc(unit.RunIDs, func(id string) bool {
+				return runs[id].CommitSHA == commit && sameProfile(runs[id], run)
+			}) {
+				kind = evidenceSameProfileReview
 			}
-			evidence = append(evidence, reportEvidence{Kind: evidenceIndependentReview, Result: result,
+			evidence = append(evidence, reportEvidence{Kind: kind, Result: reviewer.Verdict,
 				Source: "review " + reviewer.Key + " (run " + run.ID + ")", By: reviewer.AgentName})
 		}
 	}
@@ -115,7 +120,8 @@ func criterionStatus(evidence []reportEvidence, browser bool) string {
 		return criterionFailed
 	}
 	independent := slices.ContainsFunc(evidence, func(item reportEvidence) bool {
-		return item.Kind != evidenceProviderReported && (item.Result == "passed" || item.Result == "accept")
+		return item.Kind != evidenceProviderReported && item.Kind != evidenceSameProfileReview &&
+			(item.Result == "passed" || item.Result == "accept")
 	})
 	switch {
 	case independent && (!browser || slices.ContainsFunc(evidence, func(item reportEvidence) bool { return item.Kind == evidenceBrowser })):
