@@ -574,9 +574,12 @@ func readReleaseTree(home, commit string) string {
 	return release.Tree
 }
 
+// maxStatusReasonBytes bounds a stored update or verification reason.
+const maxStatusReasonBytes = 500
+
 func boundedUpdateReason(reason string) string {
-	if len(reason) > 500 {
-		return strings.ToValidUTF8(reason[:500], "")
+	if len(reason) > maxStatusReasonBytes {
+		return strings.ToValidUTF8(reason[:maxStatusReasonBytes], "")
 	}
 	return reason
 }

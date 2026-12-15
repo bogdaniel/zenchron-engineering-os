@@ -355,7 +355,7 @@ func validStoredAgentRun(item agentRun) bool {
 		len(item.Result) <= workerapi.MaxResultSize && item.ResultAttempt >= 0 && item.ResultAttempt <= item.Attempts &&
 		validMergeInputs(item.Merge) && validMergeInputs(item.BuildOn) &&
 		(item.DeliveryRunID == "") == (item.DeliveryHead == "") && (item.DeliveryRunID == "" || validHexID(item.DeliveryRunID)) &&
-		validCommitSHA(item.DeliveryHead)
+		validCommitSHA(item.DeliveryHead) && validPostMerge(item.MergeAudit)
 }
 
 func validMergeInputs(inputs []workerapi.MergeInput) bool {
