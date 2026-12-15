@@ -158,13 +158,13 @@ func TestSelfUpdateEnvironmentRetainsManagedGitHubAppSettings(t *testing.T) {
 	}
 }
 
-func TestCopyManagedGitHubAppKeyRejectsOversizedAndSymlinkedSources(t *testing.T) {
+func TestReadManagedGitHubAppKeySourceRejectsOversizedAndSymlinkedSources(t *testing.T) {
 	home := t.TempDir()
 	oversized := filepath.Join(t.TempDir(), "oversized.pem")
 	if err := os.WriteFile(oversized, bytes.Repeat([]byte("x"), maxGitHubAppPrivateKeySize+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := copyManagedGitHubAppKey(home, oversized); err == nil || !strings.Contains(err.Error(), "size limit") {
+	if _, err := readManagedGitHubAppKeySource(home, oversized); err == nil || !strings.Contains(err.Error(), "size limit") {
 		t.Fatalf("oversized source was not rejected by the bounded read: %v", err)
 	}
 
@@ -172,7 +172,7 @@ func TestCopyManagedGitHubAppKeyRejectsOversizedAndSymlinkedSources(t *testing.T
 	if err := os.Chmod(shared, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := copyManagedGitHubAppKey(home, shared); err == nil || !strings.Contains(err.Error(), "private regular file") {
+	if _, err := readManagedGitHubAppKeySource(home, shared); err == nil || !strings.Contains(err.Error(), "private regular file") {
 		t.Fatalf("shared source key was not rejected: %v", err)
 	}
 
@@ -181,7 +181,7 @@ func TestCopyManagedGitHubAppKeyRejectsOversizedAndSymlinkedSources(t *testing.T
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := copyManagedGitHubAppKey(home, link); err == nil {
+	if _, err := readManagedGitHubAppKeySource(home, link); err == nil {
 		t.Fatal("symlinked source key was accepted")
 	}
 }
