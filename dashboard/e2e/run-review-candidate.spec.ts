@@ -100,7 +100,7 @@ test('commitless failure feedback carries attempt provenance without a diff', as
       project_id: 'fedcbafedcbafedcbafedcbafedcbafe', project_name: 'Nova Platform',
       worker_id: 'abcdefabcdefabcdefabcdefabcdefab', worker_name: 'Mac', branch: `zenchron/agent-run/${runID}`,
       base_branch: 'main', prompt: 'Diagnose the failed attempt', status: 'failed', attempts: 1,
-      diff_available: false, can_request_changes: true, review_comments: [],
+      diff_available: false, can_request_changes: false, can_request_attempt_remediation: true, review_comments: [],
       attempt_log: [{ attempt: 1, worker_id: 'abcdefabcdefabcdefabcdefabcdefab', execution_id: 'fedcbafedcbafedcbafedcbafedcbafe',
         started_at: new Date().toISOString(), status: 'failed',
         finished_at: new Date().toISOString(), source_baseline: firstCommit }],
@@ -119,4 +119,28 @@ test('commitless failure feedback carries attempt provenance without a diff', as
     comment: 'Retry with the configured provider.', feedback_type: 'attempt-remediation', attempt: 1,
     execution_id: 'fedcbafedcbafedcbafedcbafedcbafe', source_baseline: firstCommit,
   } }]);
+});
+
+test('commitless attempt feedback is disabled without its source baseline', async ({ page }) => {
+  const server = await serveRun(page);
+  await page.unroute('**/api/v1/agent-runs');
+  await page.route('**/api/v1/agent-runs', (route) => route.fulfill({ status: 200, contentType: 'application/json',
+    body: JSON.stringify([{
+      id: runID, agent_id: 'abcdefabcdefabcdefabcdefabcdefab', agent_name: 'Code Reviewer',
+      project_id: 'fedcbafedcbafedcbafedcbafedcbafe', project_name: 'Nova Platform',
+      worker_id: 'abcdefabcdefabcdefabcdefabcdefab', worker_name: 'Mac', branch: `zenchron/agent-run/${runID}`,
+      base_branch: 'main', prompt: 'Diagnose the failed attempt', status: 'failed', attempts: 1,
+      diff_available: false, can_request_changes: true, can_request_attempt_remediation: false, review_comments: [],
+      attempt_log: [{ attempt: 1, worker_id: 'abcdefabcdefabcdefabcdefabcdefab', execution_id: 'fedcbafedcbafedcbafedcbafedcbafe',
+        started_at: new Date().toISOString(), status: 'failed', finished_at: new Date().toISOString(), source_baseline: '' }],
+      created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    }]),
+  }));
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Reviews', exact: true }).click();
+  await page.getByRole('button', { name: 'Local branches' }).click();
+  await expect(page.getByRole('textbox', { name: 'Review comment' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Add comment' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Request changes' })).toBeDisabled();
+  expect(server.posts).toEqual([]);
 });

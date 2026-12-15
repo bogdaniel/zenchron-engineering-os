@@ -37,8 +37,7 @@ func validAgentRunComments(comments []agentRunComment) bool {
 			return false
 		}
 		if comment.FeedbackType != "" && (!validHexID(comment.RunID) || comment.Attempt < 1 ||
-			!validHexID(comment.ExecutionID) || !validCommitSHA(comment.SourceBaseline) ||
-			(comment.FeedbackType == "attempt-remediation") != comment.RequestChanges) {
+			!validHexID(comment.ExecutionID) || !validCommitSHA(comment.SourceBaseline) || comment.RequestChanges) {
 			return false
 		}
 	}
@@ -81,8 +80,9 @@ func (store *agentRunStore) canRequestAttemptRemediation(item agentRun) bool {
 		return false
 	}
 	attempt := item.AttemptLog[len(item.AttemptLog)-1]
-	if attempt.Attempt != item.Attempts || attempt.ExecutionID == "" || attempt.FinishedAt == nil ||
-		attempt.Status != "failed" || attempt.ResultCommitSHA != "" {
+	if attempt.Attempt != item.Attempts || !validHexID(attempt.ExecutionID) || attempt.SourceBaseline == "" ||
+		!validCommitSHA(attempt.SourceBaseline) || attempt.FinishedAt == nil || attempt.Status != "failed" ||
+		attempt.ResultCommitSHA != "" {
 		return false
 	}
 	return store.canDispatchChanges(item)
@@ -98,7 +98,18 @@ func (store *agentRunStore) canDispatchChanges(item agentRun) bool {
 }
 
 func reviewableAgentRun(item agentRun) bool {
-	return item.DiffAvailable && (item.Status == "succeeded" || item.Status == "failed" || item.Status == "cancelled")
+	if item.CommitSHA == "" || !item.DiffAvailable ||
+		(item.Status != "succeeded" && item.Status != "failed" && item.Status != "cancelled") {
+		return false
+	}
+	if item.DiffAttempt == 0 {
+		return true
+	}
+	if item.DiffAttempt > len(item.AttemptLog) {
+		return false
+	}
+	attempt := item.AttemptLog[item.DiffAttempt-1]
+	return attempt.Attempt == item.DiffAttempt && attempt.ResultCommitSHA == item.CommitSHA
 }
 
 func (store *agentRunStore) addComment(w http.ResponseWriter, r *http.Request) {
@@ -115,8 +126,8 @@ func (store *agentRunStore) reviewRun(w http.ResponseWriter, r *http.Request, re
 		http.Error(w, "agent run id is invalid", http.StatusBadRequest)
 		return
 	}
-	// #1107: the review names the candidate whose diff was viewed. The diff is keyed by attempt, and an attempt can
-	// replace the diff without committing, so the candidate is the commit (empty before any commit) at that attempt.
+	// Candidate reviews name a committed head and the diff attempt; commitless attempt feedback uses its separate typed
+	// provenance below and cannot approve or clear candidate findings.
 	var input struct {
 		Comment        string  `json:"comment"`
 		CommitSHA      *string `json:"commit_sha"`
@@ -140,7 +151,7 @@ func (store *agentRunStore) reviewRun(w http.ResponseWriter, r *http.Request, re
 			want = "attempt-remediation"
 		}
 		if input.FeedbackType != want || input.CommitSHA != nil || input.DiffAttempt != 0 || input.Attempt < 1 ||
-			!validHexID(input.ExecutionID) || !validCommitSHA(input.SourceBaseline) {
+			!validHexID(input.ExecutionID) || input.SourceBaseline == "" || !validCommitSHA(input.SourceBaseline) {
 			http.Error(w, "attempt feedback identity is invalid; reload the run and review the current attempt", http.StatusBadRequest)
 			return
 		}
@@ -183,7 +194,8 @@ type attemptReviewFeedback struct {
 }
 
 func (feedback attemptReviewFeedback) matches(runID string, item agentRun) bool {
-	if item.ID != runID || item.Status != "failed" || item.Attempts != feedback.Attempt ||
+	if feedback.SourceBaseline == "" || !validCommitSHA(feedback.SourceBaseline) || item.ID != runID ||
+		item.Status != "failed" || item.Attempts != feedback.Attempt ||
 		item.TerminationReason == workerapi.TerminationProviderUnavailable || len(item.AttemptLog) == 0 {
 		return false
 	}
@@ -236,8 +248,7 @@ func (store *agentRunStore) recordReview(
 	return updated, status, message
 }
 
-// reviewedCandidate is the run candidate a reviewer saw: a published head (attempt 0, any attempt), or a run's own
-// commit, empty before it committed, at the diff attempt that was displayed.
+// reviewedCandidate is the committed run candidate a reviewer saw, bound to the diff attempt that was displayed.
 type reviewedCandidate struct {
 	head    string
 	attempt int
@@ -252,7 +263,8 @@ func (candidate reviewedCandidate) matches(item agentRun) bool {
 func (store *agentRunStore) recordReviewLocked(
 	item *agentRun, access requestAccess, feedback *attemptReviewFeedback, comment string, requestChanges, requireQueue bool,
 ) (int, string) {
-	if feedback == nil && !reviewableAgentRun(*item) || feedback != nil && !feedback.matches(item.ID, *item) {
+	if feedback == nil && !reviewableAgentRun(*item) ||
+		feedback != nil && !feedback.matches(item.ID, *item) {
 		return http.StatusConflict, "only completed agent runs can be reviewed"
 	}
 	if requestChanges && item.Publishing {
@@ -261,15 +273,21 @@ func (store *agentRunStore) recordReviewLocked(
 	if len(item.ReviewComments) >= maxAgentRunComments {
 		return http.StatusConflict, "agent run review history is full"
 	}
-	canQueue := requestChanges && (store.canRequestChanges(*item) || feedback != nil && store.canRequestAttemptRemediation(*item)) &&
-		access.mayDispatchTo(item.WorkerID)
+	canQueue := false
+	if requestChanges && access.mayDispatchTo(item.WorkerID) {
+		if feedback == nil {
+			canQueue = store.canRequestChanges(*item)
+		} else if feedback.Type == "attempt-remediation" {
+			canQueue = store.canRequestAttemptRemediation(*item)
+		}
+	}
 	if requestChanges && !canQueue && requireQueue {
 		return http.StatusConflict, "agent run cannot accept another code-change pass"
 	}
 	if canQueue && item.GraphID != "" && store.graphPublicationAttemptActiveLocked(item.GraphID) {
 		return http.StatusConflict, "a reviewed WorkGraph candidate is being published; retry the change request afterward"
 	}
-	entry := agentRunComment{Body: comment, RequestChanges: requestChanges, CreatedAt: time.Now().UTC()}
+	entry := agentRunComment{Body: comment, RequestChanges: requestChanges && feedback == nil, CreatedAt: time.Now().UTC()}
 	if feedback != nil {
 		entry.FeedbackType, entry.RunID, entry.Attempt = feedback.Type, item.ID, feedback.Attempt
 		entry.ExecutionID, entry.SourceBaseline = feedback.ExecutionID, feedback.SourceBaseline

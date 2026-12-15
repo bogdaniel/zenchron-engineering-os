@@ -73,7 +73,8 @@ function previewRun(id: string, branch: string, prompt: string, ageMinutes: numb
     project_id: 'preview-project', project_name: 'Nova Platform', worker_id: 'preview-worker',
     worker_name: 'Cloud Runner', branch, prompt, output: 'Review completed', status: 'succeeded',
     attempts: 1, diff_attempt: 0, diff_available: true, diff_truncated: false,
-    pull_request_enabled: false, can_request_changes: false, cancel_requested: false,
+    pull_request_enabled: false, can_request_changes: false, can_request_attempt_remediation: false,
+    cancel_requested: false,
     review_comments: [], created_at: timestamp, updated_at: timestamp,
   };
 }
@@ -260,6 +261,7 @@ export function useMockAgents(): AgentsSource {
         branch: 'preview/simulated-run', prompt: 'SIMULATED · local preview run', output: 'Illustrative run only.',
         status: 'succeeded', attempts: 1, created_at: now, updated_at: now, diff_available: false,
         diff_attempt: 0, diff_truncated: false, pull_request_enabled: false, can_request_changes: false,
+        can_request_attempt_remediation: false,
         cancel_requested: false, review_comments: [],
       }, ...current]);
     },

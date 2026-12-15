@@ -91,6 +91,7 @@ func TestRunReviewRefusesAMovedAttemptOnTheSameCommit(t *testing.T) {
 		t.Fatalf("run did not keep C1 with a new diff attempt: %#v", before)
 	}
 	assertRunReviewRefused(t, harness, before, runReviewBody("Feedback on attempt 1.", testCommit, 1), http.StatusConflict)
+	assertRunReviewRefused(t, harness, before, runReviewBody("Candidate review on an uncommitted attempt.", testCommit, 2), http.StatusConflict)
 }
 
 func TestRunReviewAdmitsTheReviewedCandidate(t *testing.T) {
@@ -119,9 +120,10 @@ func TestRunReviewBindsACommitlessRunToItsAttempt(t *testing.T) {
 	}
 	before := harness.run(run.ID)
 	assertRunReviewRefused(t, harness, before, runReviewBody("Wrong commit.", testCommit, 1), http.StatusConflict)
-	response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/request-changes", runReviewBody("Retry.", "", 1))
-	if response.Code != http.StatusOK || harness.run(run.ID).Status != "queued" {
-		t.Fatalf("review of the commit-less attempt returned HTTP %d: %s", response.Code, response.Body.String())
+	assertRunReviewRefused(t, harness, before, runReviewBody("Retry without attempt provenance.", "", 1), http.StatusConflict)
+	unchanged := harness.run(run.ID)
+	if unchanged.Status != "failed" || unchanged.CommitSHA != "" || len(unchanged.ReviewComments) != 0 {
+		t.Fatalf("candidate review changed a commitless attempt: %#v", unchanged)
 	}
 }
 
@@ -165,6 +167,22 @@ func TestCommitlessAttemptFeedbackIsTypedAndAttemptBound(t *testing.T) {
 	if attemptA.SourceBaseline == "" || attemptA.ExecutionID == "" || attemptA.ResultCommitSHA != "" || attemptA.FinishedAt == nil {
 		t.Fatalf("attempt 1 provenance is incomplete: %#v", attemptA)
 	}
+	var listed []agentRun
+	listResponse := harness.call(http.MethodGet, "/api/v1/agent-runs", "")
+	if err := json.NewDecoder(listResponse.Body).Decode(&listed); err != nil || listResponse.Code != http.StatusOK ||
+		len(listed) != 1 || listed[0].CanRequestChanges || !listed[0].CanRemediateAttempt {
+		t.Fatalf("attempt remediation capability was conflated with candidate review: HTTP %d, %#v, %v",
+			listResponse.Code, listed, err)
+	}
+	for _, baseline := range []string{"", "not-a-commit"} {
+		invalidBaseline := attemptA
+		invalidBaseline.SourceBaseline = baseline
+		response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/comments",
+			attemptReviewBody("Invalid baseline.", "attempt-diagnostic", invalidBaseline))
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("attempt feedback with source baseline %q returned HTTP %d: %s", baseline, response.Code, response.Body.String())
+		}
+	}
 
 	diagnostic := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/comments",
 		attemptReviewBody("Provider exited before producing a patch.", "attempt-diagnostic", attemptA))
@@ -176,11 +194,23 @@ func TestCommitlessAttemptFeedbackIsTypedAndAttemptBound(t *testing.T) {
 		stored.ExecutionID != attemptA.ExecutionID || stored.SourceBaseline != attemptA.SourceBaseline || stored.RequestChanges {
 		t.Fatalf("attempt diagnostic lost its provenance: %#v", stored)
 	}
+	diagnosticAsRemediation := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/request-changes",
+		attemptReviewBody("Diagnostic cannot request a code change.", "attempt-diagnostic", attemptA))
+	if diagnosticAsRemediation.Code != http.StatusBadRequest || harness.run(run.ID).Status != "failed" ||
+		len(harness.run(run.ID).ReviewComments) != 1 {
+		t.Fatalf("diagnostic feedback changed candidate or run state: HTTP %d, %#v", diagnosticAsRemediation.Code, harness.run(run.ID))
+	}
 
 	remediation := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/request-changes",
 		attemptReviewBody("Retry after fixing the provider failure.", "attempt-remediation", attemptA))
 	if remediation.Code != http.StatusOK || harness.run(run.ID).Status != "queued" {
 		t.Fatalf("attempt remediation returned HTTP %d: %s", remediation.Code, remediation.Body.String())
+	}
+	queued := harness.run(run.ID)
+	remediationComment := queued.ReviewComments[len(queued.ReviewComments)-1]
+	if remediationComment.RequestChanges || remediationComment.FeedbackType != "attempt-remediation" ||
+		queued.CanRequestChanges || queued.CommitSHA != "" {
+		t.Fatalf("attempt remediation became candidate-level review state: %#v", queued)
 	}
 	if command := harness.claim(); command.Attempts != 2 {
 		t.Fatalf("follow-up claim = %#v", command)
@@ -216,5 +246,41 @@ func TestCommitlessAttemptFeedbackIsTypedAndAttemptBound(t *testing.T) {
 	if last.Attempt != 2 || last.ExecutionID != attemptB.ExecutionID || last.SourceBaseline != attemptB.SourceBaseline ||
 		last.FeedbackType != "attempt-diagnostic" || after.Status != "failed" || after.CommitSHA != "" {
 		t.Fatalf("attempt 2 feedback was not bound to its failed attempt: %#v", after)
+	}
+}
+
+func TestAttemptRemediationHistoryMigratesOffCandidateRequestFlag(t *testing.T) {
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	run := harness.createIssueRun()
+	harness.claim()
+	if _, status := harness.finish(run.ID,
+		`{"status":"failed","error":"provider failed","attempts":1,"base_commit":"`+testCommit+`"}`); status != http.StatusOK {
+		t.Fatalf("attempt finish returned HTTP %d", status)
+	}
+	attempt := harness.run(run.ID).AttemptLog[0]
+	response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/request-changes",
+		attemptReviewBody("Retry after fixing the provider failure.", "attempt-remediation", attempt))
+	if response.Code != http.StatusOK {
+		t.Fatalf("attempt remediation returned HTTP %d: %s", response.Code, response.Body.String())
+	}
+
+	harness.store.mu.Lock()
+	item := harness.store.items[run.ID]
+	item.ReviewComments[0].RequestChanges = true
+	harness.store.items[run.ID] = item
+	if err := harness.store.persistLocked(); err != nil {
+		harness.store.mu.Unlock()
+		t.Fatal(err)
+	}
+	harness.store.mu.Unlock()
+
+	reopened, err := openAgentRunStore(harness.path, harness.store.registry, harness.store.agents)
+	if err != nil {
+		t.Fatalf("reopen legacy attempt feedback: %v", err)
+	}
+	loaded, _ := reopened.get(run.ID)
+	if len(loaded.ReviewComments) != 1 || loaded.ReviewComments[0].FeedbackType != "attempt-remediation" ||
+		loaded.ReviewComments[0].RequestChanges {
+		t.Fatalf("legacy attempt feedback retained the candidate request flag: %#v", loaded.ReviewComments)
 	}
 }

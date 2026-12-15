@@ -54,6 +54,7 @@ type agentRun struct {
 	DiffAvailable             bool                       `json:"diff_available,omitempty"`
 	DiffTruncated             bool                       `json:"diff_truncated,omitempty"`
 	CanRequestChanges         bool                       `json:"can_request_changes,omitempty"`
+	CanRemediateAttempt       bool                       `json:"can_request_attempt_remediation,omitempty"`
 	PullRequestEnabled        bool                       `json:"pull_request_enabled,omitempty"`
 	PublishOnly               bool                       `json:"publish_only,omitempty"`
 	PullRequestURL            string                     `json:"pull_request_url,omitempty"`
@@ -305,6 +306,12 @@ func openAgentRunStore(path string, registry *workerRegistry, agents *agentProfi
 		return nil, fmt.Errorf("load agent runs: unsupported or invalid state")
 	}
 	for id, item := range state.Items {
+		// #1109: older attempt feedback reused the candidate-level request_changes bit; feedback_type is authoritative.
+		for index := range item.ReviewComments {
+			if item.ReviewComments[index].FeedbackType == "attempt-remediation" {
+				item.ReviewComments[index].RequestChanges = false
+			}
+		}
 		if id != item.ID || !validStoredAgentRun(item) {
 			return nil, fmt.Errorf("load agent runs: invalid record %q", id)
 		}
@@ -457,6 +464,7 @@ func (store *agentRunStore) list(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		item.CanRequestChanges = store.canRequestChanges(item)
+		item.CanRemediateAttempt = store.canRequestAttemptRemediation(item)
 		items = append(items, publicAgentRun(item))
 	}
 	store.mu.Unlock()

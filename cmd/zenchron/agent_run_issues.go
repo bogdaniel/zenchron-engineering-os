@@ -268,6 +268,7 @@ func (store *agentRunStore) syncReviews(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	item.CanRequestChanges = store.canRequestChanges(item)
+	item.CanRemediateAttempt = store.canRequestAttemptRemediation(item)
 	writeJSON(w, http.StatusOK, struct {
 		Imported int      `json:"imported"`
 		Run      agentRun `json:"run"`
