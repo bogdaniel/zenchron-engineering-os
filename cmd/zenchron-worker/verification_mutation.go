@@ -39,7 +39,7 @@ type mutationGuard struct {
 	enter func(phase string)
 }
 
-// mutationSite is one if condition on a changed line of the candidate.
+// mutationSite is one if condition whose source overlaps a changed line of the candidate.
 type mutationSite struct {
 	file       string
 	line       int
@@ -149,7 +149,7 @@ func (guard *mutationGuard) outcome(mutants []workerapi.GuardMutant, sites int, 
 		"rest ran out of time.", killed, sites), mutants)
 }
 
-// sites are the if conditions that start on a changed line of a changed, regular, non-test, non-generated Go file of
+// sites are the if conditions that overlap a changed line of a regular, non-test, non-generated Go file of
 // the candidate whose path a record can carry: sites in files a risk domain names first, guards that only test err
 // last. A site file whose bytes on disk are no longer the commit's is returned as rewritten, with no sites.
 func (guard *mutationGuard) sites(ctx context.Context, worktree string) ([]mutationSite, string, error) {
@@ -242,7 +242,9 @@ func ifSites(name string, source []byte, hunks []lineRange, risky bool) []mutati
 			return true
 		}
 		start, end := files.Position(statement.Cond.Pos()), files.Position(statement.Cond.End())
-		if slices.ContainsFunc(hunks, func(hunk lineRange) bool { return hunk.first <= start.Line && start.Line <= hunk.last }) {
+		if slices.ContainsFunc(hunks, func(hunk lineRange) bool {
+			return hunk.first <= end.Line && start.Line <= hunk.last
+		}) {
 			sites = append(sites, mutationSite{file: name, line: start.Line, start: start.Offset, end: end.Offset,
 				source: source, risky: risky, errorCheck: comparesErrorWithNil(statement.Cond)})
 		}
