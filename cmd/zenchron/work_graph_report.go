@@ -42,6 +42,8 @@ type deliveryReport struct {
 	Criteria []reportCriterion `json:"criteria"`
 	// Regressions are the product's delivered criteria the integrated candidate must still meet (#734).
 	Regressions []reportRegression `json:"regressions"`
+	// FindingEvidence is every finding with its evidence class, severity and blocking kept apart (#1022).
+	FindingEvidence []reportFinding `json:"finding_evidence"`
 }
 
 type reportPublicationAuthority struct {
@@ -237,6 +239,7 @@ type reportExecution struct {
 	BaseCommit      string    `json:"base_commit_sha,omitempty"`
 	CandidateTree   string    `json:"candidate_tree_sha,omitempty"`
 	ReviewVerdict   string    `json:"review_verdict,omitempty"`
+	ReviewOutcome   string    `json:"review_outcome,omitempty"`
 	Publication     string    `json:"publication,omitempty"`
 	PullRequestURL  string    `json:"pull_request_url,omitempty"`
 	FailureRecorded bool      `json:"failure_recorded,omitempty"`
@@ -352,7 +355,7 @@ func buildDeliveryReport(graph workGraph, runs map[string]agentRun, plan *object
 		unitAttempts := unitAttemptLog(unit, runs)
 		attempts = append(attempts, unitAttempts...)
 		summary := summarizeUnit(unit, runs)
-		summary.Executions = summarizeExecutions(unit, runs)
+		summary.Executions = summarizeExecutions(graph, unit, runs)
 		if unit.Kind == unitIntegrate && hasCandidateTree(unit, runs) {
 			report.UnknownEvidence = slices.DeleteFunc(report.UnknownEvidence, func(evidence string) bool {
 				return evidence == "candidate_tree_sha"
@@ -446,6 +449,7 @@ func buildDeliveryReport(graph workGraph, runs map[string]agentRun, plan *object
 	measured.sumStages(graph, runs)
 	slices.Sort(measured.Unknown)
 	report.Criteria = criteriaEvidence(graph, runs)
+	report.FindingEvidence = findingEvidence(graph, runs)
 	return report
 }
 
@@ -474,7 +478,7 @@ func everyDecisionResolved(messages []graphMessage) bool {
 	return true
 }
 
-func summarizeExecutions(unit workUnit, runs map[string]agentRun) []reportExecution {
+func summarizeExecutions(graph workGraph, unit workUnit, runs map[string]agentRun) []reportExecution {
 	executions := make([]reportExecution, 0, len(unit.RunIDs))
 	for _, id := range unit.RunIDs {
 		run, exists := runs[id]
@@ -499,8 +503,12 @@ func summarizeExecutions(unit workUnit, runs map[string]agentRun) []reportExecut
 				execution.PersonaID, execution.PersonaName, execution.PersonaVersion = persona.ID, persona.Name, persona.Version
 			}
 		}
-		if result, err := parseUnitResult(run.Result); err == nil && result.Review != nil {
-			execution.ReviewVerdict = result.Review.Verdict
+		if unit.Kind == unitReview {
+			// #1022: only an admissible verdict is reported as one; a failure is named by its outcome instead.
+			execution.ReviewOutcome = graph.reviewOutcome(run)
+			if slices.Contains([]string{"accept", "block", reviewUnable}, execution.ReviewOutcome) {
+				execution.ReviewVerdict = execution.ReviewOutcome
+			}
 		}
 		executions = append(executions, execution)
 	}

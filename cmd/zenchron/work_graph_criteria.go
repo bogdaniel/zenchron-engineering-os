@@ -37,6 +37,8 @@ type reportEvidence struct {
 	Result string `json:"result"`
 	Source string `json:"source"`
 	By     string `json:"by,omitempty"`
+	// EvidenceClass is what the item establishes about the criterion (#1022), derived by criterionEvidenceClass.
+	EvidenceClass string `json:"evidence_class"`
 }
 
 // criteriaEvidence states, for every acceptance criterion of every unit, which evidence of which kind exists for the
@@ -74,6 +76,9 @@ func criteriaEvidence(graph workGraph, runs map[string]agentRun) []reportCriteri
 				entry.Evidence = browserEvidence(unit, commit, runs)
 			}
 			entry.Status = criterionStatus(entry.Evidence, browser)
+			for index := range entry.Evidence {
+				entry.Evidence[index].EvidenceClass = criterionEvidenceClass(entry.Evidence[index])
+			}
 			criteria = append(criteria, entry)
 		}
 	}
@@ -91,7 +96,12 @@ func reviewsOf(graph workGraph, unit workUnit, commit string, runs map[string]ag
 			continue
 		}
 		if run, started := graph.current(&reviewer, runs); started && run.BaseCommit == commit {
-			evidence = append(evidence, reportEvidence{Kind: evidenceIndependentReview, Result: reviewer.Verdict,
+			result := reviewer.Verdict
+			// #1022, #907: a verdict by the producer's own agent profile is recorded but never counts as independent.
+			if produced, exists := graph.current(&unit, runs); exists && sameProfile(produced, run) {
+				result += " (not independent: the producer's own agent profile)"
+			}
+			evidence = append(evidence, reportEvidence{Kind: evidenceIndependentReview, Result: result,
 				Source: "review " + reviewer.Key + " (run " + run.ID + ")", By: reviewer.AgentName})
 		}
 	}
@@ -139,4 +149,9 @@ func browserEvidence(unit workUnit, commit string, runs map[string]agentRun) []r
 		}
 	}
 	return evidence
+}
+
+// sameProfile reports whether two runs ran under the same agent profile.
+func sameProfile(first, second agentRun) bool {
+	return first.Profile != nil && second.Profile != nil && first.Profile.ID != "" && first.Profile.ID == second.Profile.ID
 }
