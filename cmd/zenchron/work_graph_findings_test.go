@@ -96,3 +96,35 @@ func TestReviewedCandidateAwaitsPublicationAsItsOwnState(t *testing.T) {
 		t.Fatalf("integrate unit = %s: %s", unit.State, unit.Reason)
 	}
 }
+
+func TestFindingObligationProblemFailsClosedWhenGraphIsUnavailable(t *testing.T) {
+	store := newWorkGraphStore(nil, nil, nil, nil)
+	unknown := agentRun{GraphID: strings.Repeat("a", 32)}
+	if problem := store.findingObligationProblem(unknown, commit(5)); problem == "" {
+		t.Fatal("an unknown graph made finding obligations appear resolved")
+	}
+	if problem := store.findingObligationProblem(agentRun{}, commit(5)); problem != "" {
+		t.Fatalf("a run outside WorkGraph has finding obligation problem %q", problem)
+	}
+
+	store.archived[unknown.GraphID] = archivedGraph{}
+	store.archiveDir = t.TempDir()
+	if problem := store.findingObligationProblem(unknown, commit(5)); problem == "" {
+		t.Fatal("an unreadable archived graph made finding obligations appear resolved")
+	}
+}
+
+func TestFindingObligationProblemReadsArchivedGraph(t *testing.T) {
+	graph := &workGraph{ID: strings.Repeat("b", 32), Messages: []graphMessage{{
+		Type: messageFinding, ID: "review-1", Lineage: "review-1", From: "operator", To: []string{"api"},
+	}}}
+	store := newWorkGraphStore(nil, nil, nil, nil)
+	store.archived[graph.ID] = graph.archiveEntry()
+	store.archive = map[string]any{}
+	store.archive[graph.ID+".json"] = graph
+
+	problem := store.findingObligationProblem(agentRun{GraphID: graph.ID}, commit(5))
+	if !strings.Contains(problem, "review-1") {
+		t.Fatalf("archived finding obligation problem = %q, want it to name review-1", problem)
+	}
+}

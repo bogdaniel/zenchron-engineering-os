@@ -172,14 +172,19 @@ func (graph *workGraph) findingObligationProblem(run agentRun, candidate string)
 		shortCommit(candidate))
 }
 
-// findingObligationProblem is the graph's findingObligationProblem for run, under the graph lock; a run outside a live
-// graph has none here, and the publication binding refuses it anyway.
+// findingObligationProblem is the graph's findingObligationProblem for run, under the graph lock.
 func (store *workGraphStore) findingObligationProblem(run agentRun, candidate string) string {
+	if run.GraphID == "" {
+		return ""
+	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	graph := store.graphs[run.GraphID]
+	graph, _, err := store.graphLocked(run.GraphID)
+	if err != nil {
+		return "Finding obligation state is unavailable; this candidate is blocked."
+	}
 	if graph == nil {
-		return ""
+		return "Finding obligation state is unknown; this candidate is blocked."
 	}
 	return graph.findingObligationProblem(run, candidate)
 }
