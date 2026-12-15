@@ -85,23 +85,50 @@ func (client gitHubClient) trustedMain(ctx context.Context, repository string) (
 		!commit.Commit.Verification.Verified {
 		return updater.Candidate{}, errors.New("GitHub cannot verify the exact main commit, tree and signature")
 	}
+	checks, err := client.requiredChecksFor(ctx, base, "main", branch.Protected)
+	if err != nil {
+		return updater.Candidate{}, err
+	}
+	if err := client.verifyRequiredChecks(ctx, base, candidate.Commit, checks); err != nil {
+		return updater.Candidate{}, err
+	}
+	var pulls []struct {
+		MergedAt *string `json:"merged_at"`
+		Base     struct {
+			Ref string `json:"ref"`
+		} `json:"base"`
+	}
+	if err := client.getJSON(ctx, base+"/commits/"+candidate.Commit+"/pulls", &pulls); err != nil {
+		return updater.Candidate{}, fmt.Errorf("verify merged pull request for main: %w", err)
+	}
+	for _, pull := range pulls {
+		if pull.MergedAt != nil && pull.Base.Ref == "main" {
+			return candidate, nil
+		}
+	}
+	return updater.Candidate{}, errors.New("trusted main revision is not associated with a merged PR targeting main")
+}
+
+// requiredChecksFor reads the status checks that rulesets and classic protection require on branch. protected is
+// GitHub's protected flag for the branch, so an unreadable classic record is reported instead of read as "none".
+func (client gitHubClient) requiredChecksFor(ctx context.Context, base, branch string, protected bool) (requiredChecks, error) {
 	var rules branchRules
 	for page := 1; page <= githubUpdateMaxPages; page++ {
 		var pageRules branchRules
 		query := url.Values{"per_page": {strconv.Itoa(githubUpdatePageSize)}, "page": {strconv.Itoa(page)}}
-		rulesErr := client.getJSONQuery(ctx, base+"/rules/branches/main", query, &pageRules)
+		rulesErr := client.getJSONQuery(ctx, base+"/rules/branches/"+branch, query, &pageRules)
 		if rulesErr != nil {
 			if page == 1 && githubNotFound(rulesErr) {
 				break
 			}
-			return updater.Candidate{}, fmt.Errorf("verify main rulesets: %w", rulesErr)
+			return requiredChecks{}, fmt.Errorf("verify %s rulesets: %w", branch, rulesErr)
 		}
 		rules = append(rules, pageRules...)
 		if len(pageRules) < githubUpdatePageSize {
 			break
 		}
 		if page == githubUpdateMaxPages {
-			return updater.Candidate{}, errors.New("main branch rules exceeded the bounded pagination limit")
+			return requiredChecks{}, fmt.Errorf("%s branch rules exceeded the bounded pagination limit", branch)
 		}
 	}
 	checks := requiredChecks{}
@@ -121,34 +148,17 @@ func (client gitHubClient) trustedMain(ctx context.Context, repository string) (
 	var protection struct {
 		Required requiredChecks `json:"required_status_checks"`
 	}
-	protectionErr := client.getJSON(ctx, base+"/branches/main/protection", &protection)
+	protectionErr := client.getJSON(ctx, base+"/branches/"+branch+"/protection", &protection)
 	if protectionErr != nil && !githubNotFound(protectionErr) {
-		return updater.Candidate{}, fmt.Errorf("verify main branch protection: %w", protectionErr)
+		return requiredChecks{}, fmt.Errorf("verify %s branch protection: %w", branch, protectionErr)
 	}
 	// Ruleset-only protection has no classic record (404); its required checks were read above.
-	if protectionErr != nil && branch.Protected && len(checks.Checks) == 0 {
-		return updater.Candidate{}, errors.New("main is protected but its branch-protection checks are unreadable; grant the GitHub App Administration: read permission")
+	if protectionErr != nil && protected && len(checks.Checks) == 0 {
+		return requiredChecks{}, fmt.Errorf("%s is protected but its branch-protection checks are unreadable; grant the GitHub App Administration: read permission", branch)
 	}
 	checks.Contexts = append(checks.Contexts, protection.Required.Contexts...)
 	checks.Checks = append(checks.Checks, protection.Required.Checks...)
-	if err := client.verifyRequiredChecks(ctx, base, candidate.Commit, checks); err != nil {
-		return updater.Candidate{}, err
-	}
-	var pulls []struct {
-		MergedAt *string `json:"merged_at"`
-		Base     struct {
-			Ref string `json:"ref"`
-		} `json:"base"`
-	}
-	if err := client.getJSON(ctx, base+"/commits/"+candidate.Commit+"/pulls", &pulls); err != nil {
-		return updater.Candidate{}, fmt.Errorf("verify merged pull request for main: %w", err)
-	}
-	for _, pull := range pulls {
-		if pull.MergedAt != nil && pull.Base.Ref == "main" {
-			return candidate, nil
-		}
-	}
-	return updater.Candidate{}, errors.New("trusted main revision is not associated with a merged PR targeting main")
+	return checks, nil
 }
 
 func verifyCurrentTrustedCandidate(ctx context.Context, client gitHubClient, candidate updater.Candidate) error {
