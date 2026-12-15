@@ -163,3 +163,20 @@ func TestFinishRecordsRiskVerificationForItsCommit(t *testing.T) {
 		t.Fatalf("stored risk verification = %+v", run.RiskVerification)
 	}
 }
+
+// #1024: a policy PUT from a client that predates mutation_guard keeps the saved mode instead of relaxing it to off.
+func TestVerificationPolicyPutWithoutMutationGuardKeepsIt(t *testing.T) {
+	harness := newGraphHarness(t)
+	put := func(body string) int { return harness.call(http.MethodPut, "/api/v1/verification-settings", body).Code }
+	if code := put(`{"expected_revision":0,"vm_enabled":true,"default_preference":"auto","mutation_guard":"required"}`); code != http.StatusOK {
+		t.Fatalf("save required = %d", code)
+	}
+	if code := put(`{"expected_revision":1,"vm_enabled":false,"default_preference":"auto"}`); code != http.StatusOK {
+		t.Fatalf("save without the mode = %d", code)
+	}
+	settings := harness.store.verificationPolicy().current()
+	if settings.MutationGuard != workerapi.MutationGuardRequired || settings.VMEnabled ||
+		!strings.Contains(settings.History[len(settings.History)-1].Summary, "mutation guard required") {
+		t.Fatalf("policy = %#v, want required kept", settings)
+	}
+}

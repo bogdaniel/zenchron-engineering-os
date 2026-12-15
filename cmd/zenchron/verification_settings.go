@@ -263,13 +263,17 @@ func (store *verificationSettingsStore) put(w http.ResponseWriter, r *http.Reque
 		DefaultPreference string            `json:"default_preference"`
 		Repositories      map[string]string `json:"repositories"`
 		Products          map[string]string `json:"products"`
-		MutationGuard     string            `json:"mutation_guard"`
+		// MutationGuard absent, as from a client older than the field, keeps the saved mode rather than relaxing it.
+		MutationGuard *string `json:"mutation_guard"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
 	}
 	next := verificationSettings{VMEnabled: input.VMEnabled, DefaultPreference: input.DefaultPreference,
-		Repositories: map[string]string{}, Products: map[string]string{}, MutationGuard: input.MutationGuard}
+		Repositories: map[string]string{}, Products: map[string]string{}}
+	if input.MutationGuard != nil {
+		next.MutationGuard = *input.MutationGuard
+	}
 	for id, preference := range input.Products {
 		if preference != verificationInherit {
 			next.Products[id] = preference
@@ -294,6 +298,9 @@ func (store *verificationSettingsStore) put(w http.ResponseWriter, r *http.Reque
 		http.Error(w, fmt.Sprintf("the verification policy changed; reload revision %d", store.settings.Revision),
 			http.StatusConflict)
 		return
+	}
+	if input.MutationGuard == nil {
+		next.MutationGuard = store.settings.MutationGuard
 	}
 	by := cmp.Or(accessFor(r).user, localOperator)
 	next.Revision, next.UpdatedBy, next.UpdatedAt = store.settings.Revision+1, by, time.Now().UTC()
