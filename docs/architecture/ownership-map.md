@@ -39,15 +39,15 @@ heading and refers to this map as the canonical registry. Where the two differ, 
 
 ## Portable assurance semantics (Chronwarden)
 
-Owner direction of 2026-12-15, mapped in Chronwarden ADR 0002 (proposed, bogdaniel/chronwarden#23). Chronwarden
+Owner direction of 2026-12-15, mapped in Chronwarden ADR 0002 (proposed in bogdaniel/chronwarden#66 for issue #23, not yet merged). Chronwarden
 (`bogdaniel/chronwarden`) is the semantic owner of the portable capabilities below: pure decisions over facts the OS
 has already admitted, exchanged over the versioned `chronwarden/1` subprocess protocol. It evaluates supplied,
 versioned assurance obligations and never grants organizational authority. The OS is the host owner of persistence,
 authenticated evidence admission, protected execution, organizational policy compilation and authorization,
 enforcement, GitHub side effects, and dashboard rendering of admitted results.
 
-Today Chronwarden has only `ReviewSubject` validation, `Classification`, `EvidenceKind` and the `decide`
-reconciliation; every issue marked planned below is unbuilt. No OS entry point calls Chronwarden yet: the Go host
+Today Chronwarden has only `ReviewSubject` validation, `Classification`, `EvidenceKind`, the `decide`
+reconciliation and the `chronwarden/1` protocol with its version handshake; every issue marked planned below is unbuilt. No OS entry point calls Chronwarden yet: the Go host
 client is draft PR #1053, and the pinned binary and call sites are #1038. Issue numbers below are in
 `bogdaniel/chronwarden`.
 
