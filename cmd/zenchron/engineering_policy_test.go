@@ -63,3 +63,31 @@ func TestEngineeringPolicyObligationsFailPlansClosed(t *testing.T) {
 		t.Fatalf("planner guidance = %q", guidance)
 	}
 }
+
+// #1014: under an access policy, only the policy's last editor or an administrator may save a new version. Without an
+// access policy the check is open (requestAccess.owns), which docs/architecture/adr-action-scoped-autonomy.md records.
+func TestEngineeringPolicyEditRefusesAnotherUserUnderAccessPolicy(t *testing.T) {
+	harness := newGraphHarness(t)
+	productID := strings.Repeat("d", 32)
+	repository := "github.com/acme/platform"
+	harness.store.graphs.objectives.products.items[productID] = product{ID: productID, Name: "Shop",
+		RepositoryIDs: []string{testProjectID}, AccessRepositories: map[string]string{testProjectID: repository},
+		CreatedAt: harness.profile.UpdatedAt, UpdatedAt: harness.profile.UpdatedAt}
+	policy := &accessFile{Users: map[string][]string{"alice": {repository}, "bob": {repository}}}
+	as := func(user string) requestAccess {
+		return requestAccess{enforced: true, user: user, repositories: policy.Users[user], policy: policy}
+	}
+	policyPath := "/api/v1/products/" + productID + "/engineering-policy"
+	if code := harness.callAs(as("alice"), http.MethodPut, policyPath, `{"min_reviews":1}`).Code; code != http.StatusOK {
+		t.Fatalf("first save by alice = HTTP %d", code)
+	}
+	if code := harness.callAs(as("bob"), http.MethodPut, policyPath, `{"min_reviews":0}`).Code; code != http.StatusForbidden {
+		t.Fatalf("save by bob over alice's policy = HTTP %d, want 403", code)
+	}
+	if current := harness.store.agents.policies[productID]; current.Version != 1 || current.UpdatedBy != "alice" {
+		t.Fatalf("policy after the refused save = v%d by %q", current.Version, current.UpdatedBy)
+	}
+	if code := harness.callAs(as("alice"), http.MethodPut, policyPath, `{"min_reviews":2}`).Code; code != http.StatusOK {
+		t.Fatalf("second save by alice = HTTP %d", code)
+	}
+}
