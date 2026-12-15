@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -42,19 +45,57 @@ type gitHubActionAudit struct {
 
 // appendGitHubActionAudit appends one record through the access audit's writer, which truncates a partial line.
 func (registry *workerRegistry) appendGitHubActionAudit(record gitHubActionAudit) error {
+	return registry.appendGitHubActionAuditWith(record, func(path string) (auditLogFile, error) {
+		return os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	})
+}
+
+func (registry *workerRegistry) appendGitHubActionAuditWith(
+	record gitHubActionAudit, open func(string) (auditLogFile, error),
+) error {
+	registry.actionAuditMu.Lock()
+	defer registry.actionAuditMu.Unlock()
 	if registry.actionAuditPath == "" {
 		return errors.New("the GitHub action audit has no file")
+	}
+	if err := cutUnterminatedRecord(registry.actionAuditPath); err != nil {
+		return err
 	}
 	record.Time = time.Now().UTC()
 	line, err := json.Marshal(record)
 	if err != nil {
 		return err
 	}
-	file, err := os.OpenFile(registry.actionAuditPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	file, err := open(registry.actionAuditPath)
 	if err != nil {
 		return err
 	}
 	return appendAuditEntry(file, registry.actionAuditPath, append(line, '\n'))
+}
+
+// cutUnterminatedRecord removes a record a crash left without its newline; it was never followed by a GitHub action.
+func cutUnterminatedRecord(path string) error {
+	file, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || info.Size() == 0 {
+		return err
+	}
+	last := make([]byte, 1)
+	if _, err := file.ReadAt(last, info.Size()-1); err != nil || last[0] == '\n' {
+		return err
+	}
+	contents, err := io.ReadAll(file)
+	if err != nil {
+		return err
+	}
+	return os.Truncate(path, int64(bytes.LastIndexByte(contents, '\n')+1))
 }
 
 // gitHubActionActor names the identity an action was performed as, in an API answer.

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"mime"
 	"net/http"
@@ -182,8 +183,20 @@ func (registry *workerRegistry) reviewedRun(owner, repository string, number int
 func (registry *workerRegistry) reviewConflict(
 	ctx context.Context, review *reviewPublication, actor string, pull gitHubPullRequest, run *agentRun,
 ) (int, string) {
-	if review.event == "APPROVE" && run != nil && producedBy(*run, review.head, review.operator) {
-		return http.StatusConflict, "you started or authorized publication of this candidate; another person must approve it"
+	if review.event == "APPROVE" {
+		if strings.EqualFold(review.operator, pull.User.Login) {
+			return http.StatusConflict, "you authored this pull request; another person must approve it"
+		}
+		if run != nil && producedBy(*run, review.head, review.operator) {
+			return http.StatusConflict, "you started or authorized publication of this candidate; another person must approve it"
+		}
+		produced, err := registry.workGraphProducedBy(review.owner, review.repository, pull.Number, review.head, review.operator)
+		if err != nil {
+			return http.StatusServiceUnavailable, "WorkGraph producer lineage is unavailable; another person must approve it"
+		}
+		if produced {
+			return http.StatusConflict, "you started or authorized publication of this WorkGraph candidate; another person must approve it"
+		}
 	}
 	if review.binding.legacy() {
 		return 0, ""
@@ -203,6 +216,66 @@ func (registry *workerRegistry) reviewConflict(
 		return http.StatusConflict, "the review and engineering GitHub identities are the same account; review was not submitted"
 	}
 	return 0, ""
+}
+
+// workGraphProducedBy checks the producer and integration runs of a WorkGraph that published this exact pull request.
+// The graph lock precedes its run-store lock, matching the documented lock order.
+func (registry *workerRegistry) workGraphProducedBy(owner, repository string, number int, head, operator string) (bool, error) {
+	if registry.runs == nil || registry.runs.graphs == nil {
+		return false, nil
+	}
+	graphs := registry.runs.graphs
+	graphs.mu.Lock()
+	defer graphs.mu.Unlock()
+
+	matches, err := graphs.graphsLocked(func(entry archivedGraph) bool {
+		if !sameRepository(entry.Repository, "github.com/"+owner+"/"+repository) {
+			return false
+		}
+		return slices.ContainsFunc(entry.PullRequestURLs, func(value string) bool {
+			foundNumber, ok := reportPullRequestNumber(value, owner, repository)
+			return ok && foundNumber == number
+		})
+	})
+	if err != nil {
+		return false, err
+	}
+	for _, graph := range matches {
+		if !slices.ContainsFunc(graph.Units, func(unit workUnit) bool {
+			if unit.Kind != unitIntegrate || unit.Candidate != head {
+				return false
+			}
+			foundNumber, ok := reportPullRequestNumber(unit.PullRequestURL, owner, repository)
+			return ok && foundNumber == number
+		}) {
+			continue
+		}
+		if graph.CreatedBy == "" {
+			return false, fmt.Errorf("WorkGraph %s has no attributable creator", graph.ID)
+		}
+		if strings.EqualFold(graph.CreatedBy, operator) {
+			return true, nil
+		}
+		runs := registry.runs.unitRuns(graph.ID)
+		for _, unit := range graph.Units {
+			if unit.Kind != unitProduce && unit.Kind != unitIntegrate {
+				continue
+			}
+			if len(unit.RunIDs) == 0 {
+				return false, fmt.Errorf("WorkGraph %s unit %s has no run lineage", graph.ID, unit.Key)
+			}
+			for _, runID := range unit.RunIDs {
+				run, found := runs[runID]
+				if !found {
+					return false, fmt.Errorf("WorkGraph %s unit %s run %s is unavailable", graph.ID, unit.Key, runID)
+				}
+				if producedBy(run, head, operator) {
+					return true, nil
+				}
+			}
+		}
+	}
+	return false, nil
 }
 
 // producedBy reports whether operator started run or authorized publishing its candidate head.

@@ -276,6 +276,91 @@ func TestReviewPublicationRefusesSelfAuthoredPullRequest(t *testing.T) {
 	}
 }
 
+func TestReviewPublicationRefusesUnlinkedAuthorApproval(t *testing.T) {
+	engineering, review := newEngineering(), newReviewApp()
+	review.author = "maya"
+	registry := reviewIdentityRegistry(t, engineering, review)
+
+	response := publishReview(t, registry, "maya", "APPROVE")
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "you authored this pull request") {
+		t.Fatalf("author approval = %d %s", response.Code, response.Body.String())
+	}
+	if len(review.reviews) != 0 {
+		t.Fatalf("author approval was published: %#v", review.reviews)
+	}
+}
+
+func TestReviewPublicationRefusesWorkGraphProducerApprovalWithoutDirectRun(t *testing.T) {
+	for name, producer := range map[string]agentRun{
+		"producer started by operator": {ID: "producer", GraphID: "graph", CreatedBy: "maya"},
+		"producer publication authorized by operator": {ID: "producer", GraphID: "graph", CreatedBy: "owner",
+			PublicationAuthorizations: []publicationAuthorization{{CommitSHA: testPullRequestHead, By: "maya"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			engineering, review := newEngineering(), newReviewApp()
+			registry := reviewIdentityRegistry(t, engineering, review)
+			integration := agentRun{ID: "integrate", GraphID: "graph", CreatedBy: "owner"}
+			runs := &agentRunStore{items: map[string]agentRun{"producer": producer, "integrate": integration}}
+			graphs := newWorkGraphStore(runs, nil, nil, nil)
+			graphs.graphs["graph"] = &workGraph{ID: "graph", Repository: "github.com/acme/platform", CreatedBy: "owner",
+				Units: []workUnit{
+					{planUnit: planUnit{Key: "source", Kind: unitProduce}, RunIDs: []string{"producer"}},
+					{planUnit: planUnit{Key: "integrate", Kind: unitIntegrate}, Candidate: testPullRequestHead,
+						RunIDs:         []string{"integrate"},
+						PullRequestURL: "https://github.com/acme/platform/pull/23"},
+				}}
+			runs.graphs, registry.runs = graphs, runs
+
+			response := publishReview(t, registry, "maya", "APPROVE")
+			if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "another person must approve") {
+				t.Fatalf("WorkGraph producer approval = %d %s", response.Code, response.Body.String())
+			}
+			if len(review.reviews) != 0 {
+				t.Fatalf("WorkGraph producer approval was published: %#v", review.reviews)
+			}
+		})
+	}
+}
+
+func TestWorkGraphProducedByUsesProducerAndExactPublicationLineage(t *testing.T) {
+	for name, test := range map[string]struct {
+		operator  string
+		producer  agentRun
+		candidate string
+		want      bool
+	}{
+		"producer run creator": {operator: "maya", producer: agentRun{CreatedBy: "maya"}, candidate: testPullRequestHead, want: true},
+		"exact candidate authorization": {operator: "grace", producer: agentRun{PublicationAuthorizations: []publicationAuthorization{
+			{CommitSHA: testPullRequestHead, By: "grace"},
+		}}, candidate: testPullRequestHead, want: true},
+		"different candidate authorization": {operator: "grace", producer: agentRun{PublicationAuthorizations: []publicationAuthorization{
+			{CommitSHA: strings.Repeat("1", 40), By: "grace"},
+		}}, candidate: testPullRequestHead, want: false},
+		"different WorkGraph candidate": {operator: "maya", producer: agentRun{CreatedBy: "maya"},
+			candidate: strings.Repeat("1", 40), want: false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			test.producer.ID, test.producer.GraphID = "producer", "graph"
+			integration := agentRun{ID: "integrate", GraphID: "graph", CreatedBy: "owner"}
+			runs := &agentRunStore{items: map[string]agentRun{"producer": test.producer, "integrate": integration}}
+			graphs := newWorkGraphStore(runs, nil, nil, nil)
+			graphs.graphs["graph"] = &workGraph{ID: "graph", Repository: "github.com/acme/platform", CreatedBy: "owner",
+				Units: []workUnit{
+					{planUnit: planUnit{Key: "source", Kind: unitProduce}, RunIDs: []string{"producer"}},
+					{planUnit: planUnit{Key: "integrate", Kind: unitIntegrate}, Candidate: test.candidate,
+						RunIDs:         []string{"integrate"},
+						PullRequestURL: "https://github.com/acme/platform/pull/23"},
+				}}
+			runs.graphs = graphs
+			produced, err := (&workerRegistry{runs: runs}).workGraphProducedBy("acme", "platform", 23,
+				testPullRequestHead, test.operator)
+			if err != nil || produced != test.want {
+				t.Fatalf("workGraphProducedBy() = %t, %v; want %t", produced, err, test.want)
+			}
+		})
+	}
+}
+
 // Every published or refused review is audited with the identity, installation, candidate, authority and outcome, and
 // never with a token, JWT, key path or GitHub response body.
 func TestReviewPublicationAuditRecordsIdentityCandidateAndOutcome(t *testing.T) {
