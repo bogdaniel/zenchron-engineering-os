@@ -103,7 +103,7 @@ func (store *workGraphStore) runContext(run agentRun, accessEnforced bool) (stri
 			}
 			revision := planRevision + " (" + shortCommit(plan.Hash) + ")"
 			var product, requirements strings.Builder
-			if !policy.withholds(contextProductContext) {
+			if !policy.withholds(contextProductContext) && (unit.Kind != unitReview || !accessEnforced || proposer != nil) {
 				writeProductContext(&product, plan.ProductContext)
 			}
 			writeRequirementContext(&requirements, plan.RequirementContext)
