@@ -80,7 +80,9 @@ flowchart LR
   names and versions, model from the frozen profile snapshot, provider, candidate commit and its Git tree SHA when
   reported, worker-reported verification, review verdict, publication state (integrate unit only, since no other unit publishes), PR link, attempts, and failures. Tree
   evidence is considered known only when the successful integration run's tree accompanies the selected candidate
-  commit. Reviewer runs expose the exact base commit they inspected. Each run also names its accepted result attempt and
+  commit. Reviewer runs expose the exact base commit they inspected and `independence` (#1021): the policy version and digest
+  pinned on the graph, the `required` and `satisfied` independence dimensions, and `author_run_ids`, every run whose
+  work the review judged, including admission lineage. Each run also names its accepted result attempt and
   last persisted update time; handoffs carry
   their immutable message ids, and GitHub checks carry their check-run ids. Verification belongs to that run; it
   is not an independent assurance record. `unknown_evidence` includes `policy_backed_assurance` because the current
@@ -179,6 +181,7 @@ flowchart LR
 - Stage time (#276): `go test ./cmd/zenchron -run 'TestAttemptPhasesArePersistedOnTheirAttempt|TestDeliveryReportSumsAttemptStages' -count=1`,
   `go test ./cmd/zenchron-worker -run 'TestAttemptClock|TestValidAttemptPhases|TestCLIRunCommitsVerifiedChange' -count=1`,
   and `cd dashboard && npm run test:e2e -- e2e/orchestration.spec.ts --grep 'delivery report shows an unknown result attempt|delivery report retries'`.
+- Review independence (#1021): `go test ./cmd/zenchron -run TestReviewRunRecordsIndependenceProvenance -count=1`.
 - `go test ./cmd/zenchron -run TestDeliveryReportStatesEvidencePerCriterion -count=1` covers:
   - evidence kinds and statuses for producer, review and integrate criteria;
   - a browser criterion outstanding, still outstanding after a check of another commit, then failed after a failed
