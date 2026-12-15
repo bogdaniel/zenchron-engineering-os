@@ -26,8 +26,8 @@ const detailTabs = [
 const gitHubWritesUnavailable = 'This data source cannot write to GitHub';
 
 /**
- * head is the head whose diff was inspected when the draft was started; acceptCurrentHead re-binds it after a re-review
- * and is absent until the current head's diff has loaded.
+ * head is the head whose diff the operator viewed on the Code changes tab, independent of the draft text;
+ * acceptCurrentHead re-binds it after a re-review and is absent until a head was viewed and the current head's diff loaded.
  */
 type Draft = { value: string; set: (value: string) => void; head?: string; acceptCurrentHead?: () => void };
 const shortHead = (sha?: string) => sha ? sha.slice(0, 12) : 'an unknown revision';

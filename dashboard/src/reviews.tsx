@@ -100,7 +100,9 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
   const [feedbackTarget, setFeedbackTarget] = useState('');
   const [message, setMessage] = useState('');
   const [draft, setDraft] = useState('');
-  const [draftHead, setDraftHead] = useState<string>();
+  // #1060: the head whose diff the operator viewed on the Code changes tab, bound to the selection it was viewed for.
+  const [inspection, setInspection] = useState<{ selectionKey: string; head: string }>();
+  const inspectedHead = inspection?.selectionKey === selectionKey ? inspection.head : undefined;
   useEffect(() => {
     if (feedbackTarget === selectionKey) return;
     setFeedbackTarget(selectionKey);
@@ -115,13 +117,17 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
   };
   const setSelectionDraft = (value: string) => {
     setFeedbackTarget(selectionKey);
-    // #1060: freeze the head whose diff was inspected when drafting starts; a list refresh never re-binds the text.
-    if (!selectionDraft.trim()) setDraftHead(pullRequestDiff.headSHA);
     setDraft(value);
   };
 
   const liveDiff = useLivePullRequestDiff(!designPreview, source.project?.id, pullRequest?.number, pullRequest?.head.sha);
   const pullRequestDiff = designPreview ? { ...mockPullRequestDiff, headSHA: pullRequest?.head.sha } : liveDiff;
+  // Only the first viewed head is recorded; a later head replacing it in place needs "I reviewed the current head".
+  const viewedHead = section === 'pull-requests' && detailTab === 'code-changes' && !selectedItemFilteredOut
+    ? pullRequestDiff.headSHA : undefined;
+  useEffect(() => {
+    if (viewedHead && !inspectedHead) setInspection({ selectionKey, head: viewedHead });
+  }, [viewedHead, inspectedHead, selectionKey]);
   const runDiff = useQuery({
     queryKey: ['agent-run-diff', section, run?.id, run?.diff_attempt],
     queryFn: () => loadDiff(run!.id),
@@ -242,8 +248,10 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
           <ReviewDetail key={selectionKey} source={source} section={section} view={view} pullRequest={pullRequest} issue={issue} run={run}
             selectedItemFilteredOut={selectedItemFilteredOut} pullRequestDiff={pullRequestDiff} runDiff={runDiff}
             detailTab={detailTab} onDetailTab={setDetailTab}
-            draft={{ value: selectionDraft, set: setSelectionDraft, head: draftHead,
-              acceptCurrentHead: pullRequestDiff.headSHA ? () => setDraftHead(pullRequestDiff.headSHA) : undefined }} message={selectionMessage} onMessage={setSelectionMessage} />
+            draft={{ value: selectionDraft, set: setSelectionDraft, head: inspectedHead,
+              acceptCurrentHead: inspectedHead && pullRequestDiff.headSHA
+                ? () => setInspection({ selectionKey, head: pullRequestDiff.headSHA! }) : undefined }}
+            message={selectionMessage} onMessage={setSelectionMessage} />
         </Panel>
         <Separator id="detail-summary-separator" className="reviews-resize-handle" aria-label="Resize review detail and summary" />
         <Panel id="summary" className="reviews-pane" minSize={stacked ? '300px' : '205px'}>

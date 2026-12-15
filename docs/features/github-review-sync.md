@@ -47,11 +47,11 @@ sequenceDiagram
     API->>GH: GET /pulls/{number} (diff media type)
     GH-->>API: Bounded text diff
     API-->>UI: Diff for review
-    UI->>UI: Freeze the head of the inspected diff when the review draft starts
-    alt Listed head differs from the frozen head, or its diff had not loaded
-        UI->>UI: Block submission; alert names the heads until the operator confirms an inspected current head
+    UI->>UI: Record the inspected head the first time its diff is shown on the Code changes tab
+    alt No head inspected, or listed head differs from the inspected head
+        UI->>UI: Block submission; alert names the heads until the operator confirms the loaded current head
     end
-    UI->>API: POST PR review (COMMENT or REQUEST_CHANGES, head_sha = frozen head)
+    UI->>API: POST PR review (COMMENT or REQUEST_CHANGES, head_sha = inspected head)
     API->>API: Validate repository, PR number, event, body, full head_sha, configured auth
     API->>GH: GET /pulls/{number} (current head and author)
     alt Current head differs from head_sha
@@ -127,11 +127,15 @@ this change must be reloaded. This follows the existing convention of the pull-r
 already refuse a missing head. The control plane re-reads the pull request, refuses with HTTP 409 and posts nothing when
 the head has moved, and otherwise sends `commit_id: head_sha` so GitHub attaches the review to that commit even if a
 push lands between the read and the write. The response reports `head_sha` and `published_as`, the event GitHub
-actually recorded. The dashboard freezes the head of the diff the operator inspected when a review draft starts and
-sends that head, never the latest listed one. If a background refresh moves the listed head away from it, or no diff for
-the listed head had loaded when drafting started (still loading, failed, or served for another head), both review
-buttons are disabled and an alert names the heads; the draft is kept, and only the explicit "I reviewed the current
-head" action re-binds it, which is available only once the current head's diff has loaded. The dashboard refreshes the pull-request list after each submission or
+actually recorded. The dashboard records the inspected head the first time the
+selected pull request's diff for the listed head is shown on the Code changes tab (a diff that only loaded behind another
+tab does not count) and sends that head, never the latest listed one. The binding belongs to the pull request, not the
+draft: clearing and retyping a draft keeps it, and selecting another pull request starts with none. With no inspected
+head, both review buttons are disabled and an alert says no diff for the current head was inspected; opening Code
+changes once the diff loads records it. If a background refresh later moves the head, including a newer diff replacing
+the viewed one in place, the buttons stay disabled and an alert names both heads; the draft is kept, and only the
+explicit "I reviewed the current head" action re-binds it, which is available only once the current head's diff has
+loaded. The dashboard refreshes the pull-request list after each submission or
 refusal. The Reviews queue search filters the loaded list by item number, title, author, or pull-request source
 branch without another provider request.
 
@@ -172,9 +176,10 @@ applies only to the publishing login's own pull request and is reported as `publ
 also verifies GitHub App JWT signature and claims, installation-token caching,
 configuration validation, and private-key file permissions using a local fake GitHub server. `cd dashboard && npm run test:e2e -- e2e/github-reviews.spec.ts` checks live queue rendering, issue comments,
 close/reopen, both provider review actions, the `head_sha` each review sends, the head-moved refusal, and the write
-requests they send; its "a review drafted on one head is never published against a newer head" test checks that a
-refresh to a new head blocks the H1 draft with a visible alert and sends nothing until the operator confirms the new
-head. The focused `home.spec.ts`
+requests they send. `e2e/github-review-head-binding.spec.ts` checks the head binding: a refresh to a new head blocks
+an H1 draft, and a review typed after H2's diff replaced H1's in place is blocked (also after clearing and retyping),
+each sending nothing until the operator confirms the new head; a draft written before any diff was viewed stays blocked
+until the Code changes tab shows it. The focused `home.spec.ts`
 Reviews test covers unavailable state and local-branch review. These checks use fixtures; a real provider write and
 private repository are not verified.
 
