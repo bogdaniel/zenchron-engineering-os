@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -275,7 +276,7 @@ func TestLegacyArchiveEntryTeachesNoWithdrawnFinding(t *testing.T) {
 	graphs.mu.Lock()
 	rebuilt := graphs.archived[first]
 	graphs.mu.Unlock()
-	if !rebuilt.WithdrawalsExcluded || slices.ContainsFunc(rebuilt.Findings, func(finding indexedFinding) bool {
+	if !rebuilt.WithdrawalsExcluded || rebuilt.WithdrawalsUnproven || slices.ContainsFunc(rebuilt.Findings, func(finding indexedFinding) bool {
 		return finding.Title == inlineTitle(910)
 	}) {
 		t.Fatalf("the legacy entry was not rebuilt without its withdrawn comment: %#v", rebuilt)
@@ -326,7 +327,7 @@ func TestCommentWithdrawnAfterArchiveStopsTeaching(t *testing.T) {
 	if err != nil || readErr != nil {
 		t.Fatal(err, readErr)
 	}
-	if !record.Messages[0].ReviewCommentWithdrawn || record.Messages[0].ReviewCommentRevision != 1 {
+	if !record.Messages[0].ReviewCommentWithdrawn || record.Messages[0].ReviewCommentRevision != 1 || !record.WithdrawalsRecorded {
 		t.Fatalf("the archived record does not keep the withdrawal: %#v", record.Messages[0])
 	}
 	if context := harness.reviewerContext(current); !strings.Contains(context, lesson(3)) {
@@ -335,6 +336,57 @@ func TestCommentWithdrawnAfterArchiveStopsTeaching(t *testing.T) {
 	if outcome, err := graphs.externalReviewCommentRevision(agentRun{GraphID: first}, review, 999, time.Now().UTC(), "", 0, "",
 		true); err != nil || outcome != "recorded; no routed finding exists for this inline comment" {
 		t.Fatalf("withdrawing an unrouted comment of an archived graph = %q, %v", outcome, err)
+	}
+}
+
+// #1031: after a downgrade an archived record may have lost a withdrawal of one of its inline comments: an older binary
+// only acknowledged withdrawals for archived graphs. Indexing such a record again, one without WithdrawalsRecorded,
+// leaves its withdrawals unknown, so its inline comments teach neither producers, planners nor reviewers.
+func TestArchivedRecordOfOlderBinaryTeachesNoInlineFinding(t *testing.T) {
+	harness, current := reviewLessonsHarness(t)
+	objectiveID := harness.objectiveOf(harness.productID)
+	first, second := strings.Repeat("1", 32), strings.Repeat("2", 32)
+	harness.finishedGraph(first, objectiveID, "cart.go", inlineTitle(910))
+	harness.finishedGraph(second, objectiveID, "cart.go", inlineTitle(911))
+	harness.archiveFinished(first, second)
+
+	// Comment 910 was withdrawn while an older binary ran: its record and its index entry, written the way that binary
+	// wrote them, do not know it.
+	graphs := harness.store.graphs
+	graphs.mu.Lock()
+	record, _, err := graphs.graphLocked(first)
+	if err == nil {
+		if !record.WithdrawalsRecorded {
+			err = fmt.Errorf("a record archived by this binary does not prove its withdrawals")
+		}
+		record.WithdrawalsRecorded = false
+		err = errors.Join(err, graphs.writeArchivedLocked(first+".json", record))
+	}
+	entry := graphs.archived[first]
+	entry.WithdrawalsExcluded = false
+	graphs.archived[first] = entry
+	graphs.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for claim := range 2 {
+		if context := graphs.runContextText(t, agentRun{GraphID: current, UnitKey: "api"}); strings.Contains(context, inlineTitle(910)) ||
+			!strings.Contains(context, "Unanswered "+first) {
+			t.Fatalf("claim %d: an unproven archived record taught its inline finding to a producer:\n%s", claim, context)
+		}
+	}
+	graphs.mu.Lock()
+	rebuilt := graphs.archived[first]
+	graphs.mu.Unlock()
+	if !rebuilt.FindingsIndexed || rebuilt.WithdrawalsExcluded || !rebuilt.WithdrawalsUnproven {
+		t.Fatalf("an entry indexed from an unproven record is marked as excluding withdrawals: %#v", rebuilt)
+	}
+	if line := harness.findingLessonLine(); !strings.Contains(line, "drew 3 review findings in 2 of") {
+		t.Fatalf("an unproven archived record taught its inline finding to planners: %q", line)
+	}
+	if context := harness.reviewerContext(current); !strings.Contains(context, `"cart.go" drew 3 review findings`) {
+		t.Fatalf("an unproven archived record taught its inline finding to the reviewer:\n%s", context)
 	}
 }
 

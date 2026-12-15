@@ -141,7 +141,9 @@ only `active` and `corrected` lessons reach planners:
   no earlier finding (#1031). Archive index entries record `withdrawals_excluded`; an entry written before it that
   carries GitHub inline comment findings teaches none of them until a producer's or reviewer's claim of the same
   product and repository re-indexes it from its archived record. That re-indexing is lazy: entries of work no later
-  claim reads keep those findings out of lessons. A comment withdrawn after its graph was archived is recorded on the
+  claim reads keep those findings out of lessons. Only a record this binary archived carries
+  `withdrawals_recorded`, its proof that every later withdrawal is recorded on it; an entry re-indexed from a record
+  without it is marked `withdrawals_unproven` and its inline comment findings teach nothing, permanently. A comment withdrawn after its graph was archived is recorded on the
   archived record and its index entry (the entry first, since it is what teaches), so it stops teaching; edits of
   such a comment are not recorded.
 - Under an enforced access policy, a plan without a recorded proposer teaches its planner and reviewers no lessons
@@ -190,8 +192,21 @@ Recovery:
   none, but after returning to this binary the edited policy no longer withholds them from plans proposed later:
   re-add `review_lessons` before proposing, or accept that exposure explicitly. Plans proposed before the edit keep
   the snapshot they froze.
-- A rollback also gives up the other #1031 protections, which an older binary has no stored field to refuse on: it
-  teaches planners from a plan without a recorded proposer under an enforced access policy.
+- A rollback also gives up the other #1031 protections, which an older binary has no stored field to refuse on.
+  While downgraded:
+  - it teaches planners from a plan without a recorded proposer under an enforced access policy;
+  - withdrawn GitHub inline comments teach planners again from index entries it reads;
+  - a withdrawal of an inline comment whose WorkGraph is archived is acknowledged and lost: neither the archived
+    record nor its index entry learns it;
+  - graphs it archives are written without `withdrawals_recorded`.
+- After returning to this binary, records an older binary archived lack `withdrawals_recorded`, so their inline
+  comment findings never teach (fail closed); their other findings still do. A record this binary archived keeps its
+  proof even if a withdrawal reached it while downgraded and was lost; that loss cannot be detected from stored
+  state. Recovery is not implemented: a GitHub redelivery keeps its delivery id, which the older binary already
+  remembered, so it changes nothing, and no re-sync of review comments restores `withdrawals_recorded` on an older
+  record. The safe path is not to downgrade while archived graphs can still receive inline comment withdrawals; after
+  a downgrade, suppress (`POST /api/v1/planning-lessons/overrides`) any `findings:` lesson a lost withdrawal still
+  feeds.
 
 ## Routing recommendations
 
@@ -239,6 +254,9 @@ agent profile for a role on a project. It recommends only; plan assignments and 
   an anonymous plan under an enforced access policy teaches neither its reviewers nor its planner; legacy index
   entries teach no GitHub inline comment finding until re-indexed; a withdrawal after archiving stops teaching across
   a restart and repeats idempotently; a context policy withholds review lessons.
+- `go test ./cmd/zenchron -run TestArchivedRecordOfOlderBinaryTeachesNoInlineFinding -count=1`: an entry re-indexed
+  from an archived record without `withdrawals_recorded` stays unproven and teaches no inline comment finding to
+  producers, planners or reviewers.
 - `go test ./cmd/zenchron -run TestContextPolicyDowngradeRefusesAndLegacyPolicyLoads -count=1`: a `review_lessons`
   policy keeps the stored shape, is refused by the classes an older binary knows and survives a restart; a policy an
   older binary wrote loads unchanged and withholds only its own classes.
