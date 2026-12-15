@@ -29,12 +29,20 @@ func issueTextHash(title, body string) string {
 // text differs from it, the link is in conflict and keeps the edited text so a person can compare both versions.
 func (link *gitHubIssueLink) observe(issue gitHubIssue, now time.Time) {
 	link.Title, link.State, link.URL, link.SyncedAt = issue.Title, issue.State, issue.HTMLURL, now
+	observedHash := issueTextHash(issue.Title, issue.Body)
 	switch {
 	case !link.CreatedByZenchron:
 		return
+	case link.PendingWriteHash != "" && observedHash == link.PendingWriteHash:
+		link.LastWrittenHash = link.PendingWriteHash
+		if link.PendingWriteRevision > 0 {
+			link.PublishedRevision = link.PendingWriteRevision
+		}
+		link.PendingWriteHash, link.PendingWriteRevision = "", 0
+		link.SyncState, link.ConflictAt, link.GitHubTitle, link.GitHubBody = issueTextInSync, time.Time{}, "", ""
 	case link.LastWrittenHash == "":
 		link.SyncState = issueTextUnknown
-	case issueTextHash(issue.Title, issue.Body) == link.LastWrittenHash:
+	case observedHash == link.LastWrittenHash:
 		link.SyncState, link.ConflictAt, link.GitHubTitle, link.GitHubBody = issueTextInSync, time.Time{}, "", ""
 	default:
 		if link.SyncState != issueTextConflict {
@@ -59,6 +67,7 @@ func (pending gitHubIssueLink) createdLink(issue gitHubIssue, itemRevision int, 
 func (link *gitHubIssueLink) adoptText(issue gitHubIssue) {
 	link.Title, link.LastWrittenHash, link.SyncState = issue.Title, issueTextHash(issue.Title, issue.Body), issueTextInSync
 	link.ConflictAt, link.GitHubTitle, link.GitHubBody = time.Time{}, "", ""
+	link.PendingWriteHash, link.PendingWriteRevision = "", 0
 }
 
 // migrateLegacyIssueLink marks a created issue recorded before text hashes existed as unknown: its edits cannot be
@@ -151,6 +160,22 @@ func (store *objectiveStore) resolveGitHubIssueText(w http.ResponseWriter, r *ht
 		http.Error(w, "GitHub did not answer; the conflict is kept", http.StatusBadGateway)
 		return
 	}
+	// If an earlier keep="zenchron" PATCH already landed on GitHub for this exact payload but saving the snapshot
+	// failed, reconcile cleanly without a second PATCH or false conflict (#945).
+	intendedTitle, intendedBody := item.Title, issueBody(item)
+	intendedHash := issueTextHash(intendedTitle, intendedBody)
+	if input.Keep == "zenchron" && link.PendingWriteHash != "" && link.PendingWriteHash == intendedHash &&
+		issueTextHash(issue.Title, issue.Body) == link.PendingWriteHash {
+		updated, status, err := store.updateIssueLink(id, link.Number, func(current *gitHubIssueLink) {
+			current.observe(issue, time.Now().UTC())
+		})
+		if err != nil {
+			http.Error(w, err.Error(), status)
+			return
+		}
+		writeJSON(w, http.StatusOK, updated)
+		return
+	}
 	// The person decided on the text they were shown; a newer edit on GitHub (including one another tab already
 	// refreshed into the shared link) is shown first, never adopted or overwritten unseen (#942).
 	expectedTitle, expectedBody := link.GitHubTitle, link.GitHubBody
@@ -172,7 +197,13 @@ func (store *objectiveStore) resolveGitHubIssueText(w http.ResponseWriter, r *ht
 		return
 	}
 	if input.Keep == "zenchron" {
-		issue, err = client.updateIssueText(r.Context(), owner, repository, link.Number, item.Title, issueBody(item))
+		if _, status, err := store.updateIssueLink(id, link.Number, func(current *gitHubIssueLink) {
+			current.PendingWriteHash, current.PendingWriteRevision = intendedHash, item.Revision
+		}); err != nil {
+			http.Error(w, err.Error(), status)
+			return
+		}
+		issue, err = client.updateIssueText(r.Context(), owner, repository, link.Number, intendedTitle, intendedBody)
 		if err != nil {
 			http.Error(w, "GitHub did not answer; the conflict is kept", http.StatusBadGateway)
 			return
