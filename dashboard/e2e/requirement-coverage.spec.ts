@@ -36,7 +36,7 @@ test('Live coverage moves from in delivery to delivered on acceptance and flags 
   const structure = page.getByRole('region', { name: 'Structure' });
   await expect(structure).toContainText('Completed, not yet accepted');
   // #721: marking an item completed by hand is not a governed delivery; delivery is recorded only by a merge.
-  await expect(structure).toContainText('Not delivered through a governed merge');
+  await expect(structure).toContainText('Not delivered through a verified governed merge');
   await structure.getByRole('textbox', { name: 'Acceptance evidence for Payments' }).fill('Demoed card and PayPal checkout');
   // No WorkGraph delivered this item, so acceptance rests on an explicit attestation of the manual evidence.
   await structure.getByRole('checkbox', { name: 'No WorkGraph delivered this; I attest to the manual evidence' }).check();
