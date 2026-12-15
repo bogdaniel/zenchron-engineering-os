@@ -38,7 +38,7 @@ func valueFreeGitHubAppError(message string, cause error) error {
 	return managedGitHubAppError{message: message, cause: cause}
 }
 
-// normalizeManagedGitHubAppEnvironment validates every configured role and copies its key into the managed home. It
+// normalizeManagedGitHubAppEnvironment validates every configured role, then copies its key into the managed home. It
 // returns only configured roles' settings, and refuses a partial role or two roles sharing an App, installation or key.
 func normalizeManagedGitHubAppEnvironment(home string, environment map[string]string) (map[string]string, bool, error) {
 	// Refused settings must leave nothing behind, so the roles are checked together before any key is copied.
@@ -46,6 +46,7 @@ func normalizeManagedGitHubAppEnvironment(home string, environment map[string]st
 		return nil, false, err
 	}
 	normalized := map[string]string{}
+	var keys []managedGitHubAppKey
 	for _, role := range gitHubRoles {
 		appIDKey, installationIDKey, privateKeyPathKey := role.environmentKeys()
 		appID := strings.TrimSpace(environment[appIDKey])
@@ -60,11 +61,12 @@ func normalizeManagedGitHubAppEnvironment(home string, environment map[string]st
 		if !validGitHubID(appID) || !validGitHubID(installationID) {
 			return nil, false, fmt.Errorf("%s GitHub App ID and installation ID must be positive integers", role)
 		}
-		keyPath, err := copyManagedGitHubAppKey(home, keySource)
+		key, err := readManagedGitHubAppKeySource(home, keySource)
 		if err != nil {
 			return nil, false, err
 		}
-		normalized[appIDKey], normalized[installationIDKey], normalized[privateKeyPathKey] = appID, installationID, keyPath
+		keys = append(keys, key)
+		normalized[appIDKey], normalized[installationIDKey], normalized[privateKeyPathKey] = appID, installationID, key.path
 	}
 	if len(normalized) == 0 {
 		return nil, false, nil
@@ -72,59 +74,77 @@ func normalizeManagedGitHubAppEnvironment(home string, environment map[string]st
 	if err := validateGitHubAppRoles(func(key string) string { return normalized[key] }); err != nil {
 		return nil, false, err
 	}
+	for _, key := range keys {
+		if err := installManagedGitHubAppKey(home, key); err != nil {
+			return nil, false, err
+		}
+	}
 	return normalized, true, nil
 }
 
-func copyManagedGitHubAppKey(home, sourcePath string) (string, error) {
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		return "", valueFreeGitHubAppError("managed GitHub App directory is unavailable", err)
-	}
-	if err := verifyManagedOAuthDirectory(home); err != nil {
-		return "", valueFreeGitHubAppError("managed GitHub App directory is not private", err)
-	}
+// managedGitHubAppKey is a validated source key and the content-addressed path it is installed at in the managed home.
+type managedGitHubAppKey struct {
+	path        string
+	fingerprint string
+	data        []byte
+}
+
+// readManagedGitHubAppKeySource reads and validates a source key without writing anything.
+func readManagedGitHubAppKeySource(home, sourcePath string) (managedGitHubAppKey, error) {
 	source, err := os.OpenFile(sourcePath, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
-		return "", valueFreeGitHubAppError("source GitHub App private key is unavailable", err)
+		return managedGitHubAppKey{}, valueFreeGitHubAppError("source GitHub App private key is unavailable", err)
 	}
 	defer source.Close()
 	info, err := source.Stat()
 	if err != nil {
-		return "", valueFreeGitHubAppError("source GitHub App private key is unavailable", err)
+		return managedGitHubAppKey{}, valueFreeGitHubAppError("source GitHub App private key is unavailable", err)
 	}
 	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || !managedOAuthPathOwnedByCurrentUser(info) {
-		return "", errors.New("source GitHub App key must be a private regular file owned by the current user")
+		return managedGitHubAppKey{}, errors.New("source GitHub App key must be a private regular file owned by the current user")
 	}
 	data, err := io.ReadAll(io.LimitReader(source, maxGitHubAppPrivateKeySize+1))
 	if err != nil {
-		return "", valueFreeGitHubAppError("source GitHub App private key is unreadable", err)
+		return managedGitHubAppKey{}, valueFreeGitHubAppError("source GitHub App private key is unreadable", err)
 	}
 	if len(data) > maxGitHubAppPrivateKeySize {
-		return "", errors.New("source GitHub App key exceeds the size limit")
+		return managedGitHubAppKey{}, errors.New("source GitHub App key exceeds the size limit")
 	}
 	key, err := parseGitHubAppPrivateKey(data)
 	if err != nil {
-		return "", err
+		return managedGitHubAppKey{}, err
 	}
 	fingerprint := publicKeyFingerprint(key)
 	path := filepath.Join(home, "github-app-"+fingerprint+".pem")
-	if existing, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-		if err := writeManagedPrivateFile(home, filepath.Base(path), data); err != nil {
-			return "", err
-		}
-	} else if err != nil {
-		return "", valueFreeGitHubAppError("managed GitHub App private key is inaccessible", err)
-	} else if !existing.Mode().IsRegular() || existing.Mode().Perm()&0o077 != 0 || !managedOAuthPathOwnedByCurrentUser(existing) {
-		return "", errors.New("managed GitHub App key is not a private regular file owned by the current user")
-	} else {
-		managedKey, err := loadGitHubAppPrivateKey(path)
-		if err != nil {
-			return "", err
-		}
-		if publicKeyFingerprint(managedKey) != fingerprint {
-			return "", errors.New("managed GitHub App key does not match its content fingerprint")
-		}
+	return managedGitHubAppKey{path: path, fingerprint: fingerprint, data: data}, nil
+}
+
+// installManagedGitHubAppKey writes a validated key into the managed home, or verifies the copy already there.
+func installManagedGitHubAppKey(home string, key managedGitHubAppKey) error {
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return valueFreeGitHubAppError("managed GitHub App directory is unavailable", err)
 	}
-	return path, nil
+	if err := verifyManagedOAuthDirectory(home); err != nil {
+		return valueFreeGitHubAppError("managed GitHub App directory is not private", err)
+	}
+	existing, err := os.Lstat(key.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return writeManagedPrivateFile(home, filepath.Base(key.path), key.data)
+	}
+	if err != nil {
+		return valueFreeGitHubAppError("managed GitHub App private key is inaccessible", err)
+	}
+	if !existing.Mode().IsRegular() || existing.Mode().Perm()&0o077 != 0 || !managedOAuthPathOwnedByCurrentUser(existing) {
+		return errors.New("managed GitHub App key is not a private regular file owned by the current user")
+	}
+	managedKey, err := loadGitHubAppPrivateKey(key.path)
+	if err != nil {
+		return err
+	}
+	if publicKeyFingerprint(managedKey) != key.fingerprint {
+		return errors.New("managed GitHub App key does not match its content fingerprint")
+	}
+	return nil
 }
 
 func publicKeyFingerprint(key *rsa.PrivateKey) string {

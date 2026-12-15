@@ -163,3 +163,31 @@ func TestGitHubAppConfigurationRefusesBeforeCopyingKeys(t *testing.T) {
 		t.Fatalf("valid integration configure = %v %v", merged, err)
 	}
 }
+
+// Every role's IDs and source key are checked before any key is copied, so a later role's bad ID or key leaves no
+// earlier role's key behind.
+func TestManagedGitHubAppRefusesInvalidLaterRoleBeforeCopyingKeys(t *testing.T) {
+	sharedKey := writeManagedAppTestKey(t, t.TempDir(), 0o600)
+	if err := os.Chmod(sharedKey, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, review := range map[string][2]string{
+		"bad review App ID": {"abc", writeManagedAppTestKey(t, t.TempDir(), 0o600)},
+		"shared review key": {"102", sharedKey},
+	} {
+		home := filepath.Join(t.TempDir(), "installation")
+		environment := map[string]string{
+			"ZENCHRON_GITHUB_APP_ID": "101", "ZENCHRON_GITHUB_INSTALLATION_ID": "201",
+			"ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH": writeManagedAppTestKey(t, t.TempDir(), 0o600),
+			"ZENCHRON_GITHUB_REVIEW_APP_ID":        review[0], "ZENCHRON_GITHUB_REVIEW_INSTALLATION_ID": "202",
+			"ZENCHRON_GITHUB_REVIEW_APP_PRIVATE_KEY_PATH": review[1],
+		}
+		if _, _, err := normalizeManagedGitHubAppEnvironment(home, environment); err == nil {
+			t.Fatalf("%s: configuration was normalized", name)
+		}
+		copied, err := filepath.Glob(filepath.Join(home, "github-app-*.pem"))
+		if err != nil || len(copied) != 0 {
+			t.Fatalf("%s: refused configuration copied keys into the managed home: %v %v", name, copied, err)
+		}
+	}
+}
