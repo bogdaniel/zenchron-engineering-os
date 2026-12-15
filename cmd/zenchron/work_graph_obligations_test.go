@@ -383,6 +383,40 @@ func TestFailedFindingEvidenceStillLetsAPersonReturnTheCandidate(t *testing.T) {
 	}
 }
 
+// #1025: a delegate may approve the recovery of a graph whose obligations a person resolved on its last candidate;
+// only obligations still open there need a person to spend a fresh attempt budget on them.
+func TestDelegateMayApproveARecoveryWhoseObligationsWereResolved(t *testing.T) {
+	harness := newGraphHarness(t)
+	harness.grantDelegation()
+	harness.productObjective()
+	first := harness.start(harness.planBody(unitJSON("api", unitProduce, harness.profile.ID),
+		unitJSON("integrate", unitIntegrate, "", "api"), unitJSON("check", unitReview, harness.reviewer.ID, "integrate")))
+	harness.handOff(harness.claimUnit("api"), commit(1), "api")
+	harness.integrate(commit(4))
+	harness.verdict(harness.claimUnit("check"), commit(4), blockAPI)
+	lineage := messagesOf(harness.graph(), messageFinding)[0].ID
+	harness.handOff(harness.claimUnit("api"), commit(2), "api")
+	integration := harness.integrate(commit(5))
+	harness.verdict(harness.claimUnit("check"), commit(5), acceptCandidate)
+	harness.evidenceFindings(integration.ID, commit(5), lineage)
+	harness.cancelGraph(first.ID)
+	proposal, _ := harness.recoveryPlan(first.ID)
+	plan, response := harness.proposeRecovery(proposal)
+	if response.StatusCode != http.StatusCreated {
+		t.Fatalf("propose recovery = %d", response.StatusCode)
+	}
+	approve := fmt.Sprintf("/api/v1/objectives/%s/plans/%d/approve?as_delegate=%s", harness.objectiveID, plan.Revision,
+		url.QueryEscape(delegate))
+	approved := harness.call(http.MethodPost, approve, "")
+	if approved.Code == http.StatusAccepted {
+		harness.answerSourceCheck(commit(9))
+		approved = harness.call(http.MethodPost, approve, "")
+	}
+	if approved.Code != http.StatusCreated {
+		t.Fatalf("delegate approval of a recovery with resolved obligations = %d %s, want 201", approved.Code, approved.Body.String())
+	}
+}
+
 // #1025: only a graph held by its open finding obligations is returned while blocked; one that also waits for a
 // person's decision on the integration is not.
 func TestABlockedGraphAwaitingADecisionRefusesAnOperatorFinding(t *testing.T) {

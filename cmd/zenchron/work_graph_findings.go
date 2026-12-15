@@ -71,6 +71,19 @@ func (store *workGraphStore) heldByFindingsLocked(graph *workGraph) bool {
 	return problem != "" && reason == problem
 }
 
+// obligationsOpenAtLastCandidateLocked reports whether a finding obligation of graph is open on its last integrated
+// candidate (#1025); without an integration run every obligation is. It takes the run lock under the graph lock.
+func (store *workGraphStore) obligationsOpenAtLastCandidateLocked(graph *workGraph) bool {
+	var evidence []runEvidence
+	candidate := ""
+	if integrate := graph.integrateUnit(); integrate != nil && store.runs != nil {
+		if run, exists := graph.current(integrate, store.runs.unitRuns(graph.ID)); exists {
+			evidence, candidate = run.Evidence, integrate.Candidate
+		}
+	}
+	return len(graph.openObligations(evidence, candidate)) > 0
+}
+
 // integrateUnit returns the graph's integrate unit, if any.
 func (graph *workGraph) integrateUnit() *workUnit {
 	for index := range graph.Units {

@@ -448,9 +448,10 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 			http.Error(w, problem, http.StatusConflict)
 			return
 		}
-		// #1025: a recovery gives the work fresh attempts. Spending them on finding obligations is a person's decision,
-		// so exhausted remediation ends with a person, never with the delegate that would also publish the result.
-		if grant != nil && slices.ContainsFunc(recovered.Messages, recovered.isObligation) {
+		// #1025: a recovery gives the work fresh attempts. Spending them on finding obligations still open on the last
+		// candidate is a person's decision, so exhausted remediation ends with a person, never with the delegate that
+		// would also publish the result.
+		if grant != nil && store.obligationsOpenAtLastCandidateLocked(recovered) {
 			store.mu.Unlock()
 			http.Error(w, "this recovery carries finding obligations into a fresh attempt budget; a person must approve it",
 				http.StatusForbidden)
