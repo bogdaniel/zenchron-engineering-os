@@ -18,6 +18,10 @@ existing decision endpoint, and publication authorization is recorded by the exi
 against an exact candidate SHA. A successful replacement-plan approval clears the old graph and decision from the deep
 link so the refreshed plan view follows the newly approved graph. Product Workspace decision links use the same exact
 deep link and label decisions in cancelled graphs as cancelled.
+Governed merges whose required checks failed on the merge commit, or have not passed two hours after the merge, are
+listed as `post_merge_verification` rows ([post-merge verification](post-merge-verification.md), #1027). They show the
+pull request, merge commit, reason, owner and remediation, link to the objective's graph when the run has one, follow
+repository and graph visibility, and offer no action: Zenchron never reverts a merge or advances trust on its own.
 
 ## Feature diagram
 
@@ -30,6 +34,7 @@ flowchart LR
     Auth -->|expired or revoked · preserve Live route| Login[Sign-in screen]
     CP -->|visible proposed plans and unresolved typed decisions| Overview
     CP -->|reviewed candidate awaiting a person| Overview
+    CP -->|governed merge with failed or missing post-merge checks, no action| Overview
     Overview -->|objective_id · plan revision| Objective[Existing Objective Plan view]
     Objective -->|POST /api/v1/objectives/{id}/plans/{revision}/approve| CP
     Overview -->|objective_id · graph_id · decision_id| Objective
@@ -48,7 +53,9 @@ flowchart LR
 
 `cd dashboard && npm run test:e2e -- e2e/action-required.spec.ts` checks exact graph decision and reviewed-candidate
 authorization context, proposed-plan review navigation, server-authorized action guidance, desktop and phone layouts,
-cancelled-graph filtering, empty and error states, unknown fields, and session expiry after a queue 401.
+cancelled-graph filtering, empty and error states, unknown fields, session expiry after a queue 401, and an unverified
+merge row with no action. `go test ./cmd/zenchron -run 'TestPostMergeHoldsDeliveryUntilTheExactMergeCommitPasses|TestPostMergeMissingIsShownAndRecheckedHourly' -count=1`
+checks the post-merge rows.
 `cd dashboard && npm run test:e2e -- e2e/orchestration.spec.ts --grep 'an objective plan approved in the dashboard runs through decision'`
 checks plan approval and graph decisions through the real control plane and worker. `go test ./cmd/zenchron -run
 'TestActionRequiredProjectsCurrentPlanAndGraphDecisionsAcrossRestart|TestActionRequiredMarksWorkerAuthorizationFromCurrentAccess|TestActionRequiredRechecksCurrentRepositoryAuthorization|TestProductEnvironmentReferencesOnlyItsOwnObjectivesGraphsAndDecisions' -count=1`
