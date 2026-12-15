@@ -41,10 +41,8 @@ func (store *storyStore) requestDiscovery(w http.ResponseWriter, r *http.Request
 		http.Error(w, "project_id must be an online checkout of this product's repositories that you may dispatch to", http.StatusConflict)
 		return
 	}
-	store.runs.agents.mu.RLock()
-	profile, exists := store.runs.agents.items[strings.ToLower(input.AgentID)]
-	store.runs.agents.mu.RUnlock()
-	if !exists || !readOnlyCLIProfile(profile) {
+	profile, exists := activeReadOnlyCLIProfile(store.runs.agents, input.AgentID)
+	if !exists {
 		http.Error(w, "agent_id must name an active, read-only Codex or Claude Code profile", http.StatusConflict)
 		return
 	}
