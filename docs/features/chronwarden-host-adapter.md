@@ -10,7 +10,7 @@ no production path calls it, and the Go review code, including the #731/#785 cro
 
 ```mermaid
 sequenceDiagram
-  participant Host as Host caller (tests only; no production caller)
+  participant Host as Host caller (tests only; the obligation seam is injected)
   participant Client as internal/chronwarden
   participant FS as Filesystem (binary and its ancestors)
   participant Core as chronwarden binary (separate repository)
@@ -115,7 +115,7 @@ approval; clearance is `review decide`'s `cleared-obligation` line.
   green CI does not prove compatibility with the binary.
 - **No pinned release.** `TestRealBinaryIdentity` computes the digest from the binary it is given. That proves
   compatibility, not provenance. The embedded release pin and updater install step (design slices O2 and O3) replace it.
-- **No production wiring (O5).** No production caller uses `Open`, `CheckSubject`, `Decide` or `PlanReview`.
+- **No production wiring (O5).** No production caller uses `Open`, `CheckSubject`, `Decide` or `PlanReview`. The work graph's obligation gate reads a decision through an injected `obligationDecider` seam (#1087); with no decider configured, obligation-bearing candidates stay blocked (see `docs/features/finding-obligations.md`).
 - **Fixtures are candidate fixtures.** `testdata/SOURCE` pins chronwarden `a9c2c858` (the v11 candidate), which is not an accepted release.
 - **`review plan` (#49, partial; `PlanReview`).** The host sends its compiled facts (required roles, role contracts, policy digest and revision, material, impact, admitted results, attempts, independence facts) and gets either the invocations still owed or a decision. The client admits an answer only if a pending plan owes exactly the required roles with no admitted or completed result, each under the contract, material and policy the host sent and with distinct keys, and a decided plan only when no role is owed (its decision is then admitted as `Decide`'s is). It schedules nothing and derives no role. Invocation keys are Chronwarden's length-prefixed text (about 400 characters), longer than an ordinary token, so they travel under a separate 2048-character bound (`ponytail:` opaque text; hash it in the core if keys must be short). The real-binary test (`TestRealBinaryPlan`) drives pending, failed-attempt-stays-owed, one-role, decided and replayed-completion states.
 - **`review select-roles` (#28; `Select`).** The host sends the policy floor and its classified impact; Chronwarden answers the required roles with the digest of the record they form. The client admits an answer only if it keeps every floor role under the `policy-floor` rule (and no other role under it) and, for an impact that is unavailable, refused or contains `unknown`, requires every specialist kind: a selection can only raise the floor. Which kind a domain requires stays Chronwarden's rule. `TestRealBinarySelectRoles` runs security, documentation-only, refused, unknown-domain and below-floor cases against the built binary.

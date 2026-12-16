@@ -1,10 +1,10 @@
 # Finding obligations
 
-A blocking WorkGraph finding stays an obligation until a person records evidence, on the exact integrated candidate,
-that it is resolved (#1025). An accepting re-review, a producer's handoff, a missing repeat of the finding or a closed
-comment never resolves it. The obligation is derived from the graph's persisted messages and the integrate run's
-evidence, so it survives restarts, every new head and recoveries. Remediation keeps using the WorkGraph's one loop and
-its existing attempt limits; there is no second store or loop.
+A blocking WorkGraph finding stays an obligation until a Chronwarden decision clears it on the exact integrated candidate
+(#1025, #1087). Zenchron owns the obligation's persistence, its lineage across recoveries, and the publication gate;
+Chronwarden owns the clearance. A person's passed finding evidence no longer clears an obligation, and with no verified
+decision every obligation stays open. The obligation is derived from the graph's persisted messages, so it survives
+restarts, every new head and recoveries. Remediation keeps using the WorkGraph's one loop and its existing attempt limits.
 
 ## Feature diagram
 
@@ -15,10 +15,14 @@ flowchart LR
   GitHub[GitHub change request: webhook or sync-reviews] -->|finding| Messages
   Messages -->|frontier requeue within maxAgentRunAttempts| Producer[Producer run]
   Producer -->|handoff, new head| Integrate[Integrate run]
-  Person[Person] -->|"POST /api/v1/agent-runs/{id}/evidence kind finding, findings, exact commit_sha"| Evidence[(integrate run evidence)]
-  Delegate[Delivery delegate] -.->|"same request: 403"| Evidence
-  Messages -->|openObligations| Gate{findingObligationProblem}
-  Evidence --> Gate
+  Person[Person] -->|"POST /api/v1/agent-runs/{id}/evidence kind finding (recorded, clears nothing)"| Evidence[(integrate run evidence)]
+  Messages -->|"obligationReview: origins, carried lineages, claims"| Review[chronwarden.Review]
+  Frame["chronwardenFrame per candidate: supplied by the caller, not assembled in production"] --> Review
+  Review -->|"decideDueObligations, before the store lock: reconcileAll, publish, delegated merge"| Decider{{"obligationDecider: injected seam, no production binary"}}
+  Decider -->|"accepted: cleared-obligation records, blocking, contradictions"| Verdict[("graph.obligation verdict, in memory")]
+  Decider -.->|"nil, error, refused: reason keeps the candidate blocked"| Verdict
+  Verdict --> Gate{findingObligationProblem}
+  Messages -->|lineages| Gate
   Gate -->|open| Blocked[integrate unit blocked, reason names lineages]
   Blocked -->|"Person: POST /api/v1/work-graphs/{id}/findings on the blocked candidate"| Messages
   Gate -->|clear| Publish["publicationBindingLocked: authorize, publish, delegated merge"]
@@ -27,62 +31,74 @@ flowchart LR
 
 ## Behavior
 
-- **What is an obligation.** Every finding raised by a review unit, by a person through
-  `POST /api/v1/work-graphs/{id}/findings` (#712), or by a GitHub reviewer (#272, #986), including one held by #731
-  (sent to nobody until a person decides) and a GitHub inline comment that was later withdrawn. Zenchron's own
-  verification and merge-conflict findings are not: the gates that raised them run again on every candidate.
+- **What is an obligation.** A finding raised by a review unit (`review-role`), by a person through
+  `POST /api/v1/work-graphs/{id}/findings` (#712, `person-raised`), or by a GitHub reviewer (#272, #986,
+  `external-reviewer`), including one held by #731 and a GitHub inline comment later withdrawn. A finding carried from a
+  recovered graph is an obligation with origin `carried-lineage`. Zenchron's own verification, protocol and
+  merge-conflict findings are not obligations: they are origins of their own (`verification-failure`,
+  `protocol-failure`, `merge-conflict`) and the gates that raised them run again on every candidate.
 - **Lineage.** A finding's lineage is its message id. A recovery copies the finding with `lineage` set to the original
-  id, so evidence cites one identity across recoveries.
-- **Resolution.** A lineage is resolved for a candidate only by an effective (not superseded, not withdrawn) `passed`
-  record of kind `finding` on the graph's current integrate run, with `commit_sha` equal to that candidate and the
-  lineage in `findings`, and no effective `failed` finding record citing it there. Evidence for one head is no proof
-  for the next: every new head needs its own record, which may cite up to 200 lineages.
-- **Recording evidence.** `POST /api/v1/agent-runs/{id}/evidence` with `kind: "finding"`, `result`, `summary`
-  (the observed outcome), `commit_sha` and `findings`. It is refused with 400 without findings, with regression
-  obligations, or when another kind cites findings; with 403 from a delivery delegate (#198: no agent resolves a
-  finding); with 409 unless the run is its graph's current integrate run, every lineage is an obligation of that graph
-  and the commit is the run's current candidate. Corrections follow #733 and must cite the same set.
-- **Gate.** While an obligation is open, the integrate unit is `blocked` with a reason naming up to ten lineages, the
-  graph is `blocked`, no publication authorization is asked for or accepted (409), no publication pass runs, and the
-  delegated merge check refuses with the same text. This applies also when GitHub publication is not configured, so a
-  local candidate is not reported complete.
+  id, so one identity survives recoveries.
+- **Mapping to Chronwarden (`work_graph_chronwarden.go`).** A finding raised on the integrated candidate is a new
+  finding and is claimed on it. A finding raised on an earlier candidate is carried, because Chronwarden clears only
+  carried ids. Each origin is claimed on its own commit and carries its output digest, or its message id.
+  Executions, proofs and observations are always empty: agent-run evidence is not an authenticated execution receipt.
+- **Clearance.** Only an accepted decision clears, and only the carried lineages named by its `cleared-obligation`
+  records. Blocking and contradicted lineages stay open, even when also cleared. A decision is held for one candidate and
+  for the exact set of obligation lineages it was asked about; an obligation raised later makes it stale, so every
+  obligation stays open until a new decision.
+- **No verified decision.** With no decider configured, a refused or failed decision, or a review frame missing a fact
+  (the frame names which), every candidate with an obligation stays blocked, and its reason says
+  `no verified Chronwarden decision covers <candidate>`.
+- **Store lock.** The decider never runs under the store lock. The review is snapshotted under the lock, the decision
+  is asked outside it, and the verdict is stored only if the graph still integrates the same candidate; otherwise the
+  call refuses (`errObligationCandidateChanged`) and the next pass asks again.
+- **Recording evidence.** `POST /api/v1/agent-runs/{id}/evidence` with `kind: "finding"`, `result`, `summary`, `commit_sha`
+  and `findings` is still validated and recorded: it is refused with 400 without findings, with regression obligations, or
+  when another kind cites findings; with 403 from a delivery delegate (#198); with 409 unless the run is its graph's
+  current integrate run, every lineage is an obligation of that graph and the commit is the run's current candidate.
+  It clears nothing.
+- **Gate.** While an obligation is open, the integrate unit is `blocked` with a reason naming up to ten lineages, the graph
+  is `blocked`, no publication authorization is asked for or accepted (409), no publication pass runs, and the delegated
+  merge check refuses with the same text. This applies also when GitHub publication is not configured.
 - **Bounds and escalation.** Remediation passes stay within the producer run's attempts and the review and integrate
-  units' runs. When they run out, the unit fails and the graph fails as before. A `failed` finding record keeps the
-  obligation open but starts no pass by itself: the person returns the candidate with
-  `POST /api/v1/work-graphs/{id}/findings`, which accepts a graph blocked exactly by its open finding obligations as
-  well as an active one (a graph blocked for any other reason is still refused with 409). A recovery plan carries every
-  obligation: one still owed a pass keeps its producer recipients; one already answered, withdrawn or held is carried
-  without recipients, so a reused (`from_run`) candidate is not sent back. A delegate may not approve a recovery
-  whose recovered graph has obligations still open on its last integrated candidate (all of them when it has no
-  integration run) (403): spending a fresh attempt budget on them is a person's decision. Obligations a person
-  resolved there do not stop a delegate's recovery.
-- **Compatibility.** `lineage` on messages and `findings` on evidence are additive fields without a state version
-  bump. A binary from before #1025 refuses state, archived graphs or archived runs that contain them, so a rollback
-  needs the pre-upgrade state files. A candidate published before the upgrade keeps its `completed` state; its
-  delegated merge needs finding evidence like any other.
-- **In-flight graphs on upgrade.** Every unpublished graph that ever had a review, operator or GitHub finding moves, at
-  its next reconciliation, from `awaiting_publication` (or `completed` with a local candidate) to `blocked`, and a
-  delegate can no longer authorize its publication until a person records passed finding evidence through the API;
-  the dashboard has no control for it yet (#1029). Operators should expect this before deploying over running state.
+  units' runs. When they run out, the unit fails and the graph fails as before. A person returns a blocked candidate
+  with `POST /api/v1/work-graphs/{id}/findings`, which accepts a graph blocked exactly by its open finding obligations as
+  well as an active one. A recovery plan carries every obligation: one still owed a pass keeps its producer recipients;
+  one already answered, withdrawn or held is carried without recipients. A delegate may not approve a recovery whose
+  recovered graph has obligations open on its last integrated candidate (403).
+- **Intentional behaviour change (#1087).** A person's passed finding evidence no longer clears an obligation. Before
+  this change, a graph whose obligations a person had evidenced could publish; now it stays blocked until a Chronwarden
+  decision clears them, and with no decider configured no obligation-bearing candidate publishes.
+- **Compatibility.** `lineage` on messages and `findings` on evidence are additive fields without a state version bump. The
+  verdict is never persisted, so a restart keeps every obligation open until the next decision. A binary from before
+  #1025 refuses state, archived graphs or archived runs that contain them, so a rollback needs the pre-upgrade state
+  files.
 
 ## Verification
 
 ```sh
-go test ./cmd/zenchron -run 'TestOmittedFindingStillBlocksPublicationOfTheNewHead|TestFindingEvidenceOnTheExactCandidateClearsTheObligation|TestNextHeadNeedsItsOwnFindingEvidence|TestDelegatedMergeNamesOpenFindingObligations|TestZenchronFindingsAreNotObligations|TestRecoveryCarriesAnsweredButUnevidencedObligations|TestExhaustedRemediationFailsAndKeepsTheObligation|TestHeldAndWithdrawnFindingsRemainObligations|TestFailedFindingEvidenceStillLetsAPersonReturnTheCandidate|TestABlockedGraphAwaitingADecisionRefusesAnOperatorFinding|TestDelegateMayApproveARecoveryWhoseObligationsWereResolved' -count=1
-cd dashboard && ZENCHRON_E2E_DASHBOARD_PORT=4199 npm run test:e2e -- e2e/orchestration.spec.ts --grep 'an objective plan approved in the dashboard runs through decision'
+go test ./cmd/zenchron -run 'TestObligationReview|TestDecisionIsAskedWithoutTheStoreLock|TestObligationsWithoutADecider|TestVerdictClears|TestDecisionClearsOnlyTheNamed|TestFindingEvidenceDoesNotClear|TestNextHeadNeedsItsOwnDecision|TestDelegatedMergeNamesOpenFindingObligations|TestZenchronFindingsAreNotObligations|TestRecoveryCarriesAnsweredButUnevidencedObligations|TestExhaustedRemediationFailsAndKeepsTheObligation|TestHeldAndWithdrawnFindingsRemainObligations|TestFailedFindingEvidenceStillLetsAPersonReturnTheCandidate|TestABlockedGraphAwaitingADecisionRefusesAnOperatorFinding|TestDelegateMayApproveARecoveryWhoseObligationsWereResolved' -count=1
+CHRONWARDEN_BIN=/absolute/path/to/chronwarden CHRONWARDEN_PRODUCT_TREE=<tree> go test -tags chronwarden_integration ./cmd/zenchron -run TestRealChronwardenAdmitsEveryObligationOrigin -count=1 -v
 ```
 
 ## Outstanding
 
-- Which protected check may stand in for a person's observation (machine evidence from #1020/#1023), and whether a
-  delivery delegate may resolve agent-reviewer findings, are owner decisions; until then only a person resolves.
-  Finding evidence is therefore not yet bound to a protected check (check id, run or output digest), which the owner
-  decision of 2026-12-14 requires for carried obligations.
-- Contradicting `passed` and `failed` finding records on one candidate keep the obligation open but raise no
-  decision request; a person settles it by superseding one record (#733). Escalation through the #731 decision path
-  is outstanding.
+- **Production decider (#1087).** No pinned, verified Chronwarden binary is opened from configuration, and no production
+  `obligationDecider` or `frameForCandidate` is assembled from compiled policy, roles, identities and the host's
+  observed repository readings. The seam is injected and nil in production, so obligation-bearing candidates stay
+  blocked until it is wired. Decisions are computed on the reconcile pass and on publish and delegated-merge requests.
+- **Assumption contract (#1085).** External assumptions are not yet mapped to `external-assumption` origins.
+- **Operator-raised findings role.** Every obligation is raised under the generic `specialist` role, because review units
+  and person-raised findings carry no protocol role. ponytail: upgrade once policy compilation (#1053/#1096) names one
+  per unit.
+- **Withdrawn state and supersession audit.** A withdrawn GitHub comment still binds the candidate until a decision
+  clears it; supersession of finding evidence is not audited against the decision.
+- Which protected check may stand in for a person's observation (machine evidence from #1020/#1023) is an owner decision.
+- Contradicting `passed` and `failed` finding records keep no meaning in clearance any more; the Go contradiction
+  detection (#731/#785) still escalates to a person and is outstanding for migration.
 - Duplicate and complementary findings are not reconciled (#1041): a re-raised defect is a new lineage to cite.
 - Repetitive futile repairs are not detected before the attempt bound; CI failure classification is #1042.
-- A change request on an archived graph's pull request is recorded but becomes no obligation; a recovery that renames
-  or removes a finding's producer is refused rather than mapped.
 - Carried obligations count toward the successor's 400-message limit.
+- Regression obligations (`regression_obligations.go`) are a separate feature and still clear by evidence in Go; this
+  change does not touch them.
