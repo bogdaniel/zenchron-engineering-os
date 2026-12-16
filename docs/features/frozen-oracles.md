@@ -60,7 +60,7 @@ sequenceDiagram
   `agent-runs.json.oracles` before the caller sees the 403: `oracle.create` without an identified user
   (`identified-user`) or outside the repository access (`repository-access`), and `oracle.finalize` by a non-administrator
   (`enforced-administrator`) or by the author (`independent-finalizer`); `independent-execution.claim` by a worker that is not an enrolled independent executor (`independent-executor`); and `independent-execution.upload` by a worker outside the repository (`repository-access`), by a worker that is not the assignee (`assigned-executor`), by a worker that is not an enrolled executor (`independent-executor`), or replaying another worker's admitted receipt (`receipt-owner`). A record holds a sequence number, the time, the
-  operation, the actor, the subject (oracle ID, a prefix of its digest, or the worker or receipt ID the operation named) and the rule. Validation failures (400, 422, and 409 for a worker's own replay) are not
+  operation, the actor, the subject (oracle ID, a prefix of its digest, or the worker or receipt ID the operation named) and the rule. A repeat of the same operation, actor, subject and rule (a worker that keeps polling a refused endpoint) updates that record's `repeats` and `last_at` instead of adding one. Validation failures (400, 422, and 409 for a worker's own replay) are not
   denials. The log is append-only, verified at startup (sequences 1..n, every field set) and bounded at 10,000 records
   (`ponytail:`); when the write fails the request is still refused but answered 500, so a failed record is never silent.
 - **Artifact workspace (#1040, worker).** `artifactWorkspace` (cmd/zenchron-worker/run_isolation.go) is the sandbox of a
