@@ -309,3 +309,87 @@ func TestOracleStoreIsPartOfTheAgentRunStore(t *testing.T) {
 		t.Fatal("the run store restart lost the oracle")
 	}
 }
+
+// A state file can be edited by anyone who can write it, so startup repeats the rules create enforces on a chain of
+// versions, with the digests recomputed so that only the chain, not the digest, is wrong.
+func TestOracleStartupChecksTheWholeSupersedeChain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agent-runs.json.oracles")
+	store, err := openOracleStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := store.create("alice", decodeDraft(t, oracleBody(nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.finalize(root.ID, "carol"); err != nil {
+		t.Fatal(err)
+	}
+	next := decodeDraft(t, oracleBody(func(b map[string]any) { b["supersedes"] = root.ID; b["intent"] = "A newer intent." }))
+	child, err := store.create("alice", next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.finalize(child.ID, "carol"); err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rewrite := func(oracle frozenOracle) frozenOracle {
+		digest := oracleDigest(oracle.draftInput())
+		oracle.Digest, oracle.ID = digest, digest[:32]
+		return oracle
+	}
+	for name, mutate := range map[string]func(items map[string]frozenOracle){
+		"a child in another check": func(items map[string]frozenOracle) {
+			delete(items, child.ID)
+			moved := child
+			moved.CheckID = "another-check"
+			moved = rewrite(moved)
+			items[moved.ID] = moved
+		},
+		"a child in another finding": func(items map[string]frozenOracle) {
+			delete(items, child.ID)
+			moved := child
+			moved.FindingLineage = "finding-8"
+			moved = rewrite(moved)
+			items[moved.ID] = moved
+		},
+		"two children of one parent": func(items map[string]frozenOracle) {
+			twin := child
+			twin.Intent = "A rival newer intent."
+			twin = rewrite(twin)
+			items[twin.ID] = twin
+		},
+		"a root that is not version 1": func(items map[string]frozenOracle) {
+			delete(items, child.ID)
+			moved := root
+			moved.Version = 2
+			items[moved.ID] = moved
+		},
+	} {
+		var state oracleState
+		if err := json.Unmarshal(original, &state); err != nil {
+			t.Fatal(err)
+		}
+		mutate(state.Items)
+		encoded, err := json.Marshal(state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, encoded, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := openOracleStore(path); err == nil {
+			t.Errorf("%s: startup accepted an invalid chain", name)
+		}
+	}
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openOracleStore(path); err != nil {
+		t.Fatalf("the untouched chain must still load: %v", err)
+	}
+}
