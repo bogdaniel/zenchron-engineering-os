@@ -60,15 +60,17 @@ func ValidNotTestedReason(reason string) bool {
 }
 
 // NotTestedOutput is the test event stream a worker reports when it declines to run an oracle: every required test
-// skipped. It is a claim that nothing was executed, never evidence that anything passed.
-func NotTestedOutput(tests []string) []byte {
+// skipped. It is a claim that nothing was executed, never evidence that anything passed. The package names the receipt,
+// so two executions that ran nothing do not share one output digest (the host keys a captured artifact by it).
+func NotTestedOutput(receiptID string, tests []string) []byte {
 	var out bytes.Buffer
 	events := json.NewEncoder(&out)
+	pkg := "zenchron.not-tested/" + receiptID
 	for _, test := range tests {
-		_ = events.Encode(map[string]string{"Action": "run", "Package": "zenchron.not-tested", "Test": test})
-		_ = events.Encode(map[string]string{"Action": "skip", "Package": "zenchron.not-tested", "Test": test})
+		_ = events.Encode(map[string]string{"Action": "run", "Package": pkg, "Test": test})
+		_ = events.Encode(map[string]string{"Action": "skip", "Package": pkg, "Test": test})
 	}
-	_ = events.Encode(map[string]string{"Action": "skip", "Package": "zenchron.not-tested"})
+	_ = events.Encode(map[string]string{"Action": "skip", "Package": pkg})
 	return out.Bytes()
 }
 
