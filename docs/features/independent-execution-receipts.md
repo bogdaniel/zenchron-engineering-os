@@ -86,8 +86,13 @@ Startup of the new binary refuses an assignment that is half-written.
 ## Outstanding (#1023 is not accepted)
 
 - **No test starts both binaries.** The control plane is tested through its real authenticated handler and route table with a scripted worker, and the worker against a scripted control plane; both sides use the shared `internal/workerapi` types, so a field drift is a compile error, but enrollment, claim, run and upload across two real processes is not exercised together.
-- Sending the admitted receipt to Chronwarden's `review receipt` belongs to the OS adapter (#1053) and is not built
-  here.
+- No production code sends the admitted receipt to Chronwarden's `review receipt` (the adapter, #1053, is a candidate
+  with no production caller). The contract is checked against the built candidate binary by a shadow test (below): the
+  host's receipt, with every expected fact from its own frozen expectation, is accepted as `disproven` (a complete
+  passing run) or `confirmed` (a failing one), and a changed oracle, head, finding, check or executor class is refused
+  with `receipt-binding-mismatch`, `receipt-subject-mismatch` or `ineligible-executor`. The host's class name
+  `protected_worker` is not Chronwarden's vocabulary (`invalid-receipt`); a worker an administrator enrolled maps to
+  `protected-runner`, and that mapping is the host's, never a request field.
 - Local execution through the trusted verification runner (this slice covers worker execution).
 - The obligation owner's call into `independent-executions` (#1087 is held).
 - A real two-process run (control plane plus worker) is not in CI; the host and worker halves are tested separately
@@ -99,4 +104,6 @@ Startup of the new binary refuses an assignment that is half-written.
 go test ./internal/workerapi -count=1
 go test ./cmd/zenchron -run 'IndependentExecution|ExecutorEnrollment|WorkerExecutionOutput|Unassigned|DispatchAwaits|Receipt|Expectation|Oracle' -count=1
 go test ./cmd/zenchron-worker -run 'IndependentExecution' -count=1
+# shadow check against a candidate Chronwarden binary (never a trusted one):
+CHRONWARDEN_BIN=... CHRONWARDEN_PRODUCT_TREE=... go test -tags chronwarden_integration ./cmd/zenchron -run TestChronwardenValidatesAReceipt -count=1
 ```
