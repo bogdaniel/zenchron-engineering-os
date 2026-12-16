@@ -1,0 +1,6 @@
+chronwarden/1
+request ind-5
+required-dimensions vendor-family
+reviewer review-1 agent - codex-reviewer codex-cli openai
+author run-1 run-1 agent - codex-writer codex-cli openai
+end

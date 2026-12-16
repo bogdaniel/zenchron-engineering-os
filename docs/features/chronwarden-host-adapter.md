@@ -74,6 +74,14 @@ The host admits an answer only as far as it can without re-deriving the semantic
 
 Not covered: the Go classifier of OS #1096 is **not** replaced and the Go host does not consume the selection yet; both wait for an accepted Chronwarden release, and #1096 stays ownership-held. The selection's policy digest is Chronwarden's and is passed on, never computed here.
 
+## Independence client (#25, OS #1097)
+
+`EvaluateIndependence` runs `chronwarden review independence`: the host sends the reviewer's and each lineage author's attested identity (kind, delegation, profile, provider, vendor family) and the dimensions policy requires, and gets a standing (`independent`, `not-independent`, `identity-conflict`, `same-profile-review`) with the satisfied dimensions and one problem per failed dimension and author lineage. Unknown provider or vendor family is sent as unknown and can never satisfy a dimension that names it.
+
+The host admits an answer only as far as the request fixes it: the answer is about this reviewer; every problem names a lineage the request sent; `independent` carries no problem and satisfies every dimension the request required; every other standing names at least one problem. Only `independent` is independence: the caller must require it. The identity and delegation gates of `review decide` are separate and still apply.
+
+Not covered: the Go lineage checks of OS #1097 are **not** replaced, and nothing consumes this client; both wait for an accepted Chronwarden release, and #1097 stays ownership-held. A `validate-result` client and the refutation and independent-test validators are not written; they have no Go caller until #1038 migrates a role.
+
 ## Behavior
 
 - **Opening a binary.** `Open` refuses, with a named cause:
@@ -133,7 +141,7 @@ Not covered: the Go classifier of OS #1096 is **not** replaced and the Go host d
   compatibility, not provenance. The embedded release pin and updater install step (design slices O2 and O3) replace it.
 - **No production wiring (O5).** No production caller uses `Open`, `CheckSubject` or `Decide`.
 - **Fixtures are candidate fixtures.** `testdata/SOURCE` pins chronwarden `a9c2c858` (the v11 candidate), which is not an accepted release.
-- **Commands not yet in the client:** `review independence`, `review validate-result`, `review report`, `review local`, the refutation and independent-test commands.
+- **Commands not yet in the client:** `review validate-result`, `review report`, the refutation and independent-test commands (no Go caller until #1038 migrates a role). `review local` is deliberately **never** a client command: it is Chronwarden's standalone host, and calling it from Zenchron would make a second harness and scheduler beside the OS-owned ones.
 
 ## Verification
 

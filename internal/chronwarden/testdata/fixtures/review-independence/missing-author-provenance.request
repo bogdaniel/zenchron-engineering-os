@@ -1,0 +1,6 @@
+chronwarden/1
+request missing-author-provenance
+required-dimensions -
+reviewer review-1 agent - reviewer-profile claude-code anthropic
+author run-1 producer-1 writer-profile codex-cli openai
+end

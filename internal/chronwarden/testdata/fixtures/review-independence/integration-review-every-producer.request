@@ -1,0 +1,7 @@
+chronwarden/1
+request ind-8
+required-dimensions vendor-family
+reviewer review-all agent - checker claude-code anthropic
+author run-api run-api agent - api-writer codex-cli openai
+author run-ui run-ui agent - ui-writer codex-cli openai
+end

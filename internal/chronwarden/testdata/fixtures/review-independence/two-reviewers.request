@@ -1,0 +1,7 @@
+chronwarden/1
+request ind-17
+required-dimensions -
+reviewer review-1 agent - r claude-code anthropic
+reviewer review-2 agent - r2 claude-code anthropic
+author run-1 run-1 agent - w codex-cli openai
+end
