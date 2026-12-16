@@ -65,7 +65,7 @@ func (store *objectiveStore) markDelivered() {
 	store.runs.mu.Lock()
 	var merged []agentRun
 	for _, run := range store.runs.items {
-		if run.MergeAudit != nil && run.GraphID != "" {
+		if run.MergeAudit != nil && run.MergeAudit.allowsDelivery() && run.GraphID != "" {
 			merged = append(merged, run)
 		}
 	}
@@ -123,16 +123,18 @@ func (store *objectiveStore) markDelivered() {
 	}
 }
 
-// recordGovernedMerge stores the audit of a merge Zenchron performed for a pull request it published, then reconciles
-// the delivery of the item it belongs to. Failures are logged: the merge on GitHub already happened, and the
-// background reconciliation retries the delivery once the audit is stored.
-func (registry *workerRegistry) recordGovernedMerge(repository string, number int, operator string, grant *deliveryDelegation,
+// recordGovernedMerge stores the audit of a merge Zenchron performed for a pull request it published into branch, with
+// its post-merge verification pending (#1027), then reconciles the delivery of the item it belongs to. Failures are
+// logged: the merge on GitHub already happened, and the background reconciliation retries the delivery once the audit
+// is stored and the merge commit's required checks passed.
+func (registry *workerRegistry) recordGovernedMerge(repository, branch string, number int, operator string, grant *deliveryDelegation,
 	delegated agentRun, head, mergeCommit string, passedChecks []string, prerequisites []mergePrerequisite) {
 	if registry.runs == nil {
 		return
 	}
+	now := time.Now().UTC()
 	run, record := delegated, mergeRecord{By: operator, HeadSHA: head, MergeCommit: mergeCommit, Checks: passedChecks,
-		Prerequisites: prerequisites, At: time.Now().UTC()}
+		Prerequisites: prerequisites, At: now, PostMerge: newPostMergeVerification(mergeCommit, branch, now)}
 	if grant != nil {
 		record.By, record.DelegatedBy, record.GrantProduct = "delegate:"+grant.Delegate, grant.DelegatedBy, delegated.ProjectID
 	} else {

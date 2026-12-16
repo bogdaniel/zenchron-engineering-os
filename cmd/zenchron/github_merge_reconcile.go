@@ -93,6 +93,7 @@ type uncertainMerge struct {
 	operator      string
 	grant         *deliveryDelegation
 	delegated     agentRun
+	branch        string
 	head          string
 	passedChecks  []string
 	prerequisites []mergePrerequisite
@@ -150,7 +151,7 @@ func (registry *workerRegistry) recordSettledMerge(
 	if err != nil {
 		return false
 	}
-	registry.recordGovernedMerge(owner+"/"+repository, number, merge.operator, merge.grant, merge.delegated, merge.head,
+	registry.recordGovernedMerge(owner+"/"+repository, merge.branch, number, merge.operator, merge.grant, merge.delegated, merge.head,
 		result.SHA, merge.passedChecks, merge.prerequisites)
 	writeMergeResult(w, result, merge.head)
 	return true

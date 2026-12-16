@@ -89,6 +89,35 @@ for (const viewport of [{ name: 'desktop', width: 1672, height: 941 }, { name: '
     await expect(page.getByRole('region', { name: `Work graph for ${action.objective_title}` })
       .getByRole('button', { name: `Authorize PR creation for ${candidate.slice(0, 7)}` })).toBeVisible();
   });
+
+  test(`Action Required shows a merge whose required checks failed, with no action (${viewport.name})`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const mergeCommit = '7'.repeat(40);
+    const runID = '3'.repeat(32);
+    const action = { id: `post_merge:${runID}:${mergeCommit}`, kind: 'post_merge_verification', objective_id: objectiveID,
+      objective_title: 'Ship usage export', plan_revision: 1, graph_id: currentGraphID, unit_key: 'integrate',
+      stage: 'Post-merge verification', run_id: runID,
+      subject: `PR https://github.com/acme/platform/pull/23 · merge commit ${mergeCommit}`,
+      reason: 'Required checks failed on the merge commit: required check "dashboard" did not succeed: a required check '
+        + 'failed. The work item stays undelivered and the managed runtime keeps the previous trusted revision. Owner: '
+        + 'local operator. Only the required checks succeeding on this exact commit, for example after a re-run, delivers '
+        + 'it; a fix forward or a revert needs a new governed merge by someone with merge authority.',
+      options: [], can_act: false,
+      action_blocker: 'Zenchron takes no automatic action: it never reverts a merge or advances trust on its own.' };
+    await useLiveSession(page, [], [action]);
+    await page.goto('/?mode=live#overview');
+    const queue = page.getByRole('region', { name: 'Action Required' });
+    const row = queue.getByRole('link').filter({ hasText: mergeCommit });
+    await expect(row).toContainText(`Merge to verify · PR https://github.com/acme/platform/pull/23 · merge commit ${mergeCommit}`);
+    await expect(row).toContainText('Owner: local operator');
+    await expect(row).toContainText('previous trusted revision');
+    await expect(row).toContainText('Available action: none in Zenchron. Zenchron takes no automatic action');
+    await expect(row).toContainText(`WorkUnit integrate · Run ${runID}`);
+    await expect(row).toHaveAttribute('href', new RegExp(`objective=${objectiveID}.*graph_id=${currentGraphID}`));
+    await expect(queue.getByRole('button')).toHaveCount(0);
+    await page.screenshot({ path: `test-results/action-required-post-merge-${viewport.name}.png`, fullPage: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
 }
 
 test('Action Required omits an empty queue and reports an unavailable queue honestly', async ({ page }) => {

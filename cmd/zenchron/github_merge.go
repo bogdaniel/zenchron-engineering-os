@@ -217,7 +217,7 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 	switch {
 	case errors.Is(err, errMergeOutcomeUnknown):
 		registry.uncertainMerges.remember(key, uncertainMerge{operator: operator, grant: grant, delegated: delegated,
-			head: input.HeadSHA, passedChecks: passedChecks, prerequisites: prerequisites})
+			branch: pull.Base.Ref, head: input.HeadSHA, passedChecks: passedChecks, prerequisites: prerequisites})
 	case err == nil, errors.Is(err, errMergeNotApplied):
 		// This request settled the pull request's merge, so an earlier unknown outcome can no longer claim it.
 		registry.uncertainMerges.take(key)
@@ -226,7 +226,7 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 		http.Error(w, githubMergeFailure(err), mergeFailureStatus(err))
 		return
 	}
-	registry.recordGovernedMerge(owner+"/"+repository, number, operator, grant, delegated, input.HeadSHA, result.SHA, passedChecks, prerequisites)
+	registry.recordGovernedMerge(owner+"/"+repository, pull.Base.Ref, number, operator, grant, delegated, input.HeadSHA, result.SHA, passedChecks, prerequisites)
 	writeMergeResult(w, result, input.HeadSHA)
 }
 

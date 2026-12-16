@@ -53,7 +53,7 @@ export function ObjectiveStructure({ item, items, live, workflows = [], onSelect
       <dd>{item.delivery ? <span>Merged {item.delivery.merge_commit.slice(0, 7)} by {item.delivery.merged_by} on{' '}
         {new Date(item.delivery.merged_at).toLocaleDateString()}
         {item.delivery.pull_request_url && <> · <a href={item.delivery.pull_request_url} target="_blank" rel="noreferrer">
-          pull request</a></>}</span> : 'Not delivered through a governed merge'}</dd>
+          pull request</a></>}</span> : 'Not delivered through a verified governed merge'}</dd>
       <dt>Acceptance</dt>
       <dd><ObjectiveAcceptance item={item} live={live} onChanged={onChanged} /></dd>
       <dt>GitHub issue</dt>

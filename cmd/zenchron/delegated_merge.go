@@ -115,6 +115,8 @@ type mergeRecord struct {
 	At           time.Time `json:"at"`
 	// Prerequisites are the work items the candidate's item waited for, as met at the merge (#1043).
 	Prerequisites []mergePrerequisite `json:"prerequisites,omitempty"`
+	// PostMerge is T2 on MergeCommit (#1027); absent on audits recorded before it.
+	PostMerge *postMergeVerification `json:"post_merge,omitempty"`
 }
 
 const maxRunEvidence = 20

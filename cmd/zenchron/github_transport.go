@@ -55,7 +55,12 @@ func (client gitHubClient) requestBytesWithToken(
 	if strings.ContainsAny(token, "\r\n") || len(token) > 4096 {
 		return nil, fmt.Errorf("GitHub credential is invalid")
 	}
-	base.Path = strings.TrimRight(base.Path, "/") + path
+	escapedPath := strings.TrimRight(base.EscapedPath(), "/") + path
+	decodedPath, err := url.PathUnescape(escapedPath)
+	if err != nil {
+		return nil, fmt.Errorf("invalid GitHub API path: %w", err)
+	}
+	base.Path, base.RawPath = decodedPath, escapedPath
 	if query != nil {
 		base.RawQuery = query.Encode()
 	}
