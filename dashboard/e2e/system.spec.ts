@@ -278,8 +278,13 @@ test('settings and integrations routes show live runtime and honest provider sta
     await expect(activeSetting).toHaveAttribute('aria-current', 'location');
     await expect(activeSetting).toHaveClass(/active/);
     if (label === 'Policies') {
+      // The rail stretches to the Settings column, whose height follows live state other specs change (#1002).
+      const rail = await page.locator('.system-config-nav').boundingBox();
+      const workspace = await page.locator('.system-workspace').boundingBox();
+      expect(rail?.height, 'the rail spans the Settings column').toBeCloseTo(workspace!.height, 0);
+      // So the snapshot shows the rail at its content height: its items, not that column's height.
       await expect(page.locator('.system-config-nav')).toHaveScreenshot('settings-live-policies-rail.png', {
-        animations: 'disabled',
+        animations: 'disabled', stylePath: new URL('./settings-rail-content-height.css', import.meta.url).pathname,
       });
     }
     await page.locator('#system-preview-profile').evaluate((element) => element.scrollIntoView());
