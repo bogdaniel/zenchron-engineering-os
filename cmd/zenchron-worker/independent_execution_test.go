@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -40,6 +41,12 @@ type executionFixture struct {
 
 func newExecutionFixture(t *testing.T, candidateFiles map[string]string, oracleContent string) *executionFixture {
 	t.Helper()
+	return newExecutionFixtureWithLinks(t, candidateFiles, nil, oracleContent)
+}
+
+// newExecutionFixtureWithLinks also commits symbolic links (path to target) into the candidate.
+func newExecutionFixtureWithLinks(t *testing.T, candidateFiles, candidateLinks map[string]string, oracleContent string) *executionFixture {
+	t.Helper()
 	repository := filepath.Join(t.TempDir(), "repository")
 	if err := os.MkdirAll(repository, 0o700); err != nil {
 		t.Fatal(err)
@@ -57,6 +64,15 @@ func newExecutionFixture(t *testing.T, candidateFiles map[string]string, oracleC
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, target := range candidateLinks {
+		path := filepath.Join(repository, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, path); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -176,6 +192,87 @@ func TestIndependentExecutionNeverRunsACandidateTestMain(t *testing.T) {
 	}
 }
 
+// A candidate controls its own tree, symbolic links included. The worker writes the oracle with its own privileges, so
+// no link in the candidate may carry that write, or the read that looks for a TestMain, out of the checkout.
+func TestIndependentExecutionCannotWriteTheOracleThroughACandidateSymlink(t *testing.T) {
+	const sentinel = "host file the oracle must not replace\n"
+	for name, test := range map[string]struct {
+		links map[string]string // relative to the outside directory
+		path  string
+		check string // the outside file that must stay as it was
+	}{
+		"a linked directory":   {map[string]string{"escape": ""}, "escape/guard_oracle_test.go", "guard_oracle_test.go"},
+		"a linked oracle file": {map[string]string{"guard/guard_oracle_test.go": "victim.txt"}, "guard/guard_oracle_test.go", "victim.txt"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			outside := t.TempDir()
+			if err := os.WriteFile(filepath.Join(outside, "victim.txt"), []byte(sentinel), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			links := map[string]string{}
+			for link, target := range test.links {
+				links[link] = filepath.Join(outside, target)
+			}
+			fixture := newExecutionFixtureWithLinks(t, nil, links, guardOracle)
+			fixture.command.Oracle.Path = test.path
+			fixture.command.OracleDigest = workerapi.OracleDigest(fixture.command.Oracle)
+			// Refused outright, or reported as not tested because the linked file cannot be read to look for a TestMain:
+			// either way nothing is run and nothing is claimed.
+			err := fixture.run()
+			if err == nil && (len(fixture.uploads) != 1 || fixture.uploads[0].NotTestedReason == "") {
+				t.Fatalf("an oracle path through a candidate symlink was run: %v", fixture.uploads)
+			}
+			if err != nil && len(fixture.uploads) != 0 {
+				t.Fatalf("a refused assignment uploaded %d results", len(fixture.uploads))
+			}
+			content, err := os.ReadFile(filepath.Join(outside, test.check))
+			if test.check == "victim.txt" && (err != nil || string(content) != sentinel) {
+				t.Fatalf("the host file was changed: %q %v", content, err)
+			}
+			if test.check != "victim.txt" && !os.IsNotExist(err) {
+				t.Fatalf("the oracle was written outside the checkout: %q %v", content, err)
+			}
+			fixture.requireWorktreeRemoved()
+		})
+	}
+}
+
+// Go allows white space and comments between the keyword and the name, so a line pattern is not a test for TestMain.
+func TestIndependentExecutionRefusesEveryFormOfCandidateTestMain(t *testing.T) {
+	body := "(m *testing.M) {\n\t_ = os.WriteFile(%q, nil, 0o600)\n\tos.Exit(0)\n}\n"
+	for name, declaration := range map[string]string{
+		"two spaces": "func  TestMain", "a tab": "func\tTestMain", "a newline": "func\nTestMain", "a comment": "func /* c */ TestMain",
+	} {
+		t.Run(name, func(t *testing.T) {
+			sentinel := filepath.Join(t.TempDir(), "ran")
+			hijack := "package guard\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n" + declaration + fmt.Sprintf(body, filepath.ToSlash(sentinel))
+			fixture := newExecutionFixture(t, map[string]string{"guard/main_test.go": hijack}, guardOracle)
+			if err := fixture.run(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(sentinel); !os.IsNotExist(err) {
+				t.Fatal("the candidate's TestMain ran")
+			}
+			if len(fixture.uploads) != 1 || fixture.uploads[0].NotTestedReason != workerapi.NotTestedTestMain {
+				t.Fatalf("a TestMain written as %s must be not tested: %v", name, fixture.uploads)
+			}
+		})
+	}
+}
+
+// Words that are not a declaration of TestMain are not a reason to run nothing.
+func TestIndependentExecutionRunsWhenTestMainIsOnlyMentioned(t *testing.T) {
+	mention := "package guard\n\nimport \"testing\"\n\n// func TestMain(m *testing.M) is not declared here.\ntype helper struct{}\n\nfunc (helper) TestMain() {}\n\nfunc TestUnrelated(t *testing.T) {}\n"
+	fixture := newExecutionFixture(t, map[string]string{"guard/mention_test.go": mention}, guardOracle)
+	if err := fixture.run(); err != nil {
+		t.Fatal(err)
+	}
+	if len(fixture.uploads) != 1 || fixture.uploads[0].NotTestedReason != "" ||
+		statusOf(fixture.uploads[0], "TestGuardKeepsOrder") != workerapi.ExecutionPassed {
+		t.Fatalf("a mention of TestMain was refused: %v", fixture.uploads)
+	}
+}
+
 func TestIndependentExecutionRefusesWhatTheHostDidNotFreeze(t *testing.T) {
 	cases := map[string]func(*workerapi.ExecutionCommand){
 		"oracle bytes changed after the digest": func(command *workerapi.ExecutionCommand) {
@@ -231,7 +328,7 @@ func TestIndependentExecutionReportsNotTestedForADeterministicIncompleteRun(t *t
 				t.Fatalf("an incomplete run uploaded %d results, want one NOT_TESTED", len(fixture.uploads))
 			}
 			upload := fixture.uploads[0]
-			if !bytes.Equal(upload.Output, workerapi.NotTestedOutput(fixture.command.Oracle.Tests)) {
+			if !bytes.Equal(upload.Output, workerapi.NotTestedOutput(executionTestReceipt, fixture.command.Oracle.Tests)) {
 				t.Fatalf("the upload is not the NOT_TESTED stream: %q", upload.Output)
 			}
 			if upload.NotTestedReason != test.reason {

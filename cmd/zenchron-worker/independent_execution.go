@@ -6,11 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -22,9 +27,6 @@ import (
 
 // ponytail: one fixed bound for the fetch of the exact candidate; the oracle run's own bound comes from the assignment.
 const candidateFetchTimeout = 2 * time.Minute
-
-// testMainPattern finds a package-level TestMain, which would let the candidate decide whether the oracle runs at all.
-var testMainPattern = regexp.MustCompile(`(?m)^func TestMain\(`)
 
 // boundedOutput keeps at most limit bytes and cancels the run the moment more arrives, so a truncated stream is never
 // mistaken for a complete one.
@@ -204,17 +206,23 @@ func (runner *agentRunner) removeCandidateLocked(project discoveredProject, work
 func (runner *agentRunner) runOracle(ctx context.Context, owner *worktreeOwner, project discoveredProject, projects []discoveredProject,
 	worktree string, command workerapi.ExecutionCommand) (workerapi.ExecutionOutput, bool, error) {
 	oracle := command.Oracle
-	target := filepath.Join(worktree, filepath.FromSlash(oracle.Path))
-	directory := filepath.Dir(target)
-	if err := os.MkdirAll(directory, 0o755); err != nil {
+	// The candidate's tree may hold symbolic links, and this process writes with the worker's own privileges: every
+	// access below goes through a root that refuses any path leaving the checkout, however a link points.
+	checkout, err := os.OpenRoot(worktree)
+	if err != nil {
+		return workerapi.ExecutionOutput{}, false, fmt.Errorf("open the checkout: %w", err)
+	}
+	defer checkout.Close()
+	directory := path.Dir(oracle.Path)
+	if err := checkout.MkdirAll(directory, 0o755); err != nil {
 		return workerapi.ExecutionOutput{}, false, fmt.Errorf("create the oracle directory: %w", err)
 	}
-	if declaresTestMain(directory, oracle.Content) {
+	if declaresTestMain(checkout.FS(), directory, oracle.Content) {
 		// ponytail: the candidate could decide whether the oracle runs at all, so nothing is run and the result is
 		// NOT_TESTED. A TestMain in the oracle's own package is refused until the oracle owner approves one.
-		return notTested(oracle.Tests, workerapi.NotTestedTestMain), true, nil
+		return notTested(command.ReceiptID, oracle.Tests, workerapi.NotTestedTestMain), true, nil
 	}
-	if err := os.WriteFile(target, oracle.Content, 0o600); err != nil {
+	if err := checkout.WriteFile(oracle.Path, oracle.Content, 0o600); err != nil {
 		return workerapi.ExecutionOutput{}, false, fmt.Errorf("write the oracle: %w", err)
 	}
 	workspace := runWorkspace{path: worktree, environment: runner.config.processEnvironment(project.Remote),
@@ -253,7 +261,7 @@ func (runner *agentRunner) runOracle(ctx context.Context, owner *worktreeOwner, 
 		// repeat the cause. It ends in a terminal NOT_TESTED (nothing executed is claimed, none passed), never a pass.
 		// The partial output is discarded; the reason is recorded as a label on the receipt. An
 		// interrupted worker has a cancelled context, so its upload fails and the expectation stays pending.
-		return notTested(oracle.Tests, reason), true, nil
+		return notTested(command.ReceiptID, oracle.Tests, reason), true, nil
 	}
 	manifest, err := workerapi.GoTestOutcomes(captured.data.Bytes(), oracle.Tests)
 	if err != nil {
@@ -262,12 +270,13 @@ func (runner *agentRunner) runOracle(ctx context.Context, owner *worktreeOwner, 
 	return workerapi.ExecutionOutput{Output: captured.data.Bytes(), Manifest: manifest}, true, nil
 }
 
-// declaresTestMain reports whether the oracle or any test file already in its package directory defines TestMain.
-func declaresTestMain(directory string, oracle []byte) bool {
-	if testMainPattern.Match(oracle) {
+// declaresTestMain reports whether the oracle or any test file already in its package directory defines TestMain,
+// which would let the candidate decide whether the oracle runs at all. files is the checkout, confined by its root.
+func declaresTestMain(files fs.FS, directory string, oracle []byte) bool {
+	if sourceDeclaresTestMain(oracle) {
 		return true
 	}
-	entries, err := os.ReadDir(directory)
+	entries, err := fs.ReadDir(files, directory)
 	if err != nil {
 		return true // an unreadable package cannot be shown to be free of it
 	}
@@ -275,16 +284,29 @@ func declaresTestMain(directory string, oracle []byte) bool {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), "_test.go") {
 			continue
 		}
-		content, err := os.ReadFile(filepath.Join(directory, entry.Name()))
-		if err != nil || testMainPattern.Match(content) {
+		content, err := fs.ReadFile(files, path.Join(directory, entry.Name()))
+		if err != nil || sourceDeclaresTestMain(content) {
 			return true
 		}
 	}
 	return false
 }
 
-func notTested(tests []string, reason string) workerapi.ExecutionOutput {
-	return workerapi.ExecutionOutput{Output: workerapi.NotTestedOutput(tests), Manifest: skippedManifest(tests), NotTestedReason: reason}
+// sourceDeclaresTestMain parses the file, because Go allows white space and comments between the keyword and the name
+// (a line pattern misses them). A file that does not parse cannot be shown to be free of a TestMain.
+func sourceDeclaresTestMain(source []byte) bool {
+	file, err := parser.ParseFile(token.NewFileSet(), "", source, parser.SkipObjectResolution)
+	if err != nil {
+		return true
+	}
+	return slices.ContainsFunc(file.Decls, func(declaration ast.Decl) bool {
+		function, isFunction := declaration.(*ast.FuncDecl)
+		return isFunction && function.Recv == nil && function.Name.Name == "TestMain"
+	})
+}
+
+func notTested(receiptID string, tests []string, reason string) workerapi.ExecutionOutput {
+	return workerapi.ExecutionOutput{Output: workerapi.NotTestedOutput(receiptID, tests), Manifest: skippedManifest(tests), NotTestedReason: reason}
 }
 
 func skippedManifest(tests []string) []workerapi.ExecutionTestOutcome {

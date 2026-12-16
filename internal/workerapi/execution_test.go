@@ -100,3 +100,24 @@ func TestOracleDigestCoversEveryField(t *testing.T) {
 		}
 	}
 }
+
+// The host keys a captured artifact by the digest of its output, so a run that executed nothing must not print the
+// same bytes for every receipt: the second one would be refused for good.
+func TestNotTestedOutputDiffersPerReceiptAndStillMeansEverythingSkipped(t *testing.T) {
+	tests := []string{"TestOne", "TestTwo"}
+	first, second := NotTestedOutput("receipt-a", tests), NotTestedOutput("receipt-b", tests)
+	if string(first) == string(second) {
+		t.Fatal("two receipts produced the same NOT_TESTED output")
+	}
+	for _, output := range [][]byte{first, second} {
+		outcomes, err := GoTestOutcomes(output, tests)
+		if err != nil || len(outcomes) != len(tests) {
+			t.Fatalf("not a whole run: %v %v", outcomes, err)
+		}
+		for _, outcome := range outcomes {
+			if outcome.Status != ExecutionSkipped {
+				t.Fatalf("%s is %s, want skipped", outcome.ID, outcome.Status)
+			}
+		}
+	}
+}

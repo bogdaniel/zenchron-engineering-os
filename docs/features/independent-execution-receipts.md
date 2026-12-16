@@ -50,7 +50,7 @@ sequenceDiagram
   `ZENCHRON_WORKER_INDEPENDENT_EXECUTION=true`): re-verifies the oracle bytes against the frozen digest, refuses an
   unsafe path or test name, fetches the exact head, checks it out detached, refuses a head or tree that differs, writes
   the oracle and runs only its named tests through the worker's existing process owner and verification sandbox, with
-  output bounded to 700 KiB and a timeout. A package that defines `TestMain` is not run: the result is NOT_TESTED. A
+  output bounded to 700 KiB and a timeout. A package that defines `TestMain` (found by parsing the Go source, so `func  TestMain`, a tab, a newline or a comment between the keyword and the name count; a file that does not parse counts too) is not run: the result is NOT_TESTED. The oracle is written, and the package read, through an `os.Root` on the checkout, so a symbolic link committed in the candidate cannot carry the write or the read out of it: the assignment is refused, or reported NOT_TESTED when a linked test file cannot be read. A
   timeout or output overflow ends in a terminal NOT_TESTED (every required test skipped, none executed) labelled `timeout`, `output-overflow` or `test-main`; an interrupted worker uploads nothing and the expectation stays pending.
 - Capture, freezing and admission persist in one state write. A restart sees either the pending expectation (and its
   lease) or the admitted receipt (a second upload is a replay, 409).
@@ -81,7 +81,7 @@ Startup of the new binary refuses an assignment that is half-written.
   build and be reported as failed.
 - Without macOS Seatbelt (Linux) the oracle runs under the worker's process owner without the file-system sandbox.
 - The merge base is the run's base commit as the producing worker reported it. The executor checks head and tree.
-- A timeout, output overflow or `TestMain` is terminal NOT_TESTED. The worker's label (`timeout`, `output-overflow`, `test-main`) is kept on the receipt as `not_tested_reason`; the host accepts it only from the closed set and only when its own derivation shows every required test skipped, so a worker cannot label an executed run as not run. It is a label, not evidence: the reason is as trustworthy as the worker. The partial output is discarded. A repeat of the same oracle against the same head would repeat the cause, so the producer must push a new head (a new subject) to get another expectation.
+- A timeout, output overflow or `TestMain` is terminal NOT_TESTED. The worker's label (`timeout`, `output-overflow`, `test-main`) is kept on the receipt as `not_tested_reason`; the host accepts it only from the closed set and only when its own derivation shows every required test skipped, so a worker cannot label an executed run as not run. It is a label, not evidence: the reason is as trustworthy as the worker. The partial output is discarded. A NOT_TESTED stream names its receipt in the package, so two executions that ran nothing do not share one output digest (the host keys a captured artifact by it; identical output from two real runs would still be refused, which fails closed and cannot happen with real `go test -json` output, whose events carry times). A repeat of the same oracle against the same head would repeat the cause, so the producer must push a new head (a new subject) to get another expectation.
 
 ## Outstanding (#1023 is not accepted)
 

@@ -165,7 +165,7 @@ func TestWorkerExecutionOutputDerivesTheOutcomeFromTheRawOutputNotTheWorkersMani
 }
 
 func notTestedUpload(reason string) workerapi.ExecutionOutput {
-	return workerapi.ExecutionOutput{Output: workerapi.NotTestedOutput([]string{"TestOne", "TestTwo"}),
+	return workerapi.ExecutionOutput{Output: workerapi.NotTestedOutput("receipt-1", []string{"TestOne", "TestTwo"}),
 		Manifest:        []workerapi.ExecutionTestOutcome{{ID: "TestOne", Status: "skipped"}, {ID: "TestTwo", Status: "skipped"}},
 		NotTestedReason: reason}
 }
