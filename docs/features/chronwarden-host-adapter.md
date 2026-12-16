@@ -115,9 +115,10 @@ approval; clearance is `review decide`'s `cleared-obligation` line.
   green CI does not prove compatibility with the binary.
 - **No pinned release.** `TestRealBinaryIdentity` computes the digest from the binary it is given. That proves
   compatibility, not provenance. The embedded release pin and updater install step (design slices O2 and O3) replace it.
-- **No production wiring (O5).** No production caller uses `Open`, `CheckSubject` or `Decide`.
+- **No production wiring (O5).** No production caller uses `Open`, `CheckSubject`, `Decide` or `PlanReview`.
 - **Fixtures are candidate fixtures.** `testdata/SOURCE` pins chronwarden `a9c2c858` (the v11 candidate), which is not an accepted release.
-- **Commands not yet in the client:** `review plan`, `review independence`, `review select-roles`, `review change-impact`, `review validate-result`, `review report`, `review local`, the refutation and independent-test commands.
+- **`review plan` (#49, partial; `PlanReview`).** The host sends its compiled facts (required roles, role contracts, policy digest and revision, material, impact, admitted results, attempts, independence facts) and gets either the invocations still owed or a decision. The client admits an answer only if a pending plan owes exactly the required roles with no admitted or completed result, each under the contract, material and policy the host sent and with distinct keys, and a decided plan only when no role is owed (its decision is then admitted as `Decide`'s is). It schedules nothing and derives no role. Invocation keys are Chronwarden's length-prefixed text (about 400 characters), longer than an ordinary token, so they travel under a separate 2048-character bound (`ponytail:` opaque text; hash it in the core if keys must be short). The real-binary test (`TestRealBinaryPlan`) drives pending, failed-attempt-stays-owed, one-role, decided and replayed-completion states.
+- **Commands not yet in the client:** `review independence`, `review select-roles`, `review change-impact`, `review validate-result`, `review report`, `review local`, the refutation and independent-test commands.
 
 ## Verification
 

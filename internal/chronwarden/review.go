@@ -114,7 +114,12 @@ var (
 )
 
 // Encode renders the request exactly as the protocol specifies, in one canonical order.
-func (review Review) Encode() ([]byte, error) {
+func (review Review) Encode() ([]byte, error) { return review.encode(nil) }
+
+// encode renders a review-decide request, or, with a plan, the review-plan request whose shared facts are the same
+// lines: the plan names its own identifiers before the roles and has no completed-roles field (the plan completes
+// roles itself).
+func (review Review) encode(plan *Plan) ([]byte, error) {
 	fields, err := review.Subject.fields()
 	if err != nil {
 		return nil, err
@@ -127,8 +132,16 @@ func (review Review) Encode() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	fields = append(fields, [2]string{"required-roles", required}, [2]string{"completed-roles", completed},
-		[2]string{"unknown-blocks-at", review.UnknownBlocksAt}, [2]string{"defect-blocks-at", review.DefectBlocksAt})
+	if plan != nil {
+		if len(review.CompletedRoles) != 0 {
+			return nil, errors.New("chronwarden: a plan completes roles itself; completed roles are not sent")
+		}
+		fields = append(fields, [2]string{"policy-digest", plan.PolicyDigest}, [2]string{"policy-revision", plan.PolicyRevision},
+			[2]string{"material", plan.Material}, [2]string{"required-roles", required})
+	} else {
+		fields = append(fields, [2]string{"required-roles", required}, [2]string{"completed-roles", completed})
+	}
+	fields = append(fields, [2]string{"unknown-blocks-at", review.UnknownBlocksAt}, [2]string{"defect-blocks-at", review.DefectBlocksAt})
 	if len(review.Assumptions) != 0 {
 		fields = append(fields, [2]string{"as-of", review.AsOf}, [2]string{"assumption-blocks-at", review.AssumptionBlocksAt})
 	}
@@ -140,6 +153,13 @@ func (review Review) Encode() ([]byte, error) {
 	lines, err := review.lines()
 	if err != nil {
 		return nil, err
+	}
+	if plan != nil {
+		more, err := plan.lines()
+		if err != nil {
+			return nil, err
+		}
+		lines = append(lines, more...)
 	}
 	return encode(fields, lines)
 }
