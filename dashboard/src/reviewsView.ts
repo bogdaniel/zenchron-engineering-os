@@ -16,10 +16,11 @@ const issueSchema = z.array(githubItem.extend({ labels: z.array(z.object({ name:
 const diffSchema = z.object({ run_id: z.string(), diff: z.string(), truncated: z.boolean() });
 const pullRequestDiffSchema = z.object({ head_sha: z.string(), diff: z.string().max(1 << 20) });
 const reviewResultSchema = z.object({
+  head_sha: z.string(), published_as: z.enum(['COMMENT', 'REQUEST_CHANGES']),
   agent_run_linked: z.boolean().optional(), agent_run_queued: z.boolean().optional(),
-  github_request_changes_recorded_as_comment: z.boolean().optional(),
   feedback_sync_error: z.string().optional(),
 });
+const selfReviewComment = 'GitHub does not accept change requests from the pull request author, so it recorded a comment';
 const mergeResultSchema = z.object({ commit_sha: z.string(), head_sha: z.string(), message: z.string() });
 export type GitHubPullRequest = z.infer<typeof pullRequestSchema>[number];
 export type GitHubIssue = z.infer<typeof issueSchema>[number];
@@ -136,7 +137,8 @@ export type ReviewsSource = {
   autoMerge?: { checked: boolean; set: (checked: boolean) => void };
   /** GitHub writes through the control plane. Each resolves with the confirmation to show. */
   github?: {
-    submitReview: (number: number, event: ReviewEvent, body: string) => Promise<string>;
+    /** headSHA is the head the review was written against, never simply the latest listed one. */
+    submitReview: (pullRequest: GitHubPullRequest, headSHA: string | undefined, event: ReviewEvent, body: string) => Promise<string>;
     commentOnIssue: (number: number, body: string) => Promise<string>;
     setIssueState: (number: number, state: 'open' | 'closed') => Promise<string>;
   };
@@ -244,23 +246,25 @@ export function useLiveReviews(
     pagination: { note: `${pulls.length} open pull request${pulls.length === 1 ? '' : 's'}`,
       reason: 'The control plane returns open items as a single page' },
     github: project && {
-      submitReview: async (number, event, body) => {
-        const response = await sendJSON(`/api/v1/projects/${project.id}/pull-requests/${number}/reviews`, 'POST',
-          { body, event }, 'GitHub review failed');
+      submitReview: async (pullRequest, headSHA, event, body) => {
+        if (!headSHA) throw new Error('The pull request head is unknown; refresh before reviewing.');
+        const response = await sendJSON(`/api/v1/projects/${project.id}/pull-requests/${pullRequest.number}/reviews`,
+          'POST', { body, event, head_sha: headSHA }, 'GitHub review failed')
+          .finally(() => queryClient.invalidateQueries({ queryKey: ['github-pull-requests', project.id] }));
         const result = reviewResultSchema.parse(await response.json());
-        await queryClient.invalidateQueries({ queryKey: ['github-pull-requests', project.id] });
         await queryClient.invalidateQueries({ queryKey: ['agent-runs'] });
-        if (result.feedback_sync_error) return result.github_request_changes_recorded_as_comment
-          ? 'GitHub recorded a comment, but run feedback could not sync.'
+        const recordedAsComment = event === 'REQUEST_CHANGES' && result.published_as === 'COMMENT';
+        if (result.feedback_sync_error) return recordedAsComment
+          ? `${selfReviewComment}, but run feedback could not sync.`
           : 'Review submitted to GitHub, but run feedback could not sync.';
         if (event === 'COMMENT') {
           return result.agent_run_linked ? 'Comment submitted to GitHub and attached to the agent run.' : 'Comment submitted to GitHub.';
         }
-        if (result.github_request_changes_recorded_as_comment) {
-          if (!result.agent_run_linked) return 'GitHub recorded a comment, but the agent run could not be linked.';
+        if (recordedAsComment) {
+          if (!result.agent_run_linked) return `${selfReviewComment}.`;
           return result.agent_run_queued
-            ? 'GitHub recorded a comment; the agent run queued the requested changes.'
-            : 'GitHub recorded a comment; run feedback was stored, but the agent is not eligible for another pass yet.';
+            ? `${selfReviewComment}; the agent run queued the requested changes.`
+            : `${selfReviewComment}; run feedback was stored, but the agent is not eligible for another pass yet.`;
         }
         if (result.agent_run_queued) return 'Changes requested on GitHub; agent run queued.';
         return result.agent_run_linked

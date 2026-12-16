@@ -124,6 +124,11 @@
   justify-content: flex-end;
   gap: 6px;
 }
+.reviews-github-composer > .reviews-stale-head {
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
 .reviews-action-success {
   color: #6ce4ad;
   font-size: 11px;
