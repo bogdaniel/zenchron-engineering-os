@@ -471,6 +471,7 @@ func (store *productStore) update(w http.ResponseWriter, r *http.Request) {
 		RepositoryIDs      []string `json:"repository_ids"`
 		DefaultWorkflowID  *string  `json:"default_workflow_id"`
 		MonthlyBudgetCents *int64   `json:"monthly_budget_cents"`
+		ExpectedRevision   *int     `json:"expected_revision,omitempty"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
@@ -509,6 +510,12 @@ func (store *productStore) update(w http.ResponseWriter, r *http.Request) {
 	if !exists || !previous.visible(access) || previous.ArchivedAt != nil {
 		store.mu.Unlock()
 		http.NotFound(w, r)
+		return
+	}
+	if input.ExpectedRevision != nil && *input.ExpectedRevision != previous.configurationRevision() {
+		store.mu.Unlock()
+		http.Error(w, fmt.Sprintf("product configuration changed since revision %d was read (current revision %d); reload and retry",
+			*input.ExpectedRevision, previous.configurationRevision()), http.StatusConflict)
 		return
 	}
 	accessRepositories, permitted := store.accessRepositories(access, repositoryIDs, previous.AccessRepositories)

@@ -184,20 +184,23 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
     setSelectedId('');
     setSettingsTab('Properties');
   };
+  const serializeGraph = () => ({
+    nodes: nodes.map(({ id, position, data }) => ({
+      id, type: data.kind, position, data: {
+        label: data.label, description: data.description,
+        agent_id: data.agent_id ?? '', persona_id: data.persona_id ?? '',
+        acceptance: (data.acceptance ?? []).filter(Boolean),
+        ...(data.owns?.length ? { owns: data.owns } : {}),
+      },
+    })),
+    edges: edges.map(({ id, source: from, target, label }) => ({
+      id, source: from, target, label: typeof label === 'string' ? label : '',
+    })),
+  });
   const save = async () => {
     if (!activeWorkflow) return;
     try {
-      report(await source.save(activeWorkflow.id, {
-        ...definition,
-        nodes: nodes.map(({ id, position, data }) => ({
-          id, type: data.kind, position, data: { label: data.label, description: data.description,
-            agent_id: data.agent_id ?? '', persona_id: data.persona_id ?? '',
-            acceptance: (data.acceptance ?? []).filter(Boolean) },
-        })),
-        edges: edges.map(({ id, source: from, target, label }) => ({
-          id, source: from, target, label: typeof label === 'string' ? label : '',
-        })),
-      }));
+      report(await source.save(activeWorkflow.id, { ...definition, ...serializeGraph() }));
     } catch (error) {
       report(errorMessage(error, 'Save failed'), true);
     }
@@ -329,13 +332,7 @@ export function WorkflowsPage({ designPreview = false }: { designPreview?: boole
       return;
     }
     try {
-      const result = await source.validate(activeWorkflow.id, {
-        nodes: nodes.map(({ id, position, data }) => ({ id, type: data.kind, position, data: {
-          label: data.label, description: data.description, agent_id: data.agent_id ?? '',
-          persona_id: data.persona_id ?? '', acceptance: (data.acceptance ?? []).filter(Boolean),
-        } })),
-        edges: edges.map(({ id, source: from, target, label }) => ({ id, source: from, target, label: typeof label === 'string' ? label : '' })),
-      });
+      const result = await source.validate(activeWorkflow.id, serializeGraph());
       report(result.problems.length ? result.problems.join(' · ')
         : `Executable workflow configuration validated · saved identity v${result.workflow_version}`,
       result.problems.length > 0);
