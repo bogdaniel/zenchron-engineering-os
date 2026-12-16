@@ -41,8 +41,8 @@ func TestObligationReviewMapsEachOrigin(t *testing.T) {
 		review.Carried[0].Origin != "carried-lineage" || review.Carried[1].Origin != "carried-lineage" {
 		t.Fatalf("carried = %#v, want lineages f-0 and f-6 (raised on an earlier candidate)", review.Carried)
 	}
-	if len(review.Claims) != 5 {
-		t.Fatalf("claims = %#v, want one per obligation lineage", review.Claims)
+	if len(review.Claims) != 6 || review.Claims[0].Commit != commit(5) {
+		t.Fatalf("claims = %#v, want one per new finding on the candidate and one per origin", review.Claims)
 	}
 	kinds := map[string]string{}
 	for _, origin := range review.Origins {

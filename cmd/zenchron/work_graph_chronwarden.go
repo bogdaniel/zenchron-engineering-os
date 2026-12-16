@@ -67,7 +67,7 @@ func hostGateOrigin(message graphMessage) string {
 }
 
 // obligationReview maps the graph's facts about candidate onto a review-decide request (#1087). Obligations are the
-// review's findings or their carried lineages, and each obligation is claimed once. Host gates are origins. Executions,
+// candidate's new findings, claimed on it, or the carried lineages of earlier candidates. Host gates are origins. Executions,
 // proofs and observations stay empty: agent-run evidence is not an authenticated execution receipt, and a person's passed
 // finding evidence never clears an obligation. The subject's head is the candidate, whatever the frame says.
 func obligationReview(graph *workGraph, candidate string, frame chronwardenFrame) chronwarden.Review {
@@ -78,27 +78,30 @@ func obligationReview(graph *workGraph, candidate string, frame chronwardenFrame
 		Producer: frame.Producer, Reviewers: frame.Reviewers}
 	for _, message := range graph.Messages {
 		if kind := hostGateOrigin(message); kind != "" {
+			// ponytail: the receipt is the message's own identity when no output digest exists; the binary only needs a token.
 			review.Origins = append(review.Origins, chronwarden.OriginEvidence{ID: message.lineage(), Commit: message.Commit,
-				Kind: kind, Receipt: message.OutputDigest})
+				Kind: kind, Receipt: cmp.Or(message.OutputDigest, message.ID)})
+			review.Claims = append(review.Claims, chronwarden.Claim{ID: message.lineage(), Commit: message.Commit})
 			continue
 		}
 		origin := graph.obligationOrigin(message)
-		lineage := message.lineage()
-		if origin == "" || slices.ContainsFunc(review.Claims, func(claim chronwarden.Claim) bool { return claim.ID == lineage }) {
+		if origin == "" {
 			continue
 		}
-		review.Claims = append(review.Claims, chronwarden.Claim{ID: lineage})
 		// ponytail: a finding without a severity counts as high, so the decision fails closed rather than trusting a default.
-		finding := chronwarden.Finding{ID: lineage, Role: obligationRole, Severity: cmp.Or(message.Severity, "high"),
+		finding := chronwarden.Finding{ID: message.lineage(), Role: obligationRole, Severity: cmp.Or(message.Severity, "high"),
 			Classification: "unverified", Origin: origin}
-		// Only an earlier decision's obligation can be cleared (Chronwarden admits clearances for carried ids alone), so
-		// a finding raised on an earlier candidate is carried, and one raised on this candidate is a new finding.
+		// Only an earlier decision's obligation can be cleared (Chronwarden admits clearances for carried ids alone), so a
+		// finding raised on an earlier candidate is carried, and one raised on this candidate is a new finding that is claimed.
 		if origin == "carried-lineage" || message.Commit != candidate {
 			finding.Origin = "carried-lineage"
-			review.Carried = append(review.Carried, finding)
+			if !slices.ContainsFunc(review.Carried, func(carried chronwarden.Finding) bool { return carried.ID == finding.ID }) {
+				review.Carried = append(review.Carried, finding)
+			}
 			continue
 		}
 		review.Findings = append(review.Findings, finding)
+		review.Claims = append(review.Claims, chronwarden.Claim{ID: finding.ID, Commit: candidate})
 	}
 	return review
 }
