@@ -54,7 +54,7 @@ consistent) and returns `confirmed`, `disproven` or `not-tested`, or a typed ref
 answer (a failed or partial run cannot be reported as a disproof, a pass cannot confirm, an executed failure is not
 `not-tested`), so a substituted binary cannot launder a result.
 
-It authenticates nothing. The host derives every receipt field from its own frozen execution expectation, captured output
+It authenticates nothing, and its subject comparison is only as independent as the host's observed values. The host derives every receipt field from its own frozen execution expectation, captured output
 and enrolled executor, admits a receipt id once, and only then calls this. A result is evidence, never a clearance or an
 approval; clearance is `review decide`'s `cleared-obligation` line.
 
@@ -98,7 +98,9 @@ approval; clearance is `review decide`'s `cleared-obligation` line.
   gap). They must also be admitted by the request:
   - the echoed subject and policy are the ones sent, and the producer and reviewers are ones the request named;
   - missing roles equal required minus completed;
-  - only ids that were sent are named;
+  - only ids that were sent are named, every echoed `evidence` record is one the request sent, and every `cleared-obligation`
+    names a clearing finding, check and receipt that the request carried (a substituted core cannot drop an obligation by
+    citing a receipt the host never admitted);
   - every carried obligation is either still `blocking` or named in a `cleared-obligation` line, and a cleared id was
     carried and is not also blocking; gaps and human decisions are echoed.
   Whether a clearance is deserved is Chronwarden's decision. The Go side no longer re-derives it, so the earlier Go copy of

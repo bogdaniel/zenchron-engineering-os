@@ -320,5 +320,34 @@ func (review Review) admitsObligations(decision Decision) error {
 	if len(decision.Gaps) != len(review.Gaps) || len(decision.HumanDecisions) != len(review.HumanDecisions) {
 		return errors.New("chronwarden: decision does not echo the request's gaps and human decisions")
 	}
+	return review.admitsEvidence(decision)
+}
+
+// admitsEvidence binds every piece of evidence the decision cites to evidence the request sent. A decision that drops an
+// obligation by naming a receipt or observation the host never admitted is refused here, whatever the core says about it.
+func (review Review) admitsEvidence(decision Decision) error {
+	sent := map[string]bool{}
+	for _, e := range review.Executions {
+		sent[strings.Join([]string{"execution", e.ID, e.Commit, e.Result, e.Receipt, e.Check}, " ")] = true
+	}
+	for _, o := range review.Observations {
+		sent[strings.Join([]string{"person-observation", o.ID, o.Commit, o.Result, o.Record, o.Observer, o.Method}, " ")] = true
+	}
+	for _, record := range decision.Records {
+		switch record.Key {
+		case "evidence":
+			if !sent[strings.Join(record.Fields, " ")] {
+				return fmt.Errorf("chronwarden: decision cites evidence %q the request never sent", strings.Join(record.Fields, " "))
+			}
+		case "cleared-obligation":
+			// Fields: obligation, clearing finding, its role, the check it re-ran and the receipt that proves it.
+			clearing, role, check, receipt := record.Fields[1], record.Fields[2], record.Fields[3], record.Fields[4]
+			if !slices.ContainsFunc(review.Executions, func(e ExecutionEvidence) bool {
+				return e.ID == clearing && e.Check == check && e.Receipt == receipt
+			}) || !slices.ContainsFunc(review.Findings, func(f Finding) bool { return f.ID == clearing && f.Role == role }) {
+				return fmt.Errorf("chronwarden: obligation %q is cleared by %q on a receipt or finding the request never sent", record.Fields[0], clearing)
+			}
+		}
+	}
 	return nil
 }

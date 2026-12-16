@@ -110,8 +110,16 @@ func TestDecideRejectsVerdictsTheRequestForbids(t *testing.T) {
 	}
 	boundCarried := []Finding{executedFinding("leak", "refutation", "high", "confirmed", "h1", "leak-repro")}
 	reverified := review([]Finding{executedFinding("leak", "independent-test", "high", "disproven", "h2", "leak-repro")}, boundCarried)
-	if got, err := decideWith(t, reverified, "verdict approve\ncleared-obligation leak leak independent-test leak-repro h2\n"); err != nil || got.Verdict != "approve" {
+	reverified.Executions = []ExecutionEvidence{{"leak", a, "passed", "h2", "leak-repro"}}
+	cleared := "verdict approve\nevidence execution leak " + a + " passed h2 leak-repro\nclass leak leak-repro disproven execution\n" +
+		"cleared-obligation leak leak independent-test leak-repro h2\n"
+	if got, err := decideWith(t, reverified, cleared); err != nil || got.Verdict != "approve" {
 		t.Errorf("re-executed disproof: %+v, %v", got, err)
+	}
+	// The same clearance on a receipt the request never sent is refused.
+	phantom := review([]Finding{executedFinding("leak", "independent-test", "high", "disproven", "h2", "leak-repro")}, boundCarried)
+	if got, err := decideWith(t, phantom, cleared); err == nil {
+		t.Errorf("a clearance on a receipt the request never sent was admitted: %+v", got)
 	}
 }
 
