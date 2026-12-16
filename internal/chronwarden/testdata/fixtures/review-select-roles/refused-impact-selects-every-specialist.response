@@ -1,0 +1,10 @@
+chronwarden/1
+request select-1
+status accepted
+policy 1 8f2483504e2ecee569aa439ef4e56032357eba56b3fe476dcc90f187d790c51a
+required code-reviewer - policy-floor
+required specialist-security unknown unknown-risk
+required specialist-persistence unknown unknown-risk
+required specialist-concurrency unknown unknown-risk
+required specialist-ci-policy unknown unknown-risk
+end

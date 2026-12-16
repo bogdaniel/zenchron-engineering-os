@@ -1,0 +1,10 @@
+chronwarden/1
+request select-1
+required-roles code-reviewer,code-reviewer
+unknown-blocks-at high
+defect-blocks-at medium
+policy-schema 1
+policy-independence -
+policy-mutation-guard off
+impact-status classified
+end
