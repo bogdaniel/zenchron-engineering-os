@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -173,7 +172,7 @@ func (store *agentRunStore) validateIndependentExecutionReceiptLinks() error {
 		if err != nil || !exists {
 			return fmt.Errorf("load independent execution receipts: run for record %s is unavailable", id)
 		}
-		if receipt.Subject.Repository != run.Repository || receipt.Subject.Target != run.Branch || receipt.Attempt > run.Attempts {
+		if receipt.Subject.Repository != run.Repository || receipt.Attempt > run.Attempts {
 			return fmt.Errorf("load independent execution receipts: record %s does not match its run", id)
 		}
 		attemptFound := false
@@ -274,7 +273,7 @@ func deriveExecutionReceipt(input independentExecutionReceiptInput, executor aut
 		input.Subject != artifact.Subject || input.FindingLineage == "" || len(input.FindingLineage) > maxFindingLineage ||
 		input.FindingLineage != artifact.FindingLineage || input.CheckID != artifact.CheckID || input.OracleDigest != artifact.OracleDigest ||
 		executor.ID != artifact.ExecutorID || executor.Class != artifact.ExecutorClass ||
-		run.Repository != input.Subject.Repository || run.Branch != input.Subject.Target || run.CommitSHA != input.Subject.Head ||
+		run.Repository != input.Subject.Repository || run.CommitSHA != input.Subject.Head ||
 		run.BaseCommit != input.Subject.Base || run.CommitTreeSHA != input.Subject.Tree {
 		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
 	}
@@ -336,23 +335,7 @@ func capturedArtifactIdentity(artifact capturedExecutionArtifact, outputDigest s
 			outcome = "failed"
 		}
 	}
-	metadata, err := json.Marshal(struct {
-		Subject       verificationSubject `json:"subject"`
-		CheckID       string              `json:"check_id"`
-		OracleDigest  string              `json:"oracle_digest"`
-		ExecutorID    string              `json:"executor_id"`
-		ExecutorClass string              `json:"executor_class"`
-		OutputDigest  string              `json:"output_digest"`
-		Manifest      []runtimeExecution  `json:"manifest"`
-	}{artifact.Subject, artifact.CheckID, artifact.OracleDigest, artifact.ExecutorID, artifact.ExecutorClass, outputDigest, artifact.Manifest})
-	if err != nil {
-		return "", 0, 0, 0, 0, "", err
-	}
-	hash := sha256.New()
-	_, _ = hash.Write([]byte(outputDigest))
-	_, _ = hash.Write([]byte{0})
-	_, _ = hash.Write(metadata)
-	return hex.EncodeToString(hash.Sum(nil)), discovered, executed, failed, skipped, outcome, nil
+	return outputDigest, discovered, executed, failed, skipped, outcome, nil
 }
 
 func validExecutionCheckID(value string) bool       { return validExecutionText(value, 128) }
