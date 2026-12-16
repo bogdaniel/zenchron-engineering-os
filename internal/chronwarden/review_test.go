@@ -479,10 +479,31 @@ func TestAdmissionBindsTheDecisionToTheRequest(t *testing.T) {
 			t.Errorf("%s: admitted", name)
 		}
 	}
+	built.Findings = []Finding{{ID: "race", Role: "independent-test", Severity: "high", Classification: "disproven",
+		EvidenceKind: "execution", Receipt: "h2", Check: "race-repro", Origin: "review-role"}}
+	built.Executions = []ExecutionEvidence{{"race", a, "passed", "h2", "race-repro"}}
 	cleared := decisionFor(built, "verdict inconclusive\ngap diff_omitted src/lib.rs\nhuman-decision decision-1 human-7 approve\n"+
 		"evidence execution race "+a+" passed h2 race-repro\nclass race race-repro disproven execution\n"+
 		"cleared-obligation race race independent-test race-repro h2\n")
 	if err := built.admits(parse(cleared)); err != nil {
 		t.Fatalf("a named clearance of a carried obligation was refused: %v", err)
+	}
+	// A decision that clears or cites evidence the host never sent is refused, so a substituted core cannot drop an
+	// obligation by naming a receipt that does not exist.
+	for name, text := range map[string]string{
+		"a clearance on a phantom receipt":  strings.Replace(cleared, "independent-test race-repro h2", "independent-test race-repro h9", 1),
+		"a clearance on another check":      strings.Replace(cleared, "independent-test race-repro h2", "independent-test other-check h2", 1),
+		"a clearance by a finding not sent": strings.Replace(cleared, "cleared-obligation race race independent-test", "cleared-obligation race ghost independent-test", 1),
+		"a clearance under another role":    strings.Replace(cleared, "cleared-obligation race race independent-test", "cleared-obligation race race refutation", 1),
+		"phantom execution evidence":        strings.Replace(cleared, "passed h2 race-repro", "passed h9 race-repro", 1),
+		"evidence of another result":        strings.Replace(cleared, "evidence execution race "+a+" passed", "evidence execution race "+a+" failed", 1),
+	} {
+		decision, err := ParseDecision([]byte("chronwarden/1\nrequest req-1\nstatus accepted\n"+text+"end\n"), "req-1")
+		if err != nil {
+			continue
+		}
+		if err := built.admits(decision); err == nil {
+			t.Errorf("%s: admitted", name)
+		}
 	}
 }
