@@ -8,9 +8,9 @@ import (
 	"github.com/bogdaniel/zenchron-engineering-os/internal/chronwarden"
 )
 
-// chronwardenFrame is the review frame a work graph cannot derive (#1087): the subject facts the decision is about,
-// the compiled policy, the roles and their identities. Whoever supplies it owns those facts; the graph supplies the
-// obligations and the candidate.
+// chronwardenFrame is the review frame a work graph cannot derive (#1087): the subject facts the decision is about, the
+// host's observed readings of the repository for the candidate, the compiled policy, the roles and their identities.
+// Whoever supplies it owns those facts; the graph supplies the obligations and the candidate.
 type chronwardenFrame struct {
 	Subject        chronwarden.Subject
 	Policy         chronwarden.Policy
@@ -109,7 +109,10 @@ func missingFrameFact(frame chronwardenFrame) string {
 	facts := []struct{ name, value string }{
 		{"request", frame.Subject.Request}, {"repository", frame.Subject.Repository}, {"target", frame.Subject.Target},
 		{"mode", frame.Subject.Mode}, {"base", frame.Subject.Base}, {"merge-base", frame.Subject.MergeBase},
-		{"tree", frame.Subject.Tree}, {"policy digest", frame.Policy.PinnedSHA256},
+		{"tree", frame.Subject.Tree}, {"observed repository", frame.Subject.ObservedRepository},
+		{"observed target", frame.Subject.ObservedTarget}, {"observed head", frame.Subject.ObservedHead},
+		{"observed base", frame.Subject.ObservedBase}, {"observed merge-base", frame.Subject.ObservedMergeBase},
+		{"observed tree", frame.Subject.ObservedTree}, {"policy digest", frame.Policy.PinnedSHA256},
 		{"unknown-blocks-at", frame.UnknownBlocksAt}, {"defect-blocks-at", frame.DefectBlocksAt},
 	}
 	for _, fact := range facts {

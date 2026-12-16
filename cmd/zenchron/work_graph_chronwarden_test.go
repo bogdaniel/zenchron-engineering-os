@@ -65,7 +65,8 @@ func TestObligationReviewMapsEachOrigin(t *testing.T) {
 func TestObligationReviewNamesAnIncompleteFrame(t *testing.T) {
 	complete := chronwardenFrame{
 		Subject: chronwarden.Subject{Request: "req-1", Repository: "123", Target: "main", Mode: "standalone",
-			Base: commit(1), MergeBase: commit(2), Tree: commit(3)},
+			Base: commit(1), MergeBase: commit(2), Tree: commit(3), ObservedRepository: "123", ObservedTarget: "main",
+			ObservedHead: commit(4), ObservedBase: commit(1), ObservedMergeBase: commit(2), ObservedTree: commit(3)},
 		Policy:          chronwarden.Policy{PinnedSHA256: "d4a94ce69bf13855b08688b768c6de35911b1b0debf16700a11338c58f7707d2"},
 		UnknownBlocksAt: "high", DefectBlocksAt: "medium",
 		Producer: &chronwarden.Actor{ID: "p", Kind: "agent"}, Reviewers: []chronwarden.RoleIdentity{{Role: "refutation"}},
@@ -77,5 +78,10 @@ func TestObligationReviewNamesAnIncompleteFrame(t *testing.T) {
 	missingBase.Subject.Base = ""
 	if problem := missingFrameFact(missingBase); problem != "base" {
 		t.Fatalf("frame without a base reported %q", problem)
+	}
+	unobserved := complete
+	unobserved.Subject.ObservedHead = ""
+	if problem := missingFrameFact(unobserved); problem != "observed head" {
+		t.Fatalf("frame without the observed head reported %q", problem)
 	}
 }

@@ -11,6 +11,10 @@ import (
 	"github.com/bogdaniel/zenchron-engineering-os/internal/chronwarden"
 )
 
+// frameForCandidate assembles the review frame for an integrated candidate: the host's observed readings belong to the
+// candidate, so the frame is not one value for every candidate. No production assembly exists yet (#1087).
+type frameForCandidate func(candidate string) chronwardenFrame
+
 // obligationDecider asks Chronwarden to decide a review (#1087). It is the seam to the external binary (gate clause b):
 // production has none yet, so a store without one keeps every candidate that carries obligations blocked.
 type obligationDecider func(ctx context.Context, review chronwarden.Review) (chronwarden.Decision, error)
@@ -38,9 +42,9 @@ type obligationVerdict struct {
 // decideObligations asks the decider about the integrated candidate of graphID when that candidate carries finding
 // obligations (#1087). The review is snapshotted under the store lock, the decider runs with no lock held, and the verdict
 // is stored only if the graph still integrates the same candidate.
-func (store *workGraphStore) decideObligations(ctx context.Context, graphID string, frame chronwardenFrame) error {
+func (store *workGraphStore) decideObligations(ctx context.Context, graphID string, frameFor frameForCandidate) error {
 	store.mu.Lock()
-	candidate, review, due := store.obligationReviewLocked(graphID, frame)
+	candidate, review, frame, due := store.obligationReviewLocked(graphID, frameFor)
 	store.mu.Unlock()
 	if !due {
 		return nil
@@ -77,22 +81,27 @@ func (store *workGraphStore) decideDueObligations() {
 
 // obligationReviewLocked snapshots the review a decision on graphID's integrated candidate needs. It requires the graph
 // lock and reports whether a decision is due: the candidate carries an obligation and no current verdict covers it.
-func (store *workGraphStore) obligationReviewLocked(graphID string, frame chronwardenFrame) (string, chronwarden.Review, bool) {
+func (store *workGraphStore) obligationReviewLocked(graphID string, frameFor frameForCandidate) (string,
+	chronwarden.Review, chronwardenFrame, bool) {
 	graph := store.graphs[graphID]
 	if graph == nil || graph.integrateUnit() == nil || graph.integrateUnit().Candidate == "" {
-		return "", chronwarden.Review{}, false
+		return "", chronwarden.Review{}, chronwardenFrame{}, false
 	}
 	candidate := graph.integrateUnit().Candidate
+	frame := chronwardenFrame{}
+	if frameFor != nil {
+		frame = frameFor(candidate)
+	}
 	review := obligationReview(graph, candidate, frame)
 	requested := requestedLineages(review)
 	if len(requested) == 0 {
-		return "", chronwarden.Review{}, false
+		return "", chronwarden.Review{}, chronwardenFrame{}, false
 	}
 	current := graph.obligation
 	if current != nil && current.Candidate == candidate && slices.Equal(current.Requested, requested) {
-		return "", chronwarden.Review{}, false
+		return "", chronwarden.Review{}, chronwardenFrame{}, false
 	}
-	return candidate, review, true
+	return candidate, review, frame, true
 }
 
 // decideReview turns the decider's answer on review into the verdict for candidate. It runs with no store lock held.

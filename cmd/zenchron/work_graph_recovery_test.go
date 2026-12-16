@@ -27,7 +27,7 @@ func (harness *graphHarness) restart() {
 	if runs.graphs, err = openWorkGraphStore(graphs.path, runs, graphs.objectives, graphs.agents, graphs.workflows); err != nil {
 		harness.t.Fatal(err)
 	}
-	runs.graphs.decider, runs.graphs.obligationFrame = harness.decideAsChronwarden, obligationTestFrame()
+	runs.graphs.decider, runs.graphs.obligationFrame = harness.decideAsChronwarden, obligationTestFrameFor
 	harness.store = runs
 	harness.server = newMuxWithStores(graphs.objectives, graphs.workflows, runs.agents, newProductStore(), runs.registry, runs)
 }

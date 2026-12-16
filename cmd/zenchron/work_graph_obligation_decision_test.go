@@ -10,11 +10,12 @@ import (
 	"github.com/bogdaniel/zenchron-engineering-os/internal/chronwarden"
 )
 
-// obligationTestFrame is a review frame complete enough to ask a decision.
-func obligationTestFrame() chronwardenFrame {
+// obligationTestFrameFor is a review frame complete enough to ask a decision on candidate; the host observed the candidate.
+func obligationTestFrameFor(candidate string) chronwardenFrame {
 	return chronwardenFrame{
-		Subject: chronwarden.Subject{Request: "req-1", Repository: "123", Target: "main", Mode: "standalone",
-			Base: commit(9), MergeBase: commit(8), Tree: commit(7)},
+		Subject: chronwarden.Subject{Request: "req-1", Repository: "123", Target: "main", Mode: "standalone", PullRequest: 142,
+			Base: commit(9), MergeBase: commit(8), Tree: commit(7), ObservedRepository: "123", ObservedTarget: "main",
+			ObservedHead: candidate, ObservedBase: commit(9), ObservedMergeBase: commit(8), ObservedTree: commit(7)},
 		Policy:          chronwarden.Policy{PinnedSHA256: "d4a94ce69bf13855b08688b768c6de35911b1b0debf16700a11338c58f7707d2"},
 		UnknownBlocksAt: "high", DefectBlocksAt: "medium",
 		Producer:  &chronwarden.Actor{ID: "producer-app", Kind: "agent"},
@@ -43,7 +44,7 @@ func TestDecisionIsAskedWithoutTheStoreLockAndRefusedWhenTheCandidateMoves(t *te
 		return chronwarden.Decision{Status: "accepted", Verdict: "approve"}, nil
 	}
 	done := make(chan error, 1)
-	go func() { done <- store.decideObligations(context.Background(), graphID, obligationTestFrame()) }()
+	go func() { done <- store.decideObligations(context.Background(), graphID, obligationTestFrameFor) }()
 	select {
 	case <-asked:
 	case <-time.After(5 * time.Second):
@@ -79,7 +80,7 @@ func TestObligationsWithoutADeciderHoldAVerdictThatNamesTheGap(t *testing.T) {
 	harness, graphID := integratedObligation(t)
 	harness.store.graphs.decider = nil
 	harness.store.graphs.graphs[graphID].obligation = nil
-	if err := harness.store.graphs.decideObligations(context.Background(), graphID, obligationTestFrame()); err != nil {
+	if err := harness.store.graphs.decideObligations(context.Background(), graphID, obligationTestFrameFor); err != nil {
 		t.Fatal(err)
 	}
 	verdict := harness.store.graphs.graphs[graphID].obligation

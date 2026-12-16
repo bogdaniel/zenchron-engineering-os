@@ -203,8 +203,8 @@ type workGraphStore struct {
 	workflows       *workflowStore
 	// decider asks Chronwarden about an integrated candidate's obligations (#1087); nil means none is configured.
 	decider obligationDecider
-	// obligationFrame is the review frame decisions are asked with (#1087); no production frame is assembled yet.
-	obligationFrame chronwardenFrame
+	// obligationFrame assembles the review frame per candidate (#1087); no production assembly exists yet.
+	obligationFrame frameForCandidate
 	// knowledgePacks caches compiled engineering-knowledge sections by the digest of their inputs (#819).
 	knowledgePacks map[string][]contextSection
 	// backlogRefusals keeps why and when the last automatic proposal of an item was refused (#59); it is retried after
