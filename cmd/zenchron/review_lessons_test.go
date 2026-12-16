@@ -184,7 +184,7 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 	repository := harness.graph().Repository
 	graphs.mu.Lock()
 	graphs.plans[strings.Repeat("c", 32)] = []objectivePlan{{PlannerRunID: "planner-run", Repository: repository,
-		CreatedBy: "bob", RequirementContext: privateDetails, ProductContext: privateDetails,
+		RequirementContext: privateDetails, ProductContext: privateDetails,
 		WorkflowGuidance: privateGuidance, RecommendedStrategy: "creator-only strategy", RecommendedStrategyReason: privateGuidance}}
 	graphs.mu.Unlock()
 	planning := func(enforced bool) string {
@@ -204,6 +204,7 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 	// A recorded proposer who may see the objective keeps the lesson under the policy: the guard does not over-block.
 	graphs.mu.Lock()
 	graphs.plans[graph.ObjectiveID][graph.PlanRevision-1].CreatedBy = "bob"
+	graphs.plans[strings.Repeat("c", 32)][0].CreatedBy = "bob"
 	graphs.mu.Unlock()
 	if context := reviewer(true); !strings.Contains(context, "review_findings") {
 		t.Fatalf("a proposer who may see the objective lost its lesson under the policy:\n%s", context)
