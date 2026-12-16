@@ -107,14 +107,20 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
   const [inspection, setInspection] = useState<{ selectionKey: string } & RunCandidate>();
   const inspected = inspection?.selectionKey === selectionKey ? inspection : undefined;
   const inspectedHead = inspected?.head;
+  // The review draft keeps the head it was started on until the operator reconfirms in the composer; merge
+  // acknowledgement must not reconfirm it (#1106).
+  const [reviewDraftHead, setReviewDraftHead] = useState<{ selectionKey: string; head?: string }>();
+  const [viewedDiff, setViewedDiff] = useState<{ selectionKey: string; head: string }>();
   useEffect(() => {
     if (feedbackTarget === selectionKey) return;
     setFeedbackTarget(selectionKey);
     setDraft('');
+    setReviewDraftHead(undefined);
     setMessage('');
   }, [feedbackTarget, selectionKey]);
   const selectionMessage = feedbackTarget === selectionKey ? message : '';
   const selectionDraft = feedbackTarget === selectionKey ? draft : '';
+  const selectionReviewDraftHead = reviewDraftHead?.selectionKey === selectionKey ? reviewDraftHead.head : undefined;
   const setSelectionMessage = (value: string) => {
     setFeedbackTarget(selectionKey);
     setMessage(value);
@@ -122,6 +128,13 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
   const setSelectionDraft = (value: string) => {
     setFeedbackTarget(selectionKey);
     setDraft(value);
+    if (value && reviewDraftHead?.selectionKey !== selectionKey) {
+      setReviewDraftHead({ selectionKey, head: inspectedHead });
+    }
+  };
+  const clearSelectionDraft = () => {
+    setDraft('');
+    setReviewDraftHead(undefined);
   };
 
   const liveDiff = useLivePullRequestDiff(!designPreview, source.project?.id, pullRequest?.number, pullRequest?.head.sha);
@@ -139,6 +152,15 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
   useEffect(() => {
     if (viewed && !inspected) setInspection({ selectionKey, ...viewed });
   }, [viewed?.head, viewed?.attempt, Boolean(inspected), selectionKey]);
+  useEffect(() => {
+    if (detailTab === 'code-changes' && viewedHead) setViewedDiff({ selectionKey, head: viewedHead });
+  }, [detailTab, viewedHead, selectionKey]);
+  const currentDiffWasViewed = viewedDiff?.selectionKey === selectionKey && viewedDiff.head === pullRequestDiff.headSHA;
+  // Reconfirming needs the current diff to have been viewed; merge acknowledgement changes only the merge's head.
+  const acceptCurrentHead = inspectedHead && currentDiffWasViewed
+    ? () => setInspection({ selectionKey, head: pullRequestDiff.headSHA! }) : undefined;
+  const acceptCurrentReviewHead = inspectedHead && currentDiffWasViewed
+    ? () => setReviewDraftHead({ selectionKey, head: pullRequestDiff.headSHA! }) : undefined;
   const runStats = useMemo(() => {
     if (!runDiff.data) return undefined;
     const { files, added, removed } = summarizeDiff(runDiff.data.diff);
@@ -257,15 +279,15 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
             runReview={{ reviewed: inspected?.attempt ? inspected : undefined, current: currentRunCandidate,
               acceptCurrent: detailTab === 'code-changes' && currentRunCandidate
                 ? () => setInspection({ selectionKey, ...currentRunCandidate }) : undefined }}
-            draft={{ value: selectionDraft, set: setSelectionDraft, head: inspectedHead,
-              acceptCurrentHead: inspectedHead && pullRequestDiff.headSHA
-                ? () => setInspection({ selectionKey, head: pullRequestDiff.headSHA! }) : undefined }}
+            draft={{ value: selectionDraft, set: setSelectionDraft, clear: clearSelectionDraft,
+              head: selectionReviewDraftHead, acceptCurrentHead: acceptCurrentReviewHead }}
             message={selectionMessage} onMessage={setSelectionMessage} />
         </Panel>
         <Separator id="detail-summary-separator" className="reviews-resize-handle" aria-label="Resize review detail and summary" />
         <Panel id="summary" className="reviews-pane" minSize={stacked ? '300px' : '205px'}>
           <ReviewSummary source={source} view={view} pullRequest={pullRequest} issue={issue}
-            inspectedHeadSHA={pullRequestDiff.headSHA} diffLoading={pullRequestDiff.loading} diffError={pullRequestDiff.error}
+            inspectedHeadSHA={inspectedHead} acceptCurrentHead={acceptCurrentHead}
+            diffLoading={pullRequestDiff.loading} diffError={pullRequestDiff.error}
             status={pullRequest && source.pullRequestStatus(pullRequest)}
             context={section === 'local-branches' ? 'Local branch context' : pullRequest ? 'GitHub pull request context'
               : issue ? 'GitHub issue context' : 'Select a GitHub item for context'}

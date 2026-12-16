@@ -302,7 +302,7 @@ func TestRepositoryAccessAloneCannotRequeueWorkOnAnotherUsersWorker(t *testing.T
 	}
 	harness.worker(http.MethodPost, "/api/v1/workers/"+aliceWorkerID+"/agent-runs/claim", aliceToken, "")
 	finished := harness.worker(http.MethodPut, "/api/v1/workers/"+aliceWorkerID+"/agent-runs/"+run.ID, aliceToken,
-		`{"status":"succeeded","output":"done","attempts":1,"diff":"diff"}`)
+		`{"status":"succeeded","output":"done","attempts":1,"commit_sha":"`+testCommit+`","diff":"diff"}`)
 	if finished.Code != http.StatusOK {
 		t.Fatalf("finish returned HTTP %d: %s", finished.Code, finished.Body.String())
 	}
@@ -310,13 +310,13 @@ func TestRepositoryAccessAloneCannotRequeueWorkOnAnotherUsersWorker(t *testing.T
 	if response := harness.user("bob", http.MethodGet, "/api/v1/agent-runs/"+run.ID+"/diff", ""); response.Code != http.StatusOK {
 		t.Fatalf("Bob could not read a run of a repository he is granted: HTTP %d", response.Code)
 	}
-	if response := harness.user("bob", http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/request-changes", runReviewBody("run my text", "", 1)); response.Code != http.StatusConflict {
+	if response := harness.user("bob", http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/request-changes", runReviewBody("run my text", testCommit, 1)); response.Code != http.StatusConflict {
 		t.Fatalf("Bob requeued Alice's worker: HTTP %d", response.Code)
 	}
 	if response := harness.worker(http.MethodPost, "/api/v1/workers/"+aliceWorkerID+"/agent-runs/claim", aliceToken, ""); response.Code != http.StatusNoContent {
 		t.Fatalf("Alice's worker received work queued by Bob: HTTP %d", response.Code)
 	}
-	if response := harness.user("alice", http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/request-changes", runReviewBody("tighten the test", "", 1)); response.Code != http.StatusOK {
+	if response := harness.user("alice", http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/request-changes", runReviewBody("tighten the test", testCommit, 1)); response.Code != http.StatusOK {
 		t.Fatalf("Alice could not request changes on her own run: HTTP %d", response.Code)
 	}
 }

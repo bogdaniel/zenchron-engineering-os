@@ -118,7 +118,7 @@ func TestAgentRunQueuePersistsAndFencesClaims(t *testing.T) {
 		t.Fatalf("oversized diff returned HTTP %d", response.Code)
 	}
 	response = call(http.MethodPut, "/api/v1/workers/"+testWorkerID+"/agent-runs/"+first.ID,
-		`{"status":"failed","error":"First attempt failed","attempts":1,"diff":"diff --git a/README.md b/README.md\n+Updated\n"}`)
+		`{"status":"failed","error":"First attempt failed","attempts":1,"commit_sha":"`+testCommit+`","diff":"diff --git a/README.md b/README.md\n+Updated\n"}`)
 	if response.Code != http.StatusOK {
 		t.Fatalf("finish run returned HTTP %d: %s", response.Code, response.Body.String())
 	}
@@ -132,7 +132,7 @@ func TestAgentRunQueuePersistsAndFencesClaims(t *testing.T) {
 		diffResult.RunID != first.ID || diffResult.Diff != "diff --git a/README.md b/README.md\n+Updated\n" || diffResult.Truncated {
 		t.Fatalf("agent run diff = %#v, decode error = %v, HTTP %d", diffResult, err, response.Code)
 	}
-	response = call(http.MethodPost, "/api/v1/agent-runs/"+first.ID+"/comments", runReviewBody("Please explain the new API behavior.", "", 1))
+	response = call(http.MethodPost, "/api/v1/agent-runs/"+first.ID+"/comments", runReviewBody("Please explain the new API behavior.", testCommit, 1))
 	var reviewed agentRun
 	if err := json.NewDecoder(response.Body).Decode(&reviewed); err != nil || response.Code != http.StatusOK ||
 		reviewed.Status != "failed" || len(reviewed.ReviewComments) != 1 {
@@ -165,7 +165,7 @@ func TestAgentRunQueuePersistsAndFencesClaims(t *testing.T) {
 		len(listed) != 1 || listed[0].CanRequestChanges {
 		t.Fatalf("disabled request-changes capability = %#v, decode error = %v, HTTP %d", listed, err, response.Code)
 	}
-	response = call(http.MethodPost, "/api/v1/agent-runs/"+first.ID+"/request-changes", runReviewBody("Update the response to address the review.", "", 1))
+	response = call(http.MethodPost, "/api/v1/agent-runs/"+first.ID+"/request-changes", runReviewBody("Update the response to address the review.", testCommit, 1))
 	if response.Code != http.StatusConflict {
 		t.Fatalf("request changes without a ready provider returned HTTP %d", response.Code)
 	}
@@ -173,7 +173,7 @@ func TestAgentRunQueuePersistsAndFencesClaims(t *testing.T) {
 	if response := call(http.MethodPut, "/api/v1/workers/"+testWorkerID+"/heartbeat", heartbeat); response.Code != http.StatusOK {
 		t.Fatalf("provider-ready-again heartbeat returned HTTP %d: %s", response.Code, response.Body.String())
 	}
-	response = call(http.MethodPost, "/api/v1/agent-runs/"+first.ID+"/request-changes", runReviewBody("Update the response to address the review.", "", 1))
+	response = call(http.MethodPost, "/api/v1/agent-runs/"+first.ID+"/request-changes", runReviewBody("Update the response to address the review.", testCommit, 1))
 	var queuedForChanges agentRun
 	if err := json.NewDecoder(response.Body).Decode(&queuedForChanges); err != nil || response.Code != http.StatusOK ||
 		queuedForChanges.Status != "queued" || len(queuedForChanges.ReviewComments) != 2 || !queuedForChanges.DiffAvailable {

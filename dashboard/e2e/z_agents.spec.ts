@@ -662,9 +662,18 @@ test('Reviews can cancel an active worker run and retain its partial branch diff
   await expect(page.locator('.reviews-code-editor[aria-label="Local branch diff"]')).toBeVisible();
   await expect(page.locator('.reviews-code-editor .view-lines')).toContainText('Partial output before cancellation.');
   await expect(page.locator('.reviews-change-empty')).toContainText('partial-output.md');
-  await page.getByRole('textbox', { name: 'Review comment' }).fill('Resume from the captured partial output.');
-  await page.getByRole('button', { name: 'Add comment' }).click();
-  await expect(page.getByLabel('Review comments')).toContainText('Resume from the captured partial output.');
+  const reviewComment = page.getByRole('textbox', { name: 'Review comment' });
+  await expect(reviewComment).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Add comment' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Request changes' })).toBeDisabled();
+  const afterCancellation = await page.evaluate(async (runID) => {
+    const runs = await fetch('/api/v1/agent-runs').then((response) => response.json());
+    const item = runs.find((entry: { id: string }) => entry.id === runID);
+    return { status: item?.status, commit_sha: item?.commit_sha, review_comments: item?.review_comments };
+  }, run.run.id);
+  expect(afterCancellation.status).toBe('cancelled');
+  expect(afterCancellation.commit_sha).toBeFalsy();
+  expect(afterCancellation.review_comments ?? []).toEqual([]);
 });
 
 // Kept in this file so it runs after the tests above, which expect their own run to be the newest one.
