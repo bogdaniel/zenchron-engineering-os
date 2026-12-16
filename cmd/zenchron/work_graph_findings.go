@@ -124,14 +124,7 @@ func (store *workGraphStore) actor(w http.ResponseWriter, r *http.Request, asDel
 // withdrawn GitHub comment stays one: closing a comment is not evidence. Zenchron's own verification and merge-conflict
 // findings are not, because the gates that raised them run again on every candidate.
 func (graph *workGraph) isObligation(message graphMessage) bool {
-	if message.Type != messageFinding {
-		return false
-	}
-	if message.Lineage != "" || message.From == "operator" || strings.HasPrefix(message.From, "github:") {
-		return true
-	}
-	unit := graph.unit(message.From)
-	return unit != nil && unit.Kind == unitReview
+	return graph.obligationOrigin(message) != ""
 }
 
 // openObligations returns the lineages of the graph's finding obligations that evidence does not resolve on candidate.

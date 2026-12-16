@@ -245,7 +245,7 @@ const verificationFindingPrefix = "Output of the failing verification commands (
 func (graph *workGraph) admitProduction(unit *workUnit, run agentRun, result unitResult, err error, origin graphMessage) {
 	missing := func(detail string) {
 		graph.add(graphMessage{Type: messageFinding, From: zenchronSender, To: []string{unit.Key}, RunID: run.ID,
-			Attempt: run.Attempts, Commit: run.CommitSHA, Title: "The attempt ended without an admissible result", Body: detail})
+			Attempt: run.Attempts, Commit: run.CommitSHA, Title: protocolFailureTitle, Body: detail})
 	}
 	if err != nil {
 		missing(err.Error())
