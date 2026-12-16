@@ -308,6 +308,9 @@ func newMuxWithStores(
 	mux.HandleFunc("POST /api/v1/projects/{id}/issues", registry.createGitHubIssue)
 	mux.HandleFunc("PUT /api/v1/workers/{id}/agent-runs/{requestID}", runs.finish)
 	mux.HandleFunc("POST /api/v1/workers/{id}/executions/{receiptID}/output", runs.executionOutput)
+	mux.HandleFunc("POST /api/v1/oracles", runs.oracles.serveCreateOracle)
+	mux.HandleFunc("POST /api/v1/oracles/{id}/finalize", runs.oracles.serveFinalizeOracle)
+	mux.HandleFunc("GET /api/v1/oracles/{id}", runs.oracles.serveShowOracle)
 	registerDashboard(mux, os.Getenv("ZENCHRON_DASHBOARD_DIR"))
 	return mux
 }
