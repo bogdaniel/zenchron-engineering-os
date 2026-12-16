@@ -20,6 +20,7 @@ func TestRealBinarySelectRoles(t *testing.T) {
 		"documentation":  {selectRequest("classified"), []string{"code-reviewer"}},
 		"refused":        {selectRequest("refused"), []string{"code-reviewer", "specialist-security", "specialist-persistence", "specialist-concurrency", "specialist-ci-policy"}},
 		"unknown domain": {selectRequest("classified", "unknown"), []string{"code-reviewer", "specialist-security", "specialist-persistence", "specialist-concurrency", "specialist-ci-policy"}},
+		"missing":        {selectRequest(""), []string{"code-reviewer", "specialist-security", "specialist-persistence", "specialist-concurrency", "specialist-ci-policy"}},
 	} {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		got, err := Select(ctx, binary, c.request)

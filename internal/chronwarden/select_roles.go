@@ -14,8 +14,9 @@ import (
 // domain requires is Chronwarden's rule, not re-derived here.
 
 // SelectRoles is a review-select-roles request. Floor is the policy's role floor and must contain "code-reviewer". The
-// policy digest is not sent: Chronwarden computes it. ImpactStatus is "classified", "unavailable" or "refused"; Impact
-// holds the domains of a classified change and must be empty otherwise.
+// policy digest is not sent: Chronwarden computes it. ImpactStatus is "classified", "unavailable" or "refused", or empty
+// for a missing classification (sent without an impact-status line, evaluated as unknown risk); Impact holds the domains of a
+// classified change and must be empty otherwise.
 type SelectRoles struct {
 	Request         string
 	Floor           []string
@@ -59,7 +60,7 @@ func (request SelectRoles) Encode() ([]byte, error) {
 	if len(request.Independence) != 0 {
 		independence = strings.Join(request.Independence, ",")
 	}
-	if request.MutationGuard == "" || !slices.Contains(impactStatuses, request.ImpactStatus) {
+	if request.MutationGuard == "" || (request.ImpactStatus != "" && !slices.Contains(impactStatuses, request.ImpactStatus)) {
 		return nil, errors.New("chronwarden: select-roles needs a mutation guard and a known impact status")
 	}
 	if request.ImpactStatus != "classified" && len(request.Impact) != 0 {
@@ -67,7 +68,10 @@ func (request SelectRoles) Encode() ([]byte, error) {
 	}
 	fields := [][2]string{{"request", request.Request}, {"required-roles", floor}, {"unknown-blocks-at", request.UnknownBlocksAt},
 		{"defect-blocks-at", request.DefectBlocksAt}, {"policy-schema", request.Schema}, {"policy-independence", independence},
-		{"policy-mutation-guard", request.MutationGuard}, {"impact-status", request.ImpactStatus}}
+		{"policy-mutation-guard", request.MutationGuard}}
+	if request.ImpactStatus != "" {
+		fields = append(fields, [2]string{"impact-status", request.ImpactStatus})
+	}
 	var lines []string
 	for _, domain := range request.Impact {
 		if !slices.Contains(impactDomains, domain) {

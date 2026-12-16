@@ -29,7 +29,14 @@ func TestSelectRolesEncodesTheFloorAndTheImpactOnly(t *testing.T) {
 	if strings.Contains(text, "policy-sha256") {
 		t.Error("select-roles must not send a policy digest: Chronwarden computes it")
 	}
+	if _, err := selectRequest("").Encode(); err != nil {
+		t.Errorf("a missing impact status was refused: %v", err)
+	}
+	if strings.Contains(string(mustEncode(t, selectRequest(""))), "impact-status") {
+		t.Error("a missing impact status must omit the impact-status line")
+	}
 	for name, bad := range map[string]SelectRoles{
+		"domains with a missing impact": selectRequest("", "security"),
 		"domains with a refused impact": selectRequest("refused", "security"),
 		"an unknown domain":             selectRequest("classified", "payments"),
 		"an unknown status":             selectRequest("maybe"),
@@ -53,6 +60,8 @@ func TestASelectionCanOnlyRaiseTheFloorAndUnknownRiskRequiresEverySpecialist(t *
 			[]string{"required code-reviewer - policy-floor", "required specialist-security security domain-specialist"}, true},
 		"documentation only keeps the floor":            {selectRequest("classified"), []string{"required code-reviewer - policy-floor"}, true},
 		"a refused impact requires every specialist":    {selectRequest("refused"), every, true},
+		"a missing impact requires every specialist":    {selectRequest(""), every, true},
+		"a missing impact missing a kind":               {selectRequest(""), every[:4], false},
 		"a refused impact that requires only the floor": {selectRequest("refused"), []string{"required code-reviewer - policy-floor"}, false},
 		"the unknown domain that requires only the floor": {selectRequest("classified", "unknown"),
 			[]string{"required code-reviewer - policy-floor"}, false},
@@ -84,4 +93,13 @@ func TestAMalformedSelectionIsRefused(t *testing.T) {
 			t.Errorf("%s parsed", name)
 		}
 	}
+}
+
+func mustEncode(t *testing.T, request SelectRoles) []byte {
+	t.Helper()
+	encoded, err := request.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
 }
