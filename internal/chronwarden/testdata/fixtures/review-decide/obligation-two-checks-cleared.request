@@ -1,0 +1,40 @@
+chronwarden/1
+request req-two-clear
+repository 123
+target main
+mode standalone
+pull-request 142
+head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+merge-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+tree cccccccccccccccccccccccccccccccccccccccc
+observed-repository 123
+observed-target main
+observed-head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observed-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+observed-merge-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+observed-tree cccccccccccccccccccccccccccccccccccccccc
+required-roles code-reviewer,refutation,independent-test
+completed-roles code-reviewer,refutation,independent-test
+unknown-blocks-at high
+defect-blocks-at medium
+policy-schema 1
+policy-independence -
+policy-mutation-guard off
+policy-sha256 d4a94ce69bf13855b08688b768c6de35911b1b0debf16700a11338c58f7707d2
+pinned-policy-sha256 d4a94ce69bf13855b08688b768c6de35911b1b0debf16700a11338c58f7707d2
+producer producer-app agent owner
+reviewer code-reviewer reviewer-app agent -
+reviewer refutation refuter-app agent -
+reviewer independent-test test-app app -
+carried leak refutation critical confirmed execution old-receipt-a race-reproduction carried-lineage
+carried leak code-reviewer high confirmed execution old-receipt-b lease-safety carried-lineage
+finding leak independent-test high disproven execution current-receipt-a race-reproduction review-role
+finding leak refutation high disproven execution current-receipt-b lease-safety review-role
+classify leak aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa race-reproduction
+classify leak aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa lease-safety
+execution leak aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa passed current-receipt-b lease-safety
+execution leak aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa passed current-receipt-a race-reproduction
+execution leak dddddddddddddddddddddddddddddddddddddddd failed old-receipt-a race-reproduction
+execution leak dddddddddddddddddddddddddddddddddddddddd failed old-receipt-b lease-safety
+end

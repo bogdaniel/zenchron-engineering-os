@@ -1,0 +1,11 @@
+chronwarden/1
+request eval-unsupported-label-schema
+corpus-id pub-dev
+corpus-version dev-1
+label-schema 2
+reviewer fake-reviewer
+kind fake
+source dev-fixture
+subject s1 task-a lib/a.rs
+label s1 clean - - -
+end

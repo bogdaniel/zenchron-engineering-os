@@ -1,0 +1,35 @@
+chronwarden/1
+request req-duplicate-decision
+repository 123
+target main
+mode standalone
+pull-request 142
+head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+merge-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+tree cccccccccccccccccccccccccccccccccccccccc
+observed-repository 123
+observed-target main
+observed-head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observed-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+observed-merge-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+observed-tree cccccccccccccccccccccccccccccccccccccccc
+required-roles code-reviewer,refutation,independent-test
+completed-roles code-reviewer,refutation,independent-test
+unknown-blocks-at high
+defect-blocks-at medium
+policy-schema 1
+policy-independence -
+policy-mutation-guard off
+policy-sha256 d4a94ce69bf13855b08688b768c6de35911b1b0debf16700a11338c58f7707d2
+pinned-policy-sha256 d4a94ce69bf13855b08688b768c6de35911b1b0debf16700a11338c58f7707d2
+producer producer-app agent owner
+reviewer code-reviewer reviewer-app agent -
+reviewer refutation refuter-app agent -
+reviewer independent-test test-app app -
+carried leak refutation critical confirmed execution old-race-receipt race-reproduction carried-lineage
+classify leak aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa race-reproduction
+observation leak aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa passed person-record-1 human-7 manual-reproduction
+human-decision decision-1 human-7 approve
+human-decision decision-1 human-8 reject
+end
