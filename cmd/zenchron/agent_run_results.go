@@ -175,6 +175,9 @@ func (store *agentRunStore) applyResult(item *agentRun, workerID string, input w
 	}
 	if input.BaseCommit != "" {
 		item.BaseCommit = input.BaseCommit
+		if last := len(item.AttemptLog) - 1; last >= 0 && item.AttemptLog[last].Attempt == input.Attempts {
+			item.AttemptLog[last].SourceBaseline = input.BaseCommit
+		}
 	}
 	if input.Diff != nil {
 		if err := store.writeDiff(item.ID, input.Attempts, *input.Diff); err != nil {
@@ -187,6 +190,9 @@ func (store *agentRunStore) applyResult(item *agentRun, workerID string, input w
 	}
 	item.recordAttemptUsage(input.Usage)
 	item.closeAttempt(now, input.Status, input.TerminationReason)
+	if last := len(item.AttemptLog) - 1; last >= 0 && item.AttemptLog[last].Attempt == input.Attempts {
+		item.AttemptLog[last].ResultCommitSHA = input.CommitSHA
+	}
 	return 0, ""
 }
 

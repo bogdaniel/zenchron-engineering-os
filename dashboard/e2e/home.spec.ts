@@ -500,7 +500,7 @@ test('Reviews page shows an isolated local branch diff and publication failure a
       pull_request_error: publicationError,
       prompt: 'Update the README', status, attempts: 1,
       created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-      diff_attempt: 1, diff_available: true, diff_truncated: false,
+      commit_sha: '0123456789abcdef0123456789abcdef01234567', diff_attempt: 1, diff_available: true, diff_truncated: false,
       can_request_changes: status === 'succeeded', review_comments: comments,
     }]),
   }));
@@ -518,7 +518,7 @@ test('Reviews page shows an isolated local branch diff and publication failure a
     body: JSON.stringify({
       run_id: runID,
       diff: 'diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-Old line\n+Local change\n',
-      truncated: false,
+      truncated: false, commit_sha: '0123456789abcdef0123456789abcdef01234567', diff_attempt: 1,
     }),
   }));
   await page.goto('/');

@@ -768,7 +768,7 @@ func (store *agentRunStore) importReview(
 		if review.ID <= item.ImportedReviewID {
 			return 0, ""
 		}
-		if status, message := store.recordReviewLocked(item, access, comment, queue, false); status != 0 {
+		if status, message := store.recordReviewLocked(item, access, nil, comment, queue, false); status != 0 {
 			return status, message
 		}
 		item.ImportedReviewID = review.ID

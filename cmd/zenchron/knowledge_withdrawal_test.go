@@ -130,7 +130,7 @@ func TestKnowledgeWithdrawalGatesApprovalAndSecurityHoldsDispatch(t *testing.T) 
 	}
 	// The run queued before the security withdrawal is not leased, and a change request cannot requeue held work.
 	harness.nothingToClaim()
-	changes := harness.call(http.MethodPost, "/api/v1/agent-runs/"+first.ID+"/request-changes", `{"comment":"Again."}`)
+	changes := harness.call(http.MethodPost, "/api/v1/agent-runs/"+first.ID+"/request-changes", harness.currentReviewBody(first.ID, "Again."))
 	if changes.Code != http.StatusConflict || !strings.Contains(changes.Body.String(), "security") {
 		t.Fatalf("change request on a held graph: HTTP %d %s", changes.Code, changes.Body.String())
 	}

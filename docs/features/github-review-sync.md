@@ -136,7 +136,9 @@ changes once the diff loads records it. If a background refresh later moves the 
 the viewed one in place, the buttons stay disabled and an alert names both heads; the draft is kept, and only the
 explicit "I reviewed the current head" action re-binds it, which is available only once the current head's diff has
 loaded. The dashboard refreshes the pull-request list after each submission or
-refusal. The Reviews queue search filters the loaded list by item number, title, author, or pull-request source
+refusal. Comments and change requests on a run's local branch use the same admission, keyed by the run's commit and
+diff attempt (#1107; see [Review workspace](review-workspace.md)).
+The Reviews queue search filters the loaded list by item number, title, author, or pull-request source
 branch without another provider request.
 
 Submitting an issue comment, changing issue state, or submitting a PR review is an external write. Each endpoint requires a loopback client and

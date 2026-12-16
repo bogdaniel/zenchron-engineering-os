@@ -8,6 +8,8 @@ import {
   IconLock, IconMessageCircle, IconShieldCheck,
 } from '@tabler/icons-react';
 import type { AgentRun } from './agentsData';
+import { runCandidate } from './LocalBranchReview';
+import type { RunCandidate } from './LocalBranchReview';
 import { MetricCard } from './MetricCard';
 import { PageHeading } from './PageHeading';
 import type { Project } from './projects';
@@ -100,9 +102,11 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
   const [feedbackTarget, setFeedbackTarget] = useState('');
   const [message, setMessage] = useState('');
   const [draft, setDraft] = useState('');
-  // #1060: the head whose diff the operator viewed on the Code changes tab, bound to the selection it was viewed for.
-  const [inspection, setInspection] = useState<{ selectionKey: string; head: string }>();
-  const inspectedHead = inspection?.selectionKey === selectionKey ? inspection.head : undefined;
+  // #1060, #1107: the candidate whose diff the operator viewed on the Code changes tab, bound to the selection it was
+  // viewed for: a pull request head, or a run's commit at its diff attempt.
+  const [inspection, setInspection] = useState<{ selectionKey: string } & RunCandidate>();
+  const inspected = inspection?.selectionKey === selectionKey ? inspection : undefined;
+  const inspectedHead = inspected?.head;
   useEffect(() => {
     if (feedbackTarget === selectionKey) return;
     setFeedbackTarget(selectionKey);
@@ -122,17 +126,19 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
 
   const liveDiff = useLivePullRequestDiff(!designPreview, source.project?.id, pullRequest?.number, pullRequest?.head.sha);
   const pullRequestDiff = designPreview ? { ...mockPullRequestDiff, headSHA: pullRequest?.head.sha } : liveDiff;
-  // Only the first viewed head is recorded; a later head replacing it in place needs "I reviewed the current head".
-  const viewedHead = section === 'pull-requests' && detailTab === 'code-changes' && !selectedItemFilteredOut
-    ? pullRequestDiff.headSHA : undefined;
-  useEffect(() => {
-    if (viewedHead && !inspectedHead) setInspection({ selectionKey, head: viewedHead });
-  }, [viewedHead, inspectedHead, selectionKey]);
   const runDiff = useQuery({
     queryKey: ['agent-run-diff', section, run?.id, run?.diff_attempt],
     queryFn: () => loadDiff(run!.id),
     enabled: Boolean(run?.diff_available),
   });
+  const currentRunCandidate = section === 'local-branches' ? runCandidate(runDiff.data) : undefined;
+  // Only the first viewed candidate is recorded; a later one replacing it in place needs "I reviewed the current …".
+  const viewedHead = section === 'pull-requests' && !selectedItemFilteredOut ? pullRequestDiff.headSHA : undefined;
+  const viewed = detailTab !== 'code-changes' ? undefined
+    : viewedHead ? { head: viewedHead } : currentRunCandidate;
+  useEffect(() => {
+    if (viewed && !inspected) setInspection({ selectionKey, ...viewed });
+  }, [viewed?.head, viewed?.attempt, Boolean(inspected), selectionKey]);
   const runStats = useMemo(() => {
     if (!runDiff.data) return undefined;
     const { files, added, removed } = summarizeDiff(runDiff.data.diff);
@@ -248,6 +254,9 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
           <ReviewDetail key={selectionKey} source={source} section={section} view={view} pullRequest={pullRequest} issue={issue} run={run}
             selectedItemFilteredOut={selectedItemFilteredOut} pullRequestDiff={pullRequestDiff} runDiff={runDiff}
             detailTab={detailTab} onDetailTab={setDetailTab}
+            runReview={{ reviewed: inspected?.attempt ? inspected : undefined, current: currentRunCandidate,
+              acceptCurrent: detailTab === 'code-changes' && currentRunCandidate
+                ? () => setInspection({ selectionKey, ...currentRunCandidate }) : undefined }}
             draft={{ value: selectionDraft, set: setSelectionDraft, head: inspectedHead,
               acceptCurrentHead: inspectedHead && pullRequestDiff.headSHA
                 ? () => setInspection({ selectionKey, head: pullRequestDiff.headSHA! }) : undefined }}

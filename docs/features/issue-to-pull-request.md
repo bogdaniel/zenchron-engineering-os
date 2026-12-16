@@ -72,7 +72,10 @@ sequenceDiagram
     API-->>UI: {imported}; validate response and refresh runs
   end
   User->>UI: Request changes
-  UI->>API: POST .../request-changes
+  UI->>API: POST .../request-changes {comment, commit_sha, diff_attempt of the viewed diff}
+  alt Run candidate moved since the review
+    API-->>UI: 409; nothing stored or requeued
+  end
   API->>Store: Requeue the same run and branch with the feedback
 ```
 
@@ -240,7 +243,7 @@ in Live.
 | `GET /api/v1/agent-runs/{id}/diff` | Stored branch diff |
 | `GET /api/v1/agent-runs/{id}/pull-request` | Live pull-request state, check runs, and reviews |
 | `POST /api/v1/agent-runs/{id}/cancel` | Cancel a queued or running run |
-| `POST /api/v1/agent-runs/{id}/request-changes` | Queue a follow-up attempt with feedback |
+| `POST /api/v1/agent-runs/{id}/request-changes` | Queue a follow-up attempt with feedback for the reviewed `commit_sha` and `diff_attempt` (409 when the run moved on) |
 | `POST /api/v1/agent-runs/{id}/sync-reviews` | Import change requests submitted on GitHub |
 | `POST /api/v1/github/webhook` | Signed GitHub deliveries for reviews and check runs |
 | `POST /api/v1/agent-runs/{id}/publish` | Authorize the exact candidate SHA for publication or retry PR creation after a GitHub failure |

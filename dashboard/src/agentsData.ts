@@ -30,7 +30,8 @@ export const agentRunSchema = z.object({
   pull_request_number: z.number().optional(), pull_request_error: z.string().optional(),
   can_request_changes: z.boolean().optional().default(false),
   cancel_requested: z.boolean().optional().default(false),
-  review_comments: z.array(z.object({ body: z.string(), request_changes: z.boolean(), created_at: z.string() })).optional().default([]),
+  review_comments: z.array(z.object({ body: z.string(), request_changes: z.boolean(), created_at: z.string(),
+    feedback_type: z.enum(['attempt-diagnostic', 'attempt-remediation']).optional() })).optional().default([]),
   error: z.string().optional(), status: z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
   attempts: z.number(), created_at: z.string(), updated_at: z.string(),
   // Set on runs that execute a unit of an objective's work graph; `merge` marks the integration run.

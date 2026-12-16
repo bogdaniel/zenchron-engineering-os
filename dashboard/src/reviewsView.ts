@@ -13,7 +13,10 @@ const pullRequestSchema = z.array(githubItem.extend({
   draft: z.boolean(), head: z.object({ ref: z.string(), sha: z.string().optional() }), base: z.object({ ref: z.string() }),
 }));
 const issueSchema = z.array(githubItem.extend({ labels: z.array(z.object({ name: z.string() })) }));
-const diffSchema = z.object({ run_id: z.string(), diff: z.string(), truncated: z.boolean() });
+// commit_sha and diff_attempt name the candidate this diff shows; a run review is bound to them (#1107).
+const diffSchema = z.object({
+  run_id: z.string(), diff: z.string(), truncated: z.boolean(), commit_sha: z.string().optional(), diff_attempt: z.number().optional(),
+});
 const pullRequestDiffSchema = z.object({ head_sha: z.string(), diff: z.string().max(1 << 20) });
 const reviewResultSchema = z.object({
   head_sha: z.string(), published_as: z.enum(['COMMENT', 'REQUEST_CHANGES']),
@@ -193,7 +196,12 @@ export function useLiveReviews(
   const count = (value: number | undefined, query: { isLoading: boolean }) =>
     value ?? (query.isLoading ? '…' : 'Unavailable');
   const inReview = pullRequests.data?.items.filter((item) => liveStatus(item).value === 'open').length;
-  const localBranches = runs.items.filter((run) => run.diff_available || ['queued', 'running', 'cancelled'].includes(run.status));
+  const localBranches = runs.items.filter((run) => {
+    const latestAttempt = run.attempt_log?.at(-1);
+    const commitlessFailure = run.status === 'failed' && latestAttempt?.attempt === run.attempts &&
+      latestAttempt.status === 'failed' && !latestAttempt.result_commit_sha;
+    return run.diff_available || commitlessFailure || ['queued', 'running', 'cancelled'].includes(run.status);
+  });
   const listing = <T>(query: {
     data?: { items: T[]; complete: boolean }; isLoading: boolean; isError: boolean; isFetching: boolean;
   }): Listing<T> => ({

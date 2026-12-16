@@ -36,7 +36,7 @@ func TestRequestChangesDoNotReplayThePreviouslyAuthorizedCandidate(t *testing.T)
 	if _, status := harness.finish(run.ID, strings.Replace(pushedResult, `"attempts":1`, `"attempts":2`, 1)); status != http.StatusOK {
 		t.Fatalf("published candidate result returned HTTP %d", status)
 	}
-	response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/request-changes", `{"comment":"Fix the review finding."}`)
+	response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/request-changes", harness.currentReviewBody(run.ID, "Fix the review finding."))
 	if response.Code != http.StatusOK {
 		t.Fatalf("request changes returned HTTP %d: %s", response.Code, response.Body.String())
 	}
@@ -85,7 +85,7 @@ func TestFourthClaimCannotPublishBeforeAFirstPullRequestExists(t *testing.T) {
 			t.Fatalf("candidate attempt %d returned HTTP %d", command.Attempts, status)
 		}
 		if attempt < 2 {
-			response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/request-changes", `{"comment":"Continue the bounded edit."}`)
+			response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/request-changes", runReviewBody("Continue the bounded edit.", candidateSHA, command.Attempts))
 			if response.Code != http.StatusOK {
 				t.Fatalf("request changes after attempt %d returned HTTP %d", command.Attempts, response.Code)
 			}

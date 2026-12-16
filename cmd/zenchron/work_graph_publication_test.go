@@ -56,7 +56,7 @@ func TestProducerCannotChangeWhileAuthorizedPublicationIsInProgress(t *testing.T
 	changeStatus := 0
 	harness.duringPullCreate = func() {
 		response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+producer.ID+"/request-changes",
-			`{"comment":"Revise the producer after reviewing its output."}`)
+			harness.currentReviewBody(producer.ID, "Revise the producer after reviewing its output."))
 		changeStatus = response.Code
 	}
 	harness.report(publication, workerapi.AgentRunResult{CommitSHA: commit(4), BaseCommit: commit(9),

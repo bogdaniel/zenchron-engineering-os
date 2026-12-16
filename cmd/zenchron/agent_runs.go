@@ -179,6 +179,9 @@ type agentRunStore struct {
 type agentRunAttempt struct {
 	Attempt           int        `json:"attempt"`
 	WorkerID          string     `json:"worker_id"`
+	ExecutionID       string     `json:"execution_id,omitempty"`
+	SourceBaseline    string     `json:"source_baseline,omitempty"`
+	ResultCommitSHA   string     `json:"result_commit_sha,omitempty"`
 	StartedAt         time.Time  `json:"started_at"`
 	FinishedAt        *time.Time `json:"finished_at,omitempty"`
 	Status            string     `json:"status,omitempty"`
@@ -345,6 +348,7 @@ func validStoredAgentRun(item agentRun) bool {
 		(item.VerificationPreference == "" || validVerificationPreference(item.VerificationPreference, false)) &&
 		len(item.VerificationPolicyReason) <= 200 && item.VerificationPolicyRevision >= 0 &&
 		len(item.AttemptLog) <= maxAgentRunAttempts+1+maxInfrastructureInterruptions && validPublication(item.Publication) &&
+		validAgentRunAttemptLog(item.AttemptLog) &&
 		validRunObservations(item.Checks, item.GitHubReviews) && len(item.CreatedBy) <= 100 &&
 		validPendingReviewComments(item.PendingReviewComments) && validReviewCommentEvents(item.ReviewCommentEvents) &&
 		validPublicationAuthorizations(item.PublicationAuthorizations, item.Attempts) &&
@@ -356,6 +360,17 @@ func validStoredAgentRun(item agentRun) bool {
 		validMergeInputs(item.Merge) && validMergeInputs(item.BuildOn) &&
 		(item.DeliveryRunID == "") == (item.DeliveryHead == "") && (item.DeliveryRunID == "" || validHexID(item.DeliveryRunID)) &&
 		validCommitSHA(item.DeliveryHead)
+}
+
+func validAgentRunAttemptLog(attempts []agentRunAttempt) bool {
+	for index, attempt := range attempts {
+		if attempt.Attempt != index+1 || !validHexID(attempt.WorkerID) ||
+			(attempt.ExecutionID != "" && !validHexID(attempt.ExecutionID)) ||
+			!validCommitSHA(attempt.SourceBaseline) || !validCommitSHA(attempt.ResultCommitSHA) {
+			return false
+		}
+	}
+	return true
 }
 
 func validMergeInputs(inputs []workerapi.MergeInput) bool {
@@ -714,9 +729,18 @@ func (store *agentRunStore) lease(worker workerRecord, access requestAccess, pla
 		store.appendEventsLocked(selected.ID, selected.Attempts, workerapi.AgentRunEvent{Kind: "error", Message: refusal})
 		return agentRun{}, 0, ""
 	}
+	executionID, err := newHexID()
+	if err != nil {
+		return agentRun{}, http.StatusInternalServerError, "could not identify agent run execution"
+	}
 	selected.Status, selected.Attempts, selected.UpdatedAt, selected.LeaseUntil = "running", selected.Attempts+1, now, now.Add(agentRunLease)
+	sourceBaseline := selected.StartCommit
+	if sourceBaseline == "" {
+		sourceBaseline = selected.BaseCommit
+	}
 	selected.AttemptLog = append(slices.Clone(selected.AttemptLog), agentRunAttempt{
-		Attempt: selected.Attempts, WorkerID: worker.ID, StartedAt: now,
+		Attempt: selected.Attempts, WorkerID: worker.ID, ExecutionID: executionID,
+		SourceBaseline: sourceBaseline, StartedAt: now,
 	})
 	store.items[selected.ID] = selected
 	if err := store.persistLocked(); err != nil {
@@ -752,11 +776,14 @@ func (store *agentRunStore) diff(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "agent run diff is unavailable", http.StatusInternalServerError)
 		return
 	}
+	// The candidate is read from the same snapshot as the diff, so a review binds exactly what was displayed (#1107).
 	writeJSON(w, http.StatusOK, struct {
-		RunID     string `json:"run_id"`
-		Diff      string `json:"diff"`
-		Truncated bool   `json:"truncated"`
-	}{runID, diff, item.DiffTruncated})
+		RunID       string `json:"run_id"`
+		Diff        string `json:"diff"`
+		Truncated   bool   `json:"truncated"`
+		CommitSHA   string `json:"commit_sha"`
+		DiffAttempt int    `json:"diff_attempt"`
+	}{runID, diff, item.DiffTruncated, item.CommitSHA, item.DiffAttempt})
 }
 
 // get returns a live run, or the archived copy of a settled one: every reference to a run keeps resolving (#744).
