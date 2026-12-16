@@ -24,7 +24,7 @@ sequenceDiagram
     Worker->>Host: POST /api/v1/workers/{id}/executions/{receiptID}/output (raw output + manifest)
     Host->>Host: assignee only; derive results from the raw go test output; manifest must agree
     Host->>Store: one write: frozen expectation + artifact + receipt, pending removed
-    Host-->>Worker: 201 (409 replay, 403 not the assignee or not enrolled, 422 output or manifest refused)
+    Host-->>Worker: 201 (409 own replay, 403 not the assignee, not enrolled, or another worker's receipt, 422 output or manifest refused)
 ```
 
 ## Behavior

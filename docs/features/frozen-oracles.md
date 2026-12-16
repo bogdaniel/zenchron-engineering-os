@@ -59,11 +59,10 @@ sequenceDiagram
 - **Denial records (#1040).** Every refusal of the oracle authority that is an authorization decision is recorded in
   `agent-runs.json.oracles` before the caller sees the 403: `oracle.create` without an identified user
   (`identified-user`) or outside the repository access (`repository-access`), and `oracle.finalize` by a non-administrator
-  (`enforced-administrator`) or by the author (`independent-finalizer`). A record holds a sequence number, the time, the
-  operation, the actor, the subject (oracle ID, a prefix of its digest) and the rule. Validation failures (400, 409) are not
+  (`enforced-administrator`) or by the author (`independent-finalizer`); `independent-execution.claim` by a worker that is not an enrolled independent executor (`independent-executor`); and `independent-execution.upload` by a worker outside the repository (`repository-access`), by a worker that is not the assignee (`assigned-executor`), by a worker that is not an enrolled executor (`independent-executor`), or replaying another worker's admitted receipt (`receipt-owner`). A record holds a sequence number, the time, the
+  operation, the actor, the subject (oracle ID, a prefix of its digest, or the worker or receipt ID the operation named) and the rule. Validation failures (400, 422, and 409 for a worker's own replay) are not
   denials. The log is append-only, verified at startup (sequences 1..n, every field set) and bounded at 10,000 records
   (`ponytail:`); when the write fails the request is still refused but answered 500, so a failed record is never silent.
-  Denials of the execution claim and of worker uploads are outstanding.
 - **Artifact workspace (#1040, worker).** `artifactWorkspace` (cmd/zenchron-worker/run_isolation.go) is the sandbox of a
   test or refutation agent: it writes only its artifact directory and that directory's `.tmp`; the candidate checkout and
   its Git metadata are readable but not writable; protected locations are neither readable nor writable. Overlapping
@@ -78,7 +77,7 @@ sequenceDiagram
   already stored. Nothing deletes an oracle. The field is omitted until a decision exists, so state written before it loads
   unchanged; an older binary rejects unknown state fields and refuses to start while a disposition exists, so rolling back across one needs the file restored, never a silent loss of the history. The denial log (`denials`) follows the same rule: it is omitted until a refusal exists, and an older binary refuses to start while it does.
 - Outstanding: importing a promoted oracle as a test-only patch into the pull request or a linked regression pull request
-  (needs the publication owner and branch authority), the artifact-workspace runtime wiring, the execution-claim and upload denials, and the Reviews display.
+  (needs the publication owner and branch authority), the artifact-workspace runtime wiring, and the Reviews display.
 - ponytail: one state file (about 700 oracles at the size cap); move the bytes to content-addressed files beyond that.
 - Which oracle a finding requires is the obligation owner's decision (#1087, held); this store only guarantees that the
   oracle it names is independent and immutable.
