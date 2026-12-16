@@ -264,11 +264,18 @@ func (store *workGraphStore) repositoryLessonsLocked(access requestAccess, repos
 // lessonProposer is whose sight scopes the lessons a plan's planner and reviewers learn from (#1031). Under an
 // enforced access policy a plan without a recorded proposer has nobody to scope them to, so it has none and they are
 // left out: missing identity fails closed. Without a policy nobody is recorded and everything is visible.
-func lessonProposer(plan objectivePlan, accessEnforced bool) (requestAccess, bool) {
-	if plan.CreatedBy == "" && accessEnforced {
+func lessonProposer(plan objectivePlan, access requestAccess) (requestAccess, bool) {
+	if plan.CreatedBy == "" && access.enforced {
 		return requestAccess{}, false
 	}
-	return proposerAccess(plan), true
+	if !access.enforced {
+		return proposerAccess(plan), true
+	}
+	proposer := access.forUser(plan.CreatedBy)
+	if !proposer.allows(plan.Repository) {
+		return requestAccess{}, false
+	}
+	return proposer, true
 }
 
 // teachesTo reports whether work of an objective may teach a context access is compiled for: only objectives access

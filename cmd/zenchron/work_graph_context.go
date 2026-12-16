@@ -58,16 +58,15 @@ test to avoid a listener.`
 // result contract. No transcript of an earlier session is ever passed on. It is compiled as a ContextPack (#819):
 // named sections with provenance and a reason, where requirements, obligations, findings, decisions and the candidate
 // are mandatory and never shortened, and a mandatory part over maxMandatoryContextSize fails the claim.
-// accessEnforced is whether the claim runs under an access policy, which decides whether a plan without a recorded
-// proposer may still teach lessons (#1031).
-func (store *workGraphStore) runContext(run agentRun, accessEnforced bool) (string, contextPackRecord, error) {
+// access is the claim principal; review lessons and plan content are scoped to the creator's current rights (#1031).
+func (store *workGraphStore) runContext(run agentRun, access requestAccess) (string, contextPackRecord, error) {
 	if store == nil {
 		return "", contextPackRecord{}, nil
 	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	if run.GraphID == "" {
-		return store.plannerContext(run.ID, run.Repository, accessEnforced), contextPackRecord{}, nil
+		return store.plannerContext(run.ID, run.Repository, access), contextPackRecord{}, nil
 	}
 	graph := store.graphs[run.GraphID]
 	if graph == nil || graph.unit(run.UnitKey) == nil || len(run.Merge) > 0 {
@@ -80,9 +79,25 @@ func (store *workGraphStore) runContext(run agentRun, accessEnforced bool) (stri
 	}
 	objective, _ := store.objectives.get(graph.ObjectiveID)
 	planRevision := fmt.Sprintf("plan revision %d", graph.PlanRevision)
+	var proposer *requestAccess
+	var plan *objectivePlan
+	if graph.PlanRevision > 0 && graph.PlanRevision <= len(store.plans[graph.ObjectiveID]) {
+		candidate := &store.plans[graph.ObjectiveID][graph.PlanRevision-1]
+		if candidate.GraphID == graph.ID && candidate.Hash == graph.PlanHash {
+			plan = candidate
+			if proposerAccess, known := lessonProposer(*candidate, access); known {
+				proposer = &proposerAccess
+			}
+		}
+	}
+	canReadPlan := !access.enforced || proposer != nil
+	objectiveTitle := "restricted"
+	if canReadPlan {
+		objectiveTitle = graph.ObjectiveTitle
+	}
 	assignment := fmt.Sprintf("\n\nYou execute one responsibility (%q) of a larger objective that Zenchron coordinates "+
-		"across several agents. Stay inside this responsibility.\n\nObjective: %s\n", unit.Key, graph.ObjectiveTitle)
-	if objective.Description != "" && !policy.withholds(contextObjectiveDescription) {
+		"across several agents. Stay inside this responsibility.\n\nObjective: %s\n", unit.Key, objectiveTitle)
+	if objective.Description != "" && !policy.withholds(contextObjectiveDescription) && canReadPlan {
 		assignment += objective.Description + "\n"
 	}
 	sections := []contextSection{{name: "assignment", source: "objective " + shortCommit(graph.ObjectiveID), revision: planRevision,
@@ -94,30 +109,25 @@ func (store *workGraphStore) runContext(run agentRun, accessEnforced bool) (stri
 			text: graph.openFindings(unit)})
 	}
 	// proposer scopes what review lessons may teach; it stays nil, and they are left out, without the graph's plan.
-	var proposer *requestAccess
-	if graph.PlanRevision > 0 && graph.PlanRevision <= len(store.plans[graph.ObjectiveID]) {
-		plan := store.plans[graph.ObjectiveID][graph.PlanRevision-1]
-		if plan.GraphID == graph.ID && plan.Hash == graph.PlanHash {
-			if access, known := lessonProposer(plan, accessEnforced); known {
-				proposer = &access
-			}
-			revision := planRevision + " (" + shortCommit(plan.Hash) + ")"
-			var product, requirements strings.Builder
-			if !policy.withholds(contextProductContext) && (unit.Kind != unitReview || !accessEnforced || proposer != nil) {
-				writeProductContext(&product, plan.ProductContext)
-			}
-			writeRequirementContext(&requirements, plan.RequirementContext)
-			if unit.Kind == unitReview && graph.unit(unit.DependsOn[0]) != nil && graph.unit(unit.DependsOn[0]).Kind == unitIntegrate &&
-				plan.RequirementContext != "" {
-				requirements.WriteString("\nAs the final review, state for each confirmed requirement above whether the integrated candidate " +
-					"delivers it. A requirement it does not deliver is a high-severity finding, even when the code is otherwise correct.\n")
-			}
-			sections = append(sections,
-				contextSection{name: "product", source: "approved plan", revision: revision, reason: "the linked product the plan froze",
-					mandatory: true, text: product.String()},
-				contextSection{name: "requirements", source: "approved plan", revision: revision, reason: "confirmed requirements to deliver",
-					mandatory: true, text: requirements.String()})
+	if plan != nil {
+		revision := planRevision + " (" + shortCommit(plan.Hash) + ")"
+		var product, requirements strings.Builder
+		if canReadPlan && !policy.withholds(contextProductContext) {
+			writeProductContext(&product, plan.ProductContext)
 		}
+		if canReadPlan {
+			writeRequirementContext(&requirements, plan.RequirementContext)
+		}
+		if unit.Kind == unitReview && canReadPlan && len(unit.DependsOn) > 0 && graph.unit(unit.DependsOn[0]) != nil && graph.unit(unit.DependsOn[0]).Kind == unitIntegrate &&
+			plan.RequirementContext != "" {
+			requirements.WriteString("\nAs the final review, state for each confirmed requirement above whether the integrated candidate " +
+				"delivers it. A requirement it does not deliver is a high-severity finding, even when the code is otherwise correct.\n")
+		}
+		sections = append(sections,
+			contextSection{name: "product", source: "approved plan", revision: revision, reason: "the linked product the plan froze",
+				mandatory: true, text: product.String()},
+			contextSection{name: "requirements", source: "approved plan", revision: revision, reason: "confirmed requirements to deliver",
+				mandatory: true, text: requirements.String()})
 	}
 	if len(unit.Acceptance) > 0 {
 		sections = append(sections, contextSection{name: "acceptance", source: "unit " + unit.Key, revision: planRevision,
@@ -323,7 +333,7 @@ func (store *workGraphStore) candidateDiff(graphID string, target *workUnit) str
 
 // plannerContext carries the frozen product and assignment context alongside the planner's stored prompt, and the
 // repository's recurring recorded failures (#60).
-func (store *workGraphStore) plannerContext(runID, repository string, accessEnforced bool) string {
+func (store *workGraphStore) plannerContext(runID, repository string, access requestAccess) string {
 	for objectiveID, plans := range store.plans {
 		for _, plan := range plans {
 			if plan.PlannerRunID != runID {
@@ -331,27 +341,38 @@ func (store *workGraphStore) plannerContext(runID, repository string, accessEnfo
 			}
 			objective, _ := store.objectives.get(objectiveID)
 			var context strings.Builder
-			fmt.Fprintf(&context, "\n\nObjective: %s\n%s\n", objective.Title, objective.Description)
-			if plan.ProductContext != "" {
+			proposer, canReadPlan := lessonProposer(plan, access)
+			canReadPlan = canReadPlan && (!access.enforced || proposer.allows(repository))
+			objectiveTitle := "restricted"
+			if canReadPlan {
+				objectiveTitle = objective.Title
+			}
+			fmt.Fprintf(&context, "\n\nObjective: %s\n", objectiveTitle)
+			if canReadPlan {
+				context.WriteString(objective.Description + "\n")
+			}
+			if plan.ProductContext != "" && canReadPlan {
 				writeProductContext(&context, plan.ProductContext)
-			} else if objective.Product != "" {
+			} else if objective.Product != "" && canReadPlan {
 				context.WriteString("Product: " + objective.Product + "\n")
 			}
-			writeRequirementContext(&context, plan.RequirementContext)
-			if objective.AdmittedRun != "" {
+			if canReadPlan {
+				writeRequirementContext(&context, plan.RequirementContext)
+			}
+			if canReadPlan && objective.AdmittedRun != "" {
 				// #723: finished work is admitted for review and remediation, not regenerated.
 				fmt.Fprintf(&context, "\nAdmitted candidate: run %s already implements this item. Give exactly one produce unit "+
 					"\"from_run\": %q; it continues that commit and changes only what review findings and the acceptance "+
 					"criteria require. Plan independent review of it as for any candidate.\n", objective.AdmittedRun, objective.AdmittedRun)
 			}
-			if plan.WorkflowGuidance != "" {
+			if canReadPlan && plan.WorkflowGuidance != "" {
 				context.WriteString("\n\n" + plan.WorkflowGuidance + "\n")
 			}
 			// Graph lock, then run lock: the existing order.
-			if access, known := lessonProposer(plan, accessEnforced); known {
-				writePlanningLessons(&context, store.repositoryLessonsLocked(access, repository, time.Now().UTC()))
+			if proposerAccess, known := lessonProposer(plan, access); known {
+				writePlanningLessons(&context, store.repositoryLessonsLocked(proposerAccess, repository, time.Now().UTC()))
 			}
-			if plan.RecommendedStrategy != "" {
+			if canReadPlan && plan.RecommendedStrategy != "" {
 				fmt.Fprintf(&context, "\nRecommended team shape: %s (%s). A larger shape needs \"shape_reason\" stating which "+
 					"responsibilities are independent and why; without it the plan is refused.\n", plan.RecommendedStrategy,
 					plan.RecommendedStrategyReason)

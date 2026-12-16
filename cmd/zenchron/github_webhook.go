@@ -341,6 +341,9 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 	if event.Action != "deleted" && (!trustedGitHubAuthor(comment.AuthorAssociation) || len(comment.User.Login) > 100) {
 		return "ignored: the commenter is not an owner, member, or collaborator", 0
 	}
+	if event.Action == "deleted" && (event.PullRequest.State != "open" || event.PullRequest.Merged) {
+		return store.withdrawArchivedReviewComment(event)
+	}
 	line := comment.Line
 	if line == nil {
 		line = comment.OriginalLine
@@ -350,6 +353,9 @@ func (store *agentRunStore) applyReviewCommentEvent(access requestAccess, event 
 	}
 	runID, found := store.findByPullRequest(webhookRepository(event), event.PullRequest.Number)
 	if !found {
+		if event.Action == "deleted" {
+			return store.withdrawArchivedReviewComment(event)
+		}
 		return "ignored: no run published this pull request", 0
 	}
 	previousRun, _ := store.get(runID)
