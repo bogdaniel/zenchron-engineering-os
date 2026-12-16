@@ -91,6 +91,9 @@ func TestDecideRejectsVerdictsTheRequestForbids(t *testing.T) {
 		"contradiction never sent":         {review(race, nil), "verdict escalate\ncontradiction ghost\n"},
 		"assumption never sent":            {retro, "verdict comment\nassumption ghost\n"},
 		"carried blocker silently dropped": {review(nil, carried), "verdict approve\n"},
+		"unbound carried blocker plus matching disproof": {review([]Finding{
+			executedFinding("leak", "independent-test", "high", "disproven", "h2", "any-check"),
+		}, carried), "verdict approve\n"},
 		"contested disproof clears a carried obligation": {review([]Finding{
 			executedFinding("leak", "refutation", "high", "confirmed", "h2a", "leak-repro"),
 			executedFinding("leak", "independent-test", "high", "disproven", "h2b", "leak-repro"),
