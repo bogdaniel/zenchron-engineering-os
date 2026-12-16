@@ -454,7 +454,10 @@ export function useLiveWorkspace(enabled: boolean, facts: WorkspaceFacts, select
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(input),
       });
-      if (!response.ok) throw new Error(await response.text());
+      if (!response.ok) {
+        if (response.status === 409) void queryClient.invalidateQueries({ queryKey: ['products'] });
+        throw new Error((await response.text()).trim() || `Could not save product (${response.status})`);
+      }
       return productSchema.parse(await response.json());
     },
     onSuccess: async (_product, { productID }) => {

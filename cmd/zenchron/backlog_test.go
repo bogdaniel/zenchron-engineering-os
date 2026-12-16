@@ -86,7 +86,8 @@ func TestApprovedBacklogAdvancesInPriorityOrderAndUnblocksDependents(t *testing.
 	}
 	state := backlog()
 	if state[schema.ID].State != backlogActive || state[api.ID].State != backlogBlocked ||
-		!strings.Contains(state[api.ID].Reason, `"Schema"`) || state[docs.ID].State != backlogEligible ||
+		!strings.Contains(state[api.ID].Reason, `"Schema"`) || state[docs.ID].State != backlogDeferred ||
+		state[docs.ID].Reason != "the delegation's active-item limit is reached (1 of 1)" ||
 		len(plansOf(docs.ID)) != 0 {
 		t.Fatalf("backlog = %#v", state)
 	}
@@ -104,7 +105,8 @@ func TestApprovedBacklogAdvancesInPriorityOrderAndUnblocksDependents(t *testing.
 		t.Fatalf("api plans after its dependency completed = %#v", plans)
 	}
 	if state := backlog(); state[schema.ID].State != backlogCompleted || state[api.ID].State != backlogActive ||
-		state[docs.ID].State != backlogEligible {
+		state[docs.ID].State != backlogDeferred ||
+		state[docs.ID].Reason != "the delegation's active-item limit is reached (1 of 1)" {
 		t.Fatalf("backlog after completion = %#v", state)
 	}
 	// The worker's claim carries the selected plan on through the ordinary delegated approval to execution.
@@ -275,5 +277,78 @@ func TestBacklogReportsTheMonthlyRunLimit(t *testing.T) {
 	graphs.advanceBacklog(requestAccess{})
 	if plansOf() != 1 {
 		t.Fatal("docs was not proposed after the limit was raised")
+	}
+}
+
+// #956: an item held back only by max_active_items is reported as deferred with that limit, not as eligible, and
+// becomes eligible and is proposed once the active-item limit is raised.
+func TestBacklogReportsTheActiveItemLimit(t *testing.T) {
+	harness := newGraphHarness(t)
+	flow := saveCompilableWorkflow(t, harness, "Backlog flow")
+	graphs := harness.store.graphs
+	objectives := graphs.objectives
+	objectives.products.workflows = graphs.workflows
+	productID := strings.Repeat("d", 32)
+	now := time.Now().UTC()
+	objectives.products.mu.Lock()
+	objectives.products.items[productID] = product{ID: productID, Name: "Shop", RepositoryIDs: []string{testProjectID},
+		DefaultWorkflowID: flow.ID, CreatedAt: now, UpdatedAt: now}
+	objectives.products.mu.Unlock()
+	create := func(title, due string) objective {
+		body, _ := json.Marshal(map[string]any{"title": title, "kind": "task", "product_id": productID, "due_date": due})
+		var item objective
+		response := harness.call(http.MethodPost, "/api/v1/objectives", string(body))
+		if response.Code != http.StatusCreated || json.NewDecoder(response.Body).Decode(&item) != nil {
+			t.Fatalf("create %s: HTTP %d", title, response.Code)
+		}
+		return item
+	}
+	first := create("Schema", "2026-12-11")
+	second := create("Docs", "2026-12-30")
+	delegate := func(maxActive int) {
+		body, _ := json.Marshal(planDelegation{WorkflowIDs: []string{flow.ID}, AgentIDs: []string{harness.profile.ID,
+			harness.reviewer.ID}, RepositoryIDs: []string{testProjectID}, MaxParallel: 2, MaxPlansPerItem: 2,
+			MaxRunsPerMonth: 50, AdvanceBacklog: true, MaxActiveItems: maxActive})
+		if code := harness.call(http.MethodPut, "/api/v1/products/"+productID+"/delegation", string(body)).Code; code != http.StatusOK {
+			t.Fatalf("delegate = %d", code)
+		}
+	}
+	entryOf := func(id string) backlogEntry {
+		var entries []backlogEntry
+		response := harness.call(http.MethodGet, "/api/v1/products/"+productID+"/backlog", "")
+		if err := json.NewDecoder(response.Body).Decode(&entries); err != nil || response.Code != http.StatusOK {
+			t.Fatalf("backlog: HTTP %d %v", response.Code, err)
+		}
+		for _, entry := range entries {
+			if entry.ItemID == id {
+				return entry
+			}
+		}
+		t.Fatalf("item %s is not in the backlog", id)
+		return backlogEntry{}
+	}
+	plansOf := func(id string) int {
+		graphs.mu.Lock()
+		defer graphs.mu.Unlock()
+		return len(graphs.plans[id])
+	}
+
+	delegate(1)
+	graphs.advanceBacklog(requestAccess{})
+	if entry := entryOf(first.ID); entry.State != backlogActive || plansOf(first.ID) != 1 {
+		t.Fatalf("first = %#v with %d plans", entry, plansOf(first.ID))
+	}
+	if entry := entryOf(second.ID); entry.State != backlogDeferred ||
+		entry.Reason != "the delegation's active-item limit is reached (1 of 1)" || plansOf(second.ID) != 0 {
+		t.Fatalf("capped second = %#v with %d plans", entry, plansOf(second.ID))
+	}
+
+	delegate(2)
+	if entry := entryOf(second.ID); entry.State != backlogEligible {
+		t.Fatalf("second under raised active-item limit = %#v, want eligible", entry)
+	}
+	graphs.advanceBacklog(requestAccess{})
+	if plansOf(second.ID) != 1 {
+		t.Fatal("second was not proposed after max_active_items was raised")
 	}
 }

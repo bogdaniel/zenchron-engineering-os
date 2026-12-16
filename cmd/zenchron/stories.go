@@ -113,7 +113,7 @@ func validStory(item story) error {
 	if title := strings.TrimSpace(item.Title); title == "" || len(title) > maxStoryTitle {
 		return fmt.Errorf("title must be between 1 and %d bytes", maxStoryTitle)
 	}
-	if len(item.Entries) > maxStoryEntries {
+	if len(item.Entries) > maxStoryEntries+discoveryDecisionEntryOverflow(item) {
 		return fmt.Errorf("a story holds at most %d entries", maxStoryEntries)
 	}
 	kinds := map[string]string{}
