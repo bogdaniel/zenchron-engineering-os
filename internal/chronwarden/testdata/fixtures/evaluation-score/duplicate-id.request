@@ -1,0 +1,11 @@
+chronwarden/1
+request eval-duplicate-id
+corpus-id pub-dev
+corpus-version dev-1
+label-schema 1
+reviewer fake-reviewer
+kind fake
+source dev-fixture
+subject s1 task-a lib/a.rs
+subject s1 task-b lib/b.rs
+end

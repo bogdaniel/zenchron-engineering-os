@@ -1,0 +1,5 @@
+chronwarden/1
+request req-origin-missing
+status error
+code invalid-finding
+end

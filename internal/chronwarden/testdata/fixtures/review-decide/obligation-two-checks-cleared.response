@@ -1,0 +1,21 @@
+chronwarden/1
+request req-two-clear
+status accepted
+verdict approve
+subject 123 main aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb cccccccccccccccccccccccccccccccccccccccc
+policy 1 d4a94ce69bf13855b08688b768c6de35911b1b0debf16700a11338c58f7707d2
+producer producer-app agent owner
+reviewer code-reviewer reviewer-app agent -
+reviewer refutation refuter-app agent -
+reviewer independent-test test-app app -
+evidence execution leak aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa passed current-receipt-a race-reproduction
+evidence execution leak aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa passed current-receipt-b lease-safety
+evidence execution leak dddddddddddddddddddddddddddddddddddddddd failed old-receipt-a race-reproduction
+evidence execution leak dddddddddddddddddddddddddddddddddddddddd failed old-receipt-b lease-safety
+class leak lease-safety disproven execution
+class leak race-reproduction disproven execution
+history leak lease-safety dddddddddddddddddddddddddddddddddddddddd confirmed execution
+history leak race-reproduction dddddddddddddddddddddddddddddddddddddddd confirmed execution
+cleared-obligation leak leak independent-test race-reproduction current-receipt-a
+cleared-obligation leak leak refutation lease-safety current-receipt-b
+end

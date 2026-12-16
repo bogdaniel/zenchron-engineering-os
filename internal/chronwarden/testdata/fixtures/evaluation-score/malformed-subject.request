@@ -1,0 +1,11 @@
+chronwarden/1
+request eval-malformed-subject
+corpus-id pub-dev
+corpus-version dev-1
+label-schema 1
+reviewer fake-reviewer
+kind fake
+source dev-fixture
+subject s1 task-a
+label s1 clean - - -
+end

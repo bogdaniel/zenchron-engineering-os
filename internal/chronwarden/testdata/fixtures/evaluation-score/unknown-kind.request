@@ -1,0 +1,11 @@
+chronwarden/1
+request eval-unknown-kind
+corpus-id pub-dev
+corpus-version dev-1
+label-schema 1
+reviewer fake-reviewer
+kind live
+source dev-fixture
+subject s1 task-a lib/a.rs
+label s1 clean - - -
+end
