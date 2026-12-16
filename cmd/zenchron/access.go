@@ -40,6 +40,10 @@ type workerGrant struct {
 	// The token replaced by the last rotation is accepted until it expires.
 	PreviousTokenSHA256    string     `json:"previous_token_sha256,omitempty"`
 	PreviousTokenExpiresAt *time.Time `json:"previous_token_expires_at,omitempty"`
+	// IndependentExecutor is an administrator's decision that this enrolled worker may run frozen oracles as the
+	// protected_worker class (#1023). A worker's own heartbeat can say it is capable; only this says it is authorized.
+	// Omitted means not authorized, so an older binary that ignores the field fails safe.
+	IndependentExecutor bool `json:"independent_executor,omitempty"`
 }
 
 // accessPolicy reads the access file on every request, so removing a grant revokes it without a
@@ -182,6 +186,17 @@ type requestAccess struct {
 	admin        bool
 	repositories []string
 	policy       *accessFile
+}
+
+// mayExecuteIndependently reports whether an administrator enrolled this worker as an independent executor. An
+// unenforced policy (no access file, shared token) has no per-worker enrollment, so it authorizes nobody.
+func (access requestAccess) mayExecuteIndependently(workerID string) bool {
+	if !access.enforced || access.policy == nil {
+		return false
+	}
+	return slices.ContainsFunc(access.policy.Workers, func(grant workerGrant) bool {
+		return grant.ID == workerID && grant.IndependentExecutor
+	})
 }
 
 type requestAccessKey struct{}
