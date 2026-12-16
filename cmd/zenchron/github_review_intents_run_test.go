@@ -88,6 +88,41 @@ func TestReviewIntentCrashAfterWriteReachesRunThroughSync(t *testing.T) {
 	}
 }
 
+// Review of #1134: a review GitHub holds but the run can never record (here the run's review history is full, a domain
+// conflict, not a persistence failure) must not wedge its intent as unknown. Retrying cannot change the conflict, so the
+// review is audited as published and its id remembered, which keeps its echo from being imported as human feedback.
+func TestReviewIntentTheRunCannotRecordStillSettles(t *testing.T) {
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	run := harness.publishedRun()
+	registry := harness.store.registry
+	registry.actionAuditPath = filepath.Join(t.TempDir(), gitHubActionAuditFile)
+	const request = "Handle the empty body too."
+	operation := appendReviewIntent(t, registry, harnessActor, run.CommitSHA, "REQUEST_CHANGES", request)
+	harness.reviews = listReviews(t, listedReview(publishedReviewID, harnessActor, "CHANGES_REQUESTED", run.CommitSHA,
+		request, operation))
+	if _, status, message := harness.store.update(run.ID, func(item *agentRun) (int, string) {
+		item.ReviewComments = make([]agentRunComment, maxAgentRunComments)
+		return 0, ""
+	}); status != 0 {
+		t.Fatalf("fill the run's review history: %d %s", status, message)
+	}
+	for range 2 {
+		if response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/sync-reviews", ""); response.Code != http.StatusOK {
+			t.Fatalf("sync-reviews with an unrecordable review: HTTP %d %s", response.Code, response.Body.String())
+		}
+	}
+	after := harness.run(run.ID)
+	if len(after.ReviewComments) != maxAgentRunComments || !slices.Equal(after.PublishedReviewIDs, []int64{publishedReviewID}) ||
+		after.ImportedReviewID != 0 {
+		t.Fatalf("run after settling: comments=%d published=%v imported=%d", len(after.ReviewComments), after.PublishedReviewIDs,
+			after.ImportedReviewID)
+	}
+	records := auditLines(t, registry.actionAuditPath)
+	if outcomes := outcomesOf(records); !slices.Equal(outcomes, []any{"unknown", "succeeded"}) || records[1]["object_id"] != "511" {
+		t.Fatalf("audit = %v", records)
+	}
+}
+
 func TestReviewIntentPersistenceFailureStaysRetryable(t *testing.T) {
 	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
 	run := harness.publishedRun()
