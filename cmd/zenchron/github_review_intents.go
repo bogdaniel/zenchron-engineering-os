@@ -209,19 +209,28 @@ func (registry *workerRegistry) recordReconciledReview(
 	}
 	ids := reviewIDs(matches)
 	body := truncateUTF8(withoutReviewOperationMarker(matches[0].Body), maxAgentRunCommentSize)
-	if !strings.EqualFold(intent.CandidateSHA, currentHead) || strings.TrimSpace(body) == "" {
+	remember := func() error {
 		if status, message := registry.runs.rememberPublishedReviews(run.ID, ids); status != 0 && status != http.StatusNotFound {
 			return fmt.Errorf("reconciled GitHub review %v could not be remembered on run %s: %s", ids, run.ID, message)
 		}
 		return nil
 	}
+	if !strings.EqualFold(intent.CandidateSHA, currentHead) || strings.TrimSpace(body) == "" {
+		return remember()
+	}
 	requestChanges := intent.Operation == "pull_request_review:REQUEST_CHANGES"
 	_, status, message := registry.runs.recordReview(access, run.ID, projectID, intent.CandidateSHA, body,
 		requestChanges, false, ids)
-	if status != 0 && status != http.StatusNotFound {
-		return fmt.Errorf("reconciled GitHub review %v could not be recorded on run %s: %s", ids, run.ID, message)
+	switch status {
+	case 0, http.StatusNotFound:
+		return nil
+	case http.StatusConflict:
+		// The run can never record this review (not completed, history full, publication in progress). Retrying cannot
+		// change a domain conflict, and an unsettled intent would fail every sync, so the review is audited as published
+		// and only its ids are remembered: its echo is never imported as human feedback.
+		return remember()
 	}
-	return nil
+	return fmt.Errorf("reconciled GitHub review %v could not be recorded on run %s: %s", ids, run.ID, message)
 }
 
 // settlePublishedReviews settles the pull request's unresolved intents with the reviews a sync already read, so a
