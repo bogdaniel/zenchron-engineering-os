@@ -489,7 +489,7 @@ export function WorkspacePage({ designPreview = false, ...facts }: WorkspacePage
     <ProductEditor opened={editor !== null} live={!designPreview}
       product={editor?.productID ? source.editable(editor.productID) : undefined}
       projects={source.repositories} repositoryNote={source.editorNote} onClose={() => setEditor(null)}
-      onSave={saveProduct} isSaving={source.saving} error={saveError} />
+      onSave={saveProduct} onClearError={() => setSaveError('')} isSaving={source.saving} error={saveError} />
     <Modal opened={shareOpen} onClose={() => setShareOpen(false)} title="Share Product Workspace" centered>
       <p>{source.shareNote}</p>
       <TextInput aria-label="Workspace link" value={shareURL.toString()} readOnly />

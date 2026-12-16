@@ -75,6 +75,8 @@ func openCheckoutDeletionStore(path string) (*checkoutDeletionStore, error) {
 		return nil, fmt.Errorf("load %s: unsupported or invalid state", checkoutDeletionStateKey)
 	}
 	for id, item := range state.Items {
+		// Accept legacy persisted heads that passed validCommitSHA so older state files still open;
+		// ineligible() refuses any unsupported head before dispatch or retry.
 		if item.ID != id || !validHexID(id) || !validHexID(item.ProductID) || !validHexID(item.ProjectID) ||
 			!validHexID(item.WorkerID) || item.CreatedAt.IsZero() || !item.validState() || !validCommitSHA(item.Head) || item.Remote == "" {
 			return nil, fmt.Errorf("load %s: deletion %q is invalid", checkoutDeletionStateKey, id)
@@ -108,6 +110,8 @@ func (store *checkoutDeletionStore) ineligible(item checkoutDeletion) string {
 		return "an active product links this checkout"
 	case store.activeRun(item.ProjectID):
 		return "an agent run is queued or running on this checkout"
+	case !workerapi.ValidDeletionCommit(item.Head):
+		return "the checkout's confirmed commit id is missing or unsupported"
 	}
 	return ""
 }
@@ -166,8 +170,8 @@ func (store *checkoutDeletionStore) create(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "type the checkout's name exactly to confirm deleting it", http.StatusBadRequest)
 		return
 	}
-	if !validCommitSHA(project.Head) || project.GitRemote == "" {
-		http.Error(w, "the worker has not reported the checkout's origin and commit yet; try again shortly", http.StatusConflict)
+	if !workerapi.ValidDeletionCommit(project.Head) || project.GitRemote == "" {
+		http.Error(w, "the worker has not reported a supported checkout origin and commit yet; try again shortly", http.StatusConflict)
 		return
 	}
 	id, err := randomHexID()

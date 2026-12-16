@@ -44,6 +44,17 @@ func (link *gitHubIssueLink) observe(issue gitHubIssue, now time.Time) {
 	}
 }
 
+// createdLink is the link for the issue a pending creation made, found by the creating request or by reconciliation.
+// Its baseline is the text the creation sent, never the issue's current text, so an edit made on GitHub before the
+// answer was recorded is a conflict (#944); a reservation recorded before fingerprints existed has none: unknown.
+func (pending gitHubIssueLink) createdLink(issue gitHubIssue, itemRevision int, now time.Time) gitHubIssueLink {
+	link := gitHubIssueLink{Repository: pending.Repository, Number: issue.Number, URL: issue.HTMLURL,
+		CreatedByZenchron: true, PublishedRevision: cmp.Or(pending.RequestedRevision, itemRevision),
+		ConfirmedNotCreatedBy: pending.ConfirmedNotCreatedBy, LastWrittenHash: pending.RequestedHash}
+	link.observe(issue, now)
+	return link
+}
+
 // adoptText makes the issue's current text the baseline Zenchron compares against.
 func (link *gitHubIssueLink) adoptText(issue gitHubIssue) {
 	link.Title, link.LastWrittenHash, link.SyncState = issue.Title, issueTextHash(issue.Title, issue.Body), issueTextInSync
