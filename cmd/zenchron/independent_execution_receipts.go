@@ -110,9 +110,13 @@ type admittedExecutionReceipt struct {
 	AdmittedAt     time.Time           `json:"admitted_at"`
 }
 
+// ponytail: expectations and artifacts share the receipt state file (1 MiB artifact cap against the 64 MiB file limit);
+// move artifacts to content-addressed files when the file limit is reached.
 type independentExecutionReceiptState struct {
-	Version  int                                 `json:"version"`
-	Receipts map[string]admittedExecutionReceipt `json:"receipts"`
+	Version      int                                   `json:"version"`
+	Receipts     map[string]admittedExecutionReceipt   `json:"receipts"`
+	Expectations map[string]frozenExecutionExpectation `json:"expectations,omitempty"`
+	Artifacts    map[string]capturedExecutionArtifact  `json:"artifacts,omitempty"`
 }
 
 // openIndependentExecutionReceipts loads receipt history; unreadable history stops startup.
@@ -137,8 +141,27 @@ func (store *agentRunStore) openIndependentExecutionReceipts() error {
 			return fmt.Errorf("load independent execution receipts: invalid record %q", id)
 		}
 	}
+	for id, expectation := range state.Expectations {
+		if id != expectation.ReceiptID || !validFrozenExpectation(expectation) {
+			return fmt.Errorf("load independent execution receipts: invalid expectation %q", id)
+		}
+	}
+	for id, artifact := range state.Artifacts {
+		if id != artifact.ID || !validStoredArtifact(artifact) {
+			return fmt.Errorf("load independent execution receipts: invalid artifact %q", id)
+		}
+	}
 	store.independentExecutionReceipts = state.Receipts
+	store.frozenExecutionExpectations = orEmptyMap(state.Expectations)
+	store.capturedExecutionArtifacts = orEmptyMap(state.Artifacts)
 	return nil
+}
+
+func orEmptyMap[V any](values map[string]V) map[string]V {
+	if values == nil {
+		return map[string]V{}
+	}
+	return values
 }
 
 func validStoredExecutionReceipt(receipt admittedExecutionReceipt) bool {
@@ -261,6 +284,7 @@ func (store *agentRunStore) persistIndependentExecutionReceiptsLocked() error {
 	}
 	return writeStateFileWithLimit(store.independentExecutionReceiptPath, independentExecutionReceiptState{
 		Version: stateFileVersion, Receipts: store.independentExecutionReceipts,
+		Expectations: store.frozenExecutionExpectations, Artifacts: store.capturedExecutionArtifacts,
 	}, maxAgentRunStateFileSize)
 }
 
