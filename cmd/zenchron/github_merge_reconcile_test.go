@@ -205,6 +205,11 @@ func TestRetriedMergeRecordsAnOutcomeGitHubSettledLater(t *testing.T) {
 			t.Fatalf("retry (delegate %v) = %d %s; merges %d, audit %#v", asDelegate, response.Code, response.Body.String(),
 				merges, audited.MergeAudit)
 		}
+		// #1027: a reconciled merge also waits for the required checks on its exact merge commit before it delivers.
+		if early, _ := harness.store.graphs.objectives.get(harness.graph().ObjectiveID); early.Delivery != nil {
+			t.Fatalf("a reconciled merge delivered before post-merge verification (delegate %v): %#v", asDelegate, early.Delivery)
+		}
+		passPostMerge(t, harness, commit(6))
 		delivered, _ := harness.store.graphs.objectives.get(harness.graph().ObjectiveID)
 		if delivered.Delivery == nil || delivered.Delivery.MergeCommit != commit(6) {
 			t.Fatalf("a reconciled merge did not deliver (delegate %v): %#v", asDelegate, delivered.Delivery)
@@ -314,8 +319,8 @@ func TestSharedMergeGatesRefuseOperatorAndDelegateAlike(t *testing.T) {
 			harness, run, _ := publishedCandidate(t, false)
 			provider := &prerequisiteGitHub{base: "main"}
 			override := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				// The client escapes the login twice, so the operator's permission path arrives as local%20operator.
-				if r.URL.Path == strings.ReplaceAll(test.path, " ", "%20") {
+				// The login is escaped once by the client (r.URL.Path is decoded) or, on older clients, twice.
+				if r.URL.Path == test.path || r.URL.Path == strings.ReplaceAll(test.path, " ", "%20") {
 					_, _ = w.Write([]byte(test.body))
 					return
 				}
