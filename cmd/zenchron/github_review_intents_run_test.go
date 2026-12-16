@@ -149,6 +149,42 @@ func TestReviewSyncAdmitsFreshReviewIdentitySnapshotAfterSettlement(t *testing.T
 	}
 }
 
+func TestPublishedReviewPersistenceFailureKeepsIntentRetryable(t *testing.T) {
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	run := harness.publishedRun()
+	registry := harness.store.registry
+	registry.actionAuditPath = filepath.Join(t.TempDir(), gitHubActionAuditFile)
+	const body = "Please fix this candidate."
+	storePath := harness.store.path
+	harness.store.path = t.TempDir()
+	response := harnessReview(t, harness, "REQUEST_CHANGES", body, run.CommitSHA)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"feedback_sync_error"`) {
+		t.Fatalf("published review with failed run persistence = %d %s", response.Code, response.Body.String())
+	}
+	if records := auditLines(t, registry.actionAuditPath); len(records) != 1 || records[0]["outcome"] != "unknown" {
+		t.Fatalf("failed run persistence wrote a success receipt: %v", records)
+	}
+	operation := auditLines(t, registry.actionAuditPath)[0]["operation_id"].(string)
+	harness.reviews = listReviews(t, listedReview(publishedReviewID, harnessActor, "CHANGES_REQUESTED", run.CommitSHA,
+		body, operation))
+	harness.store.path = storePath
+
+	retried := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/sync-reviews", "")
+	if retried.Code != http.StatusOK {
+		t.Fatalf("sync retry = %d %s", retried.Code, retried.Body.String())
+	}
+	if again := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/sync-reviews", ""); again.Code != http.StatusOK {
+		t.Fatalf("sync after retry = %d %s", again.Code, again.Body.String())
+	}
+	after := harness.run(run.ID)
+	if len(after.ReviewComments) != 1 || !slices.Equal(after.PublishedReviewIDs, []int64{publishedReviewID}) {
+		t.Fatalf("published review was not linked exactly once: comments=%#v ids=%v", after.ReviewComments, after.PublishedReviewIDs)
+	}
+	if outcomes := outcomesOf(auditLines(t, registry.actionAuditPath)); !slices.Equal(outcomes, []any{"unknown", "succeeded"}) {
+		t.Fatalf("audit outcomes = %v", outcomes)
+	}
+}
+
 // After a crash between GitHub's write and the receipt, resubmitting the same decision publishes nothing and records
 // the review on the run once.
 func TestReviewIntentCrashAfterWriteIsNotRepublished(t *testing.T) {
