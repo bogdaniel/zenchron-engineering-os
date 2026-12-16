@@ -189,6 +189,35 @@ func TestFindingCitationNeedsTheAdmittedIntegrationCandidate(t *testing.T) {
 	}
 }
 
+// #1025, #1148: the early citation check reads a snapshot. A graph that replaces its integration run after that check but
+// before the evidence is written must not admit evidence for the replaced run. The hook below runs in exactly that
+// window, so the interleaving is deterministic.
+func TestFindingEvidenceRefusedWhenIntegrationRunIsReplacedAfterTheEarlyCheck(t *testing.T) {
+	harness, runID, lineage := obligationGraph(t)
+	graph := harness.graph()
+	if response := harness.call(http.MethodPost, "/api/v1/work-graphs/"+graph.ID+"/findings", `{"candidate_sha":"`+commit(5)+
+		`","title":"Totals are wrong","body":"The footer sums the wrong column."}`); response.Code != http.StatusOK {
+		t.Fatalf("operator finding = HTTP %d: %s", response.Code, response.Body.String())
+	}
+	replaced := false
+	harness.store.beforeEvidenceCommit = func() {
+		harness.store.beforeEvidenceCommit = nil
+		harness.handOff(harness.claimUnit("api"), commit(3), "api")
+		harness.integrate(commit(6))
+		replaced = true
+	}
+	response := harness.findingEvidence(runID, commit(5), "passed", "", lineage)
+	if !replaced {
+		t.Fatal("the window hook never ran, so the interleaving was not exercised")
+	}
+	if response.Code != http.StatusConflict {
+		t.Fatalf("evidence on the replaced integration run = HTTP %d: %s, want 409", response.Code, response.Body.String())
+	}
+	if run, _ := harness.store.get(runID); len(run.Evidence) != 0 {
+		t.Fatalf("replaced run kept evidence: %#v", run.Evidence)
+	}
+}
+
 // #1025: a resolution holds for the candidate it was observed on; the next head needs its own evidence for every
 // finding so far, including one raised on the head before it.
 func TestNextHeadNeedsItsOwnFindingEvidence(t *testing.T) {

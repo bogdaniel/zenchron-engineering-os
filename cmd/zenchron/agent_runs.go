@@ -173,6 +173,9 @@ type agentRunStore struct {
 	quiesced bool
 	// escapedDefects are append-only records of defects found after delivery (#815), stored beside the state file.
 	escapedDefects []escapedDefect
+	// beforeEvidenceCommit runs in recordEvidence after the early checks and before the locks the write needs; nil in
+	// production. It exists so a test can replace the graph's integration run in exactly that window (#1025).
+	beforeEvidenceCommit func()
 }
 
 // agentRunAttempt records one claim of a run by a worker and how that attempt ended.

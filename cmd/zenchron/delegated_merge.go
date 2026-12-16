@@ -230,6 +230,9 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 			}
 		}
 	}
+	if store.beforeEvidenceCommit != nil {
+		store.beforeEvidenceCommit()
+	}
 	// Finding evidence is checked against the live graph again under both locks, graphs before runs, so a graph that
 	// replaced its integration run since the early check cannot admit evidence for the old one (#1025).
 	if finding {
