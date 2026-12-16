@@ -91,7 +91,10 @@ func obligationReview(graph *workGraph, candidate string, frame chronwardenFrame
 		// ponytail: a finding without a severity counts as high, so the decision fails closed rather than trusting a default.
 		finding := chronwarden.Finding{ID: lineage, Role: obligationRole, Severity: cmp.Or(message.Severity, "high"),
 			Classification: "unverified", Origin: origin}
-		if origin == "carried-lineage" {
+		// Only an earlier decision's obligation can be cleared (Chronwarden admits clearances for carried ids alone), so
+		// a finding raised on an earlier candidate is carried, and one raised on this candidate is a new finding.
+		if origin == "carried-lineage" || message.Commit != candidate {
+			finding.Origin = "carried-lineage"
 			review.Carried = append(review.Carried, finding)
 			continue
 		}

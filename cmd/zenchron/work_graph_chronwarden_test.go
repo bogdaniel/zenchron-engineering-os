@@ -14,11 +14,12 @@ func obligationMapGraph(messages ...graphMessage) *workGraph {
 
 func TestObligationReviewMapsEachOrigin(t *testing.T) {
 	graph := obligationMapGraph(
-		graphMessage{ID: "f-1", Type: messageFinding, From: "check", To: []string{"api"}, Severity: "medium"},
-		graphMessage{ID: "f-2", Type: messageFinding, From: "operator", To: []string{"api"}},
-		graphMessage{ID: "f-3", Type: messageFinding, From: "github:reviewer", To: []string{"api"}},
-		graphMessage{ID: "f-4", Type: messageFinding, From: "check", Lineage: "f-0", To: []string{"api"}},
-		graphMessage{ID: "f-5", Type: messageFinding, From: "check", Lineage: "f-0", To: []string{"api"}},
+		graphMessage{ID: "f-1", Type: messageFinding, From: "check", To: []string{"api"}, Severity: "medium", Commit: commit(5)},
+		graphMessage{ID: "f-2", Type: messageFinding, From: "operator", To: []string{"api"}, Commit: commit(5)},
+		graphMessage{ID: "f-3", Type: messageFinding, From: "github:reviewer", To: []string{"api"}, Commit: commit(5)},
+		graphMessage{ID: "f-4", Type: messageFinding, From: "check", Lineage: "f-0", To: []string{"api"}, Commit: commit(4)},
+		graphMessage{ID: "f-5", Type: messageFinding, From: "check", Lineage: "f-0", To: []string{"api"}, Commit: commit(5)},
+		graphMessage{ID: "f-6", Type: messageFinding, From: "check", To: []string{"api"}, Commit: commit(4)},
 		graphMessage{ID: "v-1", Type: messageFinding, From: zenchronSender, Title: verificationFindingTitle, OutputDigest: "dig"},
 		graphMessage{ID: "p-1", Type: messageFinding, From: zenchronSender, Title: protocolFailureTitle},
 		graphMessage{ID: "m-1", Type: messageFinding, From: zenchronSender, Title: "Merge conflict with work that api builds on"},
@@ -36,10 +37,11 @@ func TestObligationReviewMapsEachOrigin(t *testing.T) {
 	if review.Findings[0].Severity != "medium" || review.Findings[1].Severity != "high" {
 		t.Fatalf("severities = %q, %q; a finding without one counts as high", review.Findings[0].Severity, review.Findings[1].Severity)
 	}
-	if len(review.Carried) != 1 || review.Carried[0].ID != "f-0" || review.Carried[0].Origin != "carried-lineage" {
-		t.Fatalf("carried = %#v, want one lineage f-0", review.Carried)
+	if len(review.Carried) != 2 || review.Carried[0].ID != "f-0" || review.Carried[1].ID != "f-6" ||
+		review.Carried[0].Origin != "carried-lineage" || review.Carried[1].Origin != "carried-lineage" {
+		t.Fatalf("carried = %#v, want lineages f-0 and f-6 (raised on an earlier candidate)", review.Carried)
 	}
-	if len(review.Claims) != 4 {
+	if len(review.Claims) != 5 {
 		t.Fatalf("claims = %#v, want one per obligation lineage", review.Claims)
 	}
 	kinds := map[string]string{}
