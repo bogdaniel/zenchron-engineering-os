@@ -147,7 +147,9 @@ func (graph *workGraph) openObligations(evidence []runEvidence, candidate string
 	}
 	var open []string
 	for _, message := range graph.Messages {
-		if lineage := message.lineage(); graph.isObligation(message) && (!cited(lineage, "passed") || cited(lineage, "failed")) {
+		lineage := message.lineage()
+		// A carried finding repeats its lineage on every graph message: it is one obligation, and one slot of the bound.
+		if graph.isObligation(message) && !slices.Contains(open, lineage) && (!cited(lineage, "passed") || cited(lineage, "failed")) {
 			open = append(open, lineage)
 		}
 	}
@@ -172,23 +174,31 @@ func (graph *workGraph) findingObligationProblem(run agentRun, candidate string)
 		shortCommit(candidate))
 }
 
-// findingObligationProblem is the graph's findingObligationProblem for run, under the graph lock; a run outside a live
-// graph has none here, and the publication binding refuses it anyway.
+// findingObligationProblem is the graph's findingObligationProblem for run, under the graph lock. A run outside any graph
+// has none; a run whose graph cannot be loaded, live or archived, is refused rather than shown as free of obligations.
 func (store *workGraphStore) findingObligationProblem(run agentRun, candidate string) string {
+	if run.GraphID == "" {
+		return ""
+	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	graph := store.graphs[run.GraphID]
-	if graph == nil {
-		return ""
+	graph, _, err := store.graphLocked(run.GraphID)
+	if err != nil || graph == nil {
+		return "The work graph of this candidate cannot be loaded, so its finding obligations cannot be checked."
 	}
 	return graph.findingObligationProblem(run, candidate)
 }
 
 // findingCitationProblem refuses finding evidence on run unless run is the current integration run of a live graph and
 // every cited lineage is a finding obligation of that graph (#1025). It takes the graph lock.
-func (store *workGraphStore) findingCitationProblem(run agentRun, cited []string) string {
+func (store *workGraphStore) findingCitationProblem(run agentRun, commit string, cited []string) string {
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	return store.findingCitationProblemLocked(run, commit, cited)
+}
+
+// findingCitationProblemLocked is findingCitationProblem for a caller that already holds store.mu.
+func (store *workGraphStore) findingCitationProblemLocked(run agentRun, commit string, cited []string) string {
 	graph := store.graphs[run.GraphID]
 	if graph == nil {
 		return "finding evidence belongs on the current integration run of a live work graph"
@@ -196,6 +206,11 @@ func (store *workGraphStore) findingCitationProblem(run agentRun, cited []string
 	integrate := graph.integrateUnit()
 	if integrate == nil || len(integrate.RunIDs) == 0 || integrate.RunIDs[len(integrate.RunIDs)-1] != run.ID {
 		return "finding evidence belongs on the current integration run of a live work graph"
+	}
+	// The candidate the graph admitted, not only the run's own commit: evidence recorded before admission, or on a
+	// commit the graph never admitted, would otherwise be accepted and then silently never count (#1025).
+	if integrate.Candidate == "" || integrate.Candidate != commit {
+		return "finding evidence must name the integration candidate admitted by the work graph"
 	}
 	for _, lineage := range cited {
 		if !slices.ContainsFunc(graph.Messages, func(message graphMessage) bool {

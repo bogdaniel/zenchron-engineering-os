@@ -211,7 +211,7 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 	if finding {
 		problem = "finding evidence belongs on the current integration run of a live work graph"
 		if store.graphs != nil {
-			problem = store.graphs.findingCitationProblem(item, cited)
+			problem = store.graphs.findingCitationProblem(item, input.CommitSHA, cited)
 		}
 		if problem != "" {
 			http.Error(w, problem, http.StatusConflict)
@@ -230,12 +230,27 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 			}
 		}
 	}
+	if store.beforeEvidenceCommit != nil {
+		store.beforeEvidenceCommit()
+	}
+	// Finding evidence is checked against the live graph again under both locks, graphs before runs, so a graph that
+	// replaced its integration run since the early check cannot admit evidence for the old one (#1025).
+	if finding {
+		store.graphs.mu.Lock()
+		defer store.graphs.mu.Unlock()
+	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	item = store.items[id]
 	if item.CommitSHA != input.CommitSHA {
 		http.Error(w, "evidence must name the run's current candidate "+item.CommitSHA, http.StatusConflict)
 		return
+	}
+	if finding {
+		if problem := store.graphs.findingCitationProblemLocked(item, input.CommitSHA, cited); problem != "" {
+			http.Error(w, problem, http.StatusConflict)
+			return
+		}
 	}
 	if len(item.Evidence) >= maxRunEvidence {
 		http.Error(w, "this run holds the maximum number of evidence records", http.StatusConflict)

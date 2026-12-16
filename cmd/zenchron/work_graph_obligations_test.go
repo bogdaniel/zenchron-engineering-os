@@ -169,6 +169,55 @@ func TestFindingEvidenceOnTheExactCandidateClearsTheObligation(t *testing.T) {
 	harness.authorizePublication(runID, commit(5))
 }
 
+// #1025 review of #1087: finding evidence must name the candidate the graph admitted, not only the run's own commit, so
+// evidence recorded before admission or on a commit the graph never admitted is refused instead of silently not counting.
+func TestFindingCitationNeedsTheAdmittedIntegrationCandidate(t *testing.T) {
+	run := agentRun{ID: "integration", GraphID: "graph", CommitSHA: commit(7)}
+	graphs := &workGraphStore{graphs: map[string]*workGraph{"graph": {ID: "graph", Units: []workUnit{{
+		planUnit: planUnit{Key: "integrate", Kind: unitIntegrate}, Candidate: commit(5), RunIDs: []string{run.ID}}}}}}
+	if problem := graphs.findingCitationProblem(run, commit(5), nil); problem != "" {
+		t.Fatalf("the admitted candidate was refused: %s", problem)
+	}
+	for name, commitSHA := range map[string]string{"an unadmitted commit": commit(7), "another commit": commit(4)} {
+		if problem := graphs.findingCitationProblem(run, commitSHA, nil); problem == "" {
+			t.Errorf("finding evidence on %s was accepted", name)
+		}
+	}
+	graphs.graphs["graph"].Units[0].Candidate = ""
+	if problem := graphs.findingCitationProblem(run, commit(7), nil); problem == "" {
+		t.Error("finding evidence before any candidate was admitted was accepted")
+	}
+}
+
+// #1025, #1148: the early citation check reads a snapshot. A graph that replaces its integration run after that check but
+// before the evidence is written must not admit evidence for the replaced run. The hook below runs in exactly that
+// window, so the interleaving is deterministic.
+func TestFindingEvidenceRefusedWhenIntegrationRunIsReplacedAfterTheEarlyCheck(t *testing.T) {
+	harness, runID, lineage := obligationGraph(t)
+	graph := harness.graph()
+	if response := harness.call(http.MethodPost, "/api/v1/work-graphs/"+graph.ID+"/findings", `{"candidate_sha":"`+commit(5)+
+		`","title":"Totals are wrong","body":"The footer sums the wrong column."}`); response.Code != http.StatusOK {
+		t.Fatalf("operator finding = HTTP %d: %s", response.Code, response.Body.String())
+	}
+	replaced := false
+	harness.store.beforeEvidenceCommit = func() {
+		harness.store.beforeEvidenceCommit = nil
+		harness.handOff(harness.claimUnit("api"), commit(3), "api")
+		harness.integrate(commit(6))
+		replaced = true
+	}
+	response := harness.findingEvidence(runID, commit(5), "passed", "", lineage)
+	if !replaced {
+		t.Fatal("the window hook never ran, so the interleaving was not exercised")
+	}
+	if response.Code != http.StatusConflict {
+		t.Fatalf("evidence on the replaced integration run = HTTP %d: %s, want 409", response.Code, response.Body.String())
+	}
+	if run, _ := harness.store.get(runID); len(run.Evidence) != 0 {
+		t.Fatalf("replaced run kept evidence: %#v", run.Evidence)
+	}
+}
+
 // #1025: a resolution holds for the candidate it was observed on; the next head needs its own evidence for every
 // finding so far, including one raised on the head before it.
 func TestNextHeadNeedsItsOwnFindingEvidence(t *testing.T) {
@@ -351,6 +400,26 @@ func TestHeldAndWithdrawnFindingsRemainObligations(t *testing.T) {
 	}
 	if open := graph.openObligations(evidence, commit(6)); !slices.Equal(open, want) {
 		t.Fatalf("evidence on another candidate resolved obligations: open %v", open)
+	}
+}
+
+// Review of #1087: a lineage a carried finding repeats is one obligation, and a run whose graph cannot be loaded is never
+// reported as free of obligations; only a run outside every graph is.
+func TestObligationsAreDeduplicatedAndAnUnloadableGraphIsRefused(t *testing.T) {
+	graph := workGraph{ID: strings.Repeat("a", 32), Units: []workUnit{{planUnit: planUnit{Key: "api", Kind: unitProduce}},
+		{planUnit: planUnit{Key: "check", Kind: unitReview, DependsOn: []string{"api"}}}}}
+	graph.add(graphMessage{Type: messageFinding, From: "check", Lineage: "carried-1"})
+	graph.add(graphMessage{Type: messageFinding, From: "check", Lineage: "carried-1"})
+	if open := graph.openObligations(nil, commit(5)); !slices.Equal(open, []string{"carried-1"}) {
+		t.Fatalf("open obligations = %v, want carried-1 once", open)
+	}
+
+	store := newWorkGraphStore(&agentRunStore{items: map[string]agentRun{}}, nil, nil, nil)
+	if problem := store.findingObligationProblem(agentRun{ID: "r", GraphID: strings.Repeat("b", 32)}, commit(5)); problem == "" {
+		t.Fatal("a run whose graph cannot be loaded was reported free of finding obligations")
+	}
+	if problem := store.findingObligationProblem(agentRun{ID: "r"}, commit(5)); problem != "" {
+		t.Fatalf("a run outside every graph has obligations: %q", problem)
 	}
 }
 
