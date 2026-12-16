@@ -182,6 +182,12 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 
 	// The planner of an anonymous plan in the same repository is held to the same rule.
 	repository := harness.graph().Repository
+	// The planner's objective details come from the objective record, so the anonymous plan needs its own.
+	graphs.objectives.mu.Lock()
+	anonymousObjective := graphs.objectives.items[graph.ObjectiveID]
+	anonymousObjective.ID = strings.Repeat("c", 32)
+	graphs.objectives.items[anonymousObjective.ID] = anonymousObjective
+	graphs.objectives.mu.Unlock()
 	graphs.mu.Lock()
 	graphs.plans[strings.Repeat("c", 32)] = []objectivePlan{{PlannerRunID: "planner-run", Repository: repository,
 		RequirementContext: privateDetails, ProductContext: privateDetails,
