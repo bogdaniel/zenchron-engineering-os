@@ -1,0 +1,9 @@
+chronwarden/1
+request local-subject-pending
+status accepted
+plan pending
+missing-role code-reviewer
+missing-role refutation
+invocation code-reviewer cr-v1 mat-1 pol-d1 rev-7 3:1234:main40:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa40:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb40:999999999999999999999999999999999999999940:cccccccccccccccccccccccccccccccccccccccc7:5:local 24:chronwarden-invocation/113:code-reviewer5:cr-v1192:3:1234:main40:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa40:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb40:999999999999999999999999999999999999999940:cccccccccccccccccccccccccccccccccccccccc7:5:local5:mat-16:pol-d15:rev-71:0
+invocation refutation rf-v1 mat-1 pol-d1 rev-7 3:1234:main40:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa40:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb40:999999999999999999999999999999999999999940:cccccccccccccccccccccccccccccccccccccccc7:5:local 24:chronwarden-invocation/110:refutation5:rf-v1192:3:1234:main40:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa40:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb40:999999999999999999999999999999999999999940:cccccccccccccccccccccccccccccccccccccccc7:5:local5:mat-16:pol-d15:rev-71:0
+end

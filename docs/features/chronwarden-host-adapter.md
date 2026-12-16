@@ -58,6 +58,14 @@ It authenticates nothing, and its subject comparison is only as independent as t
 and enrolled executor, admits a receipt id once, and only then calls this. A result is evidence, never a clearance or an
 approval; clearance is `review decide`'s `cleared-obligation` line.
 
+## Review plan client (#49, OS #1038)
+
+`PlanReview` runs `chronwarden review plan`: the host sends the review facts it compiled (required roles, one contract digest per required role, policy digest and revision, material, impact domains) and the attempts and admitted results it already holds, and gets either the invocations still owed or a decision made by the same path as `review decide`. It runs nothing and schedules nothing: the host (WorkGraph, the shared agent harness) runs each invocation and reports it back by key. The plan completes a role only from a `completed` attempt or an `admitted` result; `CompletedRoles` must be empty.
+
+The host admits an answer only if it agrees with the request: the owed roles equal the required roles without a completed or admitted result, each invocation carries the request's contract, material and policy, a retried role keeps the key of its earlier attempt (so it deduplicates), and a decided plan has no owed role and passes the `review decide` admission with every required role completed. A decided plan is a verdict, not an approval: only `approve` permits approval, and Chronwarden's own refusals (`replayed-result`, `contradictory-result`, `unknown-invocation`, `unsupported-evidence-claim`) are returned as typed codes.
+
+Not covered: the key is the core's opaque text; the host does not recompute it. Nothing here wires WorkGraph or the standalone PR review to the plan; that migration (#1038) is still open and gated on an accepted Chronwarden release.
+
 ## Behavior
 
 - **Opening a binary.** `Open` refuses, with a named cause:
@@ -117,7 +125,7 @@ approval; clearance is `review decide`'s `cleared-obligation` line.
   compatibility, not provenance. The embedded release pin and updater install step (design slices O2 and O3) replace it.
 - **No production wiring (O5).** No production caller uses `Open`, `CheckSubject` or `Decide`.
 - **Fixtures are candidate fixtures.** `testdata/SOURCE` pins chronwarden `a9c2c858` (the v11 candidate), which is not an accepted release.
-- **Commands not yet in the client:** `review plan`, `review independence`, `review select-roles`, `review change-impact`, `review validate-result`, `review report`, `review local`, the refutation and independent-test commands.
+- **Commands not yet in the client:** `review independence`, `review select-roles`, `review change-impact`, `review validate-result`, `review report`, `review local`, the refutation and independent-test commands.
 
 ## Verification
 

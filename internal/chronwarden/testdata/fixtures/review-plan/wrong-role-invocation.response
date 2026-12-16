@@ -1,0 +1,5 @@
+chronwarden/1
+request wrong-role-invocation
+status rejected
+code unknown-invocation
+end

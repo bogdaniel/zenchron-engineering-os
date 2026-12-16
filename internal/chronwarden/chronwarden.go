@@ -143,8 +143,10 @@ func encode(fields [][2]string, lines []string) ([]byte, error) {
 // maxTokenLength matches the core's identifier limit; longer values are refused before the call.
 const maxTokenLength = 200
 
-func validToken(value string) bool {
-	if value == "" || len(value) > maxTokenLength {
+func validToken(value string) bool { return validTokenWithin(value, maxTokenLength) }
+
+func validTokenWithin(value string, limit int) bool {
+	if value == "" || len(value) > limit {
 		return false
 	}
 	return !strings.ContainsFunc(value, func(r rune) bool { return r < '!' || r > '~' })
