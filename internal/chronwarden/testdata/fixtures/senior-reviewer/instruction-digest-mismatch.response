@@ -1,0 +1,5 @@
+chronwarden/1
+request sr-digest
+status rejected
+code instruction-digest-mismatch
+end

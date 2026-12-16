@@ -82,6 +82,14 @@ The host admits an answer only as far as the request fixes it: the answer is abo
 
 Not covered: the Go lineage checks of OS #1097 are **not** replaced, and nothing consumes this client; both wait for an accepted Chronwarden release, and #1097 stays ownership-held. A `validate-result` client and the refutation and independent-test validators are not written; they have no Go caller until #1038 migrates a role.
 
+## Reviewer result client (#24, OS #1038)
+
+`ValidateReviewerResult` runs `chronwarden review validate-result`: the host sends the subject, the digest of the instruction the reviewer was invoked with and its typed result (outcome, every review dimension exactly once, up to ten findings), and gets the same result back validated. Chronwarden refuses malformed results, an unknown or repeated dimension, a disproven claim and an instruction digest other than its own.
+
+The host admits an answer only as far as the request fixes it: the outcome, digest, unable reason and every finding as sent; the obligations exactly the applicable dimensions left uncovered, in vocabulary order; and one permitted change, a claimed `confirmed` or `proven` finding returned `unverified`. A reviewer's claim therefore never reaches the host as a verified fact, and a substituted binary cannot launder one. A validated result is evidence for a decision, never an approval, an execution receipt or an authorization, and an ACCEPT that carries obligations is not an acceptance.
+
+Not covered: the rules of what a result may contain (an ACCEPT carries no defect finding, a BLOCK carries one that can block) stay in the core; the client only encodes and checks consistency. Nothing consumes the client yet; it waits for an accepted Chronwarden release and #1038's role migration.
+
 ## Behavior
 
 - **Opening a binary.** `Open` refuses, with a named cause:
@@ -141,7 +149,7 @@ Not covered: the Go lineage checks of OS #1097 are **not** replaced, and nothing
   compatibility, not provenance. The embedded release pin and updater install step (design slices O2 and O3) replace it.
 - **No production wiring (O5).** No production caller uses `Open`, `CheckSubject` or `Decide`.
 - **Fixtures are candidate fixtures.** `testdata/SOURCE` pins chronwarden `a9c2c858` (the v11 candidate), which is not an accepted release.
-- **Commands not yet in the client:** `review validate-result`, `review report`, the refutation and independent-test commands (no Go caller until #1038 migrates a role). `review local` is deliberately **never** a client command: it is Chronwarden's standalone host, and calling it from Zenchron would make a second harness and scheduler beside the OS-owned ones.
+- **Commands not yet in the client:** `review report`, `review verify-report`, `review render-report`, `verify run` and the refutation and independent-test commands (no Go caller until #1038 migrates a role). `review local` is deliberately **never** a client command: it is Chronwarden's standalone host, and calling it from Zenchron would make a second harness and scheduler beside the OS-owned ones.
 
 ## Verification
 
