@@ -108,6 +108,7 @@ func TestRecoveryChainsOnTheSamePullRequestAndFailsClosedOnUnreadableAncestry(t 
 		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	harness.verdict(harness.claimUnit("check"), commit(5), `{"review":{"verdict":"accept"}}`)
 	harness.heartbeatWithFeatures(workerapi.FeaturePublishBranch)
+	harness.resolveFindings(integration.ID, commit(5))
 	harness.authorizePublication(integration.ID, commit(5))
 	publish := harness.claimUnit("integrate")
 	harness.pullHead = commit(5)
@@ -144,6 +145,7 @@ func TestRecoveryChainsOnTheSamePullRequestAndFailsClosedOnUnreadableAncestry(t 
 	harness.report(thirdIntegration, workerapi.AgentRunResult{CommitSHA: commit(6), BaseCommit: commit(9), Output: "Merged.",
 		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	harness.verdict(harness.claimUnit("check"), commit(6), `{"review":{"verdict":"accept"}}`)
+	harness.resolveFindings(thirdIntegration.ID, commit(6))
 	harness.authorizePublication(thirdIntegration.ID, commit(6))
 	thirdPublish := harness.claimUnit("integrate")
 	harness.pullHead = commit(6)

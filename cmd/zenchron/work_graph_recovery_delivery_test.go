@@ -58,9 +58,12 @@ func TestRecoveryContinuesThePullRequestAndItsUnresolvedFindings(t *testing.T) {
 		!strings.Contains(response.Body.String(), "already recovered by "+recovery.ID) {
 		t.Fatalf("second recovery plan = %d %s", response.Code, response.Body.String())
 	}
+	lineage := messagesOf(failed, messageFinding)[0].ID
 	carried := func(graph workGraph) bool {
 		for _, message := range graph.Messages {
+			// #1025: the carried finding keeps its lineage, which the successor's finding evidence cites.
 			if message.Type == messageFinding && strings.Contains(message.Body, "Reject empty CSV rows.") && len(message.Notes) > 0 &&
+				message.Lineage == lineage &&
 				strings.Contains(message.Notes[0], "Carried from work graph "+failed.ID) && len(message.To) == 1 && message.To[0] == "api" {
 				return true
 			}
@@ -90,6 +93,7 @@ func TestRecoveryContinuesThePullRequestAndItsUnresolvedFindings(t *testing.T) {
 		Verification: workerapi.VerificationPassed, Result: `{"integration":{}}`})
 	harness.verdict(harness.claimUnit("check"), commit(5), `{"review":{"verdict":"accept"}}`)
 	harness.heartbeatWithFeatures(workerapi.FeaturePublishBranch)
+	harness.resolveFindings(integration.ID, commit(5))
 	harness.authorizePublication(integration.ID, commit(5))
 	publish := harness.claimUnit("integrate")
 	harness.pullHead = commit(5)

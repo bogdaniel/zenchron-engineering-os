@@ -6,27 +6,34 @@ import (
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
-// carriedFindings are a recovered graph's unresolved producer findings, for the graph that recovers it (#992): each
-// finding addressed to a producer after that producer's last handoff, not withdrawn, kept verbatim and addressed to
-// the same producer keys the recovery plan still has. Their provenance is the first note, so the note bound keeps it.
+// carriedFindings are the findings a recovered graph hands to the graph that recovers it (#992, #1025), kept verbatim:
+// every finding addressed to a producer after that producer's last handoff and not withdrawn, addressed to the same
+// producer keys the recovery plan still has, and every finding obligation with its lineage. An obligation nobody owes
+// a pass for (answered, withdrawn or held by #731) is carried without recipients: it starts no remediation, yet the
+// successor's candidate still needs finding evidence citing it. Provenance is the first note, so the note bound keeps it.
 func carriedFindings(recovered, successor *workGraph) []graphMessage {
 	var carried []graphMessage
 	for index, message := range recovered.Messages {
-		if message.Type != messageFinding || message.ReviewCommentWithdrawn {
+		if message.Type != messageFinding {
 			continue
 		}
 		var to []string
 		for _, key := range message.To {
 			previous, current := recovered.unit(key), successor.unit(key)
-			if previous != nil && current != nil && current.Kind == unitProduce && index >= previous.HandoffAt {
+			if !message.ReviewCommentWithdrawn && previous != nil && current != nil && current.Kind == unitProduce &&
+				index >= previous.HandoffAt {
 				to = append(to, key)
 			}
 		}
-		if len(to) == 0 {
+		obligation := recovered.isObligation(message)
+		if len(to) == 0 && !obligation {
 			continue
 		}
 		copied := message
 		copied.To = to
+		if obligation {
+			copied.Lineage = message.lineage()
+		}
 		copied.Notes = append([]string{"Carried from work graph " + recovered.ID + " message " + message.ID +
 			" by its recovery (#992)."}, slices.Clone(message.Notes)...)
 		carried = append(carried, copied)

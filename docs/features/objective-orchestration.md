@@ -447,7 +447,8 @@ sequenceDiagram
   cancelled. A recovery keeps the delivery (#992): the recovery plan names the graph it recovers
   (`recovers_graph_id`, a failed or cancelled graph of the same objective, checked at approval). The new graph carries
   that graph's unresolved producer findings (each one addressed to a producer after its last handoff, not withdrawn,
-  verbatim, provenance as the first note). Until it publishes its own, it continues the recovered graph's pull request
+  verbatim, provenance as the first note) and every finding obligation with its `lineage`; one already answered,
+  withdrawn or held is carried without recipients ([finding obligations](finding-obligations.md), #1025). Until it publishes its own, it continues the recovered graph's pull request
   for publication and review. Once a graph continues a pull request, a fresh producer run builds on the delivery head
   through BuildOn, so its candidate merges with what the pull request shows. Reviews, verification and publication
   authorization still apply afresh to every new candidate; nothing approved earlier is transferred. A recovery is

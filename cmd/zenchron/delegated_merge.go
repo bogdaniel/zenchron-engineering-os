@@ -28,7 +28,13 @@ type runEvidence struct {
 	// obligations a product accumulates. A record uses at most one of the two fields.
 	Obligation  string   `json:"obligation,omitempty"`
 	Obligations []string `json:"obligations,omitempty"`
+	// Findings are the finding lineages a person observed resolved on the candidate (#1025); only a record of kind
+	// finding has them, and it cites no regression obligation.
+	Findings []string `json:"findings,omitempty"`
 }
+
+// evidenceFinding is the kind of a person's record that cited findings are resolved on the exact candidate (#1025).
+const evidenceFinding = "finding"
 
 // maxEvidenceObligations bounds the obligations one record may cover, and so the record's size.
 const maxEvidenceObligations = 200
@@ -43,9 +49,10 @@ func (record runEvidence) regression() bool {
 	return record.Obligation != "" || len(record.Obligations) > 0
 }
 
-// obligationSet is the sorted set of obligations a record covers, for comparing a correction with its original.
+// obligationSet is the sorted set of obligations or findings a record covers, for comparing a correction with its
+// original. A record cites only one of the two, and a correction keeps its original's kind.
 func (record runEvidence) obligationSet() []string {
-	set := slices.Clone(record.Obligations)
+	set := append(slices.Clone(record.Obligations), record.Findings...)
 	if record.Obligation != "" {
 		set = append(set, record.Obligation)
 	}
@@ -81,12 +88,12 @@ func supersededRecords(records []runEvidence) map[int]bool {
 
 // supersessionProblem says why a correction of record index by a new record is refused, or returns "".
 // A record may be corrected by whoever recorded it, or by a person; a delegate never overturns another party's record.
-func supersessionProblem(records []runEvidence, index int, kind, commit, reason, by string, obligations []string) string {
+func supersessionProblem(records []runEvidence, index int, kind, commit, reason, by string, cited []string) string {
 	switch {
 	case index < 0 || index >= len(records):
 		return "supersedes must name an existing evidence record of this run"
-	case !slices.Equal(records[index].obligationSet(), runEvidence{Obligations: obligations}.obligationSet()):
-		return "a correction must cover the same regression obligations as the record it supersedes"
+	case !slices.Equal(records[index].obligationSet(), runEvidence{Obligations: cited}.obligationSet()):
+		return "a correction must cover the same regression obligations or findings as the record it supersedes"
 	case records[index].By != by && strings.HasPrefix(by, "delegate:"):
 		return "a delegate may correct only evidence it recorded; ask a person to correct " + records[index].By + "'s record"
 	case records[index].Kind != kind || records[index].CommitSHA != commit:
@@ -152,15 +159,22 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 		Reason      string   `json:"reason"`
 		Obligation  string   `json:"obligation"`
 		Obligations []string `json:"obligations"`
+		Findings    []string `json:"findings"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
 	}
 	withdrawal := input.Result == evidenceWithdrawn && input.Supersedes != nil
-	if input.Kind != "browser" || (input.Result != "passed" && input.Result != "failed" && !withdrawal) || !fullGitSHA(input.CommitSHA) ||
-		strings.TrimSpace(input.Summary) == "" || len(input.Summary) > 2000 {
-		http.Error(w, "evidence needs kind browser, result passed or failed (or withdrawn when it supersedes a record), "+
+	finding := input.Kind == evidenceFinding
+	if input.Kind != evidenceBrowser && !finding || (input.Result != "passed" && input.Result != "failed" && !withdrawal) ||
+		!fullGitSHA(input.CommitSHA) || strings.TrimSpace(input.Summary) == "" || len(input.Summary) > 2000 {
+		http.Error(w, "evidence needs kind browser or finding, result passed or failed (or withdrawn when it supersedes a record), "+
 			"a full commit SHA and a summary of at most 2000 bytes", http.StatusBadRequest)
+		return
+	}
+	if finding != (len(input.Findings) > 0) || finding && (input.Obligation != "" || len(input.Obligations) > 0) {
+		http.Error(w, "finding evidence cites one or more findings and no regression obligation; other kinds cite no finding",
+			http.StatusBadRequest)
 		return
 	}
 	access := accessFor(r)
@@ -177,15 +191,34 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 		http.Error(w, problem, http.StatusForbidden)
 		return
 	}
+	// #1025, #198: a finding is resolved only by a person's observation. A delegate is the autonomous actor that would
+	// also publish and merge, so its record would be the candidate's side approving itself.
+	if finding && strings.HasPrefix(by, "delegate:") {
+		http.Error(w, "finding evidence is recorded by a person; no delegate resolves a finding", http.StatusForbidden)
+		return
+	}
 	// Checked before the run lock: applicability reads the graph store, which is locked before runs elsewhere.
 	// ponytail: an obligation retired, or a candidate replaced, between this check and the write can still be cited;
 	// harmless, since the merge gate re-derives applicability and counts only evidence for the current head.
 	cited, problem := citedObligations(input.Obligation, input.Obligations)
+	if finding {
+		cited, problem = citedFindings(input.Findings)
+	}
 	if problem != "" {
 		http.Error(w, problem, http.StatusBadRequest)
 		return
 	}
-	if len(cited) > 0 {
+	if finding {
+		problem = "finding evidence belongs on the current integration run of a live work graph"
+		if store.graphs != nil {
+			problem = store.graphs.findingCitationProblem(item, cited)
+		}
+		if problem != "" {
+			http.Error(w, problem, http.StatusConflict)
+			return
+		}
+	}
+	if len(cited) > 0 && !finding {
 		var applicable []regressionObligation
 		if store.graphs != nil {
 			applicable = store.graphs.applicableObligations(item)
@@ -219,9 +252,12 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 		Result: input.Result, Summary: strings.TrimSpace(input.Summary), By: by, At: time.Now().UTC(),
 		Supersedes: input.Supersedes, Reason: strings.TrimSpace(input.Reason)})
 	// One cited obligation keeps the original field, so records read the same as before #743.
-	if last := &item.Evidence[len(item.Evidence)-1]; len(cited) == 1 {
+	switch last := &item.Evidence[len(item.Evidence)-1]; {
+	case finding:
+		last.Findings = cited
+	case len(cited) == 1:
 		last.Obligation = cited[0]
-	} else {
+	default:
 		last.Obligations = cited
 	}
 	store.items[id] = item
@@ -276,6 +312,9 @@ func (store *agentRunStore) delegatedMergeCheck(access requestAccess, delegate, 
 		return run, nil, fmt.Sprintf("the pull request head %s is not the verified candidate %s; the changed head needs review and verification first", shortCommit(head), shortCommit(run.CommitSHA))
 	case run.Verification != "passed":
 		return run, nil, "Zenchron verification of the candidate has not passed (" + cmp.Or(run.Verification, "not run") + ")"
+	}
+	if problem := store.graphs.findingObligationProblem(run, head); problem != "" {
+		return run, nil, problem
 	}
 	if _, _, _, reviewed := store.graphs.publicationBinding(run, head); !reviewed {
 		return run, nil, "the independent reviews of the integrated candidate are not current and accepted"

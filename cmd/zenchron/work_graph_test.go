@@ -276,6 +276,8 @@ func TestObjectiveRunsParallelProducersThroughReviewRemediationIntegrationAndOne
 		t.Fatalf("final review base = %q, want the integration branch", final.BaseBranch)
 	}
 	harness.verdict(final, commit(4), `{"review":{"verdict":"accept"}}`)
+	// #1025: the accepting reviews do not resolve the earlier finding; a person's evidence on this candidate does.
+	harness.resolveFindings(integration.ID, commit(4))
 
 	if unit := harness.unit("integrate"); !unit.PublicationAuthorizationRequired || harness.pullCreates != 0 {
 		t.Fatalf("reviewed candidate was published without human authorization: %#v, PR creates %d", unit, harness.pullCreates)

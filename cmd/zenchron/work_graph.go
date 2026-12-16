@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"log"
 	"os"
@@ -124,10 +125,16 @@ type graphMessage struct {
 	// OutputDigest is the SHA-256 of a verification finding's full output, whose Body is truncated for display.
 	OutputDigest string `json:"output_digest,omitempty"`
 	// Resolves names the decision request a resolution answers; By is the person who answered.
-	Resolves  string    `json:"resolves,omitempty"`
-	By        string    `json:"by,omitempty"`
+	Resolves string `json:"resolves,omitempty"`
+	By       string `json:"by,omitempty"`
+	// Lineage is the id of the finding this one carries from a recovered graph (#1025); empty means the finding is its
+	// own lineage. Finding evidence cites lineages, so an obligation keeps one identity across recoveries.
+	Lineage   string    `json:"lineage,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
+
+// lineage is the identity finding evidence cites for the message (#1025).
+func (message graphMessage) lineage() string { return cmp.Or(message.Lineage, message.ID) }
 
 // workGraph is the durable operational record of one approved plan.
 type workGraph struct {
