@@ -145,8 +145,16 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 	harness.finishedGraph(strings.Repeat("1", 32), hidden, "cart.go", "Total drifts")
 	harness.finishedGraph(strings.Repeat("2", 32), hidden, "cart.go", "Rounding lost")
 	review := agentRun{GraphID: current, UnitKey: "check"}
+	graph := harness.graph()
+	const privateDetails = "creator-only objective details"
+	policy := &accessFile{Users: map[string][]string{"bob": {graph.Repository}}}
+	graphs.objectives.mu.Lock()
+	item := graphs.objectives.items[graph.ObjectiveID]
+	item.Description = privateDetails
+	graphs.objectives.items[graph.ObjectiveID] = item
+	graphs.objectives.mu.Unlock()
 	reviewer := func(enforced bool) string {
-		text, _, err := graphs.runContext(review, requestAccess{enforced: enforced, policy: &accessFile{Users: map[string][]string{"bob": {harness.graph().Repository}}}})
+		text, _, err := graphs.runContext(review, requestAccess{enforced: enforced, policy: policy})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -162,10 +170,11 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 	// The planner of an anonymous plan in the same repository is held to the same rule.
 	repository := harness.graph().Repository
 	graphs.mu.Lock()
-	graphs.plans[strings.Repeat("c", 32)] = []objectivePlan{{PlannerRunID: "planner-run", Repository: repository}}
+	graphs.plans[strings.Repeat("c", 32)] = []objectivePlan{{PlannerRunID: "planner-run", Repository: repository,
+		CreatedBy: "bob", RequirementContext: privateDetails}}
 	graphs.mu.Unlock()
 	planning := func(enforced bool) string {
-		text, _, err := graphs.runContext(agentRun{ID: "planner-run", Repository: repository}, requestAccess{enforced: enforced, policy: &accessFile{Users: map[string][]string{"bob": {repository}}}})
+		text, _, err := graphs.runContext(agentRun{ID: "planner-run", Repository: repository}, requestAccess{enforced: enforced, policy: policy})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -180,19 +189,17 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 
 	// A recorded proposer who may see the objective keeps the lesson under the policy: the guard does not over-block.
 	graphs.mu.Lock()
-	graph := graphs.graphs[current]
 	graphs.plans[graph.ObjectiveID][graph.PlanRevision-1].CreatedBy = "bob"
 	graphs.mu.Unlock()
 	if context := reviewer(true); !strings.Contains(context, "review_findings") {
 		t.Fatalf("a proposer who may see the objective lost its lesson under the policy:\n%s", context)
 	}
-	graphs.mu.Lock()
-	graphs.objectives.mu.Lock()
-	graphs.objectives.items[hidden] = objective{ID: hidden, Title: "Someone else's work", CreatedBy: "bob"}
-	graphs.objectives.mu.Unlock()
-	graphs.mu.Unlock()
-	if context := reviewer(true); strings.Contains(context, "review_findings") {
-		t.Fatalf("a revoked proposer still received lessons from a now-hidden objective:\n%s", context)
+	policy.Users["bob"] = nil
+	if context := reviewer(true); strings.Contains(context, privateDetails) || strings.Contains(context, "review_findings") {
+		t.Fatalf("revoked proposer retained private objective context or lessons:\n%s", context)
+	}
+	if context := planning(true); strings.Contains(context, privateDetails) {
+		t.Fatalf("revoked proposer retained private objective requirements:\n%s", context)
 	}
 }
 

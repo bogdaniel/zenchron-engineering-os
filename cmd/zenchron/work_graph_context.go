@@ -58,8 +58,7 @@ test to avoid a listener.`
 // result contract. No transcript of an earlier session is ever passed on. It is compiled as a ContextPack (#819):
 // named sections with provenance and a reason, where requirements, obligations, findings, decisions and the candidate
 // are mandatory and never shortened, and a mandatory part over maxMandatoryContextSize fails the claim.
-// accessEnforced is whether the claim runs under an access policy, which decides whether a plan without a recorded
-// proposer may still teach lessons (#1031).
+// access is the claim principal; review lessons and plan content are scoped to the creator's current rights (#1031).
 func (store *workGraphStore) runContext(run agentRun, access requestAccess) (string, contextPackRecord, error) {
 	if store == nil {
 		return "", contextPackRecord{}, nil
@@ -80,9 +79,21 @@ func (store *workGraphStore) runContext(run agentRun, access requestAccess) (str
 	}
 	objective, _ := store.objectives.get(graph.ObjectiveID)
 	planRevision := fmt.Sprintf("plan revision %d", graph.PlanRevision)
+	var proposer *requestAccess
+	var plan *objectivePlan
+	if graph.PlanRevision > 0 && graph.PlanRevision <= len(store.plans[graph.ObjectiveID]) {
+		candidate := &store.plans[graph.ObjectiveID][graph.PlanRevision-1]
+		if candidate.GraphID == graph.ID && candidate.Hash == graph.PlanHash {
+			plan = candidate
+			if proposerAccess, known := lessonProposer(*candidate, access); known {
+				proposer = &proposerAccess
+			}
+		}
+	}
+	canReadPlan := !access.enforced || proposer != nil
 	assignment := fmt.Sprintf("\n\nYou execute one responsibility (%q) of a larger objective that Zenchron coordinates "+
 		"across several agents. Stay inside this responsibility.\n\nObjective: %s\n", unit.Key, graph.ObjectiveTitle)
-	if objective.Description != "" && !policy.withholds(contextObjectiveDescription) {
+	if objective.Description != "" && !policy.withholds(contextObjectiveDescription) && (unit.Kind != unitReview || canReadPlan) {
 		assignment += objective.Description + "\n"
 	}
 	sections := []contextSection{{name: "assignment", source: "objective " + shortCommit(graph.ObjectiveID), revision: planRevision,
@@ -94,30 +105,25 @@ func (store *workGraphStore) runContext(run agentRun, access requestAccess) (str
 			text: graph.openFindings(unit)})
 	}
 	// proposer scopes what review lessons may teach; it stays nil, and they are left out, without the graph's plan.
-	var proposer *requestAccess
-	if graph.PlanRevision > 0 && graph.PlanRevision <= len(store.plans[graph.ObjectiveID]) {
-		plan := store.plans[graph.ObjectiveID][graph.PlanRevision-1]
-		if plan.GraphID == graph.ID && plan.Hash == graph.PlanHash {
-			if proposerAccess, known := lessonProposer(plan, access); known {
-				proposer = &proposerAccess
-			}
-			revision := planRevision + " (" + shortCommit(plan.Hash) + ")"
-			var product, requirements strings.Builder
-			if !policy.withholds(contextProductContext) && (unit.Kind != unitReview || !access.enforced || proposer != nil) {
-				writeProductContext(&product, plan.ProductContext)
-			}
-			writeRequirementContext(&requirements, plan.RequirementContext)
-			if unit.Kind == unitReview && graph.unit(unit.DependsOn[0]) != nil && graph.unit(unit.DependsOn[0]).Kind == unitIntegrate &&
-				plan.RequirementContext != "" {
-				requirements.WriteString("\nAs the final review, state for each confirmed requirement above whether the integrated candidate " +
-					"delivers it. A requirement it does not deliver is a high-severity finding, even when the code is otherwise correct.\n")
-			}
-			sections = append(sections,
-				contextSection{name: "product", source: "approved plan", revision: revision, reason: "the linked product the plan froze",
-					mandatory: true, text: product.String()},
-				contextSection{name: "requirements", source: "approved plan", revision: revision, reason: "confirmed requirements to deliver",
-					mandatory: true, text: requirements.String()})
+	if plan != nil {
+		revision := planRevision + " (" + shortCommit(plan.Hash) + ")"
+		var product, requirements strings.Builder
+		if !policy.withholds(contextProductContext) && (unit.Kind != unitReview || canReadPlan) {
+			writeProductContext(&product, plan.ProductContext)
 		}
+		if unit.Kind != unitReview || canReadPlan {
+			writeRequirementContext(&requirements, plan.RequirementContext)
+		}
+		if unit.Kind == unitReview && canReadPlan && len(unit.DependsOn) > 0 && graph.unit(unit.DependsOn[0]) != nil && graph.unit(unit.DependsOn[0]).Kind == unitIntegrate &&
+			plan.RequirementContext != "" {
+			requirements.WriteString("\nAs the final review, state for each confirmed requirement above whether the integrated candidate " +
+				"delivers it. A requirement it does not deliver is a high-severity finding, even when the code is otherwise correct.\n")
+		}
+		sections = append(sections,
+			contextSection{name: "product", source: "approved plan", revision: revision, reason: "the linked product the plan froze",
+				mandatory: true, text: product.String()},
+			contextSection{name: "requirements", source: "approved plan", revision: revision, reason: "confirmed requirements to deliver",
+				mandatory: true, text: requirements.String()})
 	}
 	if len(unit.Acceptance) > 0 {
 		sections = append(sections, contextSection{name: "acceptance", source: "unit " + unit.Key, revision: planRevision,
@@ -331,13 +337,20 @@ func (store *workGraphStore) plannerContext(runID, repository string, access req
 			}
 			objective, _ := store.objectives.get(objectiveID)
 			var context strings.Builder
-			fmt.Fprintf(&context, "\n\nObjective: %s\n%s\n", objective.Title, objective.Description)
-			if plan.ProductContext != "" {
+			proposer, canReadPlan := lessonProposer(plan, access)
+			canReadPlan = canReadPlan && (!access.enforced || proposer.allows(repository))
+			fmt.Fprintf(&context, "\n\nObjective: %s\n", objective.Title)
+			if canReadPlan {
+				context.WriteString(objective.Description + "\n")
+			}
+			if plan.ProductContext != "" && canReadPlan {
 				writeProductContext(&context, plan.ProductContext)
-			} else if objective.Product != "" {
+			} else if objective.Product != "" && canReadPlan {
 				context.WriteString("Product: " + objective.Product + "\n")
 			}
-			writeRequirementContext(&context, plan.RequirementContext)
+			if canReadPlan {
+				writeRequirementContext(&context, plan.RequirementContext)
+			}
 			if objective.AdmittedRun != "" {
 				// #723: finished work is admitted for review and remediation, not regenerated.
 				fmt.Fprintf(&context, "\nAdmitted candidate: run %s already implements this item. Give exactly one produce unit "+
