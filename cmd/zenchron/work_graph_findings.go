@@ -189,6 +189,11 @@ func (store *workGraphStore) findingObligationProblem(run agentRun, candidate st
 func (store *workGraphStore) findingCitationProblem(run agentRun, commit string, cited []string) string {
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	return store.findingCitationProblemLocked(run, commit, cited)
+}
+
+// findingCitationProblemLocked is findingCitationProblem for a caller that already holds store.mu.
+func (store *workGraphStore) findingCitationProblemLocked(run agentRun, commit string, cited []string) string {
 	graph := store.graphs[run.GraphID]
 	if graph == nil {
 		return "finding evidence belongs on the current integration run of a live work graph"
