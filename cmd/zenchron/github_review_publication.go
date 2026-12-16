@@ -142,7 +142,12 @@ func (registry *workerRegistry) publishReview(w http.ResponseWriter, r *http.Req
 			"pull request head changed; refresh and review the current revision; review was not submitted")
 		return
 	}
-	run := registry.reviewedRun(review.owner, review.repository, pull.Number)
+	run, err := registry.reviewedRun(review.owner, review.repository, pull.Number)
+	if err != nil {
+		registry.refuseGitHubAction(w, &review.audit, http.StatusServiceUnavailable,
+			"the published run attribution is unavailable; review was not submitted")
+		return
+	}
 	if status, conflict := registry.reviewConflict(r.Context(), review, actor, pull, run); conflict != "" {
 		registry.refuseGitHubAction(w, &review.audit, status, conflict)
 		return
@@ -161,19 +166,22 @@ func (registry *workerRegistry) publishReview(w http.ResponseWriter, r *http.Req
 }
 
 // reviewedRun is the run that published the pull request, if Zenchron published it.
-func (registry *workerRegistry) reviewedRun(owner, repository string, number int) *agentRun {
+func (registry *workerRegistry) reviewedRun(owner, repository string, number int) (*agentRun, error) {
 	if registry.runs == nil {
-		return nil
+		return nil, nil
 	}
 	runID, found := registry.runs.findByPullRequest("github.com/"+owner+"/"+repository, number)
-	if !found {
-		return nil
+	if found {
+		run, exists := registry.runs.get(runID)
+		if exists {
+			return &run, nil
+		}
 	}
-	run, found := registry.runs.get(runID)
-	if !found {
-		return nil
+	run, found, err := registry.runs.archivedRunForPullRequest("github.com/"+owner+"/"+repository, number)
+	if err != nil || !found {
+		return nil, err
 	}
-	return &run
+	return &run, nil
 }
 
 // reviewConflict names why the bound identity or operator may not review this candidate. A configured review identity
@@ -183,8 +191,12 @@ func (registry *workerRegistry) reviewConflict(
 	ctx context.Context, review *reviewPublication, actor string, pull gitHubPullRequest, run *agentRun,
 ) (int, string) {
 	if review.event == "APPROVE" {
+		graphProducer, err := registry.workGraphProducedBy(run, review.head, review.operator)
+		if err != nil {
+			return http.StatusServiceUnavailable, "WorkGraph producer attribution is unavailable; review was not submitted"
+		}
 		if strings.EqualFold(pull.User.Login, review.operator) || run != nil && producedBy(*run, review.head, review.operator) ||
-			registry.workGraphProducedBy(run, review.head, review.operator) {
+			graphProducer {
 			return http.StatusConflict, "you started or authored this candidate; another person must approve it"
 		}
 	}
@@ -209,9 +221,9 @@ func (registry *workerRegistry) reviewConflict(
 }
 
 // workGraphProducedBy checks graph and producer attribution while holding locks in the established graphs-then-runs order.
-func (registry *workerRegistry) workGraphProducedBy(run *agentRun, head, operator string) bool {
+func (registry *workerRegistry) workGraphProducedBy(run *agentRun, head, operator string) (bool, error) {
 	if run == nil || run.GraphID == "" || registry.runs == nil || registry.runs.graphs == nil {
-		return false
+		return false, nil
 	}
 	graphs, runs := registry.runs.graphs, registry.runs
 	graphs.mu.Lock()
@@ -220,10 +232,10 @@ func (registry *workerRegistry) workGraphProducedBy(run *agentRun, head, operato
 	defer runs.mu.Unlock()
 	graph := graphs.graphs[run.GraphID]
 	if graph == nil {
-		return false
+		return false, nil
 	}
 	if strings.EqualFold(graph.CreatedBy, operator) {
-		return true
+		return true, nil
 	}
 	for _, unit := range graph.Units {
 		if unit.Kind != "produce" {
@@ -232,15 +244,19 @@ func (registry *workerRegistry) workGraphProducedBy(run *agentRun, head, operato
 		for _, runID := range unit.RunIDs {
 			producer, exists := runs.items[runID]
 			if !exists {
-				producer, exists = runs.archive[runID]
+				var err error
+				producer, exists, err = runs.archivedLocked(runID)
+				if err != nil {
+					return false, err
+				}
 			}
 			if exists && producer.GraphID == graph.ID && producer.UnitKey == unit.Key &&
 				(producedBy(producer, head, operator) || strings.EqualFold(producer.CreatedBy, operator)) {
-				return true
+				return true, nil
 			}
 		}
 	}
-	return false
+	return false, nil
 }
 
 // producedBy reports whether operator started run or authorized publishing its candidate head.

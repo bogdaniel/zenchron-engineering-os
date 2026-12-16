@@ -328,8 +328,37 @@ func TestWorkGraphProducerCannotApproveItsCandidate(t *testing.T) {
 		"producer": {ID: "producer", GraphID: "graph", UnitKey: "api", CreatedBy: "ada"},
 	}}
 	registry := &workerRegistry{runs: runs}
-	if !registry.workGraphProducedBy(&agentRun{GraphID: "graph"}, "candidate", "ADA") {
+	if found, err := registry.workGraphProducedBy(&agentRun{GraphID: "graph"}, "candidate", "ADA"); err != nil || !found {
 		t.Fatal("WorkGraph producer could approve their candidate")
+	}
+}
+
+func TestReviewedRunFindsArchivedProducerAfterRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "runs.json")
+	runID := "a0000000000000000000000000000001"
+	item := maximalAgentRun(runID)
+	item.Repository, item.PullRequestNumber, item.GraphID, item.UnitKey, item.CreatedBy =
+		"github.com/acme/platform", 23, "graph", "api", "ada"
+	store := &agentRunStore{archiveDir: path + ".archive", archived: map[string]archivedRun{
+		runID: {GraphID: "graph", CreatedAt: item.CreatedAt},
+	}}
+	if err := os.MkdirAll(store.archiveDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeStateFileWithLimit(filepath.Join(store.archiveDir, runID+".json"), item, maxStoredRunBytes); err != nil {
+		t.Fatal(err)
+	}
+	graphs := &workGraphStore{graphs: map[string]*workGraph{"graph": {
+		ID: "graph", Units: []workUnit{{planUnit: planUnit{Key: "api", Kind: "produce"}, RunIDs: []string{runID}}},
+	}}}
+	store.graphs = graphs
+	registry := &workerRegistry{runs: store}
+	reviewed, err := registry.reviewedRun("acme", "platform", 23)
+	if err != nil || reviewed == nil {
+		t.Fatalf("archived reviewed run = %#v, %v", reviewed, err)
+	}
+	if found, err := registry.workGraphProducedBy(reviewed, "candidate", "ADA"); err != nil || !found {
+		t.Fatal("archived WorkGraph producer could approve their candidate")
 	}
 }
 
