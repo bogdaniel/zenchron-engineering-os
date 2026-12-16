@@ -42,6 +42,8 @@ type gitHubActionAudit struct {
 
 // appendGitHubActionAudit appends one record through the access audit's writer, which truncates a partial line.
 func (registry *workerRegistry) appendGitHubActionAudit(record gitHubActionAudit) error {
+	registry.actionAuditMu.Lock()
+	defer registry.actionAuditMu.Unlock()
 	if registry.actionAuditPath == "" {
 		return errors.New("the GitHub action audit has no file")
 	}

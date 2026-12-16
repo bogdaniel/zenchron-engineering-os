@@ -52,6 +52,27 @@ func (store *agentRunStore) newestRunForPullRequestLocked(repository string, num
 	return newest, found
 }
 
+// archivedRunForPullRequest reads the durable records because the archive index alone omits PR identity.
+func (store *agentRunStore) archivedRunForPullRequest(repository string, number int) (agentRun, bool, error) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	var newest agentRun
+	found := false
+	for id := range store.archived {
+		item, archived, err := store.archivedLocked(id)
+		if err != nil {
+			return agentRun{}, false, err
+		}
+		if !archived || !sameRepository(item.Repository, repository) || item.PullRequestNumber != number {
+			continue
+		}
+		if !found || item.CreatedAt.After(newest.CreatedAt) {
+			newest, found = item, true
+		}
+	}
+	return newest, found, nil
+}
+
 // pullRequestBranch is the branch the run's pull request comes from: its delivery's when the run continues one (#988),
 // otherwise its own.
 func (run agentRun) pullRequestBranch() string {

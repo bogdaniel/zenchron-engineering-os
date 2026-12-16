@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -273,6 +274,121 @@ func TestReviewPublicationRefusesSelfAuthoredPullRequest(t *testing.T) {
 				t.Fatalf("a conflicting review was published: %v", writes)
 			}
 		})
+	}
+}
+
+func TestReviewPublicationRefusesOperatorAuthoredPullRequestWithoutRun(t *testing.T) {
+	registry := &workerRegistry{}
+	review := &reviewPublication{event: "APPROVE", operator: "ADA"}
+	var pull gitHubPullRequest
+	pull.User.Login = "ada"
+	status, reason := registry.reviewConflict(context.Background(), review, "review-bot", pull, nil)
+	if status != http.StatusConflict || !strings.Contains(reason, "authored this candidate") {
+		t.Fatalf("conflict = %d %q", status, reason)
+	}
+}
+
+func TestGitHubActionAuditSerializesConcurrentAppends(t *testing.T) {
+	registry := &workerRegistry{actionAuditPath: filepath.Join(t.TempDir(), gitHubActionAuditFile)}
+	const count = 32
+	var writers sync.WaitGroup
+	for index := 0; index < count; index++ {
+		writers.Add(1)
+		go func(index int) {
+			defer writers.Done()
+			if err := registry.appendGitHubActionAudit(gitHubActionAudit{Operation: "test", Number: index,
+				Outcome: gitHubActionSucceeded}); err != nil {
+				t.Errorf("append audit %d: %v", index, err)
+			}
+		}(index)
+	}
+	writers.Wait()
+	contents, err := os.ReadFile(registry.actionAuditPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(contents)), "\n")
+	if len(lines) != count {
+		t.Fatalf("audit lines = %d, want %d", len(lines), count)
+	}
+	for _, line := range lines {
+		var record gitHubActionAudit
+		if err := json.Unmarshal([]byte(line), &record); err != nil || record.Operation != "test" {
+			t.Fatalf("invalid audit line %q: %v", line, err)
+		}
+	}
+}
+
+func TestWorkGraphProducerCannotApproveItsCandidate(t *testing.T) {
+	graphs := &workGraphStore{graphs: map[string]*workGraph{"graph": {
+		ID: "graph", CreatedBy: "planner", Units: []workUnit{{planUnit: planUnit{Key: "api", Kind: "produce"},
+			RunIDs: []string{"producer"}}},
+	}}}
+	runs := &agentRunStore{graphs: graphs, items: map[string]agentRun{
+		"producer": {ID: "producer", GraphID: "graph", UnitKey: "api", CreatedBy: "ada"},
+	}}
+	registry := &workerRegistry{runs: runs}
+	if found, err := registry.workGraphProducedBy(&agentRun{GraphID: "graph"}, "candidate", "ADA"); err != nil || !found {
+		t.Fatal("WorkGraph producer could approve their candidate")
+	}
+}
+
+func TestReviewedRunFindsArchivedProducerAfterRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "runs.json")
+	runID := "a0000000000000000000000000000001"
+	item := maximalAgentRun(runID)
+	item.Repository, item.PullRequestNumber, item.GraphID, item.UnitKey, item.CreatedBy =
+		"github.com/acme/platform", 23, "graph", "api", "ada"
+	store := &agentRunStore{archiveDir: path + ".archive", archived: map[string]archivedRun{
+		runID: {GraphID: "graph", CreatedAt: item.CreatedAt},
+	}}
+	if err := os.MkdirAll(store.archiveDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeStateFileWithLimit(filepath.Join(store.archiveDir, runID+".json"), item, maxStoredRunBytes); err != nil {
+		t.Fatal(err)
+	}
+	graphs := &workGraphStore{graphs: map[string]*workGraph{"graph": {
+		ID: "graph", Units: []workUnit{{planUnit: planUnit{Key: "api", Kind: "produce"}, RunIDs: []string{runID}}},
+	}}}
+	store.graphs = graphs
+	registry := &workerRegistry{runs: store}
+	reviewed, err := registry.reviewedRun("acme", "platform", 23)
+	if err != nil || reviewed == nil {
+		t.Fatalf("archived reviewed run = %#v, %v", reviewed, err)
+	}
+	if found, err := registry.workGraphProducedBy(reviewed, "candidate", "ADA"); err != nil || !found {
+		t.Fatal("archived WorkGraph producer could approve their candidate")
+	}
+}
+
+func TestReviewPublicationRefusesUnreadableArchivedAttribution(t *testing.T) {
+	missingID := "a0000000000000000000000000000001"
+	archived := &agentRunStore{archiveDir: filepath.Join(t.TempDir(), "archive"), archived: map[string]archivedRun{
+		missingID: {GraphID: "graph", CreatedAt: time.Now()},
+	}}
+	if err := os.MkdirAll(archived.archiveDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	client := updateTestClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/user":
+			_, _ = w.Write([]byte(`{"login":"review-bot"}`))
+		case "/repos/acme/platform/pulls/23":
+			_, _ = w.Write([]byte(`{"number":23,"user":{"login":"author"},"head":{"sha":"` + testPullRequestHead + `"}}`))
+		default:
+			t.Errorf("unexpected GitHub request: %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	archived.items = map[string]agentRun{}
+	registry := &workerRegistry{runs: archived, actionAuditPath: filepath.Join(t.TempDir(), gitHubActionAuditFile)}
+	review := &reviewPublication{owner: "acme", repository: "platform", number: 23, head: testPullRequestHead,
+		event: "APPROVE", operator: "ada", binding: gitHubBinding{role: "review", client: client}}
+	response := httptest.NewRecorder()
+	registry.publishReview(response, httptest.NewRequest(http.MethodPost, "/", nil), review)
+	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "attribution is unavailable") {
+		t.Fatalf("publication = %d %s", response.Code, response.Body.String())
 	}
 }
 
