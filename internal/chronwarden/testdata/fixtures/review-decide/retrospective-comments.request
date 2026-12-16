@@ -11,10 +11,25 @@ observed-repository 123
 observed-target main
 observed-head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 observed-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+observed-merge-base 9999999999999999999999999999999999999999
+observed-tree cccccccccccccccccccccccccccccccccccccccc
 required-roles code-reviewer,refutation,independent-test
 completed-roles code-reviewer,refutation,independent-test
 unknown-blocks-at high
 defect-blocks-at medium
-finding race refutation high confirmed execution r race-repro
-finding api refutation medium external-assumption - - -
+as-of 2026-12-15
+assumption-blocks-at none
+policy-schema 1
+policy-independence -
+policy-mutation-guard off
+policy-sha256 d4a94ce69bf13855b08688b768c6de35911b1b0debf16700a11338c58f7707d2
+pinned-policy-sha256 d4a94ce69bf13855b08688b768c6de35911b1b0debf16700a11338c58f7707d2
+assumption api refutation medium 1 2027-06-01 api/retry.go https://provider.example/docs/retries%20v2 v2 A%20retried%20charge%20is%20billed%20twice.
+finding race refutation high confirmed execution r race-repro review-role
+classify race aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa race-repro
+execution race aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa failed r race-repro
+producer producer-app agent owner
+reviewer code-reviewer code-reviewer-app agent -
+reviewer refutation refutation-app agent -
+reviewer independent-test independent-test-app agent -
 end

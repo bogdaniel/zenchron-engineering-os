@@ -1,18 +1,22 @@
 package chronwarden
 
 import (
-	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 )
 
-// Finding is one admitted finding. Role, Severity and Classification use the
-// protocol's names (for example "refutation", "high", "confirmed").
-// EvidenceKind is "execution", "static-proof" or empty with an empty Receipt.
-// Check names the protected check (reproduction or oracle) that execution
-// evidence re-ran; it is set exactly when EvidenceKind is "execution".
+// The review-decide wire contract. Chronwarden decides; this file encodes the host's facts, runs the command, and checks
+// that the answer is well formed and is an answer to this request. It does not decide obligations: which carried
+// obligations were cleared is Chronwarden's cleared-obligation line, not a host re-derivation.
+
+// Finding is one admitted finding. Role, Severity and Classification use the protocol's names (for example
+// "refutation", "high", "confirmed"). EvidenceKind is "execution", "static-proof" or empty with an empty Receipt. Check
+// names the protected check that execution evidence re-ran; it is set exactly when EvidenceKind is "execution". Origin is
+// mandatory and never inferred: one of review-role, person-raised, external-reviewer, host-gate, or (carried records only)
+// carried-lineage.
 type Finding struct {
 	ID             string
 	Role           string
@@ -21,34 +25,95 @@ type Finding struct {
 	EvidenceKind   string
 	Receipt        string
 	Check          string
+	Origin         string
 }
 
-// Review is a review-decide request: a current subject plus admitted
-// findings. Carried holds the blocking obligations of earlier decisions on the
-// subject: exactly the findings an earlier decision listed as blocking.
+// Policy is the versioned policy record the host compiled; SHA256 is the host's claimed digest and PinnedSHA256 the one
+// the run pinned. Chronwarden recomputes the digest and refuses a difference.
+type Policy struct {
+	Schema        string
+	Independence  []string
+	MutationGuard string
+	SHA256        string
+	PinnedSHA256  string
+}
+
+// Actor is an attested actor: Kind is human, app or agent; DelegatedBy is the identity that delegated its authority,
+// or empty.
+type Actor struct {
+	ID, Kind, DelegatedBy string
+}
+
+// RoleIdentity is who completed a role.
+type RoleIdentity struct {
+	Role string
+	Actor
+}
+
+// Assumption is an external assumption for this head. The free-text fields are given as text and percent-encoded here.
+type Assumption struct {
+	ID, Role, Severity, Version, Expires string
+	Applicability, Source, Revision      string
+	Consequence                          string
+}
+
+// Gap is review material the host could not deliver whole; Path is a repository path or empty.
+type Gap struct{ Kind, Path string }
+
+// HumanDecision is a host-authenticated human decision; it has no effect on evidence or obligations.
+type HumanDecision struct{ ID, Actor, Kind string }
+
+// Evidence records are host-admitted facts. A class is derived by Chronwarden from them, never supplied.
+type (
+	// Claim declares one finding or acceptance criterion lineage; Commit and Check may be empty.
+	Claim struct{ ID, Commit, Check string }
+	// ExecutionEvidence is an independent execution: Result is "passed" or "failed".
+	ExecutionEvidence struct{ ID, Commit, Result, Receipt, Check string }
+	// ProofEvidence is a host-admitted static proof.
+	ProofEvidence struct{ ID, Commit, Receipt string }
+	// ObservationEvidence is a person's observation: Result is "passed" or "failed".
+	ObservationEvidence struct{ ID, Commit, Result, Record, Observer, Method string }
+	// OriginEvidence is an explicit origin: Kind is verification-failure, protocol-failure, merge-conflict or external-assumption.
+	OriginEvidence struct{ ID, Commit, Kind, Receipt string }
+)
+
+// Review is a review-decide request: a current subject plus admitted findings. Carried holds the obligations of earlier
+// decisions on the subject: the records of every id an earlier decision listed as blocking or contradiction.
 type Review struct {
 	Subject
-	RequiredRoles   []string
-	CompletedRoles  []string
-	UnknownBlocksAt string
-	// DefectBlocksAt is the severity at or above which a confirmed or proven defect blocks (host policy).
-	DefectBlocksAt string
-	Findings       []Finding
-	Carried        []Finding
+	RequiredRoles      []string
+	CompletedRoles     []string
+	UnknownBlocksAt    string
+	DefectBlocksAt     string
+	Policy             Policy
+	AsOf               string
+	AssumptionBlocksAt string
+	Assumptions        []Assumption
+	Findings           []Finding
+	Carried            []Finding
+	Claims             []Claim
+	Executions         []ExecutionEvidence
+	Proofs             []ProofEvidence
+	Observations       []ObservationEvidence
+	Origins            []OriginEvidence
+	Gaps               []Gap
+	HumanDecisions     []HumanDecision
+	Producer           *Actor
+	Reviewers          []RoleIdentity
 }
 
-// Decision is a validated review-decide response. Verdict is set only when Status is "accepted".
-type Decision struct {
-	Status         string
-	Code           string
-	Verdict        string
-	Blocking       []string
-	Contradictions []string
-	MissingRoles   []string
-	Assumptions    []string
-}
+var (
+	// roles are the protocol's role names in the core's order, which orders missing-role and reviewer lines: the three base
+	// roles, the generic specialist, and the four specialist kinds of #28.
+	roles = []string{"code-reviewer", "refutation", "independent-test", "specialist", "specialist-security",
+		"specialist-persistence", "specialist-concurrency", "specialist-ci-policy"}
+	findingOrigins    = []string{"review-role", "person-raised", "external-reviewer", "host-gate", "carried-lineage"}
+	identityKinds     = []string{"human", "app", "agent"}
+	humanDecisionKind = []string{"approve", "reject", "defer"}
+	datePattern       = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+)
 
-// Encode renders the request exactly as the protocol specifies.
+// Encode renders the request exactly as the protocol specifies, in one canonical order.
 func (review Review) Encode() ([]byte, error) {
 	fields, err := review.Subject.fields()
 	if err != nil {
@@ -64,24 +129,130 @@ func (review Review) Encode() ([]byte, error) {
 	}
 	fields = append(fields, [2]string{"required-roles", required}, [2]string{"completed-roles", completed},
 		[2]string{"unknown-blocks-at", review.UnknownBlocksAt}, [2]string{"defect-blocks-at", review.DefectBlocksAt})
-	var lines []string
+	if len(review.Assumptions) != 0 {
+		fields = append(fields, [2]string{"as-of", review.AsOf}, [2]string{"assumption-blocks-at", review.AssumptionBlocksAt})
+	}
+	policy, err := review.Policy.fields()
+	if err != nil {
+		return nil, err
+	}
+	fields = append(fields, policy...)
+	lines, err := review.lines()
+	if err != nil {
+		return nil, err
+	}
+	return encode(fields, lines)
+}
+
+func (policy Policy) fields() ([][2]string, error) {
+	independence := "-"
+	if len(policy.Independence) != 0 {
+		independence = strings.Join(policy.Independence, ",")
+	}
+	if policy.MutationGuard == "" {
+		return nil, errors.New("chronwarden: the policy mutation guard has no default; send off, advisory or required")
+	}
+	return [][2]string{{"policy-schema", policy.Schema}, {"policy-independence", independence},
+		{"policy-mutation-guard", policy.MutationGuard}, {"policy-sha256", policy.SHA256},
+		{"pinned-policy-sha256", policy.PinnedSHA256}}, nil
+}
+
+// lines renders the repeated lines in their canonical order. Each is built from tokens that were all checked.
+func (review Review) lines() ([]string, error) {
+	var out []string
+	add := func(key string, tokens ...string) error {
+		if slices.ContainsFunc(tokens, func(token string) bool { return !validToken(token) }) {
+			return fmt.Errorf("chronwarden: invalid %s line %q", key, strings.Join(tokens, " "))
+		}
+		out = append(out, key+" "+strings.Join(tokens, " "))
+		return nil
+	}
+	for _, assumption := range review.Assumptions {
+		tokens, err := assumption.tokens()
+		if err != nil {
+			return nil, err
+		}
+		if err := add("assumption", tokens...); err != nil {
+			return nil, err
+		}
+	}
 	for _, group := range []struct {
 		key      string
 		findings []Finding
 	}{{"finding", review.Findings}, {"carried", review.Carried}} {
 		for _, finding := range group.findings {
-			line, err := finding.line()
+			tokens, err := finding.tokens(group.key == "carried")
 			if err != nil {
 				return nil, err
 			}
-			lines = append(lines, group.key+" "+line)
+			if err := add(group.key, tokens...); err != nil {
+				return nil, err
+			}
 		}
 	}
-	return encode(fields, lines)
+	return out, review.evidenceLines(add, &out)
 }
 
-// roles are the protocol's role names, in the core's order (which orders missing-role lines).
-var roles = []string{"code-reviewer", "refutation", "independent-test", "specialist"}
+func (review Review) evidenceLines(add func(string, ...string) error, out *[]string) error {
+	steps := []func() error{}
+	for _, claim := range review.Claims {
+		steps = append(steps, func() error {
+			return add("classify", claim.ID, dashIfEmpty(claim.Commit), dashIfEmpty(claim.Check))
+		})
+	}
+	for _, e := range review.Executions {
+		steps = append(steps, func() error { return add("execution", e.ID, e.Commit, e.Result, e.Receipt, e.Check) })
+	}
+	for _, p := range review.Proofs {
+		steps = append(steps, func() error { return add("proof", p.ID, p.Commit, p.Receipt) })
+	}
+	for _, o := range review.Observations {
+		steps = append(steps, func() error { return add("observation", o.ID, o.Commit, o.Result, o.Record, o.Observer, o.Method) })
+	}
+	for _, o := range review.Origins {
+		steps = append(steps, func() error { return add("origin", o.ID, o.Commit, o.Kind, o.Receipt) })
+	}
+	for _, gap := range review.Gaps {
+		steps = append(steps, func() error { return add("gap", gap.Kind, dashIfEmpty(gap.Path)) })
+	}
+	seen := map[string]bool{}
+	for _, decision := range review.HumanDecisions {
+		if seen[decision.ID] || !slices.Contains(humanDecisionKind, decision.Kind) {
+			return fmt.Errorf("chronwarden: human decision %q is repeated or has an unknown kind", decision.ID)
+		}
+		seen[decision.ID] = true
+		steps = append(steps, func() error { return add("human-decision", decision.ID, decision.Actor, decision.Kind) })
+	}
+	if review.Producer != nil {
+		steps = append(steps, func() error { return addIdentity(add, "producer", "", *review.Producer) })
+	}
+	roleSeen := map[string]bool{}
+	for _, reviewer := range review.Reviewers {
+		if roleSeen[reviewer.Role] || !slices.Contains(roles, reviewer.Role) {
+			return fmt.Errorf("chronwarden: reviewer role %q is repeated or unknown", reviewer.Role)
+		}
+		roleSeen[reviewer.Role] = true
+		steps = append(steps, func() error { return addIdentity(add, "reviewer", reviewer.Role, reviewer.Actor) })
+	}
+	for _, step := range steps {
+		if err := step(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func addIdentity(add func(string, ...string) error, key, role string, identity Actor) error {
+	if identity.ID == "-" || identity.DelegatedBy == "-" || identity.DelegatedBy == identity.ID ||
+		!slices.Contains(identityKinds, identity.Kind) {
+		return fmt.Errorf("chronwarden: invalid %s identity %q", key, identity.ID)
+	}
+	tokens := []string{identity.ID, identity.Kind, dashIfEmpty(identity.DelegatedBy)}
+	if role != "" {
+		tokens = append([]string{role}, tokens...)
+	}
+	return add(key, tokens...)
+}
 
 // roleList joins known roles with commas; "-" is the empty list.
 func roleList(list []string) (string, error) {
@@ -96,198 +267,63 @@ func roleList(list []string) (string, error) {
 	return strings.Join(list, ","), nil
 }
 
-func (finding Finding) line() (string, error) {
+func (finding Finding) tokens(carried bool) ([]string, error) {
 	kind, receipt := finding.EvidenceKind, finding.Receipt
 	if finding.ID == "-" || !slices.Contains(roles, finding.Role) {
-		return "", fmt.Errorf("chronwarden: finding %q has a reserved id or unknown role", finding.ID)
+		return nil, fmt.Errorf("chronwarden: finding %q has a reserved id or unknown role", finding.ID)
 	}
 	if (kind == "") != (receipt == "") {
-		return "", fmt.Errorf("chronwarden: finding %q needs both an evidence kind and a receipt, or neither", finding.ID)
+		return nil, fmt.Errorf("chronwarden: finding %q needs both an evidence kind and a receipt, or neither", finding.ID)
 	}
 	if (kind == "execution") != (finding.Check != "") {
-		return "", fmt.Errorf("chronwarden: finding %q needs a check exactly when its evidence is execution", finding.ID)
+		return nil, fmt.Errorf("chronwarden: finding %q needs a check exactly when its evidence is execution", finding.ID)
 	}
-	check := finding.Check
+	if !slices.Contains(findingOrigins, finding.Origin) || !carried && finding.Origin == "carried-lineage" ||
+		carried && finding.Origin != "carried-lineage" && finding.Origin != "host-gate" {
+		return nil, fmt.Errorf("chronwarden: finding %q has no valid origin for this line; none is ever inferred", finding.ID)
+	}
 	if kind == "" {
 		kind, receipt = "-", "-"
 	}
-	if check == "" {
-		check = "-"
-	}
-	tokens := []string{finding.ID, finding.Role, finding.Severity, finding.Classification, kind, receipt, check}
-	if slices.ContainsFunc(tokens, func(token string) bool { return !validToken(token) }) {
-		return "", fmt.Errorf("chronwarden: finding %q has an invalid token", finding.ID)
-	}
-	return strings.Join(tokens, " "), nil
+	return []string{finding.ID, finding.Role, finding.Severity, finding.Classification, kind, receipt,
+		dashIfEmpty(finding.Check), finding.Origin}, nil
 }
 
-var verdicts = []string{"approve", "request-changes", "comment", "inconclusive", "escalate"}
+// maxSingleLineText and maxConsequenceText are the contract's bounds on decoded assumption text.
+const (
+	maxSingleLineText  = 300
+	maxConsequenceText = 500
+)
 
-// decisionLists are the repeated response keys, in the order the core writes them.
-var decisionLists = []string{"blocking", "contradiction", "missing-role", "assumption"}
-
-// ParseDecision validates a review-decide response to the request with the given id.
-func ParseDecision(data []byte, request string) (Decision, error) {
-	status, body, err := frame(data, request)
-	if err != nil {
-		return Decision{}, err
+func (assumption Assumption) tokens() ([]string, error) {
+	if !datePattern.MatchString(assumption.Expires) {
+		return nil, fmt.Errorf("chronwarden: assumption %q needs a YYYY-MM-DD expiry", assumption.ID)
 	}
-	if status != "accepted" {
-		code, err := failureCode(body)
-		return Decision{Status: status, Code: code}, err
-	}
-	if len(body) == 0 {
-		return Decision{}, errors.New("chronwarden: decision has no verdict")
-	}
-	verdict, ok := strings.CutPrefix(body[0], "verdict ")
-	if !ok || !slices.Contains(verdicts, verdict) {
-		return Decision{}, errors.New("chronwarden: malformed decision verdict")
-	}
-	decision := Decision{Status: status, Verdict: verdict}
-	targets := []*[]string{&decision.Blocking, &decision.Contradictions, &decision.MissingRoles, &decision.Assumptions}
-	group := 0
-	for _, line := range body[1:] {
-		key, value, ok := strings.Cut(line, " ")
-		next := slices.Index(decisionLists, key)
-		if !ok || next < group || !validToken(value) || key == "missing-role" && !slices.Contains(roles, value) {
-			return Decision{}, fmt.Errorf("chronwarden: malformed decision line %q", line)
+	var encoded []string
+	for _, text := range []struct {
+		value  string
+		limit  int
+		single bool
+	}{{assumption.Applicability, maxSingleLineText, true}, {assumption.Source, maxSingleLineText, true},
+		{assumption.Revision, maxSingleLineText, true}, {assumption.Consequence, maxConsequenceText, false}} {
+		if text.value == "" || len(text.value) > text.limit || text.single && strings.ContainsAny(text.value, "\r\n") {
+			return nil, fmt.Errorf("chronwarden: assumption %q has empty, oversized or multi-line text", assumption.ID)
 		}
-		group = next
-		*targets[group] = append(*targets[group], value)
+		encoded = append(encoded, escapeText(text.value))
 	}
-	if !decision.consistent() {
-		return Decision{}, fmt.Errorf("chronwarden: decision %+v is not one the core can produce", decision)
-	}
-	return decision, nil
+	return append([]string{assumption.ID, assumption.Role, assumption.Severity, assumption.Version, assumption.Expires},
+		encoded...), nil
 }
 
-// consistent mirrors the core's verdict precedence and ordering, so a buggy or
-// substituted binary cannot approve while listing blockers.
-func (decision Decision) consistent() bool {
-	roleOrder := func(a, b string) int { return slices.Index(roles, a) - slices.Index(roles, b) }
-	ordered := isStrictlyIncreasing(decision.Blocking, strings.Compare) &&
-		isStrictlyIncreasing(decision.Contradictions, strings.Compare) &&
-		isStrictlyIncreasing(decision.MissingRoles, roleOrder) &&
-		isStrictlyIncreasing(decision.Assumptions, strings.Compare)
-	blocking, contradicted, missing := len(decision.Blocking) > 0, len(decision.Contradictions) > 0, len(decision.MissingRoles) > 0
-	// A contested carried obligation is listed as both blocking and contradiction, and escalates.
-	contestedCarry := slices.ContainsFunc(decision.Contradictions, func(id string) bool { return slices.Contains(decision.Blocking, id) })
-	switch decision.Verdict {
-	case "approve":
-		return ordered && !blocking && !contradicted && !missing
-	case "request-changes":
-		return ordered && blocking && !contestedCarry
-	case "escalate":
-		return ordered && contradicted && (!blocking || contestedCarry)
-	case "inconclusive":
-		return ordered && !blocking && !contradicted && (missing || len(decision.Assumptions) > 0)
-	}
-	return ordered // comment: a merged revision may list anything
-}
-
-func isStrictlyIncreasing(values []string, compare func(a, b string) int) bool {
-	for i := 1; i < len(values); i++ {
-		if compare(values[i-1], values[i]) >= 0 {
-			return false
-		}
-	}
-	return true
-}
-
-// Decide runs "binary review decide" once, under the same bounds and
-// fail-closed rules as CheckSubject. Callers must require Status "accepted"
-// and act on Verdict; only "approve" permits approval.
-func Decide(ctx context.Context, binary *Binary, review Review) (Decision, error) {
-	request, err := review.Encode()
-	if err != nil {
-		return Decision{}, err
-	}
-	stdout, exitCode, stderr, err := binary.run(ctx, []string{"review", "decide"}, request)
-	if err != nil {
-		return Decision{}, err
-	}
-	decision, err := ParseDecision(stdout, review.Request)
-	if err != nil {
-		return Decision{}, fmt.Errorf("%w (exit %d, stderr %q)", err, exitCode, stderr)
-	}
-	if statusExit[decision.Status] != exitCode {
-		return Decision{}, fmt.Errorf("chronwarden: exit %d contradicts status %s", exitCode, decision.Status)
-	}
-	if decision.Status == "accepted" {
-		if err := review.admits(decision); err != nil {
-			return Decision{}, err
-		}
-	}
-	return decision, nil
-}
-
-// admits checks an accepted decision against facts the request fixes, so a
-// buggy or substituted binary cannot approve what the request forbids. It
-// checks the contract, not the core's policy.
-func (review Review) admits(decision Decision) error {
-	if (decision.Verdict == "comment") != (review.Mode == "retrospective") {
-		return fmt.Errorf("chronwarden: verdict %s contradicts a %s subject", decision.Verdict, review.Mode)
-	}
-	var missing []string
-	for _, role := range roles {
-		if slices.Contains(review.RequiredRoles, role) && !slices.Contains(review.CompletedRoles, role) {
-			missing = append(missing, role)
-		}
-	}
-	if !slices.Equal(missing, decision.MissingRoles) {
-		return fmt.Errorf("chronwarden: decision lists missing roles %v, want %v", decision.MissingRoles, missing)
-	}
-	sent := func(id string) bool {
-		has := func(f Finding) bool { return f.ID == id }
-		return slices.ContainsFunc(review.Findings, has) || slices.ContainsFunc(review.Carried, has)
-	}
-	for _, id := range slices.Concat(decision.Blocking, decision.Contradictions, decision.Assumptions) {
-		if !sent(id) {
-			return fmt.Errorf("chronwarden: decision names finding %q the request never sent", id)
-		}
-	}
-	for _, obligation := range review.Carried {
-		if !review.clears(obligation.ID) && !slices.Contains(decision.Blocking, obligation.ID) {
-			return fmt.Errorf("chronwarden: carried obligation %q left blocking without an uncontested disproof", obligation.ID)
-		}
-	}
-	return nil
-}
-
-// clears reports whether this head sent execution-backed disproofs of id that
-// re-ran every protected check its carried records name (any, when they name
-// none) and that no current finding contests: the only thing that may clear a
-// carried obligation. A confirmed claim contests only with execution evidence
-// and a proven one with any evidence, as in the core.
-func (review Review) clears(id string) bool {
-	var checks []string
-	carriedCount := 0
-	for _, obligation := range review.Carried {
-		if obligation.ID != id {
+// escapeText percent-encodes every byte that is not visible ASCII, and the percent sign, as the contract requires.
+func escapeText(text string) string {
+	var out strings.Builder
+	for _, b := range []byte(text) {
+		if b > '!'-1 && b < 0x7f && b != '%' {
+			out.WriteByte(b)
 			continue
 		}
-		carriedCount++
-		if obligation.Check == "" {
-			return false
-		}
-		checks = append(checks, obligation.Check)
+		fmt.Fprintf(&out, "%%%02X", b)
 	}
-	if carriedCount == 0 {
-		return false
-	}
-	disproves := func(check string) bool {
-		return slices.ContainsFunc(review.Findings, func(f Finding) bool {
-			return f.ID == id && f.Classification == "disproven" && f.EvidenceKind == "execution" && (check == "" || f.Check == check)
-		})
-	}
-	for _, check := range checks {
-		if !disproves(check) {
-			return false
-		}
-	}
-	contested := slices.ContainsFunc(review.Findings, func(f Finding) bool {
-		return f.ID == id && (f.Classification == "confirmed" && f.EvidenceKind == "execution" ||
-			f.Classification == "proven" && f.EvidenceKind != "")
-	})
-	return !contested
+	return out.String()
 }

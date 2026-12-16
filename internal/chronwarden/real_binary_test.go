@@ -5,9 +5,9 @@ package chronwarden
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -60,21 +60,25 @@ func TestRealBinary(t *testing.T) {
 			t.Errorf("%s: got %+v, fixture %+v (%v)", name, got, want, err)
 		}
 	}
-	for name, review := range validReviews() {
+	decided := 0
+	for _, fixture := range decideFixtures(t) {
+		if fixture.review == nil || !strings.Contains(fixture.response, "\nstatus accepted\n") {
+			continue
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		got, err := Decide(ctx, binary, review)
+		got, err := Decide(ctx, binary, *fixture.review)
 		cancel()
 		if err != nil {
-			t.Fatalf("decide %s: %v", name, err)
+			t.Fatalf("decide %s: %v", fixture.name, err)
 		}
-		data, err := os.ReadFile(filepath.Join(decideFixtureDir, name+".response"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		want, err := ParseDecision(data, "req-1")
+		want, err := ParseDecision([]byte(fixture.response), fixture.review.Request)
 		if err != nil || !reflect.DeepEqual(got, want) {
-			t.Errorf("decide %s: got %+v, fixture %+v (%v)", name, got, want, err)
+			t.Errorf("decide %s: got %+v, fixture %+v (%v)", fixture.name, got, want, err)
 		}
+		decided++
+	}
+	if decided < 55 {
+		t.Fatalf("only %d decisions ran against the binary", decided)
 	}
 }
 
@@ -102,5 +106,33 @@ func TestRealBinaryEvaluate(t *testing.T) {
 				t.Errorf("evaluate %s: got %+v, fixture %+v (%v)", name, got, want, err)
 			}
 		}
+	}
+}
+
+// TestRealBinaryValidateReceipt runs every receipt fixture the Go encoder can send through the built binary.
+func TestRealBinaryValidateReceipt(t *testing.T) {
+	binary := openReal(t)
+	ran := 0
+	for _, fixture := range receiptFixtures(t) {
+		if fixture.parsed == nil {
+			continue
+		}
+		if _, err := fixture.parsed.Encode(); err != nil {
+			continue // refused host-side before the core
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		got, err := ValidateReceipt(ctx, binary, *fixture.parsed)
+		cancel()
+		if err != nil {
+			t.Fatalf("validate %s: %v", fixture.name, err)
+		}
+		want, err := ParseReceiptResult([]byte(fixture.response), fixture.parsed.Request)
+		if err != nil || got != want {
+			t.Errorf("validate %s: got %+v, fixture %+v (%v)", fixture.name, got, want, err)
+		}
+		ran++
+	}
+	if ran < 20 {
+		t.Fatalf("only %d receipts ran against the binary", ran)
 	}
 }

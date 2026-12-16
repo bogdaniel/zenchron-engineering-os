@@ -1,13 +1,10 @@
 # Canonical chronwarden/1 fixtures, copied unmodified. Never edit them here.
 repository bogdaniel/chronwarden
-commit 489c77bf48c2f0a1f11a69e57a70b133d8d948d3
-tree 38b4e4c983482c2c659e0e8059a77fc53f77dae2
-status candidate (chronwarden candidate/hardening-identity head), not yet accepted
-# Refresh from an adjacent clone:
-#   rm -r internal/chronwarden/testdata/fixtures
-#   git -C ../chronwarden archive <commit> fixtures | tar -x -C internal/chronwarden/testdata
-
-# evaluation-score and evaluation-held-out (#43, #44) are from a later candidate than the rest:
-repository bogdaniel/chronwarden
 commit a9c2c8585edbaf24c5e7baa93dd29d57fe196aa2
-status candidate (chronwarden feat/43-evaluation-status-line, draft PR #139), not yet accepted
+tree e5b5a1d20c779c38f89649c2f6ef4660f6c077a5
+status candidate (chronwarden integration/m31-combined-v11), not yet accepted
+# Directories: protocol, review-decide, review-receipt, parity, evaluation-score, evaluation-held-out.
+# Refresh from an adjacent clone:
+#   for d in protocol review-decide review-receipt parity evaluation-score evaluation-held-out; do rm -r internal/chronwarden/testdata/fixtures/$d; done
+#   git -C ../chronwarden archive <commit> fixtures | tar -x -C internal/chronwarden/testdata
+#   (then delete the fixture directories this package does not use)

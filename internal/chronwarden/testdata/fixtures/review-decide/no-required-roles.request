@@ -12,8 +12,16 @@ observed-repository 123
 observed-target main
 observed-head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 observed-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+observed-merge-base 9999999999999999999999999999999999999999
+observed-tree cccccccccccccccccccccccccccccccccccccccc
 required-roles -
 completed-roles -
 unknown-blocks-at high
 defect-blocks-at medium
+policy-schema 1
+policy-independence -
+policy-mutation-guard off
+policy-sha256 0000000000000000000000000000000000000000000000000000000000000000
+pinned-policy-sha256 0000000000000000000000000000000000000000000000000000000000000000
+producer producer-app agent owner
 end

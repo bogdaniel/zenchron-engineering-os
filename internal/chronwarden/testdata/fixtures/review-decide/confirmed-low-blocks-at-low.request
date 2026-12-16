@@ -12,9 +12,22 @@ observed-repository 123
 observed-target main
 observed-head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 observed-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+observed-merge-base 9999999999999999999999999999999999999999
+observed-tree cccccccccccccccccccccccccccccccccccccccc
 required-roles code-reviewer,refutation,independent-test
 completed-roles code-reviewer,refutation,independent-test
 unknown-blocks-at high
 defect-blocks-at low
-finding typo refutation low confirmed execution r1 typo-repro
+policy-schema 1
+policy-independence -
+policy-mutation-guard off
+policy-sha256 da6d9c306f063223c01a69815b6f7f1e3132c7f203ac17a815b8dab2b149a976
+pinned-policy-sha256 da6d9c306f063223c01a69815b6f7f1e3132c7f203ac17a815b8dab2b149a976
+finding typo refutation low confirmed execution r1 typo-repro review-role
+classify typo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa typo-repro
+execution typo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa failed r1 typo-repro
+producer producer-app agent owner
+reviewer code-reviewer code-reviewer-app agent -
+reviewer refutation refutation-app agent -
+reviewer independent-test independent-test-app agent -
 end

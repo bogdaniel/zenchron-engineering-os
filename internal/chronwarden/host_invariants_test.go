@@ -23,7 +23,7 @@ func echo(t *testing.T, output string, code int) *Binary {
 
 func decideWith(t *testing.T, review Review, body string) (Decision, error) {
 	t.Helper()
-	binary := echo(t, "chronwarden/1\nrequest req-1\nstatus accepted\n"+body+"end\n", 0)
+	binary := echo(t, "chronwarden/1\nrequest req-1\nstatus accepted\n"+decisionFor(review, body)+"end\n", 0)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return Decide(ctx, binary, review)
@@ -110,8 +110,16 @@ func TestDecideRejectsVerdictsTheRequestForbids(t *testing.T) {
 		t.Errorf("a disproof of another check cleared a carried obligation: %+v", got)
 	}
 	reverified := review([]Finding{executedFinding("leak", "independent-test", "high", "disproven", "h2", "leak-repro")}, boundCarried)
-	if got, err := decideWith(t, reverified, "verdict approve\n"); err != nil || got.Verdict != "approve" {
+	reverified.Executions = []ExecutionEvidence{{"leak", a, "passed", "h2", "leak-repro"}}
+	cleared := "verdict approve\nevidence execution leak " + a + " passed h2 leak-repro\nclass leak leak-repro disproven execution\n" +
+		"cleared-obligation leak leak independent-test leak-repro h2\n"
+	if got, err := decideWith(t, reverified, cleared); err != nil || got.Verdict != "approve" {
 		t.Errorf("re-executed disproof: %+v, %v", got, err)
+	}
+	// The same clearance on a receipt the request never sent is refused.
+	phantom := review([]Finding{executedFinding("leak", "independent-test", "high", "disproven", "h2", "leak-repro")}, boundCarried)
+	if got, err := decideWith(t, phantom, cleared); err == nil {
+		t.Errorf("a clearance on a receipt the request never sent was admitted: %+v", got)
 	}
 }
 
@@ -119,7 +127,7 @@ func TestDecideRejectsVerdictsTheRequestForbids(t *testing.T) {
 func TestStdoutOverflowIsRejectedEvenWhenThePrefixParses(t *testing.T) {
 	retro := review(nil, nil)
 	retro.Subject = validFixtures()["retrospective-not-approvable"]
-	head, tail := "chronwarden/1\nrequest req-1\nstatus accepted\nverdict comment\n", "end\n"
+	head, tail := "chronwarden/1\nrequest req-1\nstatus accepted\n"+decisionFor(retro, "verdict comment\n"), "end\n"
 	// The request bound admits fewer findings than a full response lists, so
 	// each long id is listed three times, and short assumption-only ids fill the rest.
 	assumptionLine := len("assumption \n")
@@ -146,7 +154,7 @@ func TestStdoutOverflowIsRejectedEvenWhenThePrefixParses(t *testing.T) {
 	}
 	for _, id := range slices.Concat(shared, extra) {
 		body.WriteString("assumption " + id + "\n")
-		retro.Findings = append(retro.Findings, Finding{ID: id, Role: "refutation", Severity: "low", Classification: "external-assumption"})
+		retro.Findings = append(retro.Findings, Finding{ID: id, Role: "refutation", Severity: "low", Classification: "external-assumption", Origin: "review-role"})
 	}
 	exact := head + body.String() + tail
 	if len(exact) != maxResponseBytes {
@@ -172,13 +180,13 @@ func reviewOfSize(t *testing.T, size int) Review {
 		t.Fatal(err)
 	}
 	finding := func(id string) Finding {
-		return Finding{ID: id, Role: "refutation", Severity: "low", Classification: "no-counterexample-found"}
+		return Finding{ID: id, Role: "refutation", Severity: "low", Classification: "no-counterexample-found", Origin: "review-role"}
 	}
-	line, err := finding("f00000").line()
+	tokens, err := finding("f00000").tokens(false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	lineLength := len("finding " + line + "\n")
+	lineLength := len("finding " + strings.Join(tokens, " ") + "\n")
 	count, pad := (size-len(base))/lineLength, (size-len(base))%lineLength
 	for i := range count {
 		sized.Findings = append(sized.Findings, finding(fmt.Sprintf("f%05d", i)))
@@ -226,8 +234,19 @@ func TestDecideKeepsABoundObligationBlockingUntilEveryCheckIsReRunAndNothingCont
 		t.Errorf("one re-run check of two cleared a carried obligation: %+v", got)
 	}
 	both := review([]Finding{disproof("h2", "leak-repro"), disproof("h3", "leak-other")}, carried)
-	if got, err := decideWith(t, both, "verdict approve\n"); err != nil || got.Verdict != "approve" {
+	both.Executions = []ExecutionEvidence{{"leak", a, "passed", "h2", "leak-repro"}, {"leak", a, "passed", "h3", "leak-other"}}
+	cleared := "verdict approve\nevidence execution leak " + a + " passed h2 leak-repro\nevidence execution leak " + a +
+		" passed h3 leak-other\nclass leak leak-repro disproven execution\nclass leak leak-other disproven execution\n" +
+		"cleared-obligation leak leak independent-test leak-repro h2\n"
+	if got, err := decideWith(t, both, cleared); err != nil || got.Verdict != "approve" {
 		t.Errorf("every bound check re-run and disproven must clear: %+v, %v", got, err)
+	}
+	failedRun := slices.Clone(both.Executions)
+	failedRun[0].Result = "failed"
+	both.Executions = failedRun
+	failedBody := strings.Replace(cleared, "leak "+a+" passed h2 leak-repro", "leak "+a+" failed h2 leak-repro", 1)
+	if got, err := decideWith(t, both, failedBody); err == nil {
+		t.Errorf("a clearance on a failed execution was admitted: %+v", got)
 	}
 	contested := review([]Finding{disproof("h2", "leak-repro"), disproof("h3", "leak-other"),
 		executedFinding("leak", "refutation", "high", "confirmed", "h4", "leak-repro")}, carried)
@@ -236,5 +255,25 @@ func TestDecideKeepsABoundObligationBlockingUntilEveryCheckIsReRunAndNothingCont
 	}
 	if got, err := decideWith(t, contested, "verdict escalate\nblocking leak\ncontradiction leak\n"); err != nil || got.Verdict != "escalate" {
 		t.Errorf("the contested obligation must escalate while blocking: %+v, %v", got, err)
+	}
+}
+
+// Review of #1156: the decision must echo the request's gaps and human decisions exactly, not merely as many of them.
+func TestDecideRefusesAnEchoOfOtherGapsOrHumanDecisions(t *testing.T) {
+	sent := review(nil, nil)
+	sent.Gaps = []Gap{{"missing-test", "pkg/a.go"}}
+	sent.HumanDecisions = []HumanDecision{{"d1", "alice", "defer"}}
+	exact := "verdict inconclusive\ngap missing-test pkg/a.go\nhuman-decision d1 alice defer\n"
+	if got, err := decideWith(t, sent, exact); err != nil || got.Verdict != "inconclusive" {
+		t.Fatalf("the exact echo was refused: %+v, %v", got, err)
+	}
+	for name, body := range map[string]string{
+		"a different gap":            "verdict inconclusive\ngap missing-test pkg/other.go\nhuman-decision d1 alice defer\n",
+		"a different human decision": "verdict inconclusive\ngap missing-test pkg/a.go\nhuman-decision d2 alice defer\n",
+		"another decision actor":     "verdict inconclusive\ngap missing-test pkg/a.go\nhuman-decision d1 bob defer\n",
+	} {
+		if got, err := decideWith(t, sent, body); err == nil {
+			t.Errorf("%s: admitted %+v", name, got)
+		}
 	}
 }

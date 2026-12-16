@@ -2,4 +2,17 @@ chronwarden/1
 request req-1
 status accepted
 verdict approve
+subject 123 main aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb 9999999999999999999999999999999999999999 cccccccccccccccccccccccccccccccccccccccc
+policy 1 d4a94ce69bf13855b08688b768c6de35911b1b0debf16700a11338c58f7707d2
+producer producer-app agent owner
+reviewer code-reviewer owner human -
+reviewer refutation refuter-app agent owner
+reviewer independent-test test-app app -
+reviewer specialist specialist-app agent owner
+evidence execution race aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa passed h2a race-repro
+evidence execution race aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa passed h2b lease-test
+class race lease-test disproven execution
+class race race-repro disproven execution
+cleared-obligation race race independent-test race-repro h2a
+cleared-obligation race race specialist lease-test h2b
 end

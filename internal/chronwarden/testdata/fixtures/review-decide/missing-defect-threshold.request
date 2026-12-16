@@ -12,8 +12,14 @@ observed-repository 123
 observed-target main
 observed-head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 observed-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+observed-merge-base 9999999999999999999999999999999999999999
+observed-tree cccccccccccccccccccccccccccccccccccccccc
 required-roles code-reviewer,refutation,independent-test
 completed-roles code-reviewer,refutation,independent-test
 unknown-blocks-at high
-finding n1 refutation low no-counterexample-found - - -
+finding n1 refutation low no-counterexample-found - - - review-role
+producer producer-app agent owner
+reviewer code-reviewer code-reviewer-app agent -
+reviewer refutation refutation-app agent -
+reviewer independent-test independent-test-app agent -
 end

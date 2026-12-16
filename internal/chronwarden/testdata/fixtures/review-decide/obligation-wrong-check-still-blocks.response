@@ -1,0 +1,19 @@
+chronwarden/1
+request req-wrong-check
+status accepted
+verdict request-changes
+subject 123 main aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb cccccccccccccccccccccccccccccccccccccccc
+policy 1 d4a94ce69bf13855b08688b768c6de35911b1b0debf16700a11338c58f7707d2
+producer producer-app agent owner
+reviewer code-reviewer reviewer-app agent -
+reviewer refutation refuter-app agent -
+reviewer independent-test test-app app -
+blocking leak
+evidence execution leak aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa passed wrong-check-receipt unrelated-check
+evidence execution leak dddddddddddddddddddddddddddddddddddddddd failed old-receipt-a check-a
+evidence execution leak dddddddddddddddddddddddddddddddddddddddd failed old-receipt-b check-b
+class leak check-a not-tested execution
+class leak check-b not-tested execution
+history leak check-a dddddddddddddddddddddddddddddddddddddddd confirmed execution
+history leak check-b dddddddddddddddddddddddddddddddddddddddd confirmed execution
+end
