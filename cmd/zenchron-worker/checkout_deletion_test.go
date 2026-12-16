@@ -198,3 +198,35 @@ func TestDeleteCheckoutRefusesTheProjectsRootItself(t *testing.T) {
 		t.Fatal("root checkout removed")
 	}
 }
+
+func TestDeleteCheckoutEnforcesCommitContract(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		head string
+	}{
+		{name: "empty head from older control plane", head: ""},
+		{name: "64-hex head from older control plane", head: strings.Repeat("a", 64)},
+		{name: "uppercase 40-hex head", head: strings.Repeat("A", 40)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, path, command := pushedCheckout(t)
+			command.Head = tc.head
+			if problem := deleteFor(t, root, command, shopGrant); problem != "the deletion command is invalid" {
+				t.Fatalf("delete with head %q = %q, want invalid command refusal", tc.head, problem)
+			}
+			if !isGitCheckout(path) {
+				t.Fatalf("checkout was removed for unsupported head %q", tc.head)
+			}
+		})
+	}
+	root, path, command := pushedCheckout(t)
+	if !workerapi.ValidDeletionCommit(command.Head) {
+		t.Fatalf("fixture head %q does not satisfy deletion commit contract", command.Head)
+	}
+	if problem := deleteFor(t, root, command, shopGrant); problem != "" {
+		t.Fatalf("delete valid 40-hex head = %q", problem)
+	}
+	if isGitCheckout(path) {
+		t.Fatal("confirmed checkout was not deleted")
+	}
+}

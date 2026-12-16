@@ -82,11 +82,20 @@ func loadWorkerConfig() (*workerConfig, error) {
 	if err != nil || len(data) > maxWorkerConfigSize {
 		return nil, errors.New("ZENCHRON_WORKER_CONFIG is unreadable or too large")
 	}
-	var config workerConfig
+	var config *workerConfig
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&config); err != nil {
 		return nil, fmt.Errorf("decode ZENCHRON_WORKER_CONFIG: %w", err)
+	}
+	if config == nil {
+		return nil, errors.New("decode ZENCHRON_WORKER_CONFIG: must contain one JSON object")
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		if err != nil {
+			return nil, fmt.Errorf("decode ZENCHRON_WORKER_CONFIG: trailing content: %w", err)
+		}
+		return nil, errors.New("decode ZENCHRON_WORKER_CONFIG: must contain one JSON object")
 	}
 	var githubKeys []string
 	if config.GitHubAccount != "" && !cloneOwnerPattern.MatchString(config.GitHubAccount) {
@@ -140,7 +149,7 @@ func loadWorkerConfig() (*workerConfig, error) {
 			}
 		}
 	}
-	return &config, nil
+	return config, nil
 }
 
 // serves reports whether this worker may advertise and execute work for a repository.

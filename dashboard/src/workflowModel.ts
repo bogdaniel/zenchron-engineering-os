@@ -12,7 +12,8 @@ export const nodeTypes = [
   'coverage-analyzer', 'human-approval', 'merge-gate', 'publish-report', 'condition', 'loop',
 ] as const;
 export const nodeDataSchema = z.object({ label: z.string(), description: z.string(), agent_id: z.string().optional(),
-  persona_id: z.string().optional(), acceptance: z.array(z.string()).optional() });
+  persona_id: z.string().optional(), acceptance: z.array(z.string()).optional(),
+  owns: z.array(z.string()).optional() });
 export const nodeSchema = z.object({
   id: z.string(), type: z.enum(nodeTypes),
   position: z.object({ x: z.number(), y: z.number() }), data: nodeDataSchema,
