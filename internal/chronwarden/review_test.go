@@ -199,6 +199,9 @@ func TestParseDecisionFailsClosed(t *testing.T) {
 			t.Errorf("%s: parsed %+v", name, got)
 		}
 	}
+	if got, err := ParseDecision([]byte(head+"verdict inconclusive\nassumption external-api\nend\n"), "req-1"); err != nil || !slices.Equal(got.Assumptions, []string{"external-api"}) {
+		t.Errorf("assumption-only inconclusive: %+v, %v", got, err)
+	}
 	if got, err := ParseDecision([]byte(strings.Replace(head, "req-1", "-", 1)+"verdict approve\nend\n"), "req-1"); err == nil {
 		t.Errorf("unvalidated id accepted: %+v", got)
 	}

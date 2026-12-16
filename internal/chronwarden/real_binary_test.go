@@ -33,7 +33,11 @@ func openReal(t *testing.T) *Binary {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opened, err := Open(ctx, binary, Identity{Target: runtime.GOOS + "/" + runtime.GOARCH, ProductTree: tree, SHA256: digest})
+	target, ok := rustTargetForHost(runtime.GOOS, runtime.GOARCH)
+	if !ok {
+		t.Skipf("no Chronwarden release target for %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
+	opened, err := Open(ctx, binary, Identity{Target: target, ProductTree: tree, SHA256: digest})
 	if err != nil {
 		t.Fatal(err)
 	}

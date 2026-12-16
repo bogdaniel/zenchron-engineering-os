@@ -64,7 +64,16 @@ func identityOf(t *testing.T, path string) Identity {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Identity{Target: runtime.GOOS + "/" + runtime.GOARCH, ProductTree: fakeTree, SHA256: digest}
+	return Identity{Target: currentRustTarget(t), ProductTree: fakeTree, SHA256: digest}
+}
+
+func currentRustTarget(t *testing.T) string {
+	t.Helper()
+	target, ok := rustTargetForHost(runtime.GOOS, runtime.GOARCH)
+	if !ok {
+		t.Skipf("no Chronwarden release target for %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
+	return target
 }
 
 // setFake writes one of the files the fake core reads its behavior from.
@@ -100,6 +109,21 @@ func ran(path string) bool {
 
 func TestOpenAcceptsTheRecordedBinary(t *testing.T) {
 	openFake(t)
+}
+
+func TestRustTargetMatchesTheReleaseManifestMatrix(t *testing.T) {
+	for _, target := range []struct{ goos, goarch, want string }{
+		{"darwin", "arm64", "aarch64-apple-darwin"},
+		{"linux", "amd64", "x86_64-unknown-linux-gnu"},
+	} {
+		got, ok := rustTargetForHost(target.goos, target.goarch)
+		if !ok || got != target.want {
+			t.Errorf("rustTargetForHost(%s/%s) = %q, %t; want %q", target.goos, target.goarch, got, ok, target.want)
+		}
+	}
+	if _, ok := rustTargetForHost("linux", "riscv64"); ok {
+		t.Fatal("unsupported host was accepted")
+	}
 }
 
 // Every refusal fails closed and names its cause.
@@ -141,7 +165,11 @@ func TestOpenRefusesEachMismatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	otherTarget, otherTree, otherDigest := good, good, good
-	otherTarget.Target = "linux/riscv64"
+	if good.Target == "aarch64-apple-darwin" {
+		otherTarget.Target = "x86_64-unknown-linux-gnu"
+	} else {
+		otherTarget.Target = "aarch64-apple-darwin"
+	}
 	otherTree.ProductTree = "fedcba9876543210fedcba9876543210fedcba98"
 	unknownRecord, shortDigest := good, good
 	unknownRecord.ProductTree = "unknown"

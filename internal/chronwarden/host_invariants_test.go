@@ -78,6 +78,7 @@ func TestDecideRejectsVerdictsTheRequestForbids(t *testing.T) {
 	missing.CompletedRoles = []string{"code-reviewer"}
 	race := []Finding{executedFinding("race", "refutation", "high", "confirmed", "r1", "race-repro")}
 	carried := []Finding{{ID: "leak", Role: "code-reviewer", Severity: "high", Classification: "unverified"}}
+	boundCarried := []Finding{executedFinding("leak", "refutation", "high", "confirmed", "h1", "leak-repro")}
 	for name, test := range map[string]struct {
 		review Review
 		body   string
@@ -94,7 +95,7 @@ func TestDecideRejectsVerdictsTheRequestForbids(t *testing.T) {
 		"contested disproof clears a carried obligation": {review([]Finding{
 			executedFinding("leak", "refutation", "high", "confirmed", "h2a", "leak-repro"),
 			executedFinding("leak", "independent-test", "high", "disproven", "h2b", "leak-repro"),
-		}, carried), "verdict escalate\ncontradiction leak\n"},
+		}, boundCarried), "verdict escalate\ncontradiction leak\n"},
 	} {
 		if got, err := decideWith(t, test.review, test.body); err == nil {
 			t.Errorf("%s: accepted %+v", name, got)
@@ -105,7 +106,7 @@ func TestDecideRejectsVerdictsTheRequestForbids(t *testing.T) {
 	if got, err := decideWith(t, wrongCheck, "verdict approve\n"); err == nil {
 		t.Errorf("a disproof of another check cleared a carried obligation: %+v", got)
 	}
-	reverified := review([]Finding{executedFinding("leak", "independent-test", "high", "disproven", "h2", "leak-repro")}, carried)
+	reverified := review([]Finding{executedFinding("leak", "independent-test", "high", "disproven", "h2", "leak-repro")}, boundCarried)
 	if got, err := decideWith(t, reverified, "verdict approve\n"); err != nil || got.Verdict != "approve" {
 		t.Errorf("re-executed disproof: %+v, %v", got, err)
 	}
