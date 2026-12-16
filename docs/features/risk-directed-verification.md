@@ -2,11 +2,11 @@
 
 A candidate's verification can now show that its tests would catch a broken guard in the code it changed (#1024). The
 worker classifies the candidate's change into risk domains. When a domain applies and the verification policy's
-mutation guard mode is not off, it inverts up to three `if` guards on changed lines, one at a time, and reruns the
-host verify groups on each mutant. The outcome is recorded as verification evidence for that exact commit. Under the
-required mode, publication, delegated merge and the delivery report accept a passed verification only together with
-that evidence. This extends the existing verification contract and policy (#873); it is not a second verification
-engine.
+mutation guard mode is not off, it inverts up to three `if` guards whose condition overlaps changed lines, one at a
+time, and reruns the host verify groups on each mutant. The outcome is recorded as verification evidence for that
+exact commit. Under the required mode, publication, delegated merge and the delivery report accept a passed
+verification only together with that evidence. This extends the existing verification contract and policy (#873); it
+is not a second verification engine.
 
 ## Feature diagram
 
@@ -53,7 +53,7 @@ flowchart LR
   is no mutation site, so the record stays valid and the worker's result is never refused for it.
 - **Selection.** The guard is `not_selected` when the mode is off, when no domain applies, or when verification did
   not pass. It is `unsupported` when no verify commands are configured, when only VM verify groups exist, when no
-  changed line of a regular, non-test, non-generated Go file starts an `if` condition, when verification left such a
+  changed line of a regular, non-test, non-generated Go file overlaps an `if` condition, when verification left such a
   file's bytes different from the commit's (compared by Git object ID; the guard never mutates other bytes), when a
   VM group never saw a surviving mutant, or when a mutant ran out of time.
 - **Mutants.** Sites in files a named domain covers come first, and `err != nil` / `err == nil` guards last. The
