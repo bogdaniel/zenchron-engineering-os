@@ -21,7 +21,7 @@ func TestObligationReviewMapsEachOrigin(t *testing.T) {
 		graphMessage{ID: "f-5", Type: messageFinding, From: "check", Lineage: "f-0", To: []string{"api"}, Commit: commit(5)},
 		graphMessage{ID: "f-6", Type: messageFinding, From: "check", To: []string{"api"}, Commit: commit(4)},
 		graphMessage{ID: "v-1", Type: messageFinding, From: zenchronSender, Title: verificationFindingTitle, OutputDigest: "dig"},
-		graphMessage{ID: "p-1", Type: messageFinding, From: zenchronSender, Title: protocolFailureTitle},
+		graphMessage{ID: "p-1", Type: messageFinding, From: zenchronSender, Title: admissibleResultMissingTitle},
 		graphMessage{ID: "m-1", Type: messageFinding, From: zenchronSender, Title: "Merge conflict with work that api builds on"},
 		graphMessage{ID: "d-1", Type: messageDecisionRequest, From: "check"},
 		graphMessage{ID: "a-1", Type: messageFinding, From: "api"},

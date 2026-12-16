@@ -3,12 +3,16 @@ package main
 import (
 	"cmp"
 	"slices"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
-// Evidence kinds (#707), weakest first: what a provider says about its own work, Zenchron's own verification of the
-// commit, an independent reviewer's verdict on it, and a recorded browser check of it.
+// Evidence kinds (#707), weakest first: what a provider says about its own work, a verdict on the commit by the
+// profile of a run that produced it (#907, never independent), Zenchron's own verification of the commit, an
+// independent reviewer's verdict on it, and a recorded browser check of it.
 const (
 	evidenceProviderReported  = "provider_reported"
+	evidenceSameProfileReview = "same_profile_review"
 	evidenceZenchronVerified  = "zenchron_verified"
 	evidenceIndependentReview = "independent_review"
 	evidenceBrowser           = "browser"
@@ -37,6 +41,8 @@ type reportEvidence struct {
 	Result string `json:"result"`
 	Source string `json:"source"`
 	By     string `json:"by,omitempty"`
+	// EvidenceClass is what the item establishes about the criterion (#1022), derived by criterionEvidenceClass.
+	EvidenceClass string `json:"evidence_class"`
 }
 
 // criteriaEvidence states, for every acceptance criterion of every unit, which evidence of which kind exists for the
@@ -74,6 +80,9 @@ func criteriaEvidence(graph workGraph, runs map[string]agentRun) []reportCriteri
 				entry.Evidence = browserEvidence(unit, commit, runs)
 			}
 			entry.Status = criterionStatus(entry.Evidence, browser)
+			for index := range entry.Evidence {
+				entry.Evidence[index].EvidenceClass = criterionEvidenceClass(entry.Evidence[index])
+			}
 			criteria = append(criteria, entry)
 		}
 	}
@@ -91,11 +100,58 @@ func reviewsOf(graph workGraph, unit workUnit, commit string, runs map[string]ag
 			continue
 		}
 		if run, started := graph.current(&reviewer, runs); started && run.BaseCommit == commit {
-			evidence = append(evidence, reportEvidence{Kind: evidenceIndependentReview, Result: reviewer.Verdict,
+			kind := evidenceIndependentReview
+			// #1022, #907: a producer's review stays non-independent after recovery, and a review of the integrated
+			// candidate is compared with every producer that contributed to it.
+			if sameProfileReview(graph, unit, commit, run, runs) {
+				kind = evidenceSameProfileReview
+			}
+			evidence = append(evidence, reportEvidence{Kind: kind, Result: reviewer.Verdict,
 				Source: "review " + reviewer.Key + " (run " + run.ID + ")", By: reviewer.AgentName})
 		}
 	}
 	return evidence
+}
+
+func sameProfileReview(graph workGraph, unit workUnit, commit string, reviewer agentRun, runs map[string]agentRun) bool {
+	producers := []*workUnit{}
+	if unit.Kind == unitProduce {
+		producers = append(producers, &unit)
+	} else if unit.Kind == unitIntegrate {
+		producers = graph.upstreamProducers(&unit)
+	}
+	if len(producers) == 0 {
+		return true
+	}
+	for _, producer := range producers {
+		producerRuns := append(slices.Clone(producer.RunIDs), producer.FromRun)
+		matched := false
+		for _, id := range producerRuns {
+			if id == "" {
+				continue
+			}
+			producerRun, exists := runs[id]
+			if !exists || producerRun.CommitSHA == "" {
+				continue
+			}
+			if unit.Kind == unitIntegrate && !slices.ContainsFunc(unit.Inputs, func(input workerapi.MergeInput) bool {
+				return input.Commit == producerRun.CommitSHA && input.Branch == producerRun.Branch
+			}) {
+				continue
+			}
+			if unit.Kind == unitProduce && producerRun.CommitSHA != commit {
+				continue
+			}
+			matched = true
+			if sameProfile(producerRun, reviewer) {
+				return true
+			}
+		}
+		if !matched {
+			return true
+		}
+	}
+	return false
 }
 
 func criterionStatus(evidence []reportEvidence, browser bool) string {
@@ -105,7 +161,8 @@ func criterionStatus(evidence []reportEvidence, browser bool) string {
 		return criterionFailed
 	}
 	independent := slices.ContainsFunc(evidence, func(item reportEvidence) bool {
-		return item.Kind != evidenceProviderReported && (item.Result == "passed" || item.Result == "accept")
+		return item.Kind != evidenceProviderReported && item.Kind != evidenceSameProfileReview &&
+			(item.Result == "passed" || item.Result == "accept")
 	})
 	switch {
 	case independent && (!browser || slices.ContainsFunc(evidence, func(item reportEvidence) bool { return item.Kind == evidenceBrowser })):
@@ -139,4 +196,19 @@ func browserEvidence(unit workUnit, commit string, runs map[string]agentRun) []r
 		}
 	}
 	return evidence
+}
+
+// sameProfile reports whether two runs ran under the same agent profile.
+func sameProfile(first, second agentRun) bool {
+	if first.AgentID != "" && first.AgentID == second.AgentID {
+		return true
+	}
+	if first.Profile != nil && second.Profile != nil && first.Profile.ID != "" && first.Profile.ID == second.Profile.ID {
+		return true
+	}
+	if first.AgentID == "" && (first.Profile == nil || first.Profile.ID == "") ||
+		second.AgentID == "" && (second.Profile == nil || second.Profile.ID == "") {
+		return true
+	}
+	return false
 }

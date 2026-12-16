@@ -374,7 +374,9 @@ func (store *workGraphStore) regressionReport(graph workGraph, runs map[string]a
 				Commit: unit.Candidate, Status: criterionOutstanding, Evidence: []reportEvidence{}}
 			for _, record := range effective {
 				if record.covers(obligation.ID) && record.CommitSHA == unit.Candidate {
-					entry.Evidence = append(entry.Evidence, reportEvidence{Kind: record.Kind, Result: record.Result, Source: record.Summary, By: record.By})
+					item := reportEvidence{Kind: record.Kind, Result: record.Result, Source: record.Summary, By: record.By}
+					item.EvidenceClass = criterionEvidenceClass(item)
+					entry.Evidence = append(entry.Evidence, item)
 				}
 			}
 			entry.Status = criterionStatus(entry.Evidence, true)

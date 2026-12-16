@@ -53,6 +53,7 @@ type workerView struct {
 	Owner                  string     `json:"owner"`
 	Repositories           []string   `json:"repositories"`
 	PreviousTokenExpiresAt *time.Time `json:"previous_token_expires_at,omitempty"`
+	IndependentExecutor    bool       `json:"independent_executor,omitempty"`
 }
 
 func (file *accessFile) userView(login string) userView {
@@ -61,7 +62,8 @@ func (file *accessFile) userView(login string) userView {
 }
 
 func (grant workerGrant) view() workerView {
-	view := workerView{ID: grant.ID, Owner: grant.Owner, Repositories: append([]string{}, grant.Repositories...)}
+	view := workerView{ID: grant.ID, Owner: grant.Owner, Repositories: append([]string{}, grant.Repositories...),
+		IndependentExecutor: grant.IndependentExecutor}
 	if grant.PreviousTokenSHA256 != "" {
 		view.PreviousTokenExpiresAt = grant.PreviousTokenExpiresAt
 	}
@@ -312,6 +314,9 @@ func (policy *accessPolicy) setWorker(w http.ResponseWriter, r *http.Request, ac
 	var input struct {
 		Owner        string   `json:"owner"`
 		Repositories []string `json:"repositories"`
+		// IndependentExecutor authorizes the worker to run frozen oracles. Like the owner and repositories it is replaced on
+		// every change, so omitting it withdraws the authorization.
+		IndependentExecutor bool `json:"independent_executor"`
 		// TokenSHA256 enrolls a new worker or rotates an enrolled worker's token. Omitted, the token stays.
 		TokenSHA256 string `json:"token_sha256"`
 		// RevokePreviousToken ends the rotation overlap at once.
@@ -334,13 +339,14 @@ func (policy *accessPolicy) setWorker(w http.ResponseWriter, r *http.Request, ac
 				return nil, nil, errAccessChange{http.StatusBadRequest, "a new worker needs a token hash"}
 			}
 			grant := workerGrant{ID: id, TokenSHA256: input.TokenSHA256, Owner: input.Owner,
-				Repositories: append([]string{}, input.Repositories...)}
+				Repositories: append([]string{}, input.Repositories...), IndependentExecutor: input.IndependentExecutor}
 			file.Workers = append(file.Workers, grant)
 			return nil, workerChange{workerView: grant.view(), TokenChanged: true}, nil
 		}
 		grant := &file.Workers[index]
 		before := grant.view()
 		grant.Owner, grant.Repositories = input.Owner, append([]string{}, input.Repositories...)
+		grant.IndependentExecutor = input.IndependentExecutor
 		tokenChanged := input.TokenSHA256 != "" && input.TokenSHA256 != grant.TokenSHA256
 		if tokenChanged {
 			expires := time.Now().UTC().Add(tokenRotationOverlap)

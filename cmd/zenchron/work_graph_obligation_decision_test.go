@@ -35,7 +35,7 @@ func TestDecisionIsAskedWithoutTheStoreLockAndRefusedWhenTheCandidateMoves(t *te
 	harness, graphID := integratedObligation(t)
 	store := harness.store.graphs
 	store.mu.Lock()
-	store.graphs[graphID].obligation = nil
+	store.graphs[graphID].Obligation = nil
 	store.mu.Unlock()
 	asked, release := make(chan struct{}), make(chan struct{})
 	store.decider = func(context.Context, chronwarden.Review) (chronwarden.Decision, error) {
@@ -71,19 +71,19 @@ func TestDecisionIsAskedWithoutTheStoreLockAndRefusedWhenTheCandidateMoves(t *te
 	case <-time.After(5 * time.Second):
 		t.Fatal("decideObligations did not return")
 	}
-	if store.graphs[graphID].obligation != nil {
-		t.Fatalf("a decision on a superseded candidate was stored: %+v", store.graphs[graphID].obligation)
+	if store.graphs[graphID].Obligation != nil {
+		t.Fatalf("a decision on a superseded candidate was stored: %+v", store.graphs[graphID].Obligation)
 	}
 }
 
 func TestObligationsWithoutADeciderHoldAVerdictThatNamesTheGap(t *testing.T) {
 	harness, graphID := integratedObligation(t)
 	harness.store.graphs.decider = nil
-	harness.store.graphs.graphs[graphID].obligation = nil
+	harness.store.graphs.graphs[graphID].Obligation = nil
 	if err := harness.store.graphs.decideObligations(context.Background(), graphID, obligationTestFrameFor); err != nil {
 		t.Fatal(err)
 	}
-	verdict := harness.store.graphs.graphs[graphID].obligation
+	verdict := harness.store.graphs.graphs[graphID].Obligation
 	if verdict == nil || verdict.Candidate != commit(5) || !strings.Contains(verdict.Reason, "no verified Chronwarden decision") {
 		t.Fatalf("verdict without a decider = %+v", verdict)
 	}
@@ -112,7 +112,7 @@ func TestDecisionClearsOnlyTheNamedLineageAndContestedOnesStayOpen(t *testing.T)
 		graphMessage{ID: "f-2", Type: messageFinding, From: "check", To: []string{"api"}, Commit: commit(4)},
 		graphMessage{ID: "f-3", Type: messageFinding, From: "check", To: []string{"api"}, Commit: commit(4)},
 	)
-	graph.obligation = verdictOf(commit(5), []string{"f-1", "f-2", "f-3"}, chronwarden.Decision{Status: "accepted",
+	graph.Obligation = verdictOf(commit(5), []string{"f-1", "f-2", "f-3"}, chronwarden.Decision{Status: "accepted",
 		Verdict: "escalate", Blocking: []string{"f-2", "f-3"}, Contradictions: []string{"f-3"},
 		Records: []chronwarden.Record{clearedRecord("f-1"), clearedRecord("f-3")}})
 	problem := graph.findingObligationProblem(commit(5))

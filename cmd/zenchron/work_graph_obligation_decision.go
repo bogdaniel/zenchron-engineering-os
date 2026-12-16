@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"slices"
 	"time"
@@ -25,18 +26,17 @@ const obligationDecisionTimeout = 30 * time.Second
 // errObligationCandidateChanged refuses a decision whose integrated candidate moved while the decider ran.
 var errObligationCandidateChanged = errors.New("the integrated candidate changed while Chronwarden decided; decide again")
 
-// obligationVerdict is the decision held for one integrated candidate and the obligations it was asked about. It lives in
-// memory on its graph under the store lock. ponytail: a restart forgets it, so the candidate stays blocked until the next
-// decision; persist it with the graph if restarts must not ask the decider again.
+// obligationVerdict is the decision held for one integrated candidate and the obligations it was asked about. It lives on
+// its graph, under the store lock, and is persisted with it.
 type obligationVerdict struct {
-	Candidate string
+	Candidate string `json:"candidate"`
 	// Requested are the obligation lineages the decision was asked about; a later obligation makes the verdict stale.
-	Requested []string
+	Requested []string `json:"requested,omitempty"`
 	// Cleared are the carried lineages the decision cleared; Blocked are its blocking and contradicted lineages.
-	Cleared []string
-	Blocked []string
+	Cleared []string `json:"cleared,omitempty"`
+	Blocked []string `json:"blocked,omitempty"`
 	// Reason says why no decision stands; when set, the candidate stays blocked.
-	Reason string
+	Reason string `json:"reason,omitempty"`
 }
 
 // decideObligations asks the decider about the integrated candidate of graphID when that candidate carries finding
@@ -56,7 +56,12 @@ func (store *workGraphStore) decideObligations(ctx context.Context, graphID stri
 	if graph == nil || graph.integrateUnit() == nil || graph.integrateUnit().Candidate != candidate {
 		return errObligationCandidateChanged
 	}
-	graph.obligation = verdict
+	previous := graph.Obligation
+	graph.Obligation = verdict
+	if err := store.persistLocked(); err != nil {
+		graph.Obligation = previous
+		return fmt.Errorf("persist the obligation decision: %w", err)
+	}
 	return nil
 }
 
@@ -97,7 +102,7 @@ func (store *workGraphStore) obligationReviewLocked(graphID string, frameFor fra
 	if len(requested) == 0 {
 		return "", chronwarden.Review{}, chronwardenFrame{}, false
 	}
-	current := graph.obligation
+	current := graph.Obligation
 	if current != nil && current.Candidate == candidate && slices.Equal(current.Requested, requested) {
 		return "", chronwarden.Review{}, chronwardenFrame{}, false
 	}

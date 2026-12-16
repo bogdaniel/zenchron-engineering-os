@@ -153,16 +153,23 @@ type agentRunStore struct {
 	persistedBytes int64
 	// archiveDir holds settled runs moved out of live state (#744); archived indexes them by run to WorkGraph, and
 	// archive holds them in memory when the store has no path.
-	archiveDir string
-	archived   map[string]archivedRun
-	archive    map[string]agentRun
-	diffs      map[string]string
-	path       string
-	diffDir    string
-	eventDir   string
-	events     map[string][]agentRunEvent
-	registry   *workerRegistry
-	agents     *agentProfileStore
+	archiveDir                      string
+	archived                        map[string]archivedRun
+	archive                         map[string]agentRun
+	diffs                           map[string]string
+	path                            string
+	diffDir                         string
+	eventDir                        string
+	events                          map[string][]agentRunEvent
+	independentExecutionReceiptPath string
+	// oracles holds the independently finalized test artifacts protected execution runs (#1040).
+	oracles                      *oracleStore
+	independentExecutionReceipts map[string]admittedExecutionReceipt
+	frozenExecutionExpectations  map[string]frozenExecutionExpectation
+	pendingExecutionExpectations map[string]pendingExecutionExpectation
+	capturedExecutionArtifacts   map[string]capturedExecutionArtifact
+	registry                     *workerRegistry
+	agents                       *agentProfileStore
 	// webhookSecret authenticates GitHub deliveries; empty disables the webhook endpoint.
 	webhookSecret []byte
 	deliveries    *webhookDeliveries
@@ -267,7 +274,12 @@ func newAgentRunStore(registry *workerRegistry, agents *agentProfileStore) *agen
 	// An invalid secret is reported at startup; here it only leaves the endpoint disabled.
 	secret, _ := loadWebhookSecret()
 	return &agentRunStore{items: make(map[string]agentRun), diffs: make(map[string]string),
-		events: make(map[string][]agentRunEvent), registry: registry, agents: agents,
+		events: make(map[string][]agentRunEvent), independentExecutionReceipts: make(map[string]admittedExecutionReceipt),
+		frozenExecutionExpectations:  make(map[string]frozenExecutionExpectation),
+		pendingExecutionExpectations: make(map[string]pendingExecutionExpectation),
+		capturedExecutionArtifacts:   make(map[string]capturedExecutionArtifact),
+		oracles:                      newOracleStore(),
+		registry:                     registry, agents: agents,
 		webhookSecret: secret, deliveries: &webhookDeliveries{}}
 }
 
@@ -276,12 +288,20 @@ func openAgentRunStore(path string, registry *workerRegistry, agents *agentProfi
 	store.path = path
 	store.diffDir = path + ".diffs"
 	store.eventDir = path + ".events"
+	store.independentExecutionReceiptPath = path + ".execution-receipts"
 	store.archiveDir = path + ".archive"
 	if err := store.openArchiveLocked(); err != nil {
 		return nil, err
 	}
 	if err := store.openEscapedDefectsLocked(); err != nil {
 		return nil, err
+	}
+	if err := store.openIndependentExecutionReceipts(); err != nil {
+		return nil, err
+	}
+	var oracleErr error
+	if store.oracles, oracleErr = openOracleStore(path + ".oracles"); oracleErr != nil {
+		return nil, oracleErr
 	}
 	var err error
 	if store.deliveries, err = openWebhookDeliveries(path + ".deliveries"); err != nil {
@@ -299,6 +319,9 @@ func openAgentRunStore(path string, registry *workerRegistry, agents *agentProfi
 		return nil, fmt.Errorf("load agent runs: %w", err)
 	}
 	if !exists {
+		if err := store.validateIndependentExecutionReceiptLinks(); err != nil {
+			return nil, err
+		}
 		return store, nil
 	}
 	if state.Version != stateFileVersion || state.Items == nil {
@@ -315,6 +338,9 @@ func openAgentRunStore(path string, registry *workerRegistry, agents *agentProfi
 		state.Items[id] = item
 	}
 	store.items = state.Items
+	if err := store.validateIndependentExecutionReceiptLinks(); err != nil {
+		return nil, err
+	}
 	if err := store.persistLocked(); err != nil {
 		return nil, fmt.Errorf("recover agent run leases: %w", err)
 	}

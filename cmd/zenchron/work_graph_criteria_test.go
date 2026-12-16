@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 func criterionOf(report deliveryReport, unit, contains string) reportCriterion {
@@ -60,5 +62,51 @@ func TestDeliveryReportStatesEvidencePerCriterion(t *testing.T) {
 		if browser.Status != criterionFailed || len(browser.Evidence) == 0 {
 			t.Fatalf("browser criterion after %s evidence = %#v", result, browser)
 		}
+	}
+}
+
+func TestReviewsOfRecoveredProducerUsesAuthenticatedIdentityWithoutProfiles(t *testing.T) {
+	graph := workGraph{Units: []workUnit{
+		{planUnit: planUnit{Key: "api", Kind: unitProduce, FromRun: "original"}, RunIDs: []string{"recovered"}},
+		{planUnit: planUnit{Key: "review-api", Kind: unitReview, DependsOn: []string{"api"}},
+			RunIDs: []string{"review"}, Verdict: "accept"},
+	}}
+	runs := map[string]agentRun{
+		"original":  {ID: "original", AgentID: "profile-a", CommitSHA: commit(7)},
+		"recovered": {ID: "recovered", AgentID: "profile-a", CommitSHA: commit(7)},
+		"review":    {ID: "review", AgentID: "profile-a", BaseCommit: commit(7)},
+	}
+	evidence := reviewsOf(graph, *graph.unit("api"), commit(7), runs)
+	if len(evidence) != 1 || evidence[0].Kind != evidenceSameProfileReview {
+		t.Fatalf("recovered producer review evidence = %#v, want same-profile classification", evidence)
+	}
+}
+
+func TestReviewsOfIntegratedCandidateIncludesEveryProducer(t *testing.T) {
+	graph := workGraph{Units: []workUnit{
+		{planUnit: planUnit{Key: "api", Kind: unitProduce}, RunIDs: []string{"api-run"}},
+		{planUnit: planUnit{Key: "ui", Kind: unitProduce}, RunIDs: []string{"ui-run"}},
+		{planUnit: planUnit{Key: "integrate", Kind: unitIntegrate, DependsOn: []string{"api", "ui"}},
+			Inputs: []workerapi.MergeInput{{Branch: "api-branch", Commit: commit(1)}, {Branch: "ui-branch", Commit: commit(2)}}},
+		{planUnit: planUnit{Key: "review-integrate", Kind: unitReview, DependsOn: []string{"integrate"}},
+			RunIDs: []string{"review"}, Verdict: "accept"},
+	}}
+	runs := map[string]agentRun{
+		"api-run": {ID: "api-run", AgentID: "profile-api", Branch: "api-branch", CommitSHA: commit(1)},
+		"ui-run":  {ID: "ui-run", AgentID: "profile-ui", Branch: "ui-branch", CommitSHA: commit(2)},
+		"review":  {ID: "review", AgentID: "profile-ui", BaseCommit: commit(9)},
+	}
+	evidence := reviewsOf(graph, *graph.unit("integrate"), commit(9), runs)
+	if len(evidence) != 1 || evidence[0].Kind != evidenceSameProfileReview {
+		t.Fatalf("integrated review evidence = %#v, want same-profile classification for one contributing producer", evidence)
+	}
+}
+
+func TestSameProfileFailsClosedWhenIdentityIsUnknown(t *testing.T) {
+	if !sameProfile(agentRun{}, agentRun{AgentID: "profile-a"}) {
+		t.Fatal("an unknown reviewer identity was treated as independent")
+	}
+	if !sameProfile(agentRun{AgentID: "profile-a"}, agentRun{AgentID: "profile-a"}) {
+		t.Fatal("matching authenticated agent identities were not treated as the same profile")
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -16,6 +17,40 @@ const isolationIDAlphabet = "0123456789abcdef"
 // runTempDirectory is the run's own temporary directory, the only place outside its worktree the sandbox
 // lets it write. Its name starts with the run ID, so other runs' patterns deny it.
 func runTempDirectory(worktree string) string { return worktree + ".tmp" }
+
+// artifactWorkspace is the sandbox of a test or refutation agent, which writes its artifacts and nothing else (#1040). It
+// writes only its artifact directory and that directory's temporary directory. The candidate checkout, its Git metadata
+// included, is readable but never writable; protected locations such as the oracle store are neither readable nor
+// writable. Other runs' locations are denied through denyPatterns, as for every run. Seatbelt enforces these rules on
+// macOS only: elsewhere verification is unconfined (#815), so this workspace is not isolation there.
+// ponytail: the candidate's Git directory is read-only with the rest of the checkout; a run that must write Git metadata
+// needs its own owner.
+func artifactWorkspace(artifactDir, candidate string, protected, denyPatterns []string) (runWorkspace, error) {
+	for _, path := range append([]string{artifactDir, candidate}, protected...) {
+		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+			return runWorkspace{}, fmt.Errorf("%w: %q is not a clean absolute path", errUnsafeRunLocation, path)
+		}
+	}
+	temporary := runTempDirectory(artifactDir)
+	if overlapping(artifactDir, candidate) || overlapping(temporary, candidate) {
+		return runWorkspace{}, fmt.Errorf("%w: the artifact directory %q overlaps the candidate checkout %q",
+			errUnsafeRunLocation, artifactDir, candidate)
+	}
+	for _, location := range protected {
+		if overlapping(artifactDir, location) || overlapping(temporary, location) || overlapping(candidate, location) {
+			return runWorkspace{}, fmt.Errorf("%w: a protected location %q overlaps the artifact workspace",
+				errUnsafeRunLocation, location)
+		}
+	}
+	return runWorkspace{path: artifactDir, tempDir: temporary, readPaths: []string{candidate},
+		denyPaths: slices.Clone(protected), denyPatterns: slices.Clone(denyPatterns)}, nil
+}
+
+// overlapping reports whether one path is the other or lies inside it.
+func overlapping(left, right string) bool {
+	return strings.HasPrefix(left+string(filepath.Separator), right+string(filepath.Separator)) ||
+		strings.HasPrefix(right+string(filepath.Separator), left+string(filepath.Separator))
+}
 
 // runGoCache is the Go build cache inside a run's temporary directory.
 func runGoCache(temporary string) string { return filepath.Join(temporary, "gocache") }

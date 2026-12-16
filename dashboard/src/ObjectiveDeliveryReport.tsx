@@ -13,7 +13,7 @@ const executionSchema = z.object({
   persona_id: z.string().optional(), persona_name: z.string().optional(),
   persona_version: z.number().optional(), provider: z.string().optional(), provider_version: z.string().optional(),
   attempts: z.number(), candidate_commit: z.string().optional(), base_commit_sha: z.string().optional(),
-  candidate_tree_sha: z.string().optional(), review_verdict: z.string().optional(),
+  candidate_tree_sha: z.string().optional(), review_verdict: z.string().optional(), review_outcome: z.string().optional(),
   verification: z.string().optional(), publication: z.string().optional(), pull_request_url: z.string().optional(),
   failure_recorded: z.boolean().optional(),
   verification_environment: z.object({ kind: z.string(), platform: z.string(), image: z.string().optional(),
@@ -57,8 +57,13 @@ export const reportSchema = z.object({
       .transform((items) => items ?? []) })).nullable().optional().transform((items) => items ?? []),
   criteria: z.array(z.object({ unit: z.string(), criterion: z.string(), commit: z.string().optional(),
     status: z.enum(['evidenced', 'claimed', 'outstanding', 'failed']), owner: z.string(),
-    evidence: z.array(z.object({ kind: z.string(), result: z.string(), source: z.string(), by: z.string().optional() })).nullable()
+    evidence: z.array(z.object({ kind: z.string(), result: z.string(), source: z.string(), by: z.string().optional(),
+      evidence_class: z.string().optional() })).nullable()
       .transform((items) => items ?? []) })).nullable().optional().transform((items) => items ?? []),
+  // #1022: older servers omit finding evidence; it then renders as before.
+  finding_evidence: z.array(z.object({ message_id: z.string(), lineage: z.string(), origin: z.string(), from: z.string(),
+    title: z.string(), severity: z.string().optional(), commit: z.string().optional(), subject: z.string().optional(),
+    evidence_class: z.string(), basis: z.string(), blocking: z.boolean() })).nullable().optional().transform((items) => items ?? []),
   pull_request_external_state: z.object({ number: z.number(), state: z.enum(['open', 'closed']), draft: z.boolean(),
     merged: z.boolean(), head_sha: z.string(), candidate_matches_head: z.boolean().optional(), observed_at: z.string(),
     candidate_checks: z.object({ head_sha: z.string(), observed_at: z.string(), runs: z.array(z.object({ id: z.number().optional(), name: z.string(),
@@ -68,7 +73,12 @@ type Report = z.infer<typeof reportSchema>;
 const criterionLabels = { evidenced: 'evidenced', claimed: 'claimed by the provider only', outstanding: 'outstanding',
   failed: 'failed' } as const;
 const evidenceLabels: Record<string, string> = { provider_reported: 'provider reported', zenchron_verified: 'Zenchron verified',
-  independent_review: 'independent review', browser: 'browser check' };
+  independent_review: 'independent review', same_profile_review: "review by the producer's own profile",
+  browser: 'browser check' };
+// Evidence classes (#1022) as readers see them; an unknown token is shown as served.
+const evidenceClassLabels: Record<string, string> = { CONFIRMED: 'confirmed', UNVERIFIED: 'unverified', DISPROVEN: 'disproven',
+  NOT_TESTED: 'not tested', NO_COUNTEREXAMPLE_FOUND: 'no counterexample found' };
+const evidenceClassLabel = (token: string) => evidenceClassLabels[token] ?? token;
 const unknownEvidenceLabels: Record<string, string> = {
   candidate_tree_sha: 'candidate tree SHA',
   candidate_checks: 'GitHub checks for the integrated candidate',
@@ -205,6 +215,7 @@ function ReportDetails({ loaded }: { loaded: LoadedReport }) {
         {run.candidate_commit && <span>Commit <code>{run.candidate_commit}</code></span>}
         {run.candidate_tree_sha && <span>Tree <code>{run.candidate_tree_sha}</code></span>}
         {run.review_verdict && <span>Review verdict: {run.review_verdict}</span>}
+        {run.review_outcome && !run.review_verdict && <span>Review outcome: {run.review_outcome.replaceAll('_', ' ')} · no verdict</span>}
         {run.publication && <span>Publication state: {run.publication}</span>}
         {run.pull_request_url && <a href={run.pull_request_url} target="_blank" rel="noreferrer">Open pull request ↗</a>}
         {run.failure_recorded && <span>Failure recorded for this run.</span>}
@@ -264,8 +275,13 @@ function ReportDetails({ loaded }: { loaded: LoadedReport }) {
       <ul aria-label="Acceptance criteria evidence">{report.criteria.map((criterion, index) =>
         <li key={`${criterion.unit}-${index}`}>{criterion.unit} · {criterion.criterion} · <b>{criterionLabels[criterion.status]}</b>
           {criterion.evidence.length
-            ? ` · ${criterion.evidence.map((item) => `${evidenceLabels[item.kind] ?? item.kind}: ${item.result}`).join('; ')}`
+            ? ` · ${criterion.evidence.map((item) => `${evidenceLabels[item.kind] ?? item.kind}: ${item.result}${item.evidence_class
+              ? ` · evidence: ${evidenceClassLabel(item.evidence_class)}` : ''}`).join('; ')}`
             : ` · owner: ${criterion.owner}`}</li>)}</ul></>}
+    {report.finding_evidence.length > 0 && <><h5>Finding evidence</h5>
+      <ul aria-label="Finding evidence">{report.finding_evidence.map((finding) =>
+        <li key={finding.message_id}>{finding.title} · {finding.origin.replaceAll('_', ' ')} · {finding.severity || 'no severity'} ·{' '}
+          <b>{evidenceClassLabel(finding.evidence_class)}</b> · {finding.blocking ? 'blocking' : 'not blocking'} · {finding.basis}</li>)}</ul></>}
     {report.outstanding_steps.length > 0 && <><h5>Outstanding steps</h5><ul>{report.outstanding_steps.map((step) =>
       <li key={step.key}>{step.key} · {step.state}{step.reason && ` · ${step.reason}`}</li>)}</ul></>}
     <h5>Recorded measurements</h5>

@@ -19,7 +19,7 @@ flowchart LR
   Messages -->|"obligationReview: origins, carried lineages, claims"| Review[chronwarden.Review]
   Frame["chronwardenFrame per candidate: supplied by the caller, not assembled in production"] --> Review
   Review -->|"decideDueObligations, before the store lock: reconcileAll, publish, delegated merge"| Decider{{"obligationDecider: injected seam, no production binary"}}
-  Decider -->|"accepted: cleared-obligation records, blocking, contradictions"| Verdict[("graph.obligation verdict, in memory")]
+  Decider -->|"accepted: cleared-obligation records, blocking, contradictions"| Verdict[("graph.obligation verdict, persisted with the graph")]
   Decider -.->|"nil, error, refused: reason keeps the candidate blocked"| Verdict
   Verdict --> Gate{findingObligationProblem}
   Messages -->|lineages| Gate
@@ -71,7 +71,8 @@ flowchart LR
   this change, a graph whose obligations a person had evidenced could publish; now it stays blocked until a Chronwarden
   decision clears them, and with no decider configured no obligation-bearing candidate publishes.
 - **Compatibility.** `lineage` on messages and `findings` on evidence are additive fields without a state version bump. The
-  verdict is never persisted, so a restart keeps every obligation open until the next decision. A binary from before
+  verdict (`obligation` on the graph) is persisted with it, bound to its candidate and the lineages it was asked about, so a
+  restart neither clears an obligation nor forgets a decision; a stale verdict keeps every obligation open. A binary from before
   #1025 refuses state, archived graphs or archived runs that contain them, so a rollback needs the pre-upgrade state
   files.
 

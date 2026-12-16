@@ -28,9 +28,6 @@ type chronwardenFrame struct {
 // reviewer's compiled role once policy compilation (#1053/#1096) names one per unit.
 const obligationRole = "specialist"
 
-// protocolFailureTitle names the finding Zenchron raises when an attempt ends without an admissible result.
-const protocolFailureTitle = "The attempt ended without an admissible result"
-
 // obligationOrigin says whether message is a finding obligation and, if so, which origin raised it (#1025, #1087).
 // Review-role, person-raised and external-reviewer findings bind every later candidate until evidence resolves them,
 // and so does a lineage carried from a recovered graph. Zenchron's host gates are origins of their own, not obligations:

@@ -11,6 +11,9 @@ const (
 	FeatureAdmitCommit = "admit_commit"
 	// FeaturePublishBranch is advertised by workers that push to AgentRunCommand.PublishBranch (#988).
 	FeaturePublishBranch = "publish_branch"
+	// FeatureIndependentExecution is advertised by workers that run a frozen protected oracle and upload its raw output
+	// (#1023). The host derives the executor class from it; no request field names a class.
+	FeatureIndependentExecution = "independent_execution"
 
 	ProviderCodex  = "codex-cli"
 	ProviderClaude = "claude-code"
@@ -372,4 +375,21 @@ type AgentRunProgress struct {
 
 type AgentRunProgressReply struct {
 	CancelRequested bool `json:"cancel_requested"`
+}
+
+// ExecutionOutput is what a worker uploads for one frozen execution expectation: the process output it captured and the
+// per-test results it observed. The host binds everything else (subject, check, oracle, lineage, class) from the
+// expectation it froze before dispatch, so none of those fields exist here.
+type ExecutionOutput struct {
+	Output   []byte                 `json:"output"`
+	Manifest []ExecutionTestOutcome `json:"manifest"`
+	// NotTestedReason says why a run that executed nothing was not run, from the closed set below. Empty on an executed
+	// run. The host accepts it only when every required test is skipped; it is a label, never evidence of a result.
+	NotTestedReason string `json:"not_tested_reason,omitempty"`
+}
+
+// ExecutionTestOutcome is one discovered test and its status: passed, failed or skipped.
+type ExecutionTestOutcome struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
 }

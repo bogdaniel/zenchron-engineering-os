@@ -133,24 +133,31 @@ func (graph *workGraph) obligationsOpenAtLastCandidate() bool {
 // refused decision keeps every obligation open, and an obligation raised after the decision makes it stale (#1087). It is
 // the one text for the integrate unit's reason and the delegated merge refusal.
 func (graph *workGraph) findingObligationProblem(candidate string) string {
-	lineages := graph.obligationLineages()
-	if len(lineages) == 0 {
+	open, why := graph.openObligationLineages(candidate)
+	if len(open) == 0 {
 		return ""
 	}
-	verdict := graph.obligation
+	return obligationsOpenProblem(open, why)
+}
+
+// openObligationLineages lists the finding obligations still open on candidate and says why they are (#1087). An obligation
+// is open unless the graph's decision on this exact candidate clears it; a missing, stale or refused decision leaves all open.
+func (graph *workGraph) openObligationLineages(candidate string) ([]string, string) {
+	lineages := graph.obligationLineages()
+	if len(lineages) == 0 {
+		return nil, ""
+	}
+	verdict := graph.Obligation
 	if verdict == nil || verdict.Candidate != candidate || !slices.Equal(verdict.Requested, lineages) {
-		return obligationsOpenProblem(lineages, noDecisionReason(candidate, "its decision is missing or stale"))
+		return lineages, noDecisionReason(candidate, "its decision is missing or stale")
 	}
 	if verdict.Reason != "" {
-		return obligationsOpenProblem(lineages, verdict.Reason)
+		return lineages, verdict.Reason
 	}
 	open := slices.DeleteFunc(slices.Clone(lineages), func(lineage string) bool {
 		return slices.Contains(verdict.Cleared, lineage) && !slices.Contains(verdict.Blocked, lineage)
 	})
-	if len(open) == 0 {
-		return ""
-	}
-	return obligationsOpenProblem(open, "Chronwarden has not cleared them on "+shortCommit(candidate)+".")
+	return open, "Chronwarden has not cleared them on " + shortCommit(candidate) + "."
 }
 
 // maxNamedObligations bounds how many open lineages a refusal names, so a unit's stored reason stays small.

@@ -74,7 +74,10 @@ func (harness *graphHarness) clearFindings(candidate string, lineages ...string)
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	for _, graph := range store.graphs {
-		graph.obligation = nil
+		graph.Obligation = nil
+	}
+	if err := store.persistLocked(); err != nil {
+		harness.t.Fatalf("persist the dropped decision: %v", err)
 	}
 }
 
@@ -434,7 +437,7 @@ func TestHeldAndWithdrawnFindingsRemainObligations(t *testing.T) {
 	}
 	clearing := verdictOf(commit(5), want, chronwarden.Decision{Status: "accepted", Verdict: "approve",
 		Records: []chronwarden.Record{clearedRecord(want[0]), clearedRecord(want[1])}})
-	graph.obligation = clearing
+	graph.Obligation = clearing
 	if problem := graph.findingObligationProblem(commit(5)); problem != "" {
 		t.Fatalf("a decision on the candidate left obligations open: %s", problem)
 	}

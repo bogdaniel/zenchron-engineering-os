@@ -139,12 +139,13 @@ func (message graphMessage) lineage() string { return cmp.Or(message.Lineage, me
 // workGraph is the durable operational record of one approved plan.
 type workGraph struct {
 	ID string `json:"id"`
-	// obligation is the Chronwarden decision held for the integrated candidate (#1087). It is never persisted.
-	obligation     *obligationVerdict
-	ObjectiveID    string `json:"objective_id"`
-	ObjectiveTitle string `json:"objective_title"`
-	PlanRevision   int    `json:"plan_revision"`
-	PlanHash       string `json:"plan_hash"`
+	// Obligation is the Chronwarden decision held for the integrated candidate (#1087). It is persisted so a restart neither
+	// clears an obligation nor forgets a decision; it is bound to its candidate and the lineages it was asked about.
+	Obligation     *obligationVerdict `json:"obligation,omitempty"`
+	ObjectiveID    string             `json:"objective_id"`
+	ObjectiveTitle string             `json:"objective_title"`
+	PlanRevision   int                `json:"plan_revision"`
+	PlanHash       string             `json:"plan_hash"`
 	// VerificationPreference, its reason and the policy revision are frozen when the plan is approved (#873), so a
 	// settings change never reaches units of an approved plan, including units that start later.
 	VerificationPreference     string `json:"verification_preference,omitempty"`

@@ -274,3 +274,82 @@ func TestIsolatedVerificationCannotUseTheKeychain(t *testing.T) {
 		t.Fatalf("outside verification the lookup should only miss the item:\n%s", output)
 	}
 }
+
+// An artifact workspace writes its own artifact directory and temporary directory only; the candidate checkout, its Git
+// metadata, and the protected oracle store are refused, and an overlapping layout is refused before anything runs.
+func TestArtifactWorkspaceProfileWritesOnlyTheArtifactDirectory(t *testing.T) {
+	artifactDir, candidate, oracles := "/artifacts/"+verificationRunID, "/runs/"+verificationRunID, "/state/oracles"
+	workspace, err := artifactWorkspace(artifactDir, candidate, []string{oracles}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile, err := verificationProfile(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rule := range []string{
+		`(allow file-write* (subpath "` + artifactDir + `"))`,
+		`(allow file-write* (subpath "` + artifactDir + `.tmp"))`,
+		`(deny file-write* (subpath "` + candidate + `"))`,
+		`(deny file-read* (subpath "` + oracles + `"))`,
+	} {
+		if !strings.Contains(profile, rule+"\n") {
+			t.Errorf("profile lacks %s:\n%s", rule, profile)
+		}
+	}
+	for name, layout := range map[string][]string{
+		"artifacts inside the candidate": {candidate + "/out", candidate, oracles},
+		"candidate inside the artifacts": {artifactDir, artifactDir + "/checkout", oracles},
+		"oracles inside the artifacts":   {artifactDir, candidate, artifactDir + "/oracles"},
+		"relative artifact directory":    {"artifacts", candidate, oracles},
+	} {
+		if _, err := artifactWorkspace(layout[0], layout[1], layout[2:], nil); !errors.Is(err, errUnsafeRunLocation) {
+			t.Errorf("%s: err = %v, want an unsafe run location", name, err)
+		}
+	}
+	if _, err := artifactWorkspace(artifactDir, candidate, []string{candidate + "/.git"}, nil); !errors.Is(err, errUnsafeRunLocation) {
+		t.Errorf("a protected location inside the candidate was accepted: %v", err)
+	}
+}
+
+// The sandbox itself refuses the writes: inside the artifact directory they succeed, into the candidate or its Git
+// metadata or the oracle store they are refused. macOS Seatbelt only, like the other sandbox tests.
+func TestArtifactWorkspaceSandboxRefusesCandidateGitAndOracleWrites(t *testing.T) {
+	base := requireVerificationSandbox(t)
+	candidate, artifactDir, oracles := filepath.Join(base, "candidate"), filepath.Join(base, "artifacts", verificationRunID),
+		filepath.Join(base, "oracles")
+	for _, directory := range []string{filepath.Join(candidate, ".git"), artifactDir, oracles} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	existing := []string{filepath.Join(candidate, "guard.go"), filepath.Join(candidate, ".git", "config"),
+		filepath.Join(oracles, "oracle_test.go")}
+	for _, path := range existing {
+		if err := os.WriteFile(path, []byte("original\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	workspace, err := artifactWorkspace(artifactDir, candidate, []string{oracles}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sandbox, err := isolatedVerificationPrefix(workspace)
+	if err != nil || len(sandbox) == 0 {
+		t.Fatalf("no sandbox prefix: %v", err)
+	}
+	run := func(script, target string) error {
+		return exec.Command(sandbox[0], append(sandbox[1:], "/bin/sh", "-c", script, target)...).Run()
+	}
+	if err := run(`echo probe > "$0"`, filepath.Join(artifactDir, "fixture_test.go")); err != nil {
+		t.Errorf("writing the artifact directory was refused: %v", err)
+	}
+	for _, path := range existing {
+		if err := run(`echo probe > "$0"`, path); err == nil {
+			t.Errorf("the sandbox let the artifact agent overwrite %s", path)
+		}
+	}
+	if err := run(`cat "$0" > /dev/null`, existing[2]); err == nil {
+		t.Errorf("the sandbox let the artifact agent read the protected oracle %s", existing[2])
+	}
+}

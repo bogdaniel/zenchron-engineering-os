@@ -394,6 +394,10 @@ func isWorkerAPIRequest(method, path string) bool {
 		return true
 	case len(parts) == 6 && parts[4] == "agent-runs" && method == http.MethodPut:
 		return true
+	case len(parts) == 6 && parts[4] == "executions" && parts[5] == "claim" && method == http.MethodPost:
+		return true
+	case len(parts) == 7 && parts[4] == "executions" && parts[6] == "output" && method == http.MethodPost:
+		return true
 	default:
 		return false
 	}

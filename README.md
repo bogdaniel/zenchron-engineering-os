@@ -69,6 +69,7 @@ Feature docs:
 - [Control plane overview](docs/features/control-plane-overview.md)
 - [Regression obligations](docs/features/regression-obligations.md)
 - [Finding obligations](docs/features/finding-obligations.md): a blocking finding holds every later head until a Chronwarden decision clears it on the exact candidate (#1025, #1087)
+- [Finding evidence classes](docs/features/finding-evidence-classes.md): each finding's evidence class, derived from receipts and evidence bound to the exact commit, apart from severity and blocking (#1022)
 - [Run capacity and archive](docs/features/run-capacity-and-archive.md): guaranteed room for admitted runs; settled runs and finished WorkGraphs archived with every reference intact (#743, #744)
 - [GitHub capabilities](docs/features/github-capabilities.md)
 - [Governed issue fleet](docs/features/governed-issue-fleet.md)
@@ -95,6 +96,8 @@ Feature docs:
 - [Objective orchestration: plan, parallel agents, review, integration, one pull request](docs/features/objective-orchestration.md)
 - [Chronwarden host adapter](docs/features/chronwarden-host-adapter.md): verified execution of the separate Chronwarden review core; candidate, not wired (#1038)
 - [Objective delivery report](docs/features/objective-delivery-report.md)
+- [Independent execution receipts](docs/features/independent-execution-receipts.md)
+- [Frozen oracles](docs/features/frozen-oracles.md)
 
 Product Workspace Live exposes read-only engineering projections: `GET /api/v1/products/{id}/repository-intelligence`
 returns access-filtered repository models with availability, freshness, architecture source URLs and truncation flags;
