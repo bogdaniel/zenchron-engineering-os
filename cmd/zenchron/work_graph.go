@@ -138,7 +138,9 @@ func (message graphMessage) lineage() string { return cmp.Or(message.Lineage, me
 
 // workGraph is the durable operational record of one approved plan.
 type workGraph struct {
-	ID             string `json:"id"`
+	ID string `json:"id"`
+	// obligation is the Chronwarden decision held for the integrated candidate (#1087). It is never persisted.
+	obligation     *obligationVerdict
 	ObjectiveID    string `json:"objective_id"`
 	ObjectiveTitle string `json:"objective_title"`
 	PlanRevision   int    `json:"plan_revision"`
@@ -199,6 +201,8 @@ type workGraphStore struct {
 	objectives      *objectiveStore
 	agents          *agentProfileStore
 	workflows       *workflowStore
+	// decider asks Chronwarden about an integrated candidate's obligations (#1087); nil means none is configured.
+	decider obligationDecider
 	// knowledgePacks caches compiled engineering-knowledge sections by the digest of their inputs (#819).
 	knowledgePacks map[string][]contextSection
 	// backlogRefusals keeps why and when the last automatic proposal of an item was refused (#59); it is retried after

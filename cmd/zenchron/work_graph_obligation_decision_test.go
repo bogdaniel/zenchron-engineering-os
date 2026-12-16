@@ -1,0 +1,100 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/chronwarden"
+)
+
+// obligationTestFrame is a review frame complete enough to ask a decision.
+func obligationTestFrame() chronwardenFrame {
+	return chronwardenFrame{
+		Subject: chronwarden.Subject{Request: "req-1", Repository: "123", Target: "main", Mode: "standalone",
+			Base: commit(9), MergeBase: commit(8), Tree: commit(7)},
+		Policy:          chronwarden.Policy{PinnedSHA256: "d4a94ce69bf13855b08688b768c6de35911b1b0debf16700a11338c58f7707d2"},
+		UnknownBlocksAt: "high", DefectBlocksAt: "medium",
+		Producer:  &chronwarden.Actor{ID: "producer-app", Kind: "agent"},
+		Reviewers: []chronwarden.RoleIdentity{{Role: "refutation", Actor: chronwarden.Actor{ID: "refutation-app", Kind: "agent"}}},
+	}
+}
+
+// integratedObligation returns the store and graph of a graph whose integrated candidate commit(5) carries one obligation.
+func integratedObligation(t *testing.T) (*graphHarness, string) {
+	t.Helper()
+	harness, integrationID, _ := obligationGraph(t)
+	run, _ := harness.store.get(integrationID)
+	return harness, run.GraphID
+}
+
+func TestDecisionIsAskedWithoutTheStoreLockAndRefusedWhenTheCandidateMoves(t *testing.T) {
+	harness, graphID := integratedObligation(t)
+	store := harness.store.graphs
+	asked, release := make(chan struct{}), make(chan struct{})
+	store.decider = func(context.Context, chronwarden.Review) (chronwarden.Decision, error) {
+		close(asked)
+		<-release
+		return chronwarden.Decision{Status: "accepted", Verdict: "approve"}, nil
+	}
+	done := make(chan error, 1)
+	go func() { done <- store.decideObligations(context.Background(), graphID, obligationTestFrame()) }()
+	select {
+	case <-asked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the decider was never asked")
+	}
+	moved := make(chan struct{})
+	go func() {
+		store.mu.Lock()
+		store.graphs[graphID].integrateUnit().Candidate = commit(6)
+		store.mu.Unlock()
+		close(moved)
+	}()
+	select {
+	case <-moved:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the store lock is held while the decider runs")
+	}
+	close(release)
+	select {
+	case err := <-done:
+		if !errors.Is(err, errObligationCandidateChanged) {
+			t.Fatalf("decideObligations = %v, want the candidate-changed refusal", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("decideObligations did not return")
+	}
+	if store.graphs[graphID].obligation != nil {
+		t.Fatalf("a decision on a superseded candidate was stored: %+v", store.graphs[graphID].obligation)
+	}
+}
+
+func TestObligationsWithoutADeciderHoldAVerdictThatNamesTheGap(t *testing.T) {
+	harness, graphID := integratedObligation(t)
+	if err := harness.store.graphs.decideObligations(context.Background(), graphID, obligationTestFrame()); err != nil {
+		t.Fatal(err)
+	}
+	verdict := harness.store.graphs.graphs[graphID].obligation
+	if verdict == nil || verdict.Candidate != commit(5) || !strings.Contains(verdict.Reason, "no verified Chronwarden decision") {
+		t.Fatalf("verdict without a decider = %+v", verdict)
+	}
+}
+
+func TestVerdictClearsOnlyTheLineagesAnAcceptedDecisionClears(t *testing.T) {
+	decision := chronwarden.Decision{Status: "accepted", Verdict: "request-changes", Blocking: []string{"f-2"},
+		Contradictions: []string{"f-3"}, Records: []chronwarden.Record{
+			{Key: "cleared-obligation", Fields: []string{"f-1", "f-1", "independent-test", "x", "h"}},
+		}}
+	verdict := verdictOf(commit(5), []string{"f-1", "f-2", "f-3"}, decision)
+	if len(verdict.Cleared) != 1 || verdict.Cleared[0] != "f-1" || len(verdict.Blocked) != 2 || verdict.Reason != "" {
+		t.Fatalf("verdict = %+v", verdict)
+	}
+	refused := verdictOf(commit(5), []string{"f-1"}, chronwarden.Decision{Status: "error", Code: "bad-request",
+		Records: decision.Records})
+	if len(refused.Cleared) != 0 || !strings.Contains(refused.Reason, "bad-request") {
+		t.Fatalf("a refused decision cleared %+v with reason %q", refused.Cleared, refused.Reason)
+	}
+}
