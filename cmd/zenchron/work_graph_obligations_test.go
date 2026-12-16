@@ -403,6 +403,26 @@ func TestHeldAndWithdrawnFindingsRemainObligations(t *testing.T) {
 	}
 }
 
+// Review of #1087: a lineage a carried finding repeats is one obligation, and a run whose graph cannot be loaded is never
+// reported as free of obligations; only a run outside every graph is.
+func TestObligationsAreDeduplicatedAndAnUnloadableGraphIsRefused(t *testing.T) {
+	graph := workGraph{ID: strings.Repeat("a", 32), Units: []workUnit{{planUnit: planUnit{Key: "api", Kind: unitProduce}},
+		{planUnit: planUnit{Key: "check", Kind: unitReview, DependsOn: []string{"api"}}}}}
+	graph.add(graphMessage{Type: messageFinding, From: "check", Lineage: "carried-1"})
+	graph.add(graphMessage{Type: messageFinding, From: "check", Lineage: "carried-1"})
+	if open := graph.openObligations(nil, commit(5)); !slices.Equal(open, []string{"carried-1"}) {
+		t.Fatalf("open obligations = %v, want carried-1 once", open)
+	}
+
+	store := newWorkGraphStore(&agentRunStore{items: map[string]agentRun{}}, nil, nil, nil)
+	if problem := store.findingObligationProblem(agentRun{ID: "r", GraphID: strings.Repeat("b", 32)}, commit(5)); problem == "" {
+		t.Fatal("a run whose graph cannot be loaded was reported free of finding obligations")
+	}
+	if problem := store.findingObligationProblem(agentRun{ID: "r"}, commit(5)); problem != "" {
+		t.Fatalf("a run outside every graph has obligations: %q", problem)
+	}
+}
+
 // #1025: a person who observes a finding still unresolved on the new head records failed evidence and returns that
 // candidate for remediation, although the open obligation has blocked the graph. The producer's next pass is bounded
 // as before, and the next head needs its own evidence.

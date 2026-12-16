@@ -147,7 +147,9 @@ func (graph *workGraph) openObligations(evidence []runEvidence, candidate string
 	}
 	var open []string
 	for _, message := range graph.Messages {
-		if lineage := message.lineage(); graph.isObligation(message) && (!cited(lineage, "passed") || cited(lineage, "failed")) {
+		lineage := message.lineage()
+		// A carried finding repeats its lineage on every graph message: it is one obligation, and one slot of the bound.
+		if graph.isObligation(message) && !slices.Contains(open, lineage) && (!cited(lineage, "passed") || cited(lineage, "failed")) {
 			open = append(open, lineage)
 		}
 	}
@@ -172,14 +174,17 @@ func (graph *workGraph) findingObligationProblem(run agentRun, candidate string)
 		shortCommit(candidate))
 }
 
-// findingObligationProblem is the graph's findingObligationProblem for run, under the graph lock; a run outside a live
-// graph has none here, and the publication binding refuses it anyway.
+// findingObligationProblem is the graph's findingObligationProblem for run, under the graph lock. A run outside any graph
+// has none; a run whose graph cannot be loaded, live or archived, is refused rather than shown as free of obligations.
 func (store *workGraphStore) findingObligationProblem(run agentRun, candidate string) string {
+	if run.GraphID == "" {
+		return ""
+	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	graph := store.graphs[run.GraphID]
-	if graph == nil {
-		return ""
+	graph, _, err := store.graphLocked(run.GraphID)
+	if err != nil || graph == nil {
+		return "The work graph of this candidate cannot be loaded, so its finding obligations cannot be checked."
 	}
 	return graph.findingObligationProblem(run, candidate)
 }
