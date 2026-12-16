@@ -120,10 +120,10 @@ func TestScorecardShapeFailsClosed(t *testing.T) {
 	normal := readEvaluationFixture(t, evaluationFixtureDir, "normal-run.response")
 	measured := readEvaluationFixture(t, heldOutFixtureDir, "verified-commitment-and-custody-is-measured.response")
 	for name, response := range map[string]string{
-		"a fake run that says measured": strings.Replace(normal, "measured no", "measured yes", 1),
+		"a fake run that says measured":                 strings.Replace(normal, "measured no", "measured yes", 1),
 		"a fake run that is measured with a commitment": strings.Replace(strings.Replace(measured, "kind held-out", "kind fake", 1), "request eval-held-out", "request eval-normal-run", 1),
-		"subject counts that disagree":  strings.Replace(normal, "clean 2", "clean 3", 1),
-		"observations that miss one":    strings.Replace(normal, "observed-completed 4", "observed-completed 3", 1),
+		"subject counts that disagree":                  strings.Replace(normal, "clean 2", "clean 3", 1),
+		"observations that miss one":                    strings.Replace(normal, "observed-completed 4", "observed-completed 3", 1),
 		"a rate with unknown bounds and a denominator": strings.Replace(normal,
 			"rate precision 1 2 500000 94531 905469", "rate precision 1 2 unknown unknown unknown", 1),
 		"a rate above one":                 strings.Replace(normal, "rate precision 1 2 500000 94531 905469", "rate precision 3 2 500000 94531 905469", 1),
