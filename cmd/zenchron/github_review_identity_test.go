@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -273,6 +274,62 @@ func TestReviewPublicationRefusesSelfAuthoredPullRequest(t *testing.T) {
 				t.Fatalf("a conflicting review was published: %v", writes)
 			}
 		})
+	}
+}
+
+func TestReviewPublicationRefusesOperatorAuthoredPullRequestWithoutRun(t *testing.T) {
+	registry := &workerRegistry{}
+	review := &reviewPublication{event: "APPROVE", operator: "ADA"}
+	var pull gitHubPullRequest
+	pull.User.Login = "ada"
+	status, reason := registry.reviewConflict(context.Background(), review, "review-bot", pull, nil)
+	if status != http.StatusConflict || !strings.Contains(reason, "authored this candidate") {
+		t.Fatalf("conflict = %d %q", status, reason)
+	}
+}
+
+func TestGitHubActionAuditSerializesConcurrentAppends(t *testing.T) {
+	registry := &workerRegistry{actionAuditPath: filepath.Join(t.TempDir(), gitHubActionAuditFile)}
+	const count = 32
+	var writers sync.WaitGroup
+	for index := 0; index < count; index++ {
+		writers.Add(1)
+		go func(index int) {
+			defer writers.Done()
+			if err := registry.appendGitHubActionAudit(gitHubActionAudit{Operation: "test", Number: index,
+				Outcome: gitHubActionSucceeded}); err != nil {
+				t.Errorf("append audit %d: %v", index, err)
+			}
+		}(index)
+	}
+	writers.Wait()
+	contents, err := os.ReadFile(registry.actionAuditPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(contents)), "\n")
+	if len(lines) != count {
+		t.Fatalf("audit lines = %d, want %d", len(lines), count)
+	}
+	for _, line := range lines {
+		var record gitHubActionAudit
+		if err := json.Unmarshal([]byte(line), &record); err != nil || record.Operation != "test" {
+			t.Fatalf("invalid audit line %q: %v", line, err)
+		}
+	}
+}
+
+func TestWorkGraphProducerCannotApproveItsCandidate(t *testing.T) {
+	graphs := &workGraphStore{graphs: map[string]*workGraph{"graph": {
+		ID: "graph", CreatedBy: "planner", Units: []workUnit{{planUnit: planUnit{Key: "api", Kind: "produce"},
+			RunIDs: []string{"producer"}}},
+	}}}
+	runs := &agentRunStore{graphs: graphs, items: map[string]agentRun{
+		"producer": {ID: "producer", GraphID: "graph", UnitKey: "api", CreatedBy: "ada"},
+	}}
+	registry := &workerRegistry{runs: runs}
+	if !registry.workGraphProducedBy(&agentRun{GraphID: "graph"}, "candidate", "ADA") {
+		t.Fatal("WorkGraph producer could approve their candidate")
 	}
 }
 

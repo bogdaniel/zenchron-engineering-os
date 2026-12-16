@@ -182,8 +182,11 @@ func (registry *workerRegistry) reviewedRun(owner, repository string, number int
 func (registry *workerRegistry) reviewConflict(
 	ctx context.Context, review *reviewPublication, actor string, pull gitHubPullRequest, run *agentRun,
 ) (int, string) {
-	if review.event == "APPROVE" && run != nil && producedBy(*run, review.head, review.operator) {
-		return http.StatusConflict, "you started or authorized publication of this candidate; another person must approve it"
+	if review.event == "APPROVE" {
+		if strings.EqualFold(pull.User.Login, review.operator) || run != nil && producedBy(*run, review.head, review.operator) ||
+			registry.workGraphProducedBy(run, review.head, review.operator) {
+			return http.StatusConflict, "you started or authored this candidate; another person must approve it"
+		}
 	}
 	if review.binding.legacy() {
 		return 0, ""
@@ -203,6 +206,41 @@ func (registry *workerRegistry) reviewConflict(
 		return http.StatusConflict, "the review and engineering GitHub identities are the same account; review was not submitted"
 	}
 	return 0, ""
+}
+
+// workGraphProducedBy checks graph and producer attribution while holding locks in the established graphs-then-runs order.
+func (registry *workerRegistry) workGraphProducedBy(run *agentRun, head, operator string) bool {
+	if run == nil || run.GraphID == "" || registry.runs == nil || registry.runs.graphs == nil {
+		return false
+	}
+	graphs, runs := registry.runs.graphs, registry.runs
+	graphs.mu.Lock()
+	defer graphs.mu.Unlock()
+	runs.mu.Lock()
+	defer runs.mu.Unlock()
+	graph := graphs.graphs[run.GraphID]
+	if graph == nil {
+		return false
+	}
+	if strings.EqualFold(graph.CreatedBy, operator) {
+		return true
+	}
+	for _, unit := range graph.Units {
+		if unit.Kind != "produce" {
+			continue
+		}
+		for _, runID := range unit.RunIDs {
+			producer, exists := runs.items[runID]
+			if !exists {
+				producer, exists = runs.archive[runID]
+			}
+			if exists && producer.GraphID == graph.ID && producer.UnitKey == unit.Key &&
+				(producedBy(producer, head, operator) || strings.EqualFold(producer.CreatedBy, operator)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // producedBy reports whether operator started run or authorized publishing its candidate head.
