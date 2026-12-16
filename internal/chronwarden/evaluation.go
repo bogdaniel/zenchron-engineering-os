@@ -96,7 +96,9 @@ var (
 		"true-positives", "false-negatives", "false-positives", "true-negatives", "blocked-without-locating-defect"}
 	evaluationRates = []string{"precision", "recall", "recall-all-subjects", "false-positive-rate",
 		"false-positive-rate-all-subjects", "recall-low", "recall-medium", "recall-high"}
-	hex64 = regexp.MustCompile("^[0-9a-f]{64}$")
+	// conditionalRates appear only for a severity with a completed defective label; the other five are always written.
+	conditionalRates = map[string]bool{"recall-low": true, "recall-medium": true, "recall-high": true}
+	hex64            = regexp.MustCompile("^[0-9a-f]{64}$")
 )
 
 const (
@@ -274,6 +276,9 @@ func ParseScorecard(data []byte, request string) (Scorecard, error) {
 	for _, name := range evaluationRates {
 		if rate, ok := reader.rate(name); ok {
 			card.Rates = append(card.Rates, rate)
+		} else if !conditionalRates[name] && reader.err == nil {
+			// An unmeasurable rate is still written (as unknown), so an absent core rate is a malformed card.
+			reader.err = fmt.Errorf("rate %s is missing", name)
 		}
 	}
 	card.AlwaysPass, card.AlwaysBlock = reader.value("always-pass") == "yes", reader.value("always-block") == "yes"
