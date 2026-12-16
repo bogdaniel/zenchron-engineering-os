@@ -18,7 +18,7 @@ import (
 // Identity is what a distributed chronwarden binary must be: built for this
 // host from one accepted product tree, with this content digest.
 type Identity struct {
-	Target      string // GOOS/GOARCH, for example "darwin/arm64"
+	Target      string // Rust target triple from the signed release manifest.
 	ProductTree string // git rev-parse <commit>^{tree} in the chronwarden repository
 	SHA256      string // lowercase hex digest of the file
 }
@@ -56,8 +56,9 @@ func Open(ctx context.Context, path string, want Identity) (*Binary, error) {
 	if !isHex(want.ProductTree, 40) || !isHex(want.SHA256, 64) {
 		return nil, fmt.Errorf("%w: invalid release record %+v", ErrBinaryUntrusted, want)
 	}
-	if host := runtime.GOOS + "/" + runtime.GOARCH; want.Target != host {
-		return nil, fmt.Errorf("%w: built for %q, host is %q", ErrBinaryIncompatible, want.Target, host)
+	host, supported := rustTargetForHost(runtime.GOOS, runtime.GOARCH)
+	if !supported || want.Target != host {
+		return nil, fmt.Errorf("%w: built for %q, host target is %q", ErrBinaryIncompatible, want.Target, host)
 	}
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return nil, fmt.Errorf("%w: %q is not a clean absolute path", ErrBinaryMissing, path)
@@ -89,6 +90,17 @@ func Open(ctx context.Context, path string, want Identity) (*Binary, error) {
 		return nil, fmt.Errorf("%w: %s reports product tree %q, want %s", ErrBinaryUntrusted, path, tree, want.ProductTree)
 	}
 	return binary, nil
+}
+
+func rustTargetForHost(goos, goarch string) (string, bool) {
+	switch goos + "/" + goarch {
+	case "darwin/arm64":
+		return "aarch64-apple-darwin", true
+	case "linux/amd64":
+		return "x86_64-unknown-linux-gnu", true
+	default:
+		return "", false
+	}
 }
 
 // verify checks, immediately before an exec, that the path still names a

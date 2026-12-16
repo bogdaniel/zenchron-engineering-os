@@ -180,7 +180,7 @@ func (decision Decision) consistent() bool {
 	case "escalate":
 		return ordered && contradicted && (!blocking || contestedCarry)
 	case "inconclusive":
-		return ordered && !blocking && !contradicted && missing
+		return ordered && !blocking && !contradicted && (missing || len(decision.Assumptions) > 0)
 	}
 	return ordered // comment: a merged revision may list anything
 }
@@ -261,18 +261,24 @@ func (review Review) admits(decision Decision) error {
 // and a proven one with any evidence, as in the core.
 func (review Review) clears(id string) bool {
 	var checks []string
-	for _, carried := range review.Carried {
-		if carried.ID == id && carried.Check != "" {
-			checks = append(checks, carried.Check)
+	carriedCount := 0
+	for _, obligation := range review.Carried {
+		if obligation.ID != id {
+			continue
 		}
+		carriedCount++
+		if obligation.Check == "" {
+			return false
+		}
+		checks = append(checks, obligation.Check)
+	}
+	if carriedCount == 0 {
+		return false
 	}
 	disproves := func(check string) bool {
 		return slices.ContainsFunc(review.Findings, func(f Finding) bool {
 			return f.ID == id && f.Classification == "disproven" && f.EvidenceKind == "execution" && (check == "" || f.Check == check)
 		})
-	}
-	if !disproves("") {
-		return false
 	}
 	for _, check := range checks {
 		if !disproves(check) {
