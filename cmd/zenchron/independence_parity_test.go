@@ -64,6 +64,28 @@ func participantOf(profile agentProfile) chronwarden.Participant {
 	}
 }
 
+// specIndependent is the independence rule written from the policy text: different actors, and for every named dimension
+// both providers known and different (vendor family: both families known and different). Unknown provenance never
+// satisfies a named dimension.
+func specIndependent(producer, reviewer agentProfile, dimensions []string) bool {
+	if producer.ID == reviewer.ID {
+		return false
+	}
+	for _, dimension := range dimensions {
+		switch dimension {
+		case independenceProvider:
+			if producer.Provider == "" || reviewer.Provider == "" || producer.Provider == reviewer.Provider {
+				return false
+			}
+		case independenceVendorFamily:
+			if producer.Provider == "" || reviewer.Provider == "" || vendorFamily(producer.Provider) == vendorFamily(reviewer.Provider) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func TestGoReviewerIndependenceAgreesWithTheCandidateBinary(t *testing.T) {
 	binary := openCandidateBinary(t)
 	profiles := []agentProfile{
@@ -96,8 +118,15 @@ func TestGoReviewerIndependenceAgreesWithTheCandidateBinary(t *testing.T) {
 					t.Fatalf("%s: %+v, %v", name, result, err)
 				}
 				checked++
-				goSays := policyObligations{MinReviews: 1, Independence: subset}.independent(producer, reviewer)
 				chronwardenSays := result.Standing == "independent"
+				// The fail-closed invariant, stated from the policy and never from either implementation: a reviewer
+				// who is the producer, or whose provenance for a named dimension is unknown or equal to the producer's,
+				// is never independent. This holds even where Go and Chronwarden agree, so a regression that both make
+				// cannot pass.
+				if want := specIndependent(producer, reviewer, subset); chronwardenSays != want {
+					t.Errorf("%s: Chronwarden says independent=%t, the policy requires %t (%q)", name, chronwardenSays, want, result.Standing)
+				}
+				goSays := policyObligations{MinReviews: 1, Independence: subset}.independent(producer, reviewer)
 				if goSays == chronwardenSays {
 					continue
 				}
