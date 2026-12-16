@@ -146,7 +146,7 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 	harness.finishedGraph(strings.Repeat("2", 32), hidden, "cart.go", "Rounding lost")
 	review := agentRun{GraphID: current, UnitKey: "check"}
 	reviewer := func(enforced bool) string {
-		text, _, err := graphs.runContext(review, enforced)
+		text, _, err := graphs.runContext(review, requestAccess{enforced: enforced, policy: &accessFile{Users: map[string][]string{"bob": {harness.graph().Repository}}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -165,7 +165,7 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 	graphs.plans[strings.Repeat("c", 32)] = []objectivePlan{{PlannerRunID: "planner-run", Repository: repository}}
 	graphs.mu.Unlock()
 	planning := func(enforced bool) string {
-		text, _, err := graphs.runContext(agentRun{ID: "planner-run", Repository: repository}, enforced)
+		text, _, err := graphs.runContext(agentRun{ID: "planner-run", Repository: repository}, requestAccess{enforced: enforced, policy: &accessFile{Users: map[string][]string{"bob": {repository}}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -186,6 +186,14 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 	if context := reviewer(true); !strings.Contains(context, "review_findings") {
 		t.Fatalf("a proposer who may see the objective lost its lesson under the policy:\n%s", context)
 	}
+	graphs.mu.Lock()
+	graphs.objectives.mu.Lock()
+	graphs.objectives.items[hidden] = objective{ID: hidden, Title: "Someone else's work", CreatedBy: "bob"}
+	graphs.objectives.mu.Unlock()
+	graphs.mu.Unlock()
+	if context := reviewer(true); strings.Contains(context, "review_findings") {
+		t.Fatalf("a revoked proposer still received lessons from a now-hidden objective:\n%s", context)
+	}
 }
 
 func TestAnonymousReviewPlanDoesNotExposeProductContextUnderAccessPolicy(t *testing.T) {
@@ -199,14 +207,14 @@ func TestAnonymousReviewPlanDoesNotExposeProductContextUnderAccessPolicy(t *test
 	plan.ProductContext = hiddenProductContext
 	graphs.mu.Unlock()
 	run := agentRun{GraphID: current, UnitKey: "check"}
-	context, _, err := graphs.runContext(run, true)
+	context, _, err := graphs.runContext(run, requestAccess{enforced: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(context, hiddenProductContext) {
 		t.Fatalf("an anonymous plan exposed product context under an access policy:\n%s", context)
 	}
-	context, _, err = graphs.runContext(run, false)
+	context, _, err = graphs.runContext(run, requestAccess{})
 	if err != nil || !strings.Contains(context, hiddenProductContext) {
 		t.Fatalf("without an access policy the reviewer lost product context: %v\n%s", err, context)
 	}

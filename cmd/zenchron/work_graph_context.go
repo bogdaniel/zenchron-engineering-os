@@ -60,14 +60,14 @@ test to avoid a listener.`
 // are mandatory and never shortened, and a mandatory part over maxMandatoryContextSize fails the claim.
 // accessEnforced is whether the claim runs under an access policy, which decides whether a plan without a recorded
 // proposer may still teach lessons (#1031).
-func (store *workGraphStore) runContext(run agentRun, accessEnforced bool) (string, contextPackRecord, error) {
+func (store *workGraphStore) runContext(run agentRun, access requestAccess) (string, contextPackRecord, error) {
 	if store == nil {
 		return "", contextPackRecord{}, nil
 	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	if run.GraphID == "" {
-		return store.plannerContext(run.ID, run.Repository, accessEnforced), contextPackRecord{}, nil
+		return store.plannerContext(run.ID, run.Repository, access), contextPackRecord{}, nil
 	}
 	graph := store.graphs[run.GraphID]
 	if graph == nil || graph.unit(run.UnitKey) == nil || len(run.Merge) > 0 {
@@ -98,12 +98,12 @@ func (store *workGraphStore) runContext(run agentRun, accessEnforced bool) (stri
 	if graph.PlanRevision > 0 && graph.PlanRevision <= len(store.plans[graph.ObjectiveID]) {
 		plan := store.plans[graph.ObjectiveID][graph.PlanRevision-1]
 		if plan.GraphID == graph.ID && plan.Hash == graph.PlanHash {
-			if access, known := lessonProposer(plan, accessEnforced); known {
-				proposer = &access
+			if proposerAccess, known := lessonProposer(plan, access); known {
+				proposer = &proposerAccess
 			}
 			revision := planRevision + " (" + shortCommit(plan.Hash) + ")"
 			var product, requirements strings.Builder
-			if !policy.withholds(contextProductContext) && (unit.Kind != unitReview || !accessEnforced || proposer != nil) {
+			if !policy.withholds(contextProductContext) && (unit.Kind != unitReview || !access.enforced || proposer != nil) {
 				writeProductContext(&product, plan.ProductContext)
 			}
 			writeRequirementContext(&requirements, plan.RequirementContext)
@@ -323,7 +323,7 @@ func (store *workGraphStore) candidateDiff(graphID string, target *workUnit) str
 
 // plannerContext carries the frozen product and assignment context alongside the planner's stored prompt, and the
 // repository's recurring recorded failures (#60).
-func (store *workGraphStore) plannerContext(runID, repository string, accessEnforced bool) string {
+func (store *workGraphStore) plannerContext(runID, repository string, access requestAccess) string {
 	for objectiveID, plans := range store.plans {
 		for _, plan := range plans {
 			if plan.PlannerRunID != runID {
@@ -348,8 +348,8 @@ func (store *workGraphStore) plannerContext(runID, repository string, accessEnfo
 				context.WriteString("\n\n" + plan.WorkflowGuidance + "\n")
 			}
 			// Graph lock, then run lock: the existing order.
-			if access, known := lessonProposer(plan, accessEnforced); known {
-				writePlanningLessons(&context, store.repositoryLessonsLocked(access, repository, time.Now().UTC()))
+			if proposerAccess, known := lessonProposer(plan, access); known {
+				writePlanningLessons(&context, store.repositoryLessonsLocked(proposerAccess, repository, time.Now().UTC()))
 			}
 			if plan.RecommendedStrategy != "" {
 				fmt.Fprintf(&context, "\nRecommended team shape: %s (%s). A larger shape needs \"shape_reason\" stating which "+

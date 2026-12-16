@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
@@ -484,5 +486,86 @@ func TestWebhookDeliveriesPersistEpochAndRefuseOlderBinary(t *testing.T) {
 	reopened, err := openWebhookDeliveries(path)
 	if err != nil || reopened.withdrawalEpoch() != epoch || !reopened.seen("delivery-new") {
 		t.Fatalf("a restart changed the epoch or forgot a delivery: %v", err)
+	}
+}
+func TestClosedPullRequestWebhookWithdrawsAnArchivedInlineFinding(t *testing.T) {
+	const repository = "github.com/acme/platform"
+	const graphID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const runID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	const commentID = int64(910)
+	const reviewID = int64(901)
+	const pullRequestURL = "https://github.com/acme/platform/pull/23"
+	commentAt := time.Now().UTC().Add(-time.Minute)
+	withdrawnAt := commentAt.Add(time.Second)
+	review := runReview{ID: reviewID, State: "changes_requested", Author: "maintainer", CommitSHA: testCommit}
+	graph := &workGraph{ID: graphID, ObjectiveID: strings.Repeat("c", 32), PlanRevision: 1, PlanHash: strings.Repeat("c", 64),
+		Revision: 1, Status: graphCompleted, ProjectID: testProjectID, Repository: repository, WorkerID: testWorkerID,
+		BaseCommit: commit(9), CreatedAt: commentAt, UpdatedAt: commentAt, Units: []workUnit{{planUnit: planUnit{Key: "integrate", Kind: unitIntegrate},
+			RunIDs: []string{runID}, PullRequestURL: pullRequestURL}}, Messages: []graphMessage{{Type: messageFinding, From: "github:maintainer",
+			To: []string{"api"}, Commit: testCommit, Title: inlineCommentTitle(review, commentID), File: "cart.go", Line: 4,
+			Body: externalReviewFramePrefix + "Fix this." + "\n>>>", CreatedAt: commentAt, ReviewCommentRevision: 1,
+			ReviewCommentUpdatedAt: commentAt}}}
+	run := agentRun{ID: runID, GraphID: graphID, UnitKey: "integrate", Repository: repository, Branch: "feature/test",
+		CommitSHA: testCommit, PullRequestNumber: 23, Publication: publicationPublished, Status: "succeeded", CreatedAt: commentAt,
+		UpdatedAt: commentAt, GitHubReviews: []runReview{review}, ReviewCommentEvents: []reviewCommentEvent{{ID: commentID,
+			ReviewID: reviewID, UpdatedAt: commentAt}}}
+	graphs := &workGraphStore{graphs: map[string]*workGraph{}, archived: map[string]archivedGraph{graphID: {
+		Repository: repository, Status: graphCompleted, PullRequestURLs: []string{pullRequestURL},
+		WithdrawalsExcluded: true, WithdrawalsEpoch: "test-epoch", Findings: []indexedFinding{{
+			File: "cart.go", Title: inlineCommentTitle(review, commentID), CreatedAt: commentAt,
+		}},
+	}}, archivedByRepository: map[string][]string{repository: {graphID}}, archive: map[string]any{graphID + ".json": graph}, plans: map[string][]objectivePlan{},
+		objectives: newObjectiveStore(newProductStore()), runs: nil}
+	runs := &agentRunStore{items: map[string]agentRun{}, archived: map[string]archivedRun{runID: {GraphID: graphID, CreatedAt: commentAt}},
+		archive: map[string]agentRun{runID: run}, graphs: graphs, deliveries: &webhookDeliveries{epoch: "test-epoch"}, webhookSecret: []byte(webhookSecret)}
+	graphs.runs = runs
+
+	body := fmt.Sprintf(`{"action":"deleted","repository":{"full_name":"acme/platform"},`+
+		`"pull_request":{"number":23,"state":"open","merged":false,"head":{"ref":"feature/test","sha":%q}},`+
+		`"comment":{"id":%d,"pull_request_review_id":%d,"commit_id":%q,"updated_at":%q,"user":{"login":"maintainer"}}}`,
+		commit(7), commentID, reviewID, testCommit, withdrawnAt.Format(time.RFC3339Nano))
+	for index, invalid := range []string{
+		strings.Replace(body, `"login":"maintainer"`, `"login":"intruder"`, 1),
+		strings.Replace(body, `"commit_id":"`+testCommit+`"`, `"commit_id":"`+commit(8)+`"`, 1),
+	} {
+		request := jsonRequest(http.MethodPost, gitHubWebhookPath, strings.NewReader(invalid))
+		request.Header.Set("X-GitHub-Event", "pull_request_review_comment")
+		request.Header.Set("X-GitHub-Delivery", fmt.Sprintf("invalid-archived-comment-%d", index))
+		request.Header.Set("X-Hub-Signature-256", signWebhook(webhookSecret, invalid))
+		response := httptest.NewRecorder()
+		runs.gitHubWebhook(response, request)
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "ignored") {
+			t.Fatalf("unmatched archived comment was not ignored: HTTP %d %s", response.Code, response.Body.String())
+		}
+	}
+	request := jsonRequest(http.MethodPost, gitHubWebhookPath, strings.NewReader(body))
+	request.Header.Set("X-GitHub-Event", "pull_request_review_comment")
+	request.Header.Set("X-GitHub-Delivery", "archived-comment-withdrawal")
+	request.Header.Set("X-Hub-Signature-256", signWebhook(webhookSecret, body))
+	response := httptest.NewRecorder()
+	runs.gitHubWebhook(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "inline review comment was withdrawn") {
+		t.Fatalf("archived run withdrawal: HTTP %d %s", response.Code, response.Body.String())
+	}
+	closedBody := strings.Replace(body, `"state":"open","merged":false`, `"state":"closed","merged":true`, 1)
+	request = jsonRequest(http.MethodPost, gitHubWebhookPath, strings.NewReader(closedBody))
+	request.Header.Set("X-GitHub-Event", "pull_request_review_comment")
+	request.Header.Set("X-GitHub-Delivery", "closed-archived-comment-withdrawal")
+	request.Header.Set("X-Hub-Signature-256", signWebhook(webhookSecret, closedBody))
+	response = httptest.NewRecorder()
+	runs.gitHubWebhook(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "revision is already current") {
+		t.Fatalf("closed PR duplicate withdrawal: HTTP %d %s", response.Code, response.Body.String())
+	}
+	graphs.mu.Lock()
+	archived, _, err := graphs.graphLocked(graphID)
+	entry := graphs.archived[graphID]
+	graphs.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !archived.Messages[0].ReviewCommentWithdrawn || archived.Messages[0].ReviewCommentUpdatedAt != withdrawnAt ||
+		slices.ContainsFunc(entry.Findings, func(finding indexedFinding) bool { return finding.Title == inlineCommentTitle(review, commentID) }) {
+		t.Fatalf("archived withdrawal was not recorded in the graph and its index: message=%#v entry=%#v", archived.Messages[0], entry)
 	}
 }
