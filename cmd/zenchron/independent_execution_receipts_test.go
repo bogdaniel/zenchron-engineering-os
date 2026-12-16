@@ -34,12 +34,13 @@ func executionReceiptFixture(t *testing.T, tests []runtimeExecution) (*agentRunS
 		t.Fatal(err)
 	}
 	executor := authenticatedExecutionExecutor{ID: fmt.Sprintf("%032x", 202), Class: "independent_test_agent"}
-	artifact := capturedExecutionArtifact{Subject: verificationSubject{Repository: run.Repository, Head: run.CommitSHA,
+	artifact := capturedExecutionArtifact{Subject: verificationSubject{Repository: run.Repository, Target: run.Branch, Head: run.CommitSHA,
 		Base: run.BaseCommit, MergeBase: strings.Repeat("b", 40), Tree: run.CommitTreeSHA},
-		CheckID: "protected-tests", OracleDigest: digest("frozen oracle"), ExecutorID: executor.ID,
+		CheckID: "protected-tests", OracleDigest: digest("frozen oracle"), FindingLineage: "graph-1", ExecutorID: executor.ID,
 		ExecutorClass: executor.Class, Output: []byte("captured verification output"), Manifest: tests}
 	input := independentExecutionReceiptInput{ReceiptID: fmt.Sprintf("%032x", 303), RunID: run.ID, Attempt: 1,
-		Subject: artifact.Subject, CheckID: artifact.CheckID, OracleDigest: artifact.OracleDigest}
+		Subject: artifact.Subject, CheckID: artifact.CheckID, OracleDigest: artifact.OracleDigest,
+		FindingLineage: artifact.FindingLineage}
 	refreshExecutionReceipt(t, &input, &artifact)
 	return store, run, input, executor, artifact
 }
@@ -91,6 +92,12 @@ func TestIndependentExecutionReceiptRejectsMismatchedAndForgedClaims(t *testing.
 	}{
 		{"wrong repository", func(input *independentExecutionReceiptInput, _ *authenticatedExecutionExecutor, _ *capturedExecutionArtifact) {
 			input.Subject.Repository = "github.com/other/platform"
+		}},
+		{"wrong target", func(input *independentExecutionReceiptInput, _ *authenticatedExecutionExecutor, _ *capturedExecutionArtifact) {
+			input.Subject.Target = "other-branch"
+		}},
+		{"wrong finding lineage", func(input *independentExecutionReceiptInput, _ *authenticatedExecutionExecutor, _ *capturedExecutionArtifact) {
+			input.FindingLineage = "graph-2"
 		}},
 		{"wrong head", func(input *independentExecutionReceiptInput, _ *authenticatedExecutionExecutor, _ *capturedExecutionArtifact) {
 			input.Subject.Head = strings.Repeat("e", 40)
