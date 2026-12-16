@@ -1,0 +1,5 @@
+chronwarden/1
+request req-duplicate-decision
+status error
+code invalid-human-decision
+end

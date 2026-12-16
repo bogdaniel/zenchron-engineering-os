@@ -35,7 +35,9 @@ const (
 	exitGrace = time.Second
 )
 
-// Subject is a subject-check request. Mode is "delivery", "standalone" or "retrospective".
+// Subject is a subject-check request. Mode is "delivery", "standalone", "retrospective" or "local". The Observed fields
+// are the host's own independent readings of the repository; Chronwarden compares them with the claimed subject and never
+// takes the claimed values as proof of themselves.
 type Subject struct {
 	Request            string
 	Repository         string
@@ -52,6 +54,8 @@ type Subject struct {
 	ObservedTarget     string
 	ObservedHead       string
 	ObservedBase       string
+	ObservedMergeBase  string
+	ObservedTree       string
 }
 
 // Result is a validated response. Status is "accepted", "rejected" or "error"; Code is set unless accepted.
@@ -87,7 +91,7 @@ func (subject Subject) fields() ([][2]string, error) {
 		fields = append(fields, [2]string{"run", subject.Run}, [2]string{"run-head", subject.RunHead})
 	case "standalone":
 		fields = append(fields, [2]string{"pull-request", strconv.FormatUint(subject.PullRequest, 10)})
-	case "retrospective":
+	case "retrospective", "local":
 	default:
 		return nil, fmt.Errorf("chronwarden: unknown subject mode %q", subject.Mode)
 	}
@@ -96,7 +100,8 @@ func (subject Subject) fields() ([][2]string, error) {
 		[2]string{"merge-base", subject.MergeBase}, [2]string{"tree", subject.Tree},
 		[2]string{"observed-repository", subject.ObservedRepository},
 		[2]string{"observed-target", subject.ObservedTarget},
-		[2]string{"observed-head", subject.ObservedHead}, [2]string{"observed-base", subject.ObservedBase})
+		[2]string{"observed-head", subject.ObservedHead}, [2]string{"observed-base", subject.ObservedBase},
+		[2]string{"observed-merge-base", subject.ObservedMergeBase}, [2]string{"observed-tree", subject.ObservedTree})
 	return fields, nil
 }
 

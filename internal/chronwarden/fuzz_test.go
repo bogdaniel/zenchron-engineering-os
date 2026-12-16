@@ -67,15 +67,39 @@ func FuzzParseDecision(f *testing.F) {
 		if decision.Status != "accepted" {
 			want += "code " + decision.Code + "\n"
 		} else {
-			want += "verdict " + decision.Verdict + "\n"
-			for index, list := range [][]string{decision.Blocking, decision.Contradictions, decision.MissingRoles, decision.Assumptions} {
-				for _, value := range list {
-					want += decisionLists[index] + " " + value + "\n"
-				}
-			}
+			want += render(decision)
 		}
 		if string(data) != want+"end\n" {
 			t.Fatalf("accepted %q as %+v, which re-encodes as %q", data, decision, want+"end\n")
 		}
 	})
+}
+
+// render writes an accepted decision in the one order the core writes it, so a parse that accepts slack is caught.
+func render(decision Decision) string {
+	out := "verdict " + decision.Verdict + "\n"
+	out += "subject " + strings.Join(decision.Subject[:], " ") + "\n"
+	out += "policy " + decision.PolicySchema + " " + decision.PolicySHA256 + "\n"
+	out += "producer " + decision.Producer.ID + " " + decision.Producer.Kind + " " + dashIfEmpty(decision.Producer.DelegatedBy) + "\n"
+	for _, reviewer := range decision.Reviewers {
+		out += "reviewer " + reviewer.Role + " " + reviewer.ID + " " + reviewer.Kind + " " + dashIfEmpty(reviewer.DelegatedBy) + "\n"
+	}
+	for index, list := range [][]string{decision.Blocking, decision.Contradictions, decision.MissingRoles, decision.Assumptions, decision.Revalidate} {
+		for _, value := range list {
+			out += []string{"blocking", "contradiction", "missing-role", "assumption", "revalidate"}[index] + " " + value + "\n"
+		}
+	}
+	if decision.NotReusable {
+		out += "reusable no\n"
+	}
+	for _, gap := range decision.Gaps {
+		out += "gap " + gap.Kind + " " + dashIfEmpty(gap.Path) + "\n"
+	}
+	for _, human := range decision.HumanDecisions {
+		out += "human-decision " + human.ID + " " + human.Actor + " " + human.Kind + "\n"
+	}
+	for _, record := range decision.Records {
+		out += record.Key + " " + strings.Join(record.Fields, " ") + "\n"
+	}
+	return out
 }

@@ -71,18 +71,25 @@ Not covered: the host's custody facts are the host's to establish (#44), and no 
 - **Child process.** The core runs with an empty environment, in its own process group, under the caller's deadline
   (10 s by default). The whole group is killed on timeout or cancellation. Stdout is capped at 64 KiB and stderr at
   4 KiB. Stdout past the cap is rejected even when the kept prefix parses.
-- **Wire format (chronwarden `95f30543`).**
-  - Requests are encoded in canonical field order.
-  - A `finding` or `carried` line has seven tokens: id, role, severity, classification, evidence kind, receipt and
-    check. The check names the protected check that `execution` evidence re-ran. `Encode` requires it exactly with
-    `execution` evidence and writes `-` otherwise.
+- **Wire format (chronwarden `a9c2c858`, the v11 candidate).**
+  - Requests are encoded in canonical field order. A subject carries the claimed subject and the host's own observed
+    repository, target, head, base, merge base and tree (mode `local` is accepted); Chronwarden compares them.
+  - A `finding` or `carried` line has eight tokens, ending in a **mandatory origin** that is never inferred: `review-role`,
+    `person-raised`, `external-reviewer`, `host-gate` or, on carried records only, `carried-lineage`. A seven-token line is
+    refused by the encoder before it reaches the core.
+  - A decision request also carries the compiled policy record (schema, independence, mutation guard, claimed and
+    pinned digest, which Chronwarden recomputes), the producer and reviewer identities, assumptions (free text is
+    percent-encoded here), context gaps, evidence records and human decisions.
 - **Response validation.** Framing, request id, status and exit code must agree. Decisions must be consistent with the
-  core's verdict precedence: a carried id listed as both `blocking` and `contradiction` gives `escalate`. They must
-  also be admitted by the request:
+  core's verdict precedence (a carried id listed as both `blocking` and `contradiction` gives `escalate`; an approve lists no
+  gap). They must also be admitted by the request:
+  - the echoed subject and policy are the ones sent, and the producer and reviewers are ones the request named;
   - missing roles equal required minus completed;
   - only ids that were sent are named;
-  - a carried obligation is dropped only when this head sent execution disproofs that re-ran every protected check
-    named by its carried records, and nothing contests them.
+  - every carried obligation is either still `blocking` or named in a `cleared-obligation` line, and a cleared id was
+    carried and is not also blocking; gaps and human decisions are echoed.
+  Whether a clearance is deserved is Chronwarden's decision. The Go side no longer re-derives it, so the earlier Go copy of
+  the clearance rule (`clears`) is retired with this change.
 
 ## Not done or blocked
 
@@ -94,8 +101,8 @@ Not covered: the host's custody facts are the host's to establish (#44), and no 
 - **No pinned release.** `TestRealBinaryIdentity` computes the digest from the binary it is given. That proves
   compatibility, not provenance. The embedded release pin and updater install step (design slices O2 and O3) replace it.
 - **No production wiring (O5).** No production caller uses `Open`, `CheckSubject` or `Decide`.
-- **Fixtures are candidate fixtures.** `testdata/SOURCE` pins chronwarden `95f30543`
-  (`candidate/hardening-identity`, product tree `157aa021`), which is not an accepted release.
+- **Fixtures are candidate fixtures.** `testdata/SOURCE` pins chronwarden `a9c2c858` (the v11 candidate), which is not an accepted release.
+- **Commands not yet in the client:** `review plan`, `review receipt`, `review independence`, `review select-roles`, `review change-impact`, `review validate-result`, `review report`, `review local`, the refutation and independent-test commands.
 
 ## Verification
 

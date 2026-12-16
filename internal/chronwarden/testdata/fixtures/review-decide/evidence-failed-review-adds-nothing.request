@@ -1,0 +1,28 @@
+chronwarden/1
+request req-1
+repository 123
+target main
+mode standalone
+pull-request 142
+head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+merge-base 9999999999999999999999999999999999999999
+tree cccccccccccccccccccccccccccccccccccccccc
+observed-repository 123
+observed-target main
+observed-head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observed-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+observed-merge-base 9999999999999999999999999999999999999999
+observed-tree cccccccccccccccccccccccccccccccccccccccc
+required-roles code-reviewer
+completed-roles -
+unknown-blocks-at high
+defect-blocks-at medium
+policy-schema 1
+policy-independence -
+policy-mutation-guard off
+policy-sha256 3691444748f2b0409558939a2f0debdb76e02683a17fd4c001c2a58c8aa889be
+pinned-policy-sha256 3691444748f2b0409558939a2f0debdb76e02683a17fd4c001c2a58c8aa889be
+classify api-criterion - export-e2e
+producer producer-app agent owner
+end

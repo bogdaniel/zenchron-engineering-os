@@ -23,7 +23,7 @@ func echo(t *testing.T, output string, code int) *Binary {
 
 func decideWith(t *testing.T, review Review, body string) (Decision, error) {
 	t.Helper()
-	binary := echo(t, "chronwarden/1\nrequest req-1\nstatus accepted\n"+body+"end\n", 0)
+	binary := echo(t, "chronwarden/1\nrequest req-1\nstatus accepted\n"+decisionFor(review, body)+"end\n", 0)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return Decide(ctx, binary, review)
@@ -110,7 +110,7 @@ func TestDecideRejectsVerdictsTheRequestForbids(t *testing.T) {
 	}
 	boundCarried := []Finding{executedFinding("leak", "refutation", "high", "confirmed", "h1", "leak-repro")}
 	reverified := review([]Finding{executedFinding("leak", "independent-test", "high", "disproven", "h2", "leak-repro")}, boundCarried)
-	if got, err := decideWith(t, reverified, "verdict approve\n"); err != nil || got.Verdict != "approve" {
+	if got, err := decideWith(t, reverified, "verdict approve\ncleared-obligation leak leak independent-test leak-repro h2\n"); err != nil || got.Verdict != "approve" {
 		t.Errorf("re-executed disproof: %+v, %v", got, err)
 	}
 }
@@ -119,7 +119,7 @@ func TestDecideRejectsVerdictsTheRequestForbids(t *testing.T) {
 func TestStdoutOverflowIsRejectedEvenWhenThePrefixParses(t *testing.T) {
 	retro := review(nil, nil)
 	retro.Subject = validFixtures()["retrospective-not-approvable"]
-	head, tail := "chronwarden/1\nrequest req-1\nstatus accepted\nverdict comment\n", "end\n"
+	head, tail := "chronwarden/1\nrequest req-1\nstatus accepted\n"+decisionFor(retro, "verdict comment\n"), "end\n"
 	// The request bound admits fewer findings than a full response lists, so
 	// each long id is listed three times, and short assumption-only ids fill the rest.
 	assumptionLine := len("assumption \n")
@@ -146,7 +146,7 @@ func TestStdoutOverflowIsRejectedEvenWhenThePrefixParses(t *testing.T) {
 	}
 	for _, id := range slices.Concat(shared, extra) {
 		body.WriteString("assumption " + id + "\n")
-		retro.Findings = append(retro.Findings, Finding{ID: id, Role: "refutation", Severity: "low", Classification: "external-assumption"})
+		retro.Findings = append(retro.Findings, Finding{ID: id, Role: "refutation", Severity: "low", Classification: "external-assumption", Origin: "review-role"})
 	}
 	exact := head + body.String() + tail
 	if len(exact) != maxResponseBytes {
@@ -172,13 +172,13 @@ func reviewOfSize(t *testing.T, size int) Review {
 		t.Fatal(err)
 	}
 	finding := func(id string) Finding {
-		return Finding{ID: id, Role: "refutation", Severity: "low", Classification: "no-counterexample-found"}
+		return Finding{ID: id, Role: "refutation", Severity: "low", Classification: "no-counterexample-found", Origin: "review-role"}
 	}
-	line, err := finding("f00000").line()
+	tokens, err := finding("f00000").tokens(false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	lineLength := len("finding " + line + "\n")
+	lineLength := len("finding " + strings.Join(tokens, " ") + "\n")
 	count, pad := (size-len(base))/lineLength, (size-len(base))%lineLength
 	for i := range count {
 		sized.Findings = append(sized.Findings, finding(fmt.Sprintf("f%05d", i)))

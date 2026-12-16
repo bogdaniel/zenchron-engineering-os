@@ -5,9 +5,9 @@ package chronwarden
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -60,21 +60,25 @@ func TestRealBinary(t *testing.T) {
 			t.Errorf("%s: got %+v, fixture %+v (%v)", name, got, want, err)
 		}
 	}
-	for name, review := range validReviews() {
+	decided := 0
+	for _, fixture := range decideFixtures(t) {
+		if fixture.review == nil || !strings.Contains(fixture.response, "\nstatus accepted\n") {
+			continue
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		got, err := Decide(ctx, binary, review)
+		got, err := Decide(ctx, binary, *fixture.review)
 		cancel()
 		if err != nil {
-			t.Fatalf("decide %s: %v", name, err)
+			t.Fatalf("decide %s: %v", fixture.name, err)
 		}
-		data, err := os.ReadFile(filepath.Join(decideFixtureDir, name+".response"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		want, err := ParseDecision(data, "req-1")
+		want, err := ParseDecision([]byte(fixture.response), fixture.review.Request)
 		if err != nil || !reflect.DeepEqual(got, want) {
-			t.Errorf("decide %s: got %+v, fixture %+v (%v)", name, got, want, err)
+			t.Errorf("decide %s: got %+v, fixture %+v (%v)", fixture.name, got, want, err)
 		}
+		decided++
+	}
+	if decided < 55 {
+		t.Fatalf("only %d decisions ran against the binary", decided)
 	}
 }
 

@@ -21,13 +21,14 @@ var (
 	c = strings.Repeat("c", 40)
 	d = strings.Repeat("d", 40)
 	e = strings.Repeat("e", 40)
+	f = strings.Repeat("f", 40)
 	n = strings.Repeat("9", 40)
 )
 
 func standalone() Subject {
 	return Subject{Request: "req-1", Repository: "123", Target: "main", Mode: "standalone", PullRequest: 142,
 		Head: a, Base: b, MergeBase: n, Tree: c,
-		ObservedRepository: "123", ObservedTarget: "main", ObservedHead: a, ObservedBase: b}
+		ObservedRepository: "123", ObservedTarget: "main", ObservedHead: a, ObservedBase: b, ObservedMergeBase: n, ObservedTree: c}
 }
 
 // validFixtures are the shared fixtures the Go encoder can produce, keyed by name.
@@ -42,10 +43,15 @@ func validFixtures() map[string]Subject {
 	retargeted.ObservedTarget = "release"
 	stale.ObservedHead, moved.ObservedBase, wrongRepo.ObservedRepository = e, e, "124"
 	abbreviated.Head, zero.PullRequest = "abc1234", 0
+	staleMergeBase, staleTree := standalone(), standalone()
+	staleMergeBase.ObservedMergeBase, staleTree.ObservedTree = f, f
+	local := standalone()
+	local.Repository, local.ObservedRepository, local.Mode, local.PullRequest = "local-"+a, "local-"+a, "local", 0
 	return map[string]Subject{
 		"standalone-accepted": standalone(), "delivery-accepted": delivery, "retrospective-not-approvable": retro,
 		"stale-head": stale, "moved-base": moved, "wrong-repository": wrongRepo, "false-producer": falseProducer,
 		"abbreviated-commit": abbreviated, "zero-pull-request": zero, "retargeted": retargeted,
+		"stale-merge-base": staleMergeBase, "stale-tree": staleTree, "local-accepted": local,
 	}
 }
 

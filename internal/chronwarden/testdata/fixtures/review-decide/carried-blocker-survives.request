@@ -12,10 +12,21 @@ observed-repository 123
 observed-target main
 observed-head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 observed-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+observed-merge-base 9999999999999999999999999999999999999999
+observed-tree cccccccccccccccccccccccccccccccccccccccc
 required-roles code-reviewer,refutation,independent-test
 completed-roles code-reviewer,refutation,independent-test
 unknown-blocks-at high
 defect-blocks-at medium
-finding race code-reviewer low disproven static-proof p -
-carried race refutation critical confirmed execution h1 race-repro
+policy-schema 1
+policy-independence -
+policy-mutation-guard off
+policy-sha256 d4a94ce69bf13855b08688b768c6de35911b1b0debf16700a11338c58f7707d2
+pinned-policy-sha256 d4a94ce69bf13855b08688b768c6de35911b1b0debf16700a11338c58f7707d2
+finding race code-reviewer low disproven static-proof p - review-role
+carried race refutation critical confirmed execution h1 race-repro carried-lineage
+producer producer-app agent owner
+reviewer code-reviewer code-reviewer-app agent -
+reviewer refutation refutation-app agent -
+reviewer independent-test independent-test-app agent -
 end

@@ -12,9 +12,20 @@ observed-repository 123
 observed-target main
 observed-head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 observed-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+observed-merge-base 9999999999999999999999999999999999999999
+observed-tree cccccccccccccccccccccccccccccccccccccccc
 required-roles code-reviewer,refutation,independent-test
 completed-roles code-reviewer,refutation,independent-test
 unknown-blocks-at critical
 defect-blocks-at medium
-carried leak code-reviewer high unverified - - -
+policy-schema 1
+policy-independence -
+policy-mutation-guard off
+policy-sha256 5c47c76fc2fea86887186dfd1b733c98bc91f4f817fee9040f9960272de4880f
+pinned-policy-sha256 5c47c76fc2fea86887186dfd1b733c98bc91f4f817fee9040f9960272de4880f
+carried leak code-reviewer high unverified - - - carried-lineage
+producer producer-app agent owner
+reviewer code-reviewer code-reviewer-app agent -
+reviewer refutation refutation-app agent -
+reviewer independent-test independent-test-app agent -
 end
