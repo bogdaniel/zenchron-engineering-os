@@ -85,8 +85,15 @@ Startup of the new binary refuses an assignment that is half-written.
 
 ## Outstanding (#1023 is not accepted)
 
-- Sending the admitted receipt to Chronwarden's `review receipt` belongs to the OS adapter (#1053) and is not built
-  here.
+- **Chronwarden receipt evaluation is a shadow mapping, not production wiring.** `chronwardenReceiptRequest`
+  (`independent_execution_chronwarden.go`) maps an admitted receipt to Chronwarden's `review receipt` request and
+  `evaluateAdmittedReceipt` runs it through the adapter client. The claimed subject is the receipt's and the observed
+  subject is the host's own run record (`runSubject`), so a receipt for another candidate is Chronwarden's `stale`
+  refusal. The class is mapped only from the host's protected worker class; the outcome is derived from the host-computed
+  counts (failed, executed, none) and Chronwarden judges them, so the older host-derived `outcome` is not sent. Nothing
+  calls it in production: there is no pinned, accepted Chronwarden release to open (adapter O2/O3/O5), and the result has
+  no persisted home or consumer until the obligation owner (#1087) is accepted. Tested with the real binary built from
+  chronwarden `a9c2c858` (`TestAdmittedReceiptsAreClassifiedByTheRealBinary`, tag `chronwarden_integration`).
 - Local execution through the trusted verification runner (this slice covers worker execution).
 - The obligation owner's call into `independent-executions` (#1087 is held).
 - A real two-process run (control plane plus worker) is not in CI; the host and worker halves are tested separately

@@ -97,12 +97,18 @@ func (store *agentRunStore) executionClaim(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+// runSubject is the candidate the host's run record names: the one reading of the repository the host owns, used both to
+// freeze an expectation and, later, as the observed side of Chronwarden's subject comparison.
+func runSubject(run agentRun) verificationSubject {
+	return verificationSubject{Repository: run.Repository, Target: run.BaseBranch, Head: run.CommitSHA,
+		Base: run.BaseCommit, MergeBase: run.BaseCommit, Tree: run.CommitTreeSHA}
+}
+
 // independentExecutionSubject derives the exact candidate from the host's own run record, never from the caller. The
 // run's branch starts at its base commit, so that commit is also the merge base. ponytail: the base commit and tree are
 // what the producing worker reported; the executor re-checks the tree against its checkout before running anything.
 func independentExecutionSubject(run agentRun) (verificationSubject, error) {
-	subject := verificationSubject{Repository: run.Repository, Target: run.BaseBranch, Head: run.CommitSHA,
-		Base: run.BaseCommit, MergeBase: run.BaseCommit, Tree: run.CommitTreeSHA}
+	subject := runSubject(run)
 	finished := slices.ContainsFunc(run.AttemptLog, func(attempt agentRunAttempt) bool {
 		return attempt.Attempt == run.Attempts && attempt.FinishedAt != nil && attempt.CommitSHA == run.CommitSHA
 	})
