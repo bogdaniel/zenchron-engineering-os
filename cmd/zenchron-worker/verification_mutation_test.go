@@ -17,9 +17,11 @@ import (
 const (
 	guardBase = "package auth\n\nfunc Allow(n int) bool {\n\treturn true\n}\n"
 	// guardCandidate adds one if guard, on line 4.
-	guardCandidate = "package auth\n\nfunc Allow(n int) bool {\n\tif n > 10 {\n\t\treturn false\n\t}\n\treturn true\n}\n"
-	assertingTest  = "package auth\n\nimport \"testing\"\n\nfunc TestAllow(t *testing.T) {\n\tif Allow(11) {\n\t\tt.Fatal(\"allowed 11\")\n\t}\n}\n"
-	vacuousTest    = "package auth\n\nimport \"testing\"\n\nfunc TestAllow(t *testing.T) {\n\t_ = Allow(11)\n}\n"
+	guardCandidate          = "package auth\n\nfunc Allow(n int) bool {\n\tif n > 10 {\n\t\treturn false\n\t}\n\treturn true\n}\n"
+	multilineGuardBase      = "package auth\n\nfunc Allow(n int) bool {\n\tif n > 10 &&\n\t\tn < 20 {\n\t\treturn false\n\t}\n\treturn true\n}\n"
+	multilineGuardCandidate = "package auth\n\nfunc Allow(n int) bool {\n\tif n > 10 &&\n\t\tn < 30 {\n\t\treturn false\n\t}\n\treturn true\n}\n"
+	assertingTest           = "package auth\n\nimport \"testing\"\n\nfunc TestAllow(t *testing.T) {\n\tif Allow(11) {\n\t\tt.Fatal(\"allowed 11\")\n\t}\n}\n"
+	vacuousTest             = "package auth\n\nimport \"testing\"\n\nfunc TestAllow(t *testing.T) {\n\t_ = Allow(11)\n}\n"
 )
 
 var goTest = [][]string{{"go", "test", "-count=1", "./..."}}
@@ -33,18 +35,22 @@ type guardFixture struct {
 
 // newGuardFixture commits the base files on main and the candidate files on the run branch, in a run worktree.
 func newGuardFixture(t *testing.T, candidate map[string]string) *guardFixture {
+	return newGuardFixtureWithBase(t, guardBase, candidate)
+}
+
+func newGuardFixtureWithBase(t *testing.T, baseSource string, candidate map[string]string) *guardFixture {
 	t.Helper()
-	base, err := filepath.EvalSymlinks(t.TempDir())
+	temp, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkout, worktree := filepath.Join(base, "checkout"), filepath.Join(base, "worktrees", verificationRunID)
+	checkout, worktree := filepath.Join(temp, "checkout"), filepath.Join(temp, "worktrees", verificationRunID)
 	for _, directory := range []string{checkout, filepath.Dir(worktree)} {
 		if err := os.MkdirAll(directory, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	writeFiles(t, checkout, map[string]string{"go.mod": "module probe\n\ngo 1.22\n", "auth/limit.go": guardBase})
+	writeFiles(t, checkout, map[string]string{"go.mod": "module probe\n\ngo 1.22\n", "auth/limit.go": baseSource})
 	runGit(t, checkout, "init", "-q", "-b", "main")
 	runGit(t, checkout, "config", "user.name", "Zenchron Test")
 	runGit(t, checkout, "config", "user.email", "zenchron-test@example.invalid")
@@ -123,6 +129,19 @@ func TestMutationGuardKillsInvertedGuard(t *testing.T) {
 		t.Fatalf("risk verification = %+v, want the security domain and mutants %v", risk, want)
 	}
 	fixture.requireRestored(t)
+}
+
+func TestMutationGuardSelectsChangedContinuationOfMultilineGuard(t *testing.T) {
+	fixture := newGuardFixtureWithBase(t, multilineGuardBase, map[string]string{
+		"auth/limit.go": multilineGuardCandidate,
+	})
+	guard := newMutationGuard(context.Background(), fixture.workspace.path, workerapi.MutationGuardAdvisory, "main",
+		fixture.commit)
+	sites, rewritten, err := guard.sites(context.Background(), fixture.workspace.path)
+	if err != nil || rewritten != "" || len(sites) != 1 || sites[0].line != 4 {
+		t.Fatalf("mutation sites = %+v, rewritten %q, %v; want the condition at line 4 for its changed line 5",
+			sites, rewritten, err)
+	}
 }
 
 func TestMutationGuardDetectsVacuousTest(t *testing.T) {
