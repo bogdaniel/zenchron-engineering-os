@@ -1,0 +1,35 @@
+chronwarden/1
+request eval-degenerate-undetermined
+status accepted
+corpus-id pub-dev
+corpus-version dev-1
+label-schema 1
+reviewer fake-reviewer
+kind fake
+measured no
+subjects 2
+defective 1
+clean 1
+observed-completed 1
+observed-failed 1
+observed-cancelled 0
+observed-timed-out 0
+observed-no-progress 0
+observed-inconclusive 0
+observed-missing 0
+true-positives 0
+false-negatives 0
+false-positives 0
+true-negatives 1
+blocked-without-locating-defect 0
+rate precision 0 0 unknown unknown unknown
+rate recall 0 0 unknown unknown unknown
+rate recall-all-subjects 0 1 0 0 793451
+rate false-positive-rate 0 1 0 0 793451
+rate false-positive-rate-all-subjects 0 1 0 0 793451
+always-pass no
+always-block no
+note fake reviewer outputs: exercises the scorer, not a measurement of any reviewer
+note s1 Failed (sandbox crashed before review): left out of completed-only rates, counted against the reviewer in all-subject rates
+note degeneracy undetermined: no completed clean or no completed defective subject
+end

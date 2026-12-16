@@ -6,3 +6,8 @@ status candidate (chronwarden candidate/hardening-identity head), not yet accept
 # Refresh from an adjacent clone:
 #   rm -r internal/chronwarden/testdata/fixtures
 #   git -C ../chronwarden archive <commit> fixtures | tar -x -C internal/chronwarden/testdata
+
+# evaluation-score and evaluation-held-out (#43, #44) are from a later candidate than the rest:
+repository bogdaniel/chronwarden
+commit a9c2c8585edbaf24c5e7baa93dd29d57fe196aa2
+status candidate (chronwarden feat/43-evaluation-status-line, draft PR #139), not yet accepted

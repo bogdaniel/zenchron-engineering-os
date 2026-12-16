@@ -1,0 +1,13 @@
+chronwarden/1
+request eval-critical-severity
+corpus-id pub-dev
+corpus-version dev-1
+label-schema 1
+reviewer fake-reviewer
+kind fake
+source dev-fixture
+subject s1 task-a lib/a.rs
+subject s2 task-b lib/b.rs
+label s1 defective critical lib/a.rs -
+label s2 clean - - -
+end

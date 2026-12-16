@@ -1,0 +1,36 @@
+chronwarden/1
+request eval-missing-results
+status accepted
+corpus-id pub-dev
+corpus-version dev-1
+label-schema 1
+reviewer fake-reviewer
+kind fake
+measured no
+subjects 2
+defective 1
+clean 1
+observed-completed 1
+observed-failed 0
+observed-cancelled 0
+observed-timed-out 0
+observed-no-progress 0
+observed-inconclusive 0
+observed-missing 1
+true-positives 1
+false-negatives 0
+false-positives 0
+true-negatives 0
+blocked-without-locating-defect 0
+rate precision 1 1 1000000 206549 1000000
+rate recall 1 1 1000000 206549 1000000
+rate recall-all-subjects 1 1 1000000 206549 1000000
+rate false-positive-rate 0 0 unknown unknown unknown
+rate false-positive-rate-all-subjects 1 1 1000000 206549 1000000
+rate recall-high 1 1 1000000 206549 1000000
+always-pass no
+always-block no
+note fake reviewer outputs: exercises the scorer, not a measurement of any reviewer
+note s2 Missing (no observation): left out of completed-only rates, counted against the reviewer in all-subject rates
+note degeneracy undetermined: no completed clean or no completed defective subject
+end
