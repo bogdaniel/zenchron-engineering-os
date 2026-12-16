@@ -29,6 +29,7 @@ export const agentRunSchema = z.object({
   pull_request_enabled: z.boolean().optional().default(false), pull_request_url: z.string().optional(),
   pull_request_number: z.number().optional(), pull_request_error: z.string().optional(),
   can_request_changes: z.boolean().optional().default(false),
+  can_request_attempt_remediation: z.boolean().optional().default(false),
   cancel_requested: z.boolean().optional().default(false),
   review_comments: z.array(z.object({ body: z.string(), request_changes: z.boolean(), created_at: z.string(),
     feedback_type: z.enum(['attempt-diagnostic', 'attempt-remediation']).optional() })).optional().default([]),

@@ -61,17 +61,18 @@ export function LocalBranchActions({ run, onCommented, review }: {
   const queryClient = useQueryClient();
   const [comment, setComment] = useState('');
   const latestAttempt = (run?.attempt_log ?? []).at(-1);
+  const hasAttemptBaseline = Boolean(latestAttempt?.source_baseline);
   const attemptFeedback = Boolean(run?.status === 'failed' && latestAttempt?.attempt === run.attempts &&
     latestAttempt.status === 'failed' && latestAttempt.finished_at && latestAttempt.execution_id &&
-    !latestAttempt.result_commit_sha);
-  const canComment = Boolean(run && (attemptFeedback ||
+    hasAttemptBaseline && !latestAttempt.result_commit_sha);
+  const canComment = Boolean(run && (attemptFeedback || run.commit_sha &&
     ['succeeded', 'failed', 'cancelled'].includes(run.status) && run.diff_available));
   const { reviewed, current } = review;
   // #1107: feedback is sent only for the candidate that was viewed; a later attempt replacing the diff blocks it.
   const bound = reviewed !== undefined && current !== undefined && reviewed.head === current.head
     && reviewed.attempt === current.attempt;
-  const candidateMoved = reviewed !== undefined && current !== undefined && !bound;
-  const feedbackBound = attemptFeedback && !run?.diff_available || bound;
+  const candidateMoved = !attemptFeedback && reviewed !== undefined && current !== undefined && !bound;
+  const feedbackBound = attemptFeedback || bound;
   const reviewAction = useMutation({
     mutationFn: ({ action, body }: { action: 'comments' | 'request-changes'; body: string }) => {
       const attempt = run!.attempt_log?.at(-1);
@@ -105,9 +106,14 @@ export function LocalBranchActions({ run, onCommented, review }: {
         classNames={composerClasses}
       />
       {attemptFeedback && !run?.diff_available && <span className="reviews-action-hint">Feedback is bound to this failed attempt, worker execution, and source baseline.</span>}
-      {run && canComment && !run.can_request_changes && (
+      {run && canComment && !attemptFeedback && !run.can_request_changes && (
         <span className="reviews-action-hint">
           Request changes requires an online worker with the profile's coding CLI ready, code-write permission, and a remaining attempt.
+        </span>
+      )}
+      {attemptFeedback && run && !run.can_request_attempt_remediation && (
+        <span className="reviews-action-hint">
+          Attempt remediation requires an online worker with the profile's coding CLI ready, code-write permission, and a remaining attempt.
         </span>
       )}
       {canComment && run?.diff_available && !reviewed && (
@@ -132,7 +138,8 @@ export function LocalBranchActions({ run, onCommented, review }: {
         <Button
           className="reviews-compact-action"
           variant="glow"
-          disabled={!run?.can_request_changes || !comment.trim() || reviewAction.isPending || !feedbackBound}
+          disabled={!(attemptFeedback ? run?.can_request_attempt_remediation : run?.can_request_changes) ||
+            !comment.trim() || reviewAction.isPending || !feedbackBound}
           onClick={() => reviewAction.mutate({ action: 'request-changes', body: comment.trim() })}
         >Request changes</Button>
       </div>

@@ -41,7 +41,7 @@ flowchart LR
     Live -->|"GET /api/v1/projects/{id}/issues"| API
     Page -->|"GET /api/v1/projects/{id}/pull-requests/{number}/diff · inspected head SHA"| API
     Page -->|"GET /api/v1/agent-runs/{id}/diff · diff with its commit_sha and diff_attempt"| API
-    Shell["main.tsx"] -->|"GET /api/v1/projects, /api/v1/agent-runs"| API
+    Shell["main.tsx"] -->|"GET /api/v1/projects, /api/v1/agent-runs · candidate and attempt-remediation capabilities"| API
     Shell -->|projects, runs| Page
     Live -->|"POST /api/v1/projects/{id}/pull-requests/{number}/reviews"| API
     Live -->|"POST /api/v1/projects/{id}/pull-requests/{number}/merge · inspected head SHA"| API
@@ -119,19 +119,24 @@ Live only:
   A hidden selected item never falls through to the first visible row, so writes cannot silently target a different item.
 - **Local branch.** Agent runs in an AG Grid. The detail shows the run's diff in read-only Monaco with its commit, the
   128 KiB truncation notice, and the pull-request link or publication state; counts come from the loaded diff and are
-  lower bounds when it is truncated. Each run stores up to ten comments of 1,000 bytes. Comments and request-changes
-  are available on terminal runs with diffs; the latter requires an online worker with the profile's coding CLI ready, `code.write`
-  permission and a remaining attempt. "Cancel run" is enabled while the run is queued or running. The Evidence tab
+  lower bounds when it is truncated. Each run stores up to ten comments of 1,000 bytes. Candidate comments and
+  request-changes require a committed run candidate with an available diff; request-changes also requires an online
+  worker with the profile's coding CLI ready, `code.write` permission and a remaining attempt. A failed commitless
+  attempt can receive typed diagnostic feedback without a diff when its run, attempt, execution and source-baseline
+  identities are present. Typed remediation has its own capability and may queue a retry, but it never sets the
+  candidate `can_request_changes` state. "Cancel run" is enabled while the run is queued or running. The Evidence tab
   shows `RunEvidence` ([Issue to pull request](issue-to-pull-request.md)).
-- **Run reviews are bound to the viewed candidate (#1107).** The run diff response names its candidate: the run's
-  `commit_sha` (empty before the run committed) and the `diff_attempt` it shows. The first candidate shown on Code
-  changes is recorded for the selected run, and comments and change requests send it as `commit_sha` and
-  `diff_attempt`. The control plane admits the feedback only while both still equal the run's commit and diff attempt;
-  the attempt is part of the key because an attempt can replace the diff without committing. A request without them,
-  or with a malformed commit, is refused with 400 and a reload message; a moved candidate is refused with 409, and
-  nothing is stored or requeued. When a later attempt replaces the viewed diff, both actions are disabled behind an
-  alert naming both candidates, and "I reviewed the current candidate" is offered while that diff is on Code changes.
-  A run opened on another tab, such as from a run link, asks the reviewer to open Code changes first.
+- **Candidate reviews and attempt feedback have separate bindings (#1107, #1109).** Candidate review sends the
+  committed run head and `diff_attempt` viewed on Code changes. The control plane admits it only while both still equal
+  the run's committed head and current diff attempt. A missing or malformed candidate is refused; a moved candidate
+  returns 409 without storing or requeueing. Uncommitted attempts cannot use candidate review, even when a partial diff
+  is available. Failed commitless attempts instead use typed diagnostic or remediation feedback bound to immutable
+  run ID, attempt, execution ID and source baseline; this path can work without a diff. The separate
+  `can_request_attempt_remediation` capability controls only whether remediation can queue a retry. Attempt feedback
+  never sets candidate `request_changes`, grants approval or clears findings. Missing source baseline is refused. When
+  a later committed attempt replaces the viewed diff, candidate actions are disabled behind an alert naming both
+  candidates, and "I reviewed the current candidate" is offered while that diff is on Code changes. A run opened on
+  another tab, such as from a run link, asks the reviewer to open Code changes first.
 - **Governed merge.** The diff request is bound to the selected full head SHA and rechecks the SHA around the diff
   fetch. Merge stays disabled until that exact revision is displayed, then sends the inspected SHA. The control plane
   requires a trusted human approval and successful CI evidence for that SHA from a check run or commit status, rejects
@@ -170,13 +175,14 @@ Mock only:
   the Unified minimap, coloured change rows, Split view, the phone layout, and no API traffic beyond the session check.
 - `cd dashboard && npm run test:e2e -- e2e/home.spec.ts --grep 'Reviews'`: the approved frame geometry, the
   not-connected state, local branch diffs and statistics, comments, request-changes, disabled merge, and resizing.
-- `cd dashboard && npm run test:e2e -- e2e/run-review-candidate.spec.ts`: a run review sends the viewed attempt's
-  commit and attempt; a later attempt replacing the diff blocks both actions with the alert until the current candidate
-  is accepted, at 1672×941 and 390×844 without horizontal overflow; a run opened from a link asks for Code changes.
-- `go test ./cmd/zenchron -run TestRunReview`: feedback for C1 after the run moved to C2, or to a later uncommitted
-  attempt, is 409 with no comment and no requeue; the current candidate (and a commit-less run at its attempt) is
-  admitted; a missing or malformed candidate is 400 with a reload message. Typed feedback for a failed commitless
-  attempt records its run, attempt, worker execution, and source baseline; stale attempt provenance is rejected.
+- `cd dashboard && npm run test:e2e -- e2e/run-review-candidate.spec.ts`: candidate review sends the viewed committed
+  head and attempt; a later attempt replacing the diff blocks both candidate actions until the current candidate is
+  accepted, at 1672×941 and 390×844 without horizontal overflow; a failed commitless attempt can send typed
+  remediation without a diff when provenance is complete, while missing source baseline disables feedback.
+- `go test ./cmd/zenchron -run 'TestRunReview|TestCommitlessAttemptFeedbackIsTypedAndAttemptBound|TestAttemptRemediationHistoryMigratesOffCandidateRequestFlag' -count=1`:
+  candidate review on a commitless attempt is rejected; missing source baseline is rejected; typed feedback keeps run,
+  attempt, execution and baseline provenance; attempt A cannot be admitted as attempt B; remediation remains separate
+  from candidate `request_changes` and capability state.
 - `cd dashboard && npm run test:e2e -- e2e/keyboard-selection.spec.ts`: local branch rows open from keyboard focus.
 - `cd dashboard && npm run test:e2e -- e2e/z_run_evidence.spec.ts e2e/z_agents.spec.ts`: run evidence at desktop and
   phone size, review import, publish retry, and request changes, cancel, and evidence against a real worker.
