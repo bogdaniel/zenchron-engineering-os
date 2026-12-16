@@ -132,12 +132,14 @@ selected pull request's diff for the listed head is shown on the Code changes ta
 tab does not count) and sends that head, never the latest listed one. The binding belongs to the pull request, not the
 draft: clearing and retyping a draft keeps it, and selecting another pull request starts with none. With no inspected
 head, both review buttons are disabled and an alert says no diff for the current head was inspected; opening Code
-changes once the diff loads records it. If a background refresh later moves the head, including a newer diff replacing
-the viewed one in place, the buttons stay disabled and an alert names both heads; the draft is kept, and only the
-explicit "I reviewed the current head" action re-binds it, which is available only once the current head's diff has
-loaded. The same per-pull-request inspection binding gates Merge on the Reviews summary
-([Review workspace](review-workspace.md)); acknowledging the current head in either place re-binds both, including a
-draft written against the earlier head. The dashboard refreshes the pull-request list after each submission or
+changes once the diff loads records it. An existing unbound draft stays unbound until the explicit "I reviewed the
+current head" action confirms that inspected head. If a background refresh later moves the head, including a newer diff
+replacing the viewed one in place, the buttons stay disabled and an alert names both heads; the draft is kept, and only
+the explicit "I reviewed the current head" action re-binds it, which is available only after the current head's diff
+has been shown on Code changes. A diff that loads while another detail tab is selected is not a fresh inspection. The
+separate inspection binding gates Merge on the Reviews summary
+([Review workspace](review-workspace.md)); acknowledging a head for merge changes only that merge binding and never
+re-binds a review draft. The dashboard refreshes the pull-request list after each submission or
 refusal. The Reviews queue search filters the loaded list by item number, title, author, or pull-request source
 branch without another provider request.
 

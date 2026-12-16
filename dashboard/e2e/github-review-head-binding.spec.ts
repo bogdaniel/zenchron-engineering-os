@@ -87,7 +87,11 @@ test('a review drafted on one head is never published against a newer head', asy
   await expect(reviewInput).toHaveValue('Written against the first head.');
   expect(server.submittedReviews, 'nothing is published while the draft belongs to another head').toEqual([]);
 
-  // Re-reviewing is explicit: the operator confirms the current head, and only then can the draft be sent for it.
+  await detailSection(page, 'Code changes').click();
+  await expect(summaryAcknowledge(page)).toBeEnabled();
+  await expect(inspectedHeadLabel(page)).toHaveText(short(firstHead));
+  await detailSection(page, 'Conversations').click();
+  // Re-reviewing is explicit: the operator views the current diff, then confirms it in the composer.
   await composer.getByRole('button', { name: 'I reviewed the current head' }).click();
   await expect(composer.getByRole('alert')).toHaveCount(0);
   await composer.getByRole('button', { name: 'Request changes' }).click();
@@ -164,8 +168,14 @@ test('a review is blocked until the current head diff is viewed, even after it l
 
   await detailSection(page, 'Code changes').click();
   await detailSection(page, 'Conversations').click();
-  await expect(composer.getByRole('alert')).toHaveCount(0);
+  await expect(composer.getByRole('alert')).toHaveText(`No diff for the current head ${short(firstHead)} was inspected before ` +
+    'this review was started. Review the current changes before submitting.');
   await expect(reviewInput).toHaveValue('Written without reading the diff.');
+  await expect(composer.getByRole('button', { name: 'I reviewed the current head' })).toBeEnabled();
+  await expect(composer.getByRole('button', { name: 'Comment', exact: true })).toBeDisabled();
+  expect(server.submittedReviews, 'viewing the diff alone does not bind the existing draft').toEqual([]);
+  await composer.getByRole('button', { name: 'I reviewed the current head' }).click();
+  await expect(composer.getByRole('alert')).toHaveCount(0);
   await composer.getByRole('button', { name: 'Comment', exact: true }).click();
   await expect(composer.getByRole('status')).toBeVisible();
   expect(server.submittedReviews).toEqual([
@@ -233,22 +243,31 @@ test('merge is disabled when the diff loaded only behind another tab', async ({ 
 
 test('a viewed head replaced by a newer head blocks merge until acknowledged, then merges the newer head', async ({ page }) => {
   await page.setViewportSize({ width: 1672, height: 941 });
-  const server = await servePullRequest(page);
+  let newerDiffLoaded = false;
+  const server = await servePullRequest(page, async (route, requestedHead) => {
+    await serveRequestedHead(route, requestedHead);
+    if (requestedHead === newerHead) newerDiffLoaded = true;
+  });
   await page.goto('/?mode=live#reviews');
   await expect(inspectedHeadLabel(page)).toHaveText(short(firstHead));
   await expect(mergeButton(page)).toBeEnabled();
   await detailSection(page, 'Conversations').click();
   const reviewInput = page.getByLabel('GitHub pull request review');
   await reviewInput.fill('Written against the first head.');
-  await detailSection(page, 'Code changes').click();
 
   await moveListedHead(page, server, newerHead);
+  await expect.poll(() => newerDiffLoaded).toBe(true);
   const summaryAlert = page.locator('.reviews-summary').getByRole('alert');
   await expect(summaryAlert).toHaveText(`The pull request head moved from ${short(firstHead)} to ${short(newerHead)} after it ` +
     'was inspected. Review the current changes before merging.');
-  await expect(summaryAcknowledge(page)).toBeEnabled();
+  await expect(summaryAcknowledge(page)).toBeDisabled();
   await expect(mergeButton(page)).toBeDisabled();
   await expect(inspectedHeadLabel(page)).toHaveText(short(firstHead));
+  const composer = page.locator('.reviews-github-composer');
+  await expect(composer.getByRole('alert')).toHaveText(movedNotice);
+  await expect(composer.getByRole('button', { name: 'I reviewed the current head' })).toBeDisabled();
+  await expect(composer.getByRole('button', { name: 'Comment', exact: true })).toBeDisabled();
+  expect(server.submittedReviews, 'a hidden H2 diff cannot rebind the H1 review draft').toEqual([]);
   await mergeButton(page).click({ force: true });
   expect(server.mergeRequests, 'a head replaced after inspection is never merged').toEqual([]);
   await page.screenshot({ path: test.info().outputPath('merge-stale-head-desktop.png') });
@@ -258,12 +277,15 @@ test('a viewed head replaced by a newer head blocks merge until acknowledged, th
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.setViewportSize({ width: 1672, height: 941 });
 
+  await detailSection(page, 'Code changes').click();
+  await expect(summaryAcknowledge(page)).toBeEnabled();
+  await expect(inspectedHeadLabel(page)).toHaveText(short(firstHead));
+
   // The merge acknowledgement must not rebind the H1 review draft to H2.
   await summaryAcknowledge(page).click();
   await expect(summaryAlert).toHaveCount(0);
   await expect(inspectedHeadLabel(page)).toHaveText(short(newerHead));
   await detailSection(page, 'Conversations').click();
-  const composer = page.locator('.reviews-github-composer');
   await expect(composer.getByRole('alert')).toHaveText(movedNotice);
   await expect(composer.getByRole('button', { name: 'Comment', exact: true })).toBeDisabled();
   await composer.getByRole('button', { name: 'Comment', exact: true }).click({ force: true });
