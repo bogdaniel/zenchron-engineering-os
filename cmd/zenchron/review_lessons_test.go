@@ -147,12 +147,22 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 	review := agentRun{GraphID: current, UnitKey: "check"}
 	graph := harness.graph()
 	const privateDetails = "creator-only objective details"
+	const privateGuidance = "creator-only workflow guidance"
 	policy := &accessFile{Users: map[string][]string{"bob": {graph.Repository}}}
 	graphs.objectives.mu.Lock()
 	item := graphs.objectives.items[graph.ObjectiveID]
 	item.Description = privateDetails
+	item.AdmittedRun = "creator-only-admitted-run"
 	graphs.objectives.items[graph.ObjectiveID] = item
 	graphs.objectives.mu.Unlock()
+	graphs.mu.Lock()
+	plan := &graphs.plans[graph.ObjectiveID][graph.PlanRevision-1]
+	plan.RequirementContext = privateDetails
+	plan.ProductContext = privateDetails
+	plan.WorkflowGuidance = privateGuidance
+	plan.RecommendedStrategy = "creator-only strategy"
+	plan.RecommendedStrategyReason = privateGuidance
+	graphs.mu.Unlock()
 	reviewer := func(enforced bool) string {
 		text, _, err := graphs.runContext(review, requestAccess{enforced: enforced, policy: policy})
 		if err != nil {
@@ -171,7 +181,8 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 	repository := harness.graph().Repository
 	graphs.mu.Lock()
 	graphs.plans[strings.Repeat("c", 32)] = []objectivePlan{{PlannerRunID: "planner-run", Repository: repository,
-		CreatedBy: "bob", RequirementContext: privateDetails}}
+		CreatedBy: "bob", RequirementContext: privateDetails, ProductContext: privateDetails,
+		WorkflowGuidance: privateGuidance, RecommendedStrategy: "creator-only strategy", RecommendedStrategyReason: privateGuidance}}
 	graphs.mu.Unlock()
 	planning := func(enforced bool) string {
 		text, _, err := graphs.runContext(agentRun{ID: "planner-run", Repository: repository}, requestAccess{enforced: enforced, policy: policy})
@@ -194,12 +205,19 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 	if context := reviewer(true); !strings.Contains(context, "review_findings") {
 		t.Fatalf("a proposer who may see the objective lost its lesson under the policy:\n%s", context)
 	}
+	if context := reviewer(true); !strings.Contains(context, privateDetails) {
+		t.Fatalf("an authorized creator lost objective details:\n%s", context)
+	}
+	if context := planning(true); !strings.Contains(context, privateGuidance) {
+		t.Fatalf("an authorized creator lost workflow guidance:\n%s", context)
+	}
 	policy.Users["bob"] = nil
 	if context := reviewer(true); strings.Contains(context, privateDetails) || strings.Contains(context, "review_findings") {
 		t.Fatalf("revoked proposer retained private objective context or lessons:\n%s", context)
 	}
-	if context := planning(true); strings.Contains(context, privateDetails) {
-		t.Fatalf("revoked proposer retained private objective requirements:\n%s", context)
+	if context := planning(true); strings.Contains(context, privateDetails) || strings.Contains(context, privateGuidance) ||
+		strings.Contains(context, "creator-only strategy") || strings.Contains(context, "creator-only-admitted-run") {
+		t.Fatalf("revoked proposer retained private objective/plan context:\n%s", context)
 	}
 }
 

@@ -93,7 +93,7 @@ func (store *workGraphStore) runContext(run agentRun, access requestAccess) (str
 	canReadPlan := !access.enforced || proposer != nil
 	assignment := fmt.Sprintf("\n\nYou execute one responsibility (%q) of a larger objective that Zenchron coordinates "+
 		"across several agents. Stay inside this responsibility.\n\nObjective: %s\n", unit.Key, graph.ObjectiveTitle)
-	if objective.Description != "" && !policy.withholds(contextObjectiveDescription) && (unit.Kind != unitReview || canReadPlan) {
+	if objective.Description != "" && !policy.withholds(contextObjectiveDescription) && canReadPlan {
 		assignment += objective.Description + "\n"
 	}
 	sections := []contextSection{{name: "assignment", source: "objective " + shortCommit(graph.ObjectiveID), revision: planRevision,
@@ -108,10 +108,10 @@ func (store *workGraphStore) runContext(run agentRun, access requestAccess) (str
 	if plan != nil {
 		revision := planRevision + " (" + shortCommit(plan.Hash) + ")"
 		var product, requirements strings.Builder
-		if !policy.withholds(contextProductContext) && (unit.Kind != unitReview || canReadPlan) {
+		if canReadPlan && !policy.withholds(contextProductContext) {
 			writeProductContext(&product, plan.ProductContext)
 		}
-		if unit.Kind != unitReview || canReadPlan {
+		if canReadPlan {
 			writeRequirementContext(&requirements, plan.RequirementContext)
 		}
 		if unit.Kind == unitReview && canReadPlan && len(unit.DependsOn) > 0 && graph.unit(unit.DependsOn[0]) != nil && graph.unit(unit.DependsOn[0]).Kind == unitIntegrate &&
@@ -351,20 +351,20 @@ func (store *workGraphStore) plannerContext(runID, repository string, access req
 			if canReadPlan {
 				writeRequirementContext(&context, plan.RequirementContext)
 			}
-			if objective.AdmittedRun != "" {
+			if canReadPlan && objective.AdmittedRun != "" {
 				// #723: finished work is admitted for review and remediation, not regenerated.
 				fmt.Fprintf(&context, "\nAdmitted candidate: run %s already implements this item. Give exactly one produce unit "+
 					"\"from_run\": %q; it continues that commit and changes only what review findings and the acceptance "+
 					"criteria require. Plan independent review of it as for any candidate.\n", objective.AdmittedRun, objective.AdmittedRun)
 			}
-			if plan.WorkflowGuidance != "" {
+			if canReadPlan && plan.WorkflowGuidance != "" {
 				context.WriteString("\n\n" + plan.WorkflowGuidance + "\n")
 			}
 			// Graph lock, then run lock: the existing order.
 			if proposerAccess, known := lessonProposer(plan, access); known {
 				writePlanningLessons(&context, store.repositoryLessonsLocked(proposerAccess, repository, time.Now().UTC()))
 			}
-			if plan.RecommendedStrategy != "" {
+			if canReadPlan && plan.RecommendedStrategy != "" {
 				fmt.Fprintf(&context, "\nRecommended team shape: %s (%s). A larger shape needs \"shape_reason\" stating which "+
 					"responsibilities are independent and why; without it the plan is refused.\n", plan.RecommendedStrategy,
 					plan.RecommendedStrategyReason)
