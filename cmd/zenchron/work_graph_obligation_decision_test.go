@@ -104,3 +104,27 @@ func TestVerdictClearsOnlyTheLineagesAnAcceptedDecisionClears(t *testing.T) {
 		t.Fatalf("a refused decision cleared %+v with reason %q", refused.Cleared, refused.Reason)
 	}
 }
+
+// clearedRecord-based clearance: only the named lineage clears, and a contested or contradicted one stays open (#1087).
+func TestDecisionClearsOnlyTheNamedLineageAndContestedOnesStayOpen(t *testing.T) {
+	graph := obligationMapGraph(
+		graphMessage{ID: "f-1", Type: messageFinding, From: "check", To: []string{"api"}, Commit: commit(4)},
+		graphMessage{ID: "f-2", Type: messageFinding, From: "check", To: []string{"api"}, Commit: commit(4)},
+		graphMessage{ID: "f-3", Type: messageFinding, From: "check", To: []string{"api"}, Commit: commit(4)},
+	)
+	graph.obligation = verdictOf(commit(5), []string{"f-1", "f-2", "f-3"}, chronwarden.Decision{Status: "accepted",
+		Verdict: "escalate", Blocking: []string{"f-2", "f-3"}, Contradictions: []string{"f-3"},
+		Records: []chronwarden.Record{clearedRecord("f-1"), clearedRecord("f-3")}})
+	problem := graph.findingObligationProblem(commit(5))
+	if !strings.HasPrefix(problem, "Finding obligations f-2, f-3 stay open") {
+		t.Fatalf("problem = %q, want only f-2 and the contested f-3 open", problem)
+	}
+	if problem := graph.findingObligationProblem(commit(6)); !strings.Contains(problem, "f-1, f-2, f-3") {
+		t.Fatalf("a decision on another candidate cleared obligations: %q", problem)
+	}
+	graph.Messages = append(graph.Messages, graphMessage{ID: "f-4", Type: messageFinding, From: "operator", To: []string{"api"},
+		Commit: commit(5)})
+	if problem := graph.findingObligationProblem(commit(5)); !strings.Contains(problem, "f-1, f-2, f-3, f-4") {
+		t.Fatalf("an obligation raised after the decision was not held open: %q", problem)
+	}
+}
