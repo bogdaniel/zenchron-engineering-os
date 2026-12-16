@@ -165,15 +165,17 @@ func TestMergeRefusesUntilEveryPrerequisiteIsMerged(t *testing.T) {
 			harness, run, _ := publishedCandidate(t, false)
 			repository := ""
 			number := 0
-			if test.published {
+			if test.published || test.delivered {
 				repository, number = "acme/storefront", 31
 			}
 			seedPrerequisite(t, harness, prerequisiteID, "Schema", test.status, "", repository, number)
 			if test.delivered {
 				objectives := harness.store.graphs.objectives
+				graphID, runID := strings.Repeat(prerequisiteID[31:], 31)+"1", strings.Repeat(prerequisiteID[31:], 31)+"2"
 				objectives.mu.Lock()
 				item := objectives.items[prerequisiteID]
-				item.Delivery = &objectiveDelivery{PullRequestURL: "https://github.com/acme/storefront/pull/30", MergeCommit: commit(3)}
+				item.Delivery = &objectiveDelivery{RunID: runID, GraphID: graphID,
+					PullRequestURL: "https://github.com/acme/storefront/pull/30", MergeCommit: commit(3)}
 				objectives.items[prerequisiteID] = item
 				objectives.mu.Unlock()
 			}
@@ -253,26 +255,27 @@ func TestMergeWaitsForTheDependenciesOfAncestors(t *testing.T) {
 	}
 }
 
-// #1043: a stack A <- B <- C merges in order: C waits for B's pull request, and an unrelated pull request is unaffected.
+// #1043: a stack A <- B <- C merges in order, waiting for both A's and B's pull requests.
 func TestStackedPullRequestsMergeInOrder(t *testing.T) {
 	harness, run, _ := publishedCandidate(t, false)
 	middle := "0000000000000000000000000000000e"
 	seedPrerequisite(t, harness, middle, "Middle", "in_progress", "", "acme/platform", 31)
-	seedPrerequisite(t, harness, prerequisiteID, "Bottom", "in_progress", middle, "acme/platform", 32)
+	seedPrerequisite(t, harness, prerequisiteID, "Bottom", "completed", middle, "acme/platform", 32)
 	pulls := map[string]string{"/repos/acme/platform/pulls/31": "open", "/repos/acme/platform/pulls/32": "open"}
 	provider := &prerequisiteGitHub{base: "main", pulls: pulls}
 	for step, want := range []struct {
-		middleStatus, middlePull string
-		code                     int
-		reason                   string
+		middleStatus, middlePull, bottomPull string
+		code                                 int
+		reason                               string
 	}{
-		{"in_progress", "open", http.StatusConflict, `prerequisite "Middle" is not completed`},
-		{"completed", "open", http.StatusConflict, "pull request #31 is not merged"},
-		{"completed", "merged-side", http.StatusConflict, "pull request #31 was merged into scratch/side, not main"},
-		{"completed", "merged", http.StatusOK, ""},
+		{"in_progress", "open", "open", http.StatusConflict, `prerequisite "Middle" is not completed`},
+		{"completed", "open", "open", http.StatusConflict, "pull request #31 is not merged"},
+		{"completed", "merged", "open", http.StatusConflict, "pull request #32 is not merged"},
+		{"completed", "merged", "merged", http.StatusOK, ""},
 	} {
 		setStatus(harness, middle, want.middleStatus)
 		pulls["/repos/acme/platform/pulls/31"] = want.middlePull
+		pulls["/repos/acme/platform/pulls/32"] = want.bottomPull
 		response := mergeThrough(t, harness, provider, false)
 		if response.Code != want.code || !strings.Contains(response.Body.String(), want.reason) {
 			t.Fatalf("step %d: merge = %d %s, want %d %q", step, response.Code, response.Body.String(), want.code, want.reason)
@@ -280,6 +283,59 @@ func TestStackedPullRequestsMergeInOrder(t *testing.T) {
 	}
 	if audited, _ := harness.store.get(run.ID); provider.merges != 1 || audited.MergeAudit == nil {
 		t.Fatalf("stack top merged %d times, audit %#v", provider.merges, audited.MergeAudit)
+	}
+}
+
+// #1043: a completed direct prerequisite does not hide an unmerged prerequisite of that prerequisite.
+func TestMergeWaitsForTransitivePrerequisites(t *testing.T) {
+	harness, run, _ := publishedCandidate(t, false)
+	middle, bottom := "0000000000000000000000000000000e", "0000000000000000000000000000000f"
+	seedPrerequisite(t, harness, middle, "Middle", "completed", "", "acme/platform", 31)
+	seedPrerequisite(t, harness, bottom, "Bottom", "completed", middle, "acme/platform", 32)
+	pulls := map[string]string{"/repos/acme/platform/pulls/31": "merged", "/repos/acme/platform/pulls/32": "open"}
+	provider := &prerequisiteGitHub{base: "main", pulls: pulls}
+	if response := mergeThrough(t, harness, provider, false); response.Code != http.StatusConflict ||
+		!strings.Contains(response.Body.String(), "pull request #32 is not merged") || provider.merges != 0 {
+		t.Fatalf("merge before the transitive prerequisite = %d %s", response.Code, response.Body.String())
+	}
+	pulls["/repos/acme/platform/pulls/32"] = "merged"
+	if response := mergeThrough(t, harness, provider, false); response.Code != http.StatusOK {
+		t.Fatalf("merge after both prerequisites = %d %s", response.Code, response.Body.String())
+	}
+	audited, _ := harness.store.get(run.ID)
+	if provider.merges != 1 || audited.MergeAudit == nil || len(audited.MergeAudit.Prerequisites) != 2 ||
+		audited.MergeAudit.Prerequisites[0].ItemID != middle || audited.MergeAudit.Prerequisites[1].ItemID != bottom {
+		t.Fatalf("transitive prerequisites not audited: merges %d, audit %#v", provider.merges, audited.MergeAudit)
+	}
+}
+
+// #1043: a governed delivery into another branch of the same repository does not satisfy this candidate's prerequisite.
+func TestMergeRefusesDeliveryIntoAnotherTargetBranch(t *testing.T) {
+	harness, run, _ := publishedCandidate(t, false)
+	seedPrerequisite(t, harness, prerequisiteID, "Schema", "completed", "", "acme/platform", 31)
+	graphID, runID := strings.Repeat(prerequisiteID[31:], 31)+"1", strings.Repeat(prerequisiteID[31:], 31)+"2"
+	objectives := harness.store.graphs.objectives
+	objectives.mu.Lock()
+	item := objectives.items[prerequisiteID]
+	item.Delivery = &objectiveDelivery{RunID: runID, GraphID: graphID, PullRequestURL: "https://github.com/acme/platform/pull/31",
+		MergeCommit: commit(3)}
+	objectives.items[prerequisiteID] = item
+	objectives.mu.Unlock()
+	graphs := harness.store.graphs
+	graphs.mu.Lock()
+	graphs.graphs[graphID].BaseBranch = "release"
+	if err := graphs.persistLocked(); err != nil {
+		graphs.mu.Unlock()
+		t.Fatal(err)
+	}
+	graphs.mu.Unlock()
+	provider := &prerequisiteGitHub{base: "main"}
+	response := mergeThrough(t, harness, provider, false)
+	audited, _ := harness.store.get(run.ID)
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "was delivered to release, not candidate target main") ||
+		provider.merges != 0 || audited.MergeAudit != nil {
+		t.Fatalf("merge with delivery to another target = %d %s, merges %d, audit %#v", response.Code, response.Body.String(),
+			provider.merges, audited.MergeAudit)
 	}
 }
 

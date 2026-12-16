@@ -103,6 +103,15 @@ func (store *workGraphStore) prerequisitesOf(run agentRun) ([]mergePrerequisite,
 	var pending []pendingPrerequisite
 	for _, item := range items {
 		if item.Delivery != nil {
+			deliveryGraph := store.findGraphLocked(item.Delivery.GraphID)
+			if deliveryGraph == nil || deliveryGraph.ObjectiveID != item.ID || deliveryGraph.Repository == "" ||
+				deliveryGraph.BaseBranch == "" || run.Repository == "" {
+				return nil, nil, "the target branch of prerequisite " + strconv.Quote(item.Title) + "'s delivery is unknown"
+			}
+			if sameRepository(deliveryGraph.Repository, run.Repository) && deliveryGraph.BaseBranch != run.BaseBranch {
+				return nil, nil, fmt.Sprintf("prerequisite %s was delivered to %s, not candidate target %s", strconv.Quote(item.Title),
+					deliveryGraph.BaseBranch, cmp.Or(run.BaseBranch, "an unknown branch"))
+			}
 			met = append(met, mergePrerequisite{ItemID: item.ID, PullRequestURL: item.Delivery.PullRequestURL, MergeCommit: item.Delivery.MergeCommit})
 			continue
 		}
@@ -199,6 +208,11 @@ func (store *objectiveStore) appendPrerequisiteLocked(id string, depth int, seen
 		return "prerequisite " + strconv.Quote(item.Title) + " is not completed"
 	}
 	*items = append(*items, item)
+	for _, dependency := range item.DependsOn {
+		if problem := store.appendPrerequisiteLocked(dependency, depth+1, seen, items); problem != "" {
+			return problem
+		}
+	}
 	var children []string
 	for _, child := range store.items {
 		if child.ParentID == id {
