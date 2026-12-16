@@ -23,8 +23,7 @@ const (
 	oracleFinalized    = "finalized"
 
 	// ponytail: oracles share one state file (64 KiB each against the 64 MiB limit, so about 700); move the bytes to
-	// content-addressed files when that limit is reached. Nothing deletes an oracle: retention is forever until the
-	// disposition work in #1040 lands.
+	// content-addressed files when that limit is reached. Nothing deletes an oracle, whatever its disposition.
 	maxOracleContentBytes = 64 << 10
 	maxOracleIntentBytes  = 8 << 10
 	maxOraclePathBytes    = 200
@@ -61,6 +60,8 @@ type frozenOracle struct {
 	State          string     `json:"state"`
 	FinalizedBy    string     `json:"finalized_by,omitempty"`
 	FinalizedAt    *time.Time `json:"finalized_at,omitempty"`
+	// Dispositions is the append-only history of what became of the oracle (#1040); see frozen_oracle_disposition.go.
+	Dispositions []oracleDisposition `json:"dispositions,omitempty"`
 }
 
 // oracleDraftInput is everything an author supplies. Identity, version, digest and state are the host's.
@@ -191,6 +192,7 @@ func validStoredOracle(id string, oracle frozenOracle) error {
 	default:
 		valid = false
 	}
+	valid = valid && validStoredDispositions(oracle)
 	if !valid {
 		return fmt.Errorf("oracle %s is invalid or was altered", id)
 	}
@@ -269,10 +271,10 @@ func (store *oracleStore) finalize(id, finalizer string) (frozenOracle, error) {
 	return oracle.clone(), nil
 }
 
-// finalized returns a finalized oracle, the only kind protected execution may use.
+// finalized returns a finalized oracle that has not been found invalid or sensitive, the only kind protected execution may use.
 func (store *oracleStore) finalized(id string) (frozenOracle, bool) {
 	oracle, found := store.get(id)
-	return oracle, found && oracle.State == oracleFinalized
+	return oracle, found && oracle.State == oracleFinalized && oracle.runnable()
 }
 
 func (store *oracleStore) get(id string) (frozenOracle, bool) {
@@ -284,5 +286,6 @@ func (store *oracleStore) get(id string) (frozenOracle, bool) {
 
 func (oracle frozenOracle) clone() frozenOracle {
 	oracle.Tests, oracle.Content = slices.Clone(oracle.Tests), slices.Clone(oracle.Content)
+	oracle.Dispositions = slices.Clone(oracle.Dispositions)
 	return oracle
 }
