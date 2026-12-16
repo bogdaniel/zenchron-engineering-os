@@ -121,7 +121,7 @@ func TestReceiptAdmissionBindsEverySubjectAndObligationDimension(t *testing.T) {
 	}
 	for _, mutation := range mutations {
 		t.Run(mutation.name, func(t *testing.T) {
-			store, input, executor, artifact := receiptAcceptanceFixture(t, []runtimeExecution{{ID: "Test/one", Status: "passed"}})
+			store, input, executor, _ := receiptAcceptanceFixture(t, []runtimeExecution{{ID: "Test/one", Status: "passed"}})
 			mutation.edit(&input)
 			if _, err := store.admitIndependentExecutionReceipt(input, executor); !errors.Is(err, errExecutionReceiptInvalid) {
 				t.Fatalf("mismatched receipt admission = %v, want rejection", err)
@@ -161,7 +161,7 @@ func TestReceiptAdmissionNeverPassesEmptySkippedOrInconsistentSuites(t *testing.
 			{ID: "Test/one", Status: "failed"}}, want: "invalid"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
-			store, input, executor, artifact := receiptAcceptanceFixture(t, scenario.manifest)
+			store, input, executor, _ := receiptAcceptanceFixture(t, scenario.manifest)
 			receipt, err := store.admitIndependentExecutionReceipt(input, executor)
 			if scenario.want == "invalid" {
 				if !errors.Is(err, errExecutionReceiptInvalid) {
@@ -177,7 +177,7 @@ func TestReceiptAdmissionNeverPassesEmptySkippedOrInconsistentSuites(t *testing.
 }
 
 func TestReceiptAdmissionPersistenceFailureDoesNotConsumeReceiptID(t *testing.T) {
-	store, input, executor, artifact := receiptAcceptanceFixture(t, []runtimeExecution{{ID: "Test/one", Status: "passed"}})
+	store, input, executor, _ := receiptAcceptanceFixture(t, []runtimeExecution{{ID: "Test/one", Status: "passed"}})
 	parent := filepath.Join(t.TempDir(), "not-directory")
 	if err := os.WriteFile(parent, []byte("block"), 0o600); err != nil {
 		t.Fatal(err)
