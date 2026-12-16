@@ -186,7 +186,7 @@ func (store *workGraphStore) findingObligationProblem(run agentRun, candidate st
 
 // findingCitationProblem refuses finding evidence on run unless run is the current integration run of a live graph and
 // every cited lineage is a finding obligation of that graph (#1025). It takes the graph lock.
-func (store *workGraphStore) findingCitationProblem(run agentRun, cited []string) string {
+func (store *workGraphStore) findingCitationProblem(run agentRun, commit string, cited []string) string {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	graph := store.graphs[run.GraphID]
@@ -196,6 +196,11 @@ func (store *workGraphStore) findingCitationProblem(run agentRun, cited []string
 	integrate := graph.integrateUnit()
 	if integrate == nil || len(integrate.RunIDs) == 0 || integrate.RunIDs[len(integrate.RunIDs)-1] != run.ID {
 		return "finding evidence belongs on the current integration run of a live work graph"
+	}
+	// The candidate the graph admitted, not only the run's own commit: evidence recorded before admission, or on a
+	// commit the graph never admitted, would otherwise be accepted and then silently never count (#1025).
+	if integrate.Candidate == "" || integrate.Candidate != commit {
+		return "finding evidence must name the integration candidate admitted by the work graph"
 	}
 	for _, lineage := range cited {
 		if !slices.ContainsFunc(graph.Messages, func(message graphMessage) bool {

@@ -211,7 +211,7 @@ func (store *agentRunStore) recordEvidence(w http.ResponseWriter, r *http.Reques
 	if finding {
 		problem = "finding evidence belongs on the current integration run of a live work graph"
 		if store.graphs != nil {
-			problem = store.graphs.findingCitationProblem(item, cited)
+			problem = store.graphs.findingCitationProblem(item, input.CommitSHA, cited)
 		}
 		if problem != "" {
 			http.Error(w, problem, http.StatusConflict)

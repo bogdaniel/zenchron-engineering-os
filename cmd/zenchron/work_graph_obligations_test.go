@@ -169,6 +169,26 @@ func TestFindingEvidenceOnTheExactCandidateClearsTheObligation(t *testing.T) {
 	harness.authorizePublication(runID, commit(5))
 }
 
+// #1025 review of #1087: finding evidence must name the candidate the graph admitted, not only the run's own commit, so
+// evidence recorded before admission or on a commit the graph never admitted is refused instead of silently not counting.
+func TestFindingCitationNeedsTheAdmittedIntegrationCandidate(t *testing.T) {
+	run := agentRun{ID: "integration", GraphID: "graph", CommitSHA: commit(7)}
+	graphs := &workGraphStore{graphs: map[string]*workGraph{"graph": {ID: "graph", Units: []workUnit{{
+		planUnit: planUnit{Key: "integrate", Kind: unitIntegrate}, Candidate: commit(5), RunIDs: []string{run.ID}}}}}}
+	if problem := graphs.findingCitationProblem(run, commit(5), nil); problem != "" {
+		t.Fatalf("the admitted candidate was refused: %s", problem)
+	}
+	for name, commitSHA := range map[string]string{"an unadmitted commit": commit(7), "another commit": commit(4)} {
+		if problem := graphs.findingCitationProblem(run, commitSHA, nil); problem == "" {
+			t.Errorf("finding evidence on %s was accepted", name)
+		}
+	}
+	graphs.graphs["graph"].Units[0].Candidate = ""
+	if problem := graphs.findingCitationProblem(run, commit(7), nil); problem == "" {
+		t.Error("finding evidence before any candidate was admitted was accepted")
+	}
+}
+
 // #1025: a resolution holds for the candidate it was observed on; the next head needs its own evidence for every
 // finding so far, including one raised on the head before it.
 func TestNextHeadNeedsItsOwnFindingEvidence(t *testing.T) {
