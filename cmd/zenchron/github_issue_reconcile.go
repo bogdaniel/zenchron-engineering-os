@@ -73,16 +73,19 @@ func (store *objectiveStore) claimReconcile(id string) bool {
 // controlPlane is the persistent control plane's handler plus the background work it owns.
 type controlPlane struct {
 	http.Handler
-	objectives *objectiveStore
+	objectives   *objectiveStore
+	pullRequests *pullRequestObservationStore
 }
 
-// runBackground reconciles unconfirmed GitHub issue creations and merged deliveries until ctx is cancelled.
+// runBackground reconciles unconfirmed GitHub issue creations and merged deliveries, and observes pull requests, until
+// ctx is cancelled.
 func (plane controlPlane) runBackground(ctx context.Context) {
 	ticker := time.NewTicker(issueReconcileInterval)
 	defer ticker.Stop()
 	for {
 		plane.objectives.reconcilePendingIssues(ctx)
 		plane.objectives.reconcileDeliveries()
+		plane.pullRequests.reconcile(ctx)
 		select {
 		case <-ctx.Done():
 			return

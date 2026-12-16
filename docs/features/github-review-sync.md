@@ -90,7 +90,7 @@ sequenceDiagram
 
 Endpoints:
 
-- `GET /api/v1/projects/{id}/pull-requests`
+- `GET /api/v1/projects/{id}/pull-requests` (each item includes `base.repo.id`, GitHub's ID of the target repository)
 - `GET /api/v1/projects/{id}/pull-requests/{number}/diff`
 - `GET /api/v1/projects/{id}/issues`
 - `POST /api/v1/projects/{id}/issues/{number}/comments`

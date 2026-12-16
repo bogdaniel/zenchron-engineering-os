@@ -36,6 +36,8 @@ heading and refers to this map as the canonical registry. Where the two differ, 
 | Review, verification, publication and acceptance evidence | Assurance and authority services (candidate lifecycle, verification, delivery delegation) | |
 | Evaluation and benchmarks | `internal/benchmark`, `cmd/zenchron-benchmark`, `agent_evaluation.go` | |
 | Dashboard projections | `dashboard/` (React), served by the control plane | One dashboard. New fields are additive. |
+| GitHub pull request observation (standalone and delivery PRs) | `cmd/zenchron/github_pull_request_observation*.go` (pull-request-observations.json), driven by `controlPlane.runBackground` | The only PR poller (#1015). Read-only projections of GitHub, not observers: `pullRequestStatus` and `syncReviews` (run admission, on demand), `pullRequestHistory` (reports; shares the pager `pagePullRequests`), `listGitHubPullRequests` (review workspace). `agentRun.Checks`/`GitHubReviews` stay run-scoped admission records. #173 must extend this poller; it is not covered yet. |
+| Review subject resolution (host facts) | `cmd/zenchron/review_subject.go` | The host reads subject facts by exact SHA (#1013). It never decides currency or approval; that is Chronwarden's (row pending #1053). |
 
 ## Duplication and retirement
 
