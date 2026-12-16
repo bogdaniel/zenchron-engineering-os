@@ -46,7 +46,7 @@ sequenceDiagram
   `promoted` also names where the test now lives (`owner/repo#123` or `owner/repo@<40-hex commit>`), and no other
   decision may carry that field. The history is append-only (at most 50 entries) and nothing deletes the oracle, so no
   valuable test is silently discarded. A promotion is final: the original independent evidence stays immutable even when
-  the maintained copy evolves. `invalid` and `sensitive` stop any further dispatch or claim of the oracle but keep its
+  the maintained copy evolves. A `sensitive` oracle's bytes and intent are withheld from `GET /api/v1/oracles/{id}` for everyone but administrators of an enforced policy. `invalid` and `sensitive` stop any further dispatch or claim of the oracle but keep its
   bytes; a later `awaiting-authority` decision, recorded in the history, makes it runnable again. Startup refuses a
   history that the author wrote, that follows a promotion, or that sits on a draft.
 - Input is bounded and validated: a clean repository-relative path ending in `_test.go` that cannot reach Git metadata,

@@ -143,6 +143,25 @@ func TestOracleDispositionInvalidOrSensitiveStopsExecutionButKeepsTheOracle(t *t
 	}
 }
 
+func TestOracleDispositionSensitiveWithholdsTheBytesFromEveryoneButAdministrators(t *testing.T) {
+	harness := newOracleHarness(t)
+	oracle := finalizedOracle(t, harness)
+	read := func(login string) frozenOracle {
+		return decodeOracle(t, harness.user(login, http.MethodGet, "/api/v1/oracles/"+oracle.ID, ""), http.StatusOK)
+	}
+	if got := read("alice"); string(got.Content) != oracleSource || got.Intent == "" {
+		t.Fatalf("an unflagged oracle was withheld: %+v", got)
+	}
+	decodeOracle(t, harness.user("dave", http.MethodPost, "/api/v1/oracles/"+oracle.ID+"/disposition",
+		disposeBody(dispositionSensitive, "Contains a live token.", "")), http.StatusOK)
+	if got := read("alice"); len(got.Content) != 0 || got.Intent != "" || got.Digest != oracle.Digest || got.current() != dispositionSensitive {
+		t.Fatalf("the author still reads a sensitive oracle's bytes: %+v", got)
+	}
+	if got := read("carol"); string(got.Content) != oracleSource {
+		t.Fatalf("an administrator cannot read the oracle they must decide on: %+v", got)
+	}
+}
+
 func TestOracleDispositionsSurviveRestartAndTamperingStopsStartup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agent-runs.json.oracles")
 	store, err := openOracleStore(path)
