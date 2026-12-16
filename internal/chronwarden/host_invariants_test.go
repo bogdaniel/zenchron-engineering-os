@@ -105,7 +105,8 @@ func TestDecideRejectsVerdictsTheRequestForbids(t *testing.T) {
 	if got, err := decideWith(t, wrongCheck, "verdict approve\n"); err == nil {
 		t.Errorf("a disproof of another check cleared a carried obligation: %+v", got)
 	}
-	reverified := review([]Finding{executedFinding("leak", "independent-test", "high", "disproven", "h2", "leak-repro")}, carried)
+	boundCarried := []Finding{executedFinding("leak", "refutation", "high", "confirmed", "h1", "leak-repro")}
+	reverified := review([]Finding{executedFinding("leak", "independent-test", "high", "disproven", "h2", "leak-repro")}, boundCarried)
 	if got, err := decideWith(t, reverified, "verdict approve\n"); err != nil || got.Verdict != "approve" {
 		t.Errorf("re-executed disproof: %+v, %v", got, err)
 	}
