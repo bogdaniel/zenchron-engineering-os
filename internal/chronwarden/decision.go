@@ -317,10 +317,27 @@ func (review Review) admitsObligations(decision Decision) error {
 			return fmt.Errorf("chronwarden: carried obligation %q was dropped without a clearance", obligation.ID)
 		}
 	}
-	if len(decision.Gaps) != len(review.Gaps) || len(decision.HumanDecisions) != len(review.HumanDecisions) {
+	if !sameElements(decision.Gaps, review.Gaps) || !sameElements(decision.HumanDecisions, review.HumanDecisions) {
 		return errors.New("chronwarden: decision does not echo the request's gaps and human decisions")
 	}
 	return review.admitsEvidence(decision)
+}
+
+// sameElements reports whether both slices hold the same values the same number of times, in any order.
+func sameElements[T comparable](got, want []T) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	counts := map[T]int{}
+	for _, value := range want {
+		counts[value]++
+	}
+	for _, value := range got {
+		if counts[value]--; counts[value] < 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // admitsEvidence binds every piece of evidence the decision cites to evidence the request sent. A decision that drops an
@@ -342,9 +359,12 @@ func (review Review) admitsEvidence(decision Decision) error {
 		case "cleared-obligation":
 			// Fields: obligation, clearing finding, its role, the check it re-ran and the receipt that proves it.
 			clearing, role, check, receipt := record.Fields[1], record.Fields[2], record.Fields[3], record.Fields[4]
+			// A clearance needs a disproof: a passed execution of the check, cited by a finding classified disproven.
 			if !slices.ContainsFunc(review.Executions, func(e ExecutionEvidence) bool {
-				return e.ID == clearing && e.Check == check && e.Receipt == receipt
-			}) || !slices.ContainsFunc(review.Findings, func(f Finding) bool { return f.ID == clearing && f.Role == role }) {
+				return e.ID == clearing && e.Check == check && e.Receipt == receipt && e.Result == "passed"
+			}) || !slices.ContainsFunc(review.Findings, func(f Finding) bool {
+				return f.ID == clearing && f.Role == role && f.Classification == "disproven"
+			}) {
 				return fmt.Errorf("chronwarden: obligation %q is cleared by %q on a receipt or finding the request never sent", record.Fields[0], clearing)
 			}
 		}

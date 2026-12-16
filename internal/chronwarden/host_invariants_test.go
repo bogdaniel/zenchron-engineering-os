@@ -234,8 +234,19 @@ func TestDecideKeepsABoundObligationBlockingUntilEveryCheckIsReRunAndNothingCont
 		t.Errorf("one re-run check of two cleared a carried obligation: %+v", got)
 	}
 	both := review([]Finding{disproof("h2", "leak-repro"), disproof("h3", "leak-other")}, carried)
-	if got, err := decideWith(t, both, "verdict approve\n"); err != nil || got.Verdict != "approve" {
+	both.Executions = []ExecutionEvidence{{"leak", a, "passed", "h2", "leak-repro"}, {"leak", a, "passed", "h3", "leak-other"}}
+	cleared := "verdict approve\nevidence execution leak " + a + " passed h2 leak-repro\nevidence execution leak " + a +
+		" passed h3 leak-other\nclass leak leak-repro disproven execution\nclass leak leak-other disproven execution\n" +
+		"cleared-obligation leak leak independent-test leak-repro h2\n"
+	if got, err := decideWith(t, both, cleared); err != nil || got.Verdict != "approve" {
 		t.Errorf("every bound check re-run and disproven must clear: %+v, %v", got, err)
+	}
+	failedRun := slices.Clone(both.Executions)
+	failedRun[0].Result = "failed"
+	both.Executions = failedRun
+	failedBody := strings.Replace(cleared, "leak "+a+" passed h2 leak-repro", "leak "+a+" failed h2 leak-repro", 1)
+	if got, err := decideWith(t, both, failedBody); err == nil {
+		t.Errorf("a clearance on a failed execution was admitted: %+v", got)
 	}
 	contested := review([]Finding{disproof("h2", "leak-repro"), disproof("h3", "leak-other"),
 		executedFinding("leak", "refutation", "high", "confirmed", "h4", "leak-repro")}, carried)
@@ -244,5 +255,25 @@ func TestDecideKeepsABoundObligationBlockingUntilEveryCheckIsReRunAndNothingCont
 	}
 	if got, err := decideWith(t, contested, "verdict escalate\nblocking leak\ncontradiction leak\n"); err != nil || got.Verdict != "escalate" {
 		t.Errorf("the contested obligation must escalate while blocking: %+v, %v", got, err)
+	}
+}
+
+// Review of #1156: the decision must echo the request's gaps and human decisions exactly, not merely as many of them.
+func TestDecideRefusesAnEchoOfOtherGapsOrHumanDecisions(t *testing.T) {
+	sent := review(nil, nil)
+	sent.Gaps = []Gap{{"missing-test", "pkg/a.go"}}
+	sent.HumanDecisions = []HumanDecision{{"d1", "alice", "defer"}}
+	exact := "verdict inconclusive\ngap missing-test pkg/a.go\nhuman-decision d1 alice defer\n"
+	if got, err := decideWith(t, sent, exact); err != nil || got.Verdict != "inconclusive" {
+		t.Fatalf("the exact echo was refused: %+v, %v", got, err)
+	}
+	for name, body := range map[string]string{
+		"a different gap":            "verdict inconclusive\ngap missing-test pkg/other.go\nhuman-decision d1 alice defer\n",
+		"a different human decision": "verdict inconclusive\ngap missing-test pkg/a.go\nhuman-decision d2 alice defer\n",
+		"another decision actor":     "verdict inconclusive\ngap missing-test pkg/a.go\nhuman-decision d1 bob defer\n",
+	} {
+		if got, err := decideWith(t, sent, body); err == nil {
+			t.Errorf("%s: admitted %+v", name, got)
+		}
 	}
 }
