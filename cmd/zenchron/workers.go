@@ -307,6 +307,7 @@ func newMuxWithStores(
 	mux.HandleFunc("POST "+gitHubWebhookPath, runs.gitHubWebhook)
 	mux.HandleFunc("POST /api/v1/projects/{id}/issues", registry.createGitHubIssue)
 	mux.HandleFunc("PUT /api/v1/workers/{id}/agent-runs/{requestID}", runs.finish)
+	mux.HandleFunc("POST /api/v1/workers/{id}/executions/{receiptID}/output", runs.executionOutput)
 	registerDashboard(mux, os.Getenv("ZENCHRON_DASHBOARD_DIR"))
 	return mux
 }

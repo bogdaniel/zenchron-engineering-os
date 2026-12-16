@@ -164,6 +164,7 @@ type agentRunStore struct {
 	independentExecutionReceiptPath string
 	independentExecutionReceipts    map[string]admittedExecutionReceipt
 	frozenExecutionExpectations     map[string]frozenExecutionExpectation
+	pendingExecutionExpectations    map[string]pendingExecutionExpectation
 	capturedExecutionArtifacts      map[string]capturedExecutionArtifact
 	registry                        *workerRegistry
 	agents                          *agentProfileStore
@@ -269,9 +270,10 @@ func newAgentRunStore(registry *workerRegistry, agents *agentProfileStore) *agen
 	secret, _ := loadWebhookSecret()
 	return &agentRunStore{items: make(map[string]agentRun), diffs: make(map[string]string),
 		events: make(map[string][]agentRunEvent), independentExecutionReceipts: make(map[string]admittedExecutionReceipt),
-		frozenExecutionExpectations: make(map[string]frozenExecutionExpectation),
-		capturedExecutionArtifacts:  make(map[string]capturedExecutionArtifact),
-		registry:                    registry, agents: agents,
+		frozenExecutionExpectations:  make(map[string]frozenExecutionExpectation),
+		pendingExecutionExpectations: make(map[string]pendingExecutionExpectation),
+		capturedExecutionArtifacts:   make(map[string]capturedExecutionArtifact),
+		registry:                     registry, agents: agents,
 		webhookSecret: secret, deliveries: &webhookDeliveries{}}
 }
 
