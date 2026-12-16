@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"mime"
 	"net/http"
 	"slices"
@@ -219,7 +220,7 @@ func (registry *workerRegistry) reviewConflict(
 ) (int, string) {
 	// A legacy binding publishes an approval as a plain comment, which approves nothing, so only a real approval is checked.
 	if review.event == "APPROVE" && !review.binding.legacy() {
-		graphProducer, err := registry.workGraphProducedBy(run, review.head, review.operator)
+		graphProducer, err := registry.workGraphProducedBy(review.owner, review.repository, review.number, review.head, review.operator)
 		if err != nil {
 			return http.StatusServiceUnavailable, "WorkGraph producer attribution is unavailable; review was not submitted"
 		}
@@ -248,46 +249,65 @@ func (registry *workerRegistry) reviewConflict(
 	return 0, ""
 }
 
-// workGraphProducedBy checks graph and producer attribution while holding locks in the established graphs-then-runs order.
-func (registry *workerRegistry) workGraphProducedBy(run *agentRun, head, operator string) (bool, error) {
-	if run == nil || run.GraphID == "" || registry.runs == nil || registry.runs.graphs == nil {
+// workGraphProducedBy checks the producer and integration runs of a WorkGraph that published this exact pull request.
+// The graph lock precedes its run-store lock, matching the documented lock order.
+func (registry *workerRegistry) workGraphProducedBy(owner, repository string, number int, head, operator string) (bool, error) {
+	if registry.runs == nil || registry.runs.graphs == nil {
 		return false, nil
 	}
-	graphs, runs := registry.runs.graphs, registry.runs
+	graphs := registry.runs.graphs
 	graphs.mu.Lock()
 	defer graphs.mu.Unlock()
-	runs.mu.Lock()
-	defer runs.mu.Unlock()
-	graph := graphs.graphs[run.GraphID]
-	if graph == nil {
-		return false, nil
+
+	matches, err := graphs.graphsLocked(func(entry archivedGraph) bool {
+		if !sameRepository(entry.Repository, "github.com/"+owner+"/"+repository) {
+			return false
+		}
+		return slices.ContainsFunc(entry.PullRequestURLs, func(value string) bool {
+			foundNumber, ok := reportPullRequestNumber(value, owner, repository)
+			return ok && foundNumber == number
+		})
+	})
+	if err != nil {
+		return false, err
 	}
-	if strings.EqualFold(graph.CreatedBy, operator) {
-		return true, nil
-	}
-	for _, unit := range graph.Units {
-		if unit.Kind != "produce" {
+	for _, graph := range matches {
+		if !slices.ContainsFunc(graph.Units, func(unit workUnit) bool {
+			if unit.Kind != unitIntegrate || unit.Candidate != head {
+				return false
+			}
+			foundNumber, ok := reportPullRequestNumber(unit.PullRequestURL, owner, repository)
+			return ok && foundNumber == number
+		}) {
 			continue
 		}
-		for _, runID := range unit.RunIDs {
-			producer, exists := runs.items[runID]
-			if !exists {
-				var err error
-				producer, exists, err = runs.archivedLocked(runID)
-				if err != nil {
-					return false, err
-				}
+		if graph.CreatedBy == "" {
+			return false, fmt.Errorf("WorkGraph %s has no attributable creator", graph.ID)
+		}
+		if strings.EqualFold(graph.CreatedBy, operator) {
+			return true, nil
+		}
+		runs := registry.runs.unitRuns(graph.ID)
+		for _, unit := range graph.Units {
+			if unit.Kind != unitProduce && unit.Kind != unitIntegrate {
+				continue
 			}
-			if exists && producer.GraphID == graph.ID && producer.UnitKey == unit.Key &&
-				(producedBy(producer, head, operator) || strings.EqualFold(producer.CreatedBy, operator)) {
-				return true, nil
+			if len(unit.RunIDs) == 0 {
+				return false, fmt.Errorf("WorkGraph %s unit %s has no run lineage", graph.ID, unit.Key)
+			}
+			for _, runID := range unit.RunIDs {
+				run, found := runs[runID]
+				if !found {
+					return false, fmt.Errorf("WorkGraph %s unit %s run %s is unavailable", graph.ID, unit.Key, runID)
+				}
+				if producedBy(run, head, operator) {
+					return true, nil
+				}
 			}
 		}
 	}
 	return false, nil
-}
-
-// producedBy reports whether operator started run or authorized publishing its candidate head.
+} // producedBy reports whether operator started run or authorized publishing its candidate head.
 func producedBy(run agentRun, head, operator string) bool {
 	if strings.EqualFold(run.CreatedBy, operator) {
 		return true
