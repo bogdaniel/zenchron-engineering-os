@@ -103,6 +103,7 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
   const [reviewDraftHead, setReviewDraftHead] = useState<{ selectionKey: string; head?: string }>();
   // #1060: the head whose diff the operator viewed on the Code changes tab, bound to the selection it was viewed for.
   const [inspection, setInspection] = useState<{ selectionKey: string; head: string }>();
+  const [viewedDiff, setViewedDiff] = useState<{ selectionKey: string; head: string }>();
   const inspectedHead = inspection?.selectionKey === selectionKey ? inspection.head : undefined;
   useEffect(() => {
     if (feedbackTarget === selectionKey) return;
@@ -136,13 +137,15 @@ export function ReviewsPage({ runs, runsLoading = false, runsFailed = false, pro
   const viewedHead = section === 'pull-requests' && detailTab === 'code-changes' && !selectedItemFilteredOut
     ? pullRequestDiff.headSHA : undefined;
   useEffect(() => {
+    if (viewedHead) setViewedDiff({ selectionKey, head: viewedHead });
     if (viewedHead && !inspectedHead) setInspection({ selectionKey, head: viewedHead });
   }, [viewedHead, inspectedHead, selectionKey]);
+  const currentDiffWasViewed = viewedDiff?.selectionKey === selectionKey && viewedDiff.head === pullRequestDiff.headSHA;
   // Merge acknowledgement changes only the head used by the merge action.
-  const acceptCurrentHead = inspectedHead && pullRequestDiff.headSHA
+  const acceptCurrentHead = inspectedHead && currentDiffWasViewed
     ? () => setInspection({ selectionKey, head: pullRequestDiff.headSHA! }) : undefined;
   // Review drafts keep their original head until the operator explicitly reconfirms in the composer.
-  const acceptCurrentReviewHead = inspectedHead && pullRequestDiff.headSHA
+  const acceptCurrentReviewHead = inspectedHead && currentDiffWasViewed
     ? () => setReviewDraftHead({ selectionKey, head: pullRequestDiff.headSHA! }) : undefined;
   const runDiff = useQuery({
     queryKey: ['agent-run-diff', section, run?.id, run?.diff_attempt],

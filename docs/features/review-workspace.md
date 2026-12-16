@@ -126,7 +126,8 @@ Live only:
   that loaded behind another tab (including after a Merge Governance or Trusted-main shortcut) does not count, and the
   Inspected head row reads Not inspected. If a refresh moves the head, Merge stays disabled and an alert names both
   heads until "I reviewed the current head for merge" re-binds it, which is available once the current head's diff
-  loads. Merge acknowledgement changes only the merge binding; it never re-binds a review draft. A draft preserves its
+  has been shown on Code changes. A diff that loads while another detail tab is selected is not a fresh inspection.
+  Merge acknowledgement changes only the merge binding; it never re-binds a review draft. A draft preserves its
   original reviewed head, or stays unbound if it was started before inspection. After viewing the current diff, the
   operator must explicitly reconfirm it in the composer before publication. The request carries its bound head, and the
   control plane still refuses with 409 if the live head differs. The
@@ -177,6 +178,7 @@ Mock only:
   focused worker test checks follow-up execution on the existing worktree. `npm run typecheck` validates the dashboard
   types.
 - `cd dashboard && npm run test:e2e -- e2e/github-review-head-binding.spec.ts`: Merge stays disabled and sends nothing
-  when the diff loaded only behind another tab, then merges the head once Code changes is viewed; an unbound draft
+  when the diff loaded only behind another tab, then requires a fresh view of the current head before acknowledgement;
+  an unbound draft
   requires explicit confirmation after its diff is viewed; and a viewed H1 replaced by H2 blocks both merge and review
   publication until their separate acknowledgements, with merge acknowledgement leaving the H1 review draft stale.

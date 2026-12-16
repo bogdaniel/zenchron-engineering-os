@@ -135,8 +135,9 @@ head, both review buttons are disabled and an alert says no diff for the current
 changes once the diff loads records it. An existing unbound draft stays unbound until the explicit "I reviewed the
 current head" action confirms that inspected head. If a background refresh later moves the head, including a newer diff
 replacing the viewed one in place, the buttons stay disabled and an alert names both heads; the draft is kept, and only
-the explicit "I reviewed the current head" action re-binds it, which is available only once the current head's diff has
-loaded. The separate inspection binding gates Merge on the Reviews summary
+the explicit "I reviewed the current head" action re-binds it, which is available only after the current head's diff
+has been shown on Code changes. A diff that loads while another detail tab is selected is not a fresh inspection. The
+separate inspection binding gates Merge on the Reviews summary
 ([Review workspace](review-workspace.md)); acknowledging a head for merge changes only that merge binding and never
 re-binds a review draft. The dashboard refreshes the pull-request list after each submission or
 refusal. The Reviews queue search filters the loaded list by item number, title, author, or pull-request source
