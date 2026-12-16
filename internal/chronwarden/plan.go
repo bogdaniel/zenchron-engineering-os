@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -211,6 +212,30 @@ func (plan Plan) admits(result PlanResult) error {
 	return nil
 }
 
+// subjectToken is the core's length-prefixed identity of the plan's subject, which every invocation binds. Chronwarden
+// computes it the same way, so an invocation for another repository, revision or mode cannot be admitted.
+func (plan Plan) subjectToken() string {
+	var mode string
+	switch plan.Mode {
+	case "delivery":
+		mode = lengthPrefixed("delivery", plan.Run, plan.RunHead)
+	case "standalone":
+		mode = lengthPrefixed("standalone", strconv.FormatUint(plan.PullRequest, 10))
+	default:
+		mode = lengthPrefixed(plan.Mode)
+	}
+	return lengthPrefixed(plan.Repository, plan.Target, plan.Head, plan.Base, plan.MergeBase, plan.Tree, mode)
+}
+
+// lengthPrefixed writes each field as its byte length, a colon and its bytes, as the core's invocation encoding does.
+func lengthPrefixed(fields ...string) string {
+	var out strings.Builder
+	for _, field := range fields {
+		fmt.Fprintf(&out, "%d:%s", len(field), field)
+	}
+	return out.String()
+}
+
 func (plan Plan) admitsInvocation(invocation Invocation, role string) error {
 	index := slices.IndexFunc(plan.Contracts, func(c Contract) bool { return c.Role == role })
 	switch {
@@ -218,6 +243,8 @@ func (plan Plan) admitsInvocation(invocation Invocation, role string) error {
 		return fmt.Errorf("chronwarden: plan issues an invocation for %s, want %s", invocation.Role, role)
 	case index < 0 || invocation.Contract != plan.Contracts[index].Digest:
 		return fmt.Errorf("chronwarden: invocation for %s names a contract the request did not send", role)
+	case invocation.Subject != plan.subjectToken():
+		return fmt.Errorf("chronwarden: invocation for %s binds another subject than the request", role)
 	case invocation.Material != plan.Material || invocation.PolicyDigest != plan.PolicyDigest || invocation.PolicyRevision != plan.PolicyRevision:
 		return fmt.Errorf("chronwarden: invocation for %s binds another material or policy than the request", role)
 	case !validKey(invocation.Key):
