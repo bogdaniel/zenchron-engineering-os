@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"net/http"
 	"path/filepath"
@@ -88,10 +89,15 @@ func (store *agentRunStore) listEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	store.mu.Lock()
 	_, exists := store.items[runID]
-	events := store.loadEventsLocked(runID)
+	events, loadErr := store.loadEventsLocked(runID)
 	store.mu.Unlock()
 	if !exists {
 		http.NotFound(w, r)
+		return
+	}
+	if loadErr != nil {
+		log.Printf("could not read events for agent run %s: %v", runID, loadErr)
+		http.Error(w, "could not read agent run events", http.StatusInternalServerError)
 		return
 	}
 	newer := make([]agentRunEvent, 0, len(events))
@@ -109,12 +115,17 @@ func (store *agentRunStore) appendEvents(runID string, attempt int, events ...wo
 	store.appendEventsLocked(runID, attempt, events...)
 }
 
-// appendEventsLocked stores events as evidence. A storage failure is logged and never fails the run.
+// appendEventsLocked stores events as evidence. A storage failure is logged and never fails the run,
+// and an unreadable or incompatible existing event file is never overwritten (#939).
 func (store *agentRunStore) appendEventsLocked(runID string, attempt int, events ...workerapi.AgentRunEvent) {
 	if len(events) == 0 {
 		return
 	}
-	stored := store.loadEventsLocked(runID)
+	stored, err := store.loadEventsLocked(runID)
+	if err != nil {
+		log.Printf("could not read events for agent run %s; preserving existing file: %v", runID, err)
+		return
+	}
 	sequence, now := 0, time.Now().UTC()
 	if len(stored) > 0 {
 		sequence = stored[len(stored)-1].Sequence
@@ -135,19 +146,22 @@ func (store *agentRunStore) appendEventsLocked(runID string, attempt int, events
 	}
 }
 
-func (store *agentRunStore) loadEventsLocked(runID string) []agentRunEvent {
+func (store *agentRunStore) loadEventsLocked(runID string) ([]agentRunEvent, error) {
 	if store.eventDir == "" {
-		return store.events[runID]
+		return store.events[runID], nil
 	}
 	var file agentRunEventFile
 	exists, err := loadStateFile(filepath.Join(store.eventDir, runID+".json"), &file)
 	if err != nil {
-		log.Printf("could not read events for agent run %s: %v", runID, err)
+		return nil, err
 	}
-	if !exists || err != nil || file.Version != stateFileVersion {
-		return nil
+	if !exists {
+		return nil, nil
 	}
-	return file.Events
+	if file.Version != stateFileVersion {
+		return nil, fmt.Errorf("unsupported event file version %d", file.Version)
+	}
+	return file.Events, nil
 }
 
 func (store *agentRunStore) saveEvents(runID string, events []agentRunEvent) error {
@@ -163,7 +177,12 @@ func (store *agentRunStore) verificationFailure(runID string, attempt int) strin
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	var failures []string
-	for _, event := range store.loadEventsLocked(runID) {
+	events, err := store.loadEventsLocked(runID)
+	if err != nil {
+		log.Printf("could not read events for agent run %s: %v", runID, err)
+		return ""
+	}
+	for _, event := range events {
 		// Failed and timed-out commands both block the commit; only passing ones are left out.
 		if event.Attempt == attempt && event.Kind == "verification" && !strings.HasPrefix(event.Message, "passed") {
 			failures = append(failures, event.Message)

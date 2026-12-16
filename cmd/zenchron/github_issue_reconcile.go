@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"log"
 	"net/http"
@@ -30,15 +29,23 @@ func (store *objectiveStore) reconcilePendingIssues(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		if !store.claimReconcile(item.ID) {
+			continue
+		}
+		// A request may have re-frozen or resolved the reservation since the snapshot; work from what is current.
+		item, _ = store.get(item.ID)
+		if item.GitHubIssue == nil || !item.GitHubIssue.Pending {
+			store.releaseIssue(item.ID)
+			continue
+		}
 		owner, repository, ok := strings.Cut(item.GitHubIssue.Repository, "/")
-		if !ok || !store.claimReconcile(item.ID) {
+		if !ok {
+			store.releaseIssue(item.ID)
 			continue
 		}
 		issue, found, err := store.runs.registry.github.findMarkedIssue(ctx, owner, repository, workItemMarker(item.ID))
 		if err == nil && found {
-			link := gitHubIssueLink{Repository: item.GitHubIssue.Repository, Number: issue.Number, URL: issue.HTMLURL,
-				Title: issue.Title, State: issue.State, SyncedAt: time.Now().UTC(), CreatedByZenchron: true,
-				PublishedRevision: cmp.Or(item.GitHubIssue.RequestedRevision, item.Revision)}
+			link := item.GitHubIssue.createdLink(issue, item.Revision, time.Now().UTC())
 			if status, recordErr := store.recordIssueLink(item.ID, link); recordErr != nil && status != http.StatusConflict {
 				log.Printf("reconcile GitHub issue for work item %s: %v", item.ID, recordErr)
 			}

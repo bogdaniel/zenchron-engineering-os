@@ -138,3 +138,116 @@ func TestDesignReferencesArePinnedVerifiedAndNeverRepointed(t *testing.T) {
 		t.Fatalf("unknown product references = %d, want 404", code)
 	}
 }
+
+func TestDelayedDesignReferenceRechecksProductStateBeforeCommit(t *testing.T) {
+	commit := strings.Repeat("a", 40)
+	cases := []struct {
+		name      string
+		mutate    func(call func(method, path, body string) *httptest.ResponseRecorder, productID string) *httptest.ResponseRecorder
+		wantCode  int
+		wantRepos int
+	}{
+		{
+			name: "repository unlinked during GitHub check",
+			mutate: func(call func(method, path, body string) *httptest.ResponseRecorder, productID string) *httptest.ResponseRecorder {
+				return call(http.MethodPut, "/api/v1/products/"+productID, `{"name":"Shop","repository_ids":[]}`)
+			},
+			wantCode:  http.StatusOK,
+			wantRepos: 0,
+		},
+		{
+			name: "product archived during GitHub check",
+			mutate: func(call func(method, path, body string) *httptest.ResponseRecorder, productID string) *httptest.ResponseRecorder {
+				return call(http.MethodPost, "/api/v1/products/"+productID+"/archive", `{}`)
+			},
+			wantCode:  http.StatusNoContent,
+			wantRepos: 1,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			started := make(chan struct{})
+			release := make(chan struct{})
+			var once sync.Once
+			github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				once.Do(func() { close(started) })
+				<-release
+				_, _ = w.Write([]byte(`{"type":"file"}`))
+			}))
+			t.Cleanup(github.Close)
+
+			registry := newWorkerRegistry()
+			registry.github.apiURL, registry.github.token = github.URL, "control-plane-token"
+			registry.projects["worker:"+testProjectID] = projectRecord{
+				ID: testProjectID, GitRemote: "github.com/acme/shop",
+				WorkerID: testWorkerID, LastSeen: time.Now().UTC(),
+			}
+			productsPath := filepath.Join(t.TempDir(), "products.json")
+			products, err := openProductStore(productsPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			productID := strings.Repeat("a", 32)
+			products.items[productID] = product{
+				ID: productID, Name: "Shop", RepositoryIDs: []string{testProjectID},
+				CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+			}
+			agents := newAgentProfileStore()
+			runs, err := openAgentRunStore(filepath.Join(t.TempDir(), "runs.json"), registry, agents)
+			if err != nil {
+				t.Fatal(err)
+			}
+			server := newMuxWithStores(newObjectiveStore(products), newWorkflowStore(), agents, products, registry, runs)
+			call := func(method, path, body string) *httptest.ResponseRecorder {
+				response := httptest.NewRecorder()
+				request := jsonRequest(method, path, strings.NewReader(body))
+				request.RemoteAddr = "127.0.0.1:1234"
+				server.ServeHTTP(response, request)
+				return response
+			}
+
+			addResult := make(chan *httptest.ResponseRecorder, 1)
+			go func() {
+				addResult <- call(http.MethodPost, "/api/v1/products/"+productID+"/design-references",
+					`{"project_id":"`+testProjectID+`","path":"docs/design/checkout.md","commit":"`+commit+`","title":"Checkout flow"}`)
+			}()
+
+			select {
+			case <-started:
+			case <-time.After(5 * time.Second):
+				close(release)
+				t.Fatal("timed out waiting for GitHub contents check to start")
+			}
+
+			mutated := tc.mutate(call, productID)
+			close(release)
+			if mutated.Code != tc.wantCode {
+				t.Fatalf("concurrent product mutation = %d (%s), want %d", mutated.Code, mutated.Body.String(), tc.wantCode)
+			}
+
+			var added *httptest.ResponseRecorder
+			select {
+			case added = <-addResult:
+			case <-time.After(5 * time.Second):
+				t.Fatal("timed out waiting for add design reference response")
+			}
+			if added.Code != http.StatusConflict {
+				t.Fatalf("delayed add reference = %d (%s), want 409 Conflict", added.Code, added.Body.String())
+			}
+
+			item, exists := products.get(productID)
+			if !exists || len(item.RepositoryIDs) != tc.wantRepos || len(item.DesignReferences) != 0 {
+				t.Fatalf("saved product = %#v, want %d repos and 0 design references", item, tc.wantRepos)
+			}
+			reopened, err := openProductStore(productsPath)
+			if err != nil {
+				t.Fatalf("reopen product store: %v", err)
+			}
+			persisted, ok := reopened.get(productID)
+			if !ok || len(persisted.DesignReferences) != 0 {
+				t.Fatalf("reopened product design references = %#v, want empty", persisted.DesignReferences)
+			}
+		})
+	}
+}
