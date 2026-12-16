@@ -38,10 +38,15 @@ func authorProfile(run agentRun) agentProfile {
 // turn, through the units of earlier graphs. A link that cannot be read is a problem: authorship is never guessed.
 func (store *workGraphStore) admissionLineageLocked(runID string) ([]agentRun, string) {
 	var lineage []agentRun
+	seen := make(map[string]bool)
 	for runID != "" {
 		if len(lineage) == maxAdmissionLineage {
 			return nil, fmt.Sprintf("the admission lineage is longer than %d runs", maxAdmissionLineage)
 		}
+		if seen[runID] {
+			return nil, fmt.Sprintf("the admission lineage contains a cycle at run %s", shortCommit(runID))
+		}
+		seen[runID] = true
 		run, exists := store.runs.get(runID)
 		if !exists || run.AgentID == "" {
 			return nil, fmt.Sprintf("admitted run %s or its agent profile cannot be read", shortCommit(runID))
@@ -54,7 +59,22 @@ func (store *workGraphStore) admissionLineageLocked(runID string) ([]agentRun, s
 		if graph == nil || graph.unit(run.UnitKey) == nil {
 			return nil, fmt.Sprintf("the work graph of admitted run %s cannot be read", shortCommit(run.ID))
 		}
-		runID = graph.unit(run.UnitKey).FromRun
+		unit := graph.unit(run.UnitKey)
+		for _, unitRunID := range unit.RunIDs {
+			if seen[unitRunID] {
+				continue
+			}
+			unitRun, exists := store.runs.get(unitRunID)
+			if !exists || unitRun.AgentID == "" {
+				return nil, fmt.Sprintf("run %s of admitted unit %q or its agent profile cannot be read", shortCommit(unitRunID), unit.Key)
+			}
+			lineage = append(lineage, unitRun)
+			seen[unitRunID] = true
+			if len(lineage) > maxAdmissionLineage {
+				return nil, fmt.Sprintf("the admission lineage is longer than %d runs", maxAdmissionLineage)
+			}
+		}
+		runID = unit.FromRun
 	}
 	return lineage, ""
 }
@@ -62,6 +82,9 @@ func (store *workGraphStore) admissionLineageLocked(runID string) ([]agentRun, s
 // reviewAuthorsLocked returns every run whose work a review unit judges: each run of the produce unit it reviews, or
 // of every producer for a review of the integrated candidate, plus their admission lineage.
 func (store *workGraphStore) reviewAuthorsLocked(graph *workGraph, unit *workUnit, runs map[string]agentRun) ([]agentRun, string) {
+	if unit == nil || unit.Kind != unitReview || len(unit.DependsOn) == 0 {
+		return nil, "the review unit has no reviewed dependency"
+	}
 	producers := graph.producers()
 	if target := graph.unit(unit.DependsOn[0]); target != nil && target.Kind == unitProduce {
 		producers = []*workUnit{target}
