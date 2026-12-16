@@ -82,3 +82,25 @@ func TestRealBinary(t *testing.T) {
 func TestRealBinaryIdentity(t *testing.T) {
 	openReal(t)
 }
+
+// TestRealBinaryEvaluate scores the shared public run and the synthetic held-out vector through the built binary.
+func TestRealBinaryEvaluate(t *testing.T) {
+	binary := openReal(t)
+	for dir, cases := range map[string]map[string]EvaluationRequest{
+		evaluationFixtureDir: {"normal-run": normalRun()},
+		heldOutFixtureDir:    {"verified-commitment-and-custody-is-measured": heldOutRun()},
+	} {
+		for name, run := range cases {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			got, err := Evaluate(ctx, binary, run)
+			cancel()
+			if err != nil {
+				t.Fatalf("evaluate %s: %v", name, err)
+			}
+			want, err := ParseScorecard([]byte(readEvaluationFixture(t, dir, name+".response")), run.Request)
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("evaluate %s: got %+v, fixture %+v (%v)", name, got, want, err)
+			}
+		}
+	}
+}

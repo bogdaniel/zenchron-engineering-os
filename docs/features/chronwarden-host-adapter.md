@@ -29,6 +29,22 @@ sequenceDiagram
   Client-->>Host: Result or Decision
 ```
 
+## Evaluation score client (#43)
+
+`Evaluate` runs `chronwarden evaluation score` with the same Open, re-verify, bounds and exit-code rules as the other commands.
+Chronwarden is the only scorer: the Go side encodes the request in canonical order (`EvaluationRequest.Encode`), checks that the
+scorecard is well formed (fixed line and rate order, counts that cover the subjects, rates with their bounds in range, a
+measured scorecard only for a held-out request and only with its commitment and run provenance echoed) and that it answers
+this request (same corpus, version, reviewer and kind, same subject count). It never recomputes a rate, so there is no second
+scoring implementation. A refusal (`commitment-mismatch`, `labels-not-withheld`, `nonce-not-retained`, `run-provenance-missing`)
+is returned with its code and never as a scorecard. Public development fixtures (`kind fake`) can never be measured.
+
+Fixtures are copied from chronwarden `fixtures/evaluation-score` and `fixtures/evaluation-held-out` at the revision named in
+`testdata/SOURCE`; the Go tests encode the same requests byte for byte and parse every response. `TestRealBinaryEvaluate`
+(build tag `chronwarden_integration`) runs the shared public run and the synthetic held-out vector through a built binary.
+Not covered: the host's custody facts are the host's to establish (#44), and no corpus or reviewer run exists here.
+
+
 ## Behavior
 
 - **Opening a binary.** `Open` refuses, with a named cause:

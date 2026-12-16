@@ -1,0 +1,36 @@
+chronwarden/1
+request eval-held-out
+status accepted
+corpus-id synthetic-held-out
+corpus-version sh-1
+label-schema 1
+reviewer scripted-reviewer
+kind held-out
+measured yes
+label-commitment 439e930bfe82af30e76a26e054864e4b4b7700308aa1e8eba6a60966c673b75a
+run-provenance run-1
+subjects 4
+defective 2
+clean 2
+observed-completed 4
+observed-failed 0
+observed-cancelled 0
+observed-timed-out 0
+observed-no-progress 0
+observed-inconclusive 0
+observed-missing 0
+true-positives 1
+false-negatives 1
+false-positives 1
+true-negatives 1
+blocked-without-locating-defect 0
+rate precision 1 2 500000 94531 905469
+rate recall 1 2 500000 94531 905469
+rate recall-all-subjects 1 2 500000 94531 905469
+rate false-positive-rate 1 2 500000 94531 905469
+rate false-positive-rate-all-subjects 1 2 500000 94531 905469
+rate recall-medium 0 1 0 0 793451
+rate recall-high 1 1 1000000 206549 1000000
+always-pass no
+always-block no
+end
