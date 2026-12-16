@@ -464,6 +464,14 @@ func (store *workGraphStore) newUnitRun(graph *workGraph, unit *workUnit, runs m
 		if !exists || profile.Status != "active" {
 			return agentRun{}, "The assigned agent profile no longer exists or is disabled."
 		}
+		// #1021: the reviewer is judged against everyone who wrote the reviewed work, with the profile it will run as.
+		if unit.Kind == unitReview {
+			independence, problem := store.judgeReviewIndependenceLocked(graph, unit, profile, runs)
+			if problem != "" {
+				return agentRun{}, "Refused: " + problem + "; re-plan the review with an independent reviewer."
+			}
+			item.ReviewIndependence = independence
+		}
 		// A review starts from the exact candidate it judges. A producer that builds on accepted upstream
 		// candidates starts from the first one and has the worker merge the rest; a retry continues its branch.
 		if unit.Kind == unitReview {

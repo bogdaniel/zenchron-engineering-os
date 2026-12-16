@@ -39,6 +39,8 @@ flowchart LR
   Plans --> Graphs[(work-graphs.json<br/>plans, graphs, messages)]
   Graphs <--> Reconcile["work_graph_reconcile.go<br/>admit, frontier, project"]
   Reconcile -->|enqueue, requeueForUnit, batch cancel| Runs[(agent-runs.json<br/>the only queue)]
+  Plans -->|"approve: pin policy independence (review_policy);<br/>refuse a reviewer not independent of from_run lineage authors"| Graphs
+  Reconcile -->|"review run: judge reviewer vs author runs + admission lineage under the pin;<br/>refused: unit failure, no run; else record review_independence"| Runs
   Plans -->|persist cancellation intent first| Graphs
   Reconcile -->|retry cancelled graph run stops before lease| Runs
   Reconcile -->|"integrated tree == accepted reviewed tree, same reviewer requirements,<br/>no confirmed requirements: reuse the review, no run (#54)"| Graphs
@@ -219,6 +221,35 @@ flowchart LR
   `deterministic_routing`, the first eligible profile by name is chosen. The unit records `assignment_reason` with the
   provider version, model and rank. A named `agent_id` is never changed; routed and named assignments are pinned and
   validated alike, and approval re-checks them. Unknown cost stays unknown; the monthly budget remains reporting-only.
+- Reviewer independence (#1021) is enforced on the existing reviewer role, by `engineering_policy.go` (`differs`,
+  the one home of the `profile`, `provider` and `vendor_family` dimensions) and `review_independence.go`:
+  - A reviewer never shares a profile with any author of the work it judges: the produce unit it reviews, or every
+    producer for a review of the integrated candidate, plus each producer's admission lineage. The lineage is the
+    `from_run` run and, through the earlier graph's unit, whatever that run admitted in turn, at most 16 runs deep; a
+    link that cannot be read or a longer chain fails closed. Proposal (400) and approval (409) refuse a reviewer that
+    is not independent of a lineage author, under the product's current policy dimensions or, without a policy, by
+    profile only.
+  - When a product has an engineering policy with independence dimensions, every review unit must satisfy them
+    against every producer it judges, the integration review included; a same-family extra review is refused, not
+    merely left uncounted. Without a policy, a different profile is the only requirement, and same-family reviews
+    stay allowed and recorded (the default chosen pending an owner decision).
+  - A provider Zenchron does not recognize, such as a native endpoint, has no known vendor family and never satisfies
+    `vendor_family`.
+  - Approval pins the policy's version, digest and independence dimensions on the graph (`review_policy`). When a
+    review run is created, the reviewer profile it will actually run as is judged against the authors' recorded
+    runs under that pin; a later policy change does not reach the graph. A refusal fails the unit with
+    `Refused: reviewer … is not independent in <dimension> of run … (unit …)` and queues no run. This covers a plan
+    whose profile snapshots are gone, where the run falls back to the live profile.
+  - Each review run records `review_independence`: `policy_version` and `policy_digest` (absent without a pinned
+    policy), `required` and `satisfied` dimensions, and `author_run_ids`. The delivery report shows it as
+    `independence` on the review execution. A reused review (#54) creates no run and records none.
+  - A review starts in a fresh context: a new run in its own worktree, with context rebuilt from durable graph state;
+    the CLI adapters never resume a provider session. The reviewer sees the admitted handoff (unless its context
+    policy withholds it), decisions and findings addressed to it, never the producer's run output.
+  - A reviewer whose provider is not ready is not replaced: its review waits queued for that provider.
+  - Not part of the authors: the delivery head a recovered or remediation round builds on (#988, #992), which an
+    earlier graph's integration review already judged, and an upstream candidate a producer builds on (`build_on`),
+    whose own producer the integration review covers.
 - Every proposal records `recommended_strategy` and its reason (`recommendStrategy`: one confirmed requirement or none
   → single; recurring merge conflicts in the repository → sequential; up to 3 → parallel; more → multi-stage), which the
   planner receives. A planner or operator plan whose derived `strategy` is larger must state `shape_reason`, or it is
@@ -497,6 +528,7 @@ Focused Go tests, through the HTTP API with a fake GitHub (`go test ./cmd/zenchr
 | `TestConflictingFindingsAskAPersonInsteadOfSpendingAttempts`, `TestOnlyContradictingFindingsAreEscalated`, `TestFindingWithoutFileIsNotAContradictionByItself` | A second reviewer's finding after the producer addressed the first one raises a decision request instead of a remediation pass, spends no attempt, survives a restart, and after the resolution the producer and its reviewers work with the decision (#731); independent findings on the same unit or file, including graphs 8b3a56c2 -31 and 0901e207 -16, stay ordinary remediation while same-line or undo findings escalate (#785) |
 | `TestPlanApprovalRefusesWithoutVerificationOnTheWorker`, `TestPlanWithoutIntegrationIsApprovedWithoutVerification` | A worker reporting no verify commands refuses approval of an integrating plan with no run queued; a configured, unreported or unknown setup, or a plan without integration, is not refused (#703). The worker's report: `go test ./cmd/zenchron-worker -run TestHeartbeatReportsVerificationSetup` |
 | `TestPlanRefusesUnorderedProducersOwningTheSamePath` | Unordered producers owning the same file, a file in the other's directory, or a file matching the other's pattern are refused at proposal with no run queued; ordered, disjoint or undeclared ownership is accepted; escaping, absolute or over-200-byte paths, more than 32 paths, and ownership on a review unit are refused; `.` overlaps everything (#797) |
+| `TestPlanApprovalRefusesAReviewerNotIndependentOfTheAdmittedCandidatesAuthor`, `TestPlanRefusesAReviewerWhoWroteTheAdmittedCandidate`, `TestRecoveredReviewRecordsTheAdmittedCandidatesAuthor`, `TestEngineeringPolicyIndependenceBindsTheIntegrationReview`, `TestReviewRunRecordsIndependenceProvenance`, `TestReviewDispatchFailsClosedUnderThePinnedPolicy`, `TestReviewWaitsForItsUnavailableProviderWithoutFallback`, `TestReviewerContextExcludesProducerPrivateOutput`, `TestUnknownProviderFamilyNeverSatisfiesVendorIndependence` | Reviewer independence (#1021): a reviewer not independent of an admitted candidate's author is refused at proposal and approval; a recovered graph's review resolves the earlier graph's author and records it; the policy binds the integration review; review runs record and the report shows their provenance; dispatch judges the profile it will run as under the pinned policy and fails closed visibly; an unavailable reviewer provider waits without fallback; the reviewer never sees producer output; an unknown provider family is never vendor-independent |
 | `TestPlanApprovalRefusesReviewersWithoutSandboxedCommands` | A reviewer provider that is not ready or lacks sandboxed commands on the worker refuses approval with no run queued; a ready sandboxed provider is not refused (#794) |
 | `TestRecommendedStrategyFollowsTheFacts`, `TestPlanLargerThanRecommendedNeedsAStatedReason` | Small fix → single, coupled (recurring conflicts) → sequential, disjoint → parallel, staged → multi-stage; a larger plan without `shape_reason` is refused and the recommendation is recorded (#817) |
 | `TestApprovalRechecksAPlanProposedBeforeTheCurrentRules`, `TestCompiledPlanWithUndeclaredProducersRunsOneUnitAtATime` | A stored plan lacking owns or a shape reason is refused at approval with no run queued; a compiled plan without owns runs one unit at a time (#817) |

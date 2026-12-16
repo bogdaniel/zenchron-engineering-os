@@ -149,6 +149,11 @@ func (store *workGraphStore) proposePlan(w http.ResponseWriter, r *http.Request)
 		}
 		problems = append(problems, store.agents.policyProblems(item.ProductID, *input.Plan, profiles)...)
 		problems = append(problems, store.runs.admissionProblems(access, *input.Plan, project.GitRemote, item.AdmittedRun)...)
+		if len(problems) == 0 {
+			store.mu.Lock()
+			problems = store.admittedAuthorProblemsLocked(*input.Plan, profiles, item.ProductID)
+			store.mu.Unlock()
+		}
 		if len(problems) > 0 {
 			writeJSON(w, http.StatusBadRequest, map[string][]string{"problems": problems})
 			return
@@ -304,6 +309,7 @@ func (store *workGraphStore) admitPlansLocked() bool {
 					// The repository was access-checked when the plan was proposed; only the admitted run's facts remain.
 					plan.Problems = append(plan.Problems,
 						store.runs.admissionProblems(requestAccess{}, plan.planProposal, plan.Repository, planned.AdmittedRun)...)
+					plan.Problems = append(plan.Problems, store.admittedAuthorProblemsLocked(plan.planProposal, profiles, planned.ProductID)...)
 				}
 				if len(plan.Problems) > 0 {
 					plan.Status = planInvalid
@@ -395,6 +401,7 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 	worker, _ := store.runs.registry.onlineWorker(project.WorkerID)
 	reviewerProblems := reviewerWorkspaceProblems(worker, plan.planProposal, profiles)
 	proposalProblems := store.approvalProposalProblems(*plan, access)
+	authorProblems := store.admittedAuthorProblemsLocked(plan.planProposal, profiles, item.ProductID)
 	_, executing := store.executingPlanLocked(item.ID)
 	problem := ""
 	approved := store.findGraphLocked(plan.GraphID)
@@ -432,6 +439,8 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 		// The current policy version decides: a policy tightened after the proposal fails the plan closed.
 		problem = "the plan does not meet the engineering policy: " +
 			strings.Join(store.agents.policyProblems(item.ProductID, plan.planProposal, profiles), "; ")
+	case len(authorProblems) > 0:
+		problem = "the plan's reviewers are not independent of the admitted work: " + strings.Join(authorProblems, "; ")
 	default:
 		problem = cmp.Or(store.staleSubjectLocked(item.ID, *plan), store.objectives.products.withdrawnPlanKnowledge(*plan))
 	}
@@ -467,6 +476,10 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 		BaseCommit: baseCommit, WorkflowID: plan.WorkflowID, WorkflowVersion: plan.WorkflowVersion, WorkflowMode: plan.WorkflowMode,
 		MaxParallel: plan.graphParallel(), Messages: []graphMessage{},
 		CreatedBy: access.user, CreatedAt: now, UpdatedAt: now}
+	if policy, exists := store.agents.policyFor(item.ProductID); exists {
+		graph.ReviewPolicy = &reviewPolicyPin{Version: policy.Version, Digest: policy.Digest,
+			Independence: slices.Clone(policy.Obligations.Independence)}
+	}
 	policy := agentRun{ProjectID: project.ID}
 	store.runs.freezeVerificationPolicy(&policy, store.runs.productsOfRepositories())
 	graph.VerificationPreference, graph.VerificationPolicyReason, graph.VerificationPolicyRevision =

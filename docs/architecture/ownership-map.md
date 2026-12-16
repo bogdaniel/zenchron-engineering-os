@@ -19,7 +19,8 @@ heading and refers to this map as the canonical registry. Where the two differ, 
 | Workflow definitions | `cmd/zenchron/workflows*.go`, `workflow_compile.go` | Versioned. Role guidance belongs here (#880 follow-up), not in per-provider prompts. |
 | Backlog advancement | `cmd/zenchron/backlog.go` | #59/#269. |
 | Agent identities, capabilities, personas | `cmd/zenchron/agents.go`, persona records | |
-| Agent, model and account eligibility, independence, routing | `cmd/zenchron/plan_routing.go`, `agent_routing.go` | The historical `agentkernel/routing` is not adopted. |
+| Agent, model and account eligibility, routing | `cmd/zenchron/plan_routing.go`, `agent_routing.go` | The historical `agentkernel/routing` is not adopted. |
+| Reviewer independence | `cmd/zenchron/engineering_policy.go` (dimensions, `differs`, plan checks), `review_independence.go` (author lineage, dispatch check, provenance) | Routing and plan validation call these; #1021. |
 | Agent communication: handoffs, findings, decisions, collaboration | WorkGraph messages, `cmd/zenchron/work_graph*.go` (`graphMessage`) | #271 extends this. There is no separate chat or message store. |
 | Decisions and authority | `cmd/zenchron/run_decision.go` and the objective/story decision paths | Only a person or delegate resolves a decision. |
 | Context compilation | `cmd/zenchron/context_pack.go`, `work_graph_context.go`, `engineering_context.go` | The historical `agentkernel/context` is **not** adopted. Its token budgeting extends this compiler. |

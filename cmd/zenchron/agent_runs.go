@@ -134,6 +134,8 @@ type agentRun struct {
 	// the run that opened the WorkGraph's pull request, and the commit that pull request showed when this run began.
 	DeliveryRunID string `json:"delivery_run_id,omitempty"`
 	DeliveryHead  string `json:"delivery_head,omitempty"`
+	// ReviewIndependence is a review run's independence provenance (#1021).
+	ReviewIndependence *reviewIndependence `json:"review_independence,omitempty"`
 	// BuildOn are the accepted upstream candidates a producer's run starts from, combined in this order.
 	BuildOn []workerapi.MergeInput `json:"build_on,omitempty"`
 	// Result is the typed result reported by attempt ResultAttempt; the WorkGraph admits it.

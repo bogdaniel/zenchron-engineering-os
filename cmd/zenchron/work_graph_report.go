@@ -243,6 +243,8 @@ type reportExecution struct {
 	// VerificationEnvironment is where the run's latest verification ran, and VerificationPolicy why (#873).
 	VerificationEnvironment *workerapi.VerificationEnvironment `json:"verification_environment,omitempty"`
 	VerificationPolicy      string                             `json:"verification_policy,omitempty"`
+	// Independence is a review run's independence provenance (#1021).
+	Independence *reviewIndependence `json:"independence,omitempty"`
 }
 
 type reportHandoff struct {
@@ -487,7 +489,7 @@ func summarizeExecutions(unit workUnit, runs map[string]agentRun) []reportExecut
 			Provider: run.Provider, ProviderVersion: run.ProviderVersion,
 			Verification: run.Verification, Publication: run.Publication, PullRequestURL: run.PullRequestURL,
 			FailureRecorded: run.Error != "", VerificationEnvironment: lastVerificationEnvironment(run),
-			VerificationPolicy: run.VerificationPolicyReason}
+			VerificationPolicy: run.VerificationPolicyReason, Independence: run.ReviewIndependence}
 		if unit.Kind != unitIntegrate {
 			// Only the integrate unit publishes in a graph; another unit's run-level state would claim a pending publication.
 			execution.Publication = ""
