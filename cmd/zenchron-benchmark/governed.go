@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -21,7 +22,9 @@ const pollInterval = 5 * time.Second
 // api calls a local unauthenticated control plane. Origin equals the base, as a same-origin browser would send.
 type api struct{ base string }
 
-func (client api) call(method, path string, body any, want ...int) (int, []byte, error) {
+// call sends one request. ctx bounds the whole request, the body read included, so a stalled server cannot outlive the
+// benchmark's -timeout (#954). The status is 0 when no complete response was read.
+func (client api) call(ctx context.Context, method, path string, body any, want ...int) (int, []byte, error) {
 	var reader io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
@@ -30,7 +33,7 @@ func (client api) call(method, path string, body any, want ...int) (int, []byte,
 		}
 		reader = bytes.NewReader(data)
 	}
-	request, err := http.NewRequest(method, client.base+path, reader)
+	request, err := http.NewRequestWithContext(ctx, method, client.base+path, reader)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -51,8 +54,8 @@ func (client api) call(method, path string, body any, want ...int) (int, []byte,
 	return response.StatusCode, data, nil
 }
 
-func (client api) decode(method, path string, body, target any, want int) error {
-	_, data, err := client.call(method, path, body, want)
+func (client api) decode(ctx context.Context, method, path string, body, target any, want int) error {
+	_, data, err := client.call(ctx, method, path, body, want)
 	if err != nil {
 		return err
 	}
@@ -68,7 +71,8 @@ func governed(args []string) error {
 	producer := flags.String("producer", "", "producer agent profile id")
 	reviewer := flags.String("reviewer", "", "reviewer agent profile id")
 	checkout := flags.String("checkout", "", "the project's checkout holding the integrated candidate")
-	timeout := flags.Duration("timeout", time.Hour, "longest wait for approval and for the work graph")
+	timeout := flags.Duration("timeout", time.Hour, "deadline of the remote exchange: objective, plan, approval, "+
+		"work-graph polling and report (not the hidden acceptance run after it)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -86,13 +90,11 @@ func governed(args []string) error {
 			item.CaseID)
 	}
 	client := api{strings.TrimSuffix(*base, "/")}
-	deadline := time.Now().Add(*timeout)
-	var objective struct {
-		ID string `json:"id"`
-	}
-	if err := client.decode(http.MethodPost, "/api/v1/objectives",
-		map[string]string{"title": "Benchmark " + item.CaseID, "description": item.Task}, &objective,
-		http.StatusCreated); err != nil {
+	// ctx bounds only the remote exchange; the hidden acceptance in governedResult runs after it without this deadline.
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+	defer cancel()
+	objectiveID, err := createObjective(ctx, client, item)
+	if err != nil {
 		return err
 	}
 	var plan struct {
@@ -100,35 +102,82 @@ func governed(args []string) error {
 		Status   string   `json:"status"`
 		Problems []string `json:"problems"`
 	}
-	if err := client.decode(http.MethodPost, "/api/v1/objectives/"+objective.ID+"/plans", map[string]any{
-		"project_id": *project, "plan": item.SingleProducerPlan(*producer, *reviewer)}, &plan,
-		http.StatusCreated); err != nil {
-		return err
+	status, data, err := client.call(ctx, http.MethodPost, "/api/v1/objectives/"+objectiveID+"/plans",
+		map[string]any{"project_id": *project, "plan": item.SingleProducerPlan(*producer, *reviewer)},
+		http.StatusCreated)
+	if err != nil && status != 0 {
+		return fmt.Errorf("objective %s was created and is not cancelled; proposing its plan: %w", objectiveID, err)
+	}
+	if err == nil {
+		err = json.Unmarshal(data, &plan)
+	}
+	if err != nil { // the response was lost or unreadable, so the control plane may have stored the plan
+		return fmt.Errorf("objective %s was created and may have a proposed plan; neither is cancelled, check before "+
+			"rerunning: %w", objectiveID, err)
 	}
 	if plan.Status != "proposed" {
-		return fmt.Errorf("plan is %s: %s", plan.Status, strings.Join(plan.Problems, "; "))
+		return fmt.Errorf("objective %s plan %d is %s: %s", objectiveID, plan.Revision, plan.Status,
+			strings.Join(plan.Problems, "; "))
 	}
-	approvePath := fmt.Sprintf("/api/v1/objectives/%s/plans/%d/approve", objective.ID, plan.Revision)
-	graphID, err := approve(client, approvePath, deadline)
-	if err != nil {
+	approvePath := fmt.Sprintf("/api/v1/objectives/%s/plans/%d/approve", objectiveID, plan.Revision)
+	graphID, err := approve(ctx, client, approvePath)
+	if err := approvalError(ctx, objectiveID, plan.Revision, err); err != nil {
 		return err
 	}
-	graph, err := awaitGraph(client, graphID, deadline)
+	graph, err := awaitGraph(ctx, client, graphID)
 	if err != nil {
-		return err
+		return fmt.Errorf("work graph %s was started and is not cancelled: %w", graphID, err)
 	}
-	_, report, err := client.call(http.MethodGet, "/api/v1/work-graphs/"+graphID+"/report", nil, http.StatusOK)
+	_, report, err := client.call(ctx, http.MethodGet, "/api/v1/work-graphs/"+graphID+"/report", nil, http.StatusOK)
 	if err != nil {
-		return err
+		return fmt.Errorf("work graph %s is %s; reading its report: %w", graphID, graph.Status, err)
 	}
 	return governedResult(report, item, graph, *checkout)
 }
 
+// createObjective creates the case's objective and returns its id. When the response is lost or unreadable the
+// objective may still exist, and the error says its id is unknown.
+func createObjective(ctx context.Context, client api, item benchmark.CaseFile) (string, error) {
+	status, data, err := client.call(ctx, http.MethodPost, "/api/v1/objectives",
+		map[string]string{"title": "Benchmark " + item.CaseID, "description": item.Task}, http.StatusCreated)
+	if err != nil && status != 0 {
+		return "", err
+	}
+	var objective struct {
+		ID string `json:"id"`
+	}
+	if err == nil {
+		err = json.Unmarshal(data, &objective)
+	}
+	if err == nil && objective.ID == "" {
+		err = fmt.Errorf("response %s has no id", data)
+	}
+	if err != nil {
+		return "", fmt.Errorf("creating the objective: an objective may exist with an unknown id; check before "+
+			"rerunning: %w", err)
+	}
+	return objective.ID, nil
+}
+
+// approvalError classifies a failed approval: past the deadline the plan may have been approved, otherwise it was
+// refused or failed. A successful approval is never an error, even when the deadline passed just after it.
+func approvalError(ctx context.Context, objectiveID string, revision int, err error) error {
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("objective %s plan %d was created and may have been approved; check it before rerunning: %w",
+			objectiveID, revision, err)
+	}
+	return fmt.Errorf("objective %s plan %d: %w", objectiveID, revision, err)
+}
+
 // approve retries while the control plane answers 202 (the worker is checking the plan's source). A 409 is a refusal
-// (plan problems, a missing reviewer workspace, another plan executing) and is reported at once.
-func approve(client api, path string, deadline time.Time) (string, error) {
+// (plan problems, a missing reviewer workspace, another plan executing) and is reported at once. It gives up when ctx
+// ends, also mid-request.
+func approve(ctx context.Context, client api, path string) (string, error) {
 	for {
-		status, data, err := client.call(http.MethodPost, path, nil,
+		status, data, err := client.call(ctx, http.MethodPost, path, nil,
 			http.StatusCreated, http.StatusAccepted, http.StatusConflict)
 		if err != nil {
 			return "", err
@@ -142,10 +191,21 @@ func approve(client api, path string, deadline time.Time) (string, error) {
 			}
 			return graph.ID, json.Unmarshal(data, &graph)
 		}
-		if time.Now().After(deadline) {
-			return "", fmt.Errorf("approval still answers HTTP %d at the deadline: %s", status, data)
+		if err := wait(ctx); err != nil {
+			return "", fmt.Errorf("approval still answers HTTP %d at the deadline: %w", status, err)
 		}
-		time.Sleep(pollInterval)
+	}
+}
+
+// wait sleeps one poll interval, or less when ctx ends first.
+func wait(ctx context.Context) error {
+	timer := time.NewTimer(pollInterval)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
 	}
 }
 
@@ -155,25 +215,25 @@ type finishedGraph struct {
 	BaseCommit string `json:"base_commit"`
 }
 
-// awaitGraph polls the work graph until it is completed, failed or cancelled.
-func awaitGraph(client api, graphID string, deadline time.Time) (finishedGraph, error) {
+// awaitGraph polls the work graph until it is completed, failed or cancelled, or ctx ends.
+func awaitGraph(ctx context.Context, client api, graphID string) (finishedGraph, error) {
 	for {
 		var graph finishedGraph
-		err := client.decode(http.MethodGet, "/api/v1/work-graphs/"+graphID, nil, &graph, http.StatusOK)
+		err := client.decode(ctx, http.MethodGet, "/api/v1/work-graphs/"+graphID, nil, &graph, http.StatusOK)
 		if err != nil {
 			return graph, err
 		}
 		if slices.Contains([]string{"completed", "failed", "cancelled"}, graph.Status) {
 			return graph, nil
 		}
-		if time.Now().After(deadline) {
-			return graph, fmt.Errorf("work graph %s is still %s at the deadline", graphID, graph.Status)
+		if err := wait(ctx); err != nil {
+			return graph, fmt.Errorf("work graph %s is still %s at the deadline: %w", graphID, graph.Status, err)
 		}
-		time.Sleep(pollInterval)
 	}
 }
 
 // governedResult builds the result from the delivery report and runs the hidden tests on the integrated candidate.
+// The acceptance run is not bounded by -timeout (see acceptance for its bounds).
 func governedResult(report []byte, item benchmark.CaseFile, graph finishedGraph, checkout string) error {
 	header, candidate, err := benchmark.GovernedHeader(report, item, graph.BaseCommit)
 	if err != nil {

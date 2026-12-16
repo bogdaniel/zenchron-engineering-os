@@ -75,6 +75,17 @@ func (store *workGraphStore) backlogEntries(productID string) []backlogEntry {
 		store.classifyBacklogEntry(&entry)
 		entries = append(entries, entry)
 	}
+	active := countActiveByDelegation(entries)
+	for i := range entries {
+		if entries[i].State != backlogEligible {
+			continue
+		}
+		if count := active[delegationKey(entries[i].delegation)]; count >= entries[i].delegation.MaxActiveItems {
+			entries[i].State = backlogDeferred
+			entries[i].Reason = fmt.Sprintf("the delegation's active-item limit is reached (%d of %d)",
+				count, entries[i].delegation.MaxActiveItems)
+		}
+	}
 	slices.SortFunc(entries, func(a, b backlogEntry) int {
 		if (a.dueDate == "") != (b.dueDate == "") {
 			if a.dueDate == "" {
@@ -177,15 +188,21 @@ func (store *workGraphStore) advanceBacklog(base requestAccess) {
 	store.proposeEligible(base, store.backlogEntries(""))
 }
 
-// proposeEligible proposes the eligible entries of one classification snapshot. The monthly run limit is checked
-// again before each proposal because runs can start after the snapshot was taken.
-func (store *workGraphStore) proposeEligible(base requestAccess, entries []backlogEntry) {
+// countActiveByDelegation counts active backlog entries per delegation so classification and proposal enforce one rule.
+func countActiveByDelegation(entries []backlogEntry) map[string]int {
 	active := map[string]int{}
 	for _, entry := range entries {
 		if entry.State == backlogActive {
 			active[delegationKey(entry.delegation)]++
 		}
 	}
+	return active
+}
+
+// proposeEligible proposes the eligible entries of one classification snapshot. The monthly run limit is checked
+// again before each proposal because runs can start after the snapshot was taken.
+func (store *workGraphStore) proposeEligible(base requestAccess, entries []backlogEntry) {
+	active := countActiveByDelegation(entries)
 	for _, entry := range entries {
 		key := delegationKey(entry.delegation)
 		if entry.State != backlogEligible || active[key] >= entry.delegation.MaxActiveItems {
