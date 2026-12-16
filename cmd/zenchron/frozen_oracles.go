@@ -165,14 +165,23 @@ func openOracleStore(statePath string) (*oracleStore, error) {
 			return nil, fmt.Errorf("load frozen oracles: %w", err)
 		}
 	}
+	// The rules create enforces on a chain of versions, repeated for a file that can be edited: one check and finding
+	// per chain, a root at version 1, and no fork.
+	children := make(map[string]bool, len(state.Items))
 	for id, oracle := range state.Items {
 		if oracle.Supersedes == "" {
+			if oracle.Version != 1 {
+				return nil, fmt.Errorf("load frozen oracles: oracle %s is a root that is not version 1", id)
+			}
 			continue
 		}
 		parent, found := state.Items[oracle.Supersedes]
-		if !found || parent.State != oracleFinalized || oracle.Version != parent.Version+1 {
+		if !found || parent.State != oracleFinalized || oracle.Version != parent.Version+1 ||
+			parent.Repository != oracle.Repository || parent.CheckID != oracle.CheckID ||
+			parent.FindingLineage != oracle.FindingLineage || children[parent.ID] {
 			return nil, fmt.Errorf("load frozen oracles: oracle %s has an invalid parent", id)
 		}
+		children[parent.ID] = true
 	}
 	store.items = state.Items
 	return store, nil
