@@ -85,6 +85,7 @@ Startup of the new binary refuses an assignment that is half-written.
 
 ## Outstanding (#1023 is not accepted)
 
+- **No test starts both binaries.** The control plane is tested through its real authenticated handler and route table with a scripted worker, and the worker against a scripted control plane; both sides use the shared `internal/workerapi` types, so a field drift is a compile error, but enrollment, claim, run and upload across two real processes is not exercised together.
 - Sending the admitted receipt to Chronwarden's `review receipt` belongs to the OS adapter (#1053) and is not built
   here.
 - Local execution through the trusted verification runner (this slice covers worker execution).
