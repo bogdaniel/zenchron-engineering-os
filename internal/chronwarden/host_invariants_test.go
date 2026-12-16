@@ -92,6 +92,9 @@ func TestDecideRejectsVerdictsTheRequestForbids(t *testing.T) {
 		"contradiction never sent":         {review(race, nil), "verdict escalate\ncontradiction ghost\n"},
 		"assumption never sent":            {retro, "verdict comment\nassumption ghost\n"},
 		"carried blocker silently dropped": {review(nil, carried), "verdict approve\n"},
+		"unbound carried blocker plus matching disproof": {review([]Finding{
+			executedFinding("leak", "independent-test", "high", "disproven", "h2", "any-check"),
+		}, carried), "verdict approve\n"},
 		"contested disproof clears a carried obligation": {review([]Finding{
 			executedFinding("leak", "refutation", "high", "confirmed", "h2a", "leak-repro"),
 			executedFinding("leak", "independent-test", "high", "disproven", "h2b", "leak-repro"),
@@ -204,5 +207,34 @@ func TestEncodeEnforcesTheRequestBound(t *testing.T) {
 	}
 	if ran(path) {
 		t.Fatal("an oversized request reached the core")
+	}
+}
+
+// A carried obligation that names two protected checks stays blocking until both are re-executed and disproven, and a
+// head finding that contests it keeps it blocking even when every check is re-run (the core escalates, listing it as both
+// blocking and contradicted). The host refuses any decision that clears it sooner.
+func TestDecideKeepsABoundObligationBlockingUntilEveryCheckIsReRunAndNothingContestsIt(t *testing.T) {
+	carried := []Finding{
+		executedFinding("leak", "refutation", "high", "confirmed", "h1", "leak-repro"),
+		executedFinding("leak", "refutation", "high", "confirmed", "h1b", "leak-other"),
+	}
+	disproof := func(handle, check string) Finding {
+		return executedFinding("leak", "independent-test", "high", "disproven", handle, check)
+	}
+	oneOfTwo := review([]Finding{disproof("h2", "leak-repro")}, carried)
+	if got, err := decideWith(t, oneOfTwo, "verdict approve\n"); err == nil {
+		t.Errorf("one re-run check of two cleared a carried obligation: %+v", got)
+	}
+	both := review([]Finding{disproof("h2", "leak-repro"), disproof("h3", "leak-other")}, carried)
+	if got, err := decideWith(t, both, "verdict approve\n"); err != nil || got.Verdict != "approve" {
+		t.Errorf("every bound check re-run and disproven must clear: %+v, %v", got, err)
+	}
+	contested := review([]Finding{disproof("h2", "leak-repro"), disproof("h3", "leak-other"),
+		executedFinding("leak", "refutation", "high", "confirmed", "h4", "leak-repro")}, carried)
+	if got, err := decideWith(t, contested, "verdict approve\n"); err == nil {
+		t.Errorf("a contested obligation was cleared: %+v", got)
+	}
+	if got, err := decideWith(t, contested, "verdict escalate\nblocking leak\ncontradiction leak\n"); err != nil || got.Verdict != "escalate" {
+		t.Errorf("the contested obligation must escalate while blocking: %+v, %v", got, err)
 	}
 }
