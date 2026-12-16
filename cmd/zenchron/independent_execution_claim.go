@@ -87,7 +87,8 @@ func (store *agentRunStore) executionClaim(w http.ResponseWriter, r *http.Reques
 	command, claimed, err := store.claimIndependentExecution(worker, access.mayExecuteIndependently(workerID), access, time.Now())
 	switch {
 	case errors.Is(err, errExecutionExecutorIneligible):
-		http.Error(w, err.Error(), http.StatusForbidden)
+		store.oracles.refuseAndRecord(w, denialRecord{Operation: "independent-execution.claim", Actor: workerID,
+			Subject: workerID, Rule: "independent-executor"}, http.StatusForbidden, err.Error())
 	case err != nil:
 		http.Error(w, "execution assignment could not be stored", http.StatusInternalServerError)
 	case !claimed:

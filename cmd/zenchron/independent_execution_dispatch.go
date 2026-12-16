@@ -21,6 +21,8 @@ const executorClassProtectedWorker = "protected_worker"
 var (
 	errExecutionExecutorIneligible = errors.New("worker is not eligible to execute this expectation")
 	errExecutionAlreadyDispatched  = errors.New("this oracle is already dispatched for this run attempt")
+	errExecutionNotAssignee        = errors.New("only the worker assigned this expectation may upload its output")
+	errExecutionReceiptNotYours    = errors.New("this receipt was admitted for another worker")
 )
 
 // pendingExecutionExpectation is the host-frozen expectation persisted before dispatch. Everything the output cannot
@@ -148,15 +150,21 @@ func (store *agentRunStore) admitWorkerExecutionOutput(worker workerRecord, gran
 	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	if _, replayed := store.independentExecutionReceipts[receiptID]; replayed {
+	if admitted, replayed := store.independentExecutionReceipts[receiptID]; replayed {
+		if admitted.ExecutorID != worker.ID {
+			return admittedExecutionReceipt{}, errExecutionReceiptNotYours
+		}
 		return admittedExecutionReceipt{}, errExecutionReceiptReplay
 	}
 	pending, found := store.pendingExecutionExpectations[receiptID]
 	if !found {
 		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
 	}
-	if pending.ExecutorClass != class || pending.AssignedTo != worker.ID {
+	if pending.ExecutorClass != class {
 		return admittedExecutionReceipt{}, errExecutionExecutorIneligible
+	}
+	if pending.AssignedTo != worker.ID {
+		return admittedExecutionReceipt{}, errExecutionNotAssignee
 	}
 	// The host derives the results from the raw output it received; the worker's manifest is only cross-checked, so a
 	// manifest that disagrees with the output is refused rather than believed.
@@ -254,6 +262,11 @@ func manifestForRequiredTests(required []string, reported []workerapi.ExecutionT
 	return manifest, true
 }
 
+// uploadDenial is the durable record of a refused worker upload; the subject is the receipt it named.
+func uploadDenial(workerID, receiptID, rule string) denialRecord {
+	return denialRecord{Operation: "independent-execution.upload", Actor: workerID, Subject: receiptID, Rule: rule}
+}
+
 // executionOutput answers POST /api/v1/workers/{id}/executions/{receiptID}/output on the existing authenticated worker
 // channel. The caller supplies bytes and per-test results only; identity, class and expectation come from the host.
 func (store *agentRunStore) executionOutput(w http.ResponseWriter, r *http.Request) {
@@ -275,15 +288,20 @@ func (store *agentRunStore) executionOutput(w http.ResponseWriter, r *http.Reque
 	pending, found := store.pendingExecutionExpectations[receiptID]
 	store.mu.Unlock()
 	if found && !accessFor(r).allows(pending.Subject.Repository) {
-		http.Error(w, "this worker is not approved for the expectation's repository", http.StatusForbidden)
+		store.oracles.refuseAndRecord(w, uploadDenial(workerID, receiptID, "repository-access"), http.StatusForbidden,
+			"this worker is not approved for the expectation's repository")
 		return
 	}
 	receipt, err := store.admitWorkerExecutionOutput(worker, accessFor(r).mayExecuteIndependently(workerID), receiptID, upload)
 	switch {
 	case errors.Is(err, errExecutionReceiptReplay):
 		http.Error(w, "execution output was already admitted", http.StatusConflict)
+	case errors.Is(err, errExecutionReceiptNotYours):
+		store.oracles.refuseAndRecord(w, uploadDenial(workerID, receiptID, "receipt-owner"), http.StatusForbidden, err.Error())
+	case errors.Is(err, errExecutionNotAssignee):
+		store.oracles.refuseAndRecord(w, uploadDenial(workerID, receiptID, "assigned-executor"), http.StatusForbidden, err.Error())
 	case errors.Is(err, errExecutionExecutorIneligible):
-		http.Error(w, err.Error(), http.StatusForbidden)
+		store.oracles.refuseAndRecord(w, uploadDenial(workerID, receiptID, "independent-executor"), http.StatusForbidden, err.Error())
 	case errors.Is(err, errExecutionReceiptInvalid):
 		http.Error(w, "execution output does not match its frozen expectation", http.StatusUnprocessableEntity)
 	case err != nil:
