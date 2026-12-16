@@ -1,0 +1,10 @@
+chronwarden/1
+request impact-1
+change-status complete
+file cmd/auth/oauth.go
+file cmd/auth/session.go
+file cmd/z_layout.go
+file .github/workflows/ci.yml
+file db/migrations/001_init.sql
+go-line 2 select {
+end

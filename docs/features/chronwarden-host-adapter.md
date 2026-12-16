@@ -66,6 +66,14 @@ The host admits an answer only if it agrees with the request: the owed roles equ
 
 Not covered: the key is the core's opaque text; the host does not recompute it. Nothing here wires WorkGraph or the standalone PR review to the plan; that migration (#1038) is still open and gated on an accepted Chronwarden release.
 
+## Change-impact and select-roles clients (#30, #28)
+
+`ClassifyImpact` and `SelectRoles` run `chronwarden review change-impact` and `review select-roles`. The host reports the files of the change (or that it could not read or bound it) and its compiled policy floor; Chronwarden returns the risk domains and the roles the review requires. Both are pure evaluations of what the host reports: whether a file list is the real change, and which floor the policy compiles, stay the host's facts.
+
+The host admits an answer only as far as it can without re-deriving the semantics: an unreadable or over-bound change is unknown risk and nothing else; a named path was sent in the request; domains and roles are in the core's fixed order without repeats; a selection echoes the policy schema, keeps every floor role under the floor rule (a substituted binary cannot lower the floor), and names only domains the request sent (or `unknown` under the unknown-risk rule). Paths may be longer than an identifier and non-ASCII; a path or go-line with a control character is refused before the core is asked.
+
+Not covered: the Go classifier of OS #1096 is **not** replaced and the Go host does not consume the selection yet; both wait for an accepted Chronwarden release, and #1096 stays ownership-held. The selection's policy digest is Chronwarden's and is passed on, never computed here.
+
 ## Behavior
 
 - **Opening a binary.** `Open` refuses, with a named cause:
@@ -125,7 +133,7 @@ Not covered: the key is the core's opaque text; the host does not recompute it. 
   compatibility, not provenance. The embedded release pin and updater install step (design slices O2 and O3) replace it.
 - **No production wiring (O5).** No production caller uses `Open`, `CheckSubject` or `Decide`.
 - **Fixtures are candidate fixtures.** `testdata/SOURCE` pins chronwarden `a9c2c858` (the v11 candidate), which is not an accepted release.
-- **Commands not yet in the client:** `review independence`, `review select-roles`, `review change-impact`, `review validate-result`, `review report`, `review local`, the refutation and independent-test commands.
+- **Commands not yet in the client:** `review independence`, `review validate-result`, `review report`, `review local`, the refutation and independent-test commands.
 
 ## Verification
 

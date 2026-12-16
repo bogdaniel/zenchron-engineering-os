@@ -1,0 +1,9 @@
+chronwarden/1
+request select-1
+status accepted
+policy 1 8c713220f5748f3747a4fae3b396abdc4e9612991475d510c9ed415274bc16fa
+required code-reviewer - policy-floor
+required refutation - policy-floor
+required independent-test - policy-floor
+required specialist-persistence persistence domain-specialist
+end

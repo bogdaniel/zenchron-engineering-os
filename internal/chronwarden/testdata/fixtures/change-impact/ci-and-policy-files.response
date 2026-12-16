@@ -1,0 +1,5 @@
+chronwarden/1
+request impact-1
+status accepted
+domain ci_policy .github/workflows/ci.yml
+end

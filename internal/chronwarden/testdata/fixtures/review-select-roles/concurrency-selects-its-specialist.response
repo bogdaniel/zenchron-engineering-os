@@ -1,0 +1,7 @@
+chronwarden/1
+request select-1
+status accepted
+policy 1 31e9fd309f4ea357b4231cc9b5a217168776074fac3b72bee14ae513e8e4652d
+required code-reviewer - policy-floor
+required specialist-concurrency concurrency domain-specialist
+end
