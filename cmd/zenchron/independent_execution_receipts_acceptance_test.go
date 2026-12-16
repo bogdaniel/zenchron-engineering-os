@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// receiptAcceptanceFixture creates a persisted candidate run and a separately supplied captured artifact. The
-// receipt assertions below exercise admission and durable state, not the implementation's digest helpers.
+// receiptAcceptanceFixture creates a persisted candidate run and registers the frozen expectation and capture through
+// separate host-owned indexes. Admission receives neither record as a caller-controlled argument.
 func receiptAcceptanceFixture(t *testing.T, manifest []runtimeExecution) (*agentRunStore,
 	independentExecutionReceiptInput, authenticatedExecutionExecutor, capturedExecutionArtifact) {
 	t.Helper()
@@ -52,6 +52,12 @@ func receiptAcceptanceFixture(t *testing.T, manifest []runtimeExecution) (*agent
 		ArtifactID: artifact.ID, WorkerReportedOutputDigest: strings.Repeat("0", 64),
 		WorkerReportedOutcome: "passed", WorkerReportedDiscoveredTests: len(manifest),
 		WorkerReportedExecutedTests: len(manifest), WorkerReportedSkippedTests: 0}
+	store.frozenExecutionExpectations = map[string]frozenExecutionExpectation{input.ReceiptID: {
+		ReceiptID: input.ReceiptID, RunID: input.RunID, Attempt: input.Attempt, Subject: input.Subject,
+		CheckID: input.CheckID, FindingLineage: input.FindingLineage, OracleDigest: input.OracleDigest,
+		ExecutorClass: executor.Class, ArtifactID: artifact.ID, Manifest: append([]runtimeExecution(nil), manifest...),
+	}}
+	store.capturedExecutionArtifacts = map[string]capturedExecutionArtifact{artifact.ID: artifact}
 	return store, input, executor, artifact
 }
 
@@ -60,7 +66,7 @@ func TestReceiptAdmissionUsesCapturedBytesAndRejectsReplayAfterRestart(t *testin
 	input.WorkerReportedOutputDigest = strings.Repeat("0", 64)
 	input.WorkerReportedOutcome = "failed"
 	input.WorkerReportedDiscoveredTests, input.WorkerReportedExecutedTests = 99, 0
-	receipt, err := store.admitIndependentExecutionReceipt(input, executor, artifact)
+	receipt, err := store.admitIndependentExecutionReceipt(input, executor)
 	if err != nil {
 		t.Fatalf("admit host-captured receipt despite forged worker summary: %v", err)
 	}
@@ -75,7 +81,7 @@ func TestReceiptAdmissionUsesCapturedBytesAndRejectsReplayAfterRestart(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reopened.admitIndependentExecutionReceipt(input, executor, artifact); !errors.Is(err, errExecutionReceiptReplay) {
+	if _, err := reopened.admitIndependentExecutionReceipt(input, executor); !errors.Is(err, errExecutionReceiptReplay) {
 		t.Fatalf("same receipt ID after store restart = %v, want replay rejection", err)
 	}
 }
@@ -88,7 +94,8 @@ func TestReceiptAdmissionRejectsCapturedBytesChangedAfterArtifactFreeze(t *testi
 	if artifact.ID != frozenArtifactID || artifact.OracleDigest != frozenOracleDigest {
 		t.Fatal("test must retain frozen artifact and oracle identities while tampering captured bytes")
 	}
-	if _, err := store.admitIndependentExecutionReceipt(input, executor, artifact); !errors.Is(err, errExecutionReceiptInvalid) {
+	store.capturedExecutionArtifacts[frozenArtifactID] = artifact
+	if _, err := store.admitIndependentExecutionReceipt(input, executor); !errors.Is(err, errExecutionReceiptInvalid) {
 		t.Fatalf("tampered captured bytes with frozen identity = %v, want rejection", err)
 	}
 	if len(store.independentExecutionReceipts) != 0 {
@@ -116,7 +123,7 @@ func TestReceiptAdmissionBindsEverySubjectAndObligationDimension(t *testing.T) {
 		t.Run(mutation.name, func(t *testing.T) {
 			store, input, executor, artifact := receiptAcceptanceFixture(t, []runtimeExecution{{ID: "Test/one", Status: "passed"}})
 			mutation.edit(&input)
-			if _, err := store.admitIndependentExecutionReceipt(input, executor, artifact); !errors.Is(err, errExecutionReceiptInvalid) {
+			if _, err := store.admitIndependentExecutionReceipt(input, executor); !errors.Is(err, errExecutionReceiptInvalid) {
 				t.Fatalf("mismatched receipt admission = %v, want rejection", err)
 			}
 			if len(store.independentExecutionReceipts) != 0 {
@@ -135,7 +142,7 @@ func TestReceiptAdmissionRejectsUnknownOrCandidateControlledExecutor(t *testing.
 			} else {
 				executor.ID, artifact.ExecutorID = testWorkerID, testWorkerID
 			}
-			if _, err := store.admitIndependentExecutionReceipt(input, executor, artifact); !errors.Is(err, errExecutionReceiptInvalid) {
+			if _, err := store.admitIndependentExecutionReceipt(input, executor); !errors.Is(err, errExecutionReceiptInvalid) {
 				t.Fatalf("untrusted executor admission = %v, want rejection", err)
 			}
 		})
@@ -155,7 +162,7 @@ func TestReceiptAdmissionNeverPassesEmptySkippedOrInconsistentSuites(t *testing.
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			store, input, executor, artifact := receiptAcceptanceFixture(t, scenario.manifest)
-			receipt, err := store.admitIndependentExecutionReceipt(input, executor, artifact)
+			receipt, err := store.admitIndependentExecutionReceipt(input, executor)
 			if scenario.want == "invalid" {
 				if !errors.Is(err, errExecutionReceiptInvalid) {
 					t.Fatalf("inconsistent suite = %#v, %v; want rejection", receipt, err)
@@ -176,14 +183,37 @@ func TestReceiptAdmissionPersistenceFailureDoesNotConsumeReceiptID(t *testing.T)
 		t.Fatal(err)
 	}
 	store.independentExecutionReceiptPath = filepath.Join(parent, "receipts.json")
-	if _, err := store.admitIndependentExecutionReceipt(input, executor, artifact); err == nil {
+	if _, err := store.admitIndependentExecutionReceipt(input, executor); err == nil {
 		t.Fatal("receipt admission succeeded despite persistence failure")
 	}
 	if len(store.independentExecutionReceipts) != 0 {
 		t.Fatalf("failed persistence consumed receipt ID: %#v", store.independentExecutionReceipts)
 	}
 	store.independentExecutionReceiptPath = store.path + ".execution-receipts"
-	if _, err := store.admitIndependentExecutionReceipt(input, executor, artifact); err != nil {
+	if _, err := store.admitIndependentExecutionReceipt(input, executor); err != nil {
 		t.Fatalf("receipt retry after persistence failure = %v", err)
+	}
+}
+
+func TestReceiptAdmissionRejectsSelfConsistentArtifactAbsentFromFrozenResolver(t *testing.T) {
+	store, input, executor, artifact := receiptAcceptanceFixture(t, []runtimeExecution{{ID: "Test/one", Status: "passed"}})
+	forged := artifact
+	forged.Output = []byte("candidate-authored but internally consistent output")
+	forgedHash := sha256.Sum256(forged.Output)
+	forgedArtifactID, discovered, executed, _, skipped, outcome, err := capturedArtifactIdentity(forged,
+		hex.EncodeToString(forgedHash[:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.ArtifactID = forgedArtifactID
+	input.WorkerReportedOutputDigest = hex.EncodeToString(forgedHash[:])
+	input.WorkerReportedOutcome = outcome
+	input.WorkerReportedDiscoveredTests, input.WorkerReportedExecutedTests = discovered, executed
+	input.WorkerReportedSkippedTests = skipped
+	if _, err := store.admitIndependentExecutionReceipt(input, executor); !errors.Is(err, errExecutionReceiptInvalid) {
+		t.Fatalf("self-consistent artifact absent from frozen host resolver = %v, want rejection", err)
+	}
+	if len(store.independentExecutionReceipts) != 0 {
+		t.Fatalf("forged artifact consumed receipt ID: %#v", store.independentExecutionReceipts)
 	}
 }
