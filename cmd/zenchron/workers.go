@@ -39,8 +39,9 @@ type workerRegistry struct {
 	runs              *agentRunStore
 	// actionAuditPath is the GitHub action audit; empty in memory-only control planes, which then publish nothing.
 	actionAuditPath string
-	// actionAuditMu serializes the audit's appends and reads; reviewPublication (capacity 1) serializes review
-	// publication and reconciliation, so one intent is never published twice.
+	// actionAuditMu serializes the audit's appends, rollbacks and reads, so a failed write cannot truncate another
+	// action's committed record; reviewPublication (capacity 1) serializes review publication and reconciliation, so
+	// one intent is never published twice.
 	actionAuditMu     sync.Mutex
 	reviewPublication chan struct{}
 	// repositoryCheckouts advances created repositories for a worker and returns its clone commands (#540).

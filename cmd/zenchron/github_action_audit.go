@@ -50,11 +50,21 @@ type gitHubActionAudit struct {
 // appendGitHubActionAudit appends one record through the access audit's writer, which truncates a partial line. Appends
 // are serialized, since that truncation is to a size read before the write and reviews read the audit back as an outbox.
 func (registry *workerRegistry) appendGitHubActionAudit(record gitHubActionAudit) error {
+	return registry.appendGitHubActionAuditWith(record, func(path string) (auditLogFile, error) {
+		return os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	})
+}
+
+// appendGitHubActionAuditWith takes the file opener so a test can stop an append between its partial write and its
+// rollback; the audit is a filesystem boundary (§6(b)).
+func (registry *workerRegistry) appendGitHubActionAuditWith(
+	record gitHubActionAudit, open func(string) (auditLogFile, error),
+) error {
+	registry.actionAuditMu.Lock()
+	defer registry.actionAuditMu.Unlock()
 	if registry.actionAuditPath == "" {
 		return errors.New("the GitHub action audit has no file")
 	}
-	registry.actionAuditMu.Lock()
-	defer registry.actionAuditMu.Unlock()
 	if err := cutUnterminatedRecord(registry.actionAuditPath); err != nil {
 		return err
 	}
@@ -63,7 +73,7 @@ func (registry *workerRegistry) appendGitHubActionAudit(record gitHubActionAudit
 	if err != nil {
 		return err
 	}
-	file, err := os.OpenFile(registry.actionAuditPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	file, err := open(registry.actionAuditPath)
 	if err != nil {
 		return err
 	}

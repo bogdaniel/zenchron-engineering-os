@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -284,6 +285,256 @@ func TestReviewPublicationRefusesSelfAuthoredPullRequest(t *testing.T) {
 				t.Fatalf("a conflicting review was published: %v", writes)
 			}
 		})
+	}
+}
+
+func TestReviewPublicationRefusesOperatorAuthoredPullRequestWithoutRun(t *testing.T) {
+	registry := &workerRegistry{}
+	review := &reviewPublication{event: "APPROVE", operator: "ADA"}
+	var pull gitHubPullRequest
+	pull.User.Login = "ada"
+	status, reason := registry.reviewConflict(context.Background(), review, "review-bot", pull, nil)
+	if status != http.StatusConflict || !strings.Contains(reason, "authored this candidate") {
+		t.Fatalf("conflict = %d %q", status, reason)
+	}
+}
+
+func TestReviewPublicationRefusesUnlinkedAuthorApproval(t *testing.T) {
+	engineering, review := newEngineering(), newReviewApp()
+	review.author = "maya"
+	registry := reviewIdentityRegistry(t, engineering, review)
+
+	response := publishReview(t, registry, "maya", "APPROVE")
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "authored this candidate") {
+		t.Fatalf("author approval = %d %s", response.Code, response.Body.String())
+	}
+	if len(review.reviews) != 0 {
+		t.Fatalf("author approval was published: %#v", review.reviews)
+	}
+}
+
+func TestReviewPublicationRefusesWorkGraphProducerApprovalWithoutDirectRun(t *testing.T) {
+	for name, producer := range map[string]agentRun{
+		"producer started by operator": {ID: "producer", GraphID: "graph", CreatedBy: "maya"},
+		"producer publication authorized by operator": {ID: "producer", GraphID: "graph", CreatedBy: "owner",
+			PublicationAuthorizations: []publicationAuthorization{{CommitSHA: testPullRequestHead, By: "maya"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			engineering, review := newEngineering(), newReviewApp()
+			registry := reviewIdentityRegistry(t, engineering, review)
+			integration := agentRun{ID: "integrate", GraphID: "graph", CreatedBy: "owner"}
+			runs := &agentRunStore{items: map[string]agentRun{"producer": producer, "integrate": integration}}
+			graphs := newWorkGraphStore(runs, nil, nil, nil)
+			graphs.graphs["graph"] = &workGraph{ID: "graph", Repository: "github.com/acme/platform", CreatedBy: "owner",
+				Units: []workUnit{
+					{planUnit: planUnit{Key: "source", Kind: unitProduce}, RunIDs: []string{"producer"}},
+					{planUnit: planUnit{Key: "integrate", Kind: unitIntegrate}, Candidate: testPullRequestHead,
+						RunIDs:         []string{"integrate"},
+						PullRequestURL: "https://github.com/acme/platform/pull/23"},
+				}}
+			runs.graphs, registry.runs = graphs, runs
+
+			response := publishReview(t, registry, "maya", "APPROVE")
+			if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "another person must approve") {
+				t.Fatalf("WorkGraph producer approval = %d %s", response.Code, response.Body.String())
+			}
+			if len(review.reviews) != 0 {
+				t.Fatalf("WorkGraph producer approval was published: %#v", review.reviews)
+			}
+		})
+	}
+}
+
+func TestWorkGraphProducedByUsesProducerAndExactPublicationLineage(t *testing.T) {
+	for name, test := range map[string]struct {
+		operator  string
+		producer  agentRun
+		candidate string
+		want      bool
+	}{
+		"producer run creator": {operator: "maya", producer: agentRun{CreatedBy: "maya"}, candidate: testPullRequestHead, want: true},
+		"exact candidate authorization": {operator: "grace", producer: agentRun{PublicationAuthorizations: []publicationAuthorization{
+			{CommitSHA: testPullRequestHead, By: "grace"},
+		}}, candidate: testPullRequestHead, want: true},
+		"different candidate authorization": {operator: "grace", producer: agentRun{PublicationAuthorizations: []publicationAuthorization{
+			{CommitSHA: strings.Repeat("1", 40), By: "grace"},
+		}}, candidate: testPullRequestHead, want: false},
+		"different WorkGraph candidate": {operator: "maya", producer: agentRun{CreatedBy: "maya"},
+			candidate: strings.Repeat("1", 40), want: false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			test.producer.ID, test.producer.GraphID = "producer", "graph"
+			integration := agentRun{ID: "integrate", GraphID: "graph", CreatedBy: "owner"}
+			runs := &agentRunStore{items: map[string]agentRun{"producer": test.producer, "integrate": integration}}
+			graphs := newWorkGraphStore(runs, nil, nil, nil)
+			graphs.graphs["graph"] = &workGraph{ID: "graph", Repository: "github.com/acme/platform", CreatedBy: "owner",
+				Units: []workUnit{
+					{planUnit: planUnit{Key: "source", Kind: unitProduce}, RunIDs: []string{"producer"}},
+					{planUnit: planUnit{Key: "integrate", Kind: unitIntegrate}, Candidate: test.candidate,
+						RunIDs:         []string{"integrate"},
+						PullRequestURL: "https://github.com/acme/platform/pull/23"},
+				}}
+			runs.graphs = graphs
+			produced, err := (&workerRegistry{runs: runs}).workGraphProducedBy("acme", "platform", 23,
+				testPullRequestHead, test.operator)
+			if err != nil || produced != test.want {
+				t.Fatalf("workGraphProducedBy() = %t, %v; want %t", produced, err, test.want)
+			}
+		})
+	}
+}
+
+// Review of #1132/#1144/#1154: a produce unit that admits an earlier candidate (FromRun) continues that run's work, so the
+// operator who started or authorized the admitted run produced the candidate too and may not approve it, however many
+// admissions ago. Run r1 belongs to graph g1 (created by carol), which itself admitted r0 (started by bob).
+func TestWorkGraphProducedByFollowsAnAdmittedCandidateBack(t *testing.T) {
+	for name, test := range map[string]struct {
+		operator string
+		want     bool
+	}{
+		"the operator started the admitted run":                  {"ada", true},
+		"the operator started the run the admitted run admitted": {"bob", true},
+		"the operator created the admitted run's WorkGraph":      {"carol", true},
+		"an unrelated operator":                                  {"dana", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runs := &agentRunStore{items: map[string]agentRun{
+				"r0":        {ID: "r0", GraphID: "g0", CreatedBy: "bob"},
+				"r1":        {ID: "r1", GraphID: "g1", CreatedBy: "ada"},
+				"producer":  {ID: "producer", GraphID: "g2", CreatedBy: "erin"},
+				"integrate": {ID: "integrate", GraphID: "g2", CreatedBy: "owner"},
+			}}
+			graphs := newWorkGraphStore(runs, nil, nil, nil)
+			graphs.graphs["g0"] = &workGraph{ID: "g0", Repository: "github.com/acme/platform", CreatedBy: "frank",
+				Units: []workUnit{{planUnit: planUnit{Key: "source", Kind: unitProduce}, RunIDs: []string{"r0"}}}}
+			graphs.graphs["g1"] = &workGraph{ID: "g1", Repository: "github.com/acme/platform", CreatedBy: "carol",
+				Units: []workUnit{{planUnit: planUnit{Key: "source", Kind: unitProduce, FromRun: "r0"}, RunIDs: []string{"r1"}}}}
+			graphs.graphs["g2"] = &workGraph{ID: "g2", Repository: "github.com/acme/platform", CreatedBy: "owner",
+				Units: []workUnit{
+					{planUnit: planUnit{Key: "source", Kind: unitProduce, FromRun: "r1"}, RunIDs: []string{"producer"}},
+					{planUnit: planUnit{Key: "integrate", Kind: unitIntegrate}, Candidate: testPullRequestHead,
+						RunIDs: []string{"integrate"}, PullRequestURL: "https://github.com/acme/platform/pull/23"},
+				}}
+			runs.graphs = graphs
+			produced, err := (&workerRegistry{runs: runs}).workGraphProducedBy("acme", "platform", 23, testPullRequestHead, test.operator)
+			if err != nil || produced != test.want {
+				t.Fatalf("workGraphProducedBy() = %t, %v; want %t", produced, err, test.want)
+			}
+		})
+	}
+}
+
+func TestGitHubActionAuditSerializesConcurrentAppends(t *testing.T) {
+	registry := &workerRegistry{actionAuditPath: filepath.Join(t.TempDir(), gitHubActionAuditFile)}
+	const count = 32
+	var writers sync.WaitGroup
+	for index := 0; index < count; index++ {
+		writers.Add(1)
+		go func(index int) {
+			defer writers.Done()
+			if err := registry.appendGitHubActionAudit(gitHubActionAudit{Operation: "test", Number: index,
+				Outcome: gitHubActionSucceeded}); err != nil {
+				t.Errorf("append audit %d: %v", index, err)
+			}
+		}(index)
+	}
+	writers.Wait()
+	contents, err := os.ReadFile(registry.actionAuditPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(contents)), "\n")
+	if len(lines) != count {
+		t.Fatalf("audit lines = %d, want %d", len(lines), count)
+	}
+	for _, line := range lines {
+		var record gitHubActionAudit
+		if err := json.Unmarshal([]byte(line), &record); err != nil || record.Operation != "test" {
+			t.Fatalf("invalid audit line %q: %v", line, err)
+		}
+	}
+}
+
+func TestWorkGraphProducerCannotApproveItsCandidate(t *testing.T) {
+	graphs := &workGraphStore{graphs: map[string]*workGraph{"graph": {
+		ID: "graph", Repository: "github.com/acme/platform", CreatedBy: "planner", Units: []workUnit{
+			{planUnit: planUnit{Key: "api", Kind: "produce"}, RunIDs: []string{"producer"}},
+			{planUnit: planUnit{Key: "integrate", Kind: unitIntegrate}, Candidate: "candidate",
+				RunIDs: []string{"integrate"}, PullRequestURL: "https://github.com/acme/platform/pull/23"}},
+	}}}
+	runs := &agentRunStore{graphs: graphs, items: map[string]agentRun{
+		"producer":  {ID: "producer", GraphID: "graph", UnitKey: "api", CreatedBy: "ada"},
+		"integrate": {ID: "integrate", GraphID: "graph", UnitKey: "integrate", CreatedBy: "planner"},
+	}}
+	registry := &workerRegistry{runs: runs}
+	for _, operator := range []string{"ADA", "planner"} {
+		if found, err := registry.workGraphProducedBy("acme", "platform", 23, "candidate", operator); err != nil || !found {
+			t.Fatalf("WorkGraph producer or creator %s could approve their candidate", operator)
+		}
+	}
+}
+
+func TestReviewedRunFindsArchivedProducerAfterRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "runs.json")
+	runID := "a0000000000000000000000000000001"
+	item := maximalAgentRun(runID)
+	item.Repository, item.PullRequestNumber, item.GraphID, item.UnitKey, item.CreatedBy =
+		"github.com/acme/platform", 23, "graph", "api", "ada"
+	store := &agentRunStore{archiveDir: path + ".archive", archived: map[string]archivedRun{
+		runID: {GraphID: "graph", CreatedAt: item.CreatedAt},
+	}}
+	if err := os.MkdirAll(store.archiveDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeStateFileWithLimit(filepath.Join(store.archiveDir, runID+".json"), item, maxStoredRunBytes); err != nil {
+		t.Fatal(err)
+	}
+	graphs := &workGraphStore{graphs: map[string]*workGraph{"graph": {
+		ID: "graph", Repository: "github.com/acme/platform", CreatedBy: "planner", Units: []workUnit{
+			{planUnit: planUnit{Key: "api", Kind: "produce"}, RunIDs: []string{runID}},
+			{planUnit: planUnit{Key: "integrate", Kind: unitIntegrate}, Candidate: "candidate",
+				RunIDs: []string{"integrate"}, PullRequestURL: "https://github.com/acme/platform/pull/23"}},
+	}}}
+	store.graphs = graphs
+	store.items = map[string]agentRun{"integrate": {ID: "integrate", GraphID: "graph", UnitKey: "integrate", CreatedBy: "planner"}}
+	registry := &workerRegistry{runs: store}
+	reviewed, err := registry.reviewedRun("acme", "platform", 23)
+	if err != nil || reviewed == nil {
+		t.Fatalf("archived reviewed run = %#v, %v", reviewed, err)
+	}
+	if found, err := registry.workGraphProducedBy("acme", "platform", 23, "candidate", "ADA"); err != nil || !found {
+		t.Fatal("archived WorkGraph producer could approve their candidate")
+	}
+}
+
+func TestReviewPublicationRefusesUnreadableArchivedAttribution(t *testing.T) {
+	missingID := "a0000000000000000000000000000001"
+	archived := &agentRunStore{archiveDir: filepath.Join(t.TempDir(), "archive"), archived: map[string]archivedRun{
+		missingID: {GraphID: "graph", CreatedAt: time.Now()},
+	}}
+	if err := os.MkdirAll(archived.archiveDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	client := updateTestClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/user":
+			_, _ = w.Write([]byte(`{"login":"review-bot"}`))
+		case "/repos/acme/platform/pulls/23":
+			_, _ = w.Write([]byte(`{"number":23,"user":{"login":"author"},"head":{"sha":"` + testPullRequestHead + `"}}`))
+		default:
+			t.Errorf("unexpected GitHub request: %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	archived.items = map[string]agentRun{}
+	registry := &workerRegistry{runs: archived, actionAuditPath: filepath.Join(t.TempDir(), gitHubActionAuditFile),
+		reviewPublication: make(chan struct{}, 1)}
+	review := &reviewPublication{owner: "acme", repository: "platform", number: 23, head: testPullRequestHead,
+		event: "APPROVE", operator: "ada", binding: gitHubBinding{role: "review", client: client}}
+	response := httptest.NewRecorder()
+	registry.publishReview(response, httptest.NewRequest(http.MethodPost, "/", nil), review)
+	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "attribution is unavailable") {
+		t.Fatalf("publication = %d %s", response.Code, response.Body.String())
 	}
 }
 
