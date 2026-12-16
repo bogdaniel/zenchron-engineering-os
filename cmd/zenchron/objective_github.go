@@ -34,7 +34,10 @@ type gitHubIssueLink struct {
 	// creation is never sent again unless a person confirms that no issue was created.
 	RequestedRevision int    `json:"requested_revision,omitempty"`
 	RequestedBy       string `json:"requested_by,omitempty"`
-	Sent              bool   `json:"sent,omitempty"`
+	// RequestedHash fingerprints the exact title and body the creation sends, recorded before it is sent, so a
+	// reconciled issue is compared with what Zenchron wrote rather than with what it contains later (#944).
+	RequestedHash string `json:"requested_hash,omitempty"`
+	Sent          bool   `json:"sent,omitempty"`
 	// ConfirmedNotCreatedBy records the person who, after an unknown outcome, confirmed that no issue was created and
 	// so allowed this new creation.
 	ConfirmedNotCreatedBy string `json:"confirmed_not_created_by,omitempty"`
@@ -151,11 +154,9 @@ func (store *objectiveStore) linkGitHubIssue(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	link := gitHubIssueLink{Repository: owner + "/" + repository, Number: issue.Number, URL: issue.HTMLURL, Title: issue.Title,
-		State: issue.State, SyncedAt: time.Now().UTC(), CreatedByZenchron: created}
+		State: issue.State, SyncedAt: time.Now().UTC()}
 	if created {
-		link.PublishedRevision = item.GitHubIssue.RequestedRevision
-		link.ConfirmedNotCreatedBy = item.GitHubIssue.ConfirmedNotCreatedBy
-		link.adoptText(issue)
+		link = item.GitHubIssue.createdLink(issue, item.Revision, link.SyncedAt)
 	}
 	status, err = store.recordIssueLink(id, link)
 	if err != nil {
@@ -219,7 +220,7 @@ func (store *objectiveStore) reserveIssue(id, repository, by string, confirmNotC
 	if pending == nil || !pending.Sent || confirmNotCreated {
 		previous := item
 		link := &gitHubIssueLink{Repository: repository, Pending: true, SyncedAt: time.Now().UTC(),
-			RequestedRevision: item.Revision, RequestedBy: by}
+			RequestedRevision: item.Revision, RequestedBy: by, RequestedHash: issueTextHash(item.Title, issueBody(item))}
 		if pending != nil && pending.Sent && confirmNotCreated {
 			link.ConfirmedNotCreatedBy = by
 		}

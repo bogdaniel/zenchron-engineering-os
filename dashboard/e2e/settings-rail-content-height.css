@@ -1,0 +1,2 @@
+/* Shows the Settings rail at its content height in its snapshot; its stretch is asserted by geometry (#1002). */
+.system-config-nav { min-height: 0 !important; }
