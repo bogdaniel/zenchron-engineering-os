@@ -60,8 +60,15 @@ sequenceDiagram
 ## Mixed-version and downgrade
 
 All new persisted fields are `omitempty` (`independent_executor` on a worker grant, `assigned_to` and `assigned_until` on a
-pending expectation). An older binary ignores the grant, so it grants nobody the class, and ignores a lease. Startup of
-the new binary refuses an assignment that is half-written.
+pending expectation). Two different readers matter:
+
+- The access file loader is permissive: an older binary ignores `independent_executor`, so it grants nobody the class.
+- State files are decoded with `DisallowUnknownFields`. A build that already reads `agent-runs.json.execution-receipts`
+  (the #1151 and #1152 builds) refuses to start while a pending expectation carries `assigned_to`. A binary that predates
+  #1151 never opens that file. A downgrade to a #1151-era build therefore needs the pending expectations drained or the
+  file moved aside first.
+
+Startup of the new binary refuses an assignment that is half-written.
 
 ## Limits
 
