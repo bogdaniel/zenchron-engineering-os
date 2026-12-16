@@ -143,7 +143,12 @@ func (registry *workerRegistry) publishReview(w http.ResponseWriter, r *http.Req
 			"pull request head changed; refresh and review the current revision; review was not submitted")
 		return
 	}
-	run := registry.reviewedRun(review.owner, review.repository, pull.Number)
+	run, err := registry.reviewedRun(review.owner, review.repository, pull.Number)
+	if err != nil {
+		registry.refuseGitHubAction(w, &review.audit, http.StatusServiceUnavailable,
+			"the published run attribution is unavailable; review was not submitted")
+		return
+	}
 	if status, conflict := registry.reviewConflict(r.Context(), review, actor, pull, run); conflict != "" {
 		registry.refuseGitHubAction(w, &review.audit, status, conflict)
 		return
@@ -162,19 +167,22 @@ func (registry *workerRegistry) publishReview(w http.ResponseWriter, r *http.Req
 }
 
 // reviewedRun is the run that published the pull request, if Zenchron published it.
-func (registry *workerRegistry) reviewedRun(owner, repository string, number int) *agentRun {
+// An archived run still attributes its candidate, and an archived record that cannot be read is an error, never "no run".
+func (registry *workerRegistry) reviewedRun(owner, repository string, number int) (*agentRun, error) {
 	if registry.runs == nil {
-		return nil
+		return nil, nil
 	}
-	runID, found := registry.runs.findByPullRequest("github.com/"+owner+"/"+repository, number)
-	if !found {
-		return nil
+	repositoryID := "github.com/" + owner + "/" + repository
+	if runID, found := registry.runs.findByPullRequest(repositoryID, number); found {
+		if run, exists := registry.runs.get(runID); exists {
+			return &run, nil
+		}
 	}
-	run, found := registry.runs.get(runID)
-	if !found {
-		return nil
+	run, found, err := registry.runs.archivedRunForPullRequest(repositoryID, number)
+	if err != nil || !found {
+		return nil, err
 	}
-	return &run
+	return &run, nil
 }
 
 // reviewConflict names why the bound identity or operator may not review this candidate. A configured review identity
