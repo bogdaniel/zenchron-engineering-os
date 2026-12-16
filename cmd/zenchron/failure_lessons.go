@@ -265,7 +265,7 @@ func (store *workGraphStore) repositoryLessonsLocked(access requestAccess, repos
 // enforced access policy a plan without a recorded proposer has nobody to scope them to, so it has none and they are
 // left out: missing identity fails closed. Without a policy nobody is recorded and everything is visible.
 func lessonProposer(plan objectivePlan, access requestAccess) (requestAccess, bool) {
-	if plan.CreatedBy == "" && access.enforced {
+	if access.enforced && (plan.CreatedBy == "" || access.policy == nil) {
 		return requestAccess{}, false
 	}
 	if !access.enforced {
