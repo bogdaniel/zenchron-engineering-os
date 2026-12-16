@@ -237,6 +237,7 @@ func (store *workGraphStore) archivedReviewCommentRevision(graphID, title string
 		}
 	}
 	store.indexArchivedLocked(graphID, entry)
+	store.knowledgePacks = nil
 	if revised {
 		if err := store.writeArchivedLocked(graphID+".json", graph); err != nil {
 			return "", fmt.Errorf("save the withdrawn archived inline review finding: %w", err)
