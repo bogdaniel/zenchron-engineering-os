@@ -75,6 +75,22 @@ func (store *productStore) designFileAt(ctx context.Context, repository, filePat
 	return content.Type == "file", nil
 }
 
+const designReferenceTargetConflict = "project_id must be a repository of this active product that you may access"
+
+func (store *productStore) designReferenceRepository(item product, exists bool, projectID string, access requestAccess) (string, int) {
+	if !exists || !item.visible(access) {
+		return "", http.StatusNotFound
+	}
+	if store.registry == nil {
+		return "", http.StatusConflict
+	}
+	repository, known := store.registry.repositoryOf(projectID)
+	if !item.active() || !known || !slices.Contains(item.RepositoryIDs, projectID) || !access.allows(repository) {
+		return "", http.StatusConflict
+	}
+	return repository, 0
+}
+
 // addDesignReference records a reference after confirming the file exists at the exact commit. The caller has
 // decoded the input and verified any decision association against the product's stories.
 func (store *productStore) addDesignReference(w http.ResponseWriter, r *http.Request, input designReferenceInput) {
@@ -86,13 +102,13 @@ func (store *productStore) addDesignReference(w http.ResponseWriter, r *http.Req
 		return
 	}
 	item, exists := store.get(id)
-	if !exists || !item.visible(access) {
+	repository, status := store.designReferenceRepository(item, exists, input.ProjectID, access)
+	if status == http.StatusNotFound {
 		http.NotFound(w, r)
 		return
 	}
-	repository, known := store.registry.repositoryOf(input.ProjectID)
-	if !item.active() || !known || !slices.Contains(item.RepositoryIDs, input.ProjectID) || !access.allows(repository) {
-		http.Error(w, "project_id must be a repository of this active product that you may access", http.StatusConflict)
+	if status != 0 {
+		http.Error(w, designReferenceTargetConflict, status)
 		return
 	}
 	present, err := store.designFileAt(r.Context(), repository, input.Path, input.Commit)
@@ -115,7 +131,16 @@ func (store *productStore) addDesignReference(w http.ResponseWriter, r *http.Req
 		DecisionStoryID: input.DecisionStoryID, DecisionEntryID: input.DecisionEntryID}
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	current := store.items[id]
+	current, exists := store.items[id]
+	currentRepository, status := store.designReferenceRepository(current, exists, input.ProjectID, access)
+	if status == http.StatusNotFound {
+		http.NotFound(w, r)
+		return
+	}
+	if status != 0 || currentRepository != repository {
+		http.Error(w, designReferenceTargetConflict, http.StatusConflict)
+		return
+	}
 	if len(current.DesignReferences) >= maxDesignReferences {
 		http.Error(w, "this product has the maximum number of design references", http.StatusConflict)
 		return

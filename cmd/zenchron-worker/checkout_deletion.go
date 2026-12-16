@@ -86,7 +86,7 @@ func (d *deleter) wait() { d.done.Wait() }
 // this deletion's staging folder are confirmed absent, so a retry after a lost or partial result settles honestly.
 func deleteCheckout(ctx context.Context, root, worktrees, workerID string, command workerapi.DeletionCommand, config *workerConfig) string {
 	if !validID(command.DeletionID) || !validID(command.AttemptID) || !validID(command.ProjectID) || !validCheckoutName(command.Name) ||
-		!validCommitHash(command.Head) || command.Remote == "" {
+		!workerapi.ValidDeletionCommit(command.Head) || command.Remote == "" {
 		return "the deletion command is invalid"
 	}
 	if !config.serves(command.Remote) {
@@ -144,10 +144,6 @@ func deleteCheckout(ctx context.Context, root, worktrees, workerID string, comma
 
 func validCheckoutName(name string) bool {
 	return name != "" && name != "." && name != ".." && filepath.Base(name) == name && !strings.HasPrefix(name, ".zenchron-")
-}
-
-func validCommitHash(value string) bool {
-	return len(value) == 40 && strings.Trim(value, "0123456789abcdef") == ""
 }
 
 // unsavedWork names the first kind of work in the checkout that deleting it would lose, or returns "".
