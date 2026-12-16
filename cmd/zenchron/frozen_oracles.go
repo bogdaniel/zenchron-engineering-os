@@ -133,12 +133,14 @@ func validOracleText(value string, maximum int) bool {
 type oracleState struct {
 	Version int                     `json:"version"`
 	Items   map[string]frozenOracle `json:"items"`
+	Denials []denialRecord          `json:"denials,omitempty"`
 }
 
 type oracleStore struct {
-	mu    sync.Mutex
-	path  string
-	items map[string]frozenOracle
+	mu      sync.Mutex
+	path    string
+	items   map[string]frozenOracle
+	denials []denialRecord
 }
 
 func newOracleStore() *oracleStore { return &oracleStore{items: map[string]frozenOracle{}} }
@@ -183,7 +185,10 @@ func openOracleStore(statePath string) (*oracleStore, error) {
 		}
 		children[parent.ID] = true
 	}
-	store.items = state.Items
+	if err := validStoredDenials(state.Denials); err != nil {
+		return nil, fmt.Errorf("load frozen oracles: %w", err)
+	}
+	store.items, store.denials = state.Items, state.Denials
 	return store, nil
 }
 
@@ -212,7 +217,7 @@ func (store *oracleStore) persistLocked() error {
 	if store.path == "" {
 		return nil
 	}
-	return writeStateFileWithLimit(store.path, oracleState{Version: stateFileVersion, Items: store.items},
+	return writeStateFileWithLimit(store.path, oracleState{Version: stateFileVersion, Items: store.items, Denials: store.denials},
 		maxAgentRunStateFileSize)
 }
 

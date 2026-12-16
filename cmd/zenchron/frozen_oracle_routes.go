@@ -15,7 +15,8 @@ const oracleRepositoryDenied = "oracle was not found"
 func (store *oracleStore) serveCreateOracle(w http.ResponseWriter, r *http.Request) {
 	access := accessFor(r)
 	if access.user == "" {
-		http.Error(w, "an identified user is required to author an oracle", http.StatusForbidden)
+		store.refuseAndRecord(w, denialRecord{Operation: "oracle.create", Rule: "identified-user"}, http.StatusForbidden,
+			"an identified user is required to author an oracle")
 		return
 	}
 	var input oracleDraftInput
@@ -23,7 +24,8 @@ func (store *oracleStore) serveCreateOracle(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if !access.allows(input.Repository) {
-		http.Error(w, "this user is not approved for the oracle's repository", http.StatusForbidden)
+		store.refuseAndRecord(w, denialRecord{Operation: "oracle.create", Actor: access.user, Subject: input.CheckID,
+			Rule: "repository-access"}, http.StatusForbidden, "this user is not approved for the oracle's repository")
 		return
 	}
 	oracle, err := store.create(access.user, input)
@@ -43,11 +45,13 @@ func (store *oracleStore) serveCreateOracle(w http.ResponseWriter, r *http.Reque
 // with no access policy every caller is the operator, so independence could not be shown and nothing is finalized.
 func (store *oracleStore) serveFinalizeOracle(w http.ResponseWriter, r *http.Request) {
 	access := accessFor(r)
+	id := strings.ToLower(r.PathValue("id"))
 	if !access.enforced || !access.admin || access.user == "" {
-		http.Error(w, "finalizing an oracle needs an administrator of an enforced access policy", http.StatusForbidden)
+		store.refuseAndRecord(w, denialRecord{Operation: "oracle.finalize", Actor: access.user, Subject: id,
+			Rule: "enforced-administrator"}, http.StatusForbidden,
+			"finalizing an oracle needs an administrator of an enforced access policy")
 		return
 	}
-	id := strings.ToLower(r.PathValue("id"))
 	if !validHexID(id) {
 		http.Error(w, "oracle id is invalid", http.StatusBadRequest)
 		return
@@ -59,7 +63,8 @@ func (store *oracleStore) serveFinalizeOracle(w http.ResponseWriter, r *http.Req
 	case errors.Is(err, errOracleFinalized):
 		http.Error(w, err.Error(), http.StatusConflict)
 	case errors.Is(err, errOracleSelfFinalization):
-		http.Error(w, err.Error(), http.StatusForbidden)
+		store.refuseAndRecord(w, denialRecord{Operation: "oracle.finalize", Actor: access.user, Subject: id,
+			Rule: "independent-finalizer"}, http.StatusForbidden, err.Error())
 	case err != nil:
 		http.Error(w, "frozen oracle could not be stored", http.StatusInternalServerError)
 	default:
