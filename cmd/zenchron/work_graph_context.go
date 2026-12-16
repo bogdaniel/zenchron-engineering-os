@@ -343,7 +343,11 @@ func (store *workGraphStore) plannerContext(runID, repository string, access req
 			var context strings.Builder
 			proposer, canReadPlan := lessonProposer(plan, access)
 			canReadPlan = canReadPlan && (!access.enforced || proposer.allows(repository))
-			fmt.Fprintf(&context, "\n\nObjective: %s\n", objective.Title)
+			objectiveTitle := "restricted"
+			if canReadPlan {
+				objectiveTitle = objective.Title
+			}
+			fmt.Fprintf(&context, "\n\nObjective: %s\n", objectiveTitle)
 			if canReadPlan {
 				context.WriteString(objective.Description + "\n")
 			}

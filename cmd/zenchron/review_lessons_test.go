@@ -153,6 +153,7 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 	graphs.objectives.mu.Lock()
 	item := graphs.objectives.items[graph.ObjectiveID]
 	item.Description = privateDetails
+	item.Title = privateTitle
 	item.AdmittedRun = "creator-only-admitted-run"
 	graphs.objectives.items[graph.ObjectiveID] = item
 	graphs.objectives.mu.Unlock()
@@ -210,7 +211,7 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 	if context := reviewer(true); !strings.Contains(context, privateDetails) || !strings.Contains(context, privateTitle) {
 		t.Fatalf("an authorized creator lost objective details:\n%s", context)
 	}
-	if context := planning(true); !strings.Contains(context, privateGuidance) {
+	if context := planning(true); !strings.Contains(context, privateGuidance) || !strings.Contains(context, privateTitle) {
 		t.Fatalf("an authorized creator lost workflow guidance:\n%s", context)
 	}
 	policy.Users["bob"] = nil
@@ -219,7 +220,8 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 		t.Fatalf("revoked proposer retained private objective context or lessons:\n%s", context)
 	}
 	if context := planning(true); strings.Contains(context, privateDetails) || strings.Contains(context, privateGuidance) ||
-		strings.Contains(context, "creator-only strategy") || strings.Contains(context, "creator-only-admitted-run") {
+		strings.Contains(context, privateTitle) || strings.Contains(context, "creator-only strategy") ||
+		strings.Contains(context, "creator-only-admitted-run") {
 		t.Fatalf("revoked proposer retained private objective/plan context:\n%s", context)
 	}
 }
