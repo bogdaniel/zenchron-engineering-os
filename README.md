@@ -95,6 +95,7 @@ Feature docs:
 - [GitHub webhooks: reviews and CI results](docs/features/github-webhooks.md)
 - [Objective orchestration: plan, parallel agents, review, integration, one pull request](docs/features/objective-orchestration.md)
 - [Objective delivery report](docs/features/objective-delivery-report.md)
+- [Independent execution receipts](docs/features/independent-execution-receipts.md)
 
 Product Workspace Live exposes read-only engineering projections: `GET /api/v1/products/{id}/repository-intelligence`
 returns access-filtered repository models with availability, freshness, architecture source URLs and truncation flags;
