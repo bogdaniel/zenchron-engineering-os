@@ -183,10 +183,11 @@ func ParseReviewerResult(data []byte, request string) (ValidatedReviewerResult, 
 		return ValidatedReviewerResult{}, errors.New("chronwarden: malformed reviewer result header")
 	}
 	result.Outcome, result.InstructionSHA256 = outcome, digest
-	if reason, ok := next("unable-reason"); ok {
-		if outcome != "unable" || !boundedText(reason, maxUnableReason) {
-			return ValidatedReviewerResult{}, errors.New("chronwarden: malformed unable reason")
-		}
+	reason, hasReason := next("unable-reason")
+	if hasReason != (outcome == "unable") || (hasReason && !boundedText(reason, maxUnableReason)) {
+		return ValidatedReviewerResult{}, errors.New("chronwarden: an unable result carries a bounded reason, and no other one does")
+	}
+	if hasReason {
 		result.UnableReason = reason
 	}
 	for {
@@ -208,6 +209,9 @@ func ParseReviewerResult(data []byte, request string) (ValidatedReviewerResult, 
 		finding, rest, err := parseReviewerFinding(body)
 		if err != nil {
 			return ValidatedReviewerResult{}, err
+		}
+		if slices.ContainsFunc(result.Findings, func(seen ReviewerFinding) bool { return seen.ID == finding.ID }) {
+			return ValidatedReviewerResult{}, fmt.Errorf("chronwarden: repeated finding id %q", finding.ID)
 		}
 		result.Findings, body = append(result.Findings, finding), rest
 	}

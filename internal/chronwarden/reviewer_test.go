@@ -299,12 +299,17 @@ func TestParseReviewerResultIsStrict(t *testing.T) {
 		t.Fatalf("a valid answer is refused: %v", err)
 	}
 	cases := map[string]func([]string) []string{
-		"an unknown outcome":         func(l []string) []string { l[3] = "review-result approve"; return l },
-		"a short digest":             func(l []string) []string { l[4] = "instruction-sha256 abc"; return l },
-		"an unknown obligation":      func(l []string) []string { l[5] = "coverage-obligation speed"; return l },
-		"a repeated obligation":      func(l []string) []string { return slices.Insert(l, 6, "coverage-obligation security") },
-		"a misordered obligation":    func(l []string) []string { return slices.Insert(l, 5, "coverage-obligation regressions") },
-		"a reason on a block":        func(l []string) []string { return slices.Insert(l, 5, "unable-reason why") },
+		"an unknown outcome":               func(l []string) []string { l[3] = "review-result approve"; return l },
+		"a short digest":                   func(l []string) []string { l[4] = "instruction-sha256 abc"; return l },
+		"an unknown obligation":            func(l []string) []string { l[5] = "coverage-obligation speed"; return l },
+		"a repeated obligation":            func(l []string) []string { return slices.Insert(l, 6, "coverage-obligation security") },
+		"a misordered obligation":          func(l []string) []string { return slices.Insert(l, 5, "coverage-obligation regressions") },
+		"a reason on a block":              func(l []string) []string { return slices.Insert(l, 5, "unable-reason why") },
+		"an unable outcome with no reason": func(l []string) []string { l[3] = "review-result unable"; return l },
+		"a repeated finding id": func(l []string) []string {
+			end := len(l) - 2
+			return slices.Insert(l, end, l[6:end]...)
+		},
 		"a finding with no end":      func(l []string) []string { return slices.Delete(l, len(l)-3, len(l)-2) },
 		"finding lines out of order": func(l []string) []string { l[7], l[8] = l[8], l[7]; return l },
 		"an extra line":              func(l []string) []string { return slices.Insert(l, 5, "approve yes") },
