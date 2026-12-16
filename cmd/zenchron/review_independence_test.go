@@ -176,6 +176,15 @@ func TestRecoveredReviewRecordsTheAdmittedCandidatesAuthor(t *testing.T) {
 	}
 }
 
+func TestReviewAuthorsRejectsReviewWithoutDependencies(t *testing.T) {
+	harness := newIndependenceHarness(t)
+	graph := harness.start(harness.reviewedPlan())
+	unit := &workUnit{Kind: unitReview}
+	if authors, problem := harness.store.graphs.reviewAuthorsLocked(&graph, unit, map[string]agentRun{}); problem == "" || authors != nil {
+		t.Fatalf("review authors = %#v, problem %q; want fail-closed missing dependency", authors, problem)
+	}
+}
+
 // #1021: a review run records its independence provenance, and the delivery report shows it. Without an engineering
 // policy only a different profile is required; two Codex profiles satisfy nothing more, and the record says so.
 func TestReviewRunRecordsIndependenceProvenance(t *testing.T) {
