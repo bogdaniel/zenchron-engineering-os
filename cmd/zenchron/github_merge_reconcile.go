@@ -38,6 +38,9 @@ type mergeOutcomeState struct {
 	MergedBy       struct {
 		Login string `json:"login"`
 	} `json:"merged_by"`
+	Base struct {
+		Ref string `json:"ref"`
+	} `json:"base"`
 	Head struct {
 		SHA string `json:"sha"`
 	} `json:"head"`
@@ -47,7 +50,7 @@ type mergeOutcomeState struct {
 // merge. The read outlives a cancelled caller so a closed dashboard tab still settles the outcome; the client's
 // timeout bounds it. The cause is formatted, not wrapped, so the result is classified by the read alone.
 func (client gitHubClient) reconcileMerge(
-	ctx context.Context, owner, repository string, number int, head string, cause error,
+	ctx context.Context, owner, repository string, number int, base, head string, cause error,
 ) (gitHubMergeResult, error) {
 	var pull mergeOutcomeState
 	path := "/repos/" + owner + "/" + repository + "/pulls/" + strconv.Itoa(number)
@@ -55,15 +58,19 @@ func (client gitHubClient) reconcileMerge(
 		return gitHubMergeResult{}, fmt.Errorf("%w: the merge request failed (%v) and Zenchron could not confirm the "+
 			"pull request's state (%s)", errMergeOutcomeUnknown, cause, gitHubFailureDetail(err))
 	}
-	return pull.outcome(head, cause)
+	return pull.outcome(base, head, cause)
 }
 
 // outcome settles a merge request of head from the pull request's state. ponytail: a merge by someone else at the same
 // exact head is recorded as this request's, whenever it happened: in the window around the request, or later while an
 // unknown outcome is remembered (until a request merges the pull request itself or a restart); compare merged_by with
 // the integration identity's login once #1074's actorLogin is on main.
-func (pull mergeOutcomeState) outcome(head string, cause error) (gitHubMergeResult, error) {
+func (pull mergeOutcomeState) outcome(base, head string, cause error) (gitHubMergeResult, error) {
 	switch {
+	case pull.MergedAt != nil && pull.Base.Ref != base:
+		// A retargeted pull request merged at the same head into another branch is not the merge this request governed.
+		return gitHubMergeResult{}, fmt.Errorf("%w: pull request was merged into %q, not the reviewed base %q",
+			errMergeNotApplied, pull.Base.Ref, base)
 	case pull.MergedAt != nil && pull.Head.SHA == head && fullGitSHA(pull.MergeCommitSHA):
 		return gitHubMergeResult{SHA: pull.MergeCommitSHA, Merged: true, Message: "merged; confirmed by re-reading the " +
 			"pull request after GitHub did not confirm the merge (merged by @" + pull.MergedBy.Login + ")"}, nil
@@ -143,7 +150,7 @@ func (registry *workerRegistry) recordSettledMerge(
 		registry.uncertainMerges.remember(key, merge)
 		return false
 	}
-	result, err := registry.github.reconcileMerge(ctx, owner, repository, number, merge.head,
+	result, err := registry.github.reconcileMerge(ctx, owner, repository, number, merge.branch, merge.head,
 		errors.New("an earlier merge request was not confirmed"))
 	if errors.Is(err, errMergeOutcomeUnknown) {
 		registry.uncertainMerges.remember(key, merge)

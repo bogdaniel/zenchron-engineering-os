@@ -145,6 +145,9 @@ func TestGitHubMergeReconcilesAnUncertainOutcome(t *testing.T) {
 			http.StatusConflict, "head changed", 1, 2},
 		{"502, merged at another head", openPullRequest(commit(4)), answerStatus(http.StatusBadGateway),
 			mergedPullRequest(commit(5)), http.StatusConflict, "not the reviewed head", 1, 2},
+		{"502, merged at the reviewed head into another branch", openPullRequest(commit(4)), answerStatus(http.StatusBadGateway),
+			strings.Replace(mergedPullRequest(commit(4)), `"base":{"ref":"main"}`, `"base":{"ref":"side-branch"}`, 1),
+			http.StatusConflict, "not the reviewed base", 1, 2},
 		{"502, closed without a merge", openPullRequest(commit(4)), answerStatus(http.StatusBadGateway),
 			strings.Replace(openPullRequest(commit(4)), `"open"`, `"closed"`, 1), http.StatusConflict, "closed", 1, 2},
 		{"502, re-read fails", openPullRequest(commit(4)), answerStatus(http.StatusBadGateway), "",
@@ -289,7 +292,7 @@ func TestMergeWithoutACredentialSendsNothingAndReadsNothing(t *testing.T) {
 	defer server.Close()
 	client := gitHubClient{apiURL: server.URL, client: server.Client(),
 		appAuth: &gitHubAppAuth{appID: "1", installationID: "2", privateKeyPath: t.TempDir() + "/missing.pem"}}
-	_, err := client.mergePullRequest(context.Background(), "acme", "platform", 23, commit(4), "squash")
+	_, err := client.mergePullRequest(context.Background(), "acme", "platform", 23, "main", commit(4), "squash")
 	if err == nil || errors.Is(err, errMergeOutcomeUnknown) || !strings.Contains(err.Error(), "no merge request was sent") ||
 		requests != 0 {
 		t.Fatalf("merge without a credential = %v after %d requests", err, requests)
