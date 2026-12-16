@@ -164,6 +164,57 @@ func TestWorkerExecutionOutputDerivesTheOutcomeFromTheRawOutputNotTheWorkersMani
 	}
 }
 
+func notTestedUpload(reason string) workerapi.ExecutionOutput {
+	return workerapi.ExecutionOutput{Output: workerapi.NotTestedOutput([]string{"TestOne", "TestTwo"}),
+		Manifest:        []workerapi.ExecutionTestOutcome{{ID: "TestOne", Status: "skipped"}, {ID: "TestTwo", Status: "skipped"}},
+		NotTestedReason: reason}
+}
+
+// A worker's reason for running nothing is a label from a closed set, kept on the not_tested receipt across a restart. It
+// is refused on a run the host derives as executed, or when it is not one of the known labels.
+func TestWorkerExecutionOutputKeepsAClosedNotTestedReasonOnlyWhereNothingRan(t *testing.T) {
+	executed := goodUpload()
+	executed.NotTestedReason = workerapi.NotTestedTimeout
+	for name, test := range map[string]struct {
+		body any
+		want int
+	}{
+		"a known reason on a run that ran nothing": {notTestedUpload(workerapi.NotTestedOutputOverflow), http.StatusCreated},
+		"no reason on a run that ran nothing":      {notTestedUpload(""), http.StatusCreated},
+		"a free-text reason":                       {notTestedUpload("the worker was tired"), http.StatusUnprocessableEntity},
+		"a known reason on an executed run":        {executed, http.StatusUnprocessableEntity},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := newDispatchFixture(t)
+			if err := fixture.store.dispatchIndependentExecution(fixture.pending); err != nil {
+				t.Fatal(err)
+			}
+			fixture.assign(t, fixture.store, fixture.workerID)
+			if got := fixture.upload(t, fixture.store, test.body); got.Code != test.want {
+				t.Fatalf("upload = %d %s, want %d", got.Code, got.Body.String(), test.want)
+			}
+			if test.want != http.StatusCreated {
+				if _, admitted := fixture.store.independentExecutionReceipts[fixture.pending.ReceiptID]; admitted {
+					t.Fatal("a refused upload admitted a receipt")
+				}
+				return
+			}
+			receipt := fixture.store.independentExecutionReceipts[fixture.pending.ReceiptID]
+			reason := test.body.(workerapi.ExecutionOutput).NotTestedReason
+			if receipt.Outcome != "not_tested" || receipt.NotTestedReason != reason || receipt.Executed != 0 {
+				t.Fatalf("receipt = %#v, want not_tested with reason %q", receipt, reason)
+			}
+			again, err := openAgentRunStore(fixture.path, fixture.store.registry, newAgentProfileStore())
+			if err != nil {
+				t.Fatalf("restart: %v", err)
+			}
+			if got := again.independentExecutionReceipts[fixture.pending.ReceiptID].NotTestedReason; got != reason {
+				t.Fatalf("reason after restart = %q, want %q", got, reason)
+			}
+		})
+	}
+}
+
 func TestWorkerExecutionOutputRefusalsLeaveTheExpectationPending(t *testing.T) {
 	passed := []workerapi.ExecutionTestOutcome{{ID: "TestOne", Status: "passed"}, {ID: "TestTwo", Status: "passed"}}
 	cases := []struct {

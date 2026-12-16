@@ -42,6 +42,18 @@ func SafeOraclePath(value string) bool {
 	})
 }
 
+// Why a worker ran nothing for an oracle it accepted.
+const (
+	NotTestedTestMain       = "test-main"
+	NotTestedTimeout        = "timeout"
+	NotTestedOutputOverflow = "output-overflow"
+)
+
+// ValidNotTestedReason reports whether reason is one of the closed set.
+func ValidNotTestedReason(reason string) bool {
+	return reason == NotTestedTestMain || reason == NotTestedTimeout || reason == NotTestedOutputOverflow
+}
+
 // NotTestedOutput is the test event stream a worker reports when it declines to run an oracle: every required test
 // skipped. It is a claim that nothing was executed, never evidence that anything passed.
 func NotTestedOutput(tests []string) []byte {

@@ -212,7 +212,7 @@ func (runner *agentRunner) runOracle(ctx context.Context, owner *worktreeOwner, 
 	if declaresTestMain(directory, oracle.Content) {
 		// ponytail: the candidate could decide whether the oracle runs at all, so nothing is run and the result is
 		// NOT_TESTED. A TestMain in the oracle's own package is refused until the oracle owner approves one.
-		return workerapi.ExecutionOutput{Output: workerapi.NotTestedOutput(oracle.Tests), Manifest: skippedManifest(oracle.Tests)}, true, nil
+		return notTested(oracle.Tests, workerapi.NotTestedTestMain), true, nil
 	}
 	if err := os.WriteFile(target, oracle.Content, 0o600); err != nil {
 		return workerapi.ExecutionOutput{}, false, fmt.Errorf("write the oracle: %w", err)
@@ -245,11 +245,15 @@ func (runner *agentRunner) runOracle(ctx context.Context, owner *worktreeOwner, 
 	_ = process.Wait()
 	sweep()
 	if captured.overflow || runCtx.Err() != nil {
+		reason := workerapi.NotTestedTimeout
+		if captured.overflow {
+			reason = workerapi.NotTestedOutputOverflow
+		}
 		// ponytail: a timeout or an output overflow is a property of the candidate and oracle, so repeating it would only
 		// repeat the cause. It ends in a terminal NOT_TESTED (nothing executed is claimed, none passed), never a pass.
-		// The partial output is discarded; the reason is not recorded on the receipt, only that nothing was executed. An
+		// The partial output is discarded; the reason is recorded as a label on the receipt. An
 		// interrupted worker has a cancelled context, so its upload fails and the expectation stays pending.
-		return workerapi.ExecutionOutput{Output: workerapi.NotTestedOutput(oracle.Tests), Manifest: skippedManifest(oracle.Tests)}, true, nil
+		return notTested(oracle.Tests, reason), true, nil
 	}
 	manifest, err := workerapi.GoTestOutcomes(captured.data.Bytes(), oracle.Tests)
 	if err != nil {
@@ -277,6 +281,10 @@ func declaresTestMain(directory string, oracle []byte) bool {
 		}
 	}
 	return false
+}
+
+func notTested(tests []string, reason string) workerapi.ExecutionOutput {
+	return workerapi.ExecutionOutput{Output: workerapi.NotTestedOutput(tests), Manifest: skippedManifest(tests), NotTestedReason: reason}
 }
 
 func skippedManifest(tests []string) []workerapi.ExecutionTestOutcome {

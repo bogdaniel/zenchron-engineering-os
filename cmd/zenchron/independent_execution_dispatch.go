@@ -165,13 +165,14 @@ func (store *agentRunStore) admitWorkerExecutionOutput(worker workerRecord, gran
 		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
 	}
 	manifest, ok := manifestForRequiredTests(pending.RequiredTests, derived)
-	if !ok {
+	if !ok || !notTestedReasonFits(upload.NotTestedReason, derived) {
 		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
 	}
 	digest := sha256.Sum256(upload.Output)
 	artifact := capturedExecutionArtifact{ID: hex.EncodeToString(digest[:]), Subject: pending.Subject,
 		CheckID: pending.CheckID, OracleDigest: pending.OracleDigest, FindingLineage: pending.FindingLineage,
-		ExecutorID: worker.ID, ExecutorClass: class, Output: append([]byte(nil), upload.Output...), Manifest: manifest}
+		ExecutorID: worker.ID, ExecutorClass: class, Output: append([]byte(nil), upload.Output...), Manifest: manifest,
+		NotTestedReason: upload.NotTestedReason}
 	if _, _, _, _, _, _, err := capturedArtifactIdentity(artifact, artifact.ID); err != nil {
 		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
 	}
@@ -204,6 +205,17 @@ func (store *agentRunStore) rollbackWorkerExecutionLocked(pending pendingExecuti
 }
 
 // sameExecutionOutcomes compares results by test id and status, ignoring order.
+// notTestedReasonFits accepts no reason, or a known one when the host-derived results show nothing was executed: a worker
+// cannot label an executed run as not run, or attach a free-text reason.
+func notTestedReasonFits(reason string, derived []workerapi.ExecutionTestOutcome) bool {
+	if reason == "" {
+		return true
+	}
+	return workerapi.ValidNotTestedReason(reason) && !slices.ContainsFunc(derived, func(outcome workerapi.ExecutionTestOutcome) bool {
+		return outcome.Status != workerapi.ExecutionSkipped
+	})
+}
+
 func sameExecutionOutcomes(derived, reported []workerapi.ExecutionTestOutcome) bool {
 	if len(derived) != len(reported) {
 		return false

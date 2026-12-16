@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 const (
@@ -74,6 +76,8 @@ type capturedExecutionArtifact struct {
 	ExecutorClass  string
 	Output         []byte
 	Manifest       []runtimeExecution
+	// NotTestedReason labels a run that executed nothing; empty otherwise.
+	NotTestedReason string
 }
 
 // frozenExecutionExpectation is captured by the host before an independent suite starts.
@@ -107,7 +111,9 @@ type admittedExecutionReceipt struct {
 	Executed       int                 `json:"executed"`
 	Failed         int                 `json:"failed"`
 	Skipped        int                 `json:"skipped"`
-	AdmittedAt     time.Time           `json:"admitted_at"`
+	// NotTestedReason is the worker's label for why nothing was executed, kept only on a not_tested receipt.
+	NotTestedReason string    `json:"not_tested_reason,omitempty"`
+	AdmittedAt      time.Time `json:"admitted_at"`
 }
 
 // ponytail: expectations and artifacts share the receipt state file (1 MiB artifact cap against the 64 MiB file limit);
@@ -183,6 +189,7 @@ func validStoredExecutionReceipt(receipt admittedExecutionReceipt) bool {
 		receipt.Discovered <= maxIndependentExecutionTests && receipt.Executed <= receipt.Discovered &&
 		receipt.Failed >= 0 && receipt.Failed <= receipt.Executed && receipt.Skipped <= receipt.Discovered &&
 		receipt.Executed+receipt.Skipped == receipt.Discovered && validExecutionOutcome(receipt) &&
+		(receipt.NotTestedReason == "" || (receipt.Executed == 0 && workerapi.ValidNotTestedReason(receipt.NotTestedReason))) &&
 		!receipt.AdmittedAt.IsZero()
 }
 
@@ -338,7 +345,7 @@ func deriveExecutionReceipt(input independentExecutionReceiptInput, executor aut
 		Subject: input.Subject, CheckID: input.CheckID, OracleDigest: input.OracleDigest,
 		FindingLineage: input.FindingLineage, ArtifactID: artifactID,
 		OutputDigest: outputDigestHex, ExecutorID: executor.ID, ExecutorClass: executor.Class, Outcome: outcome,
-		Discovered: discovered, Executed: executed, Failed: failed, Skipped: skipped, AdmittedAt: admittedAt}, nil
+		Discovered: discovered, Executed: executed, Failed: failed, Skipped: skipped, NotTestedReason: artifact.NotTestedReason, AdmittedAt: admittedAt}, nil
 }
 
 func capturedArtifactIdentity(artifact capturedExecutionArtifact, outputDigest string) (string, int, int, int, int, string, error) {

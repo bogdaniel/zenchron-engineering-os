@@ -170,8 +170,9 @@ func TestIndependentExecutionNeverRunsACandidateTestMain(t *testing.T) {
 	if _, err := os.Stat(sentinel); !os.IsNotExist(err) {
 		t.Fatal("the candidate's TestMain ran")
 	}
-	if len(fixture.uploads) != 1 || statusOf(fixture.uploads[0], "TestGuardKeepsOrder") != workerapi.ExecutionSkipped {
-		t.Fatalf("a package with a TestMain must be reported as not tested: %v", fixture.uploads)
+	if len(fixture.uploads) != 1 || statusOf(fixture.uploads[0], "TestGuardKeepsOrder") != workerapi.ExecutionSkipped ||
+		fixture.uploads[0].NotTestedReason != workerapi.NotTestedTestMain {
+		t.Fatalf("a package with a TestMain must be reported as not tested, for that reason: %v", fixture.uploads)
 	}
 }
 
@@ -214,7 +215,9 @@ func TestIndependentExecutionReportsNotTestedForADeterministicIncompleteRun(t *t
 		oracle  string
 		extra   string
 		timeout int
-	}{"output over the bound": {loud, "TestGuardIsLoud", 120}, "timeout": {slow, "TestGuardIsSlow", 20}} {
+		reason  string
+	}{"output over the bound": {loud, "TestGuardIsLoud", 120, workerapi.NotTestedOutputOverflow},
+		"timeout": {slow, "TestGuardIsSlow", 20, workerapi.NotTestedTimeout}} {
 		t.Run(name, func(t *testing.T) {
 			fixture := newExecutionFixture(t, nil, test.oracle)
 			fixture.command.Oracle.Tests = append(fixture.command.Oracle.Tests, test.extra)
@@ -230,6 +233,9 @@ func TestIndependentExecutionReportsNotTestedForADeterministicIncompleteRun(t *t
 			upload := fixture.uploads[0]
 			if !bytes.Equal(upload.Output, workerapi.NotTestedOutput(fixture.command.Oracle.Tests)) {
 				t.Fatalf("the upload is not the NOT_TESTED stream: %q", upload.Output)
+			}
+			if upload.NotTestedReason != test.reason {
+				t.Fatalf("reason = %q, want %q", upload.NotTestedReason, test.reason)
 			}
 			for _, outcome := range upload.Manifest {
 				if outcome.Status != workerapi.ExecutionSkipped {
