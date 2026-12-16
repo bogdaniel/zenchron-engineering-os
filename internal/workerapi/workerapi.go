@@ -383,6 +383,9 @@ type AgentRunProgressReply struct {
 type ExecutionOutput struct {
 	Output   []byte                 `json:"output"`
 	Manifest []ExecutionTestOutcome `json:"manifest"`
+	// NotTestedReason says why a run that executed nothing was not run, from the closed set below. Empty on an executed
+	// run. The host accepts it only when every required test is skipped; it is a label, never evidence of a result.
+	NotTestedReason string `json:"not_tested_reason,omitempty"`
 }
 
 // ExecutionTestOutcome is one discovered test and its status: passed, failed or skipped.

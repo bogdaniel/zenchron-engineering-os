@@ -34,6 +34,9 @@ type agentRunner struct {
 	// guard is the command prefix that stops provider and verification processes when this worker dies:
 	// this binary's own `guard` command. Empty runs them unguarded.
 	guard []string
+	// independentExecution lets this worker claim frozen oracles to run (#1023). Whether the control plane trusts it as an
+	// independent executor is an administrator decision; this only says the operator wants it to try.
+	independentExecution bool
 	// push publishes the run branch; nil uses pushAgentBranch. Tests replace this network boundary.
 	push func(ctx context.Context, worktree, remote, branch, commitSHA string) error
 	// finishRetryDelay overrides the pause between result deliveries; zero uses the default.

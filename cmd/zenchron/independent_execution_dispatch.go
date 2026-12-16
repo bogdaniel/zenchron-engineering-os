@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
@@ -17,7 +18,10 @@ import (
 // capability when a second executor kind (for example a VM runner) is registered.
 const executorClassProtectedWorker = "protected_worker"
 
-var errExecutionExecutorIneligible = errors.New("worker is not eligible to execute this expectation")
+var (
+	errExecutionExecutorIneligible = errors.New("worker is not eligible to execute this expectation")
+	errExecutionAlreadyDispatched  = errors.New("this oracle is already dispatched for this run attempt")
+)
 
 // pendingExecutionExpectation is the host-frozen expectation persisted before dispatch. Everything the output cannot
 // know is here; the artifact identity is added when the host captures the output and freezes the full expectation.
@@ -33,6 +37,11 @@ type pendingExecutionExpectation struct {
 	PolicyID       string              `json:"policy_id"`
 	EnvironmentID  string              `json:"environment_id"`
 	RequiredTests  []string            `json:"required_tests"`
+	// AssignedTo and AssignedUntil are the host's lease of this expectation to one authorized worker (#1023). Only the
+	// assignee may upload; once the lease ends another eligible worker may claim it. Both are omitted until claimed, so
+	// state written before this field existed loads unchanged.
+	AssignedTo    string     `json:"assigned_to,omitempty"`
+	AssignedUntil *time.Time `json:"assigned_until,omitempty"`
 }
 
 func validPendingExpectation(pending pendingExecutionExpectation) bool {
@@ -42,7 +51,15 @@ func validPendingExpectation(pending pendingExecutionExpectation) bool {
 		validDigest(pending.OracleDigest) && validExecutionIdentityClass(pending.ExecutorClass) &&
 		validExecutionText(pending.PolicyID, 128) && validExecutionText(pending.EnvironmentID, 128) &&
 		len(pending.RequiredTests) > 0 && len(pending.RequiredTests) <= maxIndependentExecutionTests &&
-		distinctValidTestIDs(pending.RequiredTests)
+		distinctValidTestIDs(pending.RequiredTests) && validExecutionAssignment(pending)
+}
+
+// validExecutionAssignment: an expectation is unassigned or has a worker and a lease end, never half of each.
+func validExecutionAssignment(pending pendingExecutionExpectation) bool {
+	if pending.AssignedTo == "" {
+		return pending.AssignedUntil == nil
+	}
+	return validHexID(pending.AssignedTo) && pending.AssignedUntil != nil
 }
 
 func distinctValidTestIDs(ids []string) bool {
@@ -76,6 +93,9 @@ func (store *agentRunStore) dispatchIndependentExecution(pending pendingExecutio
 	if _, consumed := store.independentExecutionReceipts[id]; consumed {
 		return errExecutionReceiptReplay
 	}
+	if store.executionDispatchedLocked(pending) {
+		return errExecutionAlreadyDispatched
+	}
 	store.pendingExecutionExpectations[id] = pending
 	if err := store.persistIndependentExecutionReceiptsLocked(); err != nil {
 		delete(store.pendingExecutionExpectations, id)
@@ -84,9 +104,30 @@ func (store *agentRunStore) dispatchIndependentExecution(pending pendingExecutio
 	return nil
 }
 
-// executorClassFor derives the class from what the registered worker advertised, never from a request field.
-func executorClassFor(worker workerRecord) (string, bool) {
-	if slices.Contains(worker.Features, workerapi.FeatureIndependentExecution) {
+// executionDispatchedLocked reports whether this run attempt already has a pending, frozen or admitted execution of the
+// same oracle, so one oracle is never dispatched twice against one candidate attempt.
+func (store *agentRunStore) executionDispatchedLocked(pending pendingExecutionExpectation) bool {
+	same := func(runID string, attempt int, digest string) bool {
+		return runID == pending.RunID && attempt == pending.Attempt && digest == pending.OracleDigest
+	}
+	for _, other := range store.pendingExecutionExpectations {
+		if same(other.RunID, other.Attempt, other.OracleDigest) {
+			return true
+		}
+	}
+	for _, other := range store.independentExecutionReceipts {
+		if same(other.RunID, other.Attempt, other.OracleDigest) {
+			return true
+		}
+	}
+	return false
+}
+
+// executorClassFor derives the class from two host-held facts, never from a request field: an administrator enrolled
+// this worker as an independent executor (granted), and the worker's authenticated heartbeat says it can run one. The
+// heartbeat alone is a self-declaration and earns nothing.
+func executorClassFor(worker workerRecord, granted bool) (string, bool) {
+	if granted && slices.Contains(worker.Features, workerapi.FeatureIndependentExecution) {
 		return executorClassProtectedWorker, true
 	}
 	return "", false
@@ -95,9 +136,9 @@ func executorClassFor(worker workerRecord) (string, bool) {
 // admitWorkerExecutionOutput captures the uploaded output, freezes the full expectation, and admits the receipt in one
 // persisted step: a failed write leaves the pending expectation in place and nothing admitted, so the worker can
 // upload again after a restart, and a second upload after admission is a replay.
-func (store *agentRunStore) admitWorkerExecutionOutput(worker workerRecord, receiptID string,
+func (store *agentRunStore) admitWorkerExecutionOutput(worker workerRecord, granted bool, receiptID string,
 	upload workerapi.ExecutionOutput) (admittedExecutionReceipt, error) {
-	class, eligible := executorClassFor(worker)
+	class, eligible := executorClassFor(worker, granted)
 	if !eligible || !validHexID(worker.ID) {
 		return admittedExecutionReceipt{}, errExecutionExecutorIneligible
 	}
@@ -114,17 +155,24 @@ func (store *agentRunStore) admitWorkerExecutionOutput(worker workerRecord, rece
 	if !found {
 		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
 	}
-	if pending.ExecutorClass != class {
+	if pending.ExecutorClass != class || pending.AssignedTo != worker.ID {
 		return admittedExecutionReceipt{}, errExecutionExecutorIneligible
 	}
-	manifest, ok := manifestForRequiredTests(pending.RequiredTests, upload.Manifest)
-	if !ok {
+	// The host derives the results from the raw output it received; the worker's manifest is only cross-checked, so a
+	// manifest that disagrees with the output is refused rather than believed.
+	derived, err := workerapi.GoTestOutcomes(upload.Output, pending.RequiredTests)
+	if err != nil || !sameExecutionOutcomes(derived, upload.Manifest) {
+		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
+	}
+	manifest, ok := manifestForRequiredTests(pending.RequiredTests, derived)
+	if !ok || !notTestedReasonFits(upload.NotTestedReason, derived) {
 		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
 	}
 	digest := sha256.Sum256(upload.Output)
 	artifact := capturedExecutionArtifact{ID: hex.EncodeToString(digest[:]), Subject: pending.Subject,
 		CheckID: pending.CheckID, OracleDigest: pending.OracleDigest, FindingLineage: pending.FindingLineage,
-		ExecutorID: worker.ID, ExecutorClass: class, Output: append([]byte(nil), upload.Output...), Manifest: manifest}
+		ExecutorID: worker.ID, ExecutorClass: class, Output: append([]byte(nil), upload.Output...), Manifest: manifest,
+		NotTestedReason: upload.NotTestedReason}
 	if _, _, _, _, _, _, err := capturedArtifactIdentity(artifact, artifact.ID); err != nil {
 		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
 	}
@@ -154,6 +202,35 @@ func (store *agentRunStore) rollbackWorkerExecutionLocked(pending pendingExecuti
 	delete(store.frozenExecutionExpectations, pending.ReceiptID)
 	delete(store.capturedExecutionArtifacts, artifactID)
 	store.pendingExecutionExpectations[pending.ReceiptID] = pending
+}
+
+// sameExecutionOutcomes compares results by test id and status, ignoring order.
+// notTestedReasonFits accepts no reason, or a known one when the host-derived results show nothing was executed: a worker
+// cannot label an executed run as not run, or attach a free-text reason.
+func notTestedReasonFits(reason string, derived []workerapi.ExecutionTestOutcome) bool {
+	if reason == "" {
+		return true
+	}
+	return workerapi.ValidNotTestedReason(reason) && !slices.ContainsFunc(derived, func(outcome workerapi.ExecutionTestOutcome) bool {
+		return outcome.Status != workerapi.ExecutionSkipped
+	})
+}
+
+func sameExecutionOutcomes(derived, reported []workerapi.ExecutionTestOutcome) bool {
+	if len(derived) != len(reported) {
+		return false
+	}
+	status := make(map[string]string, len(derived))
+	for _, outcome := range derived {
+		status[outcome.ID] = outcome.Status
+	}
+	for _, outcome := range reported {
+		if got, known := status[outcome.ID]; !known || got != outcome.Status {
+			return false
+		}
+		delete(status, outcome.ID)
+	}
+	return true
 }
 
 // manifestForRequiredTests accepts the worker's per-test results only when they cover exactly the tests the host
@@ -201,7 +278,7 @@ func (store *agentRunStore) executionOutput(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "this worker is not approved for the expectation's repository", http.StatusForbidden)
 		return
 	}
-	receipt, err := store.admitWorkerExecutionOutput(worker, receiptID, upload)
+	receipt, err := store.admitWorkerExecutionOutput(worker, accessFor(r).mayExecuteIndependently(workerID), receiptID, upload)
 	switch {
 	case errors.Is(err, errExecutionReceiptReplay):
 		http.Error(w, "execution output was already admitted", http.StatusConflict)

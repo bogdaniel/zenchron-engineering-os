@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 var errExecutionOracleAwaiting = errors.New("independent execution expectation awaits a finalized oracle")
@@ -69,6 +71,6 @@ func validStoredArtifact(artifact capturedExecutionArtifact) bool {
 	if artifact.ID != hex.EncodeToString(digest[:]) {
 		return false
 	}
-	_, _, _, _, _, _, err := capturedArtifactIdentity(artifact, artifact.ID)
-	return err == nil
+	_, _, executed, _, _, _, err := capturedArtifactIdentity(artifact, artifact.ID)
+	return err == nil && (artifact.NotTestedReason == "" || (executed == 0 && workerapi.ValidNotTestedReason(artifact.NotTestedReason)))
 }

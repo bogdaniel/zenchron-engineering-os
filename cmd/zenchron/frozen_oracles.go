@@ -2,19 +2,16 @@ package main
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"path"
 	"regexp"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 // The frozen oracle is the independently authored, independently finalized test artifact that protected execution
@@ -32,8 +29,6 @@ const (
 	maxOracleIntentBytes  = 8 << 10
 	maxOraclePathBytes    = 200
 	maxOracleTests        = 100
-
-	oracleDigestDomain = "zenchron/frozen-oracle/1\n"
 )
 
 var (
@@ -81,24 +76,13 @@ type oracleDraftInput struct {
 	Supersedes     string   `json:"supersedes,omitempty"`
 }
 
-// oracleDigest is the SHA-256 over a domain tag and the canonical JSON of every field that defines the oracle. The
-// author, version and state are not part of it: the same bytes are the same oracle whoever wrote them.
+// oracleDigest is the SHA-256 over a domain tag and the canonical JSON of every field that defines the oracle
+// (workerapi.OracleDigest, so the worker verifies the bytes it runs against the same encoding). The author, version and
+// state are not part of it: the same bytes are the same oracle whoever wrote them.
 func oracleDigest(input oracleDraftInput) string {
-	encoded, err := json.Marshal(struct {
-		Repository     string   `json:"repository"`
-		CheckID        string   `json:"check_id"`
-		FindingLineage string   `json:"finding_lineage"`
-		Runner         string   `json:"runner"`
-		Path           string   `json:"path"`
-		Intent         string   `json:"intent"`
-		Tests          []string `json:"tests"`
-		Content        []byte   `json:"content"`
-	}{input.Repository, input.CheckID, input.FindingLineage, input.Runner, input.Path, input.Intent, input.Tests, input.Content})
-	if err != nil {
-		return ""
-	}
-	sum := sha256.Sum256(append([]byte(oracleDigestDomain), encoded...))
-	return hex.EncodeToString(sum[:])
+	return workerapi.OracleDigest(workerapi.ExecutionOracle{Repository: input.Repository, CheckID: input.CheckID,
+		FindingLineage: input.FindingLineage, Runner: input.Runner, Path: input.Path, Intent: input.Intent,
+		Tests: input.Tests, Content: input.Content})
 }
 
 func (oracle frozenOracle) draftInput() oracleDraftInput {
@@ -119,7 +103,7 @@ func validOracleInput(input oracleDraftInput) bool {
 	seen := make(map[string]bool, len(input.Tests))
 	for _, name := range input.Tests {
 		// A required test the file does not define would never be discovered and could never pass.
-		if !goTestName.MatchString(name) || seen[name] || !bytes.Contains(input.Content, []byte("func "+name+"(")) {
+		if !workerapi.ValidTestName(name) || seen[name] || !bytes.Contains(input.Content, []byte("func "+name+"(")) {
 			return false
 		}
 		seen[name] = true
@@ -129,13 +113,7 @@ func validOracleInput(input oracleDraftInput) bool {
 
 // validOraclePath accepts only a clean repository-relative Go test file path that cannot reach Git metadata.
 func validOraclePath(value string) bool {
-	if !validExecutionText(value, maxOraclePathBytes) || !utf8.ValidString(value) || strings.ContainsRune(value, '\\') ||
-		path.IsAbs(value) || path.Clean(value) != value || !strings.HasSuffix(value, "_test.go") {
-		return false
-	}
-	return !slices.ContainsFunc(strings.Split(value, "/"), func(part string) bool {
-		return part == "" || part == "." || part == ".." || strings.EqualFold(part, ".git")
-	})
+	return validExecutionText(value, maxOraclePathBytes) && utf8.ValidString(value) && workerapi.SafeOraclePath(value)
 }
 
 // validOracleText is free text with newlines and tabs but no other control character.
