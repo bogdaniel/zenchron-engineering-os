@@ -42,6 +42,11 @@ func executionReceiptFixture(t *testing.T, tests []runtimeExecution) (*agentRunS
 		Subject: artifact.Subject, CheckID: artifact.CheckID, OracleDigest: artifact.OracleDigest,
 		FindingLineage: artifact.FindingLineage}
 	refreshExecutionReceipt(t, &input, &artifact)
+	store.frozenExecutionExpectations[input.ReceiptID] = frozenExecutionExpectation{ReceiptID: input.ReceiptID,
+		RunID: input.RunID, Attempt: input.Attempt, Subject: input.Subject, CheckID: input.CheckID,
+		FindingLineage: input.FindingLineage, OracleDigest: input.OracleDigest, ExecutorClass: executor.Class,
+		ArtifactID: artifact.ID, Manifest: append([]runtimeExecution(nil), artifact.Manifest...)}
+	store.capturedExecutionArtifacts[artifact.ID] = artifact
 	return store, run, input, executor, artifact
 }
 
@@ -64,9 +69,9 @@ func digest(value string) string {
 }
 
 func TestIndependentExecutionReceiptDerivesAndPersistsHostEvidence(t *testing.T) {
-	store, run, input, executor, artifact := executionReceiptFixture(t, []runtimeExecution{{ID: "Test/valid", Status: "passed"},
+	store, run, input, executor, _ := executionReceiptFixture(t, []runtimeExecution{{ID: "Test/valid", Status: "passed"},
 		{ID: "Test/invalid", Status: "failed"}})
-	receipt, err := store.admitIndependentExecutionReceipt(input, executor, artifact)
+	receipt, err := store.admitIndependentExecutionReceipt(input, executor)
 	if err != nil || receipt.Outcome != "failed" || receipt.OutputDigest != input.WorkerReportedOutputDigest ||
 		receipt.Discovered != 2 || receipt.Executed != 2 || receipt.Failed != 1 || receipt.Skipped != 0 || receipt.RunID != run.ID ||
 		receipt.Subject != input.Subject || receipt.CheckID != input.CheckID || receipt.OracleDigest != input.OracleDigest ||
@@ -77,7 +82,7 @@ func TestIndependentExecutionReceiptDerivesAndPersistsHostEvidence(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reopened.admitIndependentExecutionReceipt(input, executor, artifact); !errors.Is(err, errExecutionReceiptReplay) {
+	if _, err := reopened.admitIndependentExecutionReceipt(input, executor); !errors.Is(err, errExecutionReceiptReplay) {
 		t.Fatalf("replayed receipt after restart = %v, want consumed-ID refusal", err)
 	}
 	if got := reopened.independentExecutionReceipts[input.ReceiptID]; got != receipt {
@@ -148,7 +153,14 @@ func TestIndependentExecutionReceiptRejectsMismatchedAndForgedClaims(t *testing.
 			store, _, input, executor, artifact := executionReceiptFixture(t,
 				[]runtimeExecution{{ID: "Test/valid", Status: "passed"}})
 			row.mutate(&input, &executor, &artifact)
-			if _, err := store.admitIndependentExecutionReceipt(input, executor, artifact); !errors.Is(err, errExecutionReceiptInvalid) {
+			receipt, err := store.admitIndependentExecutionReceipt(input, executor)
+			if strings.HasPrefix(row.name, "worker forged") {
+				if err != nil || receipt.Outcome != "passed" || receipt.OutputDigest != digest("captured verification output") {
+					t.Fatalf("worker claims overrode frozen host evidence: %#v, %v", receipt, err)
+				}
+				return
+			}
+			if !errors.Is(err, errExecutionReceiptInvalid) {
 				t.Fatalf("forged or mismatched receipt error = %v", err)
 			}
 			if len(store.independentExecutionReceipts) != 0 {
@@ -159,29 +171,28 @@ func TestIndependentExecutionReceiptRejectsMismatchedAndForgedClaims(t *testing.
 }
 
 func TestIndependentExecutionReceiptPersistenceFailureDoesNotConsumeID(t *testing.T) {
-	store, _, input, executor, artifact := executionReceiptFixture(t, []runtimeExecution{{ID: "Test/valid", Status: "passed"}})
+	store, _, input, executor, _ := executionReceiptFixture(t, []runtimeExecution{{ID: "Test/valid", Status: "passed"}})
 	parent := filepath.Join(t.TempDir(), "not-a-directory")
 	if err := os.WriteFile(parent, []byte("block"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	store.independentExecutionReceiptPath = filepath.Join(parent, "receipts.json")
-	if _, err := store.admitIndependentExecutionReceipt(input, executor, artifact); err == nil {
+	if _, err := store.admitIndependentExecutionReceipt(input, executor); err == nil {
 		t.Fatal("receipt persisted beneath a file")
 	}
 	if len(store.independentExecutionReceipts) != 0 {
 		t.Fatalf("failed persistence consumed the receipt ID: %#v", store.independentExecutionReceipts)
 	}
 	store.independentExecutionReceiptPath = store.path + ".execution-receipts"
-	if _, err := store.admitIndependentExecutionReceipt(input, executor, artifact); err != nil {
+	if _, err := store.admitIndependentExecutionReceipt(input, executor); err != nil {
 		t.Fatalf("receipt retry after persistence failure = %v", err)
 	}
 }
 
 func TestIndependentExecutionReceiptEmptyOrSkippedSuiteIsNotTested(t *testing.T) {
 	for _, tests := range [][]runtimeExecution{nil, {{ID: "Test/skipped", Status: "skipped"}}} {
-		store, _, input, executor, artifact := executionReceiptFixture(t, tests)
-		refreshExecutionReceipt(t, &input, &artifact)
-		receipt, err := store.admitIndependentExecutionReceipt(input, executor, artifact)
+		store, _, input, executor, _ := executionReceiptFixture(t, tests)
+		receipt, err := store.admitIndependentExecutionReceipt(input, executor)
 		if err != nil || receipt.Outcome != "not_tested" || receipt.Outcome == "passed" ||
 			receipt.Executed != 0 || receipt.Discovered != receipt.Skipped {
 			t.Fatalf("empty/skipped receipt = %#v, error %v", receipt, err)
@@ -209,7 +220,8 @@ func TestIndependentExecutionReceiptRejectsInvalidManifestAndArtifactBounds(t *t
 			store, _, input, executor, artifact := executionReceiptFixture(t,
 				[]runtimeExecution{{ID: "Test/valid", Status: "passed"}})
 			row.mutate(&input, &artifact)
-			if _, err := store.admitIndependentExecutionReceipt(input, executor, artifact); !errors.Is(err, errExecutionReceiptInvalid) {
+			store.capturedExecutionArtifacts[input.ArtifactID] = artifact
+			if _, err := store.admitIndependentExecutionReceipt(input, executor); !errors.Is(err, errExecutionReceiptInvalid) {
 				t.Fatalf("invalid artifact accepted: %v", err)
 			}
 		})

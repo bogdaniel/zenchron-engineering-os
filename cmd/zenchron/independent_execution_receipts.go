@@ -77,6 +77,20 @@ type capturedExecutionArtifact struct {
 	Manifest       []runtimeExecution
 }
 
+// frozenExecutionExpectation is captured by the host before an independent suite starts.
+type frozenExecutionExpectation struct {
+	ReceiptID      string
+	RunID          string
+	Attempt        int
+	Subject        verificationSubject
+	CheckID        string
+	FindingLineage string
+	OracleDigest   string
+	ExecutorClass  string
+	ArtifactID     string
+	Manifest       []runtimeExecution
+}
+
 type admittedExecutionReceipt struct {
 	ReceiptID      string              `json:"receipt_id"`
 	RunID          string              `json:"run_id"`
@@ -176,10 +190,9 @@ func (store *agentRunStore) validateIndependentExecutionReceiptLinks() error {
 	return nil
 }
 
-// admitIndependentExecutionReceipt records a host-authenticated receipt and consumes its ID in one atomic write.
-// The caller resolves the artifact from the host-owned immutable artifact store before calling this method.
+// admitIndependentExecutionReceipt resolves the host-frozen expectation and captured artifact before admission.
 func (store *agentRunStore) admitIndependentExecutionReceipt(input independentExecutionReceiptInput,
-	executor authenticatedExecutionExecutor, artifact capturedExecutionArtifact) (admittedExecutionReceipt, error) {
+	executor authenticatedExecutionExecutor) (admittedExecutionReceipt, error) {
 	if !validHexID(input.ReceiptID) {
 		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
 	}
@@ -187,6 +200,11 @@ func (store *agentRunStore) admitIndependentExecutionReceipt(input independentEx
 	defer store.mu.Unlock()
 	if _, replayed := store.independentExecutionReceipts[input.ReceiptID]; replayed {
 		return admittedExecutionReceipt{}, errExecutionReceiptReplay
+	}
+	expectation, expected := store.frozenExecutionExpectations[input.ReceiptID]
+	artifact, captured := store.capturedExecutionArtifacts[input.ArtifactID]
+	if !expected || !captured || !matchesFrozenExpectation(input, executor, expectation, artifact) {
+		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
 	}
 	run, exists := store.items[input.RunID]
 	if !exists {
@@ -212,6 +230,30 @@ func (store *agentRunStore) admitIndependentExecutionReceipt(input independentEx
 		return admittedExecutionReceipt{}, fmt.Errorf("persist independent execution receipt: %w", err)
 	}
 	return receipt, nil
+}
+
+func matchesFrozenExpectation(input independentExecutionReceiptInput, executor authenticatedExecutionExecutor,
+	expectation frozenExecutionExpectation, artifact capturedExecutionArtifact) bool {
+	return expectation.ReceiptID == input.ReceiptID && expectation.RunID == input.RunID &&
+		expectation.Attempt == input.Attempt && expectation.Subject == input.Subject &&
+		expectation.CheckID == input.CheckID && expectation.FindingLineage == input.FindingLineage &&
+		expectation.OracleDigest == input.OracleDigest && expectation.ArtifactID == input.ArtifactID &&
+		expectation.ExecutorClass == executor.Class && artifact.ID == expectation.ArtifactID &&
+		artifact.Subject == expectation.Subject && artifact.CheckID == expectation.CheckID &&
+		artifact.FindingLineage == expectation.FindingLineage && artifact.OracleDigest == expectation.OracleDigest &&
+		artifact.ExecutorClass == expectation.ExecutorClass && equalRuntimeExecutions(artifact.Manifest, expectation.Manifest)
+}
+
+func equalRuntimeExecutions(left, right []runtimeExecution) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		if left[index] != right[index] {
+			return false
+		}
+	}
+	return true
 }
 
 func (store *agentRunStore) persistIndependentExecutionReceiptsLocked() error {
@@ -250,15 +292,8 @@ func deriveExecutionReceipt(input independentExecutionReceiptInput, executor aut
 	}
 	outputDigest := sha256.Sum256(artifact.Output)
 	outputDigestHex := hex.EncodeToString(outputDigest[:])
-	if input.WorkerReportedOutputDigest != outputDigestHex {
-		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
-	}
 	artifactID, discovered, executed, failed, skipped, outcome, err := capturedArtifactIdentity(artifact, outputDigestHex)
 	if err != nil || artifact.ID != artifactID || input.ArtifactID != artifactID {
-		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
-	}
-	if input.WorkerReportedOutcome != outcome || input.WorkerReportedDiscoveredTests != discovered ||
-		input.WorkerReportedExecutedTests != executed || input.WorkerReportedSkippedTests != skipped {
 		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
 	}
 	return admittedExecutionReceipt{ReceiptID: input.ReceiptID, RunID: input.RunID, Attempt: input.Attempt,
