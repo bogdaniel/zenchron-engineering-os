@@ -39,12 +39,13 @@ type deliveryHarness struct {
 	// pullMerged makes the fake GitHub report the pull request as merged and closed.
 	pullMerged bool
 	// pullNumber is the number the fake GitHub gives a created pull request.
-	pullNumber     int
-	pullCloseCalls int
-	checkHead      string
-	lastPullBody   string
-	reviews        string
-	issueComments  []string
+	pullNumber      int
+	pullCloseCalls  int
+	checkHead       string
+	lastPullBody    string
+	reviews         string
+	reviewSnapshots []string
+	issueComments   []string
 	// reviewPosts counts published reviews; reviewPostID is the id GitHub answers with (publishedReviewID when 0).
 	reviewPosts  int
 	reviewPostID int64
@@ -160,6 +161,11 @@ func (harness *deliveryHarness) serveGitHub(w http.ResponseWriter, r *http.Reque
 		_, _ = fmt.Fprintf(w, `{"number":%d,"state":%q,"draft":true,"merged_at":%s,"html_url":"https://github.com/acme/platform/pull/%d","head":{"ref":%q,"sha":%q}}`,
 			harness.pullNumber, state, mergedAt, harness.pullNumber, harness.pullRef, harness.pullHead)
 	case r.Method == http.MethodGet && r.URL.Path == fmt.Sprintf("%s/pulls/%d/reviews", repository, harness.pullNumber):
+		if len(harness.reviewSnapshots) > 0 {
+			_, _ = io.WriteString(w, harness.reviewSnapshots[0])
+			harness.reviewSnapshots = harness.reviewSnapshots[1:]
+			return
+		}
 		_, _ = io.WriteString(w, harness.reviews)
 	case r.Method == http.MethodPost && r.URL.Path == fmt.Sprintf("%s/pulls/%d/reviews", repository, harness.pullNumber):
 		// GitHub answers a published review with its id; publishedReviewID is the one a later echo carries.

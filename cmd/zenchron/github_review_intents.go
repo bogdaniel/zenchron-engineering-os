@@ -174,7 +174,9 @@ func (registry *workerRegistry) settleReviewIntents(
 			if len(matches) > 1 {
 				receipt.Reason += fmt.Sprintf("; GitHub lists it %d times: %v", len(matches), reviewIDs(matches))
 			}
-			registry.recordReconciledReview(access, projectID, run, intent.intent, matches, currentHead)
+			if err := registry.recordReconciledReview(access, projectID, run, intent.intent, matches, currentHead); err != nil {
+				return intents, err
+			}
 		}
 		if err := registry.appendGitHubActionAudit(receipt); err != nil {
 			return intents, err
@@ -201,24 +203,25 @@ func reviewIDs(reviews []gitHubReview) []int64 {
 func (registry *workerRegistry) recordReconciledReview(
 	access requestAccess, projectID string, run *agentRun, intent gitHubActionAudit, matches []gitHubReview,
 	currentHead string,
-) {
+) error {
 	if run == nil || registry.runs == nil {
-		return
+		return nil
 	}
 	ids := reviewIDs(matches)
 	body := truncateUTF8(withoutReviewOperationMarker(matches[0].Body), maxAgentRunCommentSize)
 	if !strings.EqualFold(intent.CandidateSHA, currentHead) || strings.TrimSpace(body) == "" {
-		if status, message := registry.runs.rememberPublishedReviews(run.ID, ids); status != 0 {
-			log.Printf("reconciled GitHub review %v could not be remembered on run %s: %s", ids, run.ID, message)
+		if status, message := registry.runs.rememberPublishedReviews(run.ID, ids); status != 0 && status != http.StatusNotFound {
+			return fmt.Errorf("reconciled GitHub review %v could not be remembered on run %s: %s", ids, run.ID, message)
 		}
-		return
+		return nil
 	}
 	requestChanges := intent.Operation == "pull_request_review:REQUEST_CHANGES"
 	_, status, message := registry.runs.recordReview(access, run.ID, projectID, intent.CandidateSHA, body,
 		requestChanges, false, ids)
 	if status != 0 && status != http.StatusNotFound {
-		log.Printf("reconciled GitHub review %v could not be recorded on run %s: %s", ids, run.ID, message)
+		return fmt.Errorf("reconciled GitHub review %v could not be recorded on run %s: %s", ids, run.ID, message)
 	}
+	return nil
 }
 
 // settlePublishedReviews settles the pull request's unresolved intents with the reviews a sync already read, so a
@@ -228,27 +231,39 @@ func (registry *workerRegistry) recordReconciledReview(
 // them instead.
 func (registry *workerRegistry) settlePublishedReviews(
 	ctx context.Context, access requestAccess, owner, repository string, item agentRun, reviews []gitHubReview,
-	readAt time.Time,
-) {
+) []gitHubReview {
 	if registry.actionAuditPath == "" {
-		return
+		return reviews
 	}
 	unlock, err := registry.lockReviewPublication(ctx)
 	if err != nil {
 		log.Printf("review publications on %s/%s#%d were not settled: %v", owner, repository, item.PullRequestNumber, err)
-		return
+		return nil
 	}
 	defer unlock()
 	intents, err := registry.loadReviewIntents(owner+"/"+repository, item.PullRequestNumber)
 	if err == nil && slices.ContainsFunc(intents, reviewIntent.unresolved) {
+		binding := registry.bindingFor(gitHubRoleReview)
 		var pull gitHubPullRequest
-		if pull, err = registry.github.pullRequest(ctx, owner, repository, item.PullRequestNumber); err == nil {
-			_, err = registry.settleReviewIntents(access, "", intents, reviews, readAt, pull.Head.SHA, &item)
+		if pull, err = binding.client.pullRequest(ctx, owner, repository, item.PullRequestNumber); err == nil {
+			reviews, err = binding.client.pullRequestReviews(ctx, owner, repository, item.PullRequestNumber)
+			if err == nil {
+				var confirmed gitHubPullRequest
+				confirmed, err = binding.client.pullRequest(ctx, owner, repository, item.PullRequestNumber)
+				if err == nil && !strings.EqualFold(confirmed.Head.SHA, pull.Head.SHA) {
+					err = errors.New("pull request head changed while its reviews were reconciled")
+				}
+				if err == nil {
+					_, err = registry.settleReviewIntents(access, "", intents, reviews, time.Now(), confirmed.Head.SHA, &item)
+				}
+			}
 		}
 	}
 	if err != nil {
 		log.Printf("review publications on %s/%s#%d were not settled: %v", owner, repository, item.PullRequestNumber, err)
+		return nil
 	}
+	return reviews
 }
 
 // prepareReviewIntent settles the pull request's earlier unresolved intents, then writes this publication's intent. It

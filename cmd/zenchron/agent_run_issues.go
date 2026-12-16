@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 )
 
 // attachIssue snapshots the GitHub issue a run resolves, so retries and follow-up passes work from the
@@ -246,15 +245,19 @@ func (store *agentRunStore) syncReviews(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	readAt := time.Now()
-	reviews, err := store.registry.github.pullRequestReviews(r.Context(), owner, repository, item.PullRequestNumber)
+	reviews, err := store.registry.bindingFor(gitHubRoleReview).client.pullRequestReviews(r.Context(), owner, repository,
+		item.PullRequestNumber)
 	if err != nil {
 		http.Error(w, "GitHub reviews are unavailable", http.StatusBadGateway)
 		return
 	}
 	// #1017: a review Zenchron published before a crash or an unconfirmed answer reaches the run here, once, and is then
 	// skipped below as Zenchron's own publication.
-	store.registry.settlePublishedReviews(r.Context(), accessFor(r), owner, repository, item, reviews, readAt)
+	reviews = store.registry.settlePublishedReviews(r.Context(), accessFor(r), owner, repository, item, reviews)
+	if reviews == nil {
+		http.Error(w, "GitHub review reconciliation is unavailable; no reviews were imported", http.StatusBadGateway)
+		return
+	}
 	if settled, found := store.get(item.ID); found {
 		item = settled
 	}

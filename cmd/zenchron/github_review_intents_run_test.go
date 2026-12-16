@@ -88,6 +88,67 @@ func TestReviewIntentCrashAfterWriteReachesRunThroughSync(t *testing.T) {
 	}
 }
 
+func TestReviewIntentPersistenceFailureStaysRetryable(t *testing.T) {
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	run := harness.publishedRun()
+	registry := harness.store.registry
+	registry.actionAuditPath = filepath.Join(t.TempDir(), gitHubActionAuditFile)
+	const request = "Persist this review before settling its intent."
+	operation := appendReviewIntent(t, registry, harnessActor, run.CommitSHA, "REQUEST_CHANGES", request)
+	harness.reviews = listReviews(t, listedReview(publishedReviewID, harnessActor, "CHANGES_REQUESTED", run.CommitSHA,
+		request, operation))
+
+	storePath := harness.store.path
+	harness.store.path = t.TempDir()
+	failed := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/sync-reviews", "")
+	if failed.Code != http.StatusBadGateway {
+		t.Fatalf("sync with failed persistence = %d %s", failed.Code, failed.Body.String())
+	}
+	if records := auditLines(t, registry.actionAuditPath); len(records) != 1 || records[0]["outcome"] != "unknown" {
+		t.Fatalf("failed persistence settled intent: %v", records)
+	}
+	harness.store.path = storePath
+
+	retried := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/sync-reviews", "")
+	if retried.Code != http.StatusOK {
+		t.Fatalf("sync retry = %d %s", retried.Code, retried.Body.String())
+	}
+	if again := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/sync-reviews", ""); again.Code != http.StatusOK {
+		t.Fatalf("sync after successful retry = %d %s", again.Code, again.Body.String())
+	}
+	after := harness.run(run.ID)
+	if len(after.ReviewComments) != 1 || !slices.Equal(after.PublishedReviewIDs, []int64{publishedReviewID}) {
+		t.Fatalf("review was not linked exactly once: comments=%#v ids=%v", after.ReviewComments, after.PublishedReviewIDs)
+	}
+	if outcomes := outcomesOf(auditLines(t, registry.actionAuditPath)); !slices.Equal(outcomes, []any{"unknown", "succeeded"}) {
+		t.Fatalf("audit outcomes = %v", outcomes)
+	}
+}
+
+func TestReviewSyncAdmitsFreshReviewIdentitySnapshotAfterSettlement(t *testing.T) {
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	run := harness.publishedRun()
+	registry := harness.store.registry
+	registry.actionAuditPath = filepath.Join(t.TempDir(), gitHubActionAuditFile)
+	const body = "Already published by Zenchron."
+	operation := appendReviewIntent(t, registry, harnessActor, run.CommitSHA, "REQUEST_CHANGES", body)
+	staleReview := gitHubReview{ID: 700, State: "CHANGES_REQUESTED", CommitID: run.CommitSHA,
+		AuthorAssociation: "OWNER", Body: "Stale engineering-identity review"}
+	staleReview.User.Login = "maintainer"
+	stale := listReviews(t, staleReview)
+	fresh := listReviews(t, listedReview(publishedReviewID, harnessActor, "CHANGES_REQUESTED", run.CommitSHA, body, operation))
+	harness.reviewSnapshots = []string{stale, fresh}
+
+	response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/sync-reviews", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("sync-reviews = %d %s", response.Code, response.Body.String())
+	}
+	after := harness.run(run.ID)
+	if len(after.ReviewComments) != 1 || after.ReviewComments[0].Body != body || after.ImportedReviewID != 0 {
+		t.Fatalf("stale snapshot was admitted after settlement: comments=%#v imported=%d", after.ReviewComments, after.ImportedReviewID)
+	}
+}
+
 // After a crash between GitHub's write and the receipt, resubmitting the same decision publishes nothing and records
 // the review on the run once.
 func TestReviewIntentCrashAfterWriteIsNotRepublished(t *testing.T) {
