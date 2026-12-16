@@ -45,6 +45,19 @@ Fixtures are copied from chronwarden `fixtures/evaluation-score` and `fixtures/e
 Not covered: the host's custody facts are the host's to establish (#44), and no corpus or reviewer run exists here.
 
 
+## Receipt validation client (#1023, #36)
+
+`ValidateReceipt` runs `chronwarden review receipt` for one host-admitted execution receipt: the subject, the finding lineage the
+host expects, the protected check, the frozen oracle digest and the 18-token receipt line. Chronwarden validates the portable
+semantics (the receipt names this exact subject, lineage, check and oracle digest; the executor class is eligible; counts are
+consistent) and returns `confirmed`, `disproven` or `not-tested`, or a typed refusal. The client adds only integrity checks on the
+answer (a failed or partial run cannot be reported as a disproof, a pass cannot confirm, an executed failure is not
+`not-tested`), so a substituted binary cannot launder a result.
+
+It authenticates nothing. The host derives every receipt field from its own frozen execution expectation, captured output
+and enrolled executor, admits a receipt id once, and only then calls this. A result is evidence, never a clearance or an
+approval; clearance is `review decide`'s `cleared-obligation` line.
+
 ## Behavior
 
 - **Opening a binary.** `Open` refuses, with a named cause:
@@ -102,7 +115,7 @@ Not covered: the host's custody facts are the host's to establish (#44), and no 
   compatibility, not provenance. The embedded release pin and updater install step (design slices O2 and O3) replace it.
 - **No production wiring (O5).** No production caller uses `Open`, `CheckSubject` or `Decide`.
 - **Fixtures are candidate fixtures.** `testdata/SOURCE` pins chronwarden `a9c2c858` (the v11 candidate), which is not an accepted release.
-- **Commands not yet in the client:** `review plan`, `review receipt`, `review independence`, `review select-roles`, `review change-impact`, `review validate-result`, `review report`, `review local`, the refutation and independent-test commands.
+- **Commands not yet in the client:** `review plan`, `review independence`, `review select-roles`, `review change-impact`, `review validate-result`, `review report`, `review local`, the refutation and independent-test commands.
 
 ## Verification
 

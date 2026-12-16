@@ -108,3 +108,31 @@ func TestRealBinaryEvaluate(t *testing.T) {
 		}
 	}
 }
+
+// TestRealBinaryValidateReceipt runs every receipt fixture the Go encoder can send through the built binary.
+func TestRealBinaryValidateReceipt(t *testing.T) {
+	binary := openReal(t)
+	ran := 0
+	for _, fixture := range receiptFixtures(t) {
+		if fixture.parsed == nil {
+			continue
+		}
+		if _, err := fixture.parsed.Encode(); err != nil {
+			continue // refused host-side before the core
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		got, err := ValidateReceipt(ctx, binary, *fixture.parsed)
+		cancel()
+		if err != nil {
+			t.Fatalf("validate %s: %v", fixture.name, err)
+		}
+		want, err := ParseReceiptResult([]byte(fixture.response), fixture.parsed.Request)
+		if err != nil || got != want {
+			t.Errorf("validate %s: got %+v, fixture %+v (%v)", fixture.name, got, want, err)
+		}
+		ran++
+	}
+	if ran < 20 {
+		t.Fatalf("only %d receipts ran against the binary", ran)
+	}
+}
