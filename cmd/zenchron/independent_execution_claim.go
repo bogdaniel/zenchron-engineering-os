@@ -97,8 +97,10 @@ func (store *agentRunStore) executionClaim(w http.ResponseWriter, r *http.Reques
 	}
 }
 
-// runSubject is the candidate the host's run record names: the one reading of the repository the host owns, used both to
-// freeze an expectation and, later, as the observed side of Chronwarden's subject comparison.
+// runSubject is the candidate the host's run record names, used to freeze an expectation and as the observed side of
+// Chronwarden's subject comparison. ponytail: that comparison is only a consistency check between two copies of the host's
+// own record, not an independent reading of the repository, and the merge base is assumed to be the run's base commit; a
+// real observation of the repository replaces this when the host has a trusted way to read it.
 func runSubject(run agentRun) verificationSubject {
 	return verificationSubject{Repository: run.Repository, Target: run.BaseBranch, Head: run.CommitSHA,
 		Base: run.BaseCommit, MergeBase: run.BaseCommit, Tree: run.CommitTreeSHA}

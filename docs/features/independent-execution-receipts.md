@@ -89,7 +89,9 @@ Startup of the new binary refuses an assignment that is half-written.
   (`independent_execution_chronwarden.go`) maps an admitted receipt to Chronwarden's `review receipt` request and
   `evaluateAdmittedReceipt` runs it through the adapter client. The claimed subject is the receipt's and the observed
   subject is the host's own run record (`runSubject`), so a receipt for another candidate is Chronwarden's `stale`
-  refusal. The class is mapped only from the host's protected worker class; the outcome is derived from the host-computed
+  refusal. This is a consistency check between two copies of the host's record, not an independent reading of the
+  repository (the merge base is assumed to be the run's base commit); the mode is `local` because an execution of a run
+  candidate has no pull request and none is invented. The class is mapped only from the host's protected worker class; the outcome is derived from the host-computed
   counts (failed, executed, none) and Chronwarden judges them, so the older host-derived `outcome` is not sent. Nothing
   calls it in production: there is no pinned, accepted Chronwarden release to open (adapter O2/O3/O5), and the result has
   no persisted home or consumer until the obligation owner (#1087) is accepted. Tested with the real binary built from

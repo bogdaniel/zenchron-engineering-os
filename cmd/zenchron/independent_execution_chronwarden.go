@@ -16,7 +16,9 @@ var errReceiptNotEvaluable = errors.New("admitted execution receipt cannot be se
 // chronwardenReceiptRequest maps one receipt this host admitted to Chronwarden's review-receipt request. Chronwarden owns
 // what the receipt means (confirmed, disproven or not-tested); this only translates host facts:
 //   - the claimed subject is the receipt's, the observed subject is the host's own run record, so a receipt for another
-//     candidate is a mismatch Chronwarden reports rather than something this code compares;
+//     candidate is a mismatch Chronwarden reports rather than something this code compares. Both come from the host's
+//     records (the merge base is assumed), so this proves consistency, not repository truth. The mode is "local": an
+//     execution of a run candidate has no pull request, and none is invented;
 //   - the executor class is the host-authenticated one, mapped only for the protected worker class;
 //   - the outcome is derived from the counts the host computed from raw output, and Chronwarden judges the counts. The
 //     host's older derived outcome is not sent, so there is one place that decides what a skipped test means.
