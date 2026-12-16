@@ -59,9 +59,10 @@ func (store *agentRunStore) withdrawArchivedReviewComment(event gitHubWebhookEve
 					return target{}, false, fmt.Errorf("run %s referenced by WorkGraph %s is missing", runID, graph.ID)
 				}
 				if run.PullRequestNumber != event.PullRequest.Number || !sameRepository(run.Repository, repository) ||
-					run.pullRequestBranch() != event.PullRequest.Head.Ref || run.CommitSHA != event.Comment.CommitID {
+					run.pullRequestBranch() != event.PullRequest.Head.Ref {
 					continue
 				}
+				// The run's current commit may be a later remediation commit; the review's own commit proves provenance.
 				reviewIndex := slices.IndexFunc(run.GitHubReviews, func(review runReview) bool {
 					return review.ID == event.Comment.PullRequestReviewID && review.State == "changes_requested" &&
 						review.CommitSHA == event.Comment.CommitID

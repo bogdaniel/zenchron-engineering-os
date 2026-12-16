@@ -489,6 +489,17 @@ func TestWebhookDeliveriesPersistEpochAndRefuseOlderBinary(t *testing.T) {
 	}
 }
 func TestClosedPullRequestWebhookWithdrawsAnArchivedInlineFinding(t *testing.T) {
+	withdrawsAnArchivedInlineFinding(t, testCommit)
+}
+
+// Review of #1135: a remediation commit lands after the review comment, so the archived run's commit is no longer the one
+// the comment was made on. The review's own commit still proves provenance; the withdrawal must not be ignored.
+func TestClosedPullRequestWebhookWithdrawsAnArchivedInlineFindingAfterARemediationCommit(t *testing.T) {
+	withdrawsAnArchivedInlineFinding(t, commit(6))
+}
+
+func withdrawsAnArchivedInlineFinding(t *testing.T, runCommit string) {
+	t.Helper()
 	const repository = "github.com/acme/platform"
 	const graphID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	const runID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -506,7 +517,7 @@ func TestClosedPullRequestWebhookWithdrawsAnArchivedInlineFinding(t *testing.T) 
 			Body: externalReviewFramePrefix + "Fix this." + "\n>>>", CreatedAt: commentAt, ReviewCommentRevision: 1,
 			ReviewCommentUpdatedAt: commentAt}}}
 	run := agentRun{ID: runID, GraphID: graphID, UnitKey: "integrate", Repository: repository, Branch: "feature/test",
-		CommitSHA: testCommit, PullRequestNumber: 23, Publication: publicationPublished, Status: "succeeded", CreatedAt: commentAt,
+		CommitSHA: runCommit, PullRequestNumber: 23, Publication: publicationPublished, Status: "succeeded", CreatedAt: commentAt,
 		UpdatedAt: commentAt, GitHubReviews: []runReview{review}, ReviewCommentEvents: []reviewCommentEvent{{ID: commentID,
 			ReviewID: reviewID, UpdatedAt: commentAt}}}
 	graphs := &workGraphStore{graphs: map[string]*workGraph{}, archived: map[string]archivedGraph{graphID: {
