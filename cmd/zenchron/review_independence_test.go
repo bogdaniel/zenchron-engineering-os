@@ -185,6 +185,31 @@ func TestReviewAuthorsRejectsReviewWithoutDependencies(t *testing.T) {
 	}
 }
 
+func TestAdmissionLineageKeepsEveryRunFromRecoveredUnit(t *testing.T) {
+	base := agentRun{ID: "base", AgentID: "author-base"}
+	first := agentRun{ID: "first", AgentID: "author-first", GraphID: "recovered", UnitKey: "api"}
+	second := agentRun{ID: "second", AgentID: "author-second", GraphID: "recovered", UnitKey: "api"}
+	graph := &workGraph{ID: "recovered", Units: []workUnit{{planUnit: planUnit{Key: "api", FromRun: base.ID}, RunIDs: []string{first.ID, second.ID}}}}
+	store := &workGraphStore{
+		runs:   &agentRunStore{items: map[string]agentRun{base.ID: base, first.ID: first, second.ID: second}},
+		graphs: map[string]*workGraph{graph.ID: graph},
+	}
+
+	lineage, problem := store.admissionLineageLocked(second.ID)
+	if problem != "" {
+		t.Fatalf("admission lineage problem: %s", problem)
+	}
+	got := make(map[string]bool, len(lineage))
+	for _, run := range lineage {
+		got[run.ID] = true
+	}
+	for _, id := range []string{first.ID, second.ID, base.ID} {
+		if !got[id] {
+			t.Errorf("admission lineage omitted run %q: %#v", id, lineage)
+		}
+	}
+}
+
 // #1021: a review run records its independence provenance, and the delivery report shows it. Without an engineering
 // policy only a different profile is required; two Codex profiles satisfy nothing more, and the record says so.
 func TestReviewRunRecordsIndependenceProvenance(t *testing.T) {
