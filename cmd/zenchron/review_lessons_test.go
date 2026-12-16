@@ -182,9 +182,15 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 
 	// The planner of an anonymous plan in the same repository is held to the same rule.
 	repository := harness.graph().Repository
+	// The planner's objective details come from the objective record, so the anonymous plan needs its own.
+	graphs.objectives.mu.Lock()
+	anonymousObjective := graphs.objectives.items[graph.ObjectiveID]
+	anonymousObjective.ID = strings.Repeat("c", 32)
+	graphs.objectives.items[anonymousObjective.ID] = anonymousObjective
+	graphs.objectives.mu.Unlock()
 	graphs.mu.Lock()
 	graphs.plans[strings.Repeat("c", 32)] = []objectivePlan{{PlannerRunID: "planner-run", Repository: repository,
-		CreatedBy: "bob", RequirementContext: privateDetails, ProductContext: privateDetails,
+		RequirementContext: privateDetails, ProductContext: privateDetails,
 		WorkflowGuidance: privateGuidance, RecommendedStrategy: "creator-only strategy", RecommendedStrategyReason: privateGuidance}}
 	graphs.mu.Unlock()
 	planning := func(enforced bool) string {
@@ -204,6 +210,7 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 	// A recorded proposer who may see the objective keeps the lesson under the policy: the guard does not over-block.
 	graphs.mu.Lock()
 	graphs.plans[graph.ObjectiveID][graph.PlanRevision-1].CreatedBy = "bob"
+	graphs.plans[strings.Repeat("c", 32)][0].CreatedBy = "bob"
 	graphs.mu.Unlock()
 	if context := reviewer(true); !strings.Contains(context, "review_findings") {
 		t.Fatalf("a proposer who may see the objective lost its lesson under the policy:\n%s", context)
@@ -366,8 +373,9 @@ func TestCommentWithdrawnAfterArchiveStopsTeaching(t *testing.T) {
 	harness.archiveFinished(first, second)
 	graphs := harness.store.graphs
 	lesson := func(count int) string { return fmt.Sprintf(`"cart.go" drew %d review findings in 2 of`, count) }
-	if context := harness.reviewerContext(current); !strings.Contains(context, lesson(4)) {
-		t.Fatalf("archived inline findings did not teach the reviewer:\n%s", context)
+	context := harness.reviewerContext(current)
+	if !strings.Contains(context, lesson(4)) || !strings.Contains(context, inlineTitle(910)) {
+		t.Fatalf("archived inline finding did not enter the reviewer's cached history:\n%s", context)
 	}
 
 	review := runReview{ID: 901, Author: "maintainer"}
@@ -383,6 +391,9 @@ func TestCommentWithdrawnAfterArchiveStopsTeaching(t *testing.T) {
 	}
 	if context := harness.reviewerContext(current); !strings.Contains(context, lesson(3)) {
 		t.Fatalf("a comment withdrawn after archiving still teaches the reviewer:\n%s", context)
+	}
+	if context := harness.reviewerContext(current); strings.Contains(context, inlineTitle(910)) {
+		t.Fatalf("a withdrawn archived comment remained in cached knowledge:\n%s", context)
 	}
 	if outcome := withdraw(); outcome != "recorded; the review comment revision is already current" {
 		t.Fatalf("repeated withdrawal after archiving = %q", outcome)
