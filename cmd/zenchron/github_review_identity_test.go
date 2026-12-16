@@ -361,6 +361,46 @@ func TestWorkGraphProducedByUsesProducerAndExactPublicationLineage(t *testing.T)
 	}
 }
 
+// Review of #1132/#1144/#1154: a produce unit that admits an earlier candidate (FromRun) continues that run's work, so the
+// operator who started or authorized the admitted run produced the candidate too and may not approve it, however many
+// admissions ago. Run r1 belongs to graph g1 (created by carol), which itself admitted r0 (started by bob).
+func TestWorkGraphProducedByFollowsAnAdmittedCandidateBack(t *testing.T) {
+	for name, test := range map[string]struct {
+		operator string
+		want     bool
+	}{
+		"the operator started the admitted run":                  {"ada", true},
+		"the operator started the run the admitted run admitted": {"bob", true},
+		"the operator created the admitted run's WorkGraph":      {"carol", true},
+		"an unrelated operator":                                  {"dana", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runs := &agentRunStore{items: map[string]agentRun{
+				"r0":        {ID: "r0", GraphID: "g0", CreatedBy: "bob"},
+				"r1":        {ID: "r1", GraphID: "g1", CreatedBy: "ada"},
+				"producer":  {ID: "producer", GraphID: "g2", CreatedBy: "erin"},
+				"integrate": {ID: "integrate", GraphID: "g2", CreatedBy: "owner"},
+			}}
+			graphs := newWorkGraphStore(runs, nil, nil, nil)
+			graphs.graphs["g0"] = &workGraph{ID: "g0", Repository: "github.com/acme/platform", CreatedBy: "frank",
+				Units: []workUnit{{planUnit: planUnit{Key: "source", Kind: unitProduce}, RunIDs: []string{"r0"}}}}
+			graphs.graphs["g1"] = &workGraph{ID: "g1", Repository: "github.com/acme/platform", CreatedBy: "carol",
+				Units: []workUnit{{planUnit: planUnit{Key: "source", Kind: unitProduce, FromRun: "r0"}, RunIDs: []string{"r1"}}}}
+			graphs.graphs["g2"] = &workGraph{ID: "g2", Repository: "github.com/acme/platform", CreatedBy: "owner",
+				Units: []workUnit{
+					{planUnit: planUnit{Key: "source", Kind: unitProduce, FromRun: "r1"}, RunIDs: []string{"producer"}},
+					{planUnit: planUnit{Key: "integrate", Kind: unitIntegrate}, Candidate: testPullRequestHead,
+						RunIDs: []string{"integrate"}, PullRequestURL: "https://github.com/acme/platform/pull/23"},
+				}}
+			runs.graphs = graphs
+			produced, err := (&workerRegistry{runs: runs}).workGraphProducedBy("acme", "platform", 23, testPullRequestHead, test.operator)
+			if err != nil || produced != test.want {
+				t.Fatalf("workGraphProducedBy() = %t, %v; want %t", produced, err, test.want)
+			}
+		})
+	}
+}
+
 // Every published or refused review is audited with the identity, installation, candidate, authority and outcome, and
 // never with a token, JWT, key path or GitHub response body.
 func TestReviewPublicationAuditRecordsIdentityCandidateAndOutcome(t *testing.T) {

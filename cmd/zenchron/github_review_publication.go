@@ -143,7 +143,12 @@ func (registry *workerRegistry) publishReview(w http.ResponseWriter, r *http.Req
 			"pull request head changed; refresh and review the current revision; review was not submitted")
 		return
 	}
-	run := registry.reviewedRun(review.owner, review.repository, pull.Number)
+	run, err := registry.reviewedRun(review.owner, review.repository, pull.Number)
+	if err != nil {
+		registry.refuseGitHubAction(w, &review.audit, http.StatusServiceUnavailable,
+			"the published run attribution is unavailable; review was not submitted")
+		return
+	}
 	if status, conflict := registry.reviewConflict(r.Context(), review, actor, pull, run); conflict != "" {
 		registry.refuseGitHubAction(w, &review.audit, status, conflict)
 		return
@@ -162,19 +167,22 @@ func (registry *workerRegistry) publishReview(w http.ResponseWriter, r *http.Req
 }
 
 // reviewedRun is the run that published the pull request, if Zenchron published it.
-func (registry *workerRegistry) reviewedRun(owner, repository string, number int) *agentRun {
+// An archived run still attributes its candidate, and an archived record that cannot be read is an error, never "no run".
+func (registry *workerRegistry) reviewedRun(owner, repository string, number int) (*agentRun, error) {
 	if registry.runs == nil {
-		return nil
+		return nil, nil
 	}
-	runID, found := registry.runs.findByPullRequest("github.com/"+owner+"/"+repository, number)
-	if !found {
-		return nil
+	repositoryID := "github.com/" + owner + "/" + repository
+	if runID, found := registry.runs.findByPullRequest(repositoryID, number); found {
+		if run, exists := registry.runs.get(runID); exists {
+			return &run, nil
+		}
 	}
-	run, found := registry.runs.get(runID)
-	if !found {
-		return nil
+	run, found, err := registry.runs.archivedRunForPullRequest(repositoryID, number)
+	if err != nil || !found {
+		return nil, err
 	}
-	return &run
+	return &run, nil
 }
 
 // reviewConflict names why the bound identity or operator may not review this candidate. A configured review identity
@@ -273,9 +281,64 @@ func (registry *workerRegistry) workGraphProducedBy(owner, repository string, nu
 					return true, nil
 				}
 			}
+			// A unit that admits an earlier candidate (#723) continues that run's work, so whoever started or authorized
+			// the admitted run produced this candidate too, however many admissions ago.
+			if unit.FromRun != "" {
+				admitted, err := registry.admittedLineageProducedBy(graphs, unit.FromRun, head, operator)
+				if err != nil || admitted {
+					return admitted, err
+				}
+			}
 		}
 	}
 	return false, nil
+}
+
+// maxAdmissionDepth bounds how many admitted runs deep a candidate's lineage is followed; a longer chain fails closed.
+const maxAdmissionDepth = 16
+
+// admittedLineageProducedBy follows an admitted run back through the WorkGraphs that admitted it. The graph lock is held,
+// then the run store's, as everywhere else. A run or graph that cannot be read is an error, never "not produced by".
+// ponytail: only produce units record an admission, and a run admitted into no WorkGraph ends the chain.
+func (registry *workerRegistry) admittedLineageProducedBy(
+	graphs *workGraphStore, runID, head, operator string,
+) (bool, error) {
+	for range maxAdmissionDepth {
+		source, found, err := registry.runs.anyRun(runID)
+		if err != nil {
+			return false, err
+		}
+		if !found {
+			return false, fmt.Errorf("admitted run %s is unavailable", shortCommit(runID))
+		}
+		if producedBy(source, head, operator) {
+			return true, nil
+		}
+		if source.GraphID == "" {
+			return false, nil
+		}
+		graph, _, err := graphs.graphLocked(source.GraphID)
+		if err != nil {
+			return false, err
+		}
+		if graph == nil {
+			return false, fmt.Errorf("WorkGraph %s of admitted run %s is unavailable", source.GraphID, shortCommit(runID))
+		}
+		if strings.EqualFold(graph.CreatedBy, operator) {
+			return true, nil
+		}
+		next := ""
+		for _, unit := range graph.Units {
+			if unit.Kind == unitProduce && unit.FromRun != "" && slices.Contains(unit.RunIDs, source.ID) {
+				next = unit.FromRun
+			}
+		}
+		if next == "" {
+			return false, nil
+		}
+		runID = next
+	}
+	return false, fmt.Errorf("admitted lineage is deeper than %d runs", maxAdmissionDepth)
 }
 
 // producedBy reports whether operator started run or authorized publishing its candidate head.
