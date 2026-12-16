@@ -163,6 +163,8 @@ type agentRunStore struct {
 	events                          map[string][]agentRunEvent
 	independentExecutionReceiptPath string
 	independentExecutionReceipts    map[string]admittedExecutionReceipt
+	frozenExecutionExpectations     map[string]frozenExecutionExpectation
+	capturedExecutionArtifacts      map[string]capturedExecutionArtifact
 	registry                        *workerRegistry
 	agents                          *agentProfileStore
 	// webhookSecret authenticates GitHub deliveries; empty disables the webhook endpoint.
@@ -267,7 +269,9 @@ func newAgentRunStore(registry *workerRegistry, agents *agentProfileStore) *agen
 	secret, _ := loadWebhookSecret()
 	return &agentRunStore{items: make(map[string]agentRun), diffs: make(map[string]string),
 		events: make(map[string][]agentRunEvent), independentExecutionReceipts: make(map[string]admittedExecutionReceipt),
-		registry: registry, agents: agents,
+		frozenExecutionExpectations: make(map[string]frozenExecutionExpectation),
+		capturedExecutionArtifacts:  make(map[string]capturedExecutionArtifact),
+		registry:                    registry, agents: agents,
 		webhookSecret: secret, deliveries: &webhookDeliveries{}}
 }
 

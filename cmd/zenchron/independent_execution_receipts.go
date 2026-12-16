@@ -25,6 +25,7 @@ var (
 
 type verificationSubject struct {
 	Repository string `json:"repository"`
+	Target     string `json:"target"`
 	Head       string `json:"head"`
 	Base       string `json:"base"`
 	MergeBase  string `json:"merge_base"`
@@ -32,7 +33,7 @@ type verificationSubject struct {
 }
 
 func (subject verificationSubject) valid() bool {
-	return validGitRemote(subject.Repository) && fullGitSHA(subject.Head) && fullGitSHA(subject.Base) &&
+	return validGitRemote(subject.Repository) && validExecutionCheckID(subject.Target) && fullGitSHA(subject.Head) && fullGitSHA(subject.Base) &&
 		fullGitSHA(subject.MergeBase) && fullGitSHA(subject.Tree)
 }
 
@@ -44,6 +45,7 @@ type independentExecutionReceiptInput struct {
 	CheckID                       string
 	OracleDigest                  string
 	ArtifactID                    string
+	FindingLineage                string
 	WorkerReportedOutputDigest    string
 	WorkerReportedOutcome         string
 	WorkerReportedDiscoveredTests int
@@ -64,33 +66,49 @@ type runtimeExecution struct {
 
 // capturedExecutionArtifact must be resolved from the host-owned immutable artifact store.
 type capturedExecutionArtifact struct {
-	ID            string
-	Subject       verificationSubject
-	CheckID       string
-	OracleDigest  string
-	ExecutorID    string
-	ExecutorClass string
-	Output        []byte
-	Manifest      []runtimeExecution
+	ID             string
+	Subject        verificationSubject
+	CheckID        string
+	OracleDigest   string
+	FindingLineage string
+	ExecutorID     string
+	ExecutorClass  string
+	Output         []byte
+	Manifest       []runtimeExecution
+}
+
+// frozenExecutionExpectation is captured by the host before an independent suite starts.
+type frozenExecutionExpectation struct {
+	ReceiptID      string
+	RunID          string
+	Attempt        int
+	Subject        verificationSubject
+	CheckID        string
+	FindingLineage string
+	OracleDigest   string
+	ExecutorClass  string
+	ArtifactID     string
+	Manifest       []runtimeExecution
 }
 
 type admittedExecutionReceipt struct {
-	ReceiptID     string              `json:"receipt_id"`
-	RunID         string              `json:"run_id"`
-	Attempt       int                 `json:"attempt"`
-	Subject       verificationSubject `json:"subject"`
-	CheckID       string              `json:"check_id"`
-	OracleDigest  string              `json:"oracle_digest"`
-	ArtifactID    string              `json:"artifact_id"`
-	OutputDigest  string              `json:"output_digest"`
-	ExecutorID    string              `json:"executor_id"`
-	ExecutorClass string              `json:"executor_class"`
-	Outcome       string              `json:"outcome"`
-	Discovered    int                 `json:"discovered"`
-	Executed      int                 `json:"executed"`
-	Failed        int                 `json:"failed"`
-	Skipped       int                 `json:"skipped"`
-	AdmittedAt    time.Time           `json:"admitted_at"`
+	ReceiptID      string              `json:"receipt_id"`
+	RunID          string              `json:"run_id"`
+	Attempt        int                 `json:"attempt"`
+	Subject        verificationSubject `json:"subject"`
+	CheckID        string              `json:"check_id"`
+	OracleDigest   string              `json:"oracle_digest"`
+	FindingLineage string              `json:"finding_lineage"`
+	ArtifactID     string              `json:"artifact_id"`
+	OutputDigest   string              `json:"output_digest"`
+	ExecutorID     string              `json:"executor_id"`
+	ExecutorClass  string              `json:"executor_class"`
+	Outcome        string              `json:"outcome"`
+	Discovered     int                 `json:"discovered"`
+	Executed       int                 `json:"executed"`
+	Failed         int                 `json:"failed"`
+	Skipped        int                 `json:"skipped"`
+	AdmittedAt     time.Time           `json:"admitted_at"`
 }
 
 type independentExecutionReceiptState struct {
@@ -126,7 +144,8 @@ func (store *agentRunStore) openIndependentExecutionReceipts() error {
 
 func validStoredExecutionReceipt(receipt admittedExecutionReceipt) bool {
 	return validHexID(receipt.ReceiptID) && validHexID(receipt.RunID) && receipt.Attempt > 0 &&
-		receipt.Subject.valid() && validExecutionCheckID(receipt.CheckID) && validDigest(receipt.OracleDigest) &&
+		receipt.Subject.valid() && validExecutionCheckID(receipt.CheckID) && receipt.FindingLineage != "" &&
+		len(receipt.FindingLineage) <= maxFindingLineage && validDigest(receipt.OracleDigest) &&
 		validDigest(receipt.ArtifactID) && validDigest(receipt.OutputDigest) && validHexID(receipt.ExecutorID) &&
 		validExecutionIdentityClass(receipt.ExecutorClass) &&
 		receipt.Discovered >= 0 && receipt.Executed >= 0 && receipt.Skipped >= 0 &&
@@ -154,7 +173,7 @@ func (store *agentRunStore) validateIndependentExecutionReceiptLinks() error {
 		if err != nil || !exists {
 			return fmt.Errorf("load independent execution receipts: run for record %s is unavailable", id)
 		}
-		if receipt.Subject.Repository != run.Repository || receipt.Attempt > run.Attempts {
+		if receipt.Subject.Repository != run.Repository || receipt.Subject.Target != run.Branch || receipt.Attempt > run.Attempts {
 			return fmt.Errorf("load independent execution receipts: record %s does not match its run", id)
 		}
 		attemptFound := false
@@ -171,10 +190,9 @@ func (store *agentRunStore) validateIndependentExecutionReceiptLinks() error {
 	return nil
 }
 
-// admitIndependentExecutionReceipt records a host-authenticated receipt and consumes its ID in one atomic write.
-// The caller resolves the artifact from the host-owned immutable artifact store before calling this method.
+// admitIndependentExecutionReceipt resolves the host-frozen expectation and captured artifact before admission.
 func (store *agentRunStore) admitIndependentExecutionReceipt(input independentExecutionReceiptInput,
-	executor authenticatedExecutionExecutor, artifact capturedExecutionArtifact) (admittedExecutionReceipt, error) {
+	executor authenticatedExecutionExecutor) (admittedExecutionReceipt, error) {
 	if !validHexID(input.ReceiptID) {
 		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
 	}
@@ -182,6 +200,11 @@ func (store *agentRunStore) admitIndependentExecutionReceipt(input independentEx
 	defer store.mu.Unlock()
 	if _, replayed := store.independentExecutionReceipts[input.ReceiptID]; replayed {
 		return admittedExecutionReceipt{}, errExecutionReceiptReplay
+	}
+	expectation, expected := store.frozenExecutionExpectations[input.ReceiptID]
+	artifact, captured := store.capturedExecutionArtifacts[input.ArtifactID]
+	if !expected || !captured || !matchesFrozenExpectation(input, executor, expectation, artifact) {
+		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
 	}
 	run, exists := store.items[input.RunID]
 	if !exists {
@@ -209,6 +232,30 @@ func (store *agentRunStore) admitIndependentExecutionReceipt(input independentEx
 	return receipt, nil
 }
 
+func matchesFrozenExpectation(input independentExecutionReceiptInput, executor authenticatedExecutionExecutor,
+	expectation frozenExecutionExpectation, artifact capturedExecutionArtifact) bool {
+	return expectation.ReceiptID == input.ReceiptID && expectation.RunID == input.RunID &&
+		expectation.Attempt == input.Attempt && expectation.Subject == input.Subject &&
+		expectation.CheckID == input.CheckID && expectation.FindingLineage == input.FindingLineage &&
+		expectation.OracleDigest == input.OracleDigest && expectation.ArtifactID == input.ArtifactID &&
+		expectation.ExecutorClass == executor.Class && artifact.ID == expectation.ArtifactID &&
+		artifact.Subject == expectation.Subject && artifact.CheckID == expectation.CheckID &&
+		artifact.FindingLineage == expectation.FindingLineage && artifact.OracleDigest == expectation.OracleDigest &&
+		artifact.ExecutorClass == expectation.ExecutorClass && equalRuntimeExecutions(artifact.Manifest, expectation.Manifest)
+}
+
+func equalRuntimeExecutions(left, right []runtimeExecution) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		if left[index] != right[index] {
+			return false
+		}
+	}
+	return true
+}
+
 func (store *agentRunStore) persistIndependentExecutionReceiptsLocked() error {
 	if store.independentExecutionReceiptPath == "" {
 		return nil
@@ -224,9 +271,10 @@ func deriveExecutionReceipt(input independentExecutionReceiptInput, executor aut
 		input.Attempt < 1 || input.Attempt != run.Attempts || !input.Subject.valid() ||
 		!validExecutionCheckID(input.CheckID) || !validDigest(input.OracleDigest) || !validDigest(input.ArtifactID) ||
 		!validHexID(executor.ID) || !validExecutionIdentityClass(executor.Class) || executor.ID == run.WorkerID ||
-		input.Subject != artifact.Subject || input.CheckID != artifact.CheckID || input.OracleDigest != artifact.OracleDigest ||
+		input.Subject != artifact.Subject || input.FindingLineage == "" || len(input.FindingLineage) > maxFindingLineage ||
+		input.FindingLineage != artifact.FindingLineage || input.CheckID != artifact.CheckID || input.OracleDigest != artifact.OracleDigest ||
 		executor.ID != artifact.ExecutorID || executor.Class != artifact.ExecutorClass ||
-		run.Repository != input.Subject.Repository || run.CommitSHA != input.Subject.Head ||
+		run.Repository != input.Subject.Repository || run.Branch != input.Subject.Target || run.CommitSHA != input.Subject.Head ||
 		run.BaseCommit != input.Subject.Base || run.CommitTreeSHA != input.Subject.Tree {
 		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
 	}
@@ -244,19 +292,13 @@ func deriveExecutionReceipt(input independentExecutionReceiptInput, executor aut
 	}
 	outputDigest := sha256.Sum256(artifact.Output)
 	outputDigestHex := hex.EncodeToString(outputDigest[:])
-	if input.WorkerReportedOutputDigest != outputDigestHex {
-		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
-	}
 	artifactID, discovered, executed, failed, skipped, outcome, err := capturedArtifactIdentity(artifact, outputDigestHex)
 	if err != nil || artifact.ID != artifactID || input.ArtifactID != artifactID {
 		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
 	}
-	if input.WorkerReportedOutcome != outcome || input.WorkerReportedDiscoveredTests != discovered ||
-		input.WorkerReportedExecutedTests != executed || input.WorkerReportedSkippedTests != skipped {
-		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
-	}
 	return admittedExecutionReceipt{ReceiptID: input.ReceiptID, RunID: input.RunID, Attempt: input.Attempt,
-		Subject: input.Subject, CheckID: input.CheckID, OracleDigest: input.OracleDigest, ArtifactID: artifactID,
+		Subject: input.Subject, CheckID: input.CheckID, OracleDigest: input.OracleDigest,
+		FindingLineage: input.FindingLineage, ArtifactID: artifactID,
 		OutputDigest: outputDigestHex, ExecutorID: executor.ID, ExecutorClass: executor.Class, Outcome: outcome,
 		Discovered: discovered, Executed: executed, Failed: failed, Skipped: skipped, AdmittedAt: admittedAt}, nil
 }
@@ -264,6 +306,7 @@ func deriveExecutionReceipt(input independentExecutionReceiptInput, executor aut
 func capturedArtifactIdentity(artifact capturedExecutionArtifact, outputDigest string) (string, int, int, int, int, string, error) {
 	if !validDigest(outputDigest) || !validDigest(artifact.OracleDigest) || !validExecutionCheckID(artifact.CheckID) ||
 		!validHexID(artifact.ExecutorID) || !validExecutionIdentityClass(artifact.ExecutorClass) || !artifact.Subject.valid() ||
+		artifact.FindingLineage == "" || len(artifact.FindingLineage) > maxFindingLineage ||
 		len(artifact.Output) > maxIndependentExecutionArtifactBytes || len(artifact.Manifest) > maxIndependentExecutionTests {
 		return "", 0, 0, 0, 0, "", errExecutionReceiptInvalid
 	}
