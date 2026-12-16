@@ -95,6 +95,28 @@ func TestIndependenceRefusesAnAnswerThatContradictsTheRequest(t *testing.T) {
 	}
 }
 
+// Review of #1159: with no required dimension, the identity rule must still stop an "independent" answer for a reviewer that
+// is an author or was delegated by one.
+func TestIndependenceNeverExcusesAReviewerWhoIsAnAuthorWhateverIsRequired(t *testing.T) {
+	author := Participant{Actor: Actor{ID: "w-1", Kind: "agent"}, Profile: "b", Provider: "openai"}
+	independent := func(reviewer Participant) error {
+		request := Independence{Request: "r", Reviewer: reviewer, Authors: []LineageAuthor{{"run-1", author}}}
+		return request.admits(IndependenceResult{Standing: "independent", Reviewer: reviewer.ID})
+	}
+	other := Participant{Actor: Actor{ID: "review-1", Kind: "agent"}, Profile: "a", Provider: "anthropic"}
+	if err := independent(other); err != nil {
+		t.Fatalf("an unrelated reviewer is refused: %v", err)
+	}
+	for name, reviewer := range map[string]Participant{
+		"the author itself":                {Actor: Actor{ID: "w-1", Kind: "agent"}, Profile: "a", Provider: "anthropic"},
+		"an identity the author delegated": {Actor: Actor{ID: "review-1", Kind: "agent", DelegatedBy: "w-1"}, Profile: "a", Provider: "anthropic"},
+	} {
+		if independent(reviewer) == nil {
+			t.Errorf("%s: admitted as independent", name)
+		}
+	}
+}
+
 func TestIndependenceRefusesMalformedRequestsAndAnswers(t *testing.T) {
 	participant := Participant{Actor: Actor{ID: "x", Kind: "agent"}, Profile: "p"}
 	for name, bad := range map[string]Independence{

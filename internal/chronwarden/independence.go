@@ -185,5 +185,12 @@ func (independence Independence) admits(result IndependenceResult) error {
 			return fmt.Errorf("chronwarden: independent without satisfying required dimension %s", dimension)
 		}
 	}
+	// The identity rule needs no required dimension: the reviewer is never independent of an author it is, or that
+	// delegated it. This mirrors the core's identities_conflict, so a substituted binary cannot excuse a self-review.
+	for _, author := range independence.Authors {
+		if independence.Reviewer.ID == author.ID || independence.Reviewer.DelegatedBy == author.ID {
+			return fmt.Errorf("chronwarden: reviewer %q is independent of author %q it is or was delegated by", independence.Reviewer.ID, author.ID)
+		}
+	}
 	return nil
 }

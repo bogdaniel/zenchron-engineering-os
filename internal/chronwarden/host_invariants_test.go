@@ -78,6 +78,7 @@ func TestDecideRejectsVerdictsTheRequestForbids(t *testing.T) {
 	missing.CompletedRoles = []string{"code-reviewer"}
 	race := []Finding{executedFinding("race", "refutation", "high", "confirmed", "r1", "race-repro")}
 	carried := []Finding{{ID: "leak", Role: "code-reviewer", Severity: "high", Classification: "unverified"}}
+	boundCarried := []Finding{executedFinding("leak", "refutation", "high", "confirmed", "h1", "leak-repro")}
 	for name, test := range map[string]struct {
 		review Review
 		body   string
@@ -97,7 +98,7 @@ func TestDecideRejectsVerdictsTheRequestForbids(t *testing.T) {
 		"contested disproof clears a carried obligation": {review([]Finding{
 			executedFinding("leak", "refutation", "high", "confirmed", "h2a", "leak-repro"),
 			executedFinding("leak", "independent-test", "high", "disproven", "h2b", "leak-repro"),
-		}, carried), "verdict escalate\ncontradiction leak\n"},
+		}, boundCarried), "verdict escalate\ncontradiction leak\n"},
 	} {
 		if got, err := decideWith(t, test.review, test.body); err == nil {
 			t.Errorf("%s: accepted %+v", name, got)
@@ -108,7 +109,6 @@ func TestDecideRejectsVerdictsTheRequestForbids(t *testing.T) {
 	if got, err := decideWith(t, wrongCheck, "verdict approve\n"); err == nil {
 		t.Errorf("a disproof of another check cleared a carried obligation: %+v", got)
 	}
-	boundCarried := []Finding{executedFinding("leak", "refutation", "high", "confirmed", "h1", "leak-repro")}
 	reverified := review([]Finding{executedFinding("leak", "independent-test", "high", "disproven", "h2", "leak-repro")}, boundCarried)
 	reverified.Executions = []ExecutionEvidence{{"leak", a, "passed", "h2", "leak-repro"}}
 	cleared := "verdict approve\nevidence execution leak " + a + " passed h2 leak-repro\nclass leak leak-repro disproven execution\n" +
@@ -215,5 +215,65 @@ func TestEncodeEnforcesTheRequestBound(t *testing.T) {
 	}
 	if ran(path) {
 		t.Fatal("an oversized request reached the core")
+	}
+}
+
+// A carried obligation that names two protected checks stays blocking until both are re-executed and disproven, and a
+// head finding that contests it keeps it blocking even when every check is re-run (the core escalates, listing it as both
+// blocking and contradicted). The host refuses any decision that clears it sooner.
+func TestDecideKeepsABoundObligationBlockingUntilEveryCheckIsReRunAndNothingContestsIt(t *testing.T) {
+	carried := []Finding{
+		executedFinding("leak", "refutation", "high", "confirmed", "h1", "leak-repro"),
+		executedFinding("leak", "refutation", "high", "confirmed", "h1b", "leak-other"),
+	}
+	disproof := func(handle, check string) Finding {
+		return executedFinding("leak", "independent-test", "high", "disproven", handle, check)
+	}
+	oneOfTwo := review([]Finding{disproof("h2", "leak-repro")}, carried)
+	if got, err := decideWith(t, oneOfTwo, "verdict approve\n"); err == nil {
+		t.Errorf("one re-run check of two cleared a carried obligation: %+v", got)
+	}
+	both := review([]Finding{disproof("h2", "leak-repro"), disproof("h3", "leak-other")}, carried)
+	both.Executions = []ExecutionEvidence{{"leak", a, "passed", "h2", "leak-repro"}, {"leak", a, "passed", "h3", "leak-other"}}
+	cleared := "verdict approve\nevidence execution leak " + a + " passed h2 leak-repro\nevidence execution leak " + a +
+		" passed h3 leak-other\nclass leak leak-repro disproven execution\nclass leak leak-other disproven execution\n" +
+		"cleared-obligation leak leak independent-test leak-repro h2\n"
+	if got, err := decideWith(t, both, cleared); err != nil || got.Verdict != "approve" {
+		t.Errorf("every bound check re-run and disproven must clear: %+v, %v", got, err)
+	}
+	failedRun := slices.Clone(both.Executions)
+	failedRun[0].Result = "failed"
+	both.Executions = failedRun
+	failedBody := strings.Replace(cleared, "leak "+a+" passed h2 leak-repro", "leak "+a+" failed h2 leak-repro", 1)
+	if got, err := decideWith(t, both, failedBody); err == nil {
+		t.Errorf("a clearance on a failed execution was admitted: %+v", got)
+	}
+	contested := review([]Finding{disproof("h2", "leak-repro"), disproof("h3", "leak-other"),
+		executedFinding("leak", "refutation", "high", "confirmed", "h4", "leak-repro")}, carried)
+	if got, err := decideWith(t, contested, "verdict approve\n"); err == nil {
+		t.Errorf("a contested obligation was cleared: %+v", got)
+	}
+	if got, err := decideWith(t, contested, "verdict escalate\nblocking leak\ncontradiction leak\n"); err != nil || got.Verdict != "escalate" {
+		t.Errorf("the contested obligation must escalate while blocking: %+v, %v", got, err)
+	}
+}
+
+// Review of #1156: the decision must echo the request's gaps and human decisions exactly, not merely as many of them.
+func TestDecideRefusesAnEchoOfOtherGapsOrHumanDecisions(t *testing.T) {
+	sent := review(nil, nil)
+	sent.Gaps = []Gap{{"missing-test", "pkg/a.go"}}
+	sent.HumanDecisions = []HumanDecision{{"d1", "alice", "defer"}}
+	exact := "verdict inconclusive\ngap missing-test pkg/a.go\nhuman-decision d1 alice defer\n"
+	if got, err := decideWith(t, sent, exact); err != nil || got.Verdict != "inconclusive" {
+		t.Fatalf("the exact echo was refused: %+v, %v", got, err)
+	}
+	for name, body := range map[string]string{
+		"a different gap":            "verdict inconclusive\ngap missing-test pkg/other.go\nhuman-decision d1 alice defer\n",
+		"a different human decision": "verdict inconclusive\ngap missing-test pkg/a.go\nhuman-decision d2 alice defer\n",
+		"another decision actor":     "verdict inconclusive\ngap missing-test pkg/a.go\nhuman-decision d1 bob defer\n",
+	} {
+		if got, err := decideWith(t, sent, body); err == nil {
+			t.Errorf("%s: admitted %+v", name, got)
+		}
 	}
 }
