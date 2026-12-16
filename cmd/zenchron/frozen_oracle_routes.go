@@ -74,5 +74,10 @@ func (store *oracleStore) serveShowOracle(w http.ResponseWriter, r *http.Request
 		http.Error(w, oracleRepositoryDenied, http.StatusNotFound)
 		return
 	}
+	// A sensitive oracle is flagged as holding something that must not be shared (a secret, a payload): its bytes and intent
+	// are retained for the administrators who decide its fate, and withheld from everyone else with repository access.
+	if oracle.current() == dispositionSensitive && !(accessFor(r).enforced && accessFor(r).admin) {
+		oracle.Content, oracle.Intent = nil, ""
+	}
 	writeJSON(w, http.StatusOK, oracle)
 }
