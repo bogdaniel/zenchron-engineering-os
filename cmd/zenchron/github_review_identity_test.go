@@ -362,6 +362,36 @@ func TestReviewedRunFindsArchivedProducerAfterRestart(t *testing.T) {
 	}
 }
 
+func TestReviewPublicationRefusesUnreadableArchivedAttribution(t *testing.T) {
+	missingID := "a0000000000000000000000000000001"
+	archived := &agentRunStore{archiveDir: filepath.Join(t.TempDir(), "archive"), archived: map[string]archivedRun{
+		missingID: {GraphID: "graph", CreatedAt: time.Now()},
+	}}
+	if err := os.MkdirAll(archived.archiveDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	client := updateTestClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/user":
+			_, _ = w.Write([]byte(`{"login":"review-bot"}`))
+		case "/repos/acme/platform/pulls/23":
+			_, _ = w.Write([]byte(`{"number":23,"user":{"login":"author"},"head":{"sha":"` + testPullRequestHead + `"}}`))
+		default:
+			t.Errorf("unexpected GitHub request: %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	archived.items = map[string]agentRun{}
+	registry := &workerRegistry{runs: archived, actionAuditPath: filepath.Join(t.TempDir(), gitHubActionAuditFile)}
+	review := &reviewPublication{owner: "acme", repository: "platform", number: 23, head: testPullRequestHead,
+		event: "APPROVE", operator: "ada", binding: gitHubBinding{role: "review", client: client}}
+	response := httptest.NewRecorder()
+	registry.publishReview(response, httptest.NewRequest(http.MethodPost, "/", nil), review)
+	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "attribution is unavailable") {
+		t.Fatalf("publication = %d %s", response.Code, response.Body.String())
+	}
+}
+
 // Every published or refused review is audited with the identity, installation, candidate, authority and outcome, and
 // never with a token, JWT, key path or GitHub response body.
 func TestReviewPublicationAuditRecordsIdentityCandidateAndOutcome(t *testing.T) {
