@@ -51,7 +51,7 @@ sequenceDiagram
   unsafe path or test name, fetches the exact head, checks it out detached, refuses a head or tree that differs, writes
   the oracle and runs only its named tests through the worker's existing process owner and verification sandbox, with
   output bounded to 700 KiB and a timeout. A package that defines `TestMain` is not run: the result is NOT_TESTED. A
-  timeout, overflow or interrupted run uploads nothing; the expectation stays pending.
+  timeout or output overflow ends in a terminal NOT_TESTED (every required test skipped, none executed); an interrupted worker uploads nothing and the expectation stays pending.
 - Capture, freezing and admission persist in one state write. A restart sees either the pending expectation (and its
   lease) or the admitted receipt (a second upload is a replay, 409).
 - The two worker routes are recognized by `isWorkerAPIRequest`; a test through the full `authHandler` with an enrolled
@@ -81,7 +81,7 @@ Startup of the new binary refuses an assignment that is half-written.
   build and be reported as failed.
 - Without macOS Seatbelt (Linux) the oracle runs under the worker's process owner without the file-system sandbox.
 - The merge base is the run's base commit as the producing worker reported it. The executor checks head and tree.
-- A run that times out or is interrupted stays pending; there is no terminal "could not execute" receipt yet.
+- A timeout or output overflow is terminal NOT_TESTED, and the receipt does not record which: only that nothing was executed. The partial output is discarded. A repeat of the same oracle against the same head would repeat the cause, so the producer must push a new head (a new subject) to get another expectation.
 
 ## Outstanding (#1023 is not accepted)
 

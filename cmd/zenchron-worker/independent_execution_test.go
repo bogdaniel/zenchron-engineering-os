@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -202,7 +204,9 @@ func TestIndependentExecutionRefusesWhatTheHostDidNotFreeze(t *testing.T) {
 	}
 }
 
-func TestIndependentExecutionUploadsNothingForAnIncompleteRun(t *testing.T) {
+// A timeout or an output overflow is decided by the candidate and the oracle, so it ends in a terminal NOT_TESTED: every
+// required test skipped, none executed, nothing passed. The partial output is not uploaded.
+func TestIndependentExecutionReportsNotTestedForADeterministicIncompleteRun(t *testing.T) {
 	loud := guardOracle + "\nfunc TestGuardIsLoud(t *testing.T) {\n\tfor range 4000 {\n\t\tt.Log(\"" + strings.Repeat("x", 240) + "\")\n\t}\n}\n"
 	slow := guardOracle + "\nfunc TestGuardIsSlow(t *testing.T) { time.Sleep(time.Minute) }\n"
 	slow = strings.Replace(slow, "import \"testing\"", "import (\n\t\"testing\"\n\t\"time\"\n)", 1)
@@ -217,11 +221,23 @@ func TestIndependentExecutionUploadsNothingForAnIncompleteRun(t *testing.T) {
 			fixture.command.OracleDigest = workerapi.OracleDigest(fixture.command.Oracle)
 			fixture.command.TimeoutSeconds = test.timeout
 			start := time.Now()
-			if err := fixture.run(); err == nil {
-				t.Fatal("an incomplete run reported success")
+			if err := fixture.run(); err != nil {
+				t.Fatalf("a decided incomplete run failed: %v", err)
 			}
-			if len(fixture.uploads) != 0 {
-				t.Fatalf("an incomplete run uploaded %d results", len(fixture.uploads))
+			if len(fixture.uploads) != 1 {
+				t.Fatalf("an incomplete run uploaded %d results, want one NOT_TESTED", len(fixture.uploads))
+			}
+			upload := fixture.uploads[0]
+			if !bytes.Equal(upload.Output, workerapi.NotTestedOutput(fixture.command.Oracle.Tests)) {
+				t.Fatalf("the upload is not the NOT_TESTED stream: %q", upload.Output)
+			}
+			for _, outcome := range upload.Manifest {
+				if outcome.Status != workerapi.ExecutionSkipped {
+					t.Fatalf("test %s is %s, want skipped", outcome.ID, outcome.Status)
+				}
+			}
+			if len(upload.Manifest) != len(fixture.command.Oracle.Tests) {
+				t.Fatalf("manifest has %d tests, want %d", len(upload.Manifest), len(fixture.command.Oracle.Tests))
 			}
 			if elapsed := time.Since(start); elapsed > 55*time.Second {
 				t.Fatalf("the run was not stopped: %s", elapsed)
@@ -229,4 +245,22 @@ func TestIndependentExecutionUploadsNothingForAnIncompleteRun(t *testing.T) {
 			fixture.requireWorktreeRemoved()
 		})
 	}
+}
+
+// An interrupted worker (shutdown, lost context) has decided nothing: it uploads nothing and the expectation stays pending.
+func TestIndependentExecutionUploadsNothingWhenTheWorkerIsInterrupted(t *testing.T) {
+	slow := guardOracle + "\nfunc TestGuardIsSlow(t *testing.T) { time.Sleep(time.Minute) }\n"
+	slow = strings.Replace(slow, "import \"testing\"", "import (\n\t\"testing\"\n\t\"time\"\n)", 1)
+	fixture := newExecutionFixture(t, nil, slow)
+	fixture.command.Oracle.Tests = append(fixture.command.Oracle.Tests, "TestGuardIsSlow")
+	fixture.command.OracleDigest = workerapi.OracleDigest(fixture.command.Oracle)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := fixture.runner.executeIndependent(ctx, fixture.command, fixture.projects); err == nil {
+		t.Fatal("an interrupted run reported success")
+	}
+	if len(fixture.uploads) != 0 {
+		t.Fatalf("an interrupted run uploaded %d results", len(fixture.uploads))
+	}
+	fixture.requireWorktreeRemoved()
 }

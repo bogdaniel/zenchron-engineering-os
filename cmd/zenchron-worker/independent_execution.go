@@ -245,7 +245,11 @@ func (runner *agentRunner) runOracle(ctx context.Context, owner *worktreeOwner, 
 	_ = process.Wait()
 	sweep()
 	if captured.overflow || runCtx.Err() != nil {
-		return workerapi.ExecutionOutput{}, false, nil
+		// ponytail: a timeout or an output overflow is a property of the candidate and oracle, so repeating it would only
+		// repeat the cause. It ends in a terminal NOT_TESTED (nothing executed is claimed, none passed), never a pass.
+		// The partial output is discarded; the reason is not recorded on the receipt, only that nothing was executed. An
+		// interrupted worker has a cancelled context, so its upload fails and the expectation stays pending.
+		return workerapi.ExecutionOutput{Output: workerapi.NotTestedOutput(oracle.Tests), Manifest: skippedManifest(oracle.Tests)}, true, nil
 	}
 	manifest, err := workerapi.GoTestOutcomes(captured.data.Bytes(), oracle.Tests)
 	if err != nil {
