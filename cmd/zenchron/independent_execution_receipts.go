@@ -1,0 +1,334 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode"
+)
+
+const (
+	// ponytail: cap each artifact at the existing 1 MiB VM console ceiling and its manifest at 100k cases; raise only
+	// after #969/#970 pin the capture and runtime-manifest bounds.
+	maxIndependentExecutionArtifactBytes = 1 << 20
+	maxIndependentExecutionTests         = 100_000
+)
+
+var (
+	errExecutionReceiptInvalid = errors.New("independent execution receipt is invalid")
+	errExecutionReceiptReplay  = errors.New("independent execution receipt ID was already consumed")
+)
+
+type verificationSubject struct {
+	Repository string `json:"repository"`
+	Head       string `json:"head"`
+	Base       string `json:"base"`
+	MergeBase  string `json:"merge_base"`
+	Tree       string `json:"tree"`
+}
+
+func (subject verificationSubject) valid() bool {
+	return validGitRemote(subject.Repository) && fullGitSHA(subject.Head) && fullGitSHA(subject.Base) &&
+		fullGitSHA(subject.MergeBase) && fullGitSHA(subject.Tree)
+}
+
+type independentExecutionReceiptInput struct {
+	ReceiptID                     string
+	RunID                         string
+	Attempt                       int
+	Subject                       verificationSubject
+	CheckID                       string
+	OracleDigest                  string
+	ArtifactID                    string
+	WorkerReportedOutputDigest    string
+	WorkerReportedOutcome         string
+	WorkerReportedDiscoveredTests int
+	WorkerReportedExecutedTests   int
+	WorkerReportedSkippedTests    int
+}
+
+// authenticatedExecutionExecutor comes from host authentication, not worker receipt fields.
+type authenticatedExecutionExecutor struct {
+	ID    string
+	Class string
+}
+
+type runtimeExecution struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+}
+
+// capturedExecutionArtifact must be resolved from the host-owned immutable artifact store.
+type capturedExecutionArtifact struct {
+	ID            string
+	Subject       verificationSubject
+	CheckID       string
+	OracleDigest  string
+	ExecutorID    string
+	ExecutorClass string
+	Output        []byte
+	Manifest      []runtimeExecution
+}
+
+type admittedExecutionReceipt struct {
+	ReceiptID     string              `json:"receipt_id"`
+	RunID         string              `json:"run_id"`
+	Attempt       int                 `json:"attempt"`
+	Subject       verificationSubject `json:"subject"`
+	CheckID       string              `json:"check_id"`
+	OracleDigest  string              `json:"oracle_digest"`
+	ArtifactID    string              `json:"artifact_id"`
+	OutputDigest  string              `json:"output_digest"`
+	ExecutorID    string              `json:"executor_id"`
+	ExecutorClass string              `json:"executor_class"`
+	Outcome       string              `json:"outcome"`
+	Discovered    int                 `json:"discovered"`
+	Executed      int                 `json:"executed"`
+	Failed        int                 `json:"failed"`
+	Skipped       int                 `json:"skipped"`
+	AdmittedAt    time.Time           `json:"admitted_at"`
+}
+
+type independentExecutionReceiptState struct {
+	Version  int                                 `json:"version"`
+	Receipts map[string]admittedExecutionReceipt `json:"receipts"`
+}
+
+// openIndependentExecutionReceipts loads receipt history; unreadable history stops startup.
+func (store *agentRunStore) openIndependentExecutionReceipts() error {
+	store.independentExecutionReceipts = map[string]admittedExecutionReceipt{}
+	if store.independentExecutionReceiptPath == "" {
+		return nil
+	}
+	var state independentExecutionReceiptState
+	exists, err := loadStateFileWithLimit(store.independentExecutionReceiptPath, &state, maxAgentRunStateFileSize)
+	if err != nil {
+		return fmt.Errorf("load independent execution receipts: %w", err)
+	}
+	if !exists {
+		return nil
+	}
+	if state.Version != stateFileVersion || state.Receipts == nil {
+		return errors.New("load independent execution receipts: unsupported or invalid state")
+	}
+	for id, receipt := range state.Receipts {
+		if id != receipt.ReceiptID || !validStoredExecutionReceipt(receipt) {
+			return fmt.Errorf("load independent execution receipts: invalid record %q", id)
+		}
+	}
+	store.independentExecutionReceipts = state.Receipts
+	return nil
+}
+
+func validStoredExecutionReceipt(receipt admittedExecutionReceipt) bool {
+	return validHexID(receipt.ReceiptID) && validHexID(receipt.RunID) && receipt.Attempt > 0 &&
+		receipt.Subject.valid() && validExecutionCheckID(receipt.CheckID) && validDigest(receipt.OracleDigest) &&
+		validDigest(receipt.ArtifactID) && validDigest(receipt.OutputDigest) && validHexID(receipt.ExecutorID) &&
+		validExecutionIdentityClass(receipt.ExecutorClass) &&
+		receipt.Discovered >= 0 && receipt.Executed >= 0 && receipt.Skipped >= 0 &&
+		receipt.Discovered <= maxIndependentExecutionTests && receipt.Executed <= receipt.Discovered &&
+		receipt.Failed >= 0 && receipt.Failed <= receipt.Executed && receipt.Skipped <= receipt.Discovered &&
+		receipt.Executed+receipt.Skipped == receipt.Discovered && validExecutionOutcome(receipt) &&
+		!receipt.AdmittedAt.IsZero()
+}
+
+func validExecutionOutcome(receipt admittedExecutionReceipt) bool {
+	switch receipt.Outcome {
+	case "passed":
+		return receipt.Discovered > 0 && receipt.Executed == receipt.Discovered && receipt.Failed == 0 && receipt.Skipped == 0
+	case "failed":
+		return receipt.Discovered > 0 && receipt.Executed == receipt.Discovered && receipt.Failed > 0 && receipt.Skipped == 0
+	case "not_tested":
+		return receipt.Discovered == 0 || receipt.Executed == 0 || receipt.Skipped > 0
+	}
+	return false
+}
+
+func (store *agentRunStore) validateIndependentExecutionReceiptLinks() error {
+	for id, receipt := range store.independentExecutionReceipts {
+		run, exists, err := store.anyRun(receipt.RunID)
+		if err != nil || !exists {
+			return fmt.Errorf("load independent execution receipts: run for record %s is unavailable", id)
+		}
+		if receipt.Subject.Repository != run.Repository || receipt.Attempt > run.Attempts {
+			return fmt.Errorf("load independent execution receipts: record %s does not match its run", id)
+		}
+		attemptFound := false
+		for _, attempt := range run.AttemptLog {
+			if attempt.Attempt == receipt.Attempt && attempt.CommitSHA == receipt.Subject.Head {
+				attemptFound = true
+				break
+			}
+		}
+		if !attemptFound {
+			return fmt.Errorf("load independent execution receipts: record %s does not match its attempt", id)
+		}
+	}
+	return nil
+}
+
+// admitIndependentExecutionReceipt records a host-authenticated receipt and consumes its ID in one atomic write.
+// The caller resolves the artifact from the host-owned immutable artifact store before calling this method.
+func (store *agentRunStore) admitIndependentExecutionReceipt(input independentExecutionReceiptInput,
+	executor authenticatedExecutionExecutor, artifact capturedExecutionArtifact) (admittedExecutionReceipt, error) {
+	if !validHexID(input.ReceiptID) {
+		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
+	}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if _, replayed := store.independentExecutionReceipts[input.ReceiptID]; replayed {
+		return admittedExecutionReceipt{}, errExecutionReceiptReplay
+	}
+	run, exists := store.items[input.RunID]
+	if !exists {
+		var err error
+		run, exists, err = store.archivedLocked(input.RunID)
+		if err != nil {
+			return admittedExecutionReceipt{}, fmt.Errorf("%w: run history is unavailable", errExecutionReceiptInvalid)
+		}
+	}
+	if !exists {
+		return admittedExecutionReceipt{}, fmt.Errorf("%w: run is unavailable", errExecutionReceiptInvalid)
+	}
+	receipt, err := deriveExecutionReceipt(input, executor, artifact, run, time.Now().UTC())
+	if err != nil {
+		return admittedExecutionReceipt{}, err
+	}
+	if store.independentExecutionReceipts == nil {
+		store.independentExecutionReceipts = map[string]admittedExecutionReceipt{}
+	}
+	store.independentExecutionReceipts[input.ReceiptID] = receipt
+	if err := store.persistIndependentExecutionReceiptsLocked(); err != nil {
+		delete(store.independentExecutionReceipts, input.ReceiptID)
+		return admittedExecutionReceipt{}, fmt.Errorf("persist independent execution receipt: %w", err)
+	}
+	return receipt, nil
+}
+
+func (store *agentRunStore) persistIndependentExecutionReceiptsLocked() error {
+	if store.independentExecutionReceiptPath == "" {
+		return nil
+	}
+	return writeStateFileWithLimit(store.independentExecutionReceiptPath, independentExecutionReceiptState{
+		Version: stateFileVersion, Receipts: store.independentExecutionReceipts,
+	}, maxAgentRunStateFileSize)
+}
+
+func deriveExecutionReceipt(input independentExecutionReceiptInput, executor authenticatedExecutionExecutor,
+	artifact capturedExecutionArtifact, run agentRun, admittedAt time.Time) (admittedExecutionReceipt, error) {
+	if !validHexID(input.RunID) || run.ID != input.RunID || !validHexID(run.WorkerID) ||
+		input.Attempt < 1 || input.Attempt != run.Attempts || !input.Subject.valid() ||
+		!validExecutionCheckID(input.CheckID) || !validDigest(input.OracleDigest) || !validDigest(input.ArtifactID) ||
+		!validHexID(executor.ID) || !validExecutionIdentityClass(executor.Class) || executor.ID == run.WorkerID ||
+		input.Subject != artifact.Subject || input.CheckID != artifact.CheckID || input.OracleDigest != artifact.OracleDigest ||
+		executor.ID != artifact.ExecutorID || executor.Class != artifact.ExecutorClass ||
+		run.Repository != input.Subject.Repository || run.CommitSHA != input.Subject.Head ||
+		run.BaseCommit != input.Subject.Base || run.CommitTreeSHA != input.Subject.Tree {
+		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
+	}
+	found := false
+	for _, attempt := range run.AttemptLog {
+		if attempt.Attempt == input.Attempt && attempt.WorkerID != executor.ID && attempt.FinishedAt != nil &&
+			(attempt.Status == "succeeded" || attempt.Status == "failed") && attempt.CommitSHA == input.Subject.Head {
+			found = true
+			break
+		}
+	}
+	if !found || len(artifact.Output) > maxIndependentExecutionArtifactBytes ||
+		len(artifact.Manifest) > maxIndependentExecutionTests {
+		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
+	}
+	outputDigest := sha256.Sum256(artifact.Output)
+	outputDigestHex := hex.EncodeToString(outputDigest[:])
+	if input.WorkerReportedOutputDigest != outputDigestHex {
+		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
+	}
+	artifactID, discovered, executed, failed, skipped, outcome, err := capturedArtifactIdentity(artifact, outputDigestHex)
+	if err != nil || artifact.ID != artifactID || input.ArtifactID != artifactID {
+		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
+	}
+	if input.WorkerReportedOutcome != outcome || input.WorkerReportedDiscoveredTests != discovered ||
+		input.WorkerReportedExecutedTests != executed || input.WorkerReportedSkippedTests != skipped {
+		return admittedExecutionReceipt{}, errExecutionReceiptInvalid
+	}
+	return admittedExecutionReceipt{ReceiptID: input.ReceiptID, RunID: input.RunID, Attempt: input.Attempt,
+		Subject: input.Subject, CheckID: input.CheckID, OracleDigest: input.OracleDigest, ArtifactID: artifactID,
+		OutputDigest: outputDigestHex, ExecutorID: executor.ID, ExecutorClass: executor.Class, Outcome: outcome,
+		Discovered: discovered, Executed: executed, Failed: failed, Skipped: skipped, AdmittedAt: admittedAt}, nil
+}
+
+func capturedArtifactIdentity(artifact capturedExecutionArtifact, outputDigest string) (string, int, int, int, int, string, error) {
+	if !validDigest(outputDigest) || !validDigest(artifact.OracleDigest) || !validExecutionCheckID(artifact.CheckID) ||
+		!validHexID(artifact.ExecutorID) || !validExecutionIdentityClass(artifact.ExecutorClass) || !artifact.Subject.valid() ||
+		len(artifact.Output) > maxIndependentExecutionArtifactBytes || len(artifact.Manifest) > maxIndependentExecutionTests {
+		return "", 0, 0, 0, 0, "", errExecutionReceiptInvalid
+	}
+	seen := make(map[string]bool, len(artifact.Manifest))
+	discovered, executed, skipped, failed := len(artifact.Manifest), 0, 0, 0
+	for _, test := range artifact.Manifest {
+		if !validExecutionTestID(test.ID) || seen[test.ID] {
+			return "", 0, 0, 0, 0, "", errExecutionReceiptInvalid
+		}
+		seen[test.ID] = true
+		switch test.Status {
+		case "passed":
+			executed++
+		case "failed":
+			executed++
+			failed++
+		case "skipped":
+			skipped++
+		default:
+			return "", 0, 0, 0, 0, "", errExecutionReceiptInvalid
+		}
+	}
+	outcome := "not_tested"
+	if discovered > 0 && skipped == 0 && executed == discovered {
+		outcome = "passed"
+		if failed > 0 {
+			outcome = "failed"
+		}
+	}
+	metadata, err := json.Marshal(struct {
+		Subject       verificationSubject `json:"subject"`
+		CheckID       string              `json:"check_id"`
+		OracleDigest  string              `json:"oracle_digest"`
+		ExecutorID    string              `json:"executor_id"`
+		ExecutorClass string              `json:"executor_class"`
+		OutputDigest  string              `json:"output_digest"`
+		Manifest      []runtimeExecution  `json:"manifest"`
+	}{artifact.Subject, artifact.CheckID, artifact.OracleDigest, artifact.ExecutorID, artifact.ExecutorClass, outputDigest, artifact.Manifest})
+	if err != nil {
+		return "", 0, 0, 0, 0, "", err
+	}
+	hash := sha256.New()
+	_, _ = hash.Write([]byte(outputDigest))
+	_, _ = hash.Write([]byte{0})
+	_, _ = hash.Write(metadata)
+	return hex.EncodeToString(hash.Sum(nil)), discovered, executed, failed, skipped, outcome, nil
+}
+
+func validExecutionCheckID(value string) bool       { return validExecutionText(value, 128) }
+func validExecutionIdentityClass(value string) bool { return validExecutionText(value, 64) }
+func validExecutionTestID(value string) bool        { return validExecutionText(value, 256) }
+
+func validExecutionText(value string, maximum int) bool {
+	if value == "" || len(value) > maximum || strings.TrimSpace(value) != value {
+		return false
+	}
+	for _, character := range value {
+		if unicode.IsControl(character) {
+			return false
+		}
+	}
+	return true
+}
+
+func validDigest(value string) bool {
+	decoded, err := hex.DecodeString(value)
+	return err == nil && len(decoded) == sha256.Size && strings.ToLower(value) == value
+}
