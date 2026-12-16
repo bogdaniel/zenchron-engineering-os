@@ -3,8 +3,8 @@ repository bogdaniel/chronwarden
 commit a9c2c8585edbaf24c5e7baa93dd29d57fe196aa2
 tree e5b5a1d20c779c38f89649c2f6ef4660f6c077a5
 status candidate (chronwarden integration/m31-combined-v11), not yet accepted
-# Directories: protocol, review-decide, review-receipt, parity, evaluation-score, evaluation-held-out.
+# Directories: protocol, review-decide, review-receipt, parity, evaluation-score, evaluation-held-out, review-plan.
 # Refresh from an adjacent clone:
-#   for d in protocol review-decide review-receipt parity evaluation-score evaluation-held-out; do rm -r internal/chronwarden/testdata/fixtures/$d; done
+#   for d in protocol review-decide review-receipt parity evaluation-score evaluation-held-out review-plan; do rm -r internal/chronwarden/testdata/fixtures/$d; done
 #   git -C ../chronwarden archive <commit> fixtures | tar -x -C internal/chronwarden/testdata
 #   (then delete the fixture directories this package does not use)

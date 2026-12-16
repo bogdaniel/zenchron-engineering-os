@@ -1,0 +1,11 @@
+chronwarden/1
+request admitted-satisfies-role
+status accepted
+plan decided
+verdict approve
+subject 123 main aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb 9999999999999999999999999999999999999999 cccccccccccccccccccccccccccccccccccccccc
+policy 1 358a22795d4ff9b304a86c77633cb2e10255bd3adee6049516c5635838c4dc55
+producer p-app agent owner
+reviewer code-reviewer r-1 human -
+reviewer refutation r-2 agent owner
+end

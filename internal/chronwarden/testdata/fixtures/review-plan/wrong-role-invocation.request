@@ -1,0 +1,31 @@
+chronwarden/1
+request wrong-role-invocation
+repository 123
+target main
+mode standalone
+pull-request 142
+head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+merge-base 9999999999999999999999999999999999999999
+tree cccccccccccccccccccccccccccccccccccccccc
+observed-repository 123
+observed-target main
+observed-head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observed-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+observed-merge-base 9999999999999999999999999999999999999999
+observed-tree cccccccccccccccccccccccccccccccccccccccc
+policy-digest pol-d1
+policy-revision rev-7
+material mat-1
+required-roles code-reviewer,refutation
+unknown-blocks-at high
+defect-blocks-at medium
+policy-schema 1
+policy-independence -
+policy-mutation-guard off
+policy-sha256 358a22795d4ff9b304a86c77633cb2e10255bd3adee6049516c5635838c4dc55
+pinned-policy-sha256 358a22795d4ff9b304a86c77633cb2e10255bd3adee6049516c5635838c4dc55
+contract code-reviewer cr-v1
+contract refutation rf-v1
+attempt 24:chronwarden-invocation/113:code-reviewer5:cr-v1204:3:1234:main40:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa40:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb40:999999999999999999999999999999999999999940:cccccccccccccccccccccccccccccccccccccccc18:10:standalone3:1425:mat-16:pol-d15:rev-71:0 refutation completed
+end

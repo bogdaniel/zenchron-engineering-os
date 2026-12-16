@@ -57,6 +57,11 @@ func ParseDecision(data []byte, request string) (Decision, error) {
 		code, err := failureCode(body)
 		return Decision{Status: status, Code: code}, err
 	}
+	return decisionFromBody(status, body)
+}
+
+// decisionFromBody validates the lines of an accepted decision, from its verdict line to the last echoed record.
+func decisionFromBody(status string, body []string) (Decision, error) {
 	if len(body) == 0 {
 		return Decision{}, errors.New("chronwarden: decision has no verdict")
 	}

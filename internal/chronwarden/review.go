@@ -115,6 +115,16 @@ var (
 
 // Encode renders the request exactly as the protocol specifies, in one canonical order.
 func (review Review) Encode() ([]byte, error) {
+	completed, err := roleList(review.CompletedRoles)
+	if err != nil {
+		return nil, err
+	}
+	return review.encode(nil, [][2]string{{"completed-roles", completed}}, nil)
+}
+
+// encode renders the shared facts. A plan adds its own fields after the subject and its own lines before the findings,
+// and sends no completed-roles: the plan completes the required roles itself.
+func (review Review) encode(planFields, completed [][2]string, planLines []string) ([]byte, error) {
 	fields, err := review.Subject.fields()
 	if err != nil {
 		return nil, err
@@ -123,12 +133,10 @@ func (review Review) Encode() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	completed, err := roleList(review.CompletedRoles)
-	if err != nil {
-		return nil, err
-	}
-	fields = append(fields, [2]string{"required-roles", required}, [2]string{"completed-roles", completed},
-		[2]string{"unknown-blocks-at", review.UnknownBlocksAt}, [2]string{"defect-blocks-at", review.DefectBlocksAt})
+	fields = append(fields, planFields...)
+	fields = append(fields, [2]string{"required-roles", required})
+	fields = append(fields, completed...)
+	fields = append(fields, [2]string{"unknown-blocks-at", review.UnknownBlocksAt}, [2]string{"defect-blocks-at", review.DefectBlocksAt})
 	if len(review.Assumptions) != 0 {
 		fields = append(fields, [2]string{"as-of", review.AsOf}, [2]string{"assumption-blocks-at", review.AssumptionBlocksAt})
 	}
@@ -141,7 +149,7 @@ func (review Review) Encode() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return encode(fields, lines)
+	return encode(fields, append(planLines, lines...))
 }
 
 func (policy Policy) fields() ([][2]string, error) {
