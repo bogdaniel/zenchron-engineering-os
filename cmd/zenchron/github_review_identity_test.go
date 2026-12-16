@@ -393,7 +393,8 @@ func TestReviewPublicationRefusesUnreadableArchivedAttribution(t *testing.T) {
 		}
 	}))
 	archived.items = map[string]agentRun{}
-	registry := &workerRegistry{runs: archived, actionAuditPath: filepath.Join(t.TempDir(), gitHubActionAuditFile)}
+	registry := &workerRegistry{runs: archived, actionAuditPath: filepath.Join(t.TempDir(), gitHubActionAuditFile),
+		reviewPublication: make(chan struct{}, 1)}
 	review := &reviewPublication{owner: "acme", repository: "platform", number: 23, head: testPullRequestHead,
 		event: "APPROVE", operator: "ada", binding: gitHubBinding{role: "review", client: client}}
 	response := httptest.NewRecorder()

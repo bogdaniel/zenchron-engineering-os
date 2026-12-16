@@ -217,7 +217,8 @@ func (registry *workerRegistry) reviewedRun(owner, repository string, number int
 func (registry *workerRegistry) reviewConflict(
 	ctx context.Context, review *reviewPublication, actor string, pull gitHubPullRequest, run *agentRun,
 ) (int, string) {
-	if review.event == "APPROVE" {
+	// A legacy binding publishes an approval as a plain comment, which approves nothing, so only a real approval is checked.
+	if review.event == "APPROVE" && !review.binding.legacy() {
 		graphProducer, err := registry.workGraphProducedBy(run, review.head, review.operator)
 		if err != nil {
 			return http.StatusServiceUnavailable, "WorkGraph producer attribution is unavailable; review was not submitted"

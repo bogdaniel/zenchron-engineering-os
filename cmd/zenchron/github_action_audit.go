@@ -55,8 +55,6 @@ func (registry *workerRegistry) appendGitHubActionAudit(record gitHubActionAudit
 	if registry.actionAuditPath == "" {
 		return errors.New("the GitHub action audit has no file")
 	}
-	registry.actionAuditMu.Lock()
-	defer registry.actionAuditMu.Unlock()
 	if err := cutUnterminatedRecord(registry.actionAuditPath); err != nil {
 		return err
 	}
