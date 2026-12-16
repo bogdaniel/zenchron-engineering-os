@@ -1,0 +1,17 @@
+chronwarden/1
+request eval-false-positive
+corpus-id pub-dev
+corpus-version dev-1
+label-schema 1
+reviewer fake-reviewer
+kind fake
+source dev-fixture
+subject s1 task-a lib/a.rs
+subject s2 task-b lib/b.rs
+label s1 clean - - -
+label s2 defective medium lib/b.rs -
+observation s1 completed yes -
+observation s2 completed yes -
+finding s1 lib/a.rs 7 Unneeded retry
+finding s2 lib/b.rs 9 Lost update under concurrency
+end

@@ -1,0 +1,76 @@
+# Cross-pass contradictions (#731, #785 in zenchron-engineering-os). Canonical; hosts test against a pinned copy.
+#
+# Each scenario: findings the producer addressed in its latest pass ("earlier"), one new finding from a reviewer
+# ("new"), what the Go host's conflictingFinding does today ("go"), and what this core decides ("core") when the
+# earlier findings arrive as carried obligations and the new one as an unverified high finding on the current head.
+#
+#   scenario <name>
+#   earlier <from> <file or -> <line, 0 for none> <text>
+#   new <from> <file or -> <line> <text>
+#   go escalate | remediate
+#   core <verdict> [contradiction]
+#
+# The two columns differ on purpose and are not yet reconciled: the core has no cross-pass rule, so where the host
+# escalates to a person, the core requests changes from the producer. docs/parity.md records the difference; it must
+# not change, in either implementation, without the owner's approval.
+
+scenario other-file
+earlier zenchron - 0 No admissible result
+earlier security api.go 12 Escape output
+new style style.css 0 Revert the colour
+go remediate
+core request-changes
+
+scenario same-reviewer
+earlier zenchron - 0 No admissible result
+earlier security api.go 12 Escape output
+new security api.go 12 Escape output
+go remediate
+core request-changes
+
+scenario same-file-only
+earlier zenchron - 0 No admissible result
+earlier security api.go 12 Escape output
+new style api.go 0 Name the handler
+go remediate
+core request-changes
+
+scenario other-line
+earlier zenchron - 0 No admissible result
+earlier security api.go 12 Escape output
+new review-integrated api.go 145 Regression obligations bypass objective visibility
+go remediate
+core request-changes
+
+scenario same-location
+earlier zenchron - 0 No admissible result
+earlier security api.go 12 Escape output
+new style api.go 12 Leave output raw
+go escalate
+core request-changes
+
+scenario asks-to-undo
+earlier zenchron - 0 No admissible result
+earlier security api.go 12 Escape output
+new style api.go 0 Revert the output escaping
+go escalate
+core request-changes
+
+scenario undo-no-file
+earlier zenchron - 0 No admissible result
+earlier security api.go 12 Escape output
+new style - 0 Roll back the escaping change.
+go escalate
+core request-changes
+
+scenario earlier-without-file-is-not-a-contradiction
+earlier review-integrated - 0 Independent review and required checks remain unverified
+new review-knowledge archive.go 40 Archived history is incomplete
+go remediate
+core request-changes
+
+scenario second-reviewer-removes-the-clamp
+earlier style api.go 1 Clamp descriptions to two lines
+new copy api.go 1 Show descriptions in full, remove the clamp
+go escalate
+core request-changes

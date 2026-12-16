@@ -1,0 +1,19 @@
+chronwarden/1
+request req-contradiction-kept
+status accepted
+verdict escalate
+subject 123 main aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb cccccccccccccccccccccccccccccccccccccccc
+policy 1 d4a94ce69bf13855b08688b768c6de35911b1b0debf16700a11338c58f7707d2
+producer producer-app agent owner
+reviewer code-reviewer reviewer-app agent -
+reviewer refutation refuter-app agent -
+reviewer independent-test test-app app -
+blocking leak
+contradiction leak
+evidence execution leak aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa failed current-failed-receipt race-reproduction
+evidence execution leak aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa passed current-passed-receipt race-reproduction
+evidence execution leak dddddddddddddddddddddddddddddddddddddddd failed old-race-receipt race-reproduction
+evidence person-observation leak aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa passed person-record-1 human-7 manual-reproduction
+class leak race-reproduction confirmed execution
+history leak race-reproduction dddddddddddddddddddddddddddddddddddddddd confirmed execution
+end

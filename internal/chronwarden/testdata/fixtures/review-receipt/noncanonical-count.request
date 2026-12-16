@@ -1,0 +1,21 @@
+chronwarden/1
+request req-1
+repository 123
+target main
+mode standalone
+pull-request 142
+head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+merge-base 9999999999999999999999999999999999999999
+tree cccccccccccccccccccccccccccccccccccccccc
+observed-repository 123
+observed-target main
+observed-head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observed-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+observed-merge-base 9999999999999999999999999999999999999999
+observed-tree cccccccccccccccccccccccccccccccccccccccc
+finding finding-1
+check check-1
+frozen-oracle-sha256 1111111111111111111111111111111111111111111111111111111111111111
+execution-receipt receipt-1 123 main aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb 9999999999999999999999999999999999999999 cccccccccccccccccccccccccccccccccccccccc finding-1 check-1 1111111111111111111111111111111111111111111111111111111111111111 2222222222222222222222222222222222222222222222222222222222222222 runner-1 protected-runner passed 03 3 0 0
+end

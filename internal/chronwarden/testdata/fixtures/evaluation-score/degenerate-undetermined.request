@@ -1,0 +1,15 @@
+chronwarden/1
+request eval-degenerate-undetermined
+corpus-id pub-dev
+corpus-version dev-1
+label-schema 1
+reviewer fake-reviewer
+kind fake
+source dev-fixture
+subject s1 task-a lib/a.rs
+subject s2 task-b lib/b.rs
+label s1 defective high lib/a.rs -
+label s2 clean - - -
+observation s1 failed - sandbox crashed before review
+observation s2 completed no -
+end

@@ -1,0 +1,34 @@
+chronwarden/1
+request eval-degenerate-always-pass
+status accepted
+corpus-id pub-dev
+corpus-version dev-1
+label-schema 1
+reviewer fake-reviewer
+kind fake
+measured no
+subjects 2
+defective 1
+clean 1
+observed-completed 2
+observed-failed 0
+observed-cancelled 0
+observed-timed-out 0
+observed-no-progress 0
+observed-inconclusive 0
+observed-missing 0
+true-positives 0
+false-negatives 1
+false-positives 0
+true-negatives 1
+blocked-without-locating-defect 0
+rate precision 0 0 unknown unknown unknown
+rate recall 0 1 0 0 793451
+rate recall-all-subjects 0 1 0 0 793451
+rate false-positive-rate 0 1 0 0 793451
+rate false-positive-rate-all-subjects 0 1 0 0 793451
+rate recall-low 0 1 0 0 793451
+always-pass yes
+always-block no
+note fake reviewer outputs: exercises the scorer, not a measurement of any reviewer
+end

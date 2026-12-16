@@ -1,0 +1,31 @@
+chronwarden/1
+request req-1
+repository 123
+target main
+mode standalone
+pull-request 142
+head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+merge-base 9999999999999999999999999999999999999999
+tree cccccccccccccccccccccccccccccccccccccccc
+observed-repository 123
+observed-target main
+observed-head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observed-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+observed-merge-base 9999999999999999999999999999999999999999
+observed-tree cccccccccccccccccccccccccccccccccccccccc
+required-roles code-reviewer,refutation,independent-test
+completed-roles code-reviewer,refutation,independent-test
+unknown-blocks-at high
+defect-blocks-at medium
+policy-schema 1
+policy-independence profile,provider
+policy-mutation-guard off
+policy-sha256 ba7b7ea067611ce3a01e907b2c15375d5c7ca49a1cf25007093a38be90dfb9af
+pinned-policy-sha256 ba7b7ea067611ce3a01e907b2c15375d5c7ca49a1cf25007093a38be90dfb9af
+finding n1 refutation low no-counterexample-found - - - review-role
+producer producer-app agent owner
+reviewer code-reviewer owner human -
+reviewer refutation refuter-app agent owner
+reviewer independent-test test-app app -
+end

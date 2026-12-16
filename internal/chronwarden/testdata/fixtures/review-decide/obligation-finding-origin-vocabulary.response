@@ -1,0 +1,15 @@
+chronwarden/1
+request req-origin-vocabulary
+status accepted
+verdict request-changes
+subject 123 main aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb cccccccccccccccccccccccccccccccccccccccc
+policy 1 d4a94ce69bf13855b08688b768c6de35911b1b0debf16700a11338c58f7707d2
+producer producer-app agent owner
+reviewer code-reviewer reviewer-app agent -
+reviewer refutation refuter-app agent -
+reviewer independent-test test-app app -
+blocking inherited
+evidence person-observation person aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa passed person-record human-7 manual-reproduction
+class host - not-tested protocol-failure
+class person - no-counterexample-found observation
+end

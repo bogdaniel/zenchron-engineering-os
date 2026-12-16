@@ -1,0 +1,19 @@
+chronwarden/1
+request req-1
+status accepted
+verdict approve
+subject 123 main aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb 9999999999999999999999999999999999999999 cccccccccccccccccccccccccccccccccccccccc
+policy 1 d4a94ce69bf13855b08688b768c6de35911b1b0debf16700a11338c58f7707d2
+producer producer-app agent owner
+reviewer code-reviewer reviewer-app agent -
+reviewer refutation refuter-app agent -
+reviewer independent-test test-app app -
+evidence execution fixed aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa passed r1 repro
+evidence execution later aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa passed r2 repro
+evidence person-observation person aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa passed o1 alice browser
+evidence execution wrong-check aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa passed r3 other-test
+class fixed repro disproven execution
+class later repro no-counterexample-found execution
+class person repro no-counterexample-found observation
+class wrong-check repro not-tested execution
+end

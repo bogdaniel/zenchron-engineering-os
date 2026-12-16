@@ -10,3 +10,4 @@ test-results/
 .playwright-state/
 /zenchron
 /zenchron-worker
+/internal/chronwarden/.fake-core-*/

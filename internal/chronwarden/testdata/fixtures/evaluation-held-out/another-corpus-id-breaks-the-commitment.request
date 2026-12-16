@@ -1,0 +1,28 @@
+chronwarden/1
+request eval-held-out
+corpus-id other-corpus
+corpus-version sh-1
+label-schema 1
+reviewer scripted-reviewer
+kind held-out
+source synthetic-vector
+label-commitment 439e930bfe82af30e76a26e054864e4b4b7700308aa1e8eba6a60966c673b75a
+label-nonce 00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff
+custody-labels-withheld yes
+custody-nonce-retained yes
+run-provenance run-1
+subject s1 task-a lib/a.rs
+subject s2 task-b lib/b.rs
+subject s3 task-c lib/c.rs
+subject s4 task-d lib/d.rs
+label s1 defective high lib/a.rs -
+label s2 defective medium lib/b.rs -
+label s3 clean - - -
+label s4 clean - - -
+observation s1 completed yes -
+observation s2 completed no -
+observation s3 completed yes -
+observation s4 completed no -
+finding s1 lib/a.rs 12 Off by one in the bounds check
+finding s3 lib/c.rs 3 Refusal on empty input
+end
