@@ -67,7 +67,7 @@ func TestReceiptAdmissionUsesCapturedBytesAndRejectsReplayAfterRestart(t *testin
 	hash := sha256.Sum256(artifact.Output)
 	if receipt.OutputDigest != hex.EncodeToString(hash[:]) || receipt.Outcome != "passed" ||
 		receipt.Discovered != 1 || receipt.Executed != 1 || receipt.Failed != 0 || receipt.Skipped != 0 ||
-		receipt.FindingLineage != artifact.FindingLineage {
+		receipt.OracleDigest != artifact.OracleDigest || receipt.FindingLineage != artifact.FindingLineage {
 		t.Fatalf("receipt trusted worker claims instead of captured artifact: %#v", receipt)
 	}
 
@@ -77,6 +77,22 @@ func TestReceiptAdmissionUsesCapturedBytesAndRejectsReplayAfterRestart(t *testin
 	}
 	if _, err := reopened.admitIndependentExecutionReceipt(input, executor, artifact); !errors.Is(err, errExecutionReceiptReplay) {
 		t.Fatalf("same receipt ID after store restart = %v, want replay rejection", err)
+	}
+}
+
+func TestReceiptAdmissionRejectsCapturedBytesChangedAfterArtifactFreeze(t *testing.T) {
+	store, input, executor, artifact := receiptAcceptanceFixture(t, []runtimeExecution{{ID: "Test/one", Status: "passed"}})
+	frozenArtifactID := artifact.ID
+	frozenOracleDigest := artifact.OracleDigest
+	artifact.Output = []byte("candidate substituted output after freeze")
+	if artifact.ID != frozenArtifactID || artifact.OracleDigest != frozenOracleDigest {
+		t.Fatal("test must retain frozen artifact and oracle identities while tampering captured bytes")
+	}
+	if _, err := store.admitIndependentExecutionReceipt(input, executor, artifact); !errors.Is(err, errExecutionReceiptInvalid) {
+		t.Fatalf("tampered captured bytes with frozen identity = %v, want rejection", err)
+	}
+	if len(store.independentExecutionReceipts) != 0 {
+		t.Fatalf("tampered artifact consumed receipt ID: %#v", store.independentExecutionReceipts)
 	}
 }
 
