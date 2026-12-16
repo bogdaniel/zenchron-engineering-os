@@ -304,10 +304,67 @@ func (registry *workerRegistry) workGraphProducedBy(owner, repository string, nu
 					return true, nil
 				}
 			}
+			// A unit that admits an earlier candidate (#723) continues that run's work, so whoever started or authorized
+			// the admitted run produced this candidate too, however many admissions ago.
+			if unit.FromRun != "" {
+				admitted, err := registry.admittedLineageProducedBy(graphs, unit.FromRun, head, operator)
+				if err != nil || admitted {
+					return admitted, err
+				}
+			}
 		}
 	}
 	return false, nil
-} // producedBy reports whether operator started run or authorized publishing its candidate head.
+}
+
+// maxAdmissionDepth bounds how many admitted runs deep a candidate's lineage is followed; a longer chain fails closed.
+const maxAdmissionDepth = 16
+
+// admittedLineageProducedBy follows an admitted run back through the WorkGraphs that admitted it. The graph lock is held,
+// then the run store's, as everywhere else. A run or graph that cannot be read is an error, never "not produced by".
+// ponytail: only produce units record an admission, and a run admitted into no WorkGraph ends the chain.
+func (registry *workerRegistry) admittedLineageProducedBy(
+	graphs *workGraphStore, runID, head, operator string,
+) (bool, error) {
+	for range maxAdmissionDepth {
+		source, found, err := registry.runs.anyRun(runID)
+		if err != nil {
+			return false, err
+		}
+		if !found {
+			return false, fmt.Errorf("admitted run %s is unavailable", shortCommit(runID))
+		}
+		if producedBy(source, head, operator) {
+			return true, nil
+		}
+		if source.GraphID == "" {
+			return false, nil
+		}
+		graph, _, err := graphs.graphLocked(source.GraphID)
+		if err != nil {
+			return false, err
+		}
+		if graph == nil {
+			return false, fmt.Errorf("WorkGraph %s of admitted run %s is unavailable", source.GraphID, shortCommit(runID))
+		}
+		if strings.EqualFold(graph.CreatedBy, operator) {
+			return true, nil
+		}
+		next := ""
+		for _, unit := range graph.Units {
+			if unit.Kind == unitProduce && unit.FromRun != "" && slices.Contains(unit.RunIDs, source.ID) {
+				next = unit.FromRun
+			}
+		}
+		if next == "" {
+			return false, nil
+		}
+		runID = next
+	}
+	return false, fmt.Errorf("admitted lineage is deeper than %d runs", maxAdmissionDepth)
+}
+
+// producedBy reports whether operator started run or authorized publishing its candidate head.
 func producedBy(run agentRun, head, operator string) bool {
 	if strings.EqualFold(run.CreatedBy, operator) {
 		return true
