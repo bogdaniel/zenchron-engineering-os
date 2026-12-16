@@ -26,11 +26,10 @@ const detailTabs = [
 ] as const;
 const gitHubWritesUnavailable = 'This data source cannot write to GitHub';
 
-/**
- * head is the head whose diff the operator viewed on the Code changes tab, independent of the draft text;
- * acceptCurrentHead re-binds it after a re-review and is absent until a head was viewed and the current head's diff loaded.
- */
-type Draft = { value: string; set: (value: string) => void; head?: string; acceptCurrentHead?: () => void };
+/** Review drafts keep their authored head; the composer can explicitly rebind after the current diff is available. */
+type Draft = {
+  value: string; set: (value: string) => void; clear: () => void; head?: string; acceptCurrentHead?: () => void;
+};
 const shortHead = (sha?: string) => sha ? sha.slice(0, 12) : 'an unknown revision';
 export type RunDiff = {
   data?: { diff: string; truncated: boolean; commit_sha?: string; diff_attempt?: number }; isLoading: boolean; isError: boolean;
@@ -42,7 +41,7 @@ function PullRequestComposer({ source, pullRequest, draft }: { source: ReviewsSo
   const headMoved = Boolean(draft.value.trim()) && draft.head !== pullRequest.head.sha;
   const review = useMutation({
     mutationFn: (event: ReviewEvent) => source.github!.submitReview(pullRequest, draft.head, event, draft.value.trim()),
-    onSuccess: () => draft.set(''),
+    onSuccess: draft.clear,
   });
   const blocked = !source.github || !draft.value.trim() || review.isPending || headMoved;
   return <div className="reviews-github-composer">
