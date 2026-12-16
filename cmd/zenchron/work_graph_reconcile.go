@@ -37,6 +37,7 @@ func (store *workGraphStore) reconcileAll() bool {
 	if store.runs != nil && store.runs.isQuiesced() {
 		return true
 	}
+	store.decideDueObligations()
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	if status, message := store.runs.cancelUnlinkedPlannerRuns(store.plannerRunIDsLocked()); status != 0 {
@@ -276,7 +277,7 @@ func (graph *workGraph) frontier(runs map[string]agentRun, publishable bool) []u
 		// A reviewed candidate is published by another pass of its run; a push that failed is tried again,
 		// for as long as the run has attempts.
 		case publishable && unit.Candidate != "" && graph.reviewed(unit, runs) &&
-			graph.publicationAuthorized(run, unit.Candidate) && graph.findingObligationProblem(run, unit.Candidate) == "" &&
+			graph.publicationAuthorized(run, unit.Candidate) && graph.findingObligationProblem(unit.Candidate) == "" &&
 			(!run.PullRequestEnabled || run.Publication == publicationPushFailed):
 			actions = append(actions, unitAction{unit.Key, actionPublish})
 		}
@@ -327,7 +328,7 @@ func (store *workGraphStore) publicationBindingLocked(
 	current, exists := graph.current(unit, runs)
 	// #1025: an accepting review does not resolve an earlier finding; only finding evidence on this candidate does.
 	if !exists || current.ID != run.ID || !graph.producersSettled(runs) || graph.integrationDue(unit) ||
-		!graph.publicationReviewed(unit, run.CommitTreeSHA) || graph.findingObligationProblem(run, candidate) != "" {
+		!graph.publicationReviewed(unit, run.CommitTreeSHA) || graph.findingObligationProblem(candidate) != "" {
 		return 0, 0, "", false
 	}
 	return graph.Revision, graph.PlanRevision, graph.PlanHash, true
@@ -544,7 +545,7 @@ func (graph *workGraph) unitState(unit *workUnit, runs map[string]agentRun, publ
 		unit.Candidate != "" && graph.producersSettled(runs) && !graph.integrationDue(unit) &&
 		len(graph.reviewersOf(unit.Key)) > 0 && graph.reviewed(unit, runs) &&
 		!graph.publicationAuthorized(run, unit.Candidate) && run.PullRequestURL == "" &&
-		graph.findingObligationProblem(run, unit.Candidate) == ""
+		graph.findingObligationProblem(unit.Candidate) == ""
 	switch {
 	case unit.Failure != "":
 		return unitFailed, unit.Failure
@@ -583,7 +584,7 @@ func (graph *workGraph) integrationState(unit *workUnit, run agentRun, runs map[
 		// A candidate published before #1025 keeps its state; its delegated merge still needs finding evidence.
 		return unitCompleted, ""
 	}
-	if problem := graph.findingObligationProblem(run, unit.Candidate); problem != "" {
+	if problem := graph.findingObligationProblem(unit.Candidate); problem != "" {
 		return unitBlocked, problem
 	}
 	switch {

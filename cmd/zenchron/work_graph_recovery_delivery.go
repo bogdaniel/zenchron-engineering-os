@@ -25,7 +25,7 @@ func carriedFindings(recovered, successor *workGraph) []graphMessage {
 				to = append(to, key)
 			}
 		}
-		obligation := recovered.isObligation(message)
+		obligation := recovered.obligationOrigin(message) != ""
 		if len(to) == 0 && !obligation {
 			continue
 		}

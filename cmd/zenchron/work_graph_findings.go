@@ -61,27 +61,14 @@ func (store *workGraphStore) heldByFindingsLocked(graph *workGraph) bool {
 		return false
 	}
 	runs := store.runs.unitRuns(graph.ID)
-	run, exists := graph.current(integrate, runs)
+	_, exists := graph.current(integrate, runs)
 	if !exists {
 		return false
 	}
-	problem := graph.findingObligationProblem(run, integrate.Candidate)
+	problem := graph.findingObligationProblem(integrate.Candidate)
 	projected := *integrate
 	_, reason := graph.unitState(&projected, runs, false)
 	return problem != "" && reason == problem
-}
-
-// obligationsOpenAtLastCandidateLocked reports whether a finding obligation of graph is open on its last integrated
-// candidate (#1025); without an integration run every obligation is. It takes the run lock under the graph lock.
-func (store *workGraphStore) obligationsOpenAtLastCandidateLocked(graph *workGraph) bool {
-	var evidence []runEvidence
-	candidate := ""
-	if integrate := graph.integrateUnit(); integrate != nil && store.runs != nil {
-		if run, exists := graph.current(integrate, store.runs.unitRuns(graph.ID)); exists {
-			evidence, candidate = run.Evidence, integrate.Candidate
-		}
-	}
-	return len(graph.openObligations(evidence, candidate)) > 0
 }
 
 // integrateUnit returns the graph's integrate unit, if any.
@@ -119,52 +106,63 @@ func (store *workGraphStore) actor(w http.ResponseWriter, r *http.Request, asDel
 	return "delegate:" + grant.Delegate, true
 }
 
-// isObligation reports whether a finding binds every later candidate until evidence resolves it (#1025): one a review
-// unit, a person (#712) or a GitHub reviewer (#272) raised, or one carried with its lineage from a recovered graph. A
-// withdrawn GitHub comment stays one: closing a comment is not evidence. Zenchron's own verification and merge-conflict
-// findings are not, because the gates that raised them run again on every candidate.
-func (graph *workGraph) isObligation(message graphMessage) bool {
-	return graph.obligationOrigin(message) != ""
-}
-
-// openObligations returns the lineages of the graph's finding obligations that evidence does not resolve on candidate.
-// Only effective passed finding evidence on that exact candidate citing the lineage resolves it, and only while no
-// effective failed finding evidence there cites it too; no verdict, handoff or missing repeat of the finding does.
-func (graph *workGraph) openObligations(evidence []runEvidence, candidate string) []string {
-	effective := effectiveEvidence(evidence)
-	cited := func(lineage, result string) bool {
-		return slices.ContainsFunc(effective, func(record runEvidence) bool {
-			return record.Kind == evidenceFinding && record.CommitSHA == candidate && record.Result == result &&
-				slices.Contains(record.Findings, lineage)
-		})
-	}
-	var open []string
+// obligationLineages returns the sorted, distinct lineages of the graph's finding obligations (#1025).
+func (graph *workGraph) obligationLineages() []string {
+	var lineages []string
 	for _, message := range graph.Messages {
-		lineage := message.lineage()
-		// A carried finding repeats its lineage on every graph message: it is one obligation, and one slot of the bound.
-		if graph.isObligation(message) && !slices.Contains(open, lineage) && (!cited(lineage, "passed") || cited(lineage, "failed")) {
-			open = append(open, lineage)
+		if graph.obligationOrigin(message) != "" {
+			lineages = append(lineages, message.lineage())
 		}
 	}
-	return open
+	slices.Sort(lineages)
+	return slices.Compact(lineages)
+}
+
+// obligationsOpenAtLastCandidate reports whether a finding obligation is open on the graph's integrated candidate; without
+// an integrated candidate every obligation is (#1025, #1087).
+func (graph *workGraph) obligationsOpenAtLastCandidate() bool {
+	candidate := ""
+	if integrate := graph.integrateUnit(); integrate != nil {
+		candidate = integrate.Candidate
+	}
+	return graph.findingObligationProblem(candidate) != ""
+}
+
+// findingObligationProblem names the finding obligations that keep candidate from publication and merge, or returns "".
+// An obligation stays open unless the graph's Chronwarden decision on this exact candidate clears it. A missing, stale or
+// refused decision keeps every obligation open, and an obligation raised after the decision makes it stale (#1087). It is
+// the one text for the integrate unit's reason and the delegated merge refusal.
+func (graph *workGraph) findingObligationProblem(candidate string) string {
+	lineages := graph.obligationLineages()
+	if len(lineages) == 0 {
+		return ""
+	}
+	verdict := graph.obligation
+	if verdict == nil || verdict.Candidate != candidate || !slices.Equal(verdict.Requested, lineages) {
+		return obligationsOpenProblem(lineages, noDecisionReason(candidate, "its decision is missing or stale"))
+	}
+	if verdict.Reason != "" {
+		return obligationsOpenProblem(lineages, verdict.Reason)
+	}
+	open := slices.DeleteFunc(slices.Clone(lineages), func(lineage string) bool {
+		return slices.Contains(verdict.Cleared, lineage) && !slices.Contains(verdict.Blocked, lineage)
+	})
+	if len(open) == 0 {
+		return ""
+	}
+	return obligationsOpenProblem(open, "Chronwarden has not cleared them on "+shortCommit(candidate)+".")
 }
 
 // maxNamedObligations bounds how many open lineages a refusal names, so a unit's stored reason stays small.
 const maxNamedObligations = 10
 
-// findingObligationProblem names the finding obligations that keep run's candidate from publication and merge, or
-// returns "". It is the one text for the integrate unit's reason and the delegated merge refusal.
-func (graph *workGraph) findingObligationProblem(run agentRun, candidate string) string {
-	open := graph.openObligations(run.Evidence, candidate)
-	if len(open) == 0 {
-		return ""
-	}
+// obligationsOpenProblem is the refusal that names open finding obligations and why they stay open.
+func obligationsOpenProblem(open []string, why string) string {
 	named := strings.Join(open[:min(len(open), maxNamedObligations)], ", ")
 	if len(open) > maxNamedObligations {
 		named += fmt.Sprintf(" and %d more", len(open)-maxNamedObligations)
 	}
-	return fmt.Sprintf("Finding obligations %s need a person's passed finding evidence on %s that cites them.", named,
-		shortCommit(candidate))
+	return fmt.Sprintf("Finding obligations %s stay open: %s", named, why)
 }
 
 // findingObligationProblem is the graph's findingObligationProblem for run, under the graph lock. A run outside any graph
@@ -179,7 +177,7 @@ func (store *workGraphStore) findingObligationProblem(run agentRun, candidate st
 	if err != nil || graph == nil {
 		return "The work graph of this candidate cannot be loaded, so its finding obligations cannot be checked."
 	}
-	return graph.findingObligationProblem(run, candidate)
+	return graph.findingObligationProblem(candidate)
 }
 
 // findingCitationProblem refuses finding evidence on run unless run is the current integration run of a live graph and
@@ -207,7 +205,7 @@ func (store *workGraphStore) findingCitationProblemLocked(run agentRun, commit s
 	}
 	for _, lineage := range cited {
 		if !slices.ContainsFunc(graph.Messages, func(message graphMessage) bool {
-			return graph.isObligation(message) && message.lineage() == lineage
+			return graph.obligationOrigin(message) != "" && message.lineage() == lineage
 		}) {
 			return "finding " + lineage + " is not a finding obligation of this work graph"
 		}

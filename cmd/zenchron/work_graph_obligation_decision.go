@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"log"
 	"slices"
 	"time"
 
@@ -53,6 +54,25 @@ func (store *workGraphStore) decideObligations(ctx context.Context, graphID stri
 	}
 	graph.obligation = verdict
 	return nil
+}
+
+// decideDueObligations asks the decider about every integrated candidate that carries finding obligations and holds no
+// current verdict (#1087). reconcileAll runs it before it takes the store lock, so the decider never runs under that lock.
+func (store *workGraphStore) decideDueObligations() {
+	if store == nil {
+		return
+	}
+	store.mu.Lock()
+	ids := make([]string, 0, len(store.graphs))
+	for id := range store.graphs {
+		ids = append(ids, id)
+	}
+	store.mu.Unlock()
+	for _, id := range ids {
+		if err := store.decideObligations(context.Background(), id, store.obligationFrame); err != nil {
+			log.Printf("could not decide the finding obligations of work graph %s: %s", id, err)
+		}
+	}
 }
 
 // obligationReviewLocked snapshots the review a decision on graphID's integrated candidate needs. It requires the graph

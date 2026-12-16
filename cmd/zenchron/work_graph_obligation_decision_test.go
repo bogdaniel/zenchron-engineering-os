@@ -33,6 +33,9 @@ func integratedObligation(t *testing.T) (*graphHarness, string) {
 func TestDecisionIsAskedWithoutTheStoreLockAndRefusedWhenTheCandidateMoves(t *testing.T) {
 	harness, graphID := integratedObligation(t)
 	store := harness.store.graphs
+	store.mu.Lock()
+	store.graphs[graphID].obligation = nil
+	store.mu.Unlock()
 	asked, release := make(chan struct{}), make(chan struct{})
 	store.decider = func(context.Context, chronwarden.Review) (chronwarden.Decision, error) {
 		close(asked)
@@ -74,6 +77,8 @@ func TestDecisionIsAskedWithoutTheStoreLockAndRefusedWhenTheCandidateMoves(t *te
 
 func TestObligationsWithoutADeciderHoldAVerdictThatNamesTheGap(t *testing.T) {
 	harness, graphID := integratedObligation(t)
+	harness.store.graphs.decider = nil
+	harness.store.graphs.graphs[graphID].obligation = nil
 	if err := harness.store.graphs.decideObligations(context.Background(), graphID, obligationTestFrame()); err != nil {
 		t.Fatal(err)
 	}

@@ -21,6 +21,8 @@ type graphHarness struct {
 	objectiveID string
 	second      agentProfile
 	reviewer    agentProfile
+	// cleared holds the lineages the test's Chronwarden decision clears, per integrated candidate (#1087).
+	cleared map[string]map[string]bool
 }
 
 func newGraphHarness(t *testing.T) *graphHarness {
@@ -28,6 +30,7 @@ func newGraphHarness(t *testing.T) *graphHarness {
 	harness := &graphHarness{deliveryHarness: newDeliveryHarness(t, workerapi.ProviderCodex)}
 	harness.pullHead = commit(4)
 	harness.store.graphs.path = filepath.Join(filepath.Dir(harness.path), "work-graphs.json")
+	harness.store.graphs.decider, harness.store.graphs.obligationFrame = harness.decideAsChronwarden, obligationTestFrame()
 	now := time.Now().UTC()
 	harness.second = agentProfile{ID: strings.Repeat("b", 32), Name: "Second engineer", Provider: workerapi.ProviderCodex,
 		Model: "default", Status: "active", Version: 1, UpdatedAt: now, Tools: []string{"code.write", "tests.run"}}

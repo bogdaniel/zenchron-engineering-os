@@ -300,6 +300,7 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	access := accessFor(r)
+	store.graphs.decideDueObligations()
 	store.mu.Lock()
 	before, exists := store.items[runID]
 	store.mu.Unlock()

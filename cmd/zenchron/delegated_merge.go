@@ -312,6 +312,7 @@ func (store *agentRunStore) runForPullRequest(repository string, number int) (ag
 // requirement that a human approval does not replace is checked here; the caller still checks GitHub's mergeability,
 // CI and change requests. It returns the run to record the merge on, the grant, or an actionable refusal.
 func (store *agentRunStore) delegatedMergeCheck(access requestAccess, delegate, repository string, number int, head string) (agentRun, *deliveryDelegation, string) {
+	store.graphs.decideDueObligations()
 	run, found := store.runForPullRequest(repository, number)
 	switch {
 	case !found:

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bogdaniel/zenchron-engineering-os/internal/chronwarden"
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
@@ -54,26 +56,64 @@ func (harness *graphHarness) findingEvidence(runID, candidate, result, delegate 
 	return harness.call(http.MethodPost, "/api/v1/agent-runs/"+runID+"/evidence", string(body))
 }
 
-// evidenceFindings records a person's passed evidence for lineages on candidate.
-func (harness *graphHarness) evidenceFindings(runID, candidate string, lineages ...string) {
+// clearFindings records a Chronwarden decision that clears lineages on candidate (#1087): the test decider answers with a
+// cleared-obligation record for each carried lineage cleared there. Finding evidence clears nothing. The verdict the graph
+// holds is dropped, so the next pass asks the decider again.
+func (harness *graphHarness) clearFindings(candidate string, lineages ...string) {
 	harness.t.Helper()
-	if response := harness.findingEvidence(runID, candidate, "passed", "", lineages...); response.Code != http.StatusCreated {
-		harness.t.Fatalf("finding evidence = HTTP %d: %s", response.Code, response.Body.String())
+	if harness.cleared == nil {
+		harness.cleared = map[string]map[string]bool{}
+	}
+	if harness.cleared[candidate] == nil {
+		harness.cleared[candidate] = map[string]bool{}
+	}
+	for _, lineage := range lineages {
+		harness.cleared[candidate][lineage] = true
+	}
+	store := harness.store.graphs
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	for _, graph := range store.graphs {
+		graph.obligation = nil
 	}
 }
 
-// resolveFindings records a person's passed evidence on candidate for every finding obligation of runID's graph still
-// open there: the step #1025 adds before a reviewed candidate with earlier findings is published. It requires one.
+// decideAsChronwarden is the test decider (#1087). A finding raised on the candidate always blocks: Chronwarden admits a
+// clearance only for a carried lineage. A carried lineage is cleared only on a candidate clearFindings cleared it for.
+func (harness *graphHarness) decideAsChronwarden(_ context.Context, review chronwarden.Review) (chronwarden.Decision, error) {
+	decision := chronwarden.Decision{Status: "accepted", Verdict: "approve"}
+	for _, finding := range review.Findings {
+		decision.Blocking = append(decision.Blocking, finding.ID)
+	}
+	for _, finding := range review.Carried {
+		if harness.cleared[review.Head][finding.ID] {
+			decision.Records = append(decision.Records, clearedRecord(finding.ID))
+			continue
+		}
+		decision.Blocking = append(decision.Blocking, finding.ID)
+	}
+	if len(decision.Blocking) > 0 {
+		decision.Verdict = "request-changes"
+	}
+	return decision, nil
+}
+
+// clearedRecord is the cleared-obligation record a Chronwarden decision gives for lineage (#1087).
+func clearedRecord(lineage string) chronwarden.Record {
+	return chronwarden.Record{Key: "cleared-obligation", Fields: []string{lineage, lineage, "independent-test", "test-check", "h"}}
+}
+
+// resolveFindings clears, by a Chronwarden decision on candidate, every finding obligation of runID's graph. It requires one.
 func (harness *graphHarness) resolveFindings(runID, candidate string) {
 	harness.t.Helper()
 	run, _ := harness.store.get(runID)
 	harness.store.graphs.mu.Lock()
-	open := harness.store.graphs.graphs[run.GraphID].openObligations(run.Evidence, candidate)
+	open := harness.store.graphs.graphs[run.GraphID].obligationLineages()
 	harness.store.graphs.mu.Unlock()
 	if len(open) == 0 {
 		harness.t.Fatalf("no finding obligation is open on %s", candidate)
 	}
-	harness.evidenceFindings(runID, candidate, open...)
+	harness.clearFindings(candidate, open...)
 }
 
 // grantDelegation gives delegate a delivery delegation, with merge, over the harness repository.
@@ -125,9 +165,9 @@ func TestOmittedFindingStillBlocksPublicationOfTheNewHead(t *testing.T) {
 	}
 }
 
-// #1025: only a person's passed evidence on the exact candidate, citing the finding and not contradicted by failed
-// evidence, resolves it; the resolution survives a restart.
-func TestFindingEvidenceOnTheExactCandidateClearsTheObligation(t *testing.T) {
+// #1025, #1087: finding evidence on the exact candidate is recorded and cites only real obligations, but it clears nothing;
+// only a Chronwarden decision clears an obligation, and that resolution survives a restart.
+func TestFindingEvidenceDoesNotClearAnObligationButTheDecisionDoes(t *testing.T) {
 	harness, runID, lineage := obligationGraph(t)
 	harness.grantDelegation()
 	refusals := []struct {
@@ -148,23 +188,16 @@ func TestFindingEvidenceOnTheExactCandidateClearsTheObligation(t *testing.T) {
 				strings.TrimSpace(refusal.response.Body.String()), refusal.want)
 		}
 	}
-	if response := harness.findingEvidence(runID, commit(5), "failed", "", lineage); response.Code != http.StatusCreated {
-		t.Fatalf("failed finding evidence = HTTP %d: %s", response.Code, response.Body.String())
+	if response := harness.findingEvidence(runID, commit(5), "passed", "", lineage); response.Code != http.StatusCreated {
+		t.Fatalf("passed finding evidence = HTTP %d: %s", response.Code, response.Body.String())
 	}
-	harness.evidenceFindings(runID, commit(5), lineage)
-	harness.restart()
 	if integrate := harness.unit("integrate"); integrate.State != unitBlocked || !strings.Contains(integrate.Reason, lineage) {
-		t.Fatalf("passed evidence beside failed evidence for the same finding cleared it: %s %q", integrate.State, integrate.Reason)
+		t.Fatalf("a person's passed finding evidence cleared the obligation: %s %q", integrate.State, integrate.Reason)
 	}
-	correction, _ := json.Marshal(map[string]any{"kind": "finding", "commit_sha": commit(5), "result": "passed",
-		"summary": "Re-ran it; the earlier failure was a stale build.", "findings": []string{lineage}, "supersedes": 0,
-		"reason": "The failed check ran against a stale build."})
-	if response := harness.call(http.MethodPost, "/api/v1/agent-runs/"+runID+"/evidence", string(correction)); response.Code != http.StatusCreated {
-		t.Fatalf("correct the failed evidence = HTTP %d: %s", response.Code, response.Body.String())
-	}
+	harness.clearFindings(commit(5), lineage)
 	harness.restart()
 	if integrate := harness.unit("integrate"); integrate.State != unitAwaitingPublication {
-		t.Fatalf("after passed evidence integrate is %s %q, want awaiting publication", integrate.State, integrate.Reason)
+		t.Fatalf("after the decision integrate is %s %q, want awaiting publication", integrate.State, integrate.Reason)
 	}
 	harness.authorizePublication(runID, commit(5))
 }
@@ -218,11 +251,11 @@ func TestFindingEvidenceRefusedWhenIntegrationRunIsReplacedAfterTheEarlyCheck(t 
 	}
 }
 
-// #1025: a resolution holds for the candidate it was observed on; the next head needs its own evidence for every
-// finding so far, including one raised on the head before it.
-func TestNextHeadNeedsItsOwnFindingEvidence(t *testing.T) {
+// #1025, #1087: a decision holds for the candidate it was taken on; the next head needs its own decision for every
+// obligation so far, including one raised on the head before it.
+func TestNextHeadNeedsItsOwnDecision(t *testing.T) {
 	harness, runID, lineage := obligationGraph(t)
-	harness.evidenceFindings(runID, commit(5), lineage)
+	harness.clearFindings(commit(5), lineage)
 	graph := harness.graph()
 	if response := harness.call(http.MethodPost, "/api/v1/work-graphs/"+graph.ID+"/findings", `{"candidate_sha":"`+commit(5)+
 		`","title":"Totals are wrong","body":"The footer sums the wrong column."}`); response.Code != http.StatusOK {
@@ -230,7 +263,7 @@ func TestNextHeadNeedsItsOwnFindingEvidence(t *testing.T) {
 	}
 	operator := messagesOf(harness.graph(), messageFinding)[1].ID
 	harness.handOff(harness.claimUnit("api"), commit(3), "api")
-	next := harness.integrate(commit(6))
+	harness.integrate(commit(6))
 	harness.verdict(harness.claimUnit("check"), commit(6), acceptCandidate)
 	integrate := harness.unit("integrate")
 	if integrate.State != unitBlocked || !strings.Contains(integrate.Reason, lineage) || !strings.Contains(integrate.Reason, operator) {
@@ -239,7 +272,7 @@ func TestNextHeadNeedsItsOwnFindingEvidence(t *testing.T) {
 	if response := harness.findingEvidence(runID, commit(5), "passed", "", operator); response.Code != http.StatusConflict {
 		t.Fatalf("evidence on the replaced integration run = HTTP %d, want 409", response.Code)
 	}
-	harness.evidenceFindings(next.ID, commit(6), lineage, operator)
+	harness.clearFindings(commit(6), lineage, operator)
 	if integrate := harness.unit("integrate"); integrate.State != unitAwaitingPublication {
 		t.Fatalf("after evidence for both integrate is %s %q", integrate.State, integrate.Reason)
 	}
@@ -339,12 +372,12 @@ func TestRecoveryCarriesAnsweredButUnevidencedObligations(t *testing.T) {
 	harness.heartbeatWithFeatures(workerapi.FeatureAdmitCommit)
 	harness.handOff(harness.claimUnit("api"), commit(3), "api")
 	harness.verdict(harness.claimUnit("review-api"), commit(3), acceptCandidate)
-	integration := harness.integrate(commit(6))
+	harness.integrate(commit(6))
 	harness.verdict(harness.claimUnit("check"), commit(6), acceptCandidate)
 	if integrate := harness.unit("integrate"); integrate.State != unitBlocked || !strings.Contains(integrate.Reason, lineage) {
 		t.Fatalf("successor integrate is %s %q, want blocked on %s", integrate.State, integrate.Reason, lineage)
 	}
-	harness.evidenceFindings(integration.ID, commit(6), lineage)
+	harness.clearFindings(commit(6), lineage)
 	if integrate := harness.unit("integrate"); integrate.State != unitAwaitingPublication {
 		t.Fatalf("after evidence the successor integrate is %s %q", integrate.State, integrate.Reason)
 	}
@@ -391,15 +424,22 @@ func TestHeldAndWithdrawnFindingsRemainObligations(t *testing.T) {
 	graph.add(graphMessage{Type: messageFinding, From: zenchronSender, To: []string{"api"}})
 	graph.add(graphMessage{Type: messageFinding, From: "api", To: []string{"api"}})
 	want := []string{graph.Messages[0].ID, graph.Messages[1].ID}
-	if open := graph.openObligations(nil, commit(5)); !slices.Equal(open, want) {
-		t.Fatalf("open obligations = %v, want %v", open, want)
+	if lineages := graph.obligationLineages(); !slices.Equal(lineages, want) {
+		t.Fatalf("obligation lineages = %v, want %v", lineages, want)
 	}
-	evidence := []runEvidence{{Kind: evidenceFinding, CommitSHA: commit(5), Result: "passed", Findings: want}}
-	if open := graph.openObligations(evidence, commit(5)); len(open) != 0 {
-		t.Fatalf("evidence on the candidate left %v open", open)
+	for _, message := range graph.Messages[2:] {
+		if graph.obligationOrigin(message) != "" {
+			t.Fatalf("%s from %s is an obligation; Zenchron's own and upstream findings are not", message.ID, message.From)
+		}
 	}
-	if open := graph.openObligations(evidence, commit(6)); !slices.Equal(open, want) {
-		t.Fatalf("evidence on another candidate resolved obligations: open %v", open)
+	clearing := verdictOf(commit(5), want, chronwarden.Decision{Status: "accepted", Verdict: "approve",
+		Records: []chronwarden.Record{clearedRecord(want[0]), clearedRecord(want[1])}})
+	graph.obligation = clearing
+	if problem := graph.findingObligationProblem(commit(5)); problem != "" {
+		t.Fatalf("a decision on the candidate left obligations open: %s", problem)
+	}
+	if problem := graph.findingObligationProblem(commit(6)); !strings.Contains(problem, want[0]) {
+		t.Fatalf("a decision on another candidate cleared obligations: %q", problem)
 	}
 }
 
@@ -410,8 +450,8 @@ func TestObligationsAreDeduplicatedAndAnUnloadableGraphIsRefused(t *testing.T) {
 		{planUnit: planUnit{Key: "check", Kind: unitReview, DependsOn: []string{"api"}}}}}
 	graph.add(graphMessage{Type: messageFinding, From: "check", Lineage: "carried-1"})
 	graph.add(graphMessage{Type: messageFinding, From: "check", Lineage: "carried-1"})
-	if open := graph.openObligations(nil, commit(5)); !slices.Equal(open, []string{"carried-1"}) {
-		t.Fatalf("open obligations = %v, want carried-1 once", open)
+	if lineages := graph.obligationLineages(); !slices.Equal(lineages, []string{"carried-1"}) {
+		t.Fatalf("obligation lineages = %v, want carried-1 once", lineages)
 	}
 
 	store := newWorkGraphStore(&agentRunStore{items: map[string]agentRun{}}, nil, nil, nil)
@@ -440,13 +480,13 @@ func TestFailedFindingEvidenceStillLetsAPersonReturnTheCandidate(t *testing.T) {
 		t.Fatalf("returning the blocked candidate = HTTP %d: %s", response.Code, response.Body.String())
 	}
 	harness.handOff(harness.claimUnit("api"), commit(3), "api")
-	next := harness.integrate(commit(6))
+	harness.integrate(commit(6))
 	harness.verdict(harness.claimUnit("check"), commit(6), acceptCandidate)
 	operator := messagesOf(harness.graph(), messageFinding)[1].ID
 	if integrate := harness.unit("integrate"); integrate.State != unitBlocked || !strings.Contains(integrate.Reason, lineage) {
 		t.Fatalf("remediated head integrate is %s %q, want blocked on %s", integrate.State, integrate.Reason, lineage)
 	}
-	harness.evidenceFindings(next.ID, commit(6), lineage, operator)
+	harness.clearFindings(commit(6), lineage, operator)
 	if integrate := harness.unit("integrate"); integrate.State != unitAwaitingPublication {
 		t.Fatalf("after remediation and evidence integrate is %s %q", integrate.State, integrate.Reason)
 	}
@@ -465,9 +505,9 @@ func TestDelegateMayApproveARecoveryWhoseObligationsWereResolved(t *testing.T) {
 	harness.verdict(harness.claimUnit("check"), commit(4), blockAPI)
 	lineage := messagesOf(harness.graph(), messageFinding)[0].ID
 	harness.handOff(harness.claimUnit("api"), commit(2), "api")
-	integration := harness.integrate(commit(5))
+	harness.integrate(commit(5))
 	harness.verdict(harness.claimUnit("check"), commit(5), acceptCandidate)
-	harness.evidenceFindings(integration.ID, commit(5), lineage)
+	harness.clearFindings(commit(5), lineage)
 	harness.cancelGraph(first.ID)
 	proposal, _ := harness.recoveryPlan(first.ID)
 	plan, response := harness.proposeRecovery(proposal)
