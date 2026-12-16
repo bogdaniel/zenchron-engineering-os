@@ -134,6 +134,11 @@ func TestScorecardShapeFailsClosed(t *testing.T) {
 		"a measured run without its echo":  strings.Replace(measured, "label-commitment 439e930bfe82af30e76a26e054864e4b4b7700308aa1e8eba6a60966c673b75a\n", "", 1),
 		"a measured run with a bad commit": strings.Replace(measured, "439e930b", "ZZZZ930b", 1),
 		"another request id":               strings.Replace(normal, "request eval-normal-run", "request other", 1),
+		"no precision rate":                dropLine(normal, "rate precision "),
+		"no recall rate":                   dropLine(normal, "rate recall "),
+		"no all-subjects recall rate":      dropLine(normal, "rate recall-all-subjects "),
+		"no false-positive rate":           dropLine(normal, "rate false-positive-rate "),
+		"no all-subjects false-positive":   dropLine(normal, "rate false-positive-rate-all-subjects "),
 	} {
 		if _, err := ParseScorecard([]byte(response), "eval-normal-run"); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -174,4 +179,15 @@ func TestEvaluationEncodeRefusesWhatTheCoreRefuses(t *testing.T) {
 			t.Errorf("%s: encoded", name)
 		}
 	}
+}
+
+// dropLine removes the one response line that starts with prefix.
+func dropLine(response, prefix string) string {
+	lines := strings.SplitAfter(response, "\n")
+	for index, line := range lines {
+		if strings.HasPrefix(line, prefix) {
+			return strings.Join(append(lines[:index:index], lines[index+1:]...), "")
+		}
+	}
+	return response
 }

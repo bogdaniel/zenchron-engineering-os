@@ -1,0 +1,46 @@
+chronwarden/1
+request sr-accept
+repository 123
+target main
+mode standalone
+pull-request 142
+head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+merge-base 9999999999999999999999999999999999999999
+tree cccccccccccccccccccccccccccccccccccccccc
+observed-repository 123
+observed-target main
+observed-head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observed-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+observed-merge-base 9999999999999999999999999999999999999999
+observed-tree cccccccccccccccccccccccccccccccccccccccc
+instruction-sha256 75c5820a4327fc30b03980539472d041976ef07754064c7226a4a3959d859b37
+review-result accept
+dimension correctness applicable covered
+dimension security applicable covered
+dimension architecture-ownership applicable covered
+dimension persistence applicable covered
+dimension concurrency applicable covered
+dimension lifecycle applicable covered
+dimension retries-recovery applicable covered
+dimension test-quality applicable covered
+dimension performance applicable covered
+dimension dependencies applicable covered
+dimension frontend-accessibility not-applicable covered
+dimension maintainability applicable covered
+dimension regressions applicable covered
+finding assumption-1
+title cloud deletion semantics
+detail The provider contract is outside the checked-in repository.
+file src/provider.rs
+line 42
+invariant External provider behavior is documented.
+trigger The provider changes its deletion contract.
+expected The old contract remains available.
+actual The provider behavior cannot be independently checked here.
+impact A caller may lose data.
+severity high
+classification external-assumption
+blocker-scope unrelated-debt
+end-finding
+end

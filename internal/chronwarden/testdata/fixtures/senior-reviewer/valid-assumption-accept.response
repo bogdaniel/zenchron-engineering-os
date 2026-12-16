@@ -1,0 +1,20 @@
+chronwarden/1
+request sr-accept
+status accepted
+review-result accept
+instruction-sha256 75c5820a4327fc30b03980539472d041976ef07754064c7226a4a3959d859b37
+finding assumption-1
+title cloud deletion semantics
+detail The provider contract is outside the checked-in repository.
+file src/provider.rs
+line 42
+invariant External provider behavior is documented.
+trigger The provider changes its deletion contract.
+expected The old contract remains available.
+actual The provider behavior cannot be independently checked here.
+impact A caller may lose data.
+severity high
+classification external-assumption
+blocker-scope unrelated-debt
+end-finding
+end

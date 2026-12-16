@@ -167,6 +167,9 @@ func TestPlanRefusesAnAnswerThatContradictsTheRequest(t *testing.T) {
 			r.Missing[1] = "independent-test"
 		}},
 		{"an invocation with another contract", "pending-both-roles", func(_ *Plan, r *PlanResult) { r.Pending[0].Contract = "cr-v2" }},
+		{"an invocation for another subject", "pending-both-roles", func(_ *Plan, r *PlanResult) {
+			r.Pending[0].Subject = strings.Replace(r.Pending[0].Subject, strings.Repeat("a", 40), strings.Repeat("d", 40), 1)
+		}},
 		{"an invocation with another material", "pending-both-roles", func(_ *Plan, r *PlanResult) { r.Pending[0].Material = "mat-2" }},
 		{"an invocation with another policy revision", "pending-both-roles", func(_ *Plan, r *PlanResult) { r.Pending[1].PolicyRevision = "rev-8" }},
 		{"a role dropped from the owed list", "pending-both-roles", func(_ *Plan, r *PlanResult) {
