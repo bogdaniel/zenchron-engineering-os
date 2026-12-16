@@ -162,12 +162,14 @@ type agentRunStore struct {
 	eventDir                        string
 	events                          map[string][]agentRunEvent
 	independentExecutionReceiptPath string
-	independentExecutionReceipts    map[string]admittedExecutionReceipt
-	frozenExecutionExpectations     map[string]frozenExecutionExpectation
-	pendingExecutionExpectations    map[string]pendingExecutionExpectation
-	capturedExecutionArtifacts      map[string]capturedExecutionArtifact
-	registry                        *workerRegistry
-	agents                          *agentProfileStore
+	// oracles holds the independently finalized test artifacts protected execution runs (#1040).
+	oracles                      *oracleStore
+	independentExecutionReceipts map[string]admittedExecutionReceipt
+	frozenExecutionExpectations  map[string]frozenExecutionExpectation
+	pendingExecutionExpectations map[string]pendingExecutionExpectation
+	capturedExecutionArtifacts   map[string]capturedExecutionArtifact
+	registry                     *workerRegistry
+	agents                       *agentProfileStore
 	// webhookSecret authenticates GitHub deliveries; empty disables the webhook endpoint.
 	webhookSecret []byte
 	deliveries    *webhookDeliveries
@@ -273,6 +275,7 @@ func newAgentRunStore(registry *workerRegistry, agents *agentProfileStore) *agen
 		frozenExecutionExpectations:  make(map[string]frozenExecutionExpectation),
 		pendingExecutionExpectations: make(map[string]pendingExecutionExpectation),
 		capturedExecutionArtifacts:   make(map[string]capturedExecutionArtifact),
+		oracles:                      newOracleStore(),
 		registry:                     registry, agents: agents,
 		webhookSecret: secret, deliveries: &webhookDeliveries{}}
 }
@@ -292,6 +295,10 @@ func openAgentRunStore(path string, registry *workerRegistry, agents *agentProfi
 	}
 	if err := store.openIndependentExecutionReceipts(); err != nil {
 		return nil, err
+	}
+	var oracleErr error
+	if store.oracles, oracleErr = openOracleStore(path + ".oracles"); oracleErr != nil {
+		return nil, oracleErr
 	}
 	var err error
 	if store.deliveries, err = openWebhookDeliveries(path + ".deliveries"); err != nil {
