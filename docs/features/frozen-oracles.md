@@ -21,6 +21,7 @@ sequenceDiagram
     Admin->>API: POST /api/v1/oracles/{id}/finalize
     API->>API: enforced policy + administrator + user is not the author
     API->>Store: state finalized, finalized_by, finalized_at (content and digest untouched)
+    API-->>Store: refused authoring, finalizing or self-finalizing: denial record (operation, actor, subject, rule) before the 403
     Admin->>API: POST /api/v1/oracles/{id}/disposition (disposition, reason, promoted_to for a promotion)
     API->>API: enforced policy + administrator + user is not the author + oracle finalized + not already promoted
     API->>Store: append to dispositions (history kept; content and digest untouched)
@@ -55,14 +56,29 @@ sequenceDiagram
 - Startup re-derives every digest and refuses a record that was altered, finalized by its author, or has an invalid
   parent.
 
+- **Denial records (#1040).** Every refusal of the oracle authority that is an authorization decision is recorded in
+  `agent-runs.json.oracles` before the caller sees the 403: `oracle.create` without an identified user
+  (`identified-user`) or outside the repository access (`repository-access`), and `oracle.finalize` by a non-administrator
+  (`enforced-administrator`) or by the author (`independent-finalizer`). A record holds a sequence number, the time, the
+  operation, the actor, the subject (oracle ID, a prefix of its digest) and the rule. Validation failures (400, 409) are not
+  denials. The log is append-only, verified at startup (sequences 1..n, every field set) and bounded at 10,000 records
+  (`ponytail:`); when the write fails the request is still refused but answered 500, so a failed record is never silent.
+  Denials of the execution claim and of worker uploads are outstanding.
+- **Artifact workspace (#1040, worker).** `artifactWorkspace` (cmd/zenchron-worker/run_isolation.go) is the sandbox of a
+  test or refutation agent: it writes only its artifact directory and that directory's `.tmp`; the candidate checkout and
+  its Git metadata are readable but not writable; protected locations are neither readable nor writable. Overlapping
+  layouts are refused before anything runs. The constructor and its Seatbelt tests exist; no run kind uses it yet, so the
+  test or refutation agent runtime is outstanding. Seatbelt enforces it on macOS only: elsewhere verification is unconfined
+  (#815), so the workspace is not isolation there.
+
 ## Limits and compatibility
 
 - The oracles share one state file next to the run store (`agent-runs.json.oracles`). It is new and optional: an older
   binary never opens it, so a mixed-version or rolled-back control plane simply cannot use oracles and loses nothing
   already stored. Nothing deletes an oracle. The field is omitted until a decision exists, so state written before it loads
-  unchanged; an older binary rejects unknown state fields and refuses to start while a disposition exists, so rolling back across one needs the file restored, never a silent loss of the history.
+  unchanged; an older binary rejects unknown state fields and refuses to start while a disposition exists, so rolling back across one needs the file restored, never a silent loss of the history. The denial log (`denials`) follows the same rule: it is omitted until a refusal exists, and an older binary refuses to start while it does.
 - Outstanding: importing a promoted oracle as a test-only patch into the pull request or a linked regression pull request
-  (needs the publication owner and branch authority), the artifact-workspace denials, and the Reviews display.
+  (needs the publication owner and branch authority), the artifact-workspace runtime wiring, the execution-claim and upload denials, and the Reviews display.
 - ponytail: one state file (about 700 oracles at the size cap); move the bytes to content-addressed files beyond that.
 - Which oracle a finding requires is the obligation owner's decision (#1087, held); this store only guarantees that the
   oracle it names is independent and immutable.
