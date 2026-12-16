@@ -81,6 +81,19 @@ test('delivery report shows a mixed host and VM verification', async ({ page }) 
     + ' · host: lint, unit · VM: journey');
 });
 
+// #1024: an integrate run's row states its risk domains and the mutation guard outcome for its candidate.
+test('delivery report shows the risk domains and mutation guard of a run', async ({ page }) => {
+  const report = await openReport(page, { attempts_with_phases: 0, unknown: ['attempt_phase_seconds'] }, [{
+    key: 'integrate', kind: 'integrate', agent_name: '', state: 'completed', run_ids: ['77'.repeat(16)], attempts: 1,
+    providers: ['zenchron-merge'], executions: [{ run_id: '77'.repeat(16), updated_at: now, status: 'succeeded', attempts: 1,
+      verification: 'failed', candidate_commit: 'c'.repeat(40), risk_verification: { commit: 'c'.repeat(40), guard: 'survived',
+        reason: 'Verification passed with the if guard at internal/auth/session.go:42 inverted.',
+        domains: [{ name: 'security', path: 'internal/auth/session.go' }],
+        mutants: [{ file: 'internal/auth/session.go', line: 42, killed: false }] } }] }]);
+  await expect(report.locator('.objective-delivery-run')).toContainText('Risk: security · mutation guard survived 0 of 1 · '
+    + 'Verification passed with the if guard at internal/auth/session.go:42 inverted.');
+});
+
 // #54: a review reused for an identical integrated tree is counted apart from the review runs.
 test('delivery report counts a reused review separately from review runs', async ({ page }) => {
   const report = await openReport(page, { review_rounds: 1, reused_reviews: 1, attempts_with_phases: 0,

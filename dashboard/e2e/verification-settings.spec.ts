@@ -66,6 +66,24 @@ for (const viewport of [{ name: 'desktop', width: 1672, height: 941 }, { name: '
   });
 }
 
+// #1024: the mutation guard mode is saved with the policy's revision, audited, and survives reload.
+test('Live verification policy saves the mutation guard mode', async ({ page }) => {
+  const section = (await openSettings(page, 'live')).getByRole('region', { name: 'Execution and verification' });
+  const mode = section.getByRole('combobox', { name: 'Mutation guard' });
+  await expect(mode).toHaveValue('Off');
+  await mode.click();
+  await page.getByRole('option', { name: 'Required' }).click();
+  await section.getByRole('button', { name: 'Save verification policy' }).click();
+  await expect(section.getByRole('status')).toContainText('Verification policy saved');
+  expect((await readPolicy(page)).settings).toMatchObject({ mutation_guard: 'required' });
+  await page.reload();
+  const reloaded = (await openSettings(page, 'live')).getByRole('region', { name: 'Execution and verification' });
+  await expect(reloaded.getByRole('combobox', { name: 'Mutation guard' })).toHaveValue('Required');
+  await reloaded.getByText('Changes', { exact: true }).click();
+  await expect(reloaded.locator('.verification-settings-history')).toContainText('mutation guard required');
+  await reloaded.screenshot({ path: test.info().outputPath('mutation-guard.png') });
+});
+
 test('Mock verification policy never calls the control plane', async ({ page }) => {
   const calls: string[] = [];
   page.on('request', (request) => { if (request.url().includes('/api/v1/verification-settings')) calls.push(request.method()); });

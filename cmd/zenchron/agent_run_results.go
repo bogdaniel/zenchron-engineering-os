@@ -24,6 +24,7 @@ func validAgentRunResult(input workerapi.AgentRunResult) bool {
 		workerapi.ValidTerminationReason(input.TerminationReason) && workerapi.ValidVerification(input.Verification) &&
 		workerapi.ValidAttemptPhases(input.Phases) && len(input.Result) <= workerapi.MaxResultSize &&
 		(input.VerificationEnvironment == nil || input.VerificationEnvironment.Valid()) &&
+		(input.RiskVerification == nil || input.RiskVerification.Valid() && input.RiskVerification.Commit == input.CommitSHA) &&
 		(input.Usage == nil || input.Usage.ValidUsage())
 }
 
@@ -175,6 +176,9 @@ func (store *agentRunStore) applyResult(item *agentRun, workerID string, input w
 	}
 	if input.BaseCommit != "" {
 		item.BaseCommit = input.BaseCommit
+	}
+	if input.RiskVerification != nil {
+		item.RiskVerification = input.RiskVerification
 	}
 	if input.Diff != nil {
 		if err := store.writeDiff(item.ID, input.Attempts, *input.Diff); err != nil {
@@ -347,6 +351,8 @@ func (store *agentRunStore) publish(w http.ResponseWriter, r *http.Request) {
 			// #704: a WorkGraph candidate is publishable only after Zenchron itself verified the exact combined result.
 			return http.StatusConflict, "Zenchron verification of this candidate has not passed (" + cmp.Or(item.Verification, "not run") +
 				"); configure verify commands for the repository on its worker and integrate again"
+		case item.mutationGuardProblem(item.CommitSHA) != "":
+			return http.StatusConflict, item.mutationGuardProblem(item.CommitSHA)
 		case item.PullRequestURL != "" && item.Publication == publicationPublished && item.CommitSHA == input.CandidateSHA:
 			return http.StatusConflict, "this candidate already has a pull request"
 		case !store.publishable(item.Repository):

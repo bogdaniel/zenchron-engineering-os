@@ -471,6 +471,7 @@ func (store *workGraphStore) approvePlan(w http.ResponseWriter, r *http.Request)
 	store.runs.freezeVerificationPolicy(&policy, store.runs.productsOfRepositories())
 	graph.VerificationPreference, graph.VerificationPolicyReason, graph.VerificationPolicyRevision =
 		policy.VerificationPreference, policy.VerificationPolicyReason, policy.VerificationPolicyRevision
+	graph.VerificationMutationGuard = policy.VerificationMutationGuard
 	for _, unit := range plan.Units {
 		graph.Units = append(graph.Units, workUnit{planUnit: unit, AgentName: profiles[unit.AgentID].Name,
 			State: unitWaiting, RunIDs: []string{}})

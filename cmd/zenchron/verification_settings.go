@@ -36,10 +36,12 @@ type verificationSettings struct {
 	DefaultPreference string            `json:"default_preference"`
 	Repositories      map[string]string `json:"repositories,omitempty"`
 	// Products are product defaults between the organization default and repository overrides (#873).
-	Products  map[string]string            `json:"products,omitempty"`
-	UpdatedBy string                       `json:"updated_by,omitempty"`
-	UpdatedAt time.Time                    `json:"updated_at,omitzero"`
-	History   []verificationSettingsChange `json:"history,omitempty"`
+	Products map[string]string `json:"products,omitempty"`
+	// MutationGuard is off, advisory or required (#1024); empty, as in policies saved before it existed, is off.
+	MutationGuard string                       `json:"mutation_guard,omitempty"`
+	UpdatedBy     string                       `json:"updated_by,omitempty"`
+	UpdatedAt     time.Time                    `json:"updated_at,omitzero"`
+	History       []verificationSettingsChange `json:"history,omitempty"`
 }
 
 // verificationSettingsChange is one audited revision.
@@ -177,6 +179,9 @@ func (settings verificationSettings) problem() string {
 	if !settings.VMEnabled && settings.DefaultPreference == verificationVM {
 		return "the default cannot be isolated_vm while isolated VMs are disabled"
 	}
+	if settings.MutationGuard != "" && !workerapi.ValidMutationGuardMode(settings.MutationGuard) {
+		return "mutation_guard must be off, advisory or required"
+	}
 	if len(settings.Repositories) > 500 || len(settings.Products) > 500 {
 		return "at most 500 repository and 500 product preferences"
 	}
@@ -258,12 +263,17 @@ func (store *verificationSettingsStore) put(w http.ResponseWriter, r *http.Reque
 		DefaultPreference string            `json:"default_preference"`
 		Repositories      map[string]string `json:"repositories"`
 		Products          map[string]string `json:"products"`
+		// MutationGuard absent, as from a client older than the field, keeps the saved mode rather than relaxing it.
+		MutationGuard *string `json:"mutation_guard"`
 	}
 	if !decodeJSONBody(w, r, &input) {
 		return
 	}
 	next := verificationSettings{VMEnabled: input.VMEnabled, DefaultPreference: input.DefaultPreference,
 		Repositories: map[string]string{}, Products: map[string]string{}}
+	if input.MutationGuard != nil {
+		next.MutationGuard = *input.MutationGuard
+	}
 	for id, preference := range input.Products {
 		if preference != verificationInherit {
 			next.Products[id] = preference
@@ -289,10 +299,14 @@ func (store *verificationSettingsStore) put(w http.ResponseWriter, r *http.Reque
 			http.StatusConflict)
 		return
 	}
+	if input.MutationGuard == nil {
+		next.MutationGuard = store.settings.MutationGuard
+	}
 	by := cmp.Or(accessFor(r).user, localOperator)
 	next.Revision, next.UpdatedBy, next.UpdatedAt = store.settings.Revision+1, by, time.Now().UTC()
-	summary := fmt.Sprintf("VMs %s; default %s; %d product and %d repository preferences", map[bool]string{true: "enabled",
-		false: "disabled"}[next.VMEnabled], next.DefaultPreference, len(next.Products), len(next.Repositories))
+	summary := fmt.Sprintf("VMs %s; default %s; %d product and %d repository preferences; mutation guard %s",
+		map[bool]string{true: "enabled", false: "disabled"}[next.VMEnabled], next.DefaultPreference, len(next.Products),
+		len(next.Repositories), cmp.Or(next.MutationGuard, workerapi.MutationGuardOff))
 	next.History = append(slices.Clone(store.settings.History),
 		verificationSettingsChange{Revision: next.Revision, By: by, At: next.UpdatedAt, Summary: summary})
 	if len(next.History) > maxVerificationHistory {
@@ -326,6 +340,7 @@ func (store *agentRunStore) freezeVerificationPolicy(item *agentRun, productsOf 
 	item.VerificationPreference, item.VerificationPolicyReason = settings.effective(item.ProjectID,
 		productsOf[item.ProjectID])
 	item.VerificationPolicyRevision = settings.Revision
+	item.VerificationMutationGuard = cmp.Or(settings.MutationGuard, workerapi.MutationGuardOff)
 }
 
 // productsOfRepositories maps repositories to their products, or nil in stores wired without products.

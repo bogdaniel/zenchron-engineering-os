@@ -281,6 +281,9 @@ type AgentRunCommand struct {
 	VerificationPreference string `json:"verification_preference,omitempty"`
 	// PublishOnly pushes the previously completed candidate without re-running its agent or integration.
 	PublishOnly bool `json:"publish_only,omitempty"`
+	// MutationGuard is the policy's frozen mutation guard mode for this run (#1024). An older control plane sends none,
+	// and the worker then reports no risk verification.
+	MutationGuard string `json:"mutation_guard,omitempty"`
 	// Merge makes this an integration run: the worker combines these local branches in order instead of
 	// starting a provider. Each branch must still point at the commit named here.
 	Merge []MergeInput `json:"merge,omitempty"`
@@ -357,6 +360,8 @@ type AgentRunResult struct {
 	VerificationEnvironment *VerificationEnvironment `json:"verification_environment,omitempty"`
 	// Phases is the measured wall time of the attempt's phases on the worker (#276).
 	Phases []AttemptPhase `json:"phases,omitempty"`
+	// RiskVerification is the candidate's risk classification and mutation guard outcome, when the command asked (#1024).
+	RiskVerification *RiskVerification `json:"risk_verification,omitempty"`
 }
 
 type AgentRunEvent struct {

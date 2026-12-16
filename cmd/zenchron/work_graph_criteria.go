@@ -57,7 +57,12 @@ func criteriaEvidence(graph workGraph, runs map[string]agentRun) []reportCriteri
 			common = append(common, reportEvidence{Kind: evidenceProviderReported, Result: "reported", Source: "handoff of run " + run.ID})
 		}
 		if started && commit != "" && run.CommitSHA == commit && (run.Verification == "passed" || run.Verification == "failed") {
-			common = append(common, reportEvidence{Kind: evidenceZenchronVerified, Result: run.Verification, Source: "run " + run.ID})
+			result := run.Verification
+			// #1024: without the required mutation guard's evidence for this commit, passed is only claimed.
+			if result == "passed" && run.mutationGuardProblem(commit) != "" {
+				result = "unverified"
+			}
+			common = append(common, reportEvidence{Kind: evidenceZenchronVerified, Result: result, Source: "run " + run.ID})
 		}
 		common = append(common, reviewsOf(graph, unit, commit, runs)...)
 		if unit.Kind == unitReview && started && unit.Verdict != "" {

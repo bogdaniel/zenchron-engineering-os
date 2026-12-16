@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -110,12 +111,17 @@ type agentRun struct {
 	// VerificationPreference is the verification policy's request for this run, frozen when the run is created (at
 	// its first claim for runs queued before that rule) with the policy revision and the reason, so later policy
 	// changes never alter work already queued (#873).
-	VerificationPreference     string    `json:"verification_preference,omitempty"`
-	VerificationPolicyRevision int       `json:"verification_policy_revision,omitempty"`
-	VerificationPolicyReason   string    `json:"verification_policy_reason,omitempty"`
-	CreatedAt                  time.Time `json:"created_at"`
-	UpdatedAt                  time.Time `json:"updated_at"`
-	LeaseUntil                 time.Time `json:"-"`
+	VerificationPreference     string `json:"verification_preference,omitempty"`
+	VerificationPolicyRevision int    `json:"verification_policy_revision,omitempty"`
+	VerificationPolicyReason   string `json:"verification_policy_reason,omitempty"`
+	// VerificationMutationGuard is the policy's mutation guard mode, frozen with the preference (#1024).
+	VerificationMutationGuard string `json:"verification_mutation_guard,omitempty"`
+	// RiskVerification is the latest risk classification and mutation guard outcome a worker reported, for the commit
+	// it names (#1024).
+	RiskVerification *workerapi.RiskVerification `json:"risk_verification,omitempty"`
+	CreatedAt        time.Time                   `json:"created_at"`
+	UpdatedAt        time.Time                   `json:"updated_at"`
+	LeaseUntil       time.Time                   `json:"-"`
 	// Publishing is set between a pushed result and GitHub's answer about the pull request. It is not
 	// persisted: after a restart an unanswered publication is a failed one that can be retried.
 	Publishing     bool              `json:"-"`
@@ -343,7 +349,7 @@ func validStoredAgentRun(item agentRun) bool {
 		item.IssueNumber >= 0 && (item.BatchID == "" || validHexID(item.BatchID)) && len(item.IssueContext) <= maxIssueContextSize && len(item.IssueTitle) <= 300 &&
 		workerapi.ValidTerminationReason(item.TerminationReason) && workerapi.ValidVerification(item.Verification) &&
 		(item.VerificationPreference == "" || validVerificationPreference(item.VerificationPreference, false)) &&
-		len(item.VerificationPolicyReason) <= 200 && item.VerificationPolicyRevision >= 0 &&
+		len(item.VerificationPolicyReason) <= 200 && item.VerificationPolicyRevision >= 0 && item.validRiskVerification() &&
 		len(item.AttemptLog) <= maxAgentRunAttempts+1+maxInfrastructureInterruptions && validPublication(item.Publication) &&
 		validRunObservations(item.Checks, item.GitHubReviews) && len(item.CreatedBy) <= 100 &&
 		validPendingReviewComments(item.PendingReviewComments) && validReviewCommentEvents(item.ReviewCommentEvents) &&
@@ -626,6 +632,7 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 		PublishPullRequest: selected.PublishOnly, Merge: selected.Merge, BuildOn: selected.BuildOn,
 		PublishCommit: store.publicationCommit(selected), PublishBranch: publishBranch(selected),
 		VerificationPreference: selected.VerificationPreference,
+		MutationGuard:          cmp.Or(selected.VerificationMutationGuard, workerapi.MutationGuardOff),
 		PublishOnly:            selected.PublishOnly,
 		Profile: workerapi.AgentProfile{Provider: profile.Provider, Model: profile.Model,
 			SystemPrompt: profile.SystemPrompt + instructionText(profile.InstructionSnapshots), GoalPrompt: profile.GoalPrompt, Tools: profile.Tools,
