@@ -313,6 +313,7 @@ func (registry *workerRegistry) answerPublishedReview(
 ) {
 	result := reviewPublicationResult{Status: "submitted", HeadSHA: review.head, PublishedAs: publishedAs,
 		PublishedBy: gitHubActionActor{review.binding.role, actor}, ApprovalRequirement: review.approvalRequirement}
+	writeReceipt := run == nil
 	if run != nil {
 		// #232: approval text is recorded on the run, never as a change request. #68 D1: the published ids are
 		// remembered in the same update as the recorded comment; when recording fails, the echo or a sync still brings
@@ -329,9 +330,13 @@ func (registry *workerRegistry) answerPublishedReview(
 			result.AgentRunQueued = updated.Status == "queued"
 		} else if status != http.StatusNotFound {
 			result.FeedbackSyncError = message
+		} else {
+			writeReceipt = true
 		}
 	}
-	registry.auditOrLog(review.audit)
+	if writeReceipt || result.AgentRunLinked {
+		registry.auditOrLog(review.audit)
+	}
 	writeJSON(w, http.StatusOK, result)
 }
 
