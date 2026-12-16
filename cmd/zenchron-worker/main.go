@@ -115,6 +115,7 @@ func run() error {
 		return fmt.Errorf("locate the worker binary for the process guard: %w", err)
 	}
 	runner.guard = []string{self, "guard"}
+	runner.independentExecution = os.Getenv("ZENCHRON_WORKER_INDEPENDENT_EXECUTION") == "true"
 	concurrency, err := loadRunConcurrency()
 	if err != nil {
 		return err
@@ -170,7 +171,7 @@ func run() error {
 			}
 			heartbeat := workerapi.Heartbeat{Name: name, Projects: wireProjects(projects, config), Providers: providers,
 				ProtocolVersion: workerapi.ProtocolVersion, ReleaseRevision: os.Getenv("ZENCHRON_RELEASE_REVISION"),
-				Features:     []string{workerapi.FeatureAdmitCommit, workerapi.FeaturePublishBranch},
+				Features:     workerFeatures(runner.independentExecution),
 				CloneResults: cloneResults, DeletionResults: deletionResults}
 			reply, err := sendHeartbeat(ctx, runner.client, baseURL, workerID, heartbeat)
 			if err != nil {
@@ -186,6 +187,9 @@ func run() error {
 				if providersReady {
 					if err := runner.dispatch(ctx, projects); err != nil {
 						log.Printf("worker command failed: %v", err)
+					}
+					if err := runner.dispatchIndependentExecution(ctx, projects); err != nil {
+						log.Printf("independent execution claim failed: %v", err)
 					}
 				}
 			}
@@ -216,6 +220,16 @@ func detectProvidersAsync(ctx context.Context, providers map[string]*cliProvider
 		proofs.Wait()
 	}()
 	return detectedDone, provedDone
+}
+
+// workerFeatures lists the additive command fields this worker honors. Independent execution is advertised only when the
+// operator enabled it.
+func workerFeatures(independentExecution bool) []string {
+	features := []string{workerapi.FeatureAdmitCommit, workerapi.FeaturePublishBranch}
+	if independentExecution {
+		features = append(features, workerapi.FeatureIndependentExecution)
+	}
+	return features
 }
 
 const (

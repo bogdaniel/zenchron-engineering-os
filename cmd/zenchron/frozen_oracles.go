@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"path"
 	"regexp"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 	"unicode"
@@ -105,7 +103,7 @@ func validOracleInput(input oracleDraftInput) bool {
 	seen := make(map[string]bool, len(input.Tests))
 	for _, name := range input.Tests {
 		// A required test the file does not define would never be discovered and could never pass.
-		if !goTestName.MatchString(name) || seen[name] || !bytes.Contains(input.Content, []byte("func "+name+"(")) {
+		if !workerapi.ValidTestName(name) || seen[name] || !bytes.Contains(input.Content, []byte("func "+name+"(")) {
 			return false
 		}
 		seen[name] = true
@@ -115,13 +113,7 @@ func validOracleInput(input oracleDraftInput) bool {
 
 // validOraclePath accepts only a clean repository-relative Go test file path that cannot reach Git metadata.
 func validOraclePath(value string) bool {
-	if !validExecutionText(value, maxOraclePathBytes) || !utf8.ValidString(value) || strings.ContainsRune(value, '\\') ||
-		path.IsAbs(value) || path.Clean(value) != value || !strings.HasSuffix(value, "_test.go") {
-		return false
-	}
-	return !slices.ContainsFunc(strings.Split(value, "/"), func(part string) bool {
-		return part == "" || part == "." || part == ".." || strings.EqualFold(part, ".git")
-	})
+	return validExecutionText(value, maxOraclePathBytes) && utf8.ValidString(value) && workerapi.SafeOraclePath(value)
 }
 
 // validOracleText is free text with newlines and tabs but no other control character.

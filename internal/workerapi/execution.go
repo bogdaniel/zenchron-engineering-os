@@ -8,6 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
+	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -16,6 +19,41 @@ const ExecutionClaimPath = "/api/v1/workers/%s/executions/claim"
 
 // ExecutionOracleDigestDomain tags the oracle digest so it can never equal another kind of digest.
 const ExecutionOracleDigestDomain = "zenchron/frozen-oracle/1\n"
+
+// MaxExecutionOutputBytes is the most raw output a worker uploads. It is base64 inside a JSON body of at most
+// MaxJSONRequestBodySize bytes, so 700 KiB (about 934 KiB encoded) is the largest that always fits.
+const MaxExecutionOutputBytes = 700 << 10
+
+var goTestName = regexp.MustCompile(`^Test([A-Z0-9_][A-Za-z0-9_]*)?$`)
+
+// ValidTestName reports whether the name is a Go test function name: Test, optionally followed by something that does
+// not start with a lowercase letter. The worker builds its -run pattern from these, so nothing else reaches it.
+func ValidTestName(name string) bool { return goTestName.MatchString(name) }
+
+// SafeOraclePath accepts only a clean repository-relative Go test file path that cannot reach Git metadata or leave
+// the checkout. The host checks it when the oracle is authored; the worker checks it again before writing the file.
+func SafeOraclePath(value string) bool {
+	if value == "" || strings.ContainsRune(value, '\\') || path.IsAbs(value) || path.Clean(value) != value ||
+		!strings.HasSuffix(value, "_test.go") {
+		return false
+	}
+	return !slices.ContainsFunc(strings.Split(value, "/"), func(part string) bool {
+		return part == "" || part == "." || part == ".." || strings.EqualFold(part, ".git")
+	})
+}
+
+// NotTestedOutput is the test event stream a worker reports when it declines to run an oracle: every required test
+// skipped. It is a claim that nothing was executed, never evidence that anything passed.
+func NotTestedOutput(tests []string) []byte {
+	var out bytes.Buffer
+	events := json.NewEncoder(&out)
+	for _, test := range tests {
+		_ = events.Encode(map[string]string{"Action": "run", "Package": "zenchron.not-tested", "Test": test})
+		_ = events.Encode(map[string]string{"Action": "skip", "Package": "zenchron.not-tested", "Test": test})
+	}
+	_ = events.Encode(map[string]string{"Action": "skip", "Package": "zenchron.not-tested"})
+	return out.Bytes()
+}
 
 // ExecutionOracle is every field that defines a frozen oracle. Its digest is computed by the host when the oracle is
 // authored and by the worker before it runs the bytes, from this one encoding.
