@@ -77,12 +77,12 @@ func (harness *productionHarness) heartbeatWith(workerID, token string, features
 }
 
 func (harness *productionHarness) claim(workerID, token string) *httptest.ResponseRecorder {
-	return harness.worker(http.MethodPost, "/api/v1/workers/"+workerID+"/executions/claim", token, "{}")
+	return harness.worker(http.MethodPost, fmt.Sprintf(workerapi.ExecutionClaimPath, workerID), token, "{}")
 }
 
 func (harness *productionHarness) upload(workerID, token, receiptID string, body workerapi.ExecutionOutput) *httptest.ResponseRecorder {
 	encoded, _ := json.Marshal(body)
-	return harness.worker(http.MethodPost, fmt.Sprintf("/api/v1/workers/%s/executions/%s/output", workerID, receiptID), token, string(encoded))
+	return harness.worker(http.MethodPost, fmt.Sprintf(workerapi.ExecutionOutputPath, workerID, receiptID), token, string(encoded))
 }
 
 func (harness *productionHarness) dispatch(oracleID string) *httptest.ResponseRecorder {

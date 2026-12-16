@@ -311,7 +311,7 @@ func (runner *agentRunner) uploadExecution(ctx context.Context, receiptID string
 		return fmt.Errorf("encode the execution output: %w", err)
 	}
 	endpoint := *runner.baseURL
-	endpoint.Path = strings.TrimRight(endpoint.Path, "/") + fmt.Sprintf("/api/v1/workers/%s/executions/%s/output", runner.workerID, receiptID)
+	endpoint.Path = strings.TrimRight(endpoint.Path, "/") + fmt.Sprintf(workerapi.ExecutionOutputPath, runner.workerID, receiptID)
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("create the execution upload: %w", err)

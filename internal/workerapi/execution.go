@@ -17,6 +17,11 @@ import (
 // ExecutionClaimPath is where a registered worker asks for one independent execution it may run.
 const ExecutionClaimPath = "/api/v1/workers/%s/executions/claim"
 
+// ExecutionOutputPath is where the worker that claimed an execution uploads its output, given the worker and receipt ids.
+// The worker builds its request from this and the host's production tests drive the real router through it, so the two
+// cannot drift apart.
+const ExecutionOutputPath = "/api/v1/workers/%s/executions/%s/output"
+
 // ExecutionOracleDigestDomain tags the oracle digest so it can never equal another kind of digest.
 const ExecutionOracleDigestDomain = "zenchron/frozen-oracle/1\n"
 
