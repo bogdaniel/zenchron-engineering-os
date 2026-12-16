@@ -148,6 +148,7 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 	graph := harness.graph()
 	const privateDetails = "creator-only objective details"
 	const privateGuidance = "creator-only workflow guidance"
+	const privateTitle = "creator-only objective title"
 	policy := &accessFile{Users: map[string][]string{"bob": {graph.Repository}}}
 	graphs.objectives.mu.Lock()
 	item := graphs.objectives.items[graph.ObjectiveID]
@@ -156,6 +157,7 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 	graphs.objectives.items[graph.ObjectiveID] = item
 	graphs.objectives.mu.Unlock()
 	graphs.mu.Lock()
+	graphs.graphs[current].ObjectiveTitle = privateTitle
 	plan := &graphs.plans[graph.ObjectiveID][graph.PlanRevision-1]
 	plan.RequirementContext = privateDetails
 	plan.ProductContext = privateDetails
@@ -205,14 +207,15 @@ func TestLessonsFailClosedForAnonymousPlanUnderAccessPolicy(t *testing.T) {
 	if context := reviewer(true); !strings.Contains(context, "review_findings") {
 		t.Fatalf("a proposer who may see the objective lost its lesson under the policy:\n%s", context)
 	}
-	if context := reviewer(true); !strings.Contains(context, privateDetails) {
+	if context := reviewer(true); !strings.Contains(context, privateDetails) || !strings.Contains(context, privateTitle) {
 		t.Fatalf("an authorized creator lost objective details:\n%s", context)
 	}
 	if context := planning(true); !strings.Contains(context, privateGuidance) {
 		t.Fatalf("an authorized creator lost workflow guidance:\n%s", context)
 	}
 	policy.Users["bob"] = nil
-	if context := reviewer(true); strings.Contains(context, privateDetails) || strings.Contains(context, "review_findings") {
+	if context := reviewer(true); strings.Contains(context, privateDetails) || strings.Contains(context, privateTitle) ||
+		strings.Contains(context, "review_findings") {
 		t.Fatalf("revoked proposer retained private objective context or lessons:\n%s", context)
 	}
 	if context := planning(true); strings.Contains(context, privateDetails) || strings.Contains(context, privateGuidance) ||

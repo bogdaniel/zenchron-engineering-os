@@ -91,8 +91,12 @@ func (store *workGraphStore) runContext(run agentRun, access requestAccess) (str
 		}
 	}
 	canReadPlan := !access.enforced || proposer != nil
+	objectiveTitle := "restricted"
+	if canReadPlan {
+		objectiveTitle = graph.ObjectiveTitle
+	}
 	assignment := fmt.Sprintf("\n\nYou execute one responsibility (%q) of a larger objective that Zenchron coordinates "+
-		"across several agents. Stay inside this responsibility.\n\nObjective: %s\n", unit.Key, graph.ObjectiveTitle)
+		"across several agents. Stay inside this responsibility.\n\nObjective: %s\n", unit.Key, objectiveTitle)
 	if objective.Description != "" && !policy.withholds(contextObjectiveDescription) && canReadPlan {
 		assignment += objective.Description + "\n"
 	}
