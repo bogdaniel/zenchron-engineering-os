@@ -299,6 +299,20 @@ func TestReviewPublicationRefusesOperatorAuthoredPullRequestWithoutRun(t *testin
 	}
 }
 
+func TestReviewPublicationRefusesUnlinkedAuthorApproval(t *testing.T) {
+	engineering, review := newEngineering(), newReviewApp()
+	review.author = "maya"
+	registry := reviewIdentityRegistry(t, engineering, review)
+
+	response := publishReview(t, registry, "maya", "APPROVE")
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "authored this candidate") {
+		t.Fatalf("author approval = %d %s", response.Code, response.Body.String())
+	}
+	if len(review.reviews) != 0 {
+		t.Fatalf("author approval was published: %#v", review.reviews)
+	}
+}
+
 func TestGitHubActionAuditSerializesConcurrentAppends(t *testing.T) {
 	registry := &workerRegistry{actionAuditPath: filepath.Join(t.TempDir(), gitHubActionAuditFile)}
 	const count = 32
