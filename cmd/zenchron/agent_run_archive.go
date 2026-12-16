@@ -105,6 +105,8 @@ func settled(item agentRun, finishedGraphs, deliveredRuns map[string]bool, now t
 		return false
 	case item.GraphID != "" && item.MergeAudit != nil && !deliveredRuns[item.ID]:
 		return false
+	case item.MergeAudit != nil && !item.MergeAudit.allowsDelivery():
+		return false
 	case item.GraphID != "" && !finishedGraphs[item.GraphID]:
 		return false
 	}

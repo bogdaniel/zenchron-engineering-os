@@ -30,12 +30,14 @@ const (
 )
 
 type managedRuntime struct {
-	home            string
-	data            string
-	statusPath      string
-	repository      string
-	status          updater.Status
-	client          *http.Client
+	home       string
+	data       string
+	statusPath string
+	repository string
+	status     updater.Status
+	client     *http.Client
+	// newGitHub opens the GitHub client that verifies trusted main; tests point it at a fake API.
+	newGitHub       func() gitHubClient
 	supervisorToken string
 	api             *managedChild
 	worker          *managedChild
@@ -77,7 +79,7 @@ func runManaged() error {
 	}
 	runtime := &managedRuntime{home: home, data: dataDir,
 		statusPath: filepath.Join(dataDir, "system-update.json"), repository: repository,
-		client: &http.Client{Timeout: 10 * time.Second}}
+		client: &http.Client{Timeout: 10 * time.Second}, newGitHub: newGitHubClient}
 	token := make([]byte, 32)
 	if _, err := rand.Read(token); err != nil {
 		return fmt.Errorf("create supervisor API credential: %w", err)
@@ -237,7 +239,7 @@ func (runtime *managedRuntime) checkAndUpdate(ctx context.Context, current strin
 	if err := runtime.writeStatus(); err != nil {
 		return err
 	}
-	github := newGitHubClient()
+	github := runtime.newGitHub()
 	candidate, err := github.trustedMain(ctx, runtime.repository)
 	if err != nil {
 		return runtime.failUpdate("blocked", "Could not verify trusted main: "+err.Error())
@@ -251,6 +253,15 @@ func (runtime *managedRuntime) checkAndUpdate(ctx context.Context, current strin
 	if candidate.Commit == current {
 		runtime.status.State, runtime.status.Progress = "idle", "Running the latest trusted revision"
 		return runtime.writeStatus()
+	}
+	// An update check, including the operator's manual check signal, does not authorize the candidate's governance.
+	path, err := github.changedGovernancePath(ctx, runtime.repository, current, candidate.Commit)
+	if err != nil {
+		return runtime.failUpdate("blocked", "Could not rule out a governance change in the candidate: "+err.Error())
+	}
+	if path != "" {
+		return runtime.failUpdate("blocked", "The candidate changes governance ("+path+") and cannot authorize its own "+
+			"adoption; the previous trusted revision keeps running until a separately authorized policy path exists.")
 	}
 	runtime.status.State, runtime.status.Progress = "building", "Building control plane, worker and dashboard from the exact trusted source"
 	if err := runtime.writeStatus(); err != nil {
@@ -280,7 +291,7 @@ func (runtime *managedRuntime) checkAndUpdate(ctx context.Context, current strin
 	if err != nil || releaseTransitionCompatibility(oldManifest, manifest) != nil {
 		return runtime.failUpdate("blocked", "The candidate release is incompatible with the active durable state or worker protocol")
 	}
-	if err := verifyCurrentTrustedCandidate(ctx, newGitHubClient(), candidate); err != nil {
+	if err := verifyCurrentTrustedCandidate(ctx, runtime.newGitHub(), candidate); err != nil {
 		return runtime.failUpdate("blocked", "Trusted main advanced or became unverifiable during preparation; the staged release was not activated")
 	}
 	runtime.status.State, runtime.status.Progress, runtime.status.WorkerCompatible = "waiting_for_runs", "Waiting for active CLI attempts to reach a safe boundary", true
@@ -301,7 +312,7 @@ func (runtime *managedRuntime) checkAndUpdate(ctx context.Context, current strin
 	if err := runtime.waitForActiveRuns(ctx); err != nil {
 		return runtime.failUpdate("failed", "Could not wait for active runs to reach a safe boundary: "+err.Error())
 	}
-	if err := verifyCurrentTrustedCandidate(ctx, newGitHubClient(), candidate); err != nil {
+	if err := verifyCurrentTrustedCandidate(ctx, runtime.newGitHub(), candidate); err != nil {
 		return runtime.failUpdate("blocked", "Trusted main advanced or became unverifiable while waiting for active runs; the staged release was not activated")
 	}
 	if err := runtime.stopChildren(); err != nil {
@@ -312,7 +323,7 @@ func (runtime *managedRuntime) checkAndUpdate(ctx context.Context, current strin
 	if err := runtime.writeStatus(); err != nil {
 		return err
 	}
-	if err := verifyCurrentTrustedCandidate(ctx, newGitHubClient(), candidate); err != nil {
+	if err := verifyCurrentTrustedCandidate(ctx, runtime.newGitHub(), candidate); err != nil {
 		return runtime.restorePreviousRelease(fmt.Errorf("trusted main changed after the old release stopped: %w", err))
 	}
 	argv := []string{filepath.Join(runtime.home, "releases", candidate.Commit, "bin", "zenchron"), "managed"}
@@ -574,9 +585,12 @@ func readReleaseTree(home, commit string) string {
 	return release.Tree
 }
 
+// maxStatusReasonBytes bounds a stored update or verification reason.
+const maxStatusReasonBytes = 500
+
 func boundedUpdateReason(reason string) string {
-	if len(reason) > 500 {
-		return strings.ToValidUTF8(reason[:500], "")
+	if len(reason) > maxStatusReasonBytes {
+		return strings.ToValidUTF8(reason[:maxStatusReasonBytes], "")
 	}
 	return reason
 }

@@ -113,6 +113,10 @@ type mergeRecord struct {
 	MergeCommit  string    `json:"merge_commit"`
 	Checks       []string  `json:"checks"`
 	At           time.Time `json:"at"`
+	// Prerequisites are the work items the candidate's item waited for, as met at the merge (#1043).
+	Prerequisites []mergePrerequisite `json:"prerequisites,omitempty"`
+	// PostMerge is T2 on MergeCommit (#1027); absent on audits recorded before it.
+	PostMerge *postMergeVerification `json:"post_merge,omitempty"`
 }
 
 const maxRunEvidence = 20
@@ -317,19 +321,6 @@ func (store *agentRunStore) staleCandidate(run agentRun) string {
 		return staleCandidateProblem(stale)
 	}
 	return ""
-}
-
-// staleMergeCandidate is staleCandidate for the run Zenchron published as pull request number of repository
-// ("owner/name"), or "" when Zenchron published none.
-func (registry *workerRegistry) staleMergeCandidate(repository string, number int) string {
-	if registry.runs == nil {
-		return ""
-	}
-	run, found := registry.runs.runForPullRequest("github.com/"+repository, number)
-	if !found {
-		return ""
-	}
-	return registry.runs.staleCandidate(run)
 }
 
 // staleCandidateProblem refuses a step on a candidate planned against a requirement revision no longer in force.

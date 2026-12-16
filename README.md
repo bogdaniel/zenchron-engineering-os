@@ -72,6 +72,7 @@ Feature docs:
 - [GitHub capabilities](docs/features/github-capabilities.md)
 - [Governed issue fleet](docs/features/governed-issue-fleet.md)
 - [Delivery reconciliation](docs/features/delivery-reconciliation.md)
+- [Post-merge verification and trusted adoption](docs/features/post-merge-verification.md)
 - [Project inventory](docs/features/project-inventory.md)
 - [Objective management](docs/features/objective-management.md)
 - [Workflow Builder](docs/features/workflow-builder.md)

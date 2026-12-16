@@ -26,7 +26,7 @@ type gitHubCommitStatus struct {
 	} `json:"statuses"`
 }
 
-func (client gitHubClient) mergePullRequest(ctx context.Context, owner, repository string, number int, expectedHead, method string) (gitHubMergeResult, error) {
+func (client gitHubClient) mergePullRequest(ctx context.Context, owner, repository string, number int, expectedBase, expectedHead, method string) (gitHubMergeResult, error) {
 	if !client.authConfigured() {
 		return gitHubMergeResult{}, errors.New("GitHub authentication is not configured")
 	}
@@ -37,19 +37,34 @@ func (client gitHubClient) mergePullRequest(ctx context.Context, owner, reposito
 	if err != nil {
 		return gitHubMergeResult{}, err
 	}
-	path := "/repos/" + owner + "/" + repository + "/pulls/" + strconv.Itoa(number) + "/merge"
-	response, err := client.requestBytes(ctx, http.MethodPut, path, "application/vnd.github+json", nil, payload)
+	// The token is minted first: a failure there means no merge request was sent, so there is nothing to reconcile.
+	token, err := client.requestToken(ctx)
 	if err != nil {
-		return gitHubMergeResult{}, err
+		return gitHubMergeResult{}, fmt.Errorf("GitHub credentials are unavailable; no merge request was sent: %w", err)
+	}
+	path := "/repos/" + owner + "/" + repository + "/pulls/" + strconv.Itoa(number) + "/merge"
+	response, err := client.requestBytesWithToken(ctx, http.MethodPut, path, "application/vnd.github+json", nil, payload, token)
+	if err != nil {
+		return client.settleMerge(ctx, owner, repository, number, expectedBase, expectedHead, err)
 	}
 	var result gitHubMergeResult
 	if err := json.Unmarshal(response, &result); err != nil {
-		return gitHubMergeResult{}, fmt.Errorf("decode GitHub merge result: %w", err)
+		return client.settleMerge(ctx, owner, repository, number, expectedBase, expectedHead, fmt.Errorf("decode GitHub merge result: %w", err))
 	}
 	if !result.Merged || !fullGitSHA(result.SHA) {
-		return gitHubMergeResult{}, errors.New("GitHub did not confirm a merged commit")
+		return client.settleMerge(ctx, owner, repository, number, expectedBase, expectedHead, errors.New("GitHub did not confirm a merged commit"))
 	}
 	return result, nil
+}
+
+// settleMerge returns a definite refusal as it is and reconciles any other failure of a sent merge request (#1026).
+func (client gitHubClient) settleMerge(
+	ctx context.Context, owner, repository string, number int, expectedBase, expectedHead string, cause error,
+) (gitHubMergeResult, error) {
+	if !mergeOutcomeAmbiguous(cause) {
+		return gitHubMergeResult{}, cause
+	}
+	return client.reconcileMerge(ctx, owner, repository, number, expectedBase, expectedHead, cause)
 }
 
 func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r *http.Request) {
@@ -91,6 +106,9 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 	}
 	if !registry.github.authConfigured() {
 		http.Error(w, "GitHub authentication is not configured on the control plane", http.StatusServiceUnavailable)
+		return
+	}
+	if registry.recordSettledMerge(r.Context(), w, owner, repository, number, input.HeadSHA) {
 		return
 	}
 	pull, err := registry.github.pullRequest(r.Context(), owner, repository, number)
@@ -152,10 +170,6 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 			http.Error(w, "delegated merge refused: "+problem, http.StatusConflict)
 			return
 		}
-		if pull.Base.Ref != "" && delegated.BaseBranch != "" && pull.Base.Ref != delegated.BaseBranch {
-			http.Error(w, "delegated merge refused: the pull request targets "+pull.Base.Ref+", not the candidate's branch "+delegated.BaseBranch, http.StatusConflict)
-			return
-		}
 		var ok bool
 		if ok, passedChecks = strictCIPassed(checks, status); !ok {
 			http.Error(w, "delegated merge refused: every CI check on the exact head must finish and at least one must succeed; skipped or neutral checks do not count", http.StatusConflict)
@@ -184,26 +198,45 @@ func (registry *workerRegistry) mergeGitHubPullRequest(w http.ResponseWriter, r 
 		http.Error(w, "GitHub repository merge settings are unavailable; nothing was merged", http.StatusBadGateway)
 		return
 	}
-	// #632: no one merges a Zenchron-published candidate planned against a superseded requirement. Checked last, with
-	// no lock held, so a revision confirmed while GitHub was being read still stops the merge. ponytail: a revision
-	// confirmed during the merge-method read or the merge request itself is missed; reconcile the merged delivery
-	// against staleness, or lease the merge against confirmation, if that window matters.
-	if problem := registry.staleMergeCandidate(owner+"/"+repository, number); problem != "" {
-		http.Error(w, "merge refused: "+problem, http.StatusConflict)
+	// #632, #1043: no one merges a Zenchron-published candidate planned against a superseded requirement, retargeted
+	// off its base, or ahead of the work its item depends on. Checked last, with no lock held, so a revision confirmed
+	// or a prerequisite reopened while GitHub was being read still stops the merge. ponytail: a change during the
+	// prerequisites' own GitHub reads, the merge-method read or the merge request itself is missed; lease the merge
+	// against confirmation and reopening (#1026) if that window matters.
+	prerequisites, problem, refusal := registry.mergePrerequisites(r.Context(), owner, repository, pull)
+	if problem != "" {
+		prefix := "merge refused: "
+		if grant != nil {
+			prefix = "delegated merge refused: "
+		}
+		http.Error(w, prefix+problem, refusal)
 		return
 	}
-	result, err := registry.github.mergePullRequest(r.Context(), owner, repository, number, input.HeadSHA, method)
+	result, err := registry.github.mergePullRequest(r.Context(), owner, repository, number, pull.Base.Ref, input.HeadSHA, method)
+	key := uncertainMergeKey(owner, repository, number)
+	switch {
+	case errors.Is(err, errMergeOutcomeUnknown):
+		registry.uncertainMerges.remember(key, uncertainMerge{operator: operator, grant: grant, delegated: delegated,
+			branch: pull.Base.Ref, head: input.HeadSHA, passedChecks: passedChecks, prerequisites: prerequisites})
+	case err == nil, errors.Is(err, errMergeNotApplied):
+		// This request settled the pull request's merge, so an earlier unknown outcome can no longer claim it.
+		registry.uncertainMerges.take(key)
+	}
 	if err != nil {
 		http.Error(w, githubMergeFailure(err), mergeFailureStatus(err))
 		return
 	}
-	registry.recordGovernedMerge(owner+"/"+repository, number, operator, grant, delegated, input.HeadSHA, result.SHA, passedChecks)
+	registry.recordGovernedMerge(owner+"/"+repository, pull.Base.Ref, number, operator, grant, delegated, input.HeadSHA, result.SHA, passedChecks, prerequisites)
+	writeMergeResult(w, result, input.HeadSHA)
+}
+
+func writeMergeResult(w http.ResponseWriter, result gitHubMergeResult, head string) {
 	writeJSON(w, http.StatusOK, struct {
 		Status    string `json:"status"`
 		CommitSHA string `json:"commit_sha"`
 		HeadSHA   string `json:"head_sha"`
 		Message   string `json:"message"`
-	}{"merged", result.SHA, input.HeadSHA, result.Message})
+	}{"merged", result.SHA, head, result.Message})
 }
 
 func mergeabilityMessage(state string) string {
@@ -330,6 +363,10 @@ func (client gitHubClient) pullRequestMergeMethod(ctx context.Context, owner, re
 
 func mergeFailureStatus(err error) int {
 	switch {
+	case errors.Is(err, errMergeOutcomeUnknown):
+		return http.StatusBadGateway
+	case errors.Is(err, errMergeNotApplied):
+		return http.StatusConflict
 	case strings.Contains(err.Error(), "GitHub returned HTTP 403"):
 		return http.StatusForbidden
 	case strings.Contains(err.Error(), "GitHub returned HTTP 409"):
@@ -342,6 +379,12 @@ func mergeFailureStatus(err error) int {
 }
 
 func githubMergeFailure(err error) string {
+	switch {
+	case errors.Is(err, errMergeOutcomeUnknown):
+		return "GitHub did not confirm the merge: " + err.Error() + "; check it on GitHub, then retry the merge to record it"
+	case errors.Is(err, errMergeNotApplied):
+		return err.Error() + "; refresh and review the pull request"
+	}
 	switch mergeFailureStatus(err) {
 	case http.StatusForbidden:
 		return "GitHub denied the merge because the configured credentials lack repository permission"
