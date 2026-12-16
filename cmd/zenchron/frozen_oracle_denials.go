@@ -25,6 +25,10 @@ type denialRecord struct {
 	Actor     string    `json:"actor,omitempty"`
 	Subject   string    `json:"subject,omitempty"`
 	Rule      string    `json:"rule"`
+	// Repeats counts the refusals after the first that named the same operation, actor, subject and rule, and LastAt is the
+	// latest of them, so a worker that keeps polling a refused endpoint is one record, not a flood.
+	Repeats int       `json:"repeats,omitempty"`
+	LastAt  time.Time `json:"last_at,omitzero"`
 }
 
 // validStoredDenials refuses a log that was edited or truncated: sequences run 1..n, and every record names its operation
@@ -41,14 +45,30 @@ func validStoredDenials(denials []denialRecord) error {
 	return nil
 }
 
-// recordDenial appends a denial and persists it before returning, so a refusal that returns an error was recorded.
+// recordDenial appends a denial and persists it before returning, so a refusal that returns an error was recorded. A repeat
+// of an earlier refusal updates that record instead.
 func (store *oracleStore) recordDenial(denial denialRecord) error {
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	now := time.Now().UTC()
+	// ponytail: linear scan, fine below the 10k bound; index by key if the bound is ever raised.
+	for index := range store.denials {
+		seen := &store.denials[index]
+		if seen.Operation != denial.Operation || seen.Actor != denial.Actor || seen.Subject != denial.Subject || seen.Rule != denial.Rule {
+			continue
+		}
+		before := *seen
+		seen.Repeats, seen.LastAt = seen.Repeats+1, now
+		if err := store.persistLocked(); err != nil {
+			*seen = before
+			return fmt.Errorf("persist denial record: %w", err)
+		}
+		return nil
+	}
 	if len(store.denials) >= maxDenialRecords {
 		return errDenialLogFull
 	}
-	denial.Sequence, denial.At = len(store.denials)+1, time.Now().UTC()
+	denial.Sequence, denial.At = len(store.denials)+1, now
 	store.denials = append(store.denials, denial)
 	if err := store.persistLocked(); err != nil {
 		store.denials = store.denials[:len(store.denials)-1]

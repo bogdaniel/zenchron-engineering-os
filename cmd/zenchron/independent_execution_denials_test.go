@@ -112,3 +112,26 @@ func TestIndependentExecutionDenialWriteFailureAnswers500(t *testing.T) {
 		t.Fatalf("a refusal that was not stored stayed in the log: %+v", harness.store.oracles.denials)
 	}
 }
+
+func TestARepeatedRefusalIsOneRecordWithItsRepeatCount(t *testing.T) {
+	harness := newProductionHarness(t)
+	oracle := harness.finalizedOracle()
+	if response := harness.dispatch(oracle.ID); response.Code != http.StatusCreated {
+		t.Fatalf("dispatch = %d %s", response.Code, response.Body.String())
+	}
+	harness.heartbeatWith(sharedWorkerID, sharedToken, workerapi.FeatureIndependentExecution)
+	for range 3 {
+		if got := harness.claim(sharedWorkerID, sharedToken); got.Code != http.StatusForbidden {
+			t.Fatalf("a worker that is not enrolled claimed an execution: %d %s", got.Code, got.Body.String())
+		}
+	}
+	requireDenials(t, harness, denialRecord{Operation: "independent-execution.claim", Actor: sharedWorkerID,
+		Subject: sharedWorkerID, Rule: "independent-executor"})
+	reopened, err := openOracleStore(harness.runsPath + ".oracles")
+	if err != nil {
+		t.Fatalf("reload oracle store: %v", err)
+	}
+	if got := reopened.denials[0]; got.Repeats != 2 || got.LastAt.IsZero() {
+		t.Errorf("repeats = %d, last at %v, want 2 repeats with a time", got.Repeats, got.LastAt)
+	}
+}
