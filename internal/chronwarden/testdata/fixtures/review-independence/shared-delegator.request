@@ -1,0 +1,6 @@
+chronwarden/1
+request shared-delegator
+required-dimensions -
+reviewer review-2 agent shared-owner reviewer-profile claude-code anthropic
+author run-2 producer-2 agent shared-owner writer-profile codex-cli openai
+end

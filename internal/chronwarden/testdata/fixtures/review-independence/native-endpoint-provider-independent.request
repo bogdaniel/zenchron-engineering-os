@@ -1,0 +1,6 @@
+chronwarden/1
+request ind-3
+required-dimensions provider
+reviewer review-1 agent - gateway local:gateway -
+author run-1 run-1 agent - codex-writer codex-cli openai
+end

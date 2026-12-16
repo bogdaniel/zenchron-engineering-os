@@ -1,0 +1,6 @@
+chronwarden/1
+request conflict-2
+required-dimensions -
+reviewer review-1 app producer-1 reviewer-profile claude-code anthropic
+author run-1 producer-1 agent - writer-profile codex-cli openai
+end

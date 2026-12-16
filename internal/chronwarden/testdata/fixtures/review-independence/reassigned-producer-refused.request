@@ -1,0 +1,7 @@
+chronwarden/1
+request ind-7
+required-dimensions vendor-family
+reviewer review-1 agent - codex-reviewer codex-cli openai
+author run-new run-new agent - claude-writer claude-code anthropic
+author run-admitted run-admitted agent - codex-writer codex-cli openai
+end
