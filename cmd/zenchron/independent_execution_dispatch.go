@@ -162,11 +162,16 @@ func manifestForRequiredTests(required []string, reported []workerapi.ExecutionT
 	if len(reported) != len(required) {
 		return nil, false
 	}
+	wanted := make(map[string]bool, len(required))
+	for _, id := range required {
+		wanted[id] = true
+	}
 	manifest := make([]runtimeExecution, 0, len(reported))
 	for _, outcome := range reported {
-		if !slices.Contains(required, outcome.ID) {
+		if !wanted[outcome.ID] {
 			return nil, false
 		}
+		delete(wanted, outcome.ID) // a repeated id finds nothing left and is refused
 		manifest = append(manifest, runtimeExecution{ID: outcome.ID, Status: outcome.Status})
 	}
 	return manifest, true

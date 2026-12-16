@@ -107,6 +107,9 @@ func TestWorkerExecutionOutputRefusalsLeaveTheExpectationPending(t *testing.T) {
 	}{
 		{"missing required test", workerapi.ExecutionOutput{Output: []byte("x"),
 			Manifest: []workerapi.ExecutionTestOutcome{{ID: "Test/one", Status: "passed"}}}, []string{workerapi.FeatureIndependentExecution}, http.StatusUnprocessableEntity},
+		{"repeated test", workerapi.ExecutionOutput{Output: []byte("x"), Manifest: []workerapi.ExecutionTestOutcome{
+			{ID: "Test/one", Status: "passed"}, {ID: "Test/one", Status: "passed"}}},
+			[]string{workerapi.FeatureIndependentExecution}, http.StatusUnprocessableEntity},
 		{"extra test", workerapi.ExecutionOutput{Output: []byte("x"), Manifest: []workerapi.ExecutionTestOutcome{
 			{ID: "Test/one", Status: "passed"}, {ID: "Test/two", Status: "passed"}, {ID: "Test/three", Status: "passed"}}},
 			[]string{workerapi.FeatureIndependentExecution}, http.StatusUnprocessableEntity},

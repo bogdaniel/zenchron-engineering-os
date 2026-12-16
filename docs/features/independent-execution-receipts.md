@@ -37,6 +37,9 @@ sequenceDiagram
 
 ## Limits
 
+- The upload rides the shared 1 MiB JSON body limit, and output is base64 in JSON, so the practical output ceiling is
+  about 700 KB of raw bytes plus the per-test list, below the 1 MiB artifact cap. A larger capture is refused (400)
+  rather than truncated; raise it with a dedicated upload route when real suites need it.
 - A compromised executor remains a separate trust limitation. A worker token proves which worker uploaded, not that
   its output is truthful.
 - The host does not parse the raw output to cross-check the worker's per-test results; that needs the runtime
