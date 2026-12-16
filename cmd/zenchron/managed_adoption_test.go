@@ -57,7 +57,7 @@ func adoptionRuntime(t *testing.T, github func() gitHubClient) *managedRuntime {
 func TestFailedT2KeepsThePreviousTrustedRevision(t *testing.T) {
 	conclusion, changed, compared := "failure", `{"status":"ahead","files":[]}`, 0
 	runtime := adoptionRuntime(t, adoptionGitHub(&conclusion, &changed, &compared))
-	if err := runtime.checkAndUpdate(context.Background(), commit(1)); err == nil {
+	if err := runtime.checkAndUpdate(context.Background(), commit(1), false); err == nil {
 		t.Fatal("a revision with failed required checks was adopted")
 	}
 	stored, err := updater.ReadStatus(runtime.statusPath)
@@ -80,7 +80,8 @@ func TestGovernanceChangeWaitsForAnAuthorizedPolicyPath(t *testing.T) {
 	} {
 		conclusion, changed, compared := "success", test.changed, 0
 		runtime := adoptionRuntime(t, adoptionGitHub(&conclusion, &changed, &compared))
-		_ = runtime.checkAndUpdate(context.Background(), commit(1))
+		// The operator's manual check signal is an explicit retry, and it still does not authorize governance.
+		_ = runtime.checkAndUpdate(context.Background(), commit(1), name == "manual update check")
 		stored, err := updater.ReadStatus(runtime.statusPath)
 		if err != nil || stored.RunningRevision != commit(1) || !strings.Contains(stored.BlockReason, test.want) {
 			t.Errorf("%s: status = %#v, %v; want reason containing %q", name, stored, err, test.want)
