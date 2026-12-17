@@ -777,8 +777,7 @@ test('an objective plan approved in the dashboard runs through decision, review,
   const messages = panel.getByRole('list', { name: 'Handoffs, findings, and decisions' });
   await expect(messages).toContainText('by local operator');
   await expect(messages).toContainText('E2E finding', { timeout: 120_000 });
-  // #1025, #1087: the accepting re-review does not resolve the finding, and neither does a person's evidence on the candidate:
-  // only a Chronwarden decision clears an obligation, and this control plane has none configured, so the unit stays blocked.
+  // #1087: neither the accepting re-review nor a person's evidence clears the finding; only a Chronwarden decision does, and none is configured here.
   await expect(units.getByRole('listitem').nth(3)).toContainText('Finding obligations', { timeout: 180_000 });
   await recordFindingEvidence(page, created.objectiveID);
   await expect(units.getByRole('listitem').nth(3)).toContainText('no verified Chronwarden decision', { timeout: 180_000 });
