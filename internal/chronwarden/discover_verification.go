@@ -161,6 +161,7 @@ func ParseDiscovery(data []byte, request string) (DiscoverVerdict, error) {
 
 // admits requires the answer to be for the inventory sent, to cover exactly the changed paths with their kinds, and to call every
 // path unknown when the listing is not a complete, non-empty one.
+// ponytail: shape-and-coverage admission only; the core's classification rules are not re-derived here, so re-derive them before a host acts on the status.
 func (request DiscoverRequest) admits(verdict DiscoverVerdict) error {
 	if verdict.InventoryVersion != request.InventoryVersion {
 		return fmt.Errorf("chronwarden: inventory %s answered for %s", verdict.InventoryVersion, request.InventoryVersion)

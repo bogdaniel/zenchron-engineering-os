@@ -198,6 +198,7 @@ func checkComparisonCounts(result ShadowComparison) error {
 }
 
 // admits requires the answer to cover each side's findings exactly once, to name the adjudications sent, and to be for the subject sent.
+// ponytail: shape-and-coverage admission only; the core's classification rules are not re-derived here, so re-derive them before a host acts on the status.
 func (request ShadowRequest) admits(result ShadowComparison) error {
 	if result.Subject != request.Subject || !request.ExternalPrecommitted {
 		return errors.New("chronwarden: compare-shadow answers another subject or an external review not committed first")

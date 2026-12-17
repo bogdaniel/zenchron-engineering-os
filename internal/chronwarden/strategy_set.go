@@ -185,6 +185,7 @@ func isYesNo(value string) bool {
 
 // admits requires the answer to honour the mode the request sent: a blocking verdict only under required, and an omission for mode off
 // only when the request turned the guard off.
+// ponytail: shape-and-coverage admission only; the core's classification rules are not re-derived here, so re-derive them before a host acts on the status.
 func (request StrategySetRequest) admits(verdict StrategySetVerdict) error {
 	for _, judgement := range verdict.Judgements {
 		if judgement.Blocks && request.MutationGuard != "required" {

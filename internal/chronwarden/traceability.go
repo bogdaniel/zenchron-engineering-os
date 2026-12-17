@@ -157,6 +157,7 @@ func parseTraceRequirement(text string) (TraceRequirementStatus, error) {
 }
 
 // admits requires exactly one status for each requested requirement, so no requirement can go unanswered or be invented.
+// ponytail: shape-and-coverage admission only; the core's classification rules are not re-derived here, so re-derive them before a host acts on the status.
 func (request TraceRequest) admits(verdict TraceVerdict) error {
 	want := make([]string, 0, len(request.Requirements))
 	for _, requirement := range request.Requirements {

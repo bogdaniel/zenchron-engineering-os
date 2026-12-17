@@ -160,6 +160,7 @@ func addCandidate(matches []FindingMatch, fields []string) error {
 }
 
 // admits requires one match per request finding, each echoing its severity, and every lineage it names to be one the request sent.
+// ponytail: shape-and-coverage admission only; the core's classification rules are not re-derived here, so re-derive them before a host acts on the status.
 func (request MatchRequest) admits(verdict MatchVerdict) error {
 	severity := map[string]string{}
 	lineages := map[string]bool{}
