@@ -128,19 +128,20 @@ func (store *agentProfileStore) policyProblems(productID string, proposal planPr
 }
 
 // independent reports whether a reviewer differs from the producer in every required dimension. A reviewer is never
-// independent of a producer with the same profile.
+// independent of a producer with the same profile, ignoring case, and unknown identity or provenance never satisfies a
+// required dimension (fail closed, as Chronwarden's review independence does).
 func (obligations policyObligations) independent(producer, reviewer agentProfile) bool {
-	if reviewer.ID == "" || reviewer.ID == producer.ID {
+	if reviewer.ID == "" || producer.ID == "" || strings.EqualFold(reviewer.ID, producer.ID) {
 		return false
 	}
 	for _, dimension := range obligations.Independence {
 		switch dimension {
 		case independenceProvider:
-			if reviewer.Provider == producer.Provider {
+			if reviewer.Provider == "" || producer.Provider == "" || reviewer.Provider == producer.Provider {
 				return false
 			}
 		case independenceVendorFamily:
-			if vendorFamily(reviewer.Provider) == vendorFamily(producer.Provider) {
+			if reviewer.Provider == "" || producer.Provider == "" || vendorFamily(reviewer.Provider) == vendorFamily(producer.Provider) {
 				return false
 			}
 		}
