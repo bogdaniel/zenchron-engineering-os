@@ -13,3 +13,5 @@ status candidate (chronwarden integration/m31-combined-v11), not yet accepted
 #   git -C ../chronwarden archive 953ff3b60331baaa181f49cbb6537299a4d9a9a9 fixtures/verification-strategies | tar -x -C internal/chronwarden/testdata
 # review-derive-regression-obligations (#40), review-revalidate-assumptions (#41) and artifact-disposition (#42) are copied from chronwarden dc0252ac.
 #   git -C ../chronwarden archive dc0252acffd349918c3ae29a0f430170946ff233 fixtures/review-derive-regression-obligations fixtures/review-revalidate-assumptions fixtures/artifact-disposition | tar -x -C internal/chronwarden/testdata
+# review-check-traceability (#55) is copied from chronwarden c2611968 (integration/m31-combined-v25).
+#   git -C ../chronwarden archive c2611968 fixtures/review-check-traceability | tar -x -C internal/chronwarden/testdata
