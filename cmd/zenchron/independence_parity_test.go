@@ -19,16 +19,10 @@ import (
 // binary's "review independence" over every producer, reviewer and dimension subset of a small profile matrix. It is
 // observation only: no production code calls Chronwarden, and the Go rule stays the source of its own behaviour until an
 // accepted Chronwarden release can replace it (#1038). Every disagreement must be listed below with its reason, so a
-// new one fails the test instead of passing silently.
+// any disagreement fails the test.
 
-// knownDivergences are the cases where the two rules differ on purpose or by an open question, keyed by what makes the
-// pair special.
-var knownDivergences = map[string]string{
-	"unknown-provider": "Go compares provider strings, so a profile with no provider is 'different' from one with a provider; " +
-		"Chronwarden treats unknown provenance as never satisfying a dimension that names it (fail closed). Unreachable today: " +
-		"validAgentProvider refuses an empty provider when a profile is stored. It matters only if the Go rule is ever handed a " +
-		"profile snapshot without provenance, and then Chronwarden's answer is the safe one.",
-}
+// chronwardenDimensionNames maps the policy dimensions to the wire names Chronwarden's request uses.
+var chronwardenDimensionNames = map[string]string{independenceProvider: "provider", independenceVendorFamily: "vendor-family"}
 
 func openCandidateBinary(t *testing.T) *chronwarden.Binary {
 	t.Helper()
@@ -98,14 +92,13 @@ func TestGoReviewerIndependenceAgreesWithTheCandidateBinary(t *testing.T) {
 		{ID: "nameless-b"},
 	}
 	subsets := [][]string{nil, {independenceProvider}, {independenceVendorFamily}, {independenceProvider, independenceVendorFamily}}
-	wire := map[string]string{independenceProvider: "provider", independenceVendorFamily: "vendor-family"}
-	checked, divergences := 0, map[string]int{}
+	checked := 0
 	for _, producer := range profiles {
 		for _, reviewer := range profiles {
 			for _, subset := range subsets {
 				required := make([]string, 0, len(subset))
 				for _, dimension := range subset {
-					required = append(required, wire[dimension])
+					required = append(required, chronwardenDimensionNames[dimension])
 				}
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				result, err := chronwarden.EvaluateIndependence(ctx, binary, chronwarden.Independence{
@@ -127,25 +120,84 @@ func TestGoReviewerIndependenceAgreesWithTheCandidateBinary(t *testing.T) {
 					t.Errorf("%s: Chronwarden says independent=%t, the policy requires %t (%q)", name, chronwardenSays, want, result.Standing)
 				}
 				goSays := policyObligations{MinReviews: 1, Independence: subset}.independent(producer, reviewer)
-				if goSays == chronwardenSays {
-					continue
+				if goSays != chronwardenSays {
+					t.Errorf("%s: Go says independent=%t, Chronwarden says %q (%+v)", name, goSays, result.Standing, result.Problems)
 				}
-				// Unknown provenance is the one documented difference: it only arises when exactly one side lacks a provider.
-				if (producer.Provider == "") != (reviewer.Provider == "") && len(subset) != 0 && goSays && !chronwardenSays {
-					divergences["unknown-provider"]++
-					continue
-				}
-				t.Errorf("%s: Go says independent=%t, Chronwarden says %q (%+v)", name, goSays, result.Standing, result.Problems)
 			}
 		}
 	}
-	for key := range divergences {
-		if _, listed := knownDivergences[key]; !listed {
-			t.Errorf("divergence %q is not documented", key)
-		}
-	}
-	t.Logf("compared %d cases; documented divergences: %v", checked, divergences)
+	t.Logf("compared %d cases", checked)
 	if checked != len(profiles)*len(profiles)*len(subsets) {
 		t.Fatalf("compared %d cases", checked)
+	}
+}
+
+// hostileIndependence is a reviewer and its producers that the rule must refuse, except the control row, which the rule
+// must accept so the candidate binary is shown to answer at all. delegatedBy names a producer the reviewer was delegated
+// by; agentProfile has no delegation, so such a row is asserted on Chronwarden alone.
+type hostileIndependence struct {
+	name        string
+	dimensions  []string
+	reviewer    agentProfile
+	producers   []agentProfile
+	delegatedBy string
+	independent bool
+}
+
+// TestHostileIndependenceInputsAreNeverIndependent checks the fail-closed rule directly from the policy text, not from the
+// other implementation: a hostile pair must not be independent in the Go rule or in Chronwarden. Missing identities are
+// refused by the request encoder before the binary runs, which also counts as not independent.
+func TestHostileIndependenceInputsAreNeverIndependent(t *testing.T) {
+	binary := openCandidateBinary(t)
+	codex := agentProfile{ID: "codex-a", Provider: "codex-cli"}
+	claude := agentProfile{ID: "claude-a", Provider: "claude-code"}
+	cases := []hostileIndependence{
+		{name: "control: distinct providers", dimensions: []string{independenceProvider, independenceVendorFamily},
+			reviewer: claude, producers: []agentProfile{codex}, independent: true},
+		{name: "unknown provenance on the producer", dimensions: []string{independenceProvider},
+			reviewer: claude, producers: []agentProfile{{ID: "nameless-a"}}},
+		{name: "unknown provenance on the reviewer", dimensions: []string{independenceVendorFamily},
+			reviewer: agentProfile{ID: "nameless-b"}, producers: []agentProfile{codex}},
+		{name: "missing producer identity", dimensions: []string{independenceProvider},
+			reviewer: claude, producers: []agentProfile{{ID: "", Provider: "codex-cli"}}},
+		{name: "producer equal to reviewer ignoring case", dimensions: []string{independenceProvider},
+			reviewer: agentProfile{ID: "Codex-A", Provider: "codex-cli"}, producers: []agentProfile{codex}},
+		{name: "producer equal to reviewer ignoring case, no dimensions", reviewer: agentProfile{ID: "Codex-A"}, producers: []agentProfile{{ID: "codex-a"}}},
+		{name: "one of several producers conflicts", dimensions: []string{independenceProvider},
+			reviewer: claude, producers: []agentProfile{{ID: "gemini-a", Provider: "gemini-cli"}, {ID: "claude-a", Provider: "claude-code"}}},
+		{name: "reviewer delegated by the producer", dimensions: []string{independenceProvider},
+			reviewer: claude, producers: []agentProfile{codex}, delegatedBy: codex.ID},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.delegatedBy == "" {
+				goSays := true
+				for _, producer := range tc.producers {
+					goSays = goSays && policyObligations{MinReviews: 1, Independence: tc.dimensions}.independent(producer, tc.reviewer)
+				}
+				if goSays != tc.independent {
+					t.Errorf("Go rule independent=%t, want %t", goSays, tc.independent)
+				}
+			}
+			reviewer := participantOf(tc.reviewer)
+			reviewer.Actor.DelegatedBy = tc.delegatedBy
+			authors := make([]chronwarden.LineageAuthor, 0, len(tc.producers))
+			for i, producer := range tc.producers {
+				authors = append(authors, chronwarden.LineageAuthor{LineageID: fmt.Sprintf("run-%d", i+1), Participant: participantOf(producer)})
+			}
+			required := make([]string, 0, len(tc.dimensions))
+			for _, dimension := range tc.dimensions {
+				required = append(required, chronwardenDimensionNames[dimension])
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			result, err := chronwarden.EvaluateIndependence(ctx, binary, chronwarden.Independence{
+				Request: "hostile-1", RequiredDimensions: required, Reviewer: reviewer, Authors: authors,
+			})
+			chronwardenSays := err == nil && result.Status == "accepted" && result.Standing == "independent"
+			if chronwardenSays != tc.independent {
+				t.Errorf("Chronwarden independent=%t (standing %q, err %v), want %t", chronwardenSays, result.Standing, err, tc.independent)
+			}
+		})
 	}
 }
