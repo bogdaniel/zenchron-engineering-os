@@ -33,7 +33,8 @@ const obligationRole = "specialist"
 // and so does a lineage carried from a recovered graph. Zenchron's host gates are origins of their own, not obligations:
 // the gates that raised them run again on every candidate.
 func (graph *workGraph) obligationOrigin(message graphMessage) string {
-	if message.Type != messageFinding {
+	// A withdrawn GitHub review comment is not open, as every other consumer of the withdrawal treats it (#1025).
+	if message.Type != messageFinding || message.ReviewCommentWithdrawn {
 		return ""
 	}
 	switch {
