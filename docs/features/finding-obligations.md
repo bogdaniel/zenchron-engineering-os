@@ -17,6 +17,10 @@ flowchart LR
   Producer -->|handoff, new head| Integrate[Integrate run]
   Person[Person] -->|"POST /api/v1/agent-runs/{id}/evidence kind finding (recorded, clears nothing)"| Evidence[(integrate run evidence)]
   Messages -->|"obligationReview: origins, carried lineages, claims"| Review[chronwarden.Review]
+  Runs[("run store: frozen expectations and admitted execution receipts")] -->|"executionBindings: checks bound per carried lineage"| Review
+  Review -->|"bindCarriedChecks: one host-gate record and claim per bound check"| Review
+  Runs -->|"admitted receipt for this candidate, lineage, check and oracle"| Validate{{"receiptValidator: injected seam, no production binary"}}
+  Validate -->|"disproven: host-gate finding + passed execution; confirmed: failed execution"| Review
   Frame["chronwardenFrame per candidate: supplied by the caller, not assembled in production"] --> Review
   Review -->|"decideDueObligations, before the store lock: reconcileAll, publish, delegated merge"| Decider{{"obligationDecider: injected seam, no production binary"}}
   Decider -->|"accepted: cleared-obligation records, blocking, contradictions"| Verdict[("graph.obligation verdict, persisted with the graph")]
@@ -42,7 +46,17 @@ flowchart LR
 - **Mapping to Chronwarden (`work_graph_chronwarden.go`).** A finding raised on the integrated candidate is a new
   finding and is claimed on it. A finding raised on an earlier candidate is carried, because Chronwarden clears only
   carried ids. Each origin is claimed on its own commit and carries its output digest, or its message id.
-  Executions, proofs and observations are always empty: agent-run evidence is not an authenticated execution receipt.
+  Agent-run output is never evidence: Executions, proofs and observations come only from admitted independent-execution
+  receipts (#1023, `work_graph_receipts.go`), and nothing else.
+- **Receipt-backed clearance (#1023).** A carried lineage is bound to every protected check the host holds for it, from
+  its frozen or pending expectations. Each bound check gets one carried record naming it and one claim on the candidate,
+  so a lineage clears only when every one of its checks is disproven. For each bound check, exactly one admitted receipt
+  for this candidate, lineage, check and frozen oracle digest is sent to Chronwarden's `review receipt` through the
+  injected validator. Only an accepted `disproven` answer adds a host-gate disproof and a passed execution; an accepted
+  `confirmed` answer adds a failed execution; `not-tested`, a rejected or unadmitted receipt, a receipt for another commit,
+  lineage, check or oracle, two receipts for one check, a non-protected executor, or a validator error adds nothing. A
+  validator error withholds the verdict with its reason. A finding raised on the candidate never takes receipt evidence.
+  With no validator (production today), no receipt clears anything.
 - **Clearance.** Only an accepted decision clears, and only the carried lineages named by its `cleared-obligation`
   records. Blocking and contradicted lineages stay open, even when also cleared. A decision is held for one candidate and
   for the exact set of obligation lineages it was asked about; an obligation raised later makes it stale, so every
@@ -80,15 +94,21 @@ flowchart LR
 
 ```sh
 go test ./cmd/zenchron -run 'TestObligationReview|TestDecisionIsAskedWithoutTheStoreLock|TestObligationsWithoutADecider|TestVerdictClears|TestDecisionClearsOnlyTheNamed|TestFindingEvidenceDoesNotClear|TestNextHeadNeedsItsOwnDecision|TestDelegatedMergeNamesOpenFindingObligations|TestZenchronFindingsAreNotObligations|TestRecoveryCarriesAnsweredButUnevidencedObligations|TestExhaustedRemediationFailsAndKeepsTheObligation|TestHeldAndWithdrawnFindingsRemainObligations|TestFailedFindingEvidenceStillLetsAPersonReturnTheCandidate|TestABlockedGraphAwaitingADecisionRefusesAnOperatorFinding|TestDelegateMayApproveARecoveryWhoseObligationsWereResolved' -count=1
-CHRONWARDEN_BIN=/absolute/path/to/chronwarden CHRONWARDEN_PRODUCT_TREE=<tree> go test -tags chronwarden_integration ./cmd/zenchron -run TestRealChronwardenAdmitsEveryObligationOrigin -count=1 -v
+CHRONWARDEN_BIN=/absolute/path/to/chronwarden CHRONWARDEN_PRODUCT_TREE=<tree> go test -tags chronwarden_integration ./cmd/zenchron -run 'TestRealChronwardenAdmitsEveryObligationOrigin|TestRealChronwardenClearsACarried' -count=1 -v
+go test ./cmd/zenchron -run 'TestDisproving|TestEveryBoundCheck|TestFailedRun|TestNotTestedReceipt|TestReceiptsForAnother|TestUnadmittedOr|TestValidatorError|TestFindingRaisedOnTheCandidate|TestExecutionBindings' -count=1
 ```
 
 ## Outstanding
 
-- **Production decider (#1087).** No pinned, verified Chronwarden binary is opened from configuration, and no production
-  `obligationDecider` or `frameForCandidate` is assembled from compiled policy, roles, identities and the host's
-  observed repository readings. The seam is injected and nil in production, so obligation-bearing candidates stay
-  blocked until it is wired. Decisions are computed on the reconcile pass and on publish and delegated-merge requests.
+- **Production decider and receipt validator (#1087, #1023).** No pinned, verified Chronwarden binary is opened from
+  configuration, and no production `obligationDecider`, `receiptValidator` or `frameForCandidate` is assembled from
+  compiled policy, roles, identities and the host's observed repository readings. The seams are injected and nil in
+  production, so obligation-bearing candidates stay blocked and no receipt clears until they are wired. Decisions are
+  computed on the reconcile pass and on publish and delegated-merge requests.
+- **Disproof attribution (#1023).** A host-run disproof is attributed to the `specialist` role, and the decision needs a
+  reviewer identity for that role. No production identity for a host-run disproof exists; the tests supply one.
+- **Single-check binding (#1023).** A carried lineage is bound only to the checks the host has expectations for. A check
+  that no expectation names cannot be bound, so the host must freeze every check a finding needs before it is cleared.
 - **Assumption contract (#1085).** External assumptions are not yet mapped to `external-assumption` origins.
 - **Operator-raised findings role.** Every obligation is raised under the generic `specialist` role, because review units
   and person-raised findings carry no protocol role. ponytail: upgrade once policy compilation (#1053/#1096) names one

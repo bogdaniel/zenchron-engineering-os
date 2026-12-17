@@ -25,6 +25,9 @@ sequenceDiagram
     Host->>Host: assignee only; derive results from the raw go test output; manifest must agree
     Host->>Store: one write: frozen expectation + artifact + receipt, pending removed
     Host-->>Worker: 201 (409 own replay, 403 not the assignee, not enrolled, or another worker's receipt, 422 output or manifest refused)
+    Note over Host,Store: obligation decision (#1087, work_graph_receipts.go): admitted receipt for this candidate
+    Host->>Host: validator seam (nil in production): review receipt on subject, lineage, check, frozen oracle digest
+    Host->>Host: disproven: disproof finding + passed execution; confirmed: failed execution; other: nothing clears
 ```
 
 ## Behavior
@@ -52,6 +55,16 @@ sequenceDiagram
   the oracle and runs only its named tests through the worker's existing process owner and verification sandbox, with
   output bounded to 700 KiB and a timeout. A package that defines `TestMain` (found by parsing the Go source, so `func  TestMain`, a tab, a newline or a comment between the keyword and the name count; a file that does not parse counts too) is not run: the result is NOT_TESTED. The oracle is written, and the package read, through an `os.Root` on the checkout, so a symbolic link committed in the candidate cannot carry the write or the read out of it: the assignment is refused, or reported NOT_TESTED when a linked test file cannot be read. A
   timeout or output overflow ends in a terminal NOT_TESTED (every required test skipped, none executed) labelled `timeout`, `output-overflow` or `test-main`; an interrupted worker uploads nothing and the expectation stays pending.
+- **Clearance by the obligation decision (#1023).** An admitted receipt becomes Chronwarden evidence only for a carried
+  obligation lineage, on the integrated candidate it was run against: same repository, target, head, base, merge base and
+  tree; same finding lineage and protected check; and the same frozen oracle digest as its expectation. The host sends it
+  to `chronwarden review receipt` through the injected validator, and only an accepted answer is used:
+  `disproven` (a passed protected run of every discovered test) clears its bound check; `confirmed` (a failed protected test)
+  keeps the lineage open; `not-tested` (nothing ran, a timeout or a partial suite) keeps it open. The host maps its
+  `not_tested` outcome to the protocol's `error` outcome and its `protected_worker` class to `protected-runner`; other
+  classes are never sent. A lineage with several bound checks clears only when each one is disproven, and an ambiguous
+  receipt (two for one check on the candidate) counts for nothing. A finding raised on the candidate never clears this way.
+  Production has no validator yet, so no receipt clears anything today.
 - Capture, freezing and admission persist in one state write. A restart sees either the pending expectation (and its
   lease) or the admitted receipt (a second upload is a replay, 409).
 - The two worker routes are recognized by `isWorkerAPIRequest`; a test through the full `authHandler` with an enrolled
@@ -86,8 +99,10 @@ Startup of the new binary refuses an assignment that is half-written.
 ## Outstanding (#1023 is not accepted)
 
 - **No test starts both binaries.** The control plane is tested through its real authenticated handler and route table with a scripted worker, and the worker against a scripted control plane; both sides use the shared `internal/workerapi` types, so a field drift is a compile error, but enrollment, claim, run and upload across two real processes is not exercised together.
-- Sending the admitted receipt to Chronwarden's `review receipt` belongs to the OS adapter (#1053) and is not built
-  here.
+- Production wiring of the receipt validator: the seam is injected and nil in production. Opening a pinned Chronwarden
+  binary from configuration and supplying it is outstanding (#1053). Until then no receipt clears an obligation.
+- A host-run disproof is attributed to the `specialist` role, which needs a reviewer identity in the production frame;
+  none exists yet (see finding-obligations.md).
 - Local execution through the trusted verification runner (this slice covers worker execution).
 - The obligation owner's call into `independent-executions` (#1087 is held).
 - A real two-process run (control plane plus worker) is not in CI; the host and worker halves are tested separately
@@ -99,4 +114,6 @@ Startup of the new binary refuses an assignment that is half-written.
 go test ./internal/workerapi -count=1
 go test ./cmd/zenchron -run 'IndependentExecution|ExecutorEnrollment|WorkerExecutionOutput|Unassigned|DispatchAwaits|Receipt|Expectation|Oracle' -count=1
 go test ./cmd/zenchron-worker -run 'IndependentExecution' -count=1
+go test ./cmd/zenchron -run 'TestDisproving|TestEveryBoundCheck|TestFailedRun|TestNotTestedReceipt|TestReceiptsForAnother|TestUnadmittedOr|TestValidatorError|TestFindingRaisedOnTheCandidate|TestExecutionBindings' -count=1
+CHRONWARDEN_BIN=/absolute/path/to/chronwarden CHRONWARDEN_PRODUCT_TREE=<tree> go test -tags chronwarden_integration ./cmd/zenchron -run TestRealChronwardenClearsACarried -count=1 -v
 ```
