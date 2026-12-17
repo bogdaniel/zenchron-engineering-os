@@ -58,6 +58,25 @@ It authenticates nothing, and its subject comparison is only as independent as t
 and enrolled executor, admits a receipt id once, and only then calls this. A result is evidence, never a clearance or an
 approval; clearance is `review decide`'s `cleared-obligation` line.
 
+## Check classification client (#34)
+
+`ClassifyChecks` runs `chronwarden review classify-checks` for one subject head. The host names the checks its base requires
+(`CheckRequest.Required`) and reports each CI result with its outcome and the head it is bound to. The outcome vocabulary is
+closed: the host translates its provider's conclusions into it, and an unknown or empty outcome is refused before anything runs.
+Chronwarden classifies each name (`passed`, `failed`, `missing`, ...), sets a finding for a required failure, and gives an
+aggregate: `passed` only when at least one name is required and every required name passed, `failed` when a required name
+failed, otherwise `no-verdict`. The client admits an answer only if it covers exactly the names the request named, each line
+agrees with the request's results on the subject head (a `passed` class needs every subject-head result of that name to have
+succeeded; a `failed` class needs a subject-head failure), the finding flags follow the required-failure rule, and the aggregate
+is the one its own lines imply. `Passed()` is the only way to read a pass. A binary refusal comes back with its code and is
+never a result. Fixtures are `testdata/fixtures/review-classify-checks`; `TestRealBinaryClassifyChecks` runs the shared
+requests through the built binary.
+
+Limits: there is no production caller. The Go risk-verification code (#1096) and the Go CI-check classification stay
+authoritative until the owner accepts the migration. The host supplies the authenticated check results and head bindings:
+Chronwarden evaluates them and does not prove the provider's truth. A check result never clears a finding by itself; the mapping
+onto a `review decide` classification is not part of this command.
+
 ## Behavior
 
 - **Opening a binary.** `Open` refuses, with a named cause:

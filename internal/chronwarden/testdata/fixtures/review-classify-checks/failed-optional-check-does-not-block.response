@@ -1,0 +1,7 @@
+chronwarden/1
+request checks-1
+status accepted
+aggregate passed
+check optional failed-optional no-finding CI / docs
+check required passed no-finding CI / test
+end

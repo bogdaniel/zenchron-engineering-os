@@ -1,0 +1,6 @@
+chronwarden/1
+request checks-1
+status accepted
+aggregate no-verdict
+check required not-evidence no-finding CI / test
+end
