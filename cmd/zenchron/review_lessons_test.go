@@ -502,3 +502,37 @@ func TestContextPolicyWithholdsReviewLessons(t *testing.T) {
 		t.Fatalf("a policy withholding other context withheld review lessons:\n%s", context)
 	}
 }
+
+// #1139: enforced access without a compiled policy cannot resolve the plan creator's rights, and forUser would hand an
+// administrator-shaped caller their own rights instead. The caller must not stand in for the creator to learn from the
+// creator's hidden objective.
+func TestLessonsFailClosedWithoutCompiledPolicy(t *testing.T) {
+	harness, current := reviewLessonsHarness(t)
+	graphs := harness.store.graphs
+	hidden := strings.Repeat("b", 32)
+	graphs.objectives.mu.Lock()
+	graphs.objectives.items[hidden] = objective{ID: hidden, Title: "Someone else's work", CreatedBy: "bob"}
+	graphs.objectives.mu.Unlock()
+	harness.finishedGraph(strings.Repeat("1", 32), hidden, "cart.go", "Total drifts")
+	harness.finishedGraph(strings.Repeat("2", 32), hidden, "cart.go", "Rounding lost")
+	review := agentRun{GraphID: current, UnitKey: "check"}
+	graph := harness.graph()
+	graphs.mu.Lock()
+	plan := &graphs.plans[graph.ObjectiveID][graph.PlanRevision-1]
+	plan.CreatedBy = "bob"
+	graphs.mu.Unlock()
+	reviewer := func(access requestAccess) string {
+		text, _, err := graphs.runContext(review, access)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
+	if context := reviewer(requestAccess{enforced: false}); !strings.Contains(context, "review_findings") {
+		t.Fatalf("without an access policy the reviewer lost the lesson:\n%s", context)
+	}
+	admin := requestAccess{enforced: true, admin: true, user: "carol"}
+	if context := reviewer(admin); strings.Contains(context, "review_findings") || strings.Contains(context, "review lessons") {
+		t.Fatalf("an administrator without a compiled policy learned from the creator's hidden objective:\n%s", context)
+	}
+}
