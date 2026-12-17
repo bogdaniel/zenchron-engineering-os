@@ -112,7 +112,7 @@ func checkExecutionCommand(command workerapi.ExecutionCommand) error {
 		return errors.New("the oracle runner or path is not supported")
 	case len(oracle.Tests) == 0 || slices.ContainsFunc(oracle.Tests, func(name string) bool { return !workerapi.ValidTestName(name) }):
 		return errors.New("the oracle names no valid tests")
-	case !validCommitHash(command.Subject.Head) || !validCommitHash(command.Subject.Tree) || command.TimeoutSeconds < 1:
+	case !workerapi.ValidDeletionCommit(command.Subject.Head) || !workerapi.ValidDeletionCommit(command.Subject.Tree) || command.TimeoutSeconds < 1:
 		return errors.New("the candidate subject or timeout is invalid")
 	}
 	return nil

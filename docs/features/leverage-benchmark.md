@@ -88,8 +88,11 @@ Both commands print one result as JSON on stdout; save it under `benchmarks/resu
   `go run ./cmd/zenchron-benchmark direct -case benchmarks/cases-v1/<case>.json -fixture benchmarks/fixtures/shop-v1 -work <empty dir>`.
   It copies the fixture into a fresh git repository and commits it (the base), runs
   `codex exec --json --sandbox workspace-write --skip-git-repo-check "<task> Follow AGENTS.md. Run go vet ./... and go test ./... before finishing."`
-  with stdin closed, times it, sums `turn.completed` usage (input, cached input, output tokens; unknown when a run
-  reported none), and commits the agent's changes. Protocol by case file: one `task` is one run;
+  with stdin closed, times it, sums `turn.completed` usage (input, cached input, output tokens; each counter is
+  unknown when any turn omits it or reports it negative, the sum would overflow, a turn's usage is null, a started turn
+  never completes, or the stream's completeness is lost: an unreadable `{` line, a `turn.completed` whose usage does
+  not decode, or a read error such as a line over 64 MiB; plain-text diagnostics and other event types are skipped),
+  and commits the agent's changes. Protocol by case file: one `task` is one run;
   `initial_task` then `changed_task` run in the same repository and both are measured (requirement change);
   `first_task` and `second_task` run in two fresh repositories and only the second is measured (knowledge reuse).
 - Governed arm, automated for single-producer cases only:
@@ -97,12 +100,20 @@ Both commands print one result as JSON on stdout; save it under `benchmarks/resu
   against a local unauthenticated control plane (requests carry `Origin` equal to the API base). It creates an
   objective with the task, proposes an operator plan (`produce` owning the directories the hidden tests touch,
   independent `review`, `integrate`, independent review of the integrated candidate, `max_parallel` 1), approves
-  it (retrying while the answer is 202 or 409, up to `-timeout`, default 1h), polls `GET /api/v1/work-graphs/{id}`
-  until completed, failed or cancelled, and builds a `zenchron_single` `candidate` result from
-  `GET …/report` with `from-report`'s rules; providers come from the report's runs.
+  it (retrying while the answer is 202; a 409 is a refusal), polls `GET /api/v1/work-graphs/{id}` until completed,
+  failed or cancelled, and builds a `zenchron_single` `candidate` result from
+  `GET …/report` with `from-report`'s rules; providers come from the report's runs. `-timeout` (default 1h) bounds
+  only the remote exchange: objective creation, plan proposal, approval, work-graph polling and `GET …/report`, each
+  request and body read included. A failure names the objective, plan or work graph known to exist, which the
+  benchmark does not cancel; when the objective's creation response is lost or unreadable, the error says an
+  objective may exist with an unknown id, and when the plan proposal's response is, that a proposed plan may exist.
+  The hidden acceptance below runs after the exchange and is not bounded by `-timeout`.
 - Both arms then get the same hidden acceptance: a scratch clone at the candidate commit (the direct repository, or
   the integrated candidate in `-checkout`), the case's hidden tests written in, then `gofmt -l .`, `go vet ./...`,
-  `go test -count=1 ./...`. It is one criterion: `acceptance_met` is 1 when all pass, else 0 with the output in a note.
+  `go test -count=1 ./...`. None of it has a deadline of the benchmark's own: `go test`'s default 10-minute limit
+  bounds only running each test binary (not building, linking or module downloads, and `GOFLAGS=-timeout=0`
+  removes it); the git clone and checkout, `gofmt` and `go vet` are unbounded. It is one criterion:
+  `acceptance_met` is 1 when all pass, else 0 with the output in a note.
 - Not automated, still manual: the governed arm of two-task cases (requirement change, knowledge reuse; `governed`
   refuses them), the adaptive and parallel governed plans, the provider-failure interruption, and the independent
   final Claude review and its finding counts, escaped defects and supervision time.
