@@ -19,3 +19,5 @@ status candidate (chronwarden integration/m31-combined-v11), not yet accepted
 #   git -C ../chronwarden archive c2611968 fixtures/review-match-findings | tar -x -C internal/chronwarden/testdata
 # review-discover-verification (#56) is copied from chronwarden c2611968 (integration/m31-combined-v25).
 #   git -C ../chronwarden archive c2611968 fixtures/review-discover-verification | tar -x -C internal/chronwarden/testdata
+# strategy-set (#38, #39, #57) is copied from chronwarden c2611968 (integration/m31-combined-v25).
+#   git -C ../chronwarden archive c2611968 fixtures/strategy-set | tar -x -C internal/chronwarden/testdata

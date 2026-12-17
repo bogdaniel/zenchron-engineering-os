@@ -1,0 +1,7 @@
+chronwarden/1
+request strategy-set-head-64
+head 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+mutation-guard required
+impact-status classified
+impact persistence
+end

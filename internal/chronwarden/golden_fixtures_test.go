@@ -33,7 +33,11 @@ func checkEveryGoldenResponse(t *testing.T, dir string, parse func(response []by
 		if err != nil {
 			t.Fatal(err)
 		}
-		id := strings.TrimPrefix(strings.Split(string(request), "\n")[1], "request ")
+		// An empty request file names no id; the core answers it as "-".
+		id := "-"
+		if lines := strings.Split(string(request), "\n"); len(lines) > 1 {
+			id = strings.TrimPrefix(lines[1], "request ")
+		}
 		if err := parse(response, id); err != nil {
 			t.Errorf("%s: %v", filepath.Base(path), err)
 		}

@@ -1,0 +1,9 @@
+chronwarden/1
+request strategy-set-3
+head 0123456789abcdef0123456789abcdef01234567
+mutation-guard required
+impact-status classified
+impact persistence
+result mutation 1 0123456789abcdef0123456789abcdef01234567 pass
+result fault-injection 1 0123456789abcdef0123456789abcdef01234567 not-tested
+end

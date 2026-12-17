@@ -1,0 +1,11 @@
+chronwarden/1
+request strategy-set-9
+head 0123456789abcdef0123456789abcdef01234567
+mutation-guard required
+impact-status classified
+impact unknown
+result mutation 1 0123456789abcdef0123456789abcdef01234567 pass
+result fault-injection 1 0123456789abcdef0123456789abcdef01234567 pass
+result differential 1 0123456789abcdef0123456789abcdef01234567 no-counterexample
+result property 1 0123456789abcdef0123456789abcdef01234567 no-counterexample
+end

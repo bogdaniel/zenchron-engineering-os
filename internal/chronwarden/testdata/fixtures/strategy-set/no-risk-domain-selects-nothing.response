@@ -1,0 +1,10 @@
+chronwarden/1
+request strategy-set-14
+status accepted
+omitted mutation catalogue 1 reason no-risk-domain
+omitted fault-injection catalogue 1 reason no-risk-domain
+omitted differential catalogue 1 reason no-risk-domain
+omitted property catalogue 1 reason no-risk-domain
+omitted fuzz catalogue 1 reason no-risk-domain
+overall sufficient blocks no
+end

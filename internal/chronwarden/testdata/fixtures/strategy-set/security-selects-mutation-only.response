@@ -1,0 +1,10 @@
+chronwarden/1
+request strategy-set-6
+status accepted
+strategy mutation domain-risk catalogue 1 verdict sufficient blocks no reason passed
+omitted fault-injection catalogue 1 reason not-selected
+omitted differential catalogue 1 reason not-selected
+omitted property catalogue 1 reason not-selected
+omitted fuzz catalogue 1 reason not-selected
+overall sufficient blocks no
+end

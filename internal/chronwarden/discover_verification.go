@@ -22,7 +22,6 @@ var (
 	discoverChangeKinds = []string{"add", "modify", "delete", "rename"}
 	discoverStatuses    = []string{"covered", "unmapped", "unknown"}
 	discoverFullReasons = []string{"build-config", "unmapped", "unknown", "no-changes"}
-	discoverStrategies  = []string{"mutation", "fault-injection", "differential", "property", "fuzz"}
 	discoverRisks       = []string{"domain-risk", "unknown-risk"}
 	discoverOrigins     = []string{"convention", "mapped"}
 	discoverErrors      = []string{"duplicate-field", "duplicate-path", "invalid-field", "invalid-path", "missing-field",
@@ -304,7 +303,7 @@ func parseChangeBlock(cursor *lineCursor, text string) (ChangeVerdict, error) {
 	}
 	for rest, ok := cursor.take("strategy "); ok; rest, ok = cursor.take("strategy ") {
 		strategy, err := parseOwnedLine(rest, change.Path, 2)
-		if err != nil || !slices.Contains(discoverStrategies, strategy[0]) || !slices.Contains(discoverRisks, strategy[1]) {
+		if err != nil || !slices.Contains(strategyOrder, strategy[0]) || !slices.Contains(discoverRisks, strategy[1]) {
 			return ChangeVerdict{}, fmt.Errorf("chronwarden: malformed strategy line for %s", change.Path)
 		}
 		change.Strategies = append(change.Strategies, StrategyRisk{Name: strategy[0], Risk: strategy[1]})

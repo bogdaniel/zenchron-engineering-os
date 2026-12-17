@@ -1,0 +1,10 @@
+chronwarden/1
+request strategy-set-8
+status accepted
+strategy mutation unknown-risk catalogue 1 verdict sufficient blocks no reason passed
+strategy fault-injection unknown-risk catalogue 1 verdict sufficient blocks no reason passed
+strategy differential unknown-risk catalogue 1 verdict sufficient blocks no reason no-counterexample-found
+strategy property unknown-risk catalogue 1 verdict sufficient blocks no reason no-counterexample-found
+strategy fuzz unknown-risk catalogue 1 verdict sufficient blocks no reason no-counterexample-found
+overall sufficient blocks no
+end

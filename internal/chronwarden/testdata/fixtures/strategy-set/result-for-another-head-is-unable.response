@@ -1,0 +1,10 @@
+chronwarden/1
+request strategy-set-17
+status accepted
+strategy mutation domain-risk catalogue 1 verdict sufficient blocks no reason passed
+strategy fault-injection domain-risk catalogue 1 verdict unable blocks yes reason head-mismatch
+omitted differential catalogue 1 reason not-selected
+omitted property catalogue 1 reason not-selected
+omitted fuzz catalogue 1 reason not-selected
+overall unable blocks yes
+end

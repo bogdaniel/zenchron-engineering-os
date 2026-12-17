@@ -1,0 +1,10 @@
+chronwarden/1
+request strategy-set-13
+status accepted
+omitted mutation catalogue 1 reason mode-off
+omitted fault-injection catalogue 1 reason mode-off
+omitted differential catalogue 1 reason mode-off
+omitted property catalogue 1 reason mode-off
+omitted fuzz catalogue 1 reason mode-off
+overall sufficient blocks no
+end
