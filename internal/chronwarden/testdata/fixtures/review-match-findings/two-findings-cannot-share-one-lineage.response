@@ -1,0 +1,8 @@
+chronwarden/1
+request two-findings-cannot-share-one-lineage
+status accepted
+match f1 ambiguous - 0 medium
+candidate f1 l1
+match f2 ambiguous - 0 medium
+candidate f2 l1
+end

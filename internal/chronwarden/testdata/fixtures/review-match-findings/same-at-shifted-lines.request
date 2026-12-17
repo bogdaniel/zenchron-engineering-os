@@ -1,0 +1,6 @@
+chronwarden/1
+request same-at-shifted-lines
+fingerprint-version 1
+lineage l1 open 0 check-a src/a.rs aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+finding f1 check-a src/a.rs 10-12 high aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+end

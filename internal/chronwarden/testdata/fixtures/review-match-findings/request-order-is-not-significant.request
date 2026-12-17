@@ -1,0 +1,7 @@
+chronwarden/1
+request request-order-is-not-significant
+fingerprint-version 1
+lineage l1 open 0 check-a src/a.rs aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+finding f2 check-b src/b.rs - low bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+finding f1 check-a src/a.rs - low aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+end

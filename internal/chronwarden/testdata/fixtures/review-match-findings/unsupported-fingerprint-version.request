@@ -1,0 +1,5 @@
+chronwarden/1
+request unsupported-fingerprint-version
+fingerprint-version 2
+finding f1 check-a src/a.rs - low aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+end

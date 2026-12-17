@@ -1,0 +1,5 @@
+chronwarden/1
+request resolved-reappears-with-recurrence-count
+status accepted
+match f1 recurrence l1 3 critical
+end

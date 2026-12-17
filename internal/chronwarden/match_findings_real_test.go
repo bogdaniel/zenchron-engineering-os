@@ -1,0 +1,27 @@
+//go:build chronwarden_integration
+
+package chronwarden
+
+import (
+	"context"
+	"reflect"
+	"testing"
+	"time"
+)
+
+// TestRealBinaryMatchFindings runs every shared match request through the built binary and compares the answer with the shared golden response.
+func TestRealBinaryMatchFindings(t *testing.T) {
+	binary := openReal(t)
+	for _, shared := range sharedMatches() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		got, err := MatchFindings(ctx, binary, shared.request)
+		cancel()
+		if err != nil {
+			t.Fatalf("%s: %v", shared.name, err)
+		}
+		want, err := ParseMatches(goldenFixture(t, matchFixtureDir, shared.name, ".response"), shared.request.Request)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %+v, fixture %+v (%v)", shared.name, got, want, err)
+		}
+	}
+}

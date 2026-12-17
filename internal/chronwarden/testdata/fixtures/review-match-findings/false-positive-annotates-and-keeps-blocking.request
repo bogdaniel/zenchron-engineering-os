@@ -1,0 +1,6 @@
+chronwarden/1
+request false-positive-annotates-and-keeps-blocking
+fingerprint-version 1
+lineage l1 false-positive 0 check-a src/a.rs aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+finding f1 check-a src/a.rs 10-12 critical aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+end

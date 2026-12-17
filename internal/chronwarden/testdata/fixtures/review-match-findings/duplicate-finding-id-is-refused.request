@@ -1,0 +1,6 @@
+chronwarden/1
+request duplicate-finding-id-is-refused
+fingerprint-version 1
+finding f1 check-a src/a.rs - low aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+finding f1 check-a src/a.rs - low aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+end

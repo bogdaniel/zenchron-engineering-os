@@ -1,0 +1,5 @@
+chronwarden/1
+request uppercase-fingerprint-is-refused
+fingerprint-version 1
+finding f1 check-a src/a.rs - low AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+end

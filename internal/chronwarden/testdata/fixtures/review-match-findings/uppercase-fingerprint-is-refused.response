@@ -1,0 +1,5 @@
+chronwarden/1
+request uppercase-fingerprint-is-refused
+status error
+code invalid-field
+end

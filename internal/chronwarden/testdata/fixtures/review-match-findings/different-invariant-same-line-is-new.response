@@ -1,0 +1,5 @@
+chronwarden/1
+request different-invariant-same-line-is-new
+status accepted
+match f1 new - 0 high
+end

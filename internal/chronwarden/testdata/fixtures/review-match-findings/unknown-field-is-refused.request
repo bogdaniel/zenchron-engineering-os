@@ -1,0 +1,6 @@
+chronwarden/1
+request unknown-field-is-refused
+fingerprint-version 1
+impact security
+finding f1 check-a src/a.rs - low aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+end

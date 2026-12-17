@@ -1,0 +1,5 @@
+chronwarden/1
+request same-at-shifted-lines
+status accepted
+match f1 same l1 0 high
+end

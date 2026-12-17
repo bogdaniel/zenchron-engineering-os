@@ -1,0 +1,5 @@
+chronwarden/1
+request unsupported-fingerprint-version
+status error
+code unsupported-fingerprint-version
+end

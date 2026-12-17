@@ -1,0 +1,7 @@
+chronwarden/1
+request several-candidates-are-ambiguous
+status accepted
+match f1 ambiguous - 0 high
+candidate f1 l1
+candidate f1 l2
+end

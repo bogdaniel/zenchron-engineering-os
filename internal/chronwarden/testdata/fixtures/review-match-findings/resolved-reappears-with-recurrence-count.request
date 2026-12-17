@@ -1,0 +1,6 @@
+chronwarden/1
+request resolved-reappears-with-recurrence-count
+fingerprint-version 1
+lineage l1 resolved 2 check-a src/a.rs aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+finding f1 check-a src/a.rs 10-12 critical aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+end

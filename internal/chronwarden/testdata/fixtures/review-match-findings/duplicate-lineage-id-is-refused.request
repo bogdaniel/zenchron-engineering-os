@@ -1,0 +1,6 @@
+chronwarden/1
+request duplicate-lineage-id-is-refused
+fingerprint-version 1
+lineage l1 open 0 check-a src/a.rs aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+lineage l1 open 0 check-a src/a.rs aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+end

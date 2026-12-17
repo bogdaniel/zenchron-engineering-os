@@ -1,0 +1,5 @@
+chronwarden/1
+request unknown-severity-is-refused
+fingerprint-version 1
+finding f1 check-a src/a.rs - severe aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+end

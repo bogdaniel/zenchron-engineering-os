@@ -1,0 +1,6 @@
+chronwarden/1
+request changed-fingerprint-is-ambiguous
+status accepted
+match f1 ambiguous - 0 high
+candidate f1 l1
+end

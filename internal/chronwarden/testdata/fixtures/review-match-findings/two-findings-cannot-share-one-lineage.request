@@ -1,0 +1,7 @@
+chronwarden/1
+request two-findings-cannot-share-one-lineage
+fingerprint-version 1
+lineage l1 open 0 check-a src/a.rs aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+finding f1 check-a src/a.rs 10-12 medium aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+finding f2 check-a src/a.rs 20-22 medium aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+end
