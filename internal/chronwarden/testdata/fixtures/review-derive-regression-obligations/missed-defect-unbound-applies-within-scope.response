@@ -1,0 +1,6 @@
+chronwarden/1
+request derive-1
+status accepted
+candidate 1111111111111111111111111111111111111111
+obligation m1 missed-defect aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa - overlap src/a.rs
+end

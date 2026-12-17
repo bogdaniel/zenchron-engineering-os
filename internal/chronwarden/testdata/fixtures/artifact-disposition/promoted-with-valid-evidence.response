@@ -1,0 +1,7 @@
+chronwarden/1
+request ad-1
+status accepted
+disposition promoted
+relied fail 1111111111111111111111111111111111111111
+relied pass 2222222222222222222222222222222222222222
+end

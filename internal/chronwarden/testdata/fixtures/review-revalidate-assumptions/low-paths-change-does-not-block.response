@@ -1,0 +1,5 @@
+chronwarden/1
+request reval-1
+status accepted
+revalidate A1 paths-changed non-blocking
+end

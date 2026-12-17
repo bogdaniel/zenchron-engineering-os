@@ -1,0 +1,6 @@
+chronwarden/1
+request reval-1
+status accepted
+current A1
+revalidate A2 expired non-blocking
+end

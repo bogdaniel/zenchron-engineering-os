@@ -1,0 +1,9 @@
+chronwarden/1
+request derive-1
+pattern-schema 1
+candidate 1111111111111111111111111111111111111111
+change-status complete
+changed src/z.rs
+failure zeta aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa missed-defect active independent-execution - src/z.rs
+failure alpha aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa missed-defect active independent-execution - src/z.rs
+end

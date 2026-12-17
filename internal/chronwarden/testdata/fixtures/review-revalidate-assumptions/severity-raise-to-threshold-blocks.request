@@ -1,0 +1,6 @@
+chronwarden/1
+request reval-1
+as-of 2026-06-01
+assumption-blocks-at high
+assumption A1 low 1 2026-01-01 2026-12-31 - high -
+end

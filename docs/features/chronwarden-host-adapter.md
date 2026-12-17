@@ -96,6 +96,41 @@ Limits: there is no production caller. The Go verification code stays authoritat
 runs the mutants and reports their outcomes: Chronwarden judges them and does not prove they were run faithfully. The mutation operator
 is the one named by `mutation-spec 1`; its evolution is #39's.
 
+## Regression obligation client (#40)
+
+`DeriveRegressionObligations` runs `chronwarden review derive-regression-obligations` for one candidate. The host sends the changed
+paths (or an unreadable or over-bound change, which names none) and its failure-pattern records. An active confirmed-defect,
+missed-defect or failed-repair record derives an obligation when the candidate touches its scope, and always when its scope is empty
+(`unknown-scope`) or the change is unknown (`unknown-impact`). The client admits an answer only if it lists exactly the obligations
+that rule gives for the request, sorted by record id. Clearing an obligation stays with `review decide`, and nothing here clears one.
+Fixtures are `testdata/fixtures/review-derive-regression-obligations`; `TestRealBinaryDeriveRegressionObligations` runs the shared requests.
+
+## Assumption revalidation client (#41)
+
+`RevalidateAssumptions` runs `chronwarden review revalidate-assumptions` on the host's UTC as-of date against the policy threshold.
+The client sends each assumption's recorded and current severity, verification and expiry dates, observed contract version and observed
+changes. It admits an accepted answer only if it matches the trigger rules (expiry on or after the as-of date, a version other than 1,
+a severity change, applicability, paths or contradiction) and blocks when the higher of the recorded and current severity reaches the
+threshold. The answer is revalidation obligations, never an approval. A refusal is admitted only when the request actually has an
+assumption verified after the as-of date or expiring before it was verified. Fixtures are `testdata/fixtures/review-revalidate-assumptions`;
+`TestRealBinaryRevalidateAssumptions` runs the shared requests.
+
+## Artifact disposition client (#42)
+
+`ValidateDisposition` runs `chronwarden artifact validate-disposition` for one test or counterexample artifact. The host supplies the
+scan result, publication authority, target presence, the defective, fixed and integration subjects, the protected check, the production
+path fact, any duplicate digest, the earlier dispositions and its admitted receipts. Only independent-execution receipts of this digest
+and check on the two subjects count. An accepted answer is admitted only when its disposition is the proposed one and the request
+supports that transition: a promotion needs a clean scan, a valid artifact, granted authority, a production path and an actor other than
+the author; fixture-only and awaiting-authority need a clean scan and a valid artifact; a duplicate needs its digest; sensitive needs a
+flagged scan; not-applicable needs an absent target; invalid is always accepted, with the validation reason when there is one. The
+reason, duplicate, constraint and relied-receipt lines must match that. Refusal codes are the core's and are returned as codes, never as
+usable dispositions. Fixtures are `testdata/fixtures/artifact-disposition`; `TestRealBinaryValidateDisposition` runs the shared requests.
+
+Limits (#40 to #42): none of the three has a production caller. The host still decides what an obligation means for its carried
+records, how an assumption is revalidated, and storage, retention and import of artifacts. The disposition admission checks the
+transitions the request can show; the core's refusal codes are not re-derived.
+
 ## Behavior
 
 - **Opening a binary.** `Open` refuses, with a named cause:

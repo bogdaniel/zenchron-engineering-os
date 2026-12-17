@@ -1,0 +1,17 @@
+chronwarden/1
+request ad-1
+kind independent-test
+artifact-digest aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+author alice
+actor bob
+proposed promoted
+scan clean
+target present
+defective-subject 1111111111111111111111111111111111111111
+fixed-subject 2222222222222222222222222222222222222222
+integration-subject 2222222222222222222222222222222222222222
+check oracle-check
+production-path yes
+receipt independent-execution fail 1111111111111111111111111111111111111111 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa oracle-check
+receipt independent-execution pass 2222222222222222222222222222222222222222 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa oracle-check
+end

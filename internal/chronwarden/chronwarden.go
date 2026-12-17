@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -196,6 +197,18 @@ func failureCode(body []string) (string, error) {
 	}
 	if !ok || !validToken(code) {
 		return "", errors.New("chronwarden: malformed response code")
+	}
+	return code, nil
+}
+
+// failureCodeIn is failureCode for a command whose documented refusal codes are a closed set; an undocumented code is refused.
+func failureCodeIn(body []string, codes []string) (string, error) {
+	code, err := failureCode(body)
+	if err != nil {
+		return "", err
+	}
+	if !slices.Contains(codes, code) {
+		return "", fmt.Errorf("chronwarden: undocumented response code %q", code)
 	}
 	return code, nil
 }
