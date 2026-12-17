@@ -1,0 +1,12 @@
+chronwarden/1
+request go-same-package
+mutation-guard required
+inventory-version 7
+listing-status complete
+file pkg/x.go
+file pkg/x_test.go
+file pkg/y_test.go
+file pkg/sub/z_test.go
+file other/w_test.go
+change modify pkg/x.go
+end

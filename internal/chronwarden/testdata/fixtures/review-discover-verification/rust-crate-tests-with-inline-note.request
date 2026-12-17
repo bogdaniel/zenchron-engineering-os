@@ -1,0 +1,10 @@
+chronwarden/1
+request rust-crate-tests
+mutation-guard required
+inventory-version 7
+listing-status complete
+file crates/app/src/lib.rs
+file crates/app/tests/api.rs
+file crates/other/tests/x.rs
+change modify crates/app/src/lib.rs
+end

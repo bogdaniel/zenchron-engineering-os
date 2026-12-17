@@ -1,0 +1,9 @@
+chronwarden/1
+request test-file-selects-itself
+mutation-guard required
+inventory-version 7
+listing-status complete
+file pkg/x_test.go
+file pkg/y_test.go
+change modify pkg/x_test.go
+end

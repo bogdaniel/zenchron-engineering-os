@@ -1,0 +1,9 @@
+chronwarden/1
+request security-path
+mutation-guard required
+inventory-version 7
+listing-status complete
+file pkg/auth/token.go
+file pkg/auth/token_test.go
+change modify pkg/auth/token.go
+end

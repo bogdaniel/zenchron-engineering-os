@@ -1,0 +1,8 @@
+chronwarden/1
+request deleted-test-is-reported
+mutation-guard required
+inventory-version 7
+listing-status complete
+file pkg/y_test.go
+change delete pkg/old_test.go
+end

@@ -1,0 +1,16 @@
+chronwarden/1
+request delete-present-is-unknown
+status accepted
+index-version 1
+inventory-version 7
+scope full
+full-reason unknown
+change delete pkg/x.go unknown
+strategy pkg/x.go mutation unknown-risk
+strategy pkg/x.go fault-injection unknown-risk
+strategy pkg/x.go differential unknown-risk
+strategy pkg/x.go property unknown-risk
+strategy pkg/x.go fuzz unknown-risk
+unknown pkg/x.go
+selected-count 0
+end

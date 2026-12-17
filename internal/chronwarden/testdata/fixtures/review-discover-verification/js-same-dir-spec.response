@@ -1,0 +1,15 @@
+chronwarden/1
+request js-same-dir
+status accepted
+index-version 1
+inventory-version 7
+scope selective
+change modify web/Button.tsx covered
+strategy web/Button.tsx mutation unknown-risk
+strategy web/Button.tsx fault-injection unknown-risk
+strategy web/Button.tsx differential unknown-risk
+strategy web/Button.tsx property unknown-risk
+strategy web/Button.tsx fuzz unknown-risk
+select web/Button.tsx web/Button.spec.tsx convention
+selected-count 1
+end

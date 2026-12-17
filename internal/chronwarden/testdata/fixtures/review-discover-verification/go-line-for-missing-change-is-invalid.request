@@ -1,0 +1,9 @@
+chronwarden/1
+request go-line-out-of-range
+mutation-guard required
+inventory-version 7
+listing-status complete
+file pkg/x.go
+change modify pkg/x.go
+go-line 9 go worker()
+end

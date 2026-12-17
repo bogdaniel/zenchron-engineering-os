@@ -1,0 +1,9 @@
+chronwarden/1
+request renamed-test-is-reported
+mutation-guard required
+inventory-version 7
+listing-status complete
+file pkg/b_test.go
+file pkg/x_test.go
+change rename pkg/a_test.go pkg/b_test.go
+end

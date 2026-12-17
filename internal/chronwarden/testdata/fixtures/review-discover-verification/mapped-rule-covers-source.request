@@ -1,0 +1,9 @@
+chronwarden/1
+request mapped-rule-covers-source
+mutation-guard required
+inventory-version 7
+listing-status complete
+file web/App.tsx
+rule web/ dashboard-e2e
+change modify web/App.tsx
+end

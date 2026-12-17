@@ -1,0 +1,16 @@
+chronwarden/1
+request python-same-dir
+status accepted
+index-version 1
+inventory-version 7
+scope selective
+change modify pkg/run.py covered
+strategy pkg/run.py mutation unknown-risk
+strategy pkg/run.py fault-injection unknown-risk
+strategy pkg/run.py differential unknown-risk
+strategy pkg/run.py property unknown-risk
+strategy pkg/run.py fuzz unknown-risk
+select pkg/run.py pkg/test_run.py convention
+select pkg/run.py pkg/util_test.py convention
+selected-count 2
+end

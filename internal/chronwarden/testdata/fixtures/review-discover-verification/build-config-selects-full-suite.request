@@ -1,0 +1,11 @@
+chronwarden/1
+request build-config-full
+mutation-guard required
+inventory-version 7
+listing-status complete
+file Cargo.toml
+file pkg/x.go
+file pkg/x_test.go
+rule Cargo.toml workspace-tests
+change modify Cargo.toml
+end

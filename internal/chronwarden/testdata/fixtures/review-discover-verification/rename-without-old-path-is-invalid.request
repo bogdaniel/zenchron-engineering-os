@@ -1,0 +1,8 @@
+chronwarden/1
+request rename-arity
+mutation-guard required
+inventory-version 7
+listing-status complete
+file pkg/a.go
+change rename pkg/a.go
+end

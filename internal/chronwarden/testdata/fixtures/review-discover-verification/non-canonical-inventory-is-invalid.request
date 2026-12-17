@@ -1,0 +1,8 @@
+chronwarden/1
+request inventory-zero-padded
+mutation-guard required
+inventory-version 07
+listing-status complete
+file pkg/x.go
+change modify pkg/x.go
+end

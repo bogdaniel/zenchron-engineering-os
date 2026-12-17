@@ -1,0 +1,5 @@
+chronwarden/1
+request absolute-path
+status error
+code invalid-path
+end

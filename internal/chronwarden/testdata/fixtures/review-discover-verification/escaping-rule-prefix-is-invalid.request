@@ -1,0 +1,9 @@
+chronwarden/1
+request rule-escape
+mutation-guard required
+inventory-version 7
+listing-status complete
+file pkg/x.go
+rule ../x workflow
+change modify pkg/x.go
+end

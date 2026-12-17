@@ -1,0 +1,8 @@
+chronwarden/1
+request bad-guard
+mutation-guard maybe
+inventory-version 7
+listing-status complete
+file pkg/x.go
+change modify pkg/x.go
+end

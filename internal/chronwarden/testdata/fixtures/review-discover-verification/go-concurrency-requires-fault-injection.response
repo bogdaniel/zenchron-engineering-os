@@ -1,0 +1,12 @@
+chronwarden/1
+request go-concurrency
+status accepted
+index-version 1
+inventory-version 7
+scope selective
+change modify pkg/worker.go covered
+strategy pkg/worker.go mutation domain-risk
+strategy pkg/worker.go fault-injection domain-risk
+select pkg/worker.go pkg/worker_test.go convention
+selected-count 1
+end

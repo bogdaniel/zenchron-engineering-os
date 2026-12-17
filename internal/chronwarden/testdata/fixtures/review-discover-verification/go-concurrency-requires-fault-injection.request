@@ -1,0 +1,10 @@
+chronwarden/1
+request go-concurrency
+mutation-guard required
+inventory-version 7
+listing-status complete
+file pkg/worker.go
+file pkg/worker_test.go
+change modify pkg/worker.go
+go-line 1 go worker(ch)
+end

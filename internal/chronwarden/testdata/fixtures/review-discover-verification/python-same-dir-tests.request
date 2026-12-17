@@ -1,0 +1,11 @@
+chronwarden/1
+request python-same-dir
+mutation-guard required
+inventory-version 7
+listing-status complete
+file pkg/run.py
+file pkg/test_run.py
+file pkg/util_test.py
+file other/test_run.py
+change modify pkg/run.py
+end

@@ -1,0 +1,7 @@
+chronwarden/1
+request no-changes
+mutation-guard required
+inventory-version 7
+listing-status complete
+file pkg/x.go
+end

@@ -1,0 +1,16 @@
+chronwarden/1
+request test-file-selects-itself
+status accepted
+index-version 1
+inventory-version 7
+scope selective
+change modify pkg/x_test.go covered
+strategy pkg/x_test.go mutation unknown-risk
+strategy pkg/x_test.go fault-injection unknown-risk
+strategy pkg/x_test.go differential unknown-risk
+strategy pkg/x_test.go property unknown-risk
+strategy pkg/x_test.go fuzz unknown-risk
+select pkg/x_test.go pkg/x_test.go convention
+select pkg/x_test.go pkg/y_test.go convention
+selected-count 2
+end

@@ -1,0 +1,9 @@
+chronwarden/1
+request ci-config-full
+mutation-guard required
+inventory-version 7
+listing-status complete
+file .github/workflows/ci.yml
+rule .github/ ci-self-check
+change modify .github/workflows/ci.yml
+end

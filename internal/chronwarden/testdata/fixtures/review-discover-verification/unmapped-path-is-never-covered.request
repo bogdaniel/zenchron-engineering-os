@@ -1,0 +1,9 @@
+chronwarden/1
+request unmapped-path
+mutation-guard required
+inventory-version 7
+listing-status complete
+file pkg/lonely.go
+file other/w_test.go
+change modify pkg/lonely.go
+end

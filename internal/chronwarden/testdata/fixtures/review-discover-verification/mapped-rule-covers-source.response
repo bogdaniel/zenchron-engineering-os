@@ -1,0 +1,15 @@
+chronwarden/1
+request mapped-rule-covers-source
+status accepted
+index-version 1
+inventory-version 7
+scope selective
+change modify web/App.tsx covered
+strategy web/App.tsx mutation unknown-risk
+strategy web/App.tsx fault-injection unknown-risk
+strategy web/App.tsx differential unknown-risk
+strategy web/App.tsx property unknown-risk
+strategy web/App.tsx fuzz unknown-risk
+select web/App.tsx dashboard-e2e mapped
+selected-count 1
+end

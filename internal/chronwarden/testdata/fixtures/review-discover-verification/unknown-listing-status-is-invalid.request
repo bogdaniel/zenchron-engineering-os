@@ -1,0 +1,7 @@
+chronwarden/1
+request bad-listing-status
+mutation-guard required
+inventory-version 7
+listing-status partial
+change modify pkg/x.go
+end

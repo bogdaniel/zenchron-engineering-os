@@ -199,6 +199,16 @@ has one `match` per requested finding, names only requested lineages, echoes eac
 A match is history, not a verdict: it never suppresses or downgrades a finding, and nothing in the production path calls it. Fixtures are
 `testdata/fixtures/review-match-findings`; `TestRealBinaryMatchFindings` runs the shared requests.
 
+## Verification discovery client (#56)
+
+`DiscoverVerification` runs `chronwarden review discover-verification` over the host's complete listing, its test-mapping rules and the
+changed paths (with the Go changed lines for the concurrency rule). Nothing runs: the answer names which conventional and host-mapped test
+commands and which strategies apply, and an unmapped or unlisted path is never covered. The client admits an answer only if it is for the
+inventory sent, covers exactly the changed paths with their kinds, calls every path unknown when the listing is not complete and non-empty,
+and is internally consistent: the unmapped and unknown lines, the full-scope reasons and the selected count agree with the change blocks.
+The selection and strategy rules stay Chronwarden's. A selection is never a result the host has run, and nothing in the production path calls it.
+Fixtures are `testdata/fixtures/review-discover-verification`; `TestRealBinaryDiscoverVerification` runs the shared requests.
+
 ## Not done or blocked
 
 - **Cross-repository compatibility CI (design slice O4) is blocked.** It needs a credential that can read the
@@ -214,7 +224,7 @@ A match is history, not a verdict: it never suppresses or downgrades a finding, 
 - **`review select-roles` (#28; `Select`).** The host sends the policy floor and its classified impact; Chronwarden answers the required roles with the digest of the record they form. The client admits an answer only if it keeps every floor role under the `policy-floor` rule (and no other role under it) and, for an impact that is unavailable, refused or contains `unknown`, requires every specialist kind: a selection can only raise the floor. Which kind a domain requires stays Chronwarden's rule. `TestRealBinarySelectRoles` runs security, documentation-only, refused, unknown-domain and below-floor cases against the built binary.
 - **`review change-impact` (#30; `Classify`).** The host reports the files of its change (and the changed Go lines) with a status of complete, unreadable or over-bound; Chronwarden classifies them into risk domains. The client admits an answer only if a change that was not read whole classifies as exactly unknown risk and every path the answer names is one the request sent; the classification rules stay Chronwarden's. `Impact.Domains()` returns unknown risk for any answer that is not an accepted classification, including a refusal or a request over the protocol bound, so a host that reads domains from it can never treat a failure as low risk. `TestRealBinaryChangeImpact` covers security, a Go statement, documentation only, a file no rule matches, an unreadable change and a duplicate path.
 - **`review independence` (#25; `Independence`).** The host sends one reviewer and every lineage author with their attested provider facts and the policy's required dimensions; Chronwarden answers a standing, the satisfied dimensions and the problems. The client admits an answer only if it is for the reviewer sent, names only lineage ids the request sent (a problem names the lineage id, which the real binary showed), and an independent standing satisfies every required dimension. `IndependenceResult.IsIndependent()` is true only for an accepted independent standing, never for a refusal or failed run. It is evidence, not authorization, and what a dimension means stays Chronwarden's rule; this is the answer that OS #1097's Go independence evaluation retires into once the adapter is accepted. `TestRealBinaryIndependence` covers another vendor, the same vendor and an unknown provider.
-- **Commands not yet in the client:** `review validate-result`, `review report`, `review local`, the refutation and independent-test commands, `review discover-verification`, `review select-strategy-set` and `evaluation compare-shadow`.
+- **Commands not yet in the client:** `review validate-result`, `review report`, `review local`, the refutation and independent-test commands, `review select-strategy-set` and `evaluation compare-shadow`.
 
 ## Verification
 

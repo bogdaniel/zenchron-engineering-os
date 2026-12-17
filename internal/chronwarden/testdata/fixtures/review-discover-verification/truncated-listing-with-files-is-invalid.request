@@ -1,0 +1,8 @@
+chronwarden/1
+request truncated-with-files
+mutation-guard required
+inventory-version 7
+listing-status truncated
+file pkg/x.go
+change modify pkg/x.go
+end

@@ -1,0 +1,16 @@
+chronwarden/1
+request unmapped-path
+status accepted
+index-version 1
+inventory-version 7
+scope full
+full-reason unmapped
+change modify pkg/lonely.go unmapped
+strategy pkg/lonely.go mutation unknown-risk
+strategy pkg/lonely.go fault-injection unknown-risk
+strategy pkg/lonely.go differential unknown-risk
+strategy pkg/lonely.go property unknown-risk
+strategy pkg/lonely.go fuzz unknown-risk
+unmapped pkg/lonely.go
+selected-count 0
+end

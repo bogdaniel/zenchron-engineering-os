@@ -1,0 +1,12 @@
+chronwarden/1
+request ci-config-full
+status accepted
+index-version 1
+inventory-version 7
+scope full
+full-reason build-config
+change modify .github/workflows/ci.yml covered
+strategy .github/workflows/ci.yml mutation domain-risk
+select .github/workflows/ci.yml ci-self-check mapped
+selected-count 1
+end

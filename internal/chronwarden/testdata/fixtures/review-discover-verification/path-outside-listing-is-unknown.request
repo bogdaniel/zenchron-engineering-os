@@ -1,0 +1,8 @@
+chronwarden/1
+request path-outside-listing
+mutation-guard required
+inventory-version 7
+listing-status complete
+file pkg/x_test.go
+change modify pkg/new.go
+end

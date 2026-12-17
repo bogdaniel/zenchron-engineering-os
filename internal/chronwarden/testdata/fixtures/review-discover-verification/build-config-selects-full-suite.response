@@ -1,0 +1,16 @@
+chronwarden/1
+request build-config-full
+status accepted
+index-version 1
+inventory-version 7
+scope full
+full-reason build-config
+change modify Cargo.toml covered
+strategy Cargo.toml mutation unknown-risk
+strategy Cargo.toml fault-injection unknown-risk
+strategy Cargo.toml differential unknown-risk
+strategy Cargo.toml property unknown-risk
+strategy Cargo.toml fuzz unknown-risk
+select Cargo.toml workspace-tests mapped
+selected-count 1
+end

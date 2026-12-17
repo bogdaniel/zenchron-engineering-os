@@ -1,0 +1,10 @@
+chronwarden/1
+request guard-off
+status accepted
+index-version 1
+inventory-version 7
+scope selective
+change modify pkg/x.go covered
+select pkg/x.go pkg/x_test.go convention
+selected-count 1
+end

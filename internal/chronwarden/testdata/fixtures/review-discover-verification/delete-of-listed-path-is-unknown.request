@@ -1,0 +1,9 @@
+chronwarden/1
+request delete-present-is-unknown
+mutation-guard required
+inventory-version 7
+listing-status complete
+file pkg/x.go
+file pkg/x_test.go
+change delete pkg/x.go
+end
