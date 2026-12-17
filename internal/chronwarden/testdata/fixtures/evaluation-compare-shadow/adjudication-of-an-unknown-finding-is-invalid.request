@@ -1,0 +1,10 @@
+chronwarden/1
+request shadow-ghost
+subject sha-1
+external-subject sha-1
+chronwarden-reviewer cw-reviewer
+external-reviewer ext-reviewer
+external-precommitted yes
+chronwarden-finding cw-1 src/lib.rs high 12
+adjudicate ghost-1 confirmed adjudicator-1
+end

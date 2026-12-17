@@ -1,0 +1,9 @@
+chronwarden/1
+request shadow-kind
+subject sha-1
+external-subject sha-1
+kind fake
+chronwarden-reviewer cw-reviewer
+external-reviewer ext-reviewer
+external-precommitted yes
+end

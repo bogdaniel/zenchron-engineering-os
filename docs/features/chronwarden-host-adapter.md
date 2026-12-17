@@ -219,6 +219,20 @@ line is the worst required verdict and blocks when any required one does. The se
 sufficient verdict is the host's reported outcome, not a result the client ran, and nothing in the production path calls it. Fixtures are
 `testdata/fixtures/strategy-set`; `TestRealBinarySelectStrategySet` runs the shared requests.
 
+## Shadow comparison client (#45)
+
+`CompareShadow` runs `chronwarden evaluation compare-shadow` on one Chronwarden review and one external review of the same subject. The
+client sends the subject of each side, the reviewers, whether the external review was committed first, each side's findings with their
+location, and the adjudications the host holds. It admits an answer only if it is for the subject sent, is not measured, covers each
+finding of each side exactly once, names each disagreement with the adjudication the request sent (or unadjudicated), and lists the
+Chronwarden-only disagreements before the external-only ones. The counts must add up to the lines. A refusal is admitted only when the
+request really has a subject mismatch, an external review not committed first, or an adjudicator who reviewed either side (compared
+without regard to case). The external review is never ground truth, and the answer computes no rate. Nothing in the production path calls
+it. Fixtures are `testdata/fixtures/evaluation-compare-shadow`; `TestRealBinaryCompareShadow` runs the shared requests.
+
+Evaluation score (#43) needed no change. Its fixtures and protocol section are unchanged between `a9c2c858` and `c2611968`, so
+`evaluation.go` and its real-binary test still cover it.
+
 ## Not done or blocked
 
 - **Cross-repository compatibility CI (design slice O4) is blocked.** It needs a credential that can read the
@@ -229,12 +243,12 @@ sufficient verdict is the host's reported outcome, not a result the client ran, 
 - **No pinned release.** `TestRealBinaryIdentity` computes the digest from the binary it is given. That proves
   compatibility, not provenance. The embedded release pin and updater install step (design slices O2 and O3) replace it.
 - **No production wiring (O5).** No production caller uses `Open`, `CheckSubject`, `Decide` or `PlanReview`.
-- **Fixtures are candidate fixtures.** `testdata/SOURCE` pins chronwarden `a9c2c858` (the v11 candidate), which is not an accepted release.
+- **Fixtures are candidate fixtures.** `testdata/SOURCE` pins chronwarden `a9c2c858` (the v11 candidate), which is not an accepted release. Commands added after that pin use `c2611968` (the v25 candidate), recorded in `testdata/SOURCE`.
 - **`review plan` (#49, partial; `PlanReview`).** The host sends its compiled facts (required roles, role contracts, policy digest and revision, material, impact, admitted results, attempts, independence facts) and gets either the invocations still owed or a decision. The client admits an answer only if a pending plan owes exactly the required roles with no admitted or completed result, each under the contract, material and policy the host sent and with distinct keys, and a decided plan only when no role is owed (its decision is then admitted as `Decide`'s is). It schedules nothing and derives no role. Invocation keys are Chronwarden's length-prefixed text (about 400 characters), longer than an ordinary token, so they travel under a separate 2048-character bound (`ponytail:` opaque text; hash it in the core if keys must be short). The real-binary test (`TestRealBinaryPlan`) drives pending, failed-attempt-stays-owed, one-role, decided and replayed-completion states.
 - **`review select-roles` (#28; `Select`).** The host sends the policy floor and its classified impact; Chronwarden answers the required roles with the digest of the record they form. The client admits an answer only if it keeps every floor role under the `policy-floor` rule (and no other role under it) and, for an impact that is unavailable, refused or contains `unknown`, requires every specialist kind: a selection can only raise the floor. Which kind a domain requires stays Chronwarden's rule. `TestRealBinarySelectRoles` runs security, documentation-only, refused, unknown-domain and below-floor cases against the built binary.
 - **`review change-impact` (#30; `Classify`).** The host reports the files of its change (and the changed Go lines) with a status of complete, unreadable or over-bound; Chronwarden classifies them into risk domains. The client admits an answer only if a change that was not read whole classifies as exactly unknown risk and every path the answer names is one the request sent; the classification rules stay Chronwarden's. `Impact.Domains()` returns unknown risk for any answer that is not an accepted classification, including a refusal or a request over the protocol bound, so a host that reads domains from it can never treat a failure as low risk. `TestRealBinaryChangeImpact` covers security, a Go statement, documentation only, a file no rule matches, an unreadable change and a duplicate path.
 - **`review independence` (#25; `Independence`).** The host sends one reviewer and every lineage author with their attested provider facts and the policy's required dimensions; Chronwarden answers a standing, the satisfied dimensions and the problems. The client admits an answer only if it is for the reviewer sent, names only lineage ids the request sent (a problem names the lineage id, which the real binary showed), and an independent standing satisfies every required dimension. `IndependenceResult.IsIndependent()` is true only for an accepted independent standing, never for a refusal or failed run. It is evidence, not authorization, and what a dimension means stays Chronwarden's rule; this is the answer that OS #1097's Go independence evaluation retires into once the adapter is accepted. `TestRealBinaryIndependence` covers another vendor, the same vendor and an unknown provider.
-- **Commands not yet in the client:** `review validate-result`, `review report`, `review local`, the refutation and independent-test commands and `evaluation compare-shadow`.
+- **Commands not yet in the client:** `review validate-result`, `review report`, `review local`, and the refutation and independent-test commands.
 
 ## Verification
 

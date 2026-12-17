@@ -1,0 +1,9 @@
+chronwarden/1
+request shadow-path
+subject sha-1
+external-subject sha-1
+chronwarden-reviewer cw-reviewer
+external-reviewer ext-reviewer
+external-precommitted yes
+external-finding ext-1 ../secret.rs high 12
+end

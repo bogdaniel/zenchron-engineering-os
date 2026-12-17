@@ -1,0 +1,15 @@
+chronwarden/1
+request shadow-cw-rejected
+status accepted
+subject sha-1
+measured no
+not-measured public-fixture
+agreed 0
+chronwarden-only 1
+external-only 0
+unadjudicated 0
+confirmed 0
+rejected 1
+disagreement chronwarden-only cw-1 src/app.rs rejected
+note no ground truth: disagreements are not counted as misses or false positives
+end

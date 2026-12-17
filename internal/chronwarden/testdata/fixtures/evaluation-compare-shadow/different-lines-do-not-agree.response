@@ -1,0 +1,16 @@
+chronwarden/1
+request shadow-lines
+status accepted
+subject sha-1
+measured no
+not-measured public-fixture
+agreed 0
+chronwarden-only 1
+external-only 1
+unadjudicated 2
+confirmed 0
+rejected 0
+disagreement chronwarden-only cw-1 src/lib.rs unadjudicated
+disagreement external-only ext-1 src/lib.rs unadjudicated
+note no ground truth: disagreements are not counted as misses or false positives
+end

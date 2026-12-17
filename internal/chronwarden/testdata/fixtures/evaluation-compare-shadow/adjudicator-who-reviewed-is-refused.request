@@ -1,0 +1,10 @@
+chronwarden/1
+request shadow-adjudicator
+subject sha-1
+external-subject sha-1
+chronwarden-reviewer cw-reviewer
+external-reviewer ext-reviewer
+external-precommitted yes
+external-finding ext-1 src/db.rs high 7
+adjudicate ext-1 confirmed ext-reviewer
+end

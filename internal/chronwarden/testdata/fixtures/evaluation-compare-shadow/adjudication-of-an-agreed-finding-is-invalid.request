@@ -1,0 +1,11 @@
+chronwarden/1
+request shadow-agreed-adj
+subject sha-1
+external-subject sha-1
+chronwarden-reviewer cw-reviewer
+external-reviewer ext-reviewer
+external-precommitted yes
+chronwarden-finding cw-1 src/lib.rs high 12
+external-finding ext-1 src/lib.rs high 12
+adjudicate cw-1 confirmed adjudicator-1
+end

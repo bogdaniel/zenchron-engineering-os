@@ -1,0 +1,10 @@
+chronwarden/1
+request shadow-cw-rejected
+subject sha-1
+external-subject sha-1
+chronwarden-reviewer cw-reviewer
+external-reviewer ext-reviewer
+external-precommitted yes
+chronwarden-finding cw-1 src/app.rs low -
+adjudicate cw-1 rejected adjudicator-1
+end

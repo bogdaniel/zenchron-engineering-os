@@ -1,0 +1,7 @@
+chronwarden/1
+request shadow-missing
+subject sha-1
+chronwarden-reviewer cw-reviewer
+external-reviewer ext-reviewer
+external-precommitted yes
+end

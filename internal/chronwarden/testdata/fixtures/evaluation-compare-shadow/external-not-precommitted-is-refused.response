@@ -1,0 +1,5 @@
+chronwarden/1
+request shadow-precommit
+status rejected
+code external-not-precommitted
+end

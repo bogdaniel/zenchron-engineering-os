@@ -1,0 +1,9 @@
+chronwarden/1
+request shadow-control-1
+subject sha-1
+external-subject sha-1
+chronwarden-reviewer cw-reviewer
+external-reviewer ext-reviewer
+external-precommitted yes
+chronwarden-finding c1 src/aX.go low -
+end

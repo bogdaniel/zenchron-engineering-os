@@ -1,0 +1,9 @@
+chronwarden/1
+request shadow-severity
+subject sha-1
+external-subject sha-1
+chronwarden-reviewer cw-reviewer
+external-reviewer ext-reviewer
+external-precommitted yes
+chronwarden-finding cw-1 src/lib.rs urgent 12
+end

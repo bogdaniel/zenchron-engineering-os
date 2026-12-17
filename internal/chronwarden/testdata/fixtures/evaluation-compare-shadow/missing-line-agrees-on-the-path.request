@@ -1,0 +1,10 @@
+chronwarden/1
+request shadow-no-line
+subject sha-1
+external-subject sha-1
+chronwarden-reviewer cw-reviewer
+external-reviewer ext-reviewer
+external-precommitted yes
+chronwarden-finding cw-1 src/lib.rs high -
+external-finding ext-1 src/lib.rs low 40
+end
