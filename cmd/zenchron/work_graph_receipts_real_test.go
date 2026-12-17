@@ -12,9 +12,9 @@ import (
 )
 
 // TestRealChronwardenClearsACarriedLineageOnlyThroughADisprovingReceipt runs the receipt-backed review through the real
-// binary (#1023): a validated disproof clears exactly its carried lineage, and an executed failure or a not-tested run
-// leaves it open.
-func TestRealChronwardenClearsACarriedLineageOnlyThroughADisprovingReceipt(t *testing.T) {
+// binary (#1023): a worker-produced receipt is sent as a candidate-controlled execution, which Chronwarden refuses to clear
+// with (#62). No run outcome clears the carried lineage until isolation and authenticity exist.
+func TestRealChronwardenNeverClearsACarriedLineageThroughAWorkerReceipt(t *testing.T) {
 	binary := openChronwardenBinary(t)
 	frame := obligationTestFrameFor(commit(5))
 	frame.Policy = chronwarden.Policy{Schema: "1", MutationGuard: "off", SHA256: chronwardenPolicyDigest, PinnedSHA256: chronwardenPolicyDigest}
@@ -32,7 +32,7 @@ func TestRealChronwardenClearsACarriedLineageOnlyThroughADisprovingReceipt(t *te
 		outcome, want string
 		cleared       bool
 	}{
-		"passed run clears":         {"passed", "", true},
+		"passed run stays open":     {"passed", "", false},
 		"failed run stays open":     {"failed", "", false},
 		"not-tested run stays open": {"not_tested", "", false},
 	} {

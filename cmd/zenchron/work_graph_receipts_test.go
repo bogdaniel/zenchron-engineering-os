@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/chronwarden"
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
 
 // receiptTestBinding is the host's expectation for lineage and check on candidate commit(5), with the receipt it admitted.
@@ -60,7 +61,7 @@ func TestDisprovingReceiptClearsItsCarriedLineageThroughTheReviewEvidence(t *tes
 		t.Fatal(err)
 	}
 	if len(asked) != 1 || asked[0].Finding != "carried-1" || asked[0].Check != "check-1" || asked[0].FrozenOracleSHA256 != binding.OracleDigest ||
-		asked[0].Receipt.ExecutorClass != "protected-runner" || asked[0].Receipt.Outcome != "passed" || asked[0].Receipt.Head != commit(5) {
+		asked[0].Receipt.ExecutorClass != "candidate-controlled" || asked[0].Receipt.Outcome != "passed" || asked[0].Receipt.Head != commit(5) {
 		t.Fatalf("validator asked %+v", asked)
 	}
 	if got := passedExecutions(got); len(got) != 1 || got[0] != "carried-1" {
@@ -239,5 +240,44 @@ func TestExecutionBindingsPairEachExpectationWithOnlyItsOwnAdmittedReceipt(t *te
 		if got.Admitted != nil {
 			t.Fatalf("a receipt for another oracle digest was paired with its expectation: %+v", got)
 		}
+	}
+}
+
+// A candidate-owned init can print a passing test2json stream that GoTestOutcomes admits as passed. The host can prove
+// the stream is consistent, not that the candidate did not write it, so that passed outcome is diagnostic only: the
+// receipt it produces must reach Chronwarden as a candidate-controlled execution, which clears nothing.
+func TestForgedPassStreamMapsOnlyToACandidateControlledReceipt(t *testing.T) {
+	forged := []byte(`{"Action":"run","Package":"example/zzforgeprobe","Test":"TestOracleRepro"}
+{"Action":"pass","Package":"example/zzforgeprobe","Test":"TestOracleRepro"}
+{"Action":"pass","Package":"example/zzforgeprobe"}
+`)
+	outcomes, err := workerapi.GoTestOutcomes(forged, []string{"TestOracleRepro"})
+	if err != nil || len(outcomes) != 1 || outcomes[0].Status != workerapi.ExecutionPassed {
+		t.Fatalf("outcomes = %v, %v; the forged stream must be consistent, which is why its pass is diagnostic only", outcomes, err)
+	}
+	binding := receiptTestBinding("carried-1", "check-1", "receipt-1", admittedExecutionReceipt{Outcome: "passed", Discovered: 1, Executed: 1})
+	review := carriedReviewOn(t, binding)
+	var asked []chronwarden.ReceiptRequest
+	if _, err := applyReceiptEvidence(context.Background(), disprovingValidator("disproven", &asked), review, []executionBinding{binding}); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 1 || asked[0].Receipt.ExecutorClass != "candidate-controlled" {
+		t.Fatalf("a worker receipt reached Chronwarden as %+v; it must be candidate-controlled until isolation exists", asked)
+	}
+}
+
+// Two graphs can carry the same lineage string and the same subject; only the runs of this graph may bind its obligation.
+func TestOnlyTheGraphsOwnRunsBindItsLineage(t *testing.T) {
+	ours := receiptTestBinding("carried-1", "check-1", "receipt-1", admittedExecutionReceipt{})
+	theirs := receiptTestBinding("carried-1", "check-1", "receipt-2", admittedExecutionReceipt{})
+	ours.RunID, theirs.RunID = "run-ours", "run-theirs"
+	bindings := bindingsOfRuns([]executionBinding{ours, theirs}, map[string]agentRun{"run-ours": {}})
+	if len(bindings) != 1 || bindings[0].ReceiptID != "receipt-1" {
+		t.Fatalf("bindings of this graph = %+v, want only receipt-1", bindings)
+	}
+	claim := chronwarden.Claim{ID: "carried-1", Commit: commit(5), Check: "check-1"}
+	subject := chronwarden.Subject{Repository: "123", Target: "main", Head: commit(5), Base: commit(9), MergeBase: commit(8), Tree: commit(7)}
+	if got, found := candidateBinding(bindings, subject, claim); !found || got.ReceiptID != "receipt-1" {
+		t.Fatalf("candidateBinding = %+v, %t; this graph's receipt must bind", got, found)
 	}
 }

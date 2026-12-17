@@ -416,27 +416,27 @@ func TestExhaustedRemediationFailsAndKeepsTheObligation(t *testing.T) {
 	}
 }
 
-// #1025: a finding held by #731 (sent to nobody) and a withdrawn GitHub comment still bind the candidate, while
-// Zenchron's own findings and a producer's upstream-conflict finding do not; evidence resolves only the candidate it
-// names.
-func TestHeldAndWithdrawnFindingsRemainObligations(t *testing.T) {
+// #1025: a finding held by #731 (sent to nobody) still binds the candidate, while Zenchron's own findings, a producer's
+// upstream-conflict finding and a withdrawn GitHub comment do not (withdrawal is honored as the other consumers do);
+// evidence resolves only the candidate it names.
+func TestHeldFindingBindsButWithdrawnGitHubCommentDoesNot(t *testing.T) {
 	graph := workGraph{ID: strings.Repeat("a", 32), Units: []workUnit{{planUnit: planUnit{Key: "api", Kind: unitProduce}},
 		{planUnit: planUnit{Key: "check", Kind: unitReview, DependsOn: []string{"api"}}}}}
 	graph.add(graphMessage{Type: messageFinding, From: "check"})
 	graph.add(graphMessage{Type: messageFinding, From: "github:owner", To: []string{"api"}, ReviewCommentWithdrawn: true})
 	graph.add(graphMessage{Type: messageFinding, From: zenchronSender, To: []string{"api"}})
 	graph.add(graphMessage{Type: messageFinding, From: "api", To: []string{"api"}})
-	want := []string{graph.Messages[0].ID, graph.Messages[1].ID}
+	want := []string{graph.Messages[0].ID}
 	if lineages := graph.obligationLineages(); !slices.Equal(lineages, want) {
 		t.Fatalf("obligation lineages = %v, want %v", lineages, want)
 	}
-	for _, message := range graph.Messages[2:] {
+	for _, message := range graph.Messages[1:] {
 		if graph.obligationOrigin(message) != "" {
 			t.Fatalf("%s from %s is an obligation; Zenchron's own and upstream findings are not", message.ID, message.From)
 		}
 	}
 	clearing := verdictOf(commit(5), want, chronwarden.Decision{Status: "accepted", Verdict: "approve",
-		Records: []chronwarden.Record{clearedRecord(want[0]), clearedRecord(want[1])}})
+		Records: []chronwarden.Record{clearedRecord(want[0])}})
 	graph.Obligation = clearing
 	if problem := graph.findingObligationProblem(commit(5)); problem != "" {
 		t.Fatalf("a decision on the candidate left obligations open: %s", problem)
