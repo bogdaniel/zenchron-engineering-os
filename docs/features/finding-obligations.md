@@ -37,7 +37,8 @@ flowchart LR
 
 - **What is an obligation.** A finding raised by a review unit (`review-role`), by a person through
   `POST /api/v1/work-graphs/{id}/findings` (#712, `person-raised`), or by a GitHub reviewer (#272, #986,
-  `external-reviewer`), including one held by #731 and a GitHub inline comment later withdrawn. A finding carried from a
+  `external-reviewer`), including one held by #731. A GitHub inline comment that is withdrawn is not an obligation, as the
+  other consumers of the withdrawal treat it. A finding carried from a
   recovered graph is an obligation with origin `carried-lineage`. Zenchron's own verification, protocol and
   merge-conflict findings are not obligations: they are origins of their own (`verification-failure`,
   `protocol-failure`, `merge-conflict`) and the gates that raised them run again on every candidate.
@@ -113,8 +114,7 @@ go test ./cmd/zenchron -run 'TestDisproving|TestEveryBoundCheck|TestFailedRun|Te
 - **Operator-raised findings role.** Every obligation is raised under the generic `specialist` role, because review units
   and person-raised findings carry no protocol role. ponytail: upgrade once policy compilation (#1053/#1096) names one
   per unit.
-- **Withdrawn state and supersession audit.** A withdrawn GitHub comment still binds the candidate until a decision
-  clears it; supersession of finding evidence is not audited against the decision.
+- **Supersession audit.** Supersession of finding evidence is not audited against the decision.
 - Which protected check may stand in for a person's observation (machine evidence from #1020/#1023) is an owner decision.
 - Contradicting `passed` and `failed` finding records keep no meaning in clearance any more; the Go contradiction
   detection (#731/#785) still escalates to a person and is outstanding for migration.

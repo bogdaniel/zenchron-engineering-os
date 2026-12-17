@@ -59,12 +59,17 @@ sequenceDiagram
   obligation lineage, on the integrated candidate it was run against: same repository, target, head, base, merge base and
   tree; same finding lineage and protected check; and the same frozen oracle digest as its expectation. The host sends it
   to `chronwarden review receipt` through the injected validator, and only an accepted answer is used:
-  `disproven` (a passed protected run of every discovered test) clears its bound check; `confirmed` (a failed protected test)
-  keeps the lineage open; `not-tested` (nothing ran, a timeout or a partial suite) keeps it open. The host maps its
-  `not_tested` outcome to the protocol's `error` outcome and its `protected_worker` class to `protected-runner`; other
-  classes are never sent. A lineage with several bound checks clears only when each one is disproven, and an ambiguous
+  `disproven` (a passed protected run of every discovered test) would clear its bound check; `confirmed` (a failed protected
+  test) keeps the lineage open; `not-tested` (nothing ran, a timeout or a partial suite) keeps it open. The host maps its
+  `not_tested` outcome to the protocol's `error` outcome. Its `protected_worker` class is sent as `candidate-controlled`
+  (`chronwardenExecutorClass`), which Chronwarden refuses as ineligible, so **no worker receipt clears an obligation today**;
+  other classes are never sent. Bindings are scoped to the decided graph's own runs, so another graph's receipt with the same
+  lineage and subject cannot bind. A lineage with several bound checks clears only when each one is disproven, and an ambiguous
   receipt (two for one check on the candidate) counts for nothing. A finding raised on the candidate never clears this way.
   Production has no validator yet, so no receipt clears anything today.
+  ponytail: a lineage has no stored required-check set (#1087), so an unbound required check is invisible to the clearance;
+  the fail-closed class above is what keeps that from clearing. Upgrade: store the required set and keep a lineage open while
+  any required check is unbound.
 - Capture, freezing and admission persist in one state write. A restart sees either the pending expectation (and its
   lease) or the admitted receipt (a second upload is a replay, 409).
 - The two worker routes are recognized by `isWorkerAPIRequest`; a test through the full `authHandler` with an enrolled
@@ -95,6 +100,22 @@ Startup of the new binary refuses an assignment that is half-written.
 - Without macOS Seatbelt (Linux) the oracle runs under the worker's process owner without the file-system sandbox.
 - The merge base is the run's base commit as the producing worker reported it. The executor checks head and tree.
 - A timeout, output overflow or `TestMain` is terminal NOT_TESTED. The worker's label (`timeout`, `output-overflow`, `test-main`) is kept on the receipt as `not_tested_reason`; the host accepts it only from the closed set and only when its own derivation shows every required test skipped, so a worker cannot label an executed run as not run. It is a label, not evidence: the reason is as trustworthy as the worker. The partial output is discarded. A NOT_TESTED stream names its receipt in the package, so two executions that ran nothing do not share one output digest (the host keys a captured artifact by it; identical output from two real runs would still be refused, which fails closed and cannot happen with real `go test -json` output, whose events carry times). A repeat of the same oracle against the same head would repeat the cause, so the producer must push a new head (a new subject) to get another expectation.
+
+## Known limitation: a worker pass is not authentic evidence
+
+The frozen oracle runs inside the candidate's own worktree and process (`go test -json` with the candidate's packages
+present). Candidate code can therefore write its own `--- PASS` / `=== RUN` lines from an `init` function, and the host's
+consistency check (`workerapi.GoTestOutcomes`) admits that stream as passed. The host can prove the stream is consistent,
+not that the candidate did not write it. Consequences, fixed in this change:
+
+- The worker's oracle exit status is honored: a pass-only stream that exits non-zero is not uploaded.
+- A worker-produced receipt reaches Chronwarden as `candidate-controlled`, so it clears nothing, whatever the stream says.
+  `TestForgedPassStreamMapsOnlyToACandidateControlledReceipt` pins the mapping.
+- The forged `passed` outcome is diagnostic only. It is not an authenticated execution.
+
+Clearing an obligation by execution needs isolation and authenticity first: build the oracle test binary from frozen files
+outside the candidate's package, read the result through a channel candidate code cannot write, and only then map the
+receipt to `protected-runner` in `chronwardenExecutorClass`. Until that is built, execution evidence only informs a person.
 
 ## Outstanding (#1023 is not accepted)
 
