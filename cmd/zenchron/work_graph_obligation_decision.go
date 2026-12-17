@@ -108,7 +108,7 @@ func (store *workGraphStore) obligationReviewLocked(graphID string, frameFor fra
 	}
 	var bindings []executionBinding
 	if store.runs != nil {
-		bindings = store.runs.executionBindings()
+		bindings = bindingsOfRuns(store.runs.executionBindings(), store.runs.unitRuns(graph.ID))
 	}
 	bindCarriedChecks(&review, candidate, bindings)
 	return candidate, review, frame, bindings, true

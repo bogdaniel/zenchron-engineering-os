@@ -17,12 +17,20 @@ type receiptValidator func(ctx context.Context, request chronwarden.ReceiptReque
 // which is what the protocol's error outcome names, and Chronwarden answers it not-tested.
 var receiptOutcomes = map[string]string{"passed": "passed", "failed": "failed", "not_tested": "error"}
 
+// chronwardenExecutorClass is the executor class a worker-produced receipt reaches Chronwarden with. Chronwarden refuses a
+// candidate-controlled execution as ineligible, so no worker receipt clears an obligation (#62, #1023).
+// ponytail: the oracle runs in the candidate's own process, so a pass it reports can be forged; isolation first. Upgrade
+// path: build the oracle test binary from frozen files outside the candidate package, read the result through a channel
+// candidate code cannot write, then map to "protected-runner" here and nowhere else.
+const chronwardenExecutorClass = "candidate-controlled"
+
 // executionBinding is one protected check a finding lineage is bound to: the host's expectation for it, and the receipt
-// the host admitted for that expectation (#1023). Admitted is nil until the host admits one.
+// the host admitted for that expectation (#1023). Admitted is nil until the host admits one. RunID is the run that
+// expectation belongs to, so a binding can be scoped to one graph.
 type executionBinding struct {
-	Lineage, Check, ReceiptID, OracleDigest string
-	Subject                                 verificationSubject
-	Admitted                                *admittedExecutionReceipt
+	Lineage, Check, ReceiptID, OracleDigest, RunID string
+	Subject                                        verificationSubject
+	Admitted                                       *admittedExecutionReceipt
 }
 
 // executionBindings snapshots every expectation the host has frozen or dispatched. A caller holding the graph lock takes
@@ -34,7 +42,7 @@ func (store *agentRunStore) executionBindings() []executionBinding {
 	var bindings []executionBinding
 	for id, expectation := range store.frozenExecutionExpectations {
 		binding := executionBinding{Lineage: expectation.FindingLineage, Check: expectation.CheckID, ReceiptID: id,
-			OracleDigest: expectation.OracleDigest, Subject: expectation.Subject}
+			OracleDigest: expectation.OracleDigest, Subject: expectation.Subject, RunID: expectation.RunID}
 		if receipt, admitted := store.independentExecutionReceipts[id]; admitted && receipt.OracleDigest == expectation.OracleDigest &&
 			receipt.FindingLineage == expectation.FindingLineage && receipt.CheckID == expectation.CheckID &&
 			receipt.Subject == expectation.Subject {
@@ -47,9 +55,21 @@ func (store *agentRunStore) executionBindings() []executionBinding {
 			continue
 		}
 		bindings = append(bindings, executionBinding{Lineage: pending.FindingLineage, Check: pending.CheckID, ReceiptID: id,
-			OracleDigest: pending.OracleDigest, Subject: pending.Subject})
+			OracleDigest: pending.OracleDigest, Subject: pending.Subject, RunID: pending.RunID})
 	}
 	return bindings
+}
+
+// bindingsOfRuns keeps the bindings whose expectation belongs to one of runs. Lineage and subject are free text that
+// recovery can copy across graphs, so only the runs of the graph being decided may bind its obligations.
+func bindingsOfRuns(bindings []executionBinding, runs map[string]agentRun) []executionBinding {
+	var owned []executionBinding
+	for _, binding := range bindings {
+		if _, ours := runs[binding.RunID]; ours {
+			owned = append(owned, binding)
+		}
+	}
+	return owned
 }
 
 // bindingsFor lists the bindings of one lineage and check, sorted by receipt id so the output is deterministic.
@@ -65,10 +85,13 @@ func bindingsFor(bindings []executionBinding, lineage, check string) []execution
 }
 
 // bindCarriedChecks binds each carried lineage that this candidate does not re-raise to every protected check the host
-// holds for it (#1023). A carried record that names no check binds nothing, so its lineage could never clear. A bound
-// lineage clears only when every one of its checks is disproven on this candidate, so each check gets one naming record
-// and one claim. The record's receipt token is the binding's own receipt id: the protocol's binding shape is a
-// not-tested execution record, and its classification is never trusted.
+// holds for it (#1023). A carried record that names no check binds nothing, so its lineage could never clear. Each check
+// gets one naming record and one claim. The record's receipt token is the binding's own receipt id: the protocol's binding
+// shape is a not-tested execution record, and its classification is never trusted.
+// ponytail: the host has no required-check set per lineage yet (#1087), so a lineage clears only when every check it
+// holds is disproven, and an unbound required check is invisible here. That gap is closed by the fail-closed executor
+// class (chronwardenExecutorClass): no worker receipt clears until the required set exists. Upgrade: store the required
+// set when the finding is raised and keep a lineage open while any required check is unbound.
 func bindCarriedChecks(review *chronwarden.Review, candidate string, bindings []executionBinding) {
 	for _, lineage := range carriedLineagesOnly(*review) {
 		checks := checksOf(bindings, lineage)
@@ -172,8 +195,8 @@ func candidateSubjectOf(subject chronwarden.Subject, candidate string) verificat
 		MergeBase: subject.MergeBase, Tree: subject.Tree}
 }
 
-// receiptRequestFor maps one admitted receipt onto the validator's request. Only protected-worker executions map: the
-// protocol's protected-runner class is the host's protected_worker class, and any other class clears nothing.
+// receiptRequestFor maps one admitted receipt onto the validator's request. Only protected-worker executions map, and they
+// map to chronwardenExecutorClass, which clears nothing; any other class is not sent at all.
 func receiptRequestFor(subject chronwarden.Subject, binding executionBinding) (chronwarden.ReceiptRequest, bool) {
 	receipt := *binding.Admitted
 	outcome, known := receiptOutcomes[receipt.Outcome]
@@ -185,7 +208,7 @@ func receiptRequestFor(subject chronwarden.Subject, binding executionBinding) (c
 			Repository: receipt.Subject.Repository, Target: receipt.Subject.Target, Head: receipt.Subject.Head,
 			Base: receipt.Subject.Base, MergeBase: receipt.Subject.MergeBase, Tree: receipt.Subject.Tree,
 			Finding: receipt.FindingLineage, Check: receipt.CheckID, OracleSHA256: receipt.OracleDigest,
-			OutputSHA256: receipt.OutputDigest, Executor: receipt.ExecutorID, ExecutorClass: "protected-runner", Outcome: outcome,
+			OutputSHA256: receipt.OutputDigest, Executor: receipt.ExecutorID, ExecutorClass: chronwardenExecutorClass, Outcome: outcome,
 			Discovered: uint32(receipt.Discovered), Executed: uint32(receipt.Executed), Skipped: uint32(receipt.Skipped)}}, true
 }
 
