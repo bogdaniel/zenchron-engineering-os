@@ -44,12 +44,12 @@ type obligationVerdict struct {
 // is stored only if the graph still integrates the same candidate.
 func (store *workGraphStore) decideObligations(ctx context.Context, graphID string, frameFor frameForCandidate) error {
 	store.mu.Lock()
-	candidate, review, frame, due := store.obligationReviewLocked(graphID, frameFor)
+	candidate, review, frame, bindings, due := store.obligationReviewLocked(graphID, frameFor)
 	store.mu.Unlock()
 	if !due {
 		return nil
 	}
-	verdict := store.decideReview(ctx, candidate, review, frame)
+	verdict := store.decideReview(ctx, candidate, review, frame, bindings)
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	graph := store.graphs[graphID]
@@ -87,10 +87,10 @@ func (store *workGraphStore) decideDueObligations() {
 // obligationReviewLocked snapshots the review a decision on graphID's integrated candidate needs. It requires the graph
 // lock and reports whether a decision is due: the candidate carries an obligation and no current verdict covers it.
 func (store *workGraphStore) obligationReviewLocked(graphID string, frameFor frameForCandidate) (string,
-	chronwarden.Review, chronwardenFrame, bool) {
+	chronwarden.Review, chronwardenFrame, []executionBinding, bool) {
 	graph := store.graphs[graphID]
 	if graph == nil || graph.integrateUnit() == nil || graph.integrateUnit().Candidate == "" {
-		return "", chronwarden.Review{}, chronwardenFrame{}, false
+		return "", chronwarden.Review{}, chronwardenFrame{}, nil, false
 	}
 	candidate := graph.integrateUnit().Candidate
 	frame := chronwardenFrame{}
@@ -100,18 +100,23 @@ func (store *workGraphStore) obligationReviewLocked(graphID string, frameFor fra
 	review := obligationReview(graph, candidate, frame)
 	requested := requestedLineages(review)
 	if len(requested) == 0 {
-		return "", chronwarden.Review{}, chronwardenFrame{}, false
+		return "", chronwarden.Review{}, chronwardenFrame{}, nil, false
 	}
 	current := graph.Obligation
 	if current != nil && current.Candidate == candidate && slices.Equal(current.Requested, requested) {
-		return "", chronwarden.Review{}, chronwardenFrame{}, false
+		return "", chronwarden.Review{}, chronwardenFrame{}, nil, false
 	}
-	return candidate, review, frame, true
+	var bindings []executionBinding
+	if store.runs != nil {
+		bindings = store.runs.executionBindings()
+	}
+	bindCarriedChecks(&review, candidate, bindings)
+	return candidate, review, frame, bindings, true
 }
 
 // decideReview turns the decider's answer on review into the verdict for candidate. It runs with no store lock held.
 func (store *workGraphStore) decideReview(ctx context.Context, candidate string, review chronwarden.Review,
-	frame chronwardenFrame) *obligationVerdict {
+	frame chronwardenFrame, bindings []executionBinding) *obligationVerdict {
 	requested := requestedLineages(review)
 	if problem := missingFrameFact(frame); problem != "" {
 		return &obligationVerdict{Candidate: candidate, Requested: requested, Reason: noDecisionReason(candidate,
@@ -123,6 +128,10 @@ func (store *workGraphStore) decideReview(ctx context.Context, candidate string,
 	}
 	ctx, cancel := context.WithTimeout(ctx, obligationDecisionTimeout)
 	defer cancel()
+	review, err := applyReceiptEvidence(ctx, store.receipts, review, bindings)
+	if err != nil {
+		return &obligationVerdict{Candidate: candidate, Requested: requested, Reason: noDecisionReason(candidate, err.Error())}
+	}
 	decision, err := store.decider(ctx, review)
 	if err != nil {
 		return &obligationVerdict{Candidate: candidate, Requested: requested, Reason: noDecisionReason(candidate, err.Error())}

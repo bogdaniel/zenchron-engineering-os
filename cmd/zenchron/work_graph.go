@@ -204,6 +204,8 @@ type workGraphStore struct {
 	workflows       *workflowStore
 	// decider asks Chronwarden about an integrated candidate's obligations (#1087); nil means none is configured.
 	decider obligationDecider
+	// receipts validates the admitted execution receipts a carried obligation may clear by (#1023); nil validates none.
+	receipts receiptValidator
 	// obligationFrame assembles the review frame per candidate (#1087); no production assembly exists yet.
 	obligationFrame frameForCandidate
 	// knowledgePacks caches compiled engineering-knowledge sections by the digest of their inputs (#819).
