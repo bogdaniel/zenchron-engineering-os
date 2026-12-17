@@ -1,0 +1,14 @@
+chronwarden/1
+request strategy-1
+head 0123456789abcdef0123456789abcdef01234567
+mutation-guard required
+impact-status classified
+impact security
+verification passed
+guard-run ran
+guard-sites 2
+vm-groups no
+guard-evidence 0123456789abcdef0123456789abcdef01234567
+mutant internal/auth/check.go 12 killed
+mutant internal/auth/check.go 40 killed
+end

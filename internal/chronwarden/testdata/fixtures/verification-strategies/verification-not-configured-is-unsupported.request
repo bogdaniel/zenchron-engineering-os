@@ -1,0 +1,12 @@
+chronwarden/1
+request strategy-1
+head 0123456789abcdef0123456789abcdef01234567
+mutation-guard required
+impact-status classified
+impact security
+verification not-configured
+guard-run skipped
+guard-sites 0
+vm-groups no
+guard-evidence none
+end

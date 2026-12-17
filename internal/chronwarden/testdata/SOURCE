@@ -10,3 +10,4 @@ status candidate (chronwarden integration/m31-combined-v11), not yet accepted
 #   (then delete the fixture directories this package does not use)
 # review-classify-checks (#34 adapter client) is copied from the same revision; the other directories above keep a9c2c858.
 #   git -C ../chronwarden archive 953ff3b60331baaa181f49cbb6537299a4d9a9a9 fixtures/review-classify-checks | tar -x -C internal/chronwarden/testdata
+#   git -C ../chronwarden archive 953ff3b60331baaa181f49cbb6537299a4d9a9a9 fixtures/verification-strategies | tar -x -C internal/chronwarden/testdata

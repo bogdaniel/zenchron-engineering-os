@@ -1,0 +1,9 @@
+chronwarden/1
+request strategy-1
+status accepted
+mutation-spec 1 max-mutants 3
+strategy mutation domain-risk
+guard killed
+verdict sufficient
+reason killed
+end

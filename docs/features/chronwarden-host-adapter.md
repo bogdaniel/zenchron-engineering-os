@@ -77,6 +77,25 @@ authoritative until the owner accepts the migration. The host supplies the authe
 Chronwarden evaluates them and does not prove the provider's truth. A check result never clears a finding by itself; the mapping
 onto a `review decide` classification is not part of this command.
 
+## Strategy selection client (#35)
+
+`SelectStrategies` runs `chronwarden review select-strategies` for one head. Only the `mutation` strategy is in this command's
+vocabulary. The host sends its compiled guard mode (`off`, `advisory` or `required`), the impact status and domains it classified
+(the closed set of #30), the verification result, the guard run, the guard sites it found (0 to 3), the VM-group fact, the commit its
+admitted guard outcome was produced for, and the mutant results it observed (at most 3, repository paths only). Chronwarden answers the
+strategy and basis, the guard outcome, and a verdict. The client admits an answer only if it is one the request supports: mode `off`
+selects nothing; a classified change with no domain selects nothing; any domain or unclassified impact selects the guard (with an
+unknown-risk basis when the impact is missing, unavailable or refused). `advisory` never blocks. Under `required`, a skipped guard with
+passing verification is refused, not judged; failed or unconfigured verification is `insufficient`; no guard outcome for this head is
+`unable`; a `sufficient` verdict needs a killed guard, and a killed guard must be backed by every guard site having been killed in
+the request's own mutant results. A binary refusal (for example `guard-skipped`) comes back with its code and never as a verdict.
+Fixtures are `testdata/fixtures/verification-strategies`; `TestRealBinarySelectStrategies` runs the shared requests through the
+built binary.
+
+Limits: there is no production caller. The Go verification code stays authoritative until the owner accepts the migration. The host
+runs the mutants and reports their outcomes: Chronwarden judges them and does not prove they were run faithfully. The mutation operator
+is the one named by `mutation-spec 1`; its evolution is #39's.
+
 ## Behavior
 
 - **Opening a binary.** `Open` refuses, with a named cause:

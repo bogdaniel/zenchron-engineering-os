@@ -1,0 +1,8 @@
+chronwarden/1
+request strategy-1
+status accepted
+mutation-spec 1 max-mutants 3
+strategy none mode-off
+verdict sufficient
+reason mode-off
+end

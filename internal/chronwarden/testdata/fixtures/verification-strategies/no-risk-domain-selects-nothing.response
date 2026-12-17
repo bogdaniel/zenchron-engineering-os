@@ -1,0 +1,8 @@
+chronwarden/1
+request strategy-1
+status accepted
+mutation-spec 1 max-mutants 3
+strategy none no-risk-domain
+verdict sufficient
+reason no-risk-domain
+end
