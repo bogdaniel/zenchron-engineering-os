@@ -777,19 +777,19 @@ test('an objective plan approved in the dashboard runs through decision, review,
   const messages = panel.getByRole('list', { name: 'Handoffs, findings, and decisions' });
   await expect(messages).toContainText('by local operator');
   await expect(messages).toContainText('E2E finding', { timeout: 120_000 });
-  // #1025: the accepting re-review does not resolve the finding; a person's evidence on the candidate does.
+  // #1087: neither the accepting re-review nor a person's evidence clears the finding; only a Chronwarden decision does, and none is configured here.
   await expect(units.getByRole('listitem').nth(3)).toContainText('Finding obligations', { timeout: 180_000 });
   await recordFindingEvidence(page, created.objectiveID);
-  await expect(panel.getByRole('region', { name: 'Work graph for Orchestrated export' })).toContainText('5 of 5 units done', { timeout: 180_000 });
+  await expect(units.getByRole('listitem').nth(3)).toContainText('no verified Chronwarden decision', { timeout: 180_000 });
+  await expect(panel.getByRole('region', { name: 'Work graph for Orchestrated export' })).toContainText('4 of 5 units done');
   await expect(units.getByRole('listitem').nth(0)).toContainText('completed');
   await expect(units.getByRole('listitem').nth(1)).toContainText('completed');
   await expect(units.getByRole('listitem').nth(2)).toContainText('verdict: accept');
-  await expect(units.getByRole('listitem').nth(3)).toContainText('GitHub publication is not configured');
   const report = panel.getByRole('region', { name: 'Objective delivery report' });
   await expect(report).toContainText('Approved plan revision 1');
   await expect(report.getByRole('heading', { name: 'Execution and publication' })).toBeVisible();
   await expect(report).toContainText(/WorkGraph execution: (active|blocked|completed|failed|cancelled)/);
-  await expect(report).toContainText('Recorded pull request: GitHub publication is not configured');
+  await expect(report).toContainText('Recorded pull request: Finding obligations');
   await expect(report).toContainText('WorkGraph completion does not establish publication.');
   await expect(report).toContainText(`Compiled from workflow ${created.workflowID} · version ${created.workflowVersion}`);
   await expect(report.getByRole('link', { name: created.workflowID, exact: true }))
@@ -808,7 +808,7 @@ test('an objective plan approved in the dashboard runs through decision, review,
   await expect(report.locator('.objective-delivery-run').filter({ hasText: /Tree/ }).first()).toBeVisible();
   await expect(report.locator('a[href$="#reviews"]').first()).toHaveAttribute('href', /^\/\?run=.+&mode=live#reviews$/);
   await expect(report).toContainText('CSV');
-  await expect(report).toContainText('GitHub publication is not configured');
+  await expect(report).toContainText('no verified Chronwarden decision');
   await expect(report).toContainText('Unknown');
   await page.evaluate(() => {
     const createObjectURL = URL.createObjectURL.bind(URL);
