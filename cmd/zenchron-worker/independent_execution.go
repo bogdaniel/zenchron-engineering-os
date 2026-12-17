@@ -249,8 +249,8 @@ func (runner *agentRunner) runOracle(ctx context.Context, owner *worktreeOwner, 
 	if err != nil {
 		return workerapi.ExecutionOutput{}, false, fmt.Errorf("start the oracle: %w", err)
 	}
-	// A failing oracle exits non-zero; that is a result, found in the output, not an error here.
-	_ = process.Wait()
+	// A failing oracle exits non-zero; that is a result, found in the output, unless the exit contradicts the output.
+	waitErr := process.Wait()
 	sweep()
 	if captured.overflow || runCtx.Err() != nil {
 		reason := workerapi.NotTestedTimeout
@@ -267,7 +267,23 @@ func (runner *agentRunner) runOracle(ctx context.Context, owner *worktreeOwner, 
 	if err != nil {
 		return workerapi.ExecutionOutput{}, false, fmt.Errorf("the oracle output is not a whole test run: %w", err)
 	}
+	if !exitMatchesOutcomes(manifest, waitErr) {
+		return workerapi.ExecutionOutput{}, false, fmt.Errorf("the oracle exited non-zero (%w) without a failing test; nothing is uploaded", waitErr)
+	}
 	return workerapi.ExecutionOutput{Output: captured.data.Bytes(), Manifest: manifest}, true, nil
+}
+
+// exitMatchesOutcomes reports whether a non-zero exit of the oracle process is explained by a failed test. The process is
+// candidate-controlled, so a stream of passes followed by a non-zero exit is refused rather than uploaded as passed.
+// ponytail: a pass-only stream cannot be told from a forged one in a process the candidate controls; the isolation that
+// removes this is the frozen-oracle binary outside the candidate package (see work_graph_receipts.go).
+func exitMatchesOutcomes(manifest []workerapi.ExecutionTestOutcome, waitErr error) bool {
+	if waitErr == nil {
+		return true
+	}
+	return slices.ContainsFunc(manifest, func(outcome workerapi.ExecutionTestOutcome) bool {
+		return outcome.Status == workerapi.ExecutionFailed
+	})
 }
 
 // declaresTestMain reports whether the oracle or any test file already in its package directory defines TestMain,
