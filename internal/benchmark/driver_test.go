@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -17,7 +18,8 @@ not json from a diagnostic
 {"type":"turn.completed","usage":{"input_tokens":50,"cached_input_tokens":10,"output_tokens":3}}
 `
 	got := ParseCodexUsage([]byte(jsonl))
-	if got != (Usage{InputTokens: 150, CachedInputTokens: 50, OutputTokens: 10, Turns: 2}) {
+	if got.Turns != 2 || got.InputTokens == nil || *got.InputTokens != 150 || got.CachedInputTokens == nil ||
+		*got.CachedInputTokens != 50 || got.OutputTokens == nil || *got.OutputTokens != 10 {
 		t.Fatalf("usage = %+v", got)
 	}
 	if ParseCodexUsage([]byte("{}\n")).Turns != 0 {
@@ -114,7 +116,9 @@ func TestDirectResultAndAcceptance(t *testing.T) {
 	item := CaseFile{CaseID: "small-fix", CorpusVersion: "2026-12-09.1"}
 	provider := Provider{ID: "codex-cli", Version: "0.173.0"}
 	base := strings.Repeat("a", 40)
-	runs := []Usage{{InputTokens: 10, CachedInputTokens: 4, OutputTokens: 2, Turns: 1}, {InputTokens: 5, Turns: 1}}
+	count := func(n int64) *int64 { return &n }
+	runs := []Usage{{InputTokens: count(10), CachedInputTokens: count(4), OutputTokens: count(2), Turns: 1},
+		{InputTokens: count(5), CachedInputTokens: count(0), OutputTokens: count(0), Turns: 1}}
 	result := DirectResult(item, base, provider, 12.5, runs, "c0ffee")
 	Acceptance{Output: "FAIL pricing"}.Record(&result)
 	if problems := result.Validate(); len(problems) > 0 {
@@ -126,7 +130,7 @@ func TestDirectResultAndAcceptance(t *testing.T) {
 		!strings.HasSuffix(result.Outcome, "hidden acceptance fail") {
 		t.Fatalf("result = %+v", result)
 	}
-	unknown := DirectResult(item, base, provider, 1, []Usage{{InputTokens: 3, Turns: 1}, {}}, "c0ffee")
+	unknown := DirectResult(item, base, provider, 1, []Usage{{InputTokens: count(3), Turns: 1}, {}}, "c0ffee")
 	if unknown.Measurements.InputTokens != nil {
 		t.Fatal("a run without usage left a partial token sum")
 	}
@@ -165,5 +169,86 @@ func TestWriteHiddenTestsStaysInsideTheCheckout(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
 		t.Fatalf("files escaped the checkout: %v", entries)
+	}
+}
+
+// show prints a counter that may be unknown.
+func show(counter *int64) string {
+	if counter == nil {
+		return "unknown"
+	}
+	return strconv.FormatInt(*counter, 10)
+}
+
+// #955: a turn that does not report a counter leaves that counter unknown; a measured zero stays zero.
+func TestDirectResultKeepsMissingProviderUsageUnknown(t *testing.T) {
+	item := CaseFile{CaseID: "small-fix", CorpusVersion: "2026-12-09.1"}
+	provider := Provider{ID: "codex-cli", Version: "0.173.0"}
+	base := strings.Repeat("a", 40)
+	measure := func(jsonl string) Measurements {
+		return DirectResult(item, base, provider, 1, []Usage{ParseCodexUsage([]byte(jsonl))}, "c0ffee").Measurements
+	}
+	for name, jsonl := range map[string]string{
+		"no turn completed": `{"type":"thread.started","thread_id":"t"}` + "\n",
+		"absent usage":      `{"type":"turn.completed"}` + "\n",
+		"null usage after a measured turn": `{"type":"turn.completed","usage":{"input_tokens":11,"cached_input_tokens":0,"output_tokens":2}}
+{"type":"turn.completed","usage":null}
+`,
+		"interrupted turn": `{"type":"turn.started"}
+{"type":"turn.completed","usage":{"input_tokens":11,"cached_input_tokens":0,"output_tokens":2}}
+{"type":"turn.started"}
+`,
+	} {
+		if m := measure(jsonl); m.InputTokens != nil || m.CachedInputTokens != nil || m.OutputTokens != nil {
+			t.Errorf("%s: reported %s/%s/%s tokens", name, show(m.InputTokens), show(m.CachedInputTokens),
+				show(m.OutputTokens))
+		}
+	}
+	partial := measure(`{"type":"turn.completed","usage":{"input_tokens":11,"cached_input_tokens":4,"output_tokens":2}}
+{"type":"turn.completed","usage":{"input_tokens":5,"output_tokens":1}}
+`)
+	if partial.InputTokens == nil || *partial.InputTokens != 16 || partial.OutputTokens == nil || *partial.OutputTokens != 3 ||
+		partial.CachedInputTokens != nil {
+		t.Errorf("missing cached input: %s/%s/%s", show(partial.InputTokens), show(partial.CachedInputTokens),
+			show(partial.OutputTokens))
+	}
+	zero := measure(`{"type":"turn.completed","usage":{"input_tokens":0,"cached_input_tokens":0,"output_tokens":0}}` + "\n")
+	if zero.InputTokens == nil || *zero.InputTokens != 0 || zero.CachedInputTokens == nil || zero.OutputTokens == nil {
+		t.Errorf("a measured zero became unknown: %s/%s/%s", show(zero.InputTokens), show(zero.CachedInputTokens),
+			show(zero.OutputTokens))
+	}
+	// Review of #1054: cached input known while input is unknown fails Result.Validate.
+	result := DirectResult(item, base, provider, 1, []Usage{ParseCodexUsage([]byte(
+		`{"type":"turn.completed","usage":{"cached_input_tokens":4,"output_tokens":1}}` + "\n"))}, "c0ffee")
+	if problems := result.Validate(); len(problems) > 0 {
+		t.Errorf("missing input: %v", problems)
+	}
+}
+
+// #955: once the stream's completeness is lost after a measured turn, the earlier sum must not look complete.
+func TestParseCodexUsageFailsClosedOnLostCompleteness(t *testing.T) {
+	measured := `{"type":"turn.completed","usage":{"input_tokens":11,"cached_input_tokens":4,"output_tokens":2}}` + "\n"
+	for name, jsonl := range map[string]string{
+		"line over the scanner limit": measured + strings.Repeat("x", maxCodexEventLine+1) + "\n",
+		"counter of the wrong type": measured +
+			`{"type":"turn.completed","usage":{"input_tokens":"5","cached_input_tokens":0,"output_tokens":1}}` + "\n",
+		"truncated event":   measured + `{"type":"turn.completed","usage":{"input_` + "\n",
+		"type not a string": measured + `{"type":7,"usage":{"input_tokens":5}}` + "\n",
+		"negative counters": measured +
+			`{"type":"turn.completed","usage":{"input_tokens":-20,"cached_input_tokens":-5,"output_tokens":-3}}` + "\n",
+		"overflowing sum": measured + `{"type":"turn.completed","usage":{"input_tokens":9223372036854775807,` +
+			`"cached_input_tokens":9223372036854775807,"output_tokens":9223372036854775807}}` + "\n",
+	} {
+		got := ParseCodexUsage([]byte(jsonl))
+		if got.InputTokens != nil || got.CachedInputTokens != nil || got.OutputTokens != nil {
+			t.Errorf("%s: reported %s/%s/%s tokens", name, show(got.InputTokens), show(got.CachedInputTokens),
+				show(got.OutputTokens))
+		}
+	}
+	// Plain-text diagnostics and irrelevant events, even with an unexpected usage shape, are still skipped.
+	got := ParseCodexUsage([]byte("Reading prompt from stdin...\n[2026-12-15] warning: slow\n" +
+		`{"type":"item.completed","usage":"n/a"}` + "\n" + measured))
+	if got.InputTokens == nil || *got.InputTokens != 11 || got.OutputTokens == nil || *got.OutputTokens != 2 {
+		t.Errorf("diagnostics made usage unknown: %s/%s", show(got.InputTokens), show(got.OutputTokens))
 	}
 }

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from '@mantine/form';
 import { Button, Modal, MultiSelect, NumberInput, Select, Text, TextInput, Textarea } from '@mantine/core';
 import { z } from 'zod';
@@ -34,6 +34,7 @@ export const productInputSchema = z.object({
   default_workflow_id: z.string(),
   monthly_budget_cents: z.number().int().min(0).max(1_000_000_000, 'Budget must be at most $10,000,000'),
   repository_ids: z.array(z.string()),
+  expected_revision: z.number().int().positive().optional(),
 });
 export type Product = z.infer<typeof productSchema>;
 export type ProductInput = z.infer<typeof productInputSchema>;
@@ -48,20 +49,22 @@ type ProductEditorProps = {
   opened: boolean;
   live: boolean;
   product: Pick<Product, 'id' | 'name' | 'description' | 'repository_ids' | 'default_workflow_id'
-    | 'monthly_budget_cents' | 'workflow_history'> | undefined;
+    | 'monthly_budget_cents' | 'workflow_history' | 'configuration_revision'> | undefined;
   projects: Project[] | undefined;
   /** Why repositories cannot be linked here; the picker is disabled while it is set. */
   repositoryNote?: string;
   onClose: () => void;
   onSave: (input: ProductInput) => void;
+  onClearError?: () => void;
   isSaving: boolean;
   error: string;
 };
 
 export function ProductEditor({
-  opened, live, product, projects, repositoryNote, onClose, onSave, isSaving, error,
+  opened, live, product, projects, repositoryNote, onClose, onSave, onClearError, isSaving, error,
 }: ProductEditorProps) {
   const workflows = useQuery({ queryKey: ['workflows'], queryFn: loadWorkflows, enabled: opened && live });
+  const [baseRevision, setBaseRevision] = useState<number | undefined>(undefined);
   const form = useForm<ProductInput>({
     initialValues: { name: '', description: '', repository_ids: [], default_workflow_id: '', monthly_budget_cents: 0 },
     validate: (values) => {
@@ -72,8 +75,7 @@ export function ProductEditor({
     },
   });
 
-  useEffect(() => {
-    if (!opened) return;
+  function loadProductValues() {
     form.setValues({
       name: product?.name ?? '',
       description: product?.description ?? '',
@@ -81,6 +83,12 @@ export function ProductEditor({
       default_workflow_id: product?.default_workflow_id ?? '',
       monthly_budget_cents: product?.monthly_budget_cents ?? 0,
     });
+    setBaseRevision(product ? (product.configuration_revision ?? 1) : undefined);
+  }
+
+  useEffect(() => {
+    if (!opened) return;
+    loadProductValues();
   }, [opened, product?.id]);
 
   const workflowName = (id: string) => id
@@ -97,7 +105,10 @@ export function ProductEditor({
 
   return (
     <Modal opened={opened} onClose={onClose} title={product ? 'Edit product' : 'Add product'} centered>
-      <form onSubmit={form.onSubmit((values) => onSave(productInputSchema.parse(values)))}>
+      <form onSubmit={form.onSubmit((values) => onSave(productInputSchema.parse({
+        ...values,
+        ...(product && baseRevision !== undefined ? { expected_revision: baseRevision } : {}),
+      })))}>
         <TextInput label="Product name" required {...form.getInputProps('name')} />
         <Textarea label="Description" mt="sm" autosize minRows={2} maxRows={4}
           {...form.getInputProps('description')} />
@@ -135,7 +146,15 @@ export function ProductEditor({
           mt="sm"
           {...form.getInputProps('repository_ids')}
         />
-        {error && <Text className="form-error" role="alert">{error}</Text>}
+        {error && <div className="form-error" role="alert">
+          <Text>{error}</Text>
+          {product && baseRevision !== undefined && (product.configuration_revision ?? 1) > baseRevision && (
+            <Button size="compact-xs" variant="light" type="button" mt="xs" onClick={() => {
+              loadProductValues();
+              onClearError?.();
+            }}>Reload latest (rev {product.configuration_revision})</Button>
+          )}
+        </div>}
         <div className="workspace-form-actions">
           <Button variant="subtle" type="button" onClick={onClose}>Cancel</Button>
           <Button className="workspace-mock-add" type="submit" loading={isSaving}>Save product</Button>
