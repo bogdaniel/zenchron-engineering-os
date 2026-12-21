@@ -4,7 +4,6 @@
 package benchmark
 
 import (
-	"encoding/hex"
 	"fmt"
 	"slices"
 	"strconv"
@@ -177,7 +176,7 @@ func (result Result) Validate() []string {
 	if !slices.Contains(stages, result.Stage) {
 		add("stage %q is not one of %s", result.Stage, strings.Join(stages, ", "))
 	}
-	if _, err := hex.DecodeString(result.BaseCommit); err != nil || len(result.BaseCommit) < 7 || len(result.BaseCommit) > 40 {
+	if strings.Trim(result.BaseCommit, "0123456789abcdefABCDEF") != "" || len(result.BaseCommit) < 7 || len(result.BaseCommit) > 40 {
 		add("base_commit must be 7 to 40 hexadecimal characters")
 	}
 	if len(result.Providers) == 0 || slices.ContainsFunc(result.Providers, func(provider Provider) bool { return provider.ID == "" }) {

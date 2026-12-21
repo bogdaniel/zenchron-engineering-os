@@ -79,7 +79,7 @@ func TestAwaitGraphStopsAtTheDeadline(t *testing.T) {
 func governedArgs(t *testing.T, server *httptest.Server, timeout string) []string {
 	t.Helper()
 	caseFile := filepath.Join(t.TempDir(), "case.json")
-	data := `{"case_id":"small-fix","corpus_version":"v","task":"fix it","hidden_acceptance_tests":{"a/a_test.go":"package a"}}`
+	data := `{"case_id":"small-fix","corpus_version":"v","task":"fix it","hidden_acceptance_tests":{"a/a_test.go":"package a\n\nimport \"testing\"\n\nfunc TestHidden(t *testing.T) {}\n"}}`
 	if err := os.WriteFile(caseFile, []byte(data), 0o644); err != nil {
 		t.Fatal(err)
 	}

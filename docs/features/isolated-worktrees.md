@@ -49,7 +49,7 @@ sequenceDiagram
     W->>T: Rewrite .git from the checkout's record, then diff and commit in the checkout's worktree
     W->>R: Copy the run and base branches again, with the candidate commit, into <root>/<run id>.git
     alt Repository sets verification_vm (worker.json)
-        W->>R: git archive HEAD of <run id>.git
+        W->>R: git archive HEAD from the candidate Git directory (export rules and host Git config off)
         W->>T: go mod download from its go.mod/go.sum under the Seatbelt profile, fixed env, GOPROXY=proxy.golang.org only
         W->>T: Write <run id>.tmp/vm/input.tar (manifest + nonce, candidate, Go and npm caches); cp -c root.img to disk.img
         W->>V: vfkit: disk.img rw, input.tar ro, console and results serial ports, no network device
@@ -142,8 +142,10 @@ sequenceDiagram
   (`cmd/zenchron-worker/verification_vm.go`, [verification-vm.md](../architecture/verification-vm.md)). The guest has
   no network device, only its own IPv4 and IPv6 loopback, so listener tests cannot reach the host, the LAN or another
   run. It boots from an APFS clone of the immutable base image in `<run id>.tmp/vm` and reads a read-only input disk
-  holding only the `git archive` of the HEAD of verification's Git copy (the exact candidate), Go modules the worker
-  downloaded from the candidate's committed `go.mod`/`go.sum`, and the project's npm cache. The download runs under
+  holding only the `git archive` of the HEAD of verification's Git copy (the exact candidate: taken from the
+  candidate's own Git directory with `export-ignore`/`export-subst` off and no global or system Git config, #972), Go
+  modules the worker downloaded from the candidate's committed `go.mod`/`go.sum`, and the project's npm cache. The
+  download runs under
   the Seatbelt verification profile with a fixed environment: the public proxy and checksum database only, no VCS, no
   credentials or worker Go settings. The input is capped at 1 GiB, and the timeout covers the whole session including
   this packing. A rejected input fails the candidate: a malformed `go.mod`, a local `replace`, a bogus `go` version, a module the proxy refuses, or an over-cap input. Only a timeout, a download that cannot start, or the worker's own probe failing to reach the proxy or checksum database is a worker error; the download's output (which the proxy fills with the origin's errors) never decides it. A candidate needing a newer Go than the image's or the worker's is reported unavailable, and so is one whose root `package.json` `engines.node` range, evaluated with npm's semantics (Masterminds/semver, #870), excludes the Node the image records in `node-version` (images from version 4). An absent or empty range, an unparseable `package.json` or range, or an image without `node-version` leaves the requirement unknown; it is never counted as satisfied, and the guest's npm reports a real mismatch as before. Commands run as an

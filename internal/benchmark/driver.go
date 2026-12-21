@@ -5,11 +5,19 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/build"
+	"go/parser"
+	"go/token"
+	"io"
 	"math"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // CaseFile is one benchmarks/cases-v1 case: its task text, or the two tasks of a two-step protocol, and the hidden
@@ -40,15 +48,89 @@ func ReadCaseFile(name string) (CaseFile, error) {
 	if item.CaseID == "" || item.CorpusVersion == "" || len(item.HiddenTests) == 0 {
 		return item, fmt.Errorf("%s: needs case_id, corpus_version and hidden_acceptance_tests", name)
 	}
-	for file := range item.HiddenTests {
+	for file, content := range item.HiddenTests {
 		if !filepath.IsLocal(file) {
 			return item, fmt.Errorf("%s: hidden test path %q is not repository-relative", name, file)
 		}
+		if !isSelectedGoTest(file, content) {
+			return item, fmt.Errorf("%s: hidden test %q would be ignored by go test ./... (#970)", name, file)
+		}
+	}
+	if _, err := item.HiddenTestNames(); err != nil {
+		return item, fmt.Errorf("%s: %w", name, err)
 	}
 	if len(item.DirectSteps()) == 0 {
 		return item, fmt.Errorf("%s: no task", name)
 	}
 	return item, nil
+}
+
+// isSelectedGoTest reports whether go test ./... on this host compiles the file: a _test.go name the toolchain
+// matches (no _ or . prefix, no other GOOS/GOARCH suffix, build constraints satisfied) in a directory it walks.
+func isSelectedGoTest(file, content string) bool {
+	file = filepath.ToSlash(file)
+	for _, element := range strings.Split(path.Dir(file), "/") {
+		if element != "." && (strings.HasPrefix(element, "_") || strings.HasPrefix(element, ".") || element == "testdata") {
+			return false
+		}
+	}
+	if !strings.HasSuffix(file, "_test.go") {
+		return false
+	}
+	context := build.Default
+	context.OpenFile = func(string) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(content)), nil }
+	matched, err := context.MatchFile(path.Dir(file), path.Base(file))
+	return err == nil && matched
+}
+
+// HiddenTestNames parses the case's hidden test files, which are trusted, and returns the top-level test functions
+// each package directory must run, so acceptance can demand a pass for each (#970). A file that declares no test
+// protects nothing and is refused.
+func (item CaseFile) HiddenTestNames() (map[string][]string, error) {
+	names := map[string][]string{}
+	for file, content := range item.HiddenTests {
+		parsed, err := parser.ParseFile(token.NewFileSet(), file, content, parser.SkipObjectResolution)
+		if err != nil {
+			return nil, fmt.Errorf("hidden test %q: %w", file, err)
+		}
+		directory := filepath.ToSlash(filepath.Dir(file))
+		count := len(names[directory])
+		for _, declaration := range parsed.Decls {
+			function, ok := declaration.(*ast.FuncDecl)
+			if ok && function.Recv == nil && function.Name.Name == "TestMain" {
+				return nil, fmt.Errorf("hidden test %q declares TestMain, which acceptance owns (#970)", file)
+			}
+			if ok && isTestFunction(function) {
+				names[directory] = append(names[directory], function.Name.Name)
+			}
+		}
+		if len(names[directory]) == count {
+			return nil, fmt.Errorf("hidden test %q declares no test function (#970)", file)
+		}
+	}
+	return names, nil
+}
+
+// isTestFunction reports whether go test runs function as a test: func TestXxx(t *testing.T), Xxx not starting
+// with a lower-case letter, and not TestMain.
+func isTestFunction(function *ast.FuncDecl) bool {
+	name, ok := strings.CutPrefix(function.Name.Name, "Test")
+	if !ok || function.Recv != nil || function.Name.Name == "TestMain" || function.Type.TypeParams != nil {
+		return false
+	}
+	if rest, _ := utf8.DecodeRuneInString(name); name != "" && unicode.IsLower(rest) {
+		return false
+	}
+	parameters := function.Type.Params.List
+	if len(parameters) != 1 || len(parameters[0].Names) > 1 || function.Type.Results != nil {
+		return false
+	}
+	pointer, ok := parameters[0].Type.(*ast.StarExpr)
+	if !ok {
+		return false
+	}
+	selector, ok := pointer.X.(*ast.SelectorExpr)
+	return ok && selector.Sel.Name == "T"
 }
 
 // DirectStep is one agent run of the direct arm. Fresh starts it in a new repository; Measured counts it.
