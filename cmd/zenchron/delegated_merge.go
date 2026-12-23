@@ -113,6 +113,8 @@ type mergeRecord struct {
 	MergeCommit  string    `json:"merge_commit"`
 	Checks       []string  `json:"checks"`
 	At           time.Time `json:"at"`
+	// PostMerge is T2 on MergeCommit (#1027); absent on audits recorded before it.
+	PostMerge *postMergeVerification `json:"post_merge,omitempty"`
 }
 
 const maxRunEvidence = 20

@@ -62,7 +62,13 @@ func TestOperatorMergeDeliversTheObjective(t *testing.T) {
 		audited.MergeAudit.MergeCommit != commit(7) {
 		t.Fatalf("operator merge audit = %#v", audited.MergeAudit)
 	}
+	// #1027: the merge alone does not deliver; the branch's required checks must pass on the exact merge commit.
 	item, _ := harness.store.graphs.objectives.get(harness.graph().ObjectiveID)
+	if item.Status == "completed" || item.Delivery != nil {
+		t.Fatalf("objective was delivered before post-merge verification: %s, delivery %#v", item.Status, item.Delivery)
+	}
+	passPostMerge(t, harness, commit(7))
+	item, _ = harness.store.graphs.objectives.get(harness.graph().ObjectiveID)
 	if item.Status != "completed" || item.Delivery == nil || item.Delivery.MergedBy != localOperator || item.Acceptance != nil {
 		t.Fatalf("objective = %s, delivery %#v", item.Status, item.Delivery)
 	}

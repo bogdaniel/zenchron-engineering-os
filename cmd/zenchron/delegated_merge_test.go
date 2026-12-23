@@ -173,8 +173,13 @@ func TestDelegatedMergeThroughTheEndpointIsAudited(t *testing.T) {
 			audited.MergeAudit.DelegatedBy != localOperator || audited.MergeAudit.HeadSHA != commit(4) || audited.MergeAudit.MergeCommit != commit(6) {
 			t.Fatalf("delegated merge = %d %s, audit %#v", response.Code, response.Body.String(), audited.MergeAudit)
 		}
-		// #721: the merge delivers the objective without anyone marking it, and never accepts it.
+		// #721: the merge delivers the objective without anyone marking it, and never accepts it; #1027: only once the
+		// required checks passed on the exact merge commit.
 		objectives := harness.store.graphs.objectives
+		if early, _ := objectives.get(harness.graph().ObjectiveID); early.Delivery != nil || early.Status == "completed" {
+			t.Fatalf("delegated merge delivered before post-merge verification: %s, delivery %#v", early.Status, early.Delivery)
+		}
+		passPostMerge(t, harness, commit(6))
 		delivered, _ := objectives.get(harness.graph().ObjectiveID)
 		if delivered.Status != "completed" || delivered.Delivery == nil || delivered.Delivery.MergeCommit != commit(6) ||
 			delivered.Delivery.RunID != run.ID || delivered.Delivery.MergedBy != "delegate:"+delegate || delivered.Acceptance != nil {

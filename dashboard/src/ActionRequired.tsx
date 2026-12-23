@@ -7,7 +7,7 @@ import { PanelHeading } from './PanelHeading';
 import { livePageHref } from './livePageHref';
 
 const actionsSchema = z.array(z.object({
-  id: z.string(), kind: z.enum(['plan_approval', 'work_graph_decision', 'publication_authorization']), objective_id: z.string(),
+  id: z.string(), kind: z.enum(['plan_approval', 'work_graph_decision', 'publication_authorization', 'post_merge_verification']), objective_id: z.string(),
   objective_title: z.string(), plan_revision: z.number(), graph_id: z.string().optional(), unit_key: z.string().optional(),
   stage: z.string(), unit_title: z.string().optional(), run_id: z.string().optional(), subject: z.string(),
   reason: z.string(), options: z.array(z.string()).nullish().transform((items) => items ?? []),
@@ -38,7 +38,8 @@ export function useActionRequired(enabled = true) {
   }, enabled, retry: false, refetchInterval: 5_000 });
 }
 
-/** The Live queue projects current plan approvals, typed decisions, and exact reviewed-candidate publication actions. */
+/** The Live queue projects current plan approvals, typed decisions, exact reviewed-candidate publication actions, and
+ * governed merges whose required checks failed or never reported on the merge commit. */
 export function ActionRequired() {
   const actions = useActionRequired();
   const pending = actions.data ?? [];
@@ -47,7 +48,7 @@ export function ActionRequired() {
   return <section className="action-required-region" aria-label="Action Required">
     <PanelCard className="panel action-required-panel" withBorder>
     <PanelHeading icon={<IconAlertTriangle size={16} aria-hidden="true" />} title="Action Required"
-      description="Plan approvals, governed decisions, and reviewed candidates waiting on a person"
+      description="Plan approvals, decisions, candidates, and unverified merges waiting on a person"
       actions={pending.length ? `${pending.length} waiting` : undefined} />
     {actions.isLoading ? <p role="status">Checking for human actions…</p>
       : actions.isError ? <div role="alert"><p>{actions.error.message}</p>
@@ -57,7 +58,9 @@ export function ActionRequired() {
             <b>{action.objective_title}</b>
             <span>Plan revision {action.plan_revision} · {action.stage}{action.unit_title ? `: ${action.unit_title}` : ''}</span>
             <span>{action.kind === 'plan_approval' ? 'Plan subject'
-              : action.kind === 'publication_authorization' ? 'Candidate to authorize' : `Decision ${action.id}`} · {action.subject || 'Subject not recorded'}</span>
+              : action.kind === 'publication_authorization' ? 'Candidate to authorize'
+                : action.kind === 'post_merge_verification' ? 'Merge to verify'
+                  : `Decision ${action.id}`} · {action.subject || 'Subject not recorded'}</span>
             <span>Waiting reason: {action.reason || 'Not recorded'}</span>
             {action.kind === 'plan_approval' && <span>{action.can_act
               ? 'Available action: review the plan and approve it in Objective Workspace'
@@ -65,6 +68,8 @@ export function ActionRequired() {
             {action.kind === 'publication_authorization' && <span>{action.can_act
               ? 'Available action: authorize PR creation for this exact candidate'
               : `Action unavailable: ${action.action_blocker || 'Not authorized'}`}</span>}
+            {action.kind === 'post_merge_verification' && <span>Available action: none in Zenchron.
+              {' '}{action.action_blocker || 'Zenchron takes no automatic action.'}</span>}
             {action.kind === 'work_graph_decision' && <>
               <span>{action.options.length ? `Options: ${action.options.join(' · ')}` : 'Options not recorded'}</span>
               <span>{action.can_act ? 'Available action: resolve this decision in Objective Workspace'
