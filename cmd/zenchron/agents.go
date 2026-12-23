@@ -47,9 +47,10 @@ type agentProfileInput struct {
 	GoalPrompt   string   `json:"goal_prompt"`
 	Tools        []string `json:"tools"`
 	PersonaID    string   `json:"persona_id,omitempty"`
-	// InstructionPackIDs may name only packs the operator already created and enabled.
-	InstructionPackIDs []string `json:"instruction_pack_ids,omitempty"`
-	ContextPolicyID    string   `json:"context_policy_id,omitempty"`
+	// InstructionPackIDs and ContextPolicyID are pointers so PUT distinguishes omitted fields
+	// (preserve existing bindings) from explicit [] or "" (clear bindings deliberately, #948).
+	InstructionPackIDs *[]string `json:"instruction_pack_ids,omitempty"`
+	ContextPolicyID    *string   `json:"context_policy_id,omitempty"`
 }
 
 type agentProfileStore struct {
@@ -283,12 +284,18 @@ func (store *agentProfileStore) update(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "only the profile's creator or an administrator can change it", http.StatusForbidden)
 		return
 	}
-	if !store.contextPolicyBindingValidLocked(profile.ContextPolicyID) {
+	if input.InstructionPackIDs == nil {
+		profile.InstructionPackIDs = slices.Clone(previous.InstructionPackIDs)
+	}
+	if input.ContextPolicyID == nil {
+		profile.ContextPolicyID = previous.ContextPolicyID
+	}
+	if (profile.ContextPolicyID != previous.ContextPolicyID || profile.Status == "active") && !store.contextPolicyBindingValidLocked(profile.ContextPolicyID) {
 		store.mu.Unlock()
 		http.Error(w, "context_policy_id must name an active context policy", http.StatusBadRequest)
 		return
 	}
-	if !store.packBindingsValidLocked(profile.InstructionPackIDs) {
+	if (!slices.Equal(profile.InstructionPackIDs, previous.InstructionPackIDs) || profile.Status == "active") && !store.packBindingsValidLocked(profile.InstructionPackIDs) {
 		store.mu.Unlock()
 		http.Error(w, "instruction_pack_ids must name at most 4 active instruction packs", http.StatusBadRequest)
 		return
@@ -377,12 +384,16 @@ func (input agentProfileInput) profile(w http.ResponseWriter) (agentProfile, boo
 		Provider: strings.TrimSpace(input.Provider), Model: strings.TrimSpace(input.Model),
 		Status: input.Status, SystemPrompt: strings.TrimSpace(input.SystemPrompt),
 		GoalPrompt: strings.TrimSpace(input.GoalPrompt), Tools: append([]string{}, input.Tools...),
-		PersonaID:       strings.ToLower(strings.TrimSpace(input.PersonaID)),
-		ContextPolicyID: strings.ToLower(strings.TrimSpace(input.ContextPolicyID)),
+		PersonaID: strings.ToLower(strings.TrimSpace(input.PersonaID)),
 	}
-	for _, id := range input.InstructionPackIDs {
-		if id = strings.ToLower(strings.TrimSpace(id)); !slices.Contains(profile.InstructionPackIDs, id) {
-			profile.InstructionPackIDs = append(profile.InstructionPackIDs, id)
+	if input.ContextPolicyID != nil {
+		profile.ContextPolicyID = strings.ToLower(strings.TrimSpace(*input.ContextPolicyID))
+	}
+	if input.InstructionPackIDs != nil {
+		for _, id := range *input.InstructionPackIDs {
+			if id = strings.ToLower(strings.TrimSpace(id)); !slices.Contains(profile.InstructionPackIDs, id) {
+				profile.InstructionPackIDs = append(profile.InstructionPackIDs, id)
+			}
 		}
 	}
 	if profile.Status == "" {
