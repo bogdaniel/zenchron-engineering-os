@@ -171,7 +171,7 @@ export type ObjectivesSource = {
     details: (item: Objective) => ObjectiveDetails;
   };
   create: (input: ObjectiveInput) => Promise<Objective>;
-  update: (id: string, input: ObjectiveEdit) => Promise<Objective>;
+  update: (id: string, input: ObjectiveEdit, expectedRevision: number) => Promise<Objective>;
   /** Saved workflows an item may bind. Absent where workflows are not loaded (Mock), which hides the binding. */
   workflows?: { value: string; label: string }[];
   /** Starred objectives. Absent where nothing stores them. */
@@ -219,7 +219,10 @@ async function sendObjective(method: 'POST' | 'PATCH', path: string,
   const response = await fetch(path, {
     method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
-  if (!response.ok) throw new Error(await response.text() || `Could not save objective (${response.status})`);
+  if (!response.ok) {
+    throw Object.assign(new Error(await response.text() || `Could not save objective (${response.status})`),
+      { status: response.status });
+  }
   return objectiveSchema.parse(await response.json());
 }
 
@@ -280,8 +283,8 @@ export function useLiveObjectives(enabled: boolean): ObjectivesSource {
     },
     create: async (input) => store(await sendObjective('POST', '/api/v1/objectives', input)),
     // The revision the editor started from makes the server reject an edit made over someone else's change.
-    update: async (id, input) => store(await sendObjective('PATCH', `/api/v1/objectives/${id}`,
-      { ...input, expected_revision: items.find((item) => item.id === id)?.revision ?? 1 })),
+    update: async (id, input, expectedRevision) => store(await sendObjective('PATCH', `/api/v1/objectives/${id}`,
+      { ...input, expected_revision: expectedRevision })),
     savedSuffix: '',
   };
 }
