@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -52,6 +54,7 @@ func TestCompileWorkflowUsesConfiguredAssignmentsDependenciesAndAcceptance(t *te
 
 func TestSavedWorkflowCompilesToVersionedObjectivePlan(t *testing.T) {
 	harness := newGraphHarness(t)
+	harness.store.graphs.workflows.path = filepath.Join(t.TempDir(), "workflows.json")
 	created := harness.call(http.MethodPost, "/api/v1/workflows", `{"name":"Build and review","description":"Deliver code"}`)
 	var definition workflow
 	if err := json.NewDecoder(created.Body).Decode(&definition); err != nil || created.Code != http.StatusCreated {
@@ -141,6 +144,17 @@ func TestSavedWorkflowCompilesToVersionedObjectivePlan(t *testing.T) {
 	report, _ := harness.deliveryReport(graph.ID)
 	if report.WorkflowMode != workflowModeCompiled {
 		t.Fatalf("compiled workflow report mode = %q", report.WorkflowMode)
+	}
+	// A later edit changes neither the approved graph nor the definition its pinned version names (#1044).
+	definition.Nodes[1].Data.Label = "Edited after approval"
+	definition.Nodes[1].Data.Acceptance = []string{"Edited acceptance"}
+	save()
+	pinned := harness.call(http.MethodGet, fmt.Sprintf("/api/v1/workflows/%s/versions/%d", definition.ID, graph.WorkflowVersion), "")
+	var revision workflow
+	if err := json.NewDecoder(pinned.Body).Decode(&revision); err != nil || pinned.Code != http.StatusOK ||
+		revision.Version != graph.WorkflowVersion || revision.Nodes[1].Data.Label != graph.Units[0].Title ||
+		!slices.Equal(revision.Nodes[1].Data.Acceptance, graph.Units[0].Acceptance) {
+		t.Fatalf("pinned workflow v%d = HTTP %d %#v, graph unit %#v", graph.WorkflowVersion, pinned.Code, revision, graph.Units[0])
 	}
 }
 

@@ -458,13 +458,13 @@ test('workflow graph can be edited and saved to the control plane', async ({ pag
   });
   await expect(page.getByRole('heading', { name: 'Current saved revision' })).toBeVisible();
   await expect(page.locator('.workflow-section-preview-title p'))
-    .toHaveText('Unavailable · the control plane keeps only the latest saved version');
+    .toHaveText('Unavailable · earlier versions are recorded but cannot be browsed, compared, or restored here yet');
   await expect(page.locator('.workflow-version-row')).toHaveCount(1);
   await expect(page.locator('.workflow-version-row')).toContainText('v2');
   await expect(page.locator('.workflow-version-row')).toContainText('ACTIVE');
   await expect(page.locator('.workflow-version-row')).toContainText(/Saved .*\d{4}/);
   await expect(page.locator('.workflow-compare-graph')).toHaveCount(0);
-  await expect(emptyStates).toHaveText(/keeps only the latest saved version/);
+  await expect(emptyStates).toHaveText(/earlier versions are recorded but cannot be browsed/);
   for (const control of ['Publish Draft', 'Restore Draft', 'Publish']) {
     await expect(page.getByRole('button', { name: control, exact: true })).toBeDisabled();
   }

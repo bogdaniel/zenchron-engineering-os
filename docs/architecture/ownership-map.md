@@ -16,7 +16,7 @@ heading and refers to this map as the canonical registry. Where the two differ, 
 | Run queue, leases, attempts | `cmd/zenchron/agent_runs.go` (agent-runs.json) | The only queue. WorkGraphs enqueue through it. |
 | Scheduling of engineering work | `cmd/zenchron/work_graph_reconcile.go` (frontier, perform) | One scheduler for CLI and future native agents. |
 | Planning and plan approval | `cmd/zenchron/orchestration_plan*.go` | |
-| Workflow definitions | `cmd/zenchron/workflows*.go`, `workflow_compile.go` | Versioned. Role guidance belongs here (#880 follow-up), not in per-provider prompts. |
+| Workflow definitions | `cmd/zenchron/workflows*.go`, `workflow_compile.go`, `workflow_revisions.go` | Versioned. Revision history (#1044) lives in `workflow_revisions.go` (`workflows.json.revisions/<id>.json`), one owner; plans and WorkGraphs pin by version. Role guidance belongs here (#880 follow-up), not in per-provider prompts. |
 | Backlog advancement | `cmd/zenchron/backlog.go` | #59/#269. |
 | Agent identities, capabilities, personas | `cmd/zenchron/agents.go`, persona records | |
 | Agent, model and account eligibility, independence, routing | `cmd/zenchron/plan_routing.go`, `agent_routing.go` | The historical `agentkernel/routing` is not adopted. |

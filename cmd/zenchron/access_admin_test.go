@@ -292,6 +292,11 @@ func TestProfilesAndWorkflowsAreReadableByAllAndChangedOnlyByCreatorOrAdministra
 			t.Errorf("the administrator's %s returned HTTP %d", change.path, response.Code)
 		}
 	}
+	// Revision history is workflow data: every signed-in user may read it (#1044).
+	versions := harness.user("bob", http.MethodGet, "/api/v1/workflows/"+workflowItem.ID+"/versions", "")
+	if versions.Code != http.StatusOK || !strings.Contains(versions.Body.String(), `"name":"Release 2"`) {
+		t.Errorf("another developer's read of the version history returned HTTP %d: %s", versions.Code, versions.Body.String())
+	}
 	// Definitions without a recorded creator predate the policy and are left to administrators.
 	for _, legacy := range []string{"/api/v1/agents/" + harness.profile.ID, "/api/v1/workflows/pr-review-release"} {
 		body := profileBody
