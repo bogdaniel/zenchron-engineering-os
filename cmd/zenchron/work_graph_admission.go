@@ -361,7 +361,7 @@ const reviewUnable = "unable"
 func reviewInvocationRecoverable(run agentRun) bool {
 	switch run.TerminationReason {
 	case workerapi.TerminationProviderExit, workerapi.TerminationProviderUnavailable, workerapi.TerminationWallClock,
-		workerapi.TerminationInactivity, workerapi.TerminationToolTimeout:
+		workerapi.TerminationInactivity, workerapi.TerminationToolTimeout, workerapi.TerminationNoProgress:
 		return true
 	default:
 		return false

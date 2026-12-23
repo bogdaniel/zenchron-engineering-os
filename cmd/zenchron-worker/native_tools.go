@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -69,7 +71,9 @@ func newConfinedTools(workspace runWorkspace) (*confinedTools, error) {
 // Execute runs one validated call. A call it cannot validate is refused back to the model, never run.
 func (tools *confinedTools) Execute(ctx context.Context, call agentkernel.ToolCall) agentkernel.ToolResult {
 	refuse := func(reason string) agentkernel.ToolResult {
-		return agentkernel.ToolResult{Status: agentkernel.ToolRefused, Error: reason}
+		// Refused before anything ran, so nothing changed (#1001).
+		return agentkernel.ToolResult{Status: agentkernel.ToolRefused, Error: reason,
+			Unchanged: &agentkernel.Unchanged{Digest: sha256.Sum256([]byte(reason))}}
 	}
 	var arguments struct {
 		Path    string  `json:"path"`
@@ -93,8 +97,19 @@ func (tools *confinedTools) Execute(ctx context.Context, call agentkernel.ToolCa
 		if problem := repositoryPathProblem(arguments.Path); problem != "" || arguments.Content == nil {
 			return refuse(nonEmpty(problem, "write_file needs content"))
 		}
-		argv, stdin = []string{"/bin/sh", "-c", `mkdir -p -- "$(dirname -- "$1")" && cat > "$1"`, "write_file",
-			arguments.Path}, *arguments.Content
+		// #1001: the write always runs in the sandbox, so a refusal, failure or cancellation stays one. It changed
+		// nothing only when the target already held the content and the write itself succeeded.
+		digest := sha256.Sum256([]byte(*arguments.Content))
+		before := tools.run(ctx, "read_file", []string{"/bin/cat", "--", arguments.Path}, "")
+		written := tools.run(ctx, call.Name, []string{"/bin/sh", "-c", `mkdir -p -- "$(dirname -- "$1")" && cat > "$1"`,
+			"write_file", arguments.Path}, *arguments.Content)
+		// ponytail: the read and the write are two sandboxed processes, so a writer outside this run's tool calls that
+		// changes the target between them can make one successful write count as unchanged, and a blocking target can
+		// hold the call for two tool timeouts. Lock the target if that ever matters.
+		if written.Status == agentkernel.ToolOK && before.Status == agentkernel.ToolOK && before.Unchanged.Digest == digest {
+			written.Unchanged = &agentkernel.Unchanged{Digest: digest}
+		}
+		return written
 	case "search":
 		if strings.TrimSpace(arguments.Pattern) == "" {
 			return refuse("search needs a pattern")
@@ -109,7 +124,7 @@ func (tools *confinedTools) Execute(ctx context.Context, call agentkernel.ToolCa
 func (tools *confinedTools) run(ctx context.Context, name string, argv []string, stdin string) agentkernel.ToolResult {
 	toolCtx, cancel := context.WithTimeout(ctx, nativeToolTimeout)
 	defer cancel()
-	output := &headBuffer{limit: maxNativeToolOutput}
+	output := &headBuffer{limit: maxNativeToolOutput, full: sha256.New()}
 	command := tools.workspace.owner.command(toolCtx, append(slices.Clone(tools.sandbox), argv...))
 	command.Dir, command.Env = tools.workspace.path, tools.workspace.environment
 	if tools.workspace.tempDir != "" {
@@ -131,6 +146,14 @@ func (tools *confinedTools) run(ctx context.Context, name string, argv []string,
 	case err != nil:
 		result.Status, result.Error = agentkernel.ToolError, name+" failed: "+nonEmpty(output.String(), err.Error())
 	}
+	// #1001: reads and searches change nothing, so the host observes them as unchanged, identified by their full
+	// output, not the bounded text the model sees. A timed-out call's output is partial, so it is not observed.
+	if name != "write_file" && !errors.Is(toolCtx.Err(), context.DeadlineExceeded) {
+		if result.Error != "" {
+			output.full.Write([]byte("\x00" + result.Error))
+		}
+		result.Unchanged = &agentkernel.Unchanged{Digest: [sha256.Size]byte(output.full.Sum(nil))}
+	}
 	return result
 }
 
@@ -146,18 +169,23 @@ func repositoryPathProblem(path string) string {
 	return ""
 }
 
-// headBuffer keeps the first limit bytes written and records whether anything was cut.
+// headBuffer keeps the first limit bytes written and records whether anything was cut; full digests everything. The
+// buffer is a field, not embedded: an embedded bytes.Buffer's ReadFrom would let io.Copy bypass Write and both bounds.
 type headBuffer struct {
-	bytes.Buffer
+	head      bytes.Buffer
 	limit     int
 	truncated bool
+	full      hash.Hash
 }
 
 func (buffer *headBuffer) Write(data []byte) (int, error) {
-	if room := buffer.limit - buffer.Len(); room < len(data) {
+	buffer.full.Write(data)
+	if room := buffer.limit - buffer.head.Len(); room < len(data) {
 		buffer.truncated = true
-		buffer.Buffer.Write(data[:max(room, 0)])
+		buffer.head.Write(data[:max(room, 0)])
 		return len(data), nil
 	}
-	return buffer.Buffer.Write(data)
+	return buffer.head.Write(data)
 }
+
+func (buffer *headBuffer) String() string { return buffer.head.String() }
