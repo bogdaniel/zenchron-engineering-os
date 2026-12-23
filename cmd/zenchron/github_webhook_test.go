@@ -434,3 +434,19 @@ func TestWebhookFollowUpRunsOnlyWhileTheRunCreatorKeepsAccess(t *testing.T) {
 		t.Errorf("GET on the webhook path returned HTTP %d", recorder.Code)
 	}
 }
+
+// #1034 T6: a webhook body over the 2 MiB cap is refused before it is parsed, its delivery id is not remembered (so a
+// genuine redelivery is not lost), and the run is unchanged.
+func TestOversizedWebhookIsRefusedAndNotRemembered(t *testing.T) {
+	t.Setenv("ZENCHRON_GITHUB_WEBHOOK_SECRET", webhookSecret)
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	run := harness.publishedRun()
+	body := reviewEvent{id: 520, body: strings.Repeat("x", maxWebhookBody)}.json(run)
+	response := deliver(harness.server, webhookSecret, "pull_request_review", "oversized-1", body)
+	after := harness.run(run.ID)
+	if response.Code != http.StatusRequestEntityTooLarge || harness.store.deliveries.seen("oversized-1") ||
+		len(after.ReviewComments) != 0 || after.Status != "succeeded" {
+		t.Fatalf("oversized webhook: HTTP %d %s; status=%s comments=%d", response.Code, response.Body.String(),
+			after.Status, len(after.ReviewComments))
+	}
+}
