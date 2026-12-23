@@ -94,11 +94,23 @@ type gitHubIssue struct {
 	} `json:"labels"`
 }
 
+// newGitHubClient builds the engineering identity: the personal token when one is set, otherwise the unprefixed GitHub
+// App. Every direct caller (the registry's github client, managed install and runtime, the updater's trusted fetch,
+// system update status and the OAuth write check) acts as engineering; review and integration come only from
+// newGitHubClientFor.
 func newGitHubClient() gitHubClient {
 	return gitHubClient{
 		apiURL: gitHubAPIURL, token: strings.TrimSpace(os.Getenv("ZENCHRON_GITHUB_TOKEN")),
 		appAuth: newGitHubAppAuthFromEnv(), client: &http.Client{Timeout: 10 * time.Second},
 	}
+}
+
+// newGitHubClientFor builds a role's client. Review and integration are App-only and never read ZENCHRON_GITHUB_TOKEN.
+func newGitHubClientFor(role gitHubRole) gitHubClient {
+	if role == gitHubRoleEngineering {
+		return newGitHubClient()
+	}
+	return gitHubClient{apiURL: gitHubAPIURL, appAuth: gitHubAppAuthFor(role, os.Getenv), client: &http.Client{Timeout: 10 * time.Second}}
 }
 
 func (client gitHubClient) authenticationMethod() string {

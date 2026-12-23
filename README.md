@@ -70,6 +70,7 @@ Feature docs:
 - [Regression obligations](docs/features/regression-obligations.md)
 - [Run capacity and archive](docs/features/run-capacity-and-archive.md): guaranteed room for admitted runs; settled runs and finished WorkGraphs archived with every reference intact (#743, #744)
 - [GitHub capabilities](docs/features/github-capabilities.md)
+- [GitHub identities](docs/features/github-identities.md): separate engineering, review and integration GitHub Apps, their permissions and reach
 - [Governed issue fleet](docs/features/governed-issue-fleet.md)
 - [Delivery reconciliation](docs/features/delivery-reconciliation.md)
 - [Project inventory](docs/features/project-inventory.md)

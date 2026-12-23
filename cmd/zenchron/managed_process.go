@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -209,11 +210,11 @@ func managedWorkerEnvironment(base []string, projectsRoot, revision string) []st
 		"ZENCHRON_CONTROL_PLANE_URL": "http://127.0.0.1:8080", "ZENCHRON_PROJECTS_ROOT": projectsRoot,
 		"ZENCHRON_RELEASE_REVISION": revision,
 	})
-	for _, key := range []string{"ZENCHRON_GITHUB_TOKEN", "ZENCHRON_GITHUB_APP_ID", "ZENCHRON_INSTALLATION_ID",
-		"ZENCHRON_GITHUB_INSTALLATION_ID", "ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH", "ZENCHRON_GITHUB_CLIENT_ID",
-		"ZENCHRON_GITHUB_CLIENT_SECRET", "ZENCHRON_GITHUB_WEBHOOK_SECRET", "ZENCHRON_SESSION_SECRET",
-		"ZENCHRON_GITHUB_ALLOWED_USERS", "ZENCHRON_PUBLIC_URL", "ZENCHRON_ACCESS_FILE", "ZENCHRON_DATA_DIR",
-		"ZENCHRON_UPDATE_REPOSITORY", "ZENCHRON_LOCAL_STATUS_TOKEN"} {
+	// Every ZENCHRON_GITHUB_ setting (tokens, every role's App and key path, OAuth and webhook secrets) stays with the
+	// control plane, so a role or setting added later cannot be forgotten here.
+	environment = slices.DeleteFunc(environment, func(entry string) bool { return strings.HasPrefix(entry, "ZENCHRON_GITHUB_") })
+	for _, key := range []string{"ZENCHRON_INSTALLATION_ID", "ZENCHRON_SESSION_SECRET", "ZENCHRON_PUBLIC_URL",
+		"ZENCHRON_ACCESS_FILE", "ZENCHRON_DATA_DIR", "ZENCHRON_UPDATE_REPOSITORY", "ZENCHRON_LOCAL_STATUS_TOKEN"} {
 		environment = withoutEnvironment(environment, key)
 	}
 	return environment

@@ -16,6 +16,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -40,16 +41,81 @@ type gitHubAppAuth struct {
 	installationRead    time.Time
 	installationFailure error
 	installationFailed  time.Time
+
+	// identityMu guards the App identity and reachable repositories, read at identityRead (cached like the
+	// installation). It is taken before mu, never while mu is held.
+	identityMu      sync.Mutex
+	identityInfo    gitHubAppIdentity
+	identityRead    time.Time
+	identityFailure error
+	identityFailed  time.Time
+}
+
+// gitHubRole is one purpose-specific control-plane GitHub identity. Each configured role is its own GitHub App with
+// its own gitHubAppAuth, so token caches, refresh and installation reads never cross roles.
+type gitHubRole string
+
+const (
+	gitHubRoleEngineering gitHubRole = "engineering"
+	gitHubRoleReview      gitHubRole = "review"
+	gitHubRoleIntegration gitHubRole = "integration"
+)
+
+var gitHubRoles = []gitHubRole{gitHubRoleEngineering, gitHubRoleReview, gitHubRoleIntegration}
+
+// environmentKeys names the role's App ID, installation ID and private-key path settings. Engineering keeps the
+// unprefixed names existing installations use.
+func (role gitHubRole) environmentKeys() (appID, installationID, privateKeyPath string) {
+	prefix := "ZENCHRON_GITHUB_"
+	if role != gitHubRoleEngineering {
+		prefix += strings.ToUpper(string(role)) + "_"
+	}
+	return prefix + "APP_ID", prefix + "INSTALLATION_ID", prefix + "APP_PRIVATE_KEY_PATH"
 }
 
 func newGitHubAppAuthFromEnv() *gitHubAppAuth {
-	appID := strings.TrimSpace(os.Getenv("ZENCHRON_GITHUB_APP_ID"))
-	installationID := strings.TrimSpace(os.Getenv("ZENCHRON_GITHUB_INSTALLATION_ID"))
-	privateKeyPath := strings.TrimSpace(os.Getenv("ZENCHRON_GITHUB_APP_PRIVATE_KEY_PATH"))
+	return gitHubAppAuthFor(gitHubRoleEngineering, os.Getenv)
+}
+
+func gitHubAppAuthFor(role gitHubRole, lookup func(string) string) *gitHubAppAuth {
+	appIDKey, installationIDKey, privateKeyPathKey := role.environmentKeys()
+	appID := strings.TrimSpace(lookup(appIDKey))
+	installationID := strings.TrimSpace(lookup(installationIDKey))
+	privateKeyPath := strings.TrimSpace(lookup(privateKeyPathKey))
 	if appID == "" && installationID == "" && privateKeyPath == "" {
 		return nil
 	}
 	return &gitHubAppAuth{appID: appID, installationID: installationID, privateKeyPath: privateKeyPath}
+}
+
+// validateGitHubAppRoles refuses a partially configured role, and two roles sharing an App ID, an installation or a
+// private key, since either would let one identity act as another. Messages name roles, never configured values.
+func validateGitHubAppRoles(lookup func(string) string) error {
+	owners := map[string]gitHubRole{}
+	for _, role := range gitHubRoles {
+		auth := gitHubAppAuthFor(role, lookup)
+		if auth == nil {
+			continue
+		}
+		if !auth.configured() {
+			return fmt.Errorf("the %s GitHub App needs its App ID, installation ID and private-key path together", role)
+		}
+		// An unreadable key fails when the role is used; here it is compared by path.
+		keyIdentity := "path:" + filepath.Clean(auth.privateKeyPath)
+		if key, err := loadGitHubAppPrivateKey(auth.privateKeyPath); err == nil {
+			keyIdentity = "key:" + publicKeyFingerprint(key)
+		}
+		for _, shared := range []struct{ kind, value string }{
+			{"App ID", "app:" + canonicalGitHubID(auth.appID)}, {"installation", "installation:" + canonicalGitHubID(auth.installationID)},
+			{"private key", keyIdentity},
+		} {
+			if other, taken := owners[shared.value]; taken {
+				return fmt.Errorf("the %s and %s GitHub identities share one %s; each role needs its own GitHub App", other, role, shared.kind)
+			}
+			owners[shared.value] = role
+		}
+	}
+	return nil
 }
 
 func (auth *gitHubAppAuth) configured() bool {
@@ -68,6 +134,17 @@ func (auth *gitHubAppAuth) configurationFingerprint() string {
 	return hex.EncodeToString(digest[:])
 }
 
+// forgetToken drops a cached installation token GitHub refused, and the installation report read alongside it, so the
+// next request re-mints instead of reusing a revoked token until it expires. A token minted since is kept.
+func (auth *gitHubAppAuth) forgetToken(token string) {
+	auth.mu.Lock()
+	defer auth.mu.Unlock()
+	if token == "" || auth.token != token {
+		return
+	}
+	auth.token, auth.expiresAt, auth.installationRead = "", time.Time{}, time.Time{}
+}
+
 func (auth *gitHubAppAuth) accessToken(ctx context.Context, client gitHubClient) (string, error) {
 	auth.mu.Lock()
 	defer auth.mu.Unlock()
@@ -83,14 +160,7 @@ func (auth *gitHubAppAuth) accessToken(ctx context.Context, client gitHubClient)
 	if !validGitHubID(auth.appID) || !validGitHubID(auth.installationID) {
 		return "", fmt.Errorf("GitHub App ID and installation ID must be positive integers")
 	}
-	if auth.privateKey == nil {
-		key, err := loadGitHubAppPrivateKey(auth.privateKeyPath)
-		if err != nil {
-			return "", err
-		}
-		auth.privateKey = key
-	}
-	jwt, err := auth.jwt(time.Now())
+	jwt, err := auth.signedJWT()
 	if err != nil {
 		return "", err
 	}
@@ -118,6 +188,18 @@ func (auth *gitHubAppAuth) accessToken(ctx context.Context, client gitHubClient)
 	auth.token = response.Token
 	auth.expiresAt = response.ExpiresAt.Add(-time.Minute)
 	return auth.token, nil
+}
+
+// signedJWT loads the key once and signs a fresh App JWT; the caller holds auth.mu.
+func (auth *gitHubAppAuth) signedJWT() (string, error) {
+	if auth.privateKey == nil {
+		key, err := loadGitHubAppPrivateKey(auth.privateKeyPath)
+		if err != nil {
+			return "", err
+		}
+		auth.privateKey = key
+	}
+	return auth.jwt(time.Now())
 }
 
 func (auth *gitHubAppAuth) jwt(now time.Time) (string, error) {
@@ -189,6 +271,16 @@ func parseGitHubAppPrivateKey(data []byte) (*rsa.PrivateKey, error) {
 		return nil, fmt.Errorf("GitHub App RSA private key must be at least 2048 bits")
 	}
 	return key, nil
+}
+
+// canonicalGitHubID writes a numeric ID without leading zeros, so "0123" and "123" compare as the same App or
+// installation; anything else is compared as written.
+func canonicalGitHubID(value string) string {
+	parsed, err := strconv.ParseUint(value, 10, 64)
+	if err != nil {
+		return value
+	}
+	return strconv.FormatUint(parsed, 10)
 }
 
 func validGitHubID(value string) bool {
