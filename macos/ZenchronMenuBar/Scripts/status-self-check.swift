@@ -21,6 +21,17 @@ struct StatusSelfCheck {
         assert(status.usage?.runs == 3 && status.usage?.runsWithUsage == 2)
         assert(status.usage?.inputTokens == 200 && status.usage?.outputTokens == 40)
         assert(status.usage?.runsWithCost == 1 && status.usage?.costUSD == 0.25)
+        assert(status.usage?.runsWithPartialUsage == nil && status.usage?.isLowerBound == false)
+        let partialUsage = Data(String(decoding: valid, as: UTF8.self)
+            .replacingOccurrences(of: "\"runs_with_usage\":2", with: "\"runs_with_usage\":2,\"runs_with_partial_usage\":1").utf8)
+        let partialStatus = try decodeSystemStatus(partialUsage)
+        assert(partialStatus.usage?.runsWithPartialUsage == 1 && partialStatus.usage?.isLowerBound == true)
+        let tooManyPartial = Data(String(decoding: valid, as: UTF8.self)
+            .replacingOccurrences(of: "\"runs_with_usage\":2", with: "\"runs_with_usage\":2,\"runs_with_partial_usage\":3").utf8)
+        do {
+            _ = try decodeSystemStatus(tooManyPartial)
+            fatalError("more partial runs than runs with usage were accepted")
+        } catch is DecodingError {}
         assert(status.indicator == .degraded)
         assert(SystemStatus.refreshInterval(menuVisible: true, connected: true) == 15)
         assert(SystemStatus.refreshInterval(menuVisible: true, connected: false) == 30)

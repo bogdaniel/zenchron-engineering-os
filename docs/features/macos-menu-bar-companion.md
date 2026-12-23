@@ -51,8 +51,10 @@ flowchart LR
   queued/running/waiting/failed units, pending decisions, and the recorded updater state. When available, it also
   shows the candidate revision and current progress; blocked or failed updates include the recorded reason.
 - Usage totals come only from the retained agent-run records. The menu shows how many retained runs reported token
-  usage and cost; missing provider data and totals that cannot be represented safely remain unknown. These are not
-  all-time totals and do not estimate provider billing.
+  usage and cost; missing provider data and totals that cannot be represented safely remain unknown. When
+  `runs_with_partial_usage` is above zero (#1000), the token and cost totals read "at least …": a run was cut off
+  before reporting everything it used. A control plane older than #1000 omits the count, and the totals then carry no
+  qualifier. These are not all-time totals and do not estimate provider billing.
 - Dashboard availability is reported from the installed release's regular `index.html` file. Missing or older-server
   availability evidence is shown as unavailable/unknown and degrades the icon rather than implying the dashboard is
   healthy.

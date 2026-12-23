@@ -158,7 +158,7 @@ func TestLocalEndpointRunsAnAttemptWithoutToolsItWasNotDeclaredFor(t *testing.T)
 	}
 	result := harness.lastResult()
 	if result.Status != "succeeded" || result.ProviderVersion != "openai-chat qwen-coder" ||
-		result.Usage == nil || result.Usage.InputTokens != 300 {
+		result.Usage == nil || *result.Usage.InputTokens != 300 {
 		t.Fatalf("local run = status %q version %q usage %+v error %q", result.Status, result.ProviderVersion,
 			result.Usage, result.Error)
 	}

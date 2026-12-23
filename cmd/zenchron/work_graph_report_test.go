@@ -156,13 +156,14 @@ func TestWorkGraphReportMeasuresACompletedRun(t *testing.T) {
 	cost, diff := 0.5, "diff --git a/ui.go b/ui.go\n+++ b/ui.go\n+change\n"
 	harness.report(ui, workerapi.AgentRunResult{CommitSHA: commit(2), BaseCommit: commit(9), Diff: &diff, Output: "Done.",
 		Verification: workerapi.VerificationPassed, ProviderVersion: "1.2.3", Result: `{"handoff":{"summary":"ui"}}`,
-		Usage: &workerapi.Usage{InputTokens: 100, OutputTokens: 20, CostUSD: &cost}})
+		Usage: &workerapi.Usage{InputTokens: new(int64(100)), OutputTokens: new(int64(20)), CostUSD: &cost}})
 
 	// One blocking review, one remediation pass of the producer, then an accepting review.
 	harness.verdict(harness.claimUnit("review-api"), commit(1), blockAPI)
 	harness.handOff(harness.claimUnit("api"), commit(3), "api")
 	harness.report(harness.claimUnit("review-api"), workerapi.AgentRunResult{BaseCommit: commit(3), Output: "Reviewed.",
-		Result: `{"review":{"verdict":"accept"}}`, Usage: &workerapi.Usage{InputTokens: 50, OutputTokens: 5}})
+		Result: `{"review":{"verdict":"accept"}}`, Usage: &workerapi.Usage{InputTokens: new(int64(50)),
+			OutputTokens: new(int64(5))}})
 
 	integration := harness.claimUnit("integrate")
 	merged, _ := json.Marshal(map[string]any{"integration": workerapi.MergeResult{Merged: integration.Merge}})
@@ -527,7 +528,8 @@ func TestIntegrateRunsDoNotMakeUsagePartial(t *testing.T) {
 		{planUnit: planUnit{Key: "api", Kind: unitProduce}, RunIDs: []string{"p"}},
 		{planUnit: planUnit{Key: "integrate", Kind: unitIntegrate}, RunIDs: []string{"i"}},
 	}}
-	runs := map[string]agentRun{"p": {Usage: &workerapi.Usage{InputTokens: 10, OutputTokens: 2, CachedInputTokens: &cached}}, "i": {}}
+	runs := map[string]agentRun{"p": {Usage: &workerapi.Usage{InputTokens: new(int64(10)), OutputTokens: new(int64(2)),
+		CachedInputTokens: &cached}}, "i": {}}
 	measured := deliveryMeasurements{}
 	measured.sumUsage(graph, runs)
 	if measured.ModelRuns != 1 || measured.RunsWithUsage != 1 || *measured.InputTokens != 10 ||

@@ -65,7 +65,7 @@ func TestObjectiveDeliveryOrdersChildTasksByDependenciesAndPlans(t *testing.T) {
 	// The provider-reported cost of the child's runs is rolled up; a run without a reported cost is counted as unknown.
 	cost := 0.25
 	harness.report(harness.claim(), workerapi.AgentRunResult{Status: "succeeded", BaseCommit: commit(9), Output: "Done.",
-		Usage: &workerapi.Usage{InputTokens: 10, OutputTokens: 5, CostUSD: &cost}})
+		Usage: &workerapi.Usage{InputTokens: new(int64(10)), OutputTokens: new(int64(5)), CostUSD: &cost}})
 	if row := states()[catalog.ID]; row.CostUSD != 0.25 || row.CostKnownRuns != 1 {
 		t.Fatalf("cost roll-up = %#v", row)
 	}
@@ -127,7 +127,8 @@ func TestDeliveryUsageCountsEachRunOnceAndKeepsUnknownsExplicit(t *testing.T) {
 	api := harness.claimUnit("api")
 	harness.report(api, workerapi.AgentRunResult{CommitSHA: commit(1), BaseCommit: commit(9), Output: "Done.",
 		Verification: workerapi.VerificationPassed, Result: `{"handoff":{"summary":"api"}}`,
-		Usage: &workerapi.Usage{InputTokens: 1000, OutputTokens: 100, CostUSD: &cost, CachedInputTokens: &cached}})
+		Usage: &workerapi.Usage{InputTokens: new(int64(1000)), OutputTokens: new(int64(100)), CostUSD: &cost,
+			CachedInputTokens: &cached}})
 	review := harness.claimUnit("review-api")
 	harness.report(review, workerapi.AgentRunResult{BaseCommit: commit(1), Output: "Reviewed.", Result: `{"review":{"verdict":"accept"}}`})
 	// A second plan revision naming the same graph must not double-count its runs.
@@ -152,14 +153,14 @@ func TestDeliveryUsageCountsEachRunOnceAndKeepsUnknownsExplicit(t *testing.T) {
 func TestRunResultRefusesImpossibleCachedInput(t *testing.T) {
 	for _, cached := range []int64{-1, 11} {
 		result := workerapi.AgentRunResult{Status: "succeeded", Attempts: 1,
-			Usage: &workerapi.Usage{InputTokens: 10, OutputTokens: 1, CachedInputTokens: &cached}}
+			Usage: &workerapi.Usage{InputTokens: new(int64(10)), OutputTokens: new(int64(1)), CachedInputTokens: &cached}}
 		if validAgentRunResult(result) {
 			t.Errorf("cached input %d of 10 was accepted", cached)
 		}
 	}
 	cached := int64(10)
 	if !validAgentRunResult(workerapi.AgentRunResult{Status: "succeeded", Attempts: 1,
-		Usage: &workerapi.Usage{InputTokens: 10, OutputTokens: 1, CachedInputTokens: &cached}}) {
+		Usage: &workerapi.Usage{InputTokens: new(int64(10)), OutputTokens: new(int64(1)), CachedInputTokens: &cached}}) {
 		t.Error("fully cached input was refused")
 	}
 }

@@ -54,7 +54,8 @@ type agentRouting struct {
 }
 
 // routingBudget is a product's spending this UTC month against its budgets. Spending counts only runs that reported a
-// cost; UnknownCostRuns says how many did not, so RemainingUSD is an upper bound whenever it is non-zero.
+// cost; UnknownCostRuns says how many did not report all of it (none, or a partial cost, #1000), so RemainingUSD is an
+// upper bound whenever it is non-zero.
 type routingBudget struct {
 	ProductID        string   `json:"product_id"`
 	MonthlyBudgetUSD *float64 `json:"monthly_budget_usd,omitempty"`
@@ -116,6 +117,10 @@ func productBudgetOf(linked product, runs []archivedRun) routingBudget {
 			continue
 		}
 		budget.SpentKnownUSD += *run.Usage.CostUSD
+		// A partial run's cost is a lower bound (#1000): its known spend counts, and so does its unreported rest.
+		if run.Usage.Partial {
+			budget.UnknownCostRuns++
+		}
 	}
 	if linked.MonthlyBudgetCents > 0 {
 		monthly := float64(linked.MonthlyBudgetCents) / 100
@@ -198,7 +203,8 @@ func (candidate *routingCandidate) describe(cohort agentCohort) {
 	median := cohort.MedianActiveSeconds
 	candidate.FirstAttemptSuccessRate, candidate.MedianActiveSeconds = &rate, &median
 	switch {
-	case cohort.RunsWithCost == cohort.Runs:
+	// A partial run's cost is a lower bound (#1000), so its cohort's cost is not known.
+	case cohort.RunsWithCost == cohort.Runs && cohort.RunsWithPartialUsage == 0:
 		candidate.CostState = costKnown
 	case cohort.RunsWithCost > 0:
 		candidate.CostState = costPartial

@@ -24,7 +24,7 @@ func TestSettledRunsAreArchivedAndStayResolvable(t *testing.T) {
 	run := func(id, graph, status string, updated time.Time) agentRun {
 		item := maximalAgentRun(id)
 		item.GraphID, item.Status, item.UpdatedAt = graph, status, updated
-		item.Usage = &workerapi.Usage{InputTokens: 100, OutputTokens: 10, CostUSD: &cost}
+		item.Usage = &workerapi.Usage{InputTokens: new(int64(100)), OutputTokens: new(int64(10)), CostUSD: &cost}
 		return item
 	}
 	finished, active := "1111111111111111111111111111111a", "2222222222222222222222222222222b"

@@ -289,7 +289,7 @@ func TestIssueRunLinksIssueWorkerBranchCommitVerificationAndPullRequest(t *testi
 		finished.PullRequestNumber != 23 || finished.PullRequestURL != "https://github.com/acme/platform/pull/23" ||
 		finished.CommitSHA != testCommit || finished.BaseCommit != strings.Repeat("b", 40) ||
 		finished.Verification != workerapi.VerificationPassed || finished.TerminationReason != workerapi.TerminationCompleted ||
-		finished.ProviderVersion != "1.2.3" || finished.Usage == nil || finished.Usage.InputTokens != 120 ||
+		finished.ProviderVersion != "1.2.3" || finished.Usage == nil || *finished.Usage.InputTokens != 120 ||
 		finished.WorkerID != testWorkerID || finished.IssueNumber != 7 {
 		t.Fatalf("finished run = %#v, HTTP %d", finished, status)
 	}
@@ -447,7 +447,7 @@ func TestPublishOnlyResultPreservesExecutionEvidenceWhenFieldsAreMissing(t *test
 		Attempts: 1, CommitSHA: testCommit, CommitTreeSHA: treeSHA, BaseCommit: strings.Repeat("b", 40), Diff: &diff,
 		ProviderVersion: "1.2.3", TerminationReason: workerapi.TerminationCompleted,
 		Verification: workerapi.VerificationPassed, Result: `{"summary":"initial"}`,
-		Usage: &workerapi.Usage{InputTokens: 120, OutputTokens: 30}})
+		Usage: &workerapi.Usage{InputTokens: new(int64(120)), OutputTokens: new(int64(30))}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -468,8 +468,8 @@ func TestPublishOnlyResultPreservesExecutionEvidenceWhenFieldsAreMissing(t *test
 	stored, exists = harness.store.get(run.ID)
 	if status != http.StatusOK || finished.Publication != publicationPullRequestFailed ||
 		!exists || stored.Result != `{"summary":"initial"}` ||
-		finished.ResultAttempt != 1 || finished.Usage == nil || finished.Usage.InputTokens != 120 ||
-		finished.Usage.OutputTokens != 30 || finished.ProviderVersion != "1.2.3" || finished.CommitTreeSHA != treeSHA {
+		finished.ResultAttempt != 1 || finished.Usage == nil || *finished.Usage.InputTokens != 120 ||
+		*finished.Usage.OutputTokens != 30 || finished.ProviderVersion != "1.2.3" || finished.CommitTreeSHA != treeSHA {
 		t.Fatalf("publication lost execution evidence: %#v, stored %#v, HTTP %d", finished, stored, status)
 	}
 	harness.failPullCreate = false
@@ -477,8 +477,8 @@ func TestPublishOnlyResultPreservesExecutionEvidenceWhenFieldsAreMissing(t *test
 	var published agentRun
 	if err := json.NewDecoder(response.Body).Decode(&published); err != nil || response.Code != http.StatusOK ||
 		published.Publication != publicationPublished ||
-		published.ResultAttempt != 1 || published.Usage == nil || published.Usage.InputTokens != 120 ||
-		published.Usage.OutputTokens != 30 || published.ProviderVersion != "1.2.3" || published.CommitTreeSHA != treeSHA {
+		published.ResultAttempt != 1 || published.Usage == nil || *published.Usage.InputTokens != 120 ||
+		*published.Usage.OutputTokens != 30 || published.ProviderVersion != "1.2.3" || published.CommitTreeSHA != treeSHA {
 		t.Fatalf("publication retry lost execution evidence: %#v, HTTP %d, %v", published, response.Code, err)
 	}
 	stored, exists = harness.store.get(run.ID)

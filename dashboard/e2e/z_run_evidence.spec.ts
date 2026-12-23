@@ -180,7 +180,9 @@ for (const viewport of viewports) {
     await page.setViewportSize(viewport);
     await mockWorkspace(page, { providerReady: true });
     // The webhook recorded that the maintainer's change request queued a follow-up attempt.
-    await page.route('**/api/v1/agent-runs', (route) => route.fulfill(json([{ ...evidenceRun, github_reviews: [
+    // #1000: on mobile the provider did not report the input count, which shows as unknown, never as zero.
+    const usage = viewport.name === 'desktop' ? evidenceRun.usage : { input_tokens: null, output_tokens: 6570 };
+    await page.route('**/api/v1/agent-runs', (route) => route.fulfill(json([{ ...evidenceRun, usage, github_reviews: [
       { id: 901, state: 'changes_requested', author: 'maintainer', commit_sha: 'a'.repeat(40), submitted_at: now, imported: true, queued: true },
     ] }])));
     await page.route(`**/api/v1/agent-runs/${runID}/diff`, (route) => route.fulfill(json({
@@ -214,7 +216,7 @@ for (const viewport of viewports) {
       ['Pull request status', viewport.name === 'desktop' ? 'Merged' : 'Open'],
       ['Human review', viewport.name === 'desktop' ? 'Fresh approval received' : 'Remediation complete · awaiting human re-review'],
       ...(viewport.name === 'desktop' ? [] : [['Merge status', 'Blocked by an outstanding change request']]),
-      ['Usage', '706,042 input · 6,570 output tokens'],
+      ['Usage', `${viewport.name === 'desktop' ? '706,042' : 'unknown'} input · 6,570 output tokens`],
       ['Review and CI', '1 check running · changes requested by maintainer'],
     ]) {
       await expect(summary.locator('div').filter({ has: page.getByText(name, { exact: true }) }).locator('dd')).toContainText(value);

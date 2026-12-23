@@ -212,8 +212,8 @@ func TestCLIRunCommitsVerifiedChangeAndReportsRedactedEvidence(t *testing.T) {
 	base := strings.TrimSpace(runGit(t, harness.repository, "rev-parse", "main"))
 	if result.Status != "succeeded" || result.CommitSHA != head || result.CommitTreeSHA != tree || result.BaseCommit != base ||
 		result.Verification != workerapi.VerificationPassed || result.TerminationReason != workerapi.TerminationCompleted ||
-		result.ProviderVersion != "fake 1.0" || result.Usage == nil || result.Usage.InputTokens != 120 ||
-		result.Usage.OutputTokens != 30 || result.Usage.CostUSD != nil || result.BranchPushed ||
+		result.ProviderVersion != "fake 1.0" || result.Usage == nil || *result.Usage.InputTokens != 120 ||
+		*result.Usage.OutputTokens != 30 || result.Usage.CostUSD != nil || result.BranchPushed ||
 		result.Diff == nil || !strings.Contains(*result.Diff, "+changed by agent") {
 		t.Fatalf("result = %#v", result)
 	}
@@ -854,29 +854,35 @@ func TestRunLimitsRejectInvalidDurations(t *testing.T) {
 
 func TestProviderEventParsersNormalizeRecordedOutput(t *testing.T) {
 	codex := parseCodexEvent([]byte(`{"type":"turn.completed","usage":{"input_tokens":37846,"cached_input_tokens":31488,"output_tokens":94}}`))
-	if codex.usage == nil || codex.usage.InputTokens != 37846 || codex.usage.OutputTokens != 94 || codex.usage.CostUSD != nil ||
-		codex.usage.CachedInputTokens == nil || *codex.usage.CachedInputTokens != 31488 {
+	if codex.usage == nil || *codex.usage.InputTokens != 37846 || *codex.usage.OutputTokens != 94 ||
+		codex.usage.CostUSD != nil || codex.usage.CachedInputTokens == nil || *codex.usage.CachedInputTokens != 31488 {
 		t.Fatalf("codex usage = %#v", codex.usage)
 	}
 	// An older Codex that reports no cached input leaves it unknown, not zero (#276).
 	if older := parseCodexEvent([]byte(`{"type":"turn.completed","usage":{"input_tokens":5,"output_tokens":1}}`)); older.usage.CachedInputTokens != nil {
 		t.Fatalf("unreported cached input = %d", *older.usage.CachedInputTokens)
 	}
+	// A Codex report without an output count leaves it unknown, apart from a measured zero input (#1000).
+	partial := parseCodexEvent([]byte(`{"type":"turn.completed","usage":{"input_tokens":0}}`))
+	if partial.usage.InputTokens == nil || *partial.usage.InputTokens != 0 || partial.usage.OutputTokens != nil ||
+		partial.message != "0 input tokens, unknown output tokens" {
+		t.Fatalf("codex usage without an output count = %#v (%q)", partial.usage, partial.message)
+	}
 	if event := parseCodexEvent([]byte(`not json`)); event != (cliEvent{}) {
 		t.Fatalf("unparseable line produced %#v", event)
 	}
 	claude := parseClaudeEvent([]byte(`{"type":"result","subtype":"success","is_error":false,"result":"ok","total_cost_usd":0.01325,` +
 		`"usage":{"input_tokens":2,"cache_creation_input_tokens":730,"cache_read_input_tokens":6970,"output_tokens":4}}`))[0]
-	if claude.output != "ok" || claude.failure != "" || claude.usage.InputTokens != 7702 || claude.usage.OutputTokens != 4 ||
-		claude.usage.CostUSD == nil || *claude.usage.CostUSD != 0.01325 ||
+	if claude.output != "ok" || claude.failure != "" || *claude.usage.InputTokens != 7702 ||
+		*claude.usage.OutputTokens != 4 || claude.usage.CostUSD == nil || *claude.usage.CostUSD != 0.01325 ||
 		claude.usage.CachedInputTokens == nil || *claude.usage.CachedInputTokens != 6970 ||
 		claude.usage.CacheWriteInputTokens == nil || *claude.usage.CacheWriteInputTokens != 730 {
 		t.Fatalf("claude result = %#v, usage %#v", claude, claude.usage)
 	}
 	failed := parseClaudeEvent([]byte(`{"type":"result","subtype":"error_max_turns","is_error":true,"usage":{}}`))[0]
-	// Usage without a cache-read count leaves cached input unknown, not zero (#276).
+	// Usage without a count leaves it unknown, not zero (#276, #1000).
 	if failed.failure != "error_max_turns" || failed.output != "" || failed.usage.CachedInputTokens != nil ||
-		failed.usage.CacheWriteInputTokens != nil {
+		failed.usage.CacheWriteInputTokens != nil || failed.usage.InputTokens != nil || failed.usage.OutputTokens != nil {
 		t.Fatalf("claude failure = %#v", failed)
 	}
 	tool := parseClaudeEvent([]byte(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/work/tree/a.txt"}}]}}`))[0]
