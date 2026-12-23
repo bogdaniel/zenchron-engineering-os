@@ -115,9 +115,11 @@ test('Live header search and menus preserve the selected mode', async ({ page })
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\?mode=live#overview$/);
   await page.keyboard.press('Escape');
-  await expect(search).toBeHidden();
+  await expect(search).toHaveCount(0);
   await page.getByRole('button', { name: 'Search pages' }).click();
+  await expect(search).toBeFocused();
   await search.fill('workflows');
+  await expect(page.getByRole('button', { name: 'Workflows' })).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\?mode=live#workflows$/);
   await page.getByRole('button', { name: 'Choose workspace' }).click();
