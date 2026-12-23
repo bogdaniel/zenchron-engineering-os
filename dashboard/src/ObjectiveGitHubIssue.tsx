@@ -76,13 +76,22 @@ export function GitHubIssueSummary({ item, onChanged }: { item: Objective; onCha
     }
   }
   async function resolve(keep: 'github' | 'zenchron') {
+    if (!issue) return;
     setResolving(keep);
     setError('');
     try {
-      await send(`/api/v1/objectives/${encodeURIComponent(item.id)}/github-issue/resolve`, { keep });
+      await send(`/api/v1/objectives/${encodeURIComponent(item.id)}/github-issue/resolve`, {
+        keep,
+        expected_revision: item.revision,
+        ...(issue.sync_state === 'conflict'
+          ? { expected_github_title: issue.github_title, expected_github_body: issue.github_body }
+          : {}),
+      });
       onChanged();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not resolve the GitHub issue conflict.');
+      // Reload so the person immediately sees any newer GitHub or local version that rejected the stale decision (#942).
+      onChanged();
     } finally {
       setResolving('');
     }
