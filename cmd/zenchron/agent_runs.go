@@ -265,7 +265,7 @@ func newAgentRunStore(registry *workerRegistry, agents *agentProfileStore) *agen
 	secret, _ := loadWebhookSecret()
 	return &agentRunStore{items: make(map[string]agentRun), diffs: make(map[string]string),
 		events: make(map[string][]agentRunEvent), registry: registry, agents: agents,
-		webhookSecret: secret, deliveries: &webhookDeliveries{}}
+		webhookSecret: secret, deliveries: &webhookDeliveries{epoch: rand.Text()}}
 }
 
 func openAgentRunStore(path string, registry *workerRegistry, agents *agentProfileStore) (*agentRunStore, error) {
@@ -606,7 +606,7 @@ func (store *agentRunStore) claim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	task, discovery := agentRunPrompt(selected), store.stories.discoveryContext(selected.ID)
-	runContext, pack, err := store.graphs.runContext(selected)
+	runContext, pack, err := store.graphs.runContext(selected, accessFor(r).enforced)
 	if err == nil && pack.Digest != "" {
 		// The task prompt and discovery context are given whole too, so they count toward the mandatory limit.
 		err = checkMandatoryContext(len(task) + len(discovery) + pack.MandatoryBytes)

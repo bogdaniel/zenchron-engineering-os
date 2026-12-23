@@ -211,6 +211,9 @@ func (response *engineeringKnowledge) addGraph(graph *workGraph) {
 		}
 	}
 	for index, message := range graph.Messages {
+		if message.ReviewCommentWithdrawn {
+			continue // the reviewer took it back; archived entries never carry it either (#1031)
+		}
 		if message.Type == messageFinding {
 			response.Findings = append(response.Findings, engineeringKnowledgeFinding{GraphID: graph.ID,
 				MessageID: message.ID, ObjectiveID: graph.ObjectiveID, Repository: graph.Repository, Unit: message.From,

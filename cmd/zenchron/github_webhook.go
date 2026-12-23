@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -127,26 +128,52 @@ type webhookDeliveries struct {
 	mu   sync.Mutex
 	path string
 	ids  []string
+	// epoch is the withdrawal-tracking epoch (#1031), fixed when the file is opened; see withdrawalEpochPrefix.
+	epoch string
 }
 
+// withdrawalEpochPrefix marks the id this binary always saves last in the deliveries file: the withdrawal-tracking
+// epoch (#1031). A binary from before it can acknowledge and lose the withdrawal of an archived graph's inline comment,
+// and only while handling a webhook, which remembers its delivery. Such a binary keeps the marker as a delivery id and
+// appends what it handles after it; a new field would instead stop it from starting, since state files are decoded
+// strictly. So a marker that is not last, or none, starts a new epoch, and every record archived in an earlier one no
+// longer proves its withdrawals.
+const withdrawalEpochPrefix = "zenchron-withdrawal-epoch:"
+
 func openWebhookDeliveries(path string) (*webhookDeliveries, error) {
-	deliveries := &webhookDeliveries{path: path}
-	if path == "" {
-		return deliveries, nil
-	}
 	var state struct {
 		Version int      `json:"version"`
 		IDs     []string `json:"ids"`
 	}
-	exists, err := loadStateFile(path, &state)
-	if err != nil {
-		return nil, fmt.Errorf("load webhook deliveries: %w", err)
+	if path != "" {
+		exists, err := loadStateFile(path, &state)
+		if err != nil {
+			return nil, fmt.Errorf("load webhook deliveries: %w", err)
+		}
+		if exists && (state.Version != stateFileVersion || len(state.IDs) > maxRememberedDeliveries) {
+			return nil, fmt.Errorf("load webhook deliveries: unsupported or invalid state")
+		}
 	}
-	if exists && (state.Version != stateFileVersion || len(state.IDs) > maxRememberedDeliveries) {
-		return nil, fmt.Errorf("load webhook deliveries: unsupported or invalid state")
+	deliveries := &webhookDeliveries{path: path, ids: slices.DeleteFunc(slices.Clone(state.IDs), func(id string) bool {
+		return strings.HasPrefix(id, withdrawalEpochPrefix)
+	})}
+	if count := len(state.IDs); count > 0 {
+		if epoch, marked := strings.CutPrefix(state.IDs[count-1], withdrawalEpochPrefix); marked && epoch != "" {
+			deliveries.epoch = epoch
+			return deliveries, nil
+		}
 	}
-	deliveries.ids = state.IDs
+	deliveries.epoch = rand.Text()
+	deliveries.ids = deliveries.ids[max(0, len(deliveries.ids)-maxRememberedDeliveries+1):]
+	if err := deliveries.saveLocked(); err != nil {
+		return nil, fmt.Errorf("start a withdrawal-tracking epoch: %w", err)
+	}
 	return deliveries, nil
+}
+
+// withdrawalEpoch is the current withdrawal-tracking epoch; it never changes while the process runs.
+func (deliveries *webhookDeliveries) withdrawalEpoch() string {
+	return deliveries.epoch
 }
 
 func (deliveries *webhookDeliveries) seen(id string) bool {
@@ -163,20 +190,26 @@ func (deliveries *webhookDeliveries) remember(id string) error {
 	}
 	previous := deliveries.ids
 	deliveries.ids = append(slices.Clone(deliveries.ids), id)
-	if len(deliveries.ids) > maxRememberedDeliveries {
-		deliveries.ids = deliveries.ids[len(deliveries.ids)-maxRememberedDeliveries:]
+	// The epoch marker takes one of the remembered slots, so a binary from before it still loads the file.
+	if len(deliveries.ids) >= maxRememberedDeliveries {
+		deliveries.ids = deliveries.ids[len(deliveries.ids)-maxRememberedDeliveries+1:]
 	}
-	if deliveries.path == "" {
-		return nil
-	}
-	err := writeStateFile(deliveries.path, struct {
-		Version int      `json:"version"`
-		IDs     []string `json:"ids"`
-	}{stateFileVersion, deliveries.ids})
+	err := deliveries.saveLocked()
 	if err != nil {
 		deliveries.ids = previous
 	}
 	return err
+}
+
+// saveLocked writes the remembered ids with the epoch marker last. The caller holds deliveries.mu or owns deliveries.
+func (deliveries *webhookDeliveries) saveLocked() error {
+	if deliveries.path == "" {
+		return nil
+	}
+	return writeStateFile(deliveries.path, struct {
+		Version int      `json:"version"`
+		IDs     []string `json:"ids"`
+	}{stateFileVersion, append(slices.Clone(deliveries.ids), withdrawalEpochPrefix+deliveries.epoch)})
 }
 
 // loadWebhookSecret reads the secret shared with the GitHub webhook. Without it the endpoint does not exist.

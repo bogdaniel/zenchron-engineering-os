@@ -158,12 +158,16 @@ type workGraph struct {
 	MaxParallel     int    `json:"max_parallel"`
 	// RecoversGraphID is the failed or cancelled graph this one recovers (#992); its pull request is this graph's
 	// delivery until this graph publishes one of its own.
-	RecoversGraphID string         `json:"recovers_graph_id,omitempty"`
-	Units           []workUnit     `json:"units"`
-	Messages        []graphMessage `json:"messages"`
-	CreatedBy       string         `json:"created_by,omitempty"`
-	CreatedAt       time.Time      `json:"created_at"`
-	UpdatedAt       time.Time      `json:"updated_at"`
+	RecoversGraphID string `json:"recovers_graph_id,omitempty"`
+	// WithdrawalsEpoch is the withdrawal-tracking epoch in which this binary archived the record (#1031): every later
+	// withdrawal of its GitHub inline comments is recorded on it while that epoch lasts. A record of an earlier epoch,
+	// or without one, may miss withdrawals, so its inline comments never teach.
+	WithdrawalsEpoch string         `json:"withdrawals_epoch,omitempty"`
+	Units            []workUnit     `json:"units"`
+	Messages         []graphMessage `json:"messages"`
+	CreatedBy        string         `json:"created_by,omitempty"`
+	CreatedAt        time.Time      `json:"created_at"`
+	UpdatedAt        time.Time      `json:"updated_at"`
 }
 
 // workGraphStore owns plans and WorkGraphs. It never executes anything: it creates and requeues runs in
