@@ -156,3 +156,39 @@ func TestInterruptedAttemptRecordsItsCostWithoutSettlingTheRun(t *testing.T) {
 		})
 	}
 }
+
+// A publish-only attempt starts no provider, so losing its lease hides no cost, and makes up none either.
+func TestLapsedPublishOnlyAttemptLeavesTheRunCostAsItWas(t *testing.T) {
+	for name, reported := range map[string]string{
+		"known":        `,"usage":{"input_tokens":120,"output_tokens":30,"cost_usd":0.5}`,
+		"not reported": "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+			run := harness.createIssueRun()
+			harness.claim()
+			result := strings.NewReplacer(`"branch_pushed":true`, `"branch_pushed":false`,
+				`,"usage":{"input_tokens":120,"output_tokens":30}`, reported).Replace(pushedResult)
+			if _, status := harness.finish(run.ID, result); status != http.StatusOK {
+				t.Fatalf("candidate result = HTTP %d", status)
+			}
+			harness.authorizePublication(run.ID, testCommit)
+			if command := harness.claim(); !command.PublishOnly {
+				t.Fatalf("claim = %#v, want the publish-only attempt", command)
+			}
+			harness.lapseLease(run.ID)
+			harness.call(http.MethodGet, "/api/v1/agent-runs", "")
+			item, _ := harness.store.get(run.ID)
+			if last := item.AttemptLog[len(item.AttemptLog)-1]; last.Status != "lease_expired" {
+				t.Fatalf("publish-only attempt = %#v, want it lapsed", last)
+			}
+			if reported != "" {
+				harness.wantCost(run.ID, 0.5)
+				return
+			}
+			if total := item.totalUsage(); total != nil {
+				t.Fatalf("usage of a run that reported none = %+v", total)
+			}
+		})
+	}
+}

@@ -1,6 +1,10 @@
 package main
 
-import "github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
+import (
+	"slices"
+
+	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
+)
 
 // recordAttemptUsage keeps what the provider reported for the open attempt, so a later attempt's report does not
 // replace it (#276).
@@ -8,6 +12,15 @@ func (item *agentRun) recordAttemptUsage(usage *workerapi.Usage) {
 	if last := len(item.AttemptLog) - 1; usage != nil && last >= 0 && item.AttemptLog[last].FinishedAt == nil {
 		reported := *usage
 		item.AttemptLog[last].Usage = &reported
+	}
+}
+
+// recordNoProviderUsage marks the open publish-only attempt, which starts no provider, as having cost nothing, so losing
+// its lease does not hide what the run's other attempts reported. A run without any reported usage stays unknown.
+func (item *agentRun) recordNoProviderUsage() {
+	if item.PublishOnly && slices.ContainsFunc(item.AttemptLog, func(attempt agentRunAttempt) bool { return attempt.Usage != nil }) {
+		item.recordAttemptUsage(&workerapi.Usage{CachedInputTokens: new(int64), CacheWriteInputTokens: new(int64),
+			CostUSD: new(float64)})
 	}
 }
 

@@ -883,6 +883,7 @@ func (store *agentRunStore) recoverExpiredLocked(now time.Time) bool {
 // until its attempts are used up.
 func (item *agentRun) expireLease(now time.Time) {
 	item.LeaseUntil, item.UpdatedAt = time.Time{}, now
+	item.recordNoProviderUsage()
 	item.closeAttempt(now, "lease_expired", workerapi.TerminationLeaseLost)
 	publishOnly := item.PublishOnly
 	switch {
