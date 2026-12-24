@@ -23,7 +23,11 @@ sequenceDiagram
   participant Remote as GitHub Git remote
   participant GH as GitHub REST API
   participant Reviewer
-  UI->>API: POST /api/v1/agent-runs (agent, project, prompt)
+  UI->>API: POST /api/v1/agent-runs (id, agent, project, prompt)
+  opt The id already names a live or archived run
+    API->>Store: Look up the run by id
+    API-->>UI: 202 the same run, or 409 when the request differs
+  end
   API->>API: Refuse with 409 unless the profile's provider is codex-cli or claude-code
   API->>Store: Persist queued run + profile snapshot + branch
   Worker->>API: Claim run
@@ -102,6 +106,13 @@ sequenceDiagram
     API->>Store: Requeue without charging the attempt budget (at most 3 interruptions)
   end
 ```
+
+A submission may carry `id`, 32 hex characters chosen by the client; it becomes the run id (#937). Sending the same
+`id` again with the same agent, project, issue and prompt, by the same user, returns the existing run, live or
+archived, even after a restart or when the worker has since gone offline. Any other request under that `id` answers
+`409`. Without an `id` every request queues a new run. The dashboard keeps one `id` per unchanged request until the
+control plane accepts it, so queueing again after a lost response, also after closing the dialog, does not add a run;
+reloading the page forgets the `id`.
 
 The Agents page can queue an active profile for an online project and the dashboard polls real run history. A run can
 be queued only for a profile whose `provider` is `codex-cli` or `claude-code`: `POST /api/v1/agent-runs` answers
@@ -186,6 +197,9 @@ Each run is bounded by the worker's `ZENCHRON_RUN_TIMEOUT` wall-clock limit (two
 and tool-activity limits, and 20,000 bytes of final output.
 
 ## Focused verification
+
+- `go test ./cmd/zenchron -run 'TestAgentRunSubmissionIsIdempotent' -count=1` covers simultaneous, restarted and archived resubmissions, the 409 for a changed request, and a new `id` queuing a second run.
+- `cd dashboard && npm run test:e2e -- e2e/submission-id.spec.ts` verifies that the queue dialog repeats its `id` after a lost response and a reopened dialog, and takes a new one after success.
 
 - `GOCACHE=/private/tmp/zenchron-go-cache go test ./cmd/zenchron -run 'TestPullRequestPublicationShowsUnrelatedHistoryReason|TestPullRequestPublicationRetriesWithoutDuplicates|TestGitHubPullRequest422ExplainsUnrelatedHistory' -count=1` verifies that the confirmed unrelated-history diagnosis reaches the persisted run error while other provider failures keep generic copy.
 - `cd dashboard && ZENCHRON_E2E_DASHBOARD_PORT=4183 npm run test:e2e -- e2e/home.spec.ts e2e/z_run_evidence.spec.ts --grep 'Reviews page shows an isolated local branch diff and publication failure accurately|Reviews evidence imports GitHub change requests and retries a failed pull request'` verifies Reviews displays the reason beside the local branch diff and retains the authorized retry flow. These browser APIs are isolated fixtures.

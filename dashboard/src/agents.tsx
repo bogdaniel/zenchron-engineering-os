@@ -19,6 +19,7 @@ import { sampleEvaluation } from './agents-preview-data';
 import { PanelCard } from './PanelCard';
 import { AgentWorkUnits } from './AgentWorkUnits';
 import { IssueBatchPanel } from './IssueBatchPanel';
+import { forgetSubmission, submissionID } from './submissionID';
 import { PageHeading } from './PageHeading';
 import { AgentPromptEditor } from './AgentPromptEditor';
 import { RunIssueSelect, runReadiness, type RunWorker } from './agentRunQueue';
@@ -223,12 +224,13 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
   const queueRun = useMutation({
     mutationFn: async (input: RunInput & { agent_id: string }) => {
       const response = await fetch('/api/v1/agent-runs', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...input, id: submissionID(input) }),
       });
       if (!response.ok) throw new Error(await response.text());
       return agentRunSchema.parse(await response.json());
     },
-    onSuccess: async () => {
+    onSuccess: async (_run, input) => {
+      forgetSubmission(input);
       await queryClient.invalidateQueries({ queryKey: ['agent-runs'] });
       runForm.reset();
       setRunIssue(null);
