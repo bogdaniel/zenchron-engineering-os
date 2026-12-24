@@ -134,6 +134,7 @@ flowchart LR
     CP -->|"heartbeat reply deletions · name, origin, HEAD, attempt"| Worker
     Worker -->|"heartbeat deletion_results · deleted or refused"| CP
     CP --> Deletions[(checkout-deletions.json)]
+    Worker -->|"git ls-remote --heads --tags before removal"| Remotes["checkout's HTTP(S) / SSH remotes"]
     Worker -->|"holds project worktree lock; removes only the confirmed, fully pushed checkout"| Checkout[("<projects root>/<name>")]
 ```
 
@@ -293,7 +294,11 @@ Both modes:
   - It deletes only `<projects root>/<name>`, a plain folder, and only when all of these hold:
     - its project ID, origin, and HEAD still match the confirmation (a replaced or updated checkout is refused);
     - it has no uncommitted or untracked files and no stash;
-    - every commit on any local ref, detached HEAD, or reflog is on a remote;
+    - every commit on any local ref, detached HEAD, or reflog is reachable from a branch or tag that a remote
+      advertises now (`git ls-remote`, never cached remote-tracking refs). Only HTTP(S) and SSH remote URLs count;
+      a local-path remote does not. A remote that fails or takes over 30 seconds confirms nothing. A tip this
+      checkout never fetched confirms nothing either, so a checkout behind its remote is refused until it is fetched
+      and the deletion is confirmed again;
     - it has no linked worktree and no submodule.
   - Ignored files are deleted with it. The checkout is moved to this deletion's `.zenchron-delete-<deletion>` folder
     (never served) and then removed.

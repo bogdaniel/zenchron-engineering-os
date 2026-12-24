@@ -18,10 +18,17 @@ func pushedCheckout(t *testing.T) (root, path string, command workerapi.Deletion
 	root = t.TempDir()
 	path = filepath.Join(root, "shop")
 	runGit(t, root, "clone", "--quiet", bare, path)
-	runGit(t, path, "remote", "set-url", "origin", "https://github.com/alice/shop.git")
+	serveRemote(t, path, "origin", "https://github.com/alice/shop.git", bare)
 	project := projectAt(path, cloneTestWorkerID)
 	return root, path, workerapi.DeletionCommand{DeletionID: strings.Repeat("a", 32), AttemptID: strings.Repeat("e", 32),
 		ProjectID: project.ID, Name: "shop", Remote: project.Remote, Head: project.Head}
+}
+
+// serveRemote names a remote by url while Git's transport for it is the local bare repository.
+func serveRemote(t *testing.T, path, name, url, bare string) {
+	t.Helper()
+	runGit(t, path, "config", "remote."+name+".url", url)
+	runGit(t, path, "config", "url."+bare+".insteadOf", url)
 }
 
 func deleteFor(t *testing.T, root string, command workerapi.DeletionCommand, config *workerConfig) string {
@@ -101,6 +108,64 @@ func TestDeleteCheckoutRefusesWhenWorkWouldBeLost(t *testing.T) {
 			}
 			if !isGitCheckout(path) {
 				t.Fatal("refused deletion removed the checkout")
+			}
+		})
+	}
+}
+
+func TestDeleteCheckoutConfirmsCommitsOnTheLiveRemote(t *testing.T) {
+	const backup = "https://github.com/alice/backup.git"
+	// copyOfOrigin is a second bare repository holding everything the origin holds now.
+	copyOfOrigin := func(t *testing.T, bare string) string {
+		copied := filepath.Join(t.TempDir(), "backup.git")
+		runGit(t, t.TempDir(), "clone", "--quiet", "--bare", bare, copied)
+		return copied
+	}
+	rewind := func(t *testing.T, _, bare string) { runGit(t, bare, "update-ref", "refs/heads/main", "main~1") }
+	for _, test := range []struct {
+		name    string
+		change  func(t *testing.T, path, bare string)
+		deletes bool
+	}{
+		{"rewritten branch", rewind, false},
+		{"deleted branch", func(t *testing.T, _, bare string) { runGit(t, bare, "update-ref", "-d", "refs/heads/main") }, false},
+		{"offline remote", func(t *testing.T, _, bare string) {
+			if err := os.RemoveAll(bare); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"remote ahead of the last fetch", func(t *testing.T, _, bare string) {
+			other := filepath.Join(t.TempDir(), "other")
+			runGit(t, t.TempDir(), "clone", "--quiet", bare, other)
+			commitAs(t, other, "commit", "--quiet", "--allow-empty", "-m", "theirs")
+			runGit(t, other, "push", "--quiet", "origin", "main")
+		}, false},
+		{"held only by a local-path remote", func(t *testing.T, path, bare string) {
+			runGit(t, path, "remote", "add", "local", copyOfOrigin(t, bare))
+			rewind(t, path, bare)
+		}, false},
+		{"held by another live remote", func(t *testing.T, path, bare string) {
+			serveRemote(t, path, "backup", backup, copyOfOrigin(t, bare))
+			rewind(t, path, bare)
+		}, true},
+		{"held only by a live tag", func(t *testing.T, path, bare string) {
+			runGit(t, bare, "-c", "user.name=t", "-c", "user.email=t@example.com", "tag", "-a", "-m", "v1", "v1", "main")
+			rewind(t, path, bare)
+		}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root, path, command := pushedCheckout(t)
+			bare := strings.TrimSpace(runGit(t, path, "remote", "get-url", "origin"))
+			commitAs(t, path, "commit", "--quiet", "--allow-empty", "-m", "B")
+			runGit(t, path, "push", "--quiet", "origin", "main")
+			command.Head = projectAt(path, cloneTestWorkerID).Head
+			test.change(t, path, bare)
+			problem := deleteFor(t, root, command, shopGrant)
+			if test.deletes && (problem != "" || isGitCheckout(path)) {
+				t.Fatalf("delete = %q", problem)
+			}
+			if !test.deletes && (!strings.Contains(problem, "not on any remote") || !isGitCheckout(path)) {
+				t.Fatalf("delete = %q", problem)
 			}
 		})
 	}

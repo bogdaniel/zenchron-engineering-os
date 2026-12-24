@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
@@ -81,9 +82,10 @@ func (d *deleter) wait() { d.done.Wait() }
 // deleteCheckout deletes the checkout the owner confirmed, and nothing else. It holds the project's worktree
 // lifecycle lock from the first check to the removal, so no run can add a worktree in between. The folder must still
 // be <root>/<name> with the confirmed project ID, origin, and commit, and deleting it must lose nothing in Git: no
-// changes or untracked files, no stash, no commit (on any ref, detached HEAD, or reflog) missing from a remote, no
-// linked worktree, and no submodule. Ignored files go with it. It returns why it refused, or "" once the folder and
-// this deletion's staging folder are confirmed absent, so a retry after a lost or partial result settles honestly.
+// changes or untracked files, no stash, no commit (on any ref, detached HEAD, or reflog) missing from what a remote
+// advertises now, no linked worktree, and no submodule. Ignored files go with it. It returns why it refused, or ""
+// once the folder and this deletion's staging folder are confirmed absent, so a retry after a lost or partial result
+// settles honestly.
 func deleteCheckout(ctx context.Context, root, worktrees, workerID string, command workerapi.DeletionCommand, config *workerConfig) string {
 	if !validID(command.DeletionID) || !validID(command.AttemptID) || !validID(command.ProjectID) || !validCheckoutName(command.Name) ||
 		!workerapi.ValidDeletionCommit(command.Head) || command.Remote == "" {
@@ -159,8 +161,6 @@ func unsavedWork(ctx context.Context, path string) string {
 	}{
 		{[]string{"status", "--porcelain", "--untracked-files=all"}, "the checkout has uncommitted changes or untracked files"},
 		{[]string{"stash", "list"}, "the checkout has stashed changes"},
-		// --all covers every local ref (branches, tags, detached HEAD); --reflog covers commits only a reflog keeps.
-		{[]string{"rev-list", "--all", "--reflog", "--not", "--remotes"}, "the checkout has commits that are not on any remote"},
 	}
 	for _, check := range checks {
 		output, err := gitOutput(ctx, append([]string{"-C", path}, check.args...)...)
@@ -171,6 +171,18 @@ func unsavedWork(ctx context.Context, path string) string {
 			return check.problem
 		}
 	}
+	// --all covers every local ref (branches, tags, detached HEAD); --reflog covers commits only a reflog keeps.
+	// Only what a remote advertises now is excluded: remote-tracking refs can be stale. --ignore-missing follows
+	// --all so it applies only to advertised commits this checkout never fetched.
+	revList := gitCommand(ctx, "-C", path, "rev-list", "--all", "--reflog", "--ignore-missing", "--stdin")
+	revList.Stdin = strings.NewReader(liveRemoteExclusions(ctx, path))
+	unconfirmed, err := revList.Output()
+	if err != nil {
+		return "Git could not check the checkout"
+	}
+	if len(unconfirmed) != 0 {
+		return "the checkout has commits that are not on any remote, or a remote holding them could not be confirmed (fetch, then confirm again)"
+	}
 	worktrees, err := gitOutput(ctx, "-C", path, "worktree", "list", "--porcelain")
 	if err != nil {
 		return "Git could not check the checkout"
@@ -179,4 +191,42 @@ func unsavedWork(ctx context.Context, path string) string {
 		return "the checkout has linked worktrees"
 	}
 	return ""
+}
+
+// remoteCheckTimeout bounds how long one remote may take to advertise its branches and tags.
+const remoteCheckTimeout = 30 * time.Second
+
+// liveRemoteExclusions asks each network remote for its branches and tags now and returns them as rev-list
+// exclusions. A remote that is local, unrecognised, unreachable, or slow excludes nothing, so deletion is refused
+// unless another remote holds the work.
+func liveRemoteExclusions(ctx context.Context, path string) string {
+	names, err := gitOutput(ctx, "-C", path, "remote")
+	if err != nil {
+		return ""
+	}
+	var exclusions strings.Builder
+	for _, name := range strings.Fields(names) {
+		url, err := gitOutput(ctx, "-C", path, "config", "--get-all", "remote."+name+".url")
+		if err != nil || repositoryLocator(url) == "" {
+			continue
+		}
+		listCtx, cancel := context.WithTimeout(ctx, remoteCheckTimeout)
+		list := gitCommand(listCtx, "-C", path, "ls-remote", "--heads", "--tags", "--", name)
+		// Never prompt, and never run a remote helper such as ext::.
+		list.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_ASKPASS=",
+			"SSH_ASKPASS=", "GIT_ALLOW_PROTOCOL=file:http:https:ssh")
+		list.WaitDelay = 2 * time.Second
+		output, err := list.Output()
+		cancel()
+		if err != nil {
+			log.Printf("checkout deletion could not list remote %q: %v", name, err)
+			continue
+		}
+		for line := range strings.Lines(string(output)) {
+			if oid, _, found := strings.Cut(line, "\t"); found {
+				exclusions.WriteString("^" + oid + "\n")
+			}
+		}
+	}
+	return exclusions.String()
 }
