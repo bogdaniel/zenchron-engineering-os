@@ -451,6 +451,7 @@ func (store *agentRunStore) list(w http.ResponseWriter, r *http.Request) {
 
 func (store *agentRunStore) create(w http.ResponseWriter, r *http.Request) {
 	var input struct {
+		ID          string `json:"id"` // optional; names this submission so that a retry is not a second run
 		AgentID     string `json:"agent_id"`
 		ProjectID   string `json:"project_id"`
 		Prompt      string `json:"prompt"`
@@ -460,9 +461,16 @@ func (store *agentRunStore) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input.AgentID, input.ProjectID, input.Prompt = strings.ToLower(input.AgentID), strings.ToLower(input.ProjectID), strings.TrimSpace(input.Prompt)
-	if !validHexID(input.AgentID) || !validHexID(input.ProjectID) || len(input.Prompt) > maxStoredPrompt ||
+	input.ID = strings.ToLower(input.ID)
+	if (input.ID != "" && !validHexID(input.ID)) || !validHexID(input.AgentID) || !validHexID(input.ProjectID) || len(input.Prompt) > maxStoredPrompt ||
 		input.IssueNumber < 0 || (input.Prompt == "" && input.IssueNumber == 0) {
-		http.Error(w, "agent, project, prompt, or issue is invalid", http.StatusBadRequest)
+		http.Error(w, "id, agent, project, prompt, or issue is invalid", http.StatusBadRequest)
+		return
+	}
+	// A retry is answered before the checks below: the run it names was already accepted.
+	submitted := agentRun{ID: input.ID, AgentID: input.AgentID, ProjectID: input.ProjectID, Prompt: input.Prompt,
+		IssueNumber: input.IssueNumber}
+	if input.ID != "" && store.answerResubmission(w, accessFor(r), submitted) {
 		return
 	}
 	store.agents.mu.RLock()
@@ -492,7 +500,7 @@ func (store *agentRunStore) create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "this worker belongs to another user", http.StatusForbidden)
 		return
 	}
-	item := agentRun{AgentID: profile.ID, AgentName: profile.Name, ProjectID: project.ID,
+	item := agentRun{ID: input.ID, AgentID: profile.ID, AgentName: profile.Name, ProjectID: project.ID,
 		ProjectName: project.Name, Repository: project.GitRemote,
 		BaseBranch: project.Branch, WorkerID: project.WorkerID, WorkerName: project.WorkerName, Prompt: input.Prompt,
 		Provider: profile.Provider, Profile: &profile, CreatedBy: accessFor(r).user}
@@ -503,6 +511,10 @@ func (store *agentRunStore) create(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	item, status, message := store.enqueue(item)
+	// A simultaneous submission of the same id may have been queued since the lookup above.
+	if status == http.StatusConflict && input.ID != "" && store.answerResubmission(w, accessFor(r), submitted) {
+		return
+	}
 	if status != 0 {
 		http.Error(w, message, status)
 		return
@@ -532,14 +544,14 @@ func (store *agentRunStore) enqueue(item agentRun) (agentRun, int, string) {
 	store.freezeVerificationPolicy(&item, store.productsOfRepositories())
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	if _, exists := store.items[item.ID]; exists {
+		return agentRun{}, http.StatusConflict, "agent run id already exists"
+	}
 	if store.quiesced {
 		return agentRun{}, http.StatusServiceUnavailable, runAdmissionPausedMessage
 	}
 	if full := store.historyFullLocked(); full != "" {
 		return agentRun{}, http.StatusInsufficientStorage, full
-	}
-	if _, exists := store.items[item.ID]; exists {
-		return agentRun{}, http.StatusConflict, "agent run id already exists"
 	}
 	store.items[item.ID] = item
 	if err := store.persistLocked(); err != nil {
