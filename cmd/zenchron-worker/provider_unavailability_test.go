@@ -23,6 +23,9 @@ func TestProviderUnavailableUntilClassifiesReadinessRefusals(t *testing.T) {
 		{"Not logged in · Please run /login", true, now.Add(providerUnavailableBackoff)},
 		{"Claude AI usage limit reached|1700000000", true, now.Add(providerUnavailableBackoff)}, // reset in the past
 		{"Claude AI usage limit reached|9999999999", true, now.Add(maxProviderUnavailableHold)}, // capped
+		{"API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)", true, now.Add(providerUnavailableBackoff)},
+		{"API Error: Unable to connect to API: SSL certificate has expired", false, time.Time{}}, // #231: fails closed
+		{"the lookup test failed with ENOTFOUND", false, time.Time{}},
 		{"error_max_turns", false, time.Time{}},
 		{"the tests failed in parser_test.go", false, time.Time{}},
 	}

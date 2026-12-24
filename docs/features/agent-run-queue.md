@@ -96,7 +96,7 @@ sequenceDiagram
   Worker->>API: Claim next attempt for the same run and branch
   API-->>Worker: Original task plus accumulated reviewer feedback
   Worker->>Branch: Continue edits in the existing worktree
-  alt Provider refuses for its own readiness (usage limit, rate limit, sign-in)
+  alt Provider refuses for its own readiness (usage limit, rate limit, sign-in, unresolvable API host)
     Worker->>Worker: Hold the provider unready until its reset time or a 5-minute backoff
     Worker->>API: PUT .../agent-runs/{run} failed, provider_unavailable
     API->>Store: Requeue without charging the attempt budget (at most 3 interruptions)
@@ -201,7 +201,7 @@ and tool-activity limits, and 20,000 bytes of final output.
 
 ## Infrastructure interruptions (#73)
 
-- A provider that refuses a run because of its own readiness is reported as `provider_unavailable`, not as a task failure. This covers a usage limit, a rate limit, an overload, or a missing or expired sign-in. The worker recognizes these from the CLI's failure message and then holds that provider unready, so the control plane gives it no run until the hold passes. The hold lasts until the reset time the CLI reports (Claude Code as `|<unix seconds>`, Codex as "try again at H:MM AM/PM" on the worker's clock, its next occurrence, #990), otherwise for five minutes, and never longer than 24 hours.
+- A provider that refuses a run because of its own readiness is reported as `provider_unavailable`, not as a task failure. This covers a usage limit, a rate limit, an overload, or a missing or expired sign-in. It also covers Claude Code failing to resolve its API host ("check your internet or DNS (ENOTFOUND)", #231); other transport, TLS and proxy errors, including Codex's, stay ordinary failures, and the hold is lost if the worker restarts. The worker recognizes these from the CLI's failure message and then holds that provider unready, so the control plane gives it no run until the hold passes. The hold lasts until the reset time the CLI reports (Claude Code as `|<unix seconds>`, Codex as "try again at H:MM AM/PM" on the worker's clock, its next occurrence, #990), otherwise for five minutes, and never longer than 24 hours.
 - The control plane re-queues the run and does not charge it an implementation attempt. The same applies when the worker's lease expires, for example when the worker is lost or the control plane restarts. Each such claim counts in `infrastructure_interruptions`. A run may be interrupted at most three times; after that, an interruption is handled like a normal failure. The claim number (`attempts`) still increases, so stale results stay fenced.
 - `provider_unavailable` is never an implementation finding. A review run that ends this way is eligible for the existing single recovery.
 - Verify with `go test ./cmd/zenchron -run 'TestProviderUnavailabilityRequeuesWithoutUsingAnAttempt|TestRunLeaseRecoversAfterRestartAndFailsWhenAttemptsAreUsedUp' -count=1` and `go test ./cmd/zenchron-worker -run 'TestProviderUnavailableUntil|TestHeldProvider|TestProviderReportedFailureIsTheRunError' -count=1`.
