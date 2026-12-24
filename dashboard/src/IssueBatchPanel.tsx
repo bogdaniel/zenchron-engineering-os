@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { projectsSchema } from './projects';
 import { storyRequest } from './storiesData';
+import { forgetSubmission, submissionID } from './submissionID';
 
 const batchSchema = z.object({
   id: z.string(), counts: z.record(z.string(), z.number()),
@@ -42,10 +43,14 @@ export function IssueBatchPanel({ agentID }: { agentID: string }) {
     if (!projectID || !numbers || starting) return;
     setStarting(true);
     setError('');
+    const input = { agent_id: agentID, project_id: projectID, issue_numbers: numbers };
     try {
-      const created = await storyRequest('/api/v1/issue-batches', batchSchema, { agent_id: agentID, project_id: projectID, issue_numbers: numbers });
+      const created = await storyRequest('/api/v1/issue-batches', batchSchema, { ...input, id: submissionID(input) });
+      forgetSubmission(input);
       setBatchID(created.id);
     } catch (cause) {
+      // A conflict means this id cannot be resubmitted (a partly queued batch was cancelled).
+      if (cause instanceof Error && cause.cause === 409) forgetSubmission(input);
       setError(cause instanceof Error ? cause.message : 'Could not start the batch.');
     } finally {
       setStarting(false);

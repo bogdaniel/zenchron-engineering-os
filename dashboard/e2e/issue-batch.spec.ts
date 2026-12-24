@@ -28,5 +28,6 @@ test('Live issue batch panel starts one batch and shows per-issue status', async
   await panel.getByRole('button', { name: 'Start batch' }).click();
   await expect(panel.getByRole('status')).toContainText('1 needs handoff');
   await expect(panel.getByRole('list', { name: 'Batch runs' })).toContainText('needs handoff #7 Bound the claim body');
-  expect(posted).toEqual([{ agent_id: agentID, project_id: expect.any(String), issue_numbers: [7, 12] }]);
+  expect(posted).toEqual([{ agent_id: agentID, project_id: expect.any(String), issue_numbers: [7, 12],
+    id: expect.stringMatching(/^[a-f0-9]{32}$/) }]);
 });

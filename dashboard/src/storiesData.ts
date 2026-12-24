@@ -73,6 +73,6 @@ export async function storyRequest<T>(url: string, schema: z.ZodType<T>, body?: 
   const response = await fetch(url, body === undefined ? undefined : {
     method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
-  if (!response.ok) throw new Error((await response.text()).trim() || `Request failed (${response.status})`);
+  if (!response.ok) throw new Error((await response.text()).trim() || `Request failed (${response.status})`, { cause: response.status });
   return schema.parse(await response.json());
 }

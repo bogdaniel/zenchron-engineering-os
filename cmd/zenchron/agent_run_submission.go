@@ -1,16 +1,24 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"log"
 	"net/http"
+	"strconv"
 )
 
-// answerResubmission handles a submission whose client id already names a run, live or archived (#937): the same
-// request gets that run back, so a retry after a lost response queues nothing, and any other request is a conflict.
-// want holds the request as submitted. It reports false, writing nothing, for an unused id.
-func (store *agentRunStore) answerResubmission(w http.ResponseWriter, access requestAccess, want agentRun) bool {
+// batchRunID derives the id of a batch's run for one issue, so that a resubmitted batch names the same runs.
+func batchRunID(batchID string, issueNumber int) string {
+	sum := sha256.Sum256([]byte(batchID + "/" + strconv.Itoa(issueNumber)))
+	return hex.EncodeToString(sum[:16])
+}
+
+// submittedRun finds the run, live or archived, that a submission's id already names (#937). want holds the request as
+// submitted. A run that answers a different request is a conflict; found is false for an unused id.
+func (store *agentRunStore) submittedRun(access requestAccess, want agentRun) (item agentRun, found bool, status int, message string) {
 	store.mu.Lock()
-	item, found := store.items[want.ID]
+	item, found = store.items[want.ID]
 	var err error
 	if !found {
 		item, found, err = store.archivedLocked(want.ID)
@@ -18,20 +26,66 @@ func (store *agentRunStore) answerResubmission(w http.ResponseWriter, access req
 	store.mu.Unlock()
 	if err != nil {
 		log.Printf("%v", err)
-		http.Error(w, "the archived run could not be read", http.StatusInternalServerError)
-		return true
+		return agentRun{}, false, http.StatusInternalServerError, "the archived run could not be read"
 	}
 	if !found {
-		return false
+		return agentRun{}, false, 0, ""
 	}
 	if want.Prompt == "" { // only an issue run may omit the prompt, and it stored a generated one
 		want.Prompt = issuePrompt(want.IssueNumber, item.IssueTitle)
 	}
 	if item.CreatedBy != access.user || !access.allows(item.Repository) || item.AgentID != want.AgentID ||
 		item.ProjectID != want.ProjectID || item.IssueNumber != want.IssueNumber || item.Prompt != want.Prompt {
-		http.Error(w, "this id already names a different agent run; submit with a new id", http.StatusConflict)
-		return true
+		return agentRun{}, false, http.StatusConflict, "this id already names a different agent run; submit with a new id"
 	}
-	writeJSON(w, http.StatusAccepted, publicAgentRun(item))
+	return item, true, 0, ""
+}
+
+// answerResubmission returns the run a repeated submission already queued, so a retry after a lost response queues
+// nothing. It reports false, writing nothing, for an unused id.
+func (store *agentRunStore) answerResubmission(w http.ResponseWriter, access requestAccess, want agentRun) bool {
+	item, found, status, message := store.submittedRun(access, want)
+	switch {
+	case status != 0:
+		http.Error(w, message, status)
+	case found:
+		writeJSON(w, http.StatusAccepted, publicAgentRun(item))
+	default:
+		return false
+	}
+	return true
+}
+
+// answerBatchResubmission is answerResubmission for an issue batch: only the same set of issues gets the batch back. A
+// batch that was only partly queued was cancelled, so it is a conflict too. The caller holds store.batches.
+func (store *agentRunStore) answerBatchResubmission(w http.ResponseWriter, access requestAccess, batchID string, wants []agentRun) bool {
+	found := 0
+	for _, want := range wants {
+		_, exists, status, message := store.submittedRun(access, want)
+		if status != 0 {
+			http.Error(w, message, status)
+			return true
+		}
+		if exists {
+			found++
+		}
+	}
+	// Live runs under this batch id that the request does not name.
+	live := 0
+	store.mu.Lock()
+	for _, run := range store.items {
+		if run.BatchID == batchID {
+			live++
+		}
+	}
+	store.mu.Unlock()
+	switch {
+	case found == 0 && live == 0:
+		return false
+	case found != len(wants) || live > len(wants):
+		http.Error(w, "this id already names a different or partly queued issue batch; submit with a new id", http.StatusConflict)
+	default:
+		writeJSON(w, http.StatusCreated, store.batchStatus(batchID, access))
+	}
 	return true
 }

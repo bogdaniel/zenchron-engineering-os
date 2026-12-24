@@ -36,6 +36,7 @@ type issueBatchItem struct {
 // queued, so an unknown, untrusted or non-issue number creates nothing.
 func (store *agentRunStore) createIssueBatch(w http.ResponseWriter, r *http.Request) {
 	var input struct {
+		ID           string `json:"id"` // optional; names this submission so that a retry is not a second batch
 		AgentID      string `json:"agent_id"`
 		ProjectID    string `json:"project_id"`
 		IssueNumbers []int  `json:"issue_numbers"`
@@ -43,11 +44,38 @@ func (store *agentRunStore) createIssueBatch(w http.ResponseWriter, r *http.Requ
 	if !decodeJSONBody(w, r, &input) {
 		return
 	}
-	input.AgentID, input.ProjectID = strings.ToLower(input.AgentID), strings.ToLower(input.ProjectID)
+	input.ID, input.AgentID, input.ProjectID = strings.ToLower(input.ID), strings.ToLower(input.AgentID), strings.ToLower(input.ProjectID)
+	if input.ID != "" && !validHexID(input.ID) {
+		http.Error(w, "id must be 32 hex characters", http.StatusBadRequest)
+		return
+	}
 	sorted := slices.Clone(input.IssueNumbers)
 	slices.Sort(sorted)
 	if len(sorted) == 0 || len(sorted) > maxBatchIssues || sorted[0] < 1 || len(slices.Compact(slices.Clone(sorted))) != len(sorted) {
 		http.Error(w, "issue_numbers must list 1 to 20 distinct positive issue numbers", http.StatusBadRequest)
+		return
+	}
+	access := accessFor(r)
+	batchID := input.ID
+	if batchID == "" {
+		var err error
+		if batchID, err = newHexID(); err != nil {
+			http.Error(w, "could not create a batch id", http.StatusInternalServerError)
+			return
+		}
+	}
+	var submitted []agentRun
+	for _, number := range input.IssueNumbers {
+		submitted = append(submitted, agentRun{ID: batchRunID(batchID, number), AgentID: input.AgentID,
+			ProjectID: input.ProjectID, IssueNumber: number})
+	}
+	// A retry is answered before the checks below. The lock keeps it from seeing a batch that is still being queued.
+	answered := func() bool {
+		store.batches.Lock()
+		defer store.batches.Unlock()
+		return store.answerBatchResubmission(w, access, batchID, submitted)
+	}
+	if input.ID != "" && answered() {
 		return
 	}
 	store.agents.mu.RLock()
@@ -60,20 +88,14 @@ func (store *agentRunStore) createIssueBatch(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "agent_id must name an active profile whose provider a worker can execute", http.StatusConflict)
 		return
 	}
-	access := accessFor(r)
 	project, online := store.registry.onlineProject(input.ProjectID)
 	if !online || !access.allows(project.GitRemote) || !access.mayDispatchTo(project.WorkerID) {
 		http.Error(w, "project has no online worker you may dispatch to", http.StatusConflict)
 		return
 	}
-	batchID, err := newHexID()
-	if err != nil {
-		http.Error(w, "could not create a batch id", http.StatusInternalServerError)
-		return
-	}
 	var prepared []agentRun
 	for _, number := range input.IssueNumbers {
-		item := agentRun{AgentID: profile.ID, AgentName: profile.Name, ProjectID: project.ID, ProjectName: project.Name,
+		item := agentRun{ID: batchRunID(batchID, number), AgentID: profile.ID, AgentName: profile.Name, ProjectID: project.ID, ProjectName: project.Name,
 			Repository: project.GitRemote, BaseBranch: project.Branch, WorkerID: project.WorkerID, WorkerName: project.WorkerName,
 			Provider: profile.Provider, Profile: &profile, CreatedBy: access.user, BatchID: batchID}
 		if status, message := store.attachIssue(r.Context(), &item, number); status != 0 {
@@ -81,6 +103,12 @@ func (store *agentRunStore) createIssueBatch(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		prepared = append(prepared, item)
+	}
+	store.batches.Lock()
+	defer store.batches.Unlock()
+	// A simultaneous submission of the same id may have been queued since the lookup above.
+	if input.ID != "" && store.answerBatchResubmission(w, access, batchID, submitted) {
+		return
 	}
 	var queued []string
 	for _, item := range prepared {

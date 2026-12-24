@@ -79,3 +79,45 @@ func TestAgentRunSubmissionIsIdempotent(t *testing.T) {
 	replayed("issue run", body(id, `"issue_number":7`))
 	replayed("issue run again", body(id, `"issue_number":7`))
 }
+
+// A resubmitted issue batch is the same batch, so up to 20 runs are not queued twice (#937).
+func TestIssueBatchSubmissionIsIdempotent(t *testing.T) {
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	id := strings.Repeat("4", 32)
+	submit := func(numbers string) (issueBatchStatus, int) {
+		response := harness.call(http.MethodPost, "/api/v1/issue-batches", `{"id":"`+id+`","agent_id":"`+harness.profile.ID+
+			`","project_id":"`+testProjectID+`","issue_numbers":`+numbers+`}`)
+		var batch issueBatchStatus
+		_ = json.NewDecoder(response.Body).Decode(&batch)
+		return batch, response.Code
+	}
+	replayed := func(when, numbers string) {
+		t.Helper()
+		if batch, code := submit(numbers); code != http.StatusCreated || batch.ID != id || len(harness.store.items) > 2 {
+			t.Errorf("%s: batch = %#v HTTP %d, %d live runs", when, batch, code, len(harness.store.items))
+		}
+	}
+	var group sync.WaitGroup
+	for range 2 {
+		group.Go(func() {
+			if batch, code := submit(`[7,9]`); code != http.StatusCreated || len(batch.Runs) != 2 {
+				t.Errorf("concurrent batch = %#v HTTP %d", batch, code)
+			}
+		})
+	}
+	group.Wait()
+	replayed("reordered", `[9,7]`)
+	for _, numbers := range []string{`[7]`, `[7,9,10]`, `[10]`} {
+		if _, code := submit(numbers); code != http.StatusConflict {
+			t.Errorf("same id, issues %s = HTTP %d, want 409", numbers, code)
+		}
+	}
+	for runID, run := range harness.store.items {
+		run.Status, run.UpdatedAt = "failed", time.Now().Add(-2*archiveIdle)
+		harness.store.items[runID] = run
+	}
+	if _, err := harness.store.archiveSettled(nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	replayed("after archiving", `[7,9]`)
+}

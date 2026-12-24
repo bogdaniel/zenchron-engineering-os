@@ -148,7 +148,9 @@ type agentRunStore struct {
 	mu sync.Mutex
 	// reviewCommentMu serializes inline-comment ledger and WorkGraph writes across this run store.
 	reviewCommentMu sync.Mutex
-	items           map[string]agentRun
+	// batches serializes issue-batch queueing, so a resubmitted batch sees all of it or none (#937). Taken before mu.
+	batches sync.Mutex
+	items   map[string]agentRun
 	// persistedBytes is the size of the last saved state.
 	persistedBytes int64
 	// archiveDir holds settled runs moved out of live state (#744); archived indexes them by run to WorkGraph, and
