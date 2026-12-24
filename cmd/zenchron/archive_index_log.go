@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // An archive index is an append-only log of JSON lines, one entry each, so it is never rewritten whole and no file
@@ -171,6 +172,35 @@ func markLegacyIndex(dir string) error {
 	index[legacyIndexLogField] = json.RawMessage(`"index.jsonl"`)
 	if err := writeStateFile(path, index); err != nil {
 		return fmt.Errorf("mark the archive index.json: %w", err)
+	}
+	return nil
+}
+
+// refuseOrphanedRecords fails when dir's index.json names a log that is not there while dir holds a record known does
+// not recognise: the index was lost, for example by a restore that left it out, and opening without it would silently
+// drop every record archived into it (#977). The index is not rebuilt: records do not hold everything it did. Records
+// that are all known open, as after a stop between marking index.json and creating the log.
+func refuseOrphanedRecords(dir string, known func(name string) bool) error {
+	var index map[string]json.RawMessage
+	if _, err := loadStateFile(filepath.Join(dir, "index.json"), &index); err != nil {
+		return fmt.Errorf("load the archive index.json: %w", err)
+	}
+	if _, marked := index[legacyIndexLogField]; !marked {
+		return nil
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "index.jsonl")); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("list the archive: %w", err)
+	}
+	for _, file := range files {
+		name, isJSON := strings.CutSuffix(file.Name(), ".json")
+		if isJSON && name != "index" && !known(name) {
+			return fmt.Errorf("%s has no index.jsonl but holds the record %s that nothing else names; restore index.jsonl "+
+				"from the same backup as the records", dir, file.Name())
+		}
 	}
 	return nil
 }

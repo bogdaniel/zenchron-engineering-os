@@ -121,6 +121,18 @@ func (store *workGraphStore) openGraphArchiveLocked() error {
 	return nil
 }
 
+// checkArchivedGraphRecordsLocked refuses a lost index log. It runs once live state is loaded.
+func (store *workGraphStore) checkArchivedGraphRecordsLocked() error {
+	err := refuseOrphanedRecords(store.archiveDir, func(id string) bool {
+		_, archived := store.archived[id]
+		return store.graphs[id] != nil || archived || !validHexID(id)
+	})
+	if err != nil {
+		return fmt.Errorf("load work graph archive: %w", err)
+	}
+	return nil
+}
+
 // reindexArchivedLocked records entries again with their findings, so a graph archived before findings were indexed
 // is read from its record once (#744). A failed append is logged and changes nothing in memory: a later claim reads
 // the record and tries again. The caller holds store.mu.

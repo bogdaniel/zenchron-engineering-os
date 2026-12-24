@@ -296,7 +296,7 @@ func openAgentRunStore(path string, registry *workerRegistry, agents *agentProfi
 		return nil, fmt.Errorf("load agent runs: %w", err)
 	}
 	if !exists {
-		return store, nil
+		return store, store.checkArchiveRecordsLocked()
 	}
 	if state.Version != stateFileVersion || state.Items == nil {
 		return nil, fmt.Errorf("load agent runs: unsupported or invalid state")
@@ -312,6 +312,9 @@ func openAgentRunStore(path string, registry *workerRegistry, agents *agentProfi
 		state.Items[id] = item
 	}
 	store.items = state.Items
+	if err := store.checkArchiveRecordsLocked(); err != nil {
+		return nil, err
+	}
 	if err := store.persistLocked(); err != nil {
 		return nil, fmt.Errorf("recover agent run leases: %w", err)
 	}

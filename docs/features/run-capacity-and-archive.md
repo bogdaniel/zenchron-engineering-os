@@ -24,6 +24,7 @@ flowchart LR
   Graphs -->|"archived plan stubs: append plans/index.jsonl (objective-revision)"| GDir
   Graphs -->|"drop graphs and indexed plan stubs, persist"| GLive["work-graphs.json (unfinished plans + live graphs)"]
   Open["startup: openPlanArchiveLocked"] -->|"merge plans/index.jsonl with live plans by revision"| Plans["store.plans in memory"]
+  Start["startup, after live state loads"] -->|"index.json names a missing index.jsonl and a record is neither indexed nor live"| Refuse["fail to open: restore index.jsonl"]
   PlanReaders["GET /api/v1/objectives/{id}/plans · delivery report · delegated-merge planOf"] -->|"planLocked: stub + record"| GDir
   Claims["claim: engineeringContext"] -->|"archivedByRepository: index findings only"| GDir
   Claims -->|"pre-findings entry read once: append findings_indexed entry"| GDir
@@ -70,6 +71,12 @@ flowchart LR
   writing, and is refused if it cannot, so a partial line never precedes a later append; a last line that is complete
   JSON and only lacks its newline is kept and given one (#975). Creating `index.jsonl` or an
   archive directory (`plans/` included) syncs its parent directory.
+- At startup, after live state loads, each archive (runs, graphs, plans) whose `index.json` names `index.jsonl` while
+  that file is absent is refused if any record file in it is neither in `index.json` nor live, for example after a
+  restore that left out `*.jsonl`: opening it would drop those records from lookups and cost totals (#977). The index
+  is not rebuilt, because the records do not hold everything it did; restore `index.jsonl` from the same backup. An
+  archive whose unindexed records are all still live, as after a stop between marking `index.json` and creating the
+  log, opens. A restore that leaves out both `index.json` and `index.jsonl` is not detected.
 - Work graphs and plans: every message field is bounded once, in `graph.add` (title 200, body 4,000, 8 notes of 500,
   16 recipients, file 500). So a graph that can still change grows by at most `maxGraphGrowthBytes` (4 MiB; 400
   maximal messages measured at about 3.9 MB), and a plan revision fits `maxStoredPlanBytes` (128 KiB). The snapshot
@@ -113,7 +120,7 @@ flowchart LR
   plan list, the delivery report and delegated-merge `planOf` restore the content from the record. A missing or
   unreadable plan record is a 500 from the plan list and refuses the merge binding, never a missing plan. A gap in an
   objective's revisions (a lost index entry) fails startup loudly instead of renumbering plans. If
-  `plans/index.jsonl` is lost, recovery is manual: the full records remain in `plans/<objective>-<revision>.json`,
+  `plans/index.jsonl` is lost, startup is refused and recovery is manual: the full records remain in `plans/<objective>-<revision>.json`,
   and an operator can rebuild the index from them (or put those plans back into live state) before restarting.
 - A plan in both live state and the index wins from live state: it was being archived when the process stopped, or
   its stub changed after it was indexed (for example superseded by a later approval). It stays live until the next
@@ -160,6 +167,8 @@ flowchart LR
   failed index write leaves live state unchanged; a crash between the index append and the live save recovers from
   the live copy; stubs kept live by an earlier version resolve and then move out. The first test above also checks
   every reader (plan list, report, `planOf`, environment) on the restarted store with no plan in live state.
+- `go test ./cmd/zenchron -run 'TestArchiveWithoutItsIndexLogRefusesToOpen' -count=1`: run, graph and plan archives
+  that lost `index.jsonl` refuse to open; a run archive whose only record is still live opens.
 - `cd dashboard && npm run test:e2e -- e2e/workspace.spec.ts --grep 'history with a warning'`: the WorkGraph History
   card shows the readable history with the warning as an alert.
 
