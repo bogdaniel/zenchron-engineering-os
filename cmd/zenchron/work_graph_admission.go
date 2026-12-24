@@ -318,7 +318,7 @@ func (graph *workGraph) admitReview(
 		}
 		if !recoveryUsed && len(unit.RunIDs) < maxUnitRuns {
 			unit.RecoveryUsed = true
-			note(failure + " Retrying once with the assigned reviewer against the same candidate.")
+			note(failure + reviewRefusalRetry)
 			return
 		}
 		unit.Failure = failure
@@ -354,6 +354,9 @@ func (graph *workGraph) admitReview(
 		}
 	}
 }
+
+// reviewRefusalRetry ends the note on a refused verdict that gets one retry; the retry's inbox finds the note by it.
+const reviewRefusalRetry = " Retrying once with the assigned reviewer against the same candidate."
 
 // reviewUnable is the verdict of a reviewer whose environment kept it from judging the candidate.
 const reviewUnable = "unable"

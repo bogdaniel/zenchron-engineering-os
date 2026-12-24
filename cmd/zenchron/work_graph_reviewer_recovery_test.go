@@ -68,6 +68,10 @@ func TestReviewerProtocolFailureGetsOnlyOneRecovery(t *testing.T) {
 	harness, _, first := reviewerRecoveryHarness(t)
 	harness.report(first, workerapi.AgentRunResult{BaseCommit: commit(1), Output: "Review finished without a typed verdict."})
 	retry := harness.claimUnit("review-api")
+	if !strings.Contains(retry.Prompt, "Your previous review was refused") ||
+		!strings.Contains(retry.Prompt, "did not produce an admissible verdict") {
+		t.Fatalf("the retried reviewer was not told why its answer was refused: %s", retry.Prompt)
+	}
 	harness.report(retry, workerapi.AgentRunResult{BaseCommit: commit(1), Output: "Still no typed verdict."})
 	unit := harness.unit("review-api")
 	if unit.State != unitFailed || unit.Verdict != "" || !strings.Contains(unit.Failure, "did not produce an admissible verdict") ||
