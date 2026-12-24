@@ -120,26 +120,11 @@ func (c *cloner) receiptPath(result workerapi.CloneResult) string {
 }
 
 func (c *cloner) saveReceipt(command workerapi.CloneCommand, result workerapi.CloneResult) error {
-	if err := os.MkdirAll(c.receipts, 0o700); err != nil {
-		return err
-	}
 	data, err := json.Marshal(cloneReceipt{Command: command, Result: result})
 	if err != nil {
 		return err
 	}
-	temporary, err := os.CreateTemp(c.receipts, ".receipt-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(temporary.Name())
-	if _, err := temporary.Write(data); err != nil {
-		temporary.Close()
-		return err
-	}
-	if err := temporary.Close(); err != nil {
-		return err
-	}
-	return os.Rename(temporary.Name(), c.receiptPath(result))
+	return writePrivateFile(c.receiptPath(result), data)
 }
 
 // loadReceipts queues the results of clones published before a restart. A receipt is replayed only while its

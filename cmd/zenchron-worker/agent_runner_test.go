@@ -46,6 +46,7 @@ type runHarness struct {
 	finishDropResponse          bool
 	finishConflictBody          string
 	finishCalls                 int
+	claims                      int
 	finishBodySize              int64
 	// queue, when set, is handed out one command per claim instead of repeating command.
 	queue []workerapi.AgentRunCommand
@@ -87,7 +88,8 @@ func newRunHarness(t *testing.T, script string, verify [][]string) *runHarness {
 	}
 	harness.runner = &agentRunner{
 		client: api.Client(), baseURL: controlURL, workerID: agentRunTestID, token: fakeWorkerToken,
-		limits: runLimits{wallClock: time.Minute, inactivity: time.Minute, toolActivity: time.Minute, verification: time.Minute, gitStage: time.Minute},
+		results: filepath.Join(t.TempDir(), "run-results"),
+		limits:  runLimits{wallClock: time.Minute, inactivity: time.Minute, toolActivity: time.Minute, verification: time.Minute, gitStage: time.Minute},
 		config: &workerConfig{Repositories: map[string]repositoryConfig{"": {Verify: verify,
 			Environment: map[string]string{"ZC_TEST_CACHE": "/tmp/zc-cache"}}}},
 		providers: map[string]agentProvider{workerapi.ProviderCodex: &cliProvider{
@@ -102,6 +104,9 @@ func newRunHarness(t *testing.T, script string, verify [][]string) *runHarness {
 func (harness *runHarness) serve(w http.ResponseWriter, r *http.Request) {
 	harness.mu.Lock()
 	defer harness.mu.Unlock()
+	if strings.HasSuffix(r.URL.Path, "/agent-runs/claim") {
+		harness.claims++
+	}
 	switch {
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/agent-runs/claim") && harness.queue != nil:
 		if len(harness.queue) == 0 {

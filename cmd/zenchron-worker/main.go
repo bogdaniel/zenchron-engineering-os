@@ -96,7 +96,9 @@ func run() error {
 	// Every subsystem below shares this one configuration, including the worker's own GitHub account.
 	config = withGitHubAccount(ctx, config, gitHubAPIURL)
 	runner := &agentRunner{client: newWorkerHTTPClient(workerToken), baseURL: baseURL, workerID: workerID,
-		token: workerToken, config: config}
+		token: workerToken, config: config,
+		// One directory per control plane: a result must not be offered to, and refused by, another one.
+		results: filepath.Join(identity, "zenchron", "run-results", url.PathEscape(baseURL.Host))}
 	clis := newCLIProviders()
 	runner.providers = agentProviders(clis)
 	native, err := nativeProviders(config)
