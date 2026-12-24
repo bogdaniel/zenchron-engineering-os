@@ -229,9 +229,10 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
       if (!response.ok) throw new Error(await response.text());
       return agentRunSchema.parse(await response.json());
     },
-    onSuccess: async (_run, input) => {
+    onSuccess: async (run, input) => {
       forgetSubmission(input);
       await queryClient.invalidateQueries({ queryKey: ['agent-runs'] });
+      if (run.status !== 'queued') return; // a repeated id answered with a run that moved on: the dialog says so
       runForm.reset();
       setRunIssue(null);
       setRunOpen(false);
@@ -764,6 +765,9 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
         <Textarea label={runIssue === null ? 'Task prompt' : 'Task prompt (optional)'} minRows={3} maxLength={5000}
           {...runForm.getInputProps('prompt')} />
         {queueRun.isError && <Text className="agents-error" role="alert">{queueRun.error.message}</Text>}
+        {queueRun.data && queueRun.data.status !== 'queued' && <Text className="agents-queue-note" role="alert">
+          This was already queued as run {queueRun.data.id.slice(0, 8)} ({queueRun.data.status}). Queue again to start a new one.
+        </Text>}
         <div className="agents-modal-actions">
           <Button variant="subtle" type="button" onClick={() => setRunOpen(false)}>Cancel</Button>
           <Button className="agents-save-button" variant="glow" type="submit" loading={queueRun.isPending}

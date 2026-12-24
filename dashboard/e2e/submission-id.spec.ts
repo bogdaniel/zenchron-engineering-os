@@ -1,7 +1,9 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 // The run endpoint is intercepted to lose a response; the ids the dashboard sends are what is under test (#937).
-test('Queueing again after a lost response repeats the submission id', async ({ page }) => {
+/** Opens the queue dialog of a new profile with the run POST intercepted: the first response is lost and a repeated
+ * id answers with the run it named, in `resubmitted` status. */
+async function loseFirstResponse(page: Page, resubmitted: string) {
   await page.goto('/?mode=live#agents');
   const agentID = await page.evaluate(async (suffix) => {
     const response = await fetch('/api/v1/agents', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -19,7 +21,7 @@ test('Queueing again after a lost response repeats the submission id', async ({ 
     return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ id: body.id,
       agent_id: body.agent_id, agent_name: 'Retry engineer', project_id: body.project_id, project_name: 'repo',
       worker_id: 'c'.repeat(32), worker_name: 'worker', branch: 'zenchron/agent-run/1', prompt: body.prompt,
-      status: 'queued', attempts: 0, created_at: now, updated_at: now }) });
+      status: body.id === posted[0].id ? resubmitted : 'queued', attempts: 0, created_at: now, updated_at: now }) });
   });
   await page.goto(`/?mode=live&profile=${agentID}#agents`);
   const dialog = page.getByRole('dialog', { name: 'Queue agent run' });
@@ -28,6 +30,11 @@ test('Queueing again after a lost response repeats the submission id', async ({ 
     await dialog.getByLabel('Task prompt').fill('Summarize the project');
     await dialog.getByRole('button', { name: 'Queue run', exact: true }).click();
   }
+  return { posted, dialog, queue };
+}
+
+test('Queueing again after a lost response repeats the submission id', async ({ page }) => {
+  const { posted, dialog, queue } = await loseFirstResponse(page, 'queued');
   await queue();
   await expect(dialog.getByRole('alert')).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -36,5 +43,22 @@ test('Queueing again after a lost response repeats the submission id', async ({ 
   await queue();
   await expect(dialog).toBeHidden();
   expect(posted.map((body) => body.id)).toEqual([expect.stringMatching(/^[a-f0-9]{32}$/), posted[0].id, expect.any(String)]);
+  expect(posted[2].id).not.toBe(posted[0].id);
+});
+
+test('Resubmitting a run that already finished says so instead of reporting a new one', async ({ page }) => {
+  const { posted, dialog, queue } = await loseFirstResponse(page, 'succeeded');
+  await queue();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await queue();
+  await expect(dialog.getByRole('alert')).toContainText(`already queued as run ${posted[0].id.slice(0, 8)} (succeeded)`);
+  for (const [width, height] of [[1672, 941], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await expect(dialog.getByRole('alert')).toBeInViewport();
+    await page.screenshot({ path: `test-results/resubmitted-run-${width}.png` });
+  }
+  await dialog.getByRole('button', { name: 'Queue run', exact: true }).click();
+  await expect(dialog).toBeHidden();
   expect(posted[2].id).not.toBe(posted[0].id);
 });
