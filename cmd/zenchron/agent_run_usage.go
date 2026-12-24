@@ -12,14 +12,18 @@ func (item *agentRun) recordAttemptUsage(usage *workerapi.Usage) {
 }
 
 // totalUsage is the run's usage over every attempt that reported some. Cached and cache-write input and cost are known
-// only when every reporting attempt reported them; otherwise they are unknown, never a partial sum. Runs recorded before
-// attempts kept usage fall back to the run's last reported usage.
+// only when every reporting attempt reported them and no attempt was lost with its lease before reporting; otherwise they
+// are unknown, never a partial sum. Runs recorded before attempts kept usage fall back to the run's last reported usage.
 func (item agentRun) totalUsage() *workerapi.Usage {
 	var total *workerapi.Usage
 	cachedKnown, writtenKnown, costKnown := true, true, true
 	for _, attempt := range item.AttemptLog {
 		usage := attempt.Usage
 		if usage == nil {
+			if attempt.Status == "lease_expired" {
+				// #938: its provider may have been paid without the worker being able to say how much.
+				cachedKnown, writtenKnown, costKnown = false, false, false
+			}
 			continue
 		}
 		if total == nil {
