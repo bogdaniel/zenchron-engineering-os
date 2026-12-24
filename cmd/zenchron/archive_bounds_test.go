@@ -236,6 +236,11 @@ func (file failingIndexFile) Write(data []byte) (int, error) {
 	return written, errors.New("no space left on device")
 }
 
+// uncuttableIndexFile also fails to cut the partial line back off.
+type uncuttableIndexFile struct{ failingIndexFile }
+
+func (uncuttableIndexFile) Truncate(int64) error { return errors.New("input/output error") }
+
 // #744 review: a failed append is cut back to the size before it, so the next append starts on a line of its own and
 // the log still opens; an index.json from before the log is marked so a binary that predates the log refuses it.
 func TestArchiveIndexAppendSurvivesAFailedWrite(t *testing.T) {
@@ -270,6 +275,37 @@ func TestArchiveIndexAppendSurvivesAFailedWrite(t *testing.T) {
 	}
 	if _, failed := entries[failedID]; failed {
 		t.Fatal("the failed append left its entry in the index")
+	}
+
+	// #975: the cut fails too, so the partial line stays. A retry in the same process must remove it before
+	// appending; a complete last line that only lacks its newline is kept.
+	retriedID := strings.Repeat("d", 32)
+	if file, err = os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0); err != nil {
+		t.Fatal(err)
+	}
+	line = []byte(`{"id":"` + retriedID + `","entry":{"created_at":"2026-01-02T03:04:05Z"}}` + "\n")
+	size = fileSize(t, path)
+	err = appendIndexBytes(uncuttableIndexFile{failingIndexFile{file}}, size, line)
+	file.Close()
+	if err == nil || fileSize(t, path) == size {
+		t.Fatalf("failed append with a failed cut = %v, index %d bytes", err, fileSize(t, path))
+	}
+	if err := appendIndexLog(path, map[string]archivedRun{retriedID: {CreatedAt: created}}); err != nil {
+		t.Fatal(err)
+	}
+	entries = map[string]archivedRun{}
+	if err := loadIndexLog(path, entries); err != nil || len(entries) != 3 {
+		t.Fatalf("index after a retry over a partial line: %v, %d entries", err, len(entries))
+	}
+	if err := os.Truncate(path, fileSize(t, path)-1); err != nil {
+		t.Fatal(err)
+	}
+	if err := appendIndexLog(path, map[string]archivedRun{failedID: {CreatedAt: created}}); err != nil {
+		t.Fatal(err)
+	}
+	entries = map[string]archivedRun{}
+	if err := loadIndexLog(path, entries); err != nil || len(entries) != 4 {
+		t.Fatalf("index after appending to a line without its newline: %v, %d entries", err, len(entries))
 	}
 
 	// The legacy index.json still loads in this binary and names the log, so a binary from before the log refuses it.

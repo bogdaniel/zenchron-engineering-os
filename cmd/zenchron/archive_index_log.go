@@ -66,6 +66,10 @@ func loadIndexLog[T any](path string, entries map[string]T) error {
 
 // appendIndexLog adds entries to an index log in one write and syncs it before returning, so an entry is durable
 // before the caller removes its record from live state.
+//
+// A failed append whose cut also failed leaves a partial last line, which is removed here before appending after it
+// (#975); a failed removal refuses the append. A last line that is complete JSON and only lacks its newline is kept:
+// the newline is written first.
 func appendIndexLog[T any](path string, entries map[string]T) error {
 	var lines bytes.Buffer
 	for _, id := range slices.Sorted(maps.Keys(entries)) {
@@ -82,16 +86,27 @@ func appendIndexLog[T any](path string, entries map[string]T) error {
 			return err
 		}
 	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND|os.O_CREATE, 0o600)
 	if err != nil {
 		return fmt.Errorf("open archive index: %w", err)
 	}
-	info, err := file.Stat()
+	// ponytail: rereads the whole log on each append; read only its tail if archive passes get slow.
+	data, err := io.ReadAll(file)
 	if err != nil {
 		file.Close()
-		return fmt.Errorf("inspect archive index: %w", err)
+		return fmt.Errorf("read archive index: %w", err)
 	}
-	if err := appendIndexBytes(file, info.Size(), lines.Bytes()); err != nil {
+	size, added := len(data), lines.Bytes()
+	if tail := data[bytes.LastIndexByte(data, '\n')+1:]; json.Valid(tail) {
+		added = append([]byte{'\n'}, added...)
+	} else if len(tail) > 0 {
+		size -= len(tail)
+		if err := file.Truncate(int64(size)); err != nil {
+			file.Close()
+			return fmt.Errorf("cut the partial last line of the archive index: %w", err)
+		}
+	}
+	if err := appendIndexBytes(file, int64(size), added); err != nil {
 		file.Close()
 		return err
 	}

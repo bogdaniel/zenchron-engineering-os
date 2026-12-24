@@ -66,7 +66,9 @@ flowchart LR
   other line that does not decode fails startup loudly, never skipped. An `index.json` written before the log is still
   read once and never rewritten except to add its `log` marker (see Compatibility). A `ponytail:` marks that the
   whole index is held in memory. A failed write or sync cuts the log back to its size before the append (a failed cut
-  is reported with the original error), so a partial line never precedes a later append. Creating `index.jsonl` or an
+  is reported with the original error). If that cut failed, the next append removes the partial last line before
+  writing, and is refused if it cannot, so a partial line never precedes a later append; a last line that is complete
+  JSON and only lacks its newline is kept and given one (#975). Creating `index.jsonl` or an
   archive directory (`plans/` included) syncs its parent directory.
 - Work graphs and plans: every message field is bounded once, in `graph.add` (title 200, body 4,000, 8 notes of 500,
   16 recipients, file 500). So a graph that can still change grows by at most `maxGraphGrowthBytes` (4 MiB; 400
@@ -147,7 +149,8 @@ flowchart LR
   later appends read back; a corrupt line fails startup; archived findings come from the index without reading the
   record, and an unreadable pre-index record is named in the context.
 - `go test ./cmd/zenchron -run 'TestArchiveIndexAppendSurvivesAFailedWrite|TestArchiveIndexLogWinsOverLegacyIndex|TestPlanWithoutAGraphIsArchived|TestEarlierFindingsReindexLegacyArchivedGraphs' -count=1`:
-  a half-written failed append is cut back and the next append opens (the test fails without the cut); a marked
+  a half-written failed append is cut back and the next append opens (the test fails without the cut); when the cut also fails, a
+  retry in the same process removes the partial line first, and a complete line without its newline is kept; a marked
   `index.json` still loads here and is refused by a decoder without the marker; an id in both indexes resolves to
   the log's entry, for runs and graphs; a plan without a graph is archived and restored; a pre-findings entry is re-indexed once and then needs no record; unreadable and over-the-bound
   archived graphs get distinct warnings.
