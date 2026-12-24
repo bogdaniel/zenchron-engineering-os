@@ -301,7 +301,8 @@ Both modes:
       and the deletion is confirmed again. A stale remote-tracking ref of a branch deleted on the remote also causes
       refusal until `git fetch --prune` removes it, and so does a reflog entry for a commit that was squash-merged,
       which `git fetch --prune` does not remove;
-    - remotes are asked before any check of the folder, so work saved while a remote answers is still seen;
+    - remotes are asked before any check of the folder, so work saved while a remote answers is still seen. The
+      folder checks never fetch: a partial clone missing an object is refused rather than filled from its remote;
     - it has no linked worktree and no submodule.
   - Ignored files are deleted with it. The checkout is moved to this deletion's `.zenchron-delete-<deletion>` folder
     (never served) and then removed.

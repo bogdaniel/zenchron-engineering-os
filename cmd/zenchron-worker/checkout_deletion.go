@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -165,19 +167,26 @@ func unsavedWork(ctx context.Context, path, exclusions string) string {
 		{[]string{"status", "--porcelain", "--untracked-files=all"}, "the checkout has uncommitted changes or untracked files"},
 		{[]string{"stash", "list"}, "the checkout has stashed changes"},
 	}
+	// local runs Git against the folder without touching the network: a partial clone would otherwise fetch a missing
+	// object, a second wait after the checks. A Git too old for GIT_NO_LAZY_FETCH has the transport refused instead.
+	local := func(args ...string) *exec.Cmd {
+		command := gitCommand(ctx, append([]string{"-C", path}, args...)...)
+		command.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none")
+		return command
+	}
 	for _, check := range checks {
-		output, err := gitOutput(ctx, append([]string{"-C", path}, check.args...)...)
+		output, err := local(check.args...).Output()
 		if err != nil {
 			return "Git could not check the checkout"
 		}
-		if strings.TrimSpace(output) != "" {
+		if len(bytes.TrimSpace(output)) != 0 {
 			return check.problem
 		}
 	}
 	// --all covers every local ref (branches, tags, detached HEAD); --reflog covers commits only a reflog keeps.
 	// Only what a remote advertises now is excluded: remote-tracking refs can be stale. --ignore-missing follows
 	// --all so it applies only to advertised commits this checkout never fetched.
-	revList := gitCommand(ctx, "-C", path, "rev-list", "--all", "--reflog", "--ignore-missing", "--stdin")
+	revList := local("rev-list", "--all", "--reflog", "--ignore-missing", "--stdin")
 	revList.Stdin = strings.NewReader(exclusions)
 	unconfirmed, err := revList.Output()
 	if err != nil {
@@ -186,11 +195,11 @@ func unsavedWork(ctx context.Context, path, exclusions string) string {
 	if len(unconfirmed) != 0 {
 		return "the checkout has commits that are not on any remote, or a remote holding them could not be confirmed (run git fetch --prune, then confirm again)"
 	}
-	worktrees, err := gitOutput(ctx, "-C", path, "worktree", "list", "--porcelain")
+	worktrees, err := local("worktree", "list", "--porcelain").Output()
 	if err != nil {
 		return "Git could not check the checkout"
 	}
-	if strings.Count(worktrees, "worktree ") != 1 {
+	if bytes.Count(worktrees, []byte("worktree ")) != 1 {
 		return "the checkout has linked worktrees"
 	}
 	return ""

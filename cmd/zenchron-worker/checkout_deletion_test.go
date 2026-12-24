@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -191,6 +192,36 @@ func TestDeleteCheckoutChecksTheCheckoutAfterAskingTheRemote(t *testing.T) {
 				t.Fatalf("delete = %q", problem)
 			}
 		})
+	}
+}
+
+// In a partial clone, naming a commit that was never fetched makes Git fetch it: a second network wait after the checks.
+// The script saves a file only during that second call, so the file exists only if Git went back to the network.
+func TestDeleteCheckoutNeverLazilyFetchesInAPartialClone(t *testing.T) {
+	root, path, command := pushedCheckout(t)
+	bare := strings.TrimSpace(runGit(t, path, "remote", "get-url", "origin"))
+	other := filepath.Join(t.TempDir(), "other")
+	runGit(t, t.TempDir(), "clone", "--quiet", bare, other)
+	commitAs(t, other, "commit", "--quiet", "--allow-empty", "-m", "theirs")
+	runGit(t, other, "push", "--quiet", "origin", "main")
+	runGit(t, bare, "config", "uploadpack.allowFilter", "true")
+	runGit(t, path, "config", "core.repositoryformatversion", "1")
+	runGit(t, path, "config", "extensions.partialClone", "origin")
+	runGit(t, path, "config", "remote.origin.promisor", "true")
+	state := t.TempDir()
+	script := filepath.Join(state, "uploadpack")
+	body := fmt.Sprintf("#!/bin/sh\nif [ -e \"%[1]s/asked\" ]; then echo mine > \"%[2]s/NOTES.md\"; fi\n"+
+		": > \"%[1]s/asked\"\nexec git-upload-pack \"$@\"\n", state, path)
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, path, "config", "remote.origin.uploadpack", script)
+	problem := deleteFor(t, root, command, shopGrant)
+	if !strings.Contains(problem, "not on any remote") || !isGitCheckout(path) {
+		t.Fatalf("delete = %q", problem)
+	}
+	if _, err := os.Stat(filepath.Join(path, "NOTES.md")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("Git fetched from the remote after the checks: %v", err)
 	}
 }
 
