@@ -30,7 +30,7 @@ flowchart LR
   selection is filtered out. A search with no matches explains that state in both the grid and detail panel.
 - Selecting a visible row shows its worker heartbeat and opaque identities.
 - A focused inventory row opens its checkout details with Enter or Space, as well as a pointer click.
-- The worker reads the current branch from bounded `.git/HEAD` metadata; it does not execute Git commands during each heartbeat.
+- Each heartbeat rescans the checkouts without a cache. The branch comes from bounded `.git/HEAD` metadata. Git runs once per checkout to read `origin`, once more per served checkout to read its head and origin's fetched commit, and a further time or two only when those differ or origin has no such branch. At most eight checkouts are queried at once.
 - The worker sends checkout names, branch names, opaque IDs, and the `origin` host/repository path with URL credentials and query strings removed. Local filesystem paths remain on the worker machine and are not returned by the API.
 - The detail panel lists the selected checkout's agent runs as "Agent run branches": the newest four, each with its
   `zenchron/agent-run/<run id>` branch, agent name, base branch, error if any, and status. Each of these is the
