@@ -10,7 +10,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"unicode"
 )
 
@@ -32,30 +34,55 @@ func stableID(value string) string {
 	return hex.EncodeToString(sum[:16])
 }
 
+// discoveryConcurrency bounds how many checkouts are queried at once.
+const discoveryConcurrency = 8
+
 func discoverProjects(root, workerID string) ([]discoveredProject, error) {
+	return discoverServedProjects(root, workerID, nil)
+}
+
+// discoverServedProjects returns the checkouts this worker may advertise and execute work for. Nothing is cached, so
+// every scan sees the checkouts as they are.
+func discoverServedProjects(root, workerID string, config *workerConfig) ([]discoveredProject, error) {
 	absoluteRoot, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
 	}
+	var paths []string
 	if isGitCheckout(absoluteRoot) {
-		return []discoveredProject{projectAt(absoluteRoot, workerID)}, nil
-	}
-	entries, err := os.ReadDir(absoluteRoot)
-	if err != nil {
-		return nil, fmt.Errorf("read projects root: %w", err)
-	}
-	projects := make([]discoveredProject, 0)
-	for _, entry := range entries {
-		// Clones being published and checkouts being deleted sit in Zenchron's own dot folders and are never served.
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), cloneStagingPrefix) || strings.HasPrefix(entry.Name(), deletionStagingPrefix) {
-			continue
+		paths = []string{absoluteRoot}
+	} else {
+		entries, err := os.ReadDir(absoluteRoot)
+		if err != nil {
+			return nil, fmt.Errorf("read projects root: %w", err)
 		}
-		path := filepath.Join(absoluteRoot, entry.Name())
-		if isGitCheckout(path) {
-			projects = append(projects, projectAt(path, workerID))
+		for _, entry := range entries {
+			// Clones being published and checkouts being deleted sit in Zenchron's own dot folders and are never served.
+			if !entry.IsDir() || strings.HasPrefix(entry.Name(), cloneStagingPrefix) ||
+				strings.HasPrefix(entry.Name(), deletionStagingPrefix) {
+				continue
+			}
+			if path := filepath.Join(absoluteRoot, entry.Name()); isGitCheckout(path) {
+				paths = append(paths, path)
+			}
 		}
 	}
-	return projects, nil
+	// Indexed results keep directory order; an unserved checkout leaves its slot empty.
+	projects := make([]discoveredProject, len(paths))
+	slots := make(chan struct{}, discoveryConcurrency)
+	var queries sync.WaitGroup
+	for i, path := range paths {
+		slots <- struct{}{}
+		queries.Go(func() {
+			defer func() { <-slots }()
+			// The origin is read first: an unserved checkout needs no further Git process.
+			if remote := gitRemote(path); config.serves(remote) {
+				projects[i] = describeCheckout(path, workerID, remote)
+			}
+		})
+	}
+	queries.Wait()
+	return slices.DeleteFunc(projects, func(project discoveredProject) bool { return project.Path == "" }), nil
 }
 
 func isGitCheckout(path string) bool {
@@ -64,10 +91,14 @@ func isGitCheckout(path string) bool {
 }
 
 func projectAt(path, workerID string) discoveredProject {
+	return describeCheckout(path, workerID, gitRemote(path))
+}
+
+func describeCheckout(path, workerID, remote string) discoveredProject {
 	branch := currentBranch(path)
 	return discoveredProject{
 		ID: stableID(workerID + "\x00" + path), Name: filepath.Base(path),
-		Branch: branch, Remote: gitRemote(path), Head: planningHead(path, branch), Path: path,
+		Branch: branch, Remote: remote, Head: planningHead(path, branch), Path: path,
 	}
 }
 
@@ -75,18 +106,23 @@ func projectAt(path, workerID string) discoveredProject {
 // commit, or origin's last fetched commit of the branch when the checkout is strictly behind it, since runs then start
 // from origin's verified commit and never move the local branch (#722).
 func planningHead(path, branch string) string {
-	head := gitHead(path)
-	if head == "" || branch == "" || branch == "Unknown" || branch == "Detached HEAD" {
-		return head
+	if branch == "" || branch == "Unknown" || branch == "Detached HEAD" {
+		return gitHead(path)
 	}
-	origin, err := gitOutput(context.Background(), "-C", path, "rev-parse", "--verify", "--quiet",
-		"refs/remotes/origin/"+branch+"^{commit}")
-	origin = strings.TrimSpace(origin)
-	if err != nil || origin == "" || origin == head {
+	// One process answers both. The closing "--" keeps a missing ref from being read as a file name.
+	output, err := gitOutput(context.Background(), "-C", path, "rev-parse", "HEAD^{commit}",
+		"refs/remotes/origin/"+branch+"^{commit}", "--")
+	revisions := strings.Fields(output)
+	if err != nil || len(revisions) != 3 {
+		// Usually origin has no such branch.
+		return gitHead(path)
+	}
+	head, origin := revisions[0], revisions[1]
+	if origin == head {
 		return head
 	}
 	// Not an ancestor (ahead or diverged) and a Git failure both keep the checkout's own head: never a guess.
-	// ponytail: two git processes per behind-check on every heartbeat; batch with for-each-ref if roots grow large.
+	// ponytail: a behind, ahead or diverged checkout costs a second process per scan; batch if that becomes common.
 	if _, err := gitOutput(context.Background(), "-C", path, "merge-base", "--is-ancestor", head, origin); err != nil {
 		return head
 	}
