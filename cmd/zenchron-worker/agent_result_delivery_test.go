@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"strings"
 	"testing"
@@ -92,5 +93,54 @@ func TestUndeliveredResultIsDeliveredAfterRestartBeforeAnyClaim(t *testing.T) {
 				t.Fatalf("saved results after delivery = %v, %v", entries, err)
 			}
 		})
+	}
+}
+
+// #938: losing the lease after the provider returned does not lose what was paid for. A finished attempt still delivers
+// its result; one cut short reports its usage as a cancellation nobody requested, which settles nothing.
+func TestResultSurvivesALeaseLostAfterTheProviderReturned(t *testing.T) {
+	for name, test := range map[string]struct {
+		verify [][]string
+		status string
+	}{
+		"finished":            {status: "succeeded"},
+		"verification failed": {verify: [][]string{{"false"}}, status: "failed"},
+		"verifying":           {verify: [][]string{{"sleep", "60"}}, status: "cancelled"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			harness := newRunHarness(t, fakeChangeScript, test.verify)
+			harness.staleOnEvent = "Committed "
+			if err := harness.process(); err != nil {
+				t.Fatalf("process run: %v", err)
+			}
+			if result := harness.result(); result.Status != test.status || result.Usage == nil || result.Usage.InputTokens != 120 {
+				t.Fatalf("result = %#v, want %s with its usage", result, test.status)
+			}
+		})
+	}
+}
+
+// #938: a worker stopped while it verifies keeps the usage on disk and reports it after its restart.
+func TestWorkerStoppedAfterTheProviderReturnedReportsItsUsageAfterRestart(t *testing.T) {
+	harness := newRunHarness(t, fakeChangeScript, [][]string{{"sleep", "60"}})
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go func() {
+		for ctx.Err() == nil && !strings.Contains(harness.eventText(), "Committed ") {
+			time.Sleep(10 * time.Millisecond)
+		}
+		stop()
+	}()
+	projects := []discoveredProject{{ID: harness.command.ProjectID, Name: "repository", Path: harness.repository}}
+	if err := harness.runner.process(ctx, projects); err == nil || harness.finishCalls != 0 {
+		t.Fatalf("stopped worker: error %v, %d deliveries", err, harness.finishCalls)
+	}
+	harness.runner.slots, harness.queue = make(chan struct{}, 1), []workerapi.AgentRunCommand{}
+	if err := harness.runner.dispatch(t.Context(), nil); err != nil {
+		t.Fatalf("dispatch after restart: %v", err)
+	}
+	harness.runner.running.Wait()
+	if result := harness.result(); result.Status != "cancelled" || result.Usage == nil || result.Usage.InputTokens != 120 {
+		t.Fatalf("result after restart = %#v, want only the usage", result)
 	}
 }

@@ -199,7 +199,7 @@ that exits successfully is therefore not reported as delivered work unless verif
 - Cancelling a running run stops the provider's whole process group and keeps the partial diff. Cancelled and
   interrupted worktrees are never deleted automatically.
 - If the control plane restarts or a worker disappears, the attempt's lease lapses, the run is queued again, and the
-  old attempt can no longer report progress. It can still deliver a finished result until the next attempt is claimed. The next attempt continues in the same worktree.
+  old attempt can no longer report progress. It can still deliver a finished result until the next attempt is claimed. If it was stopped before it finished, for example while verifying, it delivers only the usage its provider reported, and the run is executed again. The next attempt continues in the same worktree.
 
 ## Dashboard
 

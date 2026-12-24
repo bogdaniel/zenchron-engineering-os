@@ -165,8 +165,8 @@ func failed(result workerapi.AgentRunResult, reason, message string) workerapi.A
 	return result
 }
 
-// run executes one claimed attempt. It reports false when the attempt must not be finished by this
-// worker: the worker is stopping or the control plane no longer recognizes the lease.
+// run executes one claimed attempt. It reports false when the attempt has nothing to deliver: it was cut short, because
+// the worker is stopping or the control plane no longer recognizes the lease, before a provider reported any usage.
 func (runner *agentRunner) run(
 	ctx context.Context, command workerapi.AgentRunCommand, projects []discoveredProject,
 ) (workerapi.AgentRunResult, bool) {
@@ -232,11 +232,21 @@ func (runner *agentRunner) run(
 	}
 	result := runner.attempt(activeCtx, command, project, root, workspace, provider, reporter)
 	result.Phases = reporter.clock.finish()
+	// Read before the last report: a lease found lost only then did not affect the finished attempt.
+	interrupted := activeCtx.Err() != nil
 	stopReporting()
-	if _, leaseLost := reporter.state(); leaseLost || ctx.Err() != nil {
+	cancelled, _ := reporter.state()
+	cutShort := result.Status == "" || interrupted && !cancelled && result.Status != "succeeded"
+	if !cutShort {
+		return result, true
+	}
+	if result.Usage == nil {
 		return result, false
 	}
-	return result, true
+	// #938: a failure caused by the interruption must not settle the run, but the provider was paid. The control plane
+	// refuses a cancellation nobody requested and records only its usage.
+	log.Printf("agent run %s attempt %d was interrupted; only its usage is reported", command.ID, command.Attempts)
+	return cancelledRun(result), true
 }
 
 func (runner *agentRunner) attempt(

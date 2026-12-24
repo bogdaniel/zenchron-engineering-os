@@ -33,8 +33,9 @@ func (item *agentRun) reopenLapsedAttempt() bool {
 	return true
 }
 
-// recordLapsedUsage keeps what a lapsed attempt cost when its result came too late to be accepted. A failed save is
-// reported, so the worker keeps the result and sends it again.
+// recordLapsedUsage keeps what an attempt cost when its result was refused: it came too late, or its worker had to stop
+// the attempt, whose lease may not have been closed yet. A failed save is reported, so the worker keeps the result and
+// sends it again.
 func (store *agentRunStore) recordLapsedUsage(runID, workerID string, input workerapi.AgentRunResult) (int, string) {
 	if input.Usage == nil {
 		return 0, ""
@@ -42,10 +43,10 @@ func (store *agentRunStore) recordLapsedUsage(runID, workerID string, input work
 	_, status, message := store.update(runID, func(item *agentRun) (int, string) {
 		index := slices.IndexFunc(item.AttemptLog, func(attempt agentRunAttempt) bool {
 			return attempt.Attempt == input.Attempts && attempt.WorkerID == workerID &&
-				attempt.Status == "lease_expired" && attempt.Usage == nil
+				(attempt.FinishedAt == nil || attempt.Status == "lease_expired") && attempt.Usage == nil
 		})
 		if index < 0 {
-			return http.StatusConflict, "no lapsed attempt waits for its usage"
+			return http.StatusConflict, "no attempt waits for its usage"
 		}
 		item.AttemptLog[index].Usage = input.Usage
 		return 0, ""

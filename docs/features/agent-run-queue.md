@@ -102,16 +102,16 @@ sequenceDiagram
     Worker->>API: PUT .../agent-runs/{run} failed, provider_unavailable
     API->>Store: Requeue without charging the attempt budget (at most 3 interruptions)
   end
-  Worker->>Worker: Save the finished result under run-results
+  Worker->>Worker: Save the finished result under run-results, or only the usage of an attempt cut short
   Worker->>API: PUT .../agent-runs/{run}, up to four tries
   opt Every try failed, or the worker restarted
     loop Before each claim, while a saved result exists
       Worker->>API: PUT the saved result again; claim nothing
     end
-    alt No newer attempt was claimed
+    alt Finished result, and no newer attempt was claimed
       API->>Store: Accept the result, also after its lease lapsed
-    else A newer attempt was claimed
-      API->>Store: Record only what the lapsed attempt cost
+    else A newer attempt was claimed, or the attempt was cut short
+      API->>Store: Record only what that attempt cost
       API-->>Worker: 409
     end
   end
@@ -227,8 +227,9 @@ and tool-activity limits, and 20,000 bytes of final output.
 - While a saved result exists, the worker claims no run. Before each claim, also after a restart, it sends the saved results again in the background, so heartbeats continue. If the file cannot be written, the worker logs it and the result is delivered only by the in-memory tries.
 - The control plane accepts the latest attempt's result after its lease lapsed, as long as no newer attempt was claimed and the run was not cancelled, failed or queued for new work since. The interruption counted for the lapsed lease is taken back.
 - Once a newer attempt was claimed, the older result is refused with `409`, but its usage is recorded on its own attempt.
-- A `lease_expired` attempt that never reported usage makes the run's cost, cached input and cache-write input unknown. This is the case for a worker killed or stopped while the provider was working. Input and output token totals still count only the attempts that reported them.
-- Verify with `go test ./cmd/zenchron -run 'TestLateResult|TestRefusedStaleResult' -count=1` and `go test ./cmd/zenchron-worker -run 'TestUndeliveredResult|TestResultDelivery' -count=1`.
+- An attempt that finished delivers its result even if its last progress report found the lease lost or the worker is stopping. An attempt cut short after its provider returned, such as during verification, never settles the run as failed: the worker reports it as `cancelled` with its usage, and the control plane, which requested no cancellation, answers `409` and records only the usage. The run is then executed again.
+- A `lease_expired` attempt that never reported usage makes the run's cost, cached input and cache-write input unknown. This is the case for a worker killed at any point before it saved a result, or stopped while the provider was working. Input and output token totals still count only the attempts that reported them.
+- Verify with `go test ./cmd/zenchron -run 'TestLateResult|TestRefusedStaleResult|TestInterruptedAttempt' -count=1` and `go test ./cmd/zenchron-worker -run 'TestUndeliveredResult|TestResultDelivery|TestResultSurvives|TestWorkerStoppedAfter' -count=1`.
 
 Run history is capped at 200 records. A lost lease is retried without charging an attempt up to three times. After that, it uses the run's three attempts, and then the run fails.
 Diff sidecars are bounded by the same 200 runs, with three execution attempts, three infrastructure interruptions and one

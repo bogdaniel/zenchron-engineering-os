@@ -131,3 +131,28 @@ func TestLateResultCannotSettleARunQueuedForNewWork(t *testing.T) {
 	}
 	harness.wantCost(run.ID, 0.5)
 }
+
+// #938: an attempt its worker had to stop reports only its cost, also when nothing has noticed the lapsed lease yet; the
+// run still waits for its next attempt.
+func TestInterruptedAttemptRecordsItsCostWithoutSettlingTheRun(t *testing.T) {
+	for name, recoverLease := range map[string]func(*deliveryHarness){
+		"lapsed":   func(*deliveryHarness) {},
+		"requeued": func(harness *deliveryHarness) { harness.call(http.MethodGet, "/api/v1/agent-runs", "") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+			run := harness.createIssueRun()
+			harness.claim()
+			harness.lapseLease(run.ID)
+			recoverLease(harness)
+			interrupted := strings.NewReplacer("succeeded", "cancelled", "completed", "cancelled").Replace(paidResult("1"))
+			if _, status := harness.finish(run.ID, interrupted); status != http.StatusConflict {
+				t.Fatalf("interrupted attempt = HTTP %d, want 409", status)
+			}
+			if second := harness.claim(); second.Attempts != 2 {
+				t.Fatalf("next claim = attempt %d, want 2", second.Attempts)
+			}
+			harness.wantCost(run.ID, 0.5)
+		})
+	}
+}

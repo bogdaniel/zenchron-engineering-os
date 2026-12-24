@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -37,6 +38,8 @@ type runHarness struct {
 	results      []workerapi.AgentRunResult
 	cancelOnCall int
 	staleLease   bool
+	// staleOnEvent, when set, answers 409 to every progress report from the one that carries this event text.
+	staleOnEvent string
 	progress     int
 	// progressStatus, when set, is returned for every progress report after the first.
 	progressStatus int
@@ -123,6 +126,11 @@ func (harness *runHarness) serve(w http.ResponseWriter, r *http.Request) {
 			harness.t.Errorf("decode progress: %v", err)
 		}
 		harness.progress++
+		if harness.staleOnEvent != "" && slices.ContainsFunc(progress.Events, func(event workerapi.AgentRunEvent) bool {
+			return strings.Contains(event.Message, harness.staleOnEvent)
+		}) {
+			harness.staleLease = true
+		}
 		if harness.staleLease && harness.progress > 1 {
 			w.WriteHeader(http.StatusConflict)
 			return
