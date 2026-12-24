@@ -298,7 +298,10 @@ Both modes:
       advertises now (`git ls-remote`, never cached remote-tracking refs). Only HTTP(S) and SSH remote URLs count;
       a local-path remote does not. A remote that fails or takes over 30 seconds confirms nothing. A tip this
       checkout never fetched confirms nothing either, so a checkout behind its remote is refused until it is fetched
-      and the deletion is confirmed again;
+      and the deletion is confirmed again. A stale remote-tracking ref of a branch deleted on the remote also causes
+      refusal until `git fetch --prune` removes it, and so does a reflog entry for a commit that was squash-merged,
+      which `git fetch --prune` does not remove;
+    - remotes are asked before any check of the folder, so work saved while a remote answers is still seen;
     - it has no linked worktree and no submodule.
   - Ignored files are deleted with it. The checkout is moved to this deletion's `.zenchron-delete-<deletion>` folder
     (never served) and then removed.

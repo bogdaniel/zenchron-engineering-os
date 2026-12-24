@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -168,6 +169,52 @@ func TestDeleteCheckoutConfirmsCommitsOnTheLiveRemote(t *testing.T) {
 				t.Fatalf("delete = %q", problem)
 			}
 		})
+	}
+}
+
+// Work saved while a remote is slow to answer must still be seen: ls-remote runs the uploadpack script mid-check.
+func TestDeleteCheckoutChecksTheCheckoutAfterAskingTheRemote(t *testing.T) {
+	for _, test := range []struct{ name, during, want string }{
+		{"new file", `echo mine > "%s/NOTES.md"`, "uncommitted changes or untracked files"},
+		{"changed origin", `git -C "%s" config remote.origin.url https://github.com/alice/other.git`, "not the checkout"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root, path, command := pushedCheckout(t)
+			script := filepath.Join(t.TempDir(), "uploadpack")
+			body := "#!/bin/sh\n" + fmt.Sprintf(test.during, path) + "\nexec git-upload-pack \"$@\"\n"
+			if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			runGit(t, path, "config", "remote.origin.uploadpack", script)
+			problem := deleteFor(t, root, command, shopGrant)
+			if !strings.Contains(problem, test.want) || !isGitCheckout(path) {
+				t.Fatalf("delete = %q", problem)
+			}
+		})
+	}
+}
+
+// The advice in the refusal must clear it: a plain fetch keeps the tracking ref of a branch deleted on the remote.
+func TestDeleteCheckoutRefusalAdviceClearsAStaleTrackingRef(t *testing.T) {
+	root, path, command := pushedCheckout(t)
+	runGit(t, path, "checkout", "--quiet", "-b", "feature")
+	commitAs(t, path, "commit", "--quiet", "--allow-empty", "-m", "feature")
+	runGit(t, path, "push", "--quiet", "origin", "feature")
+	runGit(t, path, "checkout", "--quiet", "main")
+	runGit(t, path, "branch", "--quiet", "-D", "feature")
+	bare := strings.TrimSpace(runGit(t, path, "remote", "get-url", "origin"))
+	runGit(t, bare, "update-ref", "-d", "refs/heads/feature")
+	// Leave only the tracking ref holding the commit.
+	runGit(t, path, "reflog", "expire", "--expire=now", "--all")
+	problem := deleteFor(t, root, command, shopGrant)
+	_, advice, found := strings.Cut(problem, "run git fetch ")
+	if !found {
+		t.Fatalf("delete = %q", problem)
+	}
+	flag, _, _ := strings.Cut(advice, ",")
+	runGit(t, path, "fetch", "--quiet", flag)
+	if problem := deleteFor(t, root, command, shopGrant); problem != "" {
+		t.Fatalf("delete after following the advice = %q", problem)
 	}
 }
 

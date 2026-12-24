@@ -104,6 +104,8 @@ func deleteCheckout(ctx context.Context, root, worktrees, workerID string, comma
 	}
 	defer lock.Close()
 	path := filepath.Join(absoluteRoot, command.Name)
+	// The only network wait comes before every check of the folder, so work saved during it is still seen.
+	exclusions := liveRemoteExclusions(ctx, path)
 	staging := filepath.Join(absoluteRoot, deletionStagingPrefix+command.DeletionID)
 	_, stagingErr := os.Lstat(staging)
 	if stagingErr != nil && !errors.Is(stagingErr, os.ErrNotExist) {
@@ -130,7 +132,7 @@ func deleteCheckout(ctx context.Context, root, worktrees, workerID string, comma
 	if project.ID != command.ProjectID || !strings.EqualFold(project.Remote, command.Remote) || project.Head != command.Head {
 		return "the folder is not the checkout that was confirmed (its origin or commit changed); nothing was deleted"
 	}
-	if problem := unsavedWork(ctx, path); problem != "" {
+	if problem := unsavedWork(ctx, path, exclusions); problem != "" {
 		return problem + "; nothing was deleted"
 	}
 	// Move it out of the discovered names first, so a partial removal is never served.
@@ -148,8 +150,9 @@ func validCheckoutName(name string) bool {
 	return name != "" && name != "." && name != ".." && filepath.Base(name) == name && !strings.HasPrefix(name, ".zenchron-")
 }
 
-// unsavedWork names the first kind of work in the checkout that deleting it would lose, or returns "".
-func unsavedWork(ctx context.Context, path string) string {
+// unsavedWork names the first kind of work in the checkout that deleting it would lose, or returns "". exclusions are
+// the commits its remotes advertise, as rev-list input.
+func unsavedWork(ctx context.Context, path, exclusions string) string {
 	for _, submodules := range []string{".gitmodules", filepath.Join(".git", "modules")} {
 		if _, err := os.Lstat(filepath.Join(path, submodules)); !errors.Is(err, os.ErrNotExist) {
 			return "the checkout has submodules, whose history is not checked"
@@ -175,13 +178,13 @@ func unsavedWork(ctx context.Context, path string) string {
 	// Only what a remote advertises now is excluded: remote-tracking refs can be stale. --ignore-missing follows
 	// --all so it applies only to advertised commits this checkout never fetched.
 	revList := gitCommand(ctx, "-C", path, "rev-list", "--all", "--reflog", "--ignore-missing", "--stdin")
-	revList.Stdin = strings.NewReader(liveRemoteExclusions(ctx, path))
+	revList.Stdin = strings.NewReader(exclusions)
 	unconfirmed, err := revList.Output()
 	if err != nil {
 		return "Git could not check the checkout"
 	}
 	if len(unconfirmed) != 0 {
-		return "the checkout has commits that are not on any remote, or a remote holding them could not be confirmed (fetch, then confirm again)"
+		return "the checkout has commits that are not on any remote, or a remote holding them could not be confirmed (run git fetch --prune, then confirm again)"
 	}
 	worktrees, err := gitOutput(ctx, "-C", path, "worktree", "list", "--porcelain")
 	if err != nil {
