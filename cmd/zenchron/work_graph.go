@@ -238,7 +238,10 @@ func openWorkGraphStore(
 		return nil, fmt.Errorf("load work graphs: %w", err)
 	}
 	if !exists {
-		return store, store.openPlanArchiveLocked(nil)
+		if err := store.openPlanArchiveLocked(nil); err != nil {
+			return nil, err
+		}
+		return store, store.checkArchivedGraphRecordsLocked()
 	}
 	if state.Version != stateFileVersion || state.Plans == nil || state.Graphs == nil {
 		return nil, fmt.Errorf("load work graphs: unsupported or invalid state")
@@ -252,7 +255,7 @@ func openWorkGraphStore(
 		return nil, err
 	}
 	store.graphs = state.Graphs
-	return store, nil
+	return store, store.checkArchivedGraphRecordsLocked()
 }
 
 func validStoredWorkGraph(graph workGraph) bool {

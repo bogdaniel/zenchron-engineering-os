@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // Finished plans leave live state for the archive beside their graphs (#744). Each archived plan's full record is
@@ -69,6 +70,18 @@ func (store *workGraphStore) openPlanArchiveLocked(live map[string][]objectivePl
 			plans[revision-1] = plan
 		}
 		store.plans[objectiveID] = plans
+	}
+	if store.archiveDir == "" {
+		return nil
+	}
+	// A lost index can take every revision of an objective with it, which leaves no gap above to notice.
+	err := refuseOrphanedRecords(filepath.Dir(store.planIndexPath()), func(name string) bool {
+		objectiveID, number, _ := strings.Cut(name, "-")
+		revision, err := strconv.Atoi(number)
+		return err != nil || !validHexID(objectiveID) || revision <= len(store.plans[objectiveID])
+	})
+	if err != nil {
+		return fmt.Errorf("load plan archive: %w", err)
 	}
 	return nil
 }

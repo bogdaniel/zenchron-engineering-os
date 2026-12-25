@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // An archive index is an append-only log of JSON lines, one entry each, so it is never rewritten whole and no file
@@ -66,6 +67,10 @@ func loadIndexLog[T any](path string, entries map[string]T) error {
 
 // appendIndexLog adds entries to an index log in one write and syncs it before returning, so an entry is durable
 // before the caller removes its record from live state.
+//
+// A failed append whose cut also failed leaves a partial last line, which is removed here before appending after it
+// (#975); a failed removal refuses the append. A last line that is complete JSON and only lacks its newline is kept:
+// the newline is written first.
 func appendIndexLog[T any](path string, entries map[string]T) error {
 	var lines bytes.Buffer
 	for _, id := range slices.Sorted(maps.Keys(entries)) {
@@ -82,16 +87,16 @@ func appendIndexLog[T any](path string, entries map[string]T) error {
 			return err
 		}
 	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND|os.O_CREATE, 0o600)
 	if err != nil {
 		return fmt.Errorf("open archive index: %w", err)
 	}
-	info, err := file.Stat()
+	size, added, err := endOnALine(file, lines.Bytes())
 	if err != nil {
 		file.Close()
-		return fmt.Errorf("inspect archive index: %w", err)
+		return err
 	}
-	if err := appendIndexBytes(file, info.Size(), lines.Bytes()); err != nil {
+	if err := appendIndexBytes(file, size, added); err != nil {
 		file.Close()
 		return err
 	}
@@ -102,6 +107,40 @@ func appendIndexLog[T any](path string, entries map[string]T) error {
 		return nil
 	}
 	return syncDirectory(filepath.Dir(path))
+}
+
+// endOnALine readies the log for appending added, returning the log's size and the bytes to write. A log that ends in
+// a newline, or is empty, is only read at its last byte. Otherwise the whole log is read once to find the last line: a
+// complete one gets its newline written first, a partial one is cut.
+func endOnALine(file *os.File, added []byte) (int64, []byte, error) {
+	info, err := file.Stat()
+	if err != nil {
+		return 0, nil, fmt.Errorf("inspect archive index: %w", err)
+	}
+	size := info.Size()
+	if size == 0 {
+		return size, added, nil
+	}
+	last := make([]byte, 1)
+	if _, err := file.ReadAt(last, size-1); err != nil {
+		return 0, nil, fmt.Errorf("read archive index: %w", err)
+	}
+	if last[0] == '\n' {
+		return size, added, nil
+	}
+	data, err := io.ReadAll(file)
+	if err != nil {
+		return 0, nil, fmt.Errorf("read archive index: %w", err)
+	}
+	tail := data[bytes.LastIndexByte(data, '\n')+1:]
+	if json.Valid(tail) {
+		return size, append([]byte{'\n'}, added...), nil
+	}
+	size -= int64(len(tail))
+	if err := file.Truncate(size); err != nil {
+		return 0, nil, fmt.Errorf("cut the partial last line of the archive index: %w", err)
+	}
+	return size, added, nil
 }
 
 // indexFile is the part of an open index log appendIndexBytes uses; tests fake a failing write through it.
@@ -156,6 +195,35 @@ func markLegacyIndex(dir string) error {
 	index[legacyIndexLogField] = json.RawMessage(`"index.jsonl"`)
 	if err := writeStateFile(path, index); err != nil {
 		return fmt.Errorf("mark the archive index.json: %w", err)
+	}
+	return nil
+}
+
+// refuseOrphanedRecords fails when dir's index.json names a log that is not there while dir holds a record known does
+// not recognise: the index was lost, for example by a restore that left it out, and opening without it would silently
+// drop every record archived into it (#977). The index is not rebuilt: records do not hold everything it did. Records
+// that are all known open, as after a stop between marking index.json and creating the log.
+func refuseOrphanedRecords(dir string, known func(name string) bool) error {
+	var index map[string]json.RawMessage
+	if _, err := loadStateFile(filepath.Join(dir, "index.json"), &index); err != nil {
+		return fmt.Errorf("load the archive index.json: %w", err)
+	}
+	if _, marked := index[legacyIndexLogField]; !marked {
+		return nil
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "index.jsonl")); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("list the archive: %w", err)
+	}
+	for _, file := range files {
+		name, isJSON := strings.CutSuffix(file.Name(), ".json")
+		if isJSON && name != "index" && !known(name) {
+			return fmt.Errorf("%s has no index.jsonl but holds the record %s that nothing else names; restore index.jsonl "+
+				"from the same backup as the records", dir, file.Name())
+		}
 	}
 	return nil
 }

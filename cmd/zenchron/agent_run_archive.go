@@ -69,6 +69,19 @@ func (store *agentRunStore) openArchiveLocked() error {
 	return nil
 }
 
+// checkArchiveRecordsLocked refuses a lost index log. It runs once live state is loaded.
+func (store *agentRunStore) checkArchiveRecordsLocked() error {
+	err := refuseOrphanedRecords(store.archiveDir, func(id string) bool {
+		_, live := store.items[id]
+		_, archived := store.archived[id]
+		return live || archived || !validHexID(id)
+	})
+	if err != nil {
+		return fmt.Errorf("load agent run archive: %w", err)
+	}
+	return nil
+}
+
 // archivedLocked reads one archived run. found is false when the run was never archived; an archived run whose record
 // cannot be read is an error, never reported as missing, so evidence is not silently skipped.
 func (store *agentRunStore) archivedLocked(id string) (agentRun, bool, error) {
