@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,16 +19,24 @@ func TestAgentRunSubmissionIsIdempotent(t *testing.T) {
 	body := func(id, task string) string {
 		return `{"id":"` + id + `","agent_id":"` + harness.profile.ID + `","project_id":"` + testProjectID + `",` + task + `}`
 	}
+	var replays atomic.Int32 // responses that said they repeat an earlier submission
 	submit := func(payload string) (string, int) {
 		response := harness.call(http.MethodPost, "/api/v1/agent-runs", payload)
-		var run agentRun
+		var run struct {
+			ID       string `json:"id"`
+			Replayed bool   `json:"replayed"`
+		}
 		_ = json.NewDecoder(response.Body).Decode(&run)
+		if run.Replayed {
+			replays.Add(1)
+		}
 		return run.ID, response.Code
 	}
 	replayed := func(when, payload string) {
 		t.Helper()
-		if got, code := submit(payload); code != http.StatusAccepted || got != id {
-			t.Fatalf("%s: resubmission = %q HTTP %d, want %q", when, got, code, id)
+		before := replays.Load()
+		if got, code := submit(payload); code != http.StatusAccepted || got != id || replays.Load() != before+1 {
+			t.Fatalf("%s: resubmission = %q HTTP %d, want %q marked replayed", when, got, code, id)
 		}
 	}
 	payload := body(id, `"prompt":"Add a feature"`)
@@ -40,6 +49,10 @@ func TestAgentRunSubmissionIsIdempotent(t *testing.T) {
 		})
 	}
 	group.Wait()
+	if got := replays.Load(); got != 1 {
+		t.Fatalf("replayed responses = %d, want only the second of the two", got)
+	}
+	replayed("still queued", payload)
 	if command := harness.claim(); command.ID != id {
 		t.Fatalf("claimed %q, want %q", command.ID, id)
 	}
@@ -76,7 +89,9 @@ func TestAgentRunSubmissionIsIdempotent(t *testing.T) {
 
 	// An issue run without a prompt stores a generated one; its resubmission still matches.
 	id = strings.Repeat("3", 32)
-	replayed("issue run", body(id, `"issue_number":7`))
+	if got, code := submit(body(id, `"issue_number":7`)); code != http.StatusAccepted || got != id {
+		t.Fatalf("issue run = %q HTTP %d, want %q", got, code, id)
+	}
 	replayed("issue run again", body(id, `"issue_number":7`))
 }
 
@@ -84,16 +99,20 @@ func TestAgentRunSubmissionIsIdempotent(t *testing.T) {
 func TestIssueBatchSubmissionIsIdempotent(t *testing.T) {
 	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
 	id := strings.Repeat("4", 32)
+	var replays atomic.Int32
 	submit := func(numbers string) (issueBatchStatus, int) {
 		response := harness.call(http.MethodPost, "/api/v1/issue-batches", `{"id":"`+id+`","agent_id":"`+harness.profile.ID+
 			`","project_id":"`+testProjectID+`","issue_numbers":`+numbers+`}`)
 		var batch issueBatchStatus
 		_ = json.NewDecoder(response.Body).Decode(&batch)
+		if batch.Replayed {
+			replays.Add(1)
+		}
 		return batch, response.Code
 	}
 	replayed := func(when, numbers string) {
 		t.Helper()
-		if batch, code := submit(numbers); code != http.StatusCreated || batch.ID != id || len(harness.store.items) > 2 {
+		if batch, code := submit(numbers); code != http.StatusCreated || !batch.Replayed || batch.ID != id || len(harness.store.items) > 2 {
 			t.Errorf("%s: batch = %#v HTTP %d, %d live runs", when, batch, code, len(harness.store.items))
 		}
 	}
@@ -106,6 +125,9 @@ func TestIssueBatchSubmissionIsIdempotent(t *testing.T) {
 		})
 	}
 	group.Wait()
+	if got := replays.Load(); got != 1 {
+		t.Errorf("replayed batches = %d, want only the second of the two", got)
+	}
 	replayed("reordered", `[9,7]`)
 	for _, numbers := range []string{`[7]`, `[7,9,10]`, `[10]`} {
 		if _, code := submit(numbers); code != http.StatusConflict {

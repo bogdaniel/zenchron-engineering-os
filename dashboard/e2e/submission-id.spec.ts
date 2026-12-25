@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 // The run endpoint is intercepted to lose a response; the ids the dashboard sends are what is under test (#937).
 /** Opens the queue dialog of a new profile with the run POST intercepted: the first response is lost and a repeated
- * id answers with the run it named, in `resubmitted` status. */
+ * id answers with the run it named, marked replayed, in `resubmitted` status. */
 async function loseFirstResponse(page: Page, resubmitted: string) {
   await page.goto('/?mode=live#agents');
   const agentID = await page.evaluate(async (suffix) => {
@@ -21,7 +21,7 @@ async function loseFirstResponse(page: Page, resubmitted: string) {
     return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ id: body.id,
       agent_id: body.agent_id, agent_name: 'Retry engineer', project_id: body.project_id, project_name: 'repo',
       worker_id: 'c'.repeat(32), worker_name: 'worker', branch: 'zenchron/agent-run/1', prompt: body.prompt,
-      status: body.id === posted[0].id ? resubmitted : 'queued', attempts: 0, created_at: now, updated_at: now }) });
+      replayed: body.id === posted[0].id, status: body.id === posted[0].id ? resubmitted : 'queued', attempts: 0, created_at: now, updated_at: now }) });
   });
   await page.goto(`/?mode=live&profile=${agentID}#agents`);
   const dialog = page.getByRole('dialog', { name: 'Queue agent run' });
@@ -39,8 +39,9 @@ test('Queueing again after a lost response repeats the submission id', async ({ 
   await expect(dialog.getByRole('alert')).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await queue();
-  await expect(dialog).toBeHidden();
-  await queue();
+  // Still queued, so only the replay marker tells it apart from a new run.
+  await expect(dialog.getByRole('alert')).toContainText(`already queued as run ${posted[0].id.slice(0, 8)} (queued)`);
+  await dialog.getByRole('button', { name: 'Queue run', exact: true }).click();
   await expect(dialog).toBeHidden();
   expect(posted.map((body) => body.id)).toEqual([expect.stringMatching(/^[a-f0-9]{32}$/), posted[0].id, expect.any(String)]);
   expect(posted[2].id).not.toBe(posted[0].id);

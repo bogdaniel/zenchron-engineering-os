@@ -7,7 +7,7 @@ import { storyRequest } from './storiesData';
 import { forgetSubmission, submissionID } from './submissionID';
 
 const batchSchema = z.object({
-  id: z.string(), counts: z.record(z.string(), z.number()),
+  id: z.string(), counts: z.record(z.string(), z.number()), replayed: z.boolean().optional(),
   runs: z.array(z.object({ issue_number: z.number(), issue_title: z.string(), run_id: z.string(), status: z.string(),
     pull_request_url: z.string().optional(), handoff: z.string().optional(), needs_handoff: z.boolean().optional() })),
 });
@@ -33,6 +33,7 @@ export function IssueBatchPanel({ agentID }: { agentID: string }) {
   const [batchID, setBatchID] = useState('');
   const [error, setError] = useState('');
   const [starting, setStarting] = useState(false);
+  const [replayed, setReplayed] = useState(false);
   const numbers = parseIssueNumbers(issues);
   const batch = useQuery({ queryKey: ['issue-batch', batchID], enabled: Boolean(batchID), retry: false,
     queryFn: () => storyRequest(`/api/v1/issue-batches/${encodeURIComponent(batchID)}`, batchSchema),
@@ -43,11 +44,13 @@ export function IssueBatchPanel({ agentID }: { agentID: string }) {
     if (!projectID || !numbers || starting) return;
     setStarting(true);
     setError('');
+    setReplayed(false);
     const input = { agent_id: agentID, project_id: projectID, issue_numbers: numbers };
     try {
       const created = await storyRequest('/api/v1/issue-batches', batchSchema, { ...input, id: submissionID(input) });
       forgetSubmission(input);
       setBatchID(created.id);
+      setReplayed(Boolean(created.replayed));
     } catch (cause) {
       // A conflict means this id cannot be resubmitted (a partly queued batch was cancelled).
       if (cause instanceof Error && cause.cause === 409) forgetSubmission(input);
@@ -70,6 +73,9 @@ export function IssueBatchPanel({ agentID }: { agentID: string }) {
         onClick={() => void start()}>Start batch</Button>
     </div>
     {error && <Text role="alert" className="form-error">{error}</Text>}
+    {replayed && <Text role="alert" className="story-requirements-note">
+      This batch was already started, so nothing new was queued. Start batch again to run these issues again.
+    </Text>}
     {batch.data && <div role="status" className="issue-batch-status">
       <small>{Object.entries(batch.data.counts).map(([status, count]) => `${count} ${status.replace('_', ' ')}`).join(' · ')}</small>
       <ul aria-label="Batch runs">{batch.data.runs.map((run) => <li key={run.run_id}>

@@ -18,6 +18,8 @@ type issueBatchStatus struct {
 	ID     string           `json:"id"`
 	Counts map[string]int   `json:"counts"`
 	Runs   []issueBatchItem `json:"runs"`
+	// Replayed marks the answer to a repeated submission id: nothing was queued by this request.
+	Replayed bool `json:"replayed,omitempty"`
 }
 
 type issueBatchItem struct {

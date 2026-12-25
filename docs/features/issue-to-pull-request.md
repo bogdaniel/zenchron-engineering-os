@@ -122,7 +122,8 @@ that exits successfully is therefore not reported as delivered work unless verif
   and the issue number. Repeating the request with the same `id`, agent, checkout and set of issues returns the same
   batch and queues nothing; any other request under that `id`, or one for a batch that was only partly queued and
   therefore cancelled, answers `409`. The dashboard keeps one `id` per unchanged batch until it is accepted or
-  refused with `409`. Verify with `go test ./cmd/zenchron -run 'TestIssueBatchSubmissionIsIdempotent' -count=1`.
+  refused with `409`. The answer to a repeated batch keeps the `201` status and adds `"replayed": true`, and the panel
+  says that nothing new was queued. Verify with `go test ./cmd/zenchron -run 'TestIssueBatchSubmissionIsIdempotent' -count=1`.
 - A run is bound to one project, which is one worker's checkout. It waits in the queue until that worker reports the
   profile's provider as installed and signed in.
 - A run can be started only from an issue written by a repository owner, member, or collaborator; an issue from

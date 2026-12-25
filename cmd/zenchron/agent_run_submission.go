@@ -41,15 +41,18 @@ func (store *agentRunStore) submittedRun(access requestAccess, want agentRun) (i
 	return item, true, 0, ""
 }
 
-// answerResubmission returns the run a repeated submission already queued, so a retry after a lost response queues
-// nothing. It reports false, writing nothing, for an unused id.
+// answerResubmission returns the run a repeated submission already queued, marked replayed, so a retry after a lost
+// response queues nothing and is not mistaken for new work. It reports false, writing nothing, for an unused id.
 func (store *agentRunStore) answerResubmission(w http.ResponseWriter, access requestAccess, want agentRun) bool {
 	item, found, status, message := store.submittedRun(access, want)
 	switch {
 	case status != 0:
 		http.Error(w, message, status)
 	case found:
-		writeJSON(w, http.StatusAccepted, publicAgentRun(item))
+		writeJSON(w, http.StatusAccepted, struct {
+			agentRun
+			Replayed bool `json:"replayed"` // response only: never part of the stored run
+		}{publicAgentRun(item), true})
 	default:
 		return false
 	}
@@ -85,7 +88,9 @@ func (store *agentRunStore) answerBatchResubmission(w http.ResponseWriter, acces
 	case found != len(wants) || live > len(wants):
 		http.Error(w, "this id already names a different or partly queued issue batch; submit with a new id", http.StatusConflict)
 	default:
-		writeJSON(w, http.StatusCreated, store.batchStatus(batchID, access))
+		status := store.batchStatus(batchID, access)
+		status.Replayed = true
+		writeJSON(w, http.StatusCreated, status)
 	}
 	return true
 }

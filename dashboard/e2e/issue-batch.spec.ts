@@ -31,3 +31,47 @@ test('Live issue batch panel starts one batch and shows per-issue status', async
   expect(posted).toEqual([{ agent_id: agentID, project_id: expect.any(String), issue_numbers: [7, 12],
     id: expect.stringMatching(/^[a-f0-9]{32}$/) }]);
 });
+
+test('Restarting a batch after a lost response says it was already started', async ({ page }) => {
+  await page.goto('/?mode=live#agents');
+  const agentID = await page.evaluate(async (suffix) => {
+    const response = await fetch('/api/v1/agents', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: `Batch retry engineer ${suffix}`, provider: 'codex-cli', model: 'default', tools: ['code.write'],
+        system_prompt: 'Build.', goal_prompt: 'Build.' }) });
+    return (await response.json()).id as string;
+  }, String(Date.now()));
+  const status = { id: 'b'.repeat(32), counts: { queued: 1 }, runs: [
+    { issue_number: 7, issue_title: 'Bound the claim body', run_id: '1'.repeat(32), status: 'queued' }] };
+  let posts = 0;
+  await page.route('**/api/v1/issue-batches', (route) => {
+    posts += 1;
+    if (posts === 1) return route.abort();
+    return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ...status, replayed: posts === 2 }) });
+  });
+  await page.route('**/api/v1/issue-batches/*', (route) => route.fulfill({ status: 200, contentType: 'application/json',
+    body: JSON.stringify(status) }));
+  await page.goto(`/?mode=live&profile=${agentID}#agents`);
+  await page.getByRole('tab', { name: 'Run History' }).click();
+  const panel = page.getByRole('region', { name: 'Issue batch' });
+  await panel.getByRole('combobox', { name: 'Checkout' }).click();
+  await page.getByRole('listbox').getByRole('option').first().click();
+  await panel.getByRole('textbox', { name: 'Issue numbers' }).fill('7');
+  const start = panel.getByRole('button', { name: 'Start batch' });
+  await start.click();
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await start.click();
+  await expect(panel.getByRole('alert')).toContainText('This batch was already started');
+  for (const [width, height] of [[1672, 941], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    // The phone layout shows the profile editor, and with it the panel, only behind "Manage profiles".
+    if (width === 390) {
+      await page.getByRole('button', { name: /^Manage profiles/ }).click();
+      await page.getByRole('tab', { name: 'Run History' }).click();
+    }
+    await panel.getByRole('alert').scrollIntoViewIfNeeded();
+    await expect(panel.getByRole('alert')).toBeInViewport();
+    await page.screenshot({ path: `test-results/resubmitted-batch-${width}.png` });
+  }
+  await start.click();
+  await expect(panel.getByRole('alert')).toBeHidden();
+});
