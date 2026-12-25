@@ -37,7 +37,9 @@ type runArchiveIndex struct {
 }
 
 type archivedRun struct {
-	GraphID   string           `json:"graph_id,omitempty"`
+	GraphID string `json:"graph_id,omitempty"`
+	// BatchID keeps an issue batch whole once its runs are archived (#937).
+	BatchID   string           `json:"batch_id,omitempty"`
 	CreatedAt time.Time        `json:"created_at"`
 	Usage     *workerapi.Usage `json:"usage,omitempty"`
 	// Outcome is what agent evaluation reads (#815); absent for runs archived before it was recorded.
@@ -149,7 +151,7 @@ func (store *agentRunStore) archiveSettled(finishedGraphs, deliveredRuns map[str
 				return 0, fmt.Errorf("archive agent run %s: %w", id, err)
 			}
 		}
-		entry := archivedRun{GraphID: item.GraphID, CreatedAt: item.CreatedAt, Usage: item.totalUsage()}
+		entry := archivedRun{GraphID: item.GraphID, BatchID: item.BatchID, CreatedAt: item.CreatedAt, Usage: item.totalUsage()}
 		if outcome, settled := outcomeOf(item); settled {
 			if unit, recorded := evidence[id]; recorded {
 				outcome.Review = &unit

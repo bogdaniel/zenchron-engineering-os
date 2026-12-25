@@ -60,7 +60,7 @@ func (store *agentRunStore) answerResubmission(w http.ResponseWriter, access req
 }
 
 // answerBatchResubmission is answerResubmission for an issue batch: only the same set of issues gets the batch back. A
-// batch that was only partly queued was cancelled, so it is a conflict too. The caller holds store.batches.
+// batch is stored whole or not at all, so any other overlap is a conflict. The caller holds store.batches.
 func (store *agentRunStore) answerBatchResubmission(w http.ResponseWriter, access requestAccess, batchID string, wants []agentRun) bool {
 	found := 0
 	for _, want := range wants {
@@ -73,24 +73,20 @@ func (store *agentRunStore) answerBatchResubmission(w http.ResponseWriter, acces
 			found++
 		}
 	}
-	// Live runs under this batch id that the request does not name.
-	live := 0
+	// Every run stored under this batch id, including any the request does not name.
 	store.mu.Lock()
-	for _, run := range store.items {
-		if run.BatchID == batchID {
-			live++
-		}
-	}
+	runs, err := store.batchRunsLocked(batchID)
 	store.mu.Unlock()
 	switch {
-	case found == 0 && live == 0:
+	case err != nil:
+		log.Printf("%v", err)
+		http.Error(w, "the archived run could not be read", http.StatusInternalServerError)
+	case found == 0 && len(runs) == 0:
 		return false
-	case found != len(wants) || live > len(wants):
-		http.Error(w, "this id already names a different or partly queued issue batch; submit with a new id", http.StatusConflict)
+	case found != len(wants) || len(runs) != len(wants):
+		http.Error(w, "this id already names a different issue batch; submit with a new id", http.StatusConflict)
 	default:
-		status := store.batchStatus(batchID, access)
-		status.Replayed = true
-		writeJSON(w, http.StatusCreated, status)
+		store.writeBatch(w, batchID, access, true)
 	}
 	return true
 }

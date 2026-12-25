@@ -10,7 +10,7 @@ and merged through the ordinary WorkGraph path. Finished work is reviewed and re
 ```mermaid
 flowchart LR
   Operator -->|"POST /api/v1/issue-batches (optional id; a repeat returns the same batch, marked replayed)"| Batch[issue_batches.go: one run per issue]
-  Batch --> Runs[(agent-runs.json: candidate, diff, issue)]
+  Batch -->|one write: all runs or none| Runs[(agent-runs.json and its archive: candidate, diff, issue)]
   Operator -->|"POST /api/v1/issue-batches/{id}/admit"| Admit[issue_batch_admission.go]
   Runs -->|finished commit and stored diff per issue| Admit
   Admit -->|one Objective, one Task per issue: GitHub issue link, admitted_run, depends_on by shared files| Objectives[(objectives.json)]

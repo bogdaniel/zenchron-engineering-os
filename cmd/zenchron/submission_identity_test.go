@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -11,6 +12,19 @@ import (
 
 	"github.com/bogdaniel/zenchron-engineering-os/internal/workerapi"
 )
+
+// restart reopens the run store from disk, as a restarted control plane does.
+func restart(t *testing.T, harness *deliveryHarness) *agentRunStore {
+	t.Helper()
+	reopened, err := openAgentRunStore(harness.path, harness.store.registry, harness.store.agents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness.store = reopened
+	harness.server = newMuxWithStores(newObjectiveStore(newProductStore()), newWorkflowStore(), reopened.agents,
+		newProductStore(), reopened.registry, reopened)
+	return reopened
+}
 
 // A resubmission that carries the same id is the same run: concurrently, after a restart, and after archiving (#937).
 func TestAgentRunSubmissionIsIdempotent(t *testing.T) {
@@ -59,13 +73,7 @@ func TestAgentRunSubmissionIsIdempotent(t *testing.T) {
 	if response := harness.call(http.MethodPost, "/api/v1/workers/"+testWorkerID+"/agent-runs/claim", ""); response.Code != http.StatusNoContent {
 		t.Fatalf("second claim = HTTP %d, want nothing left to run", response.Code)
 	}
-	reopened, err := openAgentRunStore(harness.path, harness.store.registry, harness.store.agents)
-	if err != nil {
-		t.Fatal(err)
-	}
-	harness.store = reopened
-	harness.server = newMuxWithStores(newObjectiveStore(newProductStore()), newWorkflowStore(), reopened.agents,
-		newProductStore(), reopened.registry, reopened)
+	reopened := restart(t, harness)
 	replayed("after restart", payload)
 	if _, code := submit(body(id, `"prompt":"Another task"`)); code != http.StatusConflict {
 		t.Fatalf("same id, other prompt = HTTP %d, want 409", code)
@@ -134,12 +142,59 @@ func TestIssueBatchSubmissionIsIdempotent(t *testing.T) {
 			t.Errorf("same id, issues %s = HTTP %d, want 409", numbers, code)
 		}
 	}
-	for runID, run := range harness.store.items {
-		run.Status, run.UpdatedAt = "failed", time.Now().Add(-2*archiveIdle)
-		harness.store.items[runID] = run
+	// The batch stays whole as its runs move to the archive, one at a time, and across a restart.
+	archive := func(issue int) {
+		t.Helper()
+		for runID, run := range harness.store.items {
+			if run.IssueNumber == issue {
+				run.Status, run.UpdatedAt = "failed", time.Now().Add(-2*archiveIdle)
+				harness.store.items[runID] = run
+			}
+		}
+		if _, err := harness.store.archiveSettled(nil, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		restart(t, harness)
+		batch, code := submit(`[7,9]`)
+		if code != http.StatusCreated || !batch.Replayed || len(batch.Runs) != 2 || batch.Counts["failed"]+batch.Counts["queued"] != 2 {
+			t.Errorf("after archiving #%d: batch = %#v HTTP %d", issue, batch, code)
+		}
+		response := harness.call(http.MethodGet, "/api/v1/issue-batches/"+id, "")
+		var read issueBatchStatus
+		_ = json.NewDecoder(response.Body).Decode(&read)
+		if response.Code != http.StatusOK || len(read.Runs) != 2 {
+			t.Errorf("after archiving #%d: GET = %#v HTTP %d, want both runs", issue, read, response.Code)
+		}
+		for _, numbers := range []string{`[7]`, `[9]`, `[10]`} {
+			if _, code := submit(numbers); code != http.StatusConflict {
+				t.Errorf("after archiving #%d: same id, issues %s = HTTP %d, want 409", issue, numbers, code)
+			}
+		}
 	}
-	if _, err := harness.store.archiveSettled(nil, nil, nil); err != nil {
-		t.Fatal(err)
+	archive(7)
+	archive(9)
+	if len(harness.store.items) != 0 {
+		t.Fatalf("live runs = %d, want every run archived", len(harness.store.items))
 	}
-	replayed("after archiving", `[7,9]`)
+}
+
+// A batch is stored in one write: one that cannot be stored whole leaves no run for a worker to claim and does not use
+// up its id (#937).
+func TestIssueBatchIsStoredWholeOrNotAtAll(t *testing.T) {
+	harness := newDeliveryHarness(t, workerapi.ProviderCodex)
+	id := strings.Repeat("5", 32)
+	submit := func() int {
+		return harness.call(http.MethodPost, "/api/v1/issue-batches", `{"id":"`+id+`","agent_id":"`+harness.profile.ID+
+			`","project_id":"`+testProjectID+`","issue_numbers":[7,9]}`).Code
+	}
+	for index := range maxLiveRuns - 1 { // room for one run, not two
+		harness.store.items[fmt.Sprintf("%032x", index+1)] = agentRun{}
+	}
+	if code := submit(); code != http.StatusInsufficientStorage || len(harness.store.items) != maxLiveRuns-1 {
+		t.Fatalf("batch without room = HTTP %d, %d live runs, want 507 and none added", code, len(harness.store.items))
+	}
+	clear(harness.store.items)
+	if code := submit(); code != http.StatusCreated || len(harness.store.items) != 2 {
+		t.Fatalf("retry with room = HTTP %d, %d live runs, want the whole batch", code, len(harness.store.items))
+	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
@@ -35,7 +36,12 @@ func (store *agentRunStore) admitIssueBatch(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	id, access := strings.ToLower(r.PathValue("id")), accessFor(r)
-	batch := store.batchStatus(id, access)
+	batch, err := store.batchStatus(id, access)
+	if err != nil {
+		log.Printf("%v", err)
+		http.Error(w, "the archived run could not be read", http.StatusInternalServerError)
+		return
+	}
 	if !validHexID(id) || len(batch.Runs) == 0 {
 		http.NotFound(w, r)
 		return

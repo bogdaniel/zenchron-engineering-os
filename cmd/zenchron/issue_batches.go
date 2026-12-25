@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log"
 	"net/http"
 	"slices"
 	"sort"
@@ -112,26 +113,34 @@ func (store *agentRunStore) createIssueBatch(w http.ResponseWriter, r *http.Requ
 	if input.ID != "" && store.answerBatchResubmission(w, access, batchID, submitted) {
 		return
 	}
-	var queued []string
-	for _, item := range prepared {
-		run, status, message := store.enqueue(item)
-		if status != 0 {
-			// A partly queued batch is cancelled as a whole so nothing runs that the person did not see accepted.
-			for _, id := range queued {
-				store.cancelRun(id)
-			}
-			http.Error(w, "could not queue the batch: "+message, status)
-			return
-		}
-		queued = append(queued, run.ID)
+	if status, message := store.enqueueAll(prepared); status != 0 {
+		http.Error(w, "could not queue the batch: "+message, status)
+		return
 	}
-	writeJSON(w, http.StatusCreated, store.batchStatus(batchID, access))
+	store.writeBatch(w, batchID, access, false)
+}
+
+// writeBatch answers a batch submission with the batch's aggregate status.
+func (store *agentRunStore) writeBatch(w http.ResponseWriter, id string, access requestAccess, replayed bool) {
+	status, err := store.batchStatus(id, access)
+	if err != nil {
+		log.Printf("%v", err)
+		http.Error(w, "the archived run could not be read", http.StatusInternalServerError)
+		return
+	}
+	status.Replayed = replayed
+	writeJSON(w, http.StatusCreated, status)
 }
 
 // issueBatch reports the aggregate status of a batch the caller may see.
 func (store *agentRunStore) issueBatch(w http.ResponseWriter, r *http.Request) {
 	id := strings.ToLower(r.PathValue("id"))
-	status := store.batchStatus(id, accessFor(r))
+	status, err := store.batchStatus(id, accessFor(r))
+	if err != nil {
+		log.Printf("%v", err)
+		http.Error(w, "the archived run could not be read", http.StatusInternalServerError)
+		return
+	}
 	if !validHexID(id) || len(status.Runs) == 0 {
 		http.NotFound(w, r)
 		return
@@ -139,12 +148,37 @@ func (store *agentRunStore) issueBatch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, status)
 }
 
-func (store *agentRunStore) batchStatus(id string, access requestAccess) issueBatchStatus {
+// batchRunsLocked returns every run of a batch, live or archived. The caller holds store.mu.
+func (store *agentRunStore) batchRunsLocked(id string) ([]agentRun, error) {
+	var runs []agentRun
+	for _, run := range store.items {
+		if run.BatchID == id {
+			runs = append(runs, run)
+		}
+	}
+	for runID, entry := range store.archived {
+		if _, live := store.items[runID]; live || entry.BatchID != id {
+			continue
+		}
+		run, _, err := store.archivedLocked(runID)
+		if err != nil {
+			return nil, err
+		}
+		runs = append(runs, run)
+	}
+	return runs, nil
+}
+
+func (store *agentRunStore) batchStatus(id string, access requestAccess) (issueBatchStatus, error) {
 	status := issueBatchStatus{ID: id, Counts: map[string]int{}, Runs: []issueBatchItem{}}
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	for _, run := range store.items {
-		if run.BatchID != id || !access.allows(run.Repository) {
+	runs, err := store.batchRunsLocked(id)
+	if err != nil {
+		return status, err
+	}
+	for _, run := range runs {
+		if !access.allows(run.Repository) {
 			continue
 		}
 		entry := issueBatchItem{IssueNumber: run.IssueNumber, IssueTitle: run.IssueTitle, RunID: run.ID,
@@ -161,5 +195,5 @@ func (store *agentRunStore) batchStatus(id string, access requestAccess) issueBa
 		status.Runs = append(status.Runs, entry)
 	}
 	sort.Slice(status.Runs, func(i, j int) bool { return status.Runs[i].IssueNumber < status.Runs[j].IssueNumber })
-	return status
+	return status, nil
 }
