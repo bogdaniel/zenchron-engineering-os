@@ -19,6 +19,7 @@ import { sampleEvaluation } from './agents-preview-data';
 import { PanelCard } from './PanelCard';
 import { AgentWorkUnits } from './AgentWorkUnits';
 import { IssueBatchPanel } from './IssueBatchPanel';
+import { forgetSubmission, submissionID } from './submissionID';
 import { PageHeading } from './PageHeading';
 import { AgentPromptEditor } from './AgentPromptEditor';
 import { RunIssueSelect, runReadiness, type RunWorker } from './agentRunQueue';
@@ -223,13 +224,15 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
   const queueRun = useMutation({
     mutationFn: async (input: RunInput & { agent_id: string }) => {
       const response = await fetch('/api/v1/agent-runs', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...input, id: submissionID(input) }),
       });
       if (!response.ok) throw new Error(await response.text());
       return agentRunSchema.parse(await response.json());
     },
-    onSuccess: async () => {
+    onSuccess: async (run, input) => {
+      forgetSubmission(input);
       await queryClient.invalidateQueries({ queryKey: ['agent-runs'] });
+      if (run.replayed) return; // nothing new was queued: the dialog says so
       runForm.reset();
       setRunIssue(null);
       setRunOpen(false);
@@ -762,6 +765,9 @@ export function AgentsPage({ projects, workers, designPreview = false, onNavigat
         <Textarea label={runIssue === null ? 'Task prompt' : 'Task prompt (optional)'} minRows={3} maxLength={5000}
           {...runForm.getInputProps('prompt')} />
         {queueRun.isError && <Text className="agents-error" role="alert">{queueRun.error.message}</Text>}
+        {queueRun.data?.replayed && <Text className="agents-queue-note" role="alert">
+          This was already queued as run {queueRun.data.id.slice(0, 8)} ({queueRun.data.status}). Queue again to start a new one.
+        </Text>}
         <div className="agents-modal-actions">
           <Button variant="subtle" type="button" onClick={() => setRunOpen(false)}>Cancel</Button>
           <Button className="agents-save-button" variant="glow" type="submit" loading={queueRun.isPending}

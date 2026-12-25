@@ -118,6 +118,14 @@ that exits successfully is therefore not reported as delivered work unless verif
   producers give; a run that succeeds without one is shown as needing a handoff and not counted as delivered. A
   finished batch enters governed review, integration and merge through
   [Governed issue fleet](governed-issue-fleet.md) (#723).
+- The batch request may carry `id`, 32 hex characters that become the batch id (#937); each run id is derived from it
+  and the issue number. Repeating the request with the same `id`, agent, checkout and set of issues returns the same
+  batch and queues nothing; any other request under that `id` answers `409`. A batch's runs are saved in one write, all
+  of them or none, so a refusal or a restart never leaves part of a batch queued. The batch stays whole, for its status,
+  repeats and admission, after its runs are archived; runs archived before the archive index recorded their batch are
+  not listed. The dashboard keeps one `id` per unchanged batch until it is accepted or
+  refused with `409`. The answer to a repeated batch keeps the `201` status and adds `"replayed": true`, and the panel
+  says that nothing new was queued. Verify with `go test ./cmd/zenchron -run 'TestIssueBatchSubmissionIsIdempotent|TestIssueBatchIsStoredWholeOrNotAtAll' -count=1`.
 - A run is bound to one project, which is one worker's checkout. It waits in the queue until that worker reports the
   profile's provider as installed and signed in.
 - A run can be started only from an issue written by a repository owner, member, or collaborator; an issue from

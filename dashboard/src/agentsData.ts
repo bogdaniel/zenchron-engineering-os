@@ -20,6 +20,7 @@ export const agentPersonaInputSchema = z.object({
   status: z.enum(['active', 'disabled']),
 });
 export const agentRunSchema = z.object({
+  replayed: z.boolean().optional(), // only on the answer to a repeated submission id: nothing was queued
   id: z.string(), agent_id: z.string(), agent_name: z.string(), project_id: z.string(), project_name: z.string(),
   worker_id: z.string(), worker_name: z.string(), branch: z.string(), prompt: z.string(), output: z.string().optional(),
   base_branch: z.string().optional(),

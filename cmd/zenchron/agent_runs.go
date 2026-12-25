@@ -148,7 +148,10 @@ type agentRunStore struct {
 	mu sync.Mutex
 	// reviewCommentMu serializes inline-comment ledger and WorkGraph writes across this run store.
 	reviewCommentMu sync.Mutex
-	items           map[string]agentRun
+	// batches makes checking an issue batch id and storing its runs one step, so two submissions of one id cannot both
+	// queue (#937). Taken before mu.
+	batches sync.Mutex
+	items   map[string]agentRun
 	// persistedBytes is the size of the last saved state.
 	persistedBytes int64
 	// archiveDir holds settled runs moved out of live state (#744); archived indexes them by run to WorkGraph, and
@@ -451,6 +454,7 @@ func (store *agentRunStore) list(w http.ResponseWriter, r *http.Request) {
 
 func (store *agentRunStore) create(w http.ResponseWriter, r *http.Request) {
 	var input struct {
+		ID          string `json:"id"` // optional; names this submission so that a retry is not a second run
 		AgentID     string `json:"agent_id"`
 		ProjectID   string `json:"project_id"`
 		Prompt      string `json:"prompt"`
@@ -460,9 +464,16 @@ func (store *agentRunStore) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input.AgentID, input.ProjectID, input.Prompt = strings.ToLower(input.AgentID), strings.ToLower(input.ProjectID), strings.TrimSpace(input.Prompt)
-	if !validHexID(input.AgentID) || !validHexID(input.ProjectID) || len(input.Prompt) > maxStoredPrompt ||
+	input.ID = strings.ToLower(input.ID)
+	if (input.ID != "" && !validHexID(input.ID)) || !validHexID(input.AgentID) || !validHexID(input.ProjectID) || len(input.Prompt) > maxStoredPrompt ||
 		input.IssueNumber < 0 || (input.Prompt == "" && input.IssueNumber == 0) {
-		http.Error(w, "agent, project, prompt, or issue is invalid", http.StatusBadRequest)
+		http.Error(w, "id, agent, project, prompt, or issue is invalid", http.StatusBadRequest)
+		return
+	}
+	// A retry is answered before the checks below: the run it names was already accepted.
+	submitted := agentRun{ID: input.ID, AgentID: input.AgentID, ProjectID: input.ProjectID, Prompt: input.Prompt,
+		IssueNumber: input.IssueNumber}
+	if input.ID != "" && store.answerResubmission(w, accessFor(r), submitted) {
 		return
 	}
 	store.agents.mu.RLock()
@@ -492,7 +503,7 @@ func (store *agentRunStore) create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "this worker belongs to another user", http.StatusForbidden)
 		return
 	}
-	item := agentRun{AgentID: profile.ID, AgentName: profile.Name, ProjectID: project.ID,
+	item := agentRun{ID: input.ID, AgentID: profile.ID, AgentName: profile.Name, ProjectID: project.ID,
 		ProjectName: project.Name, Repository: project.GitRemote,
 		BaseBranch: project.Branch, WorkerID: project.WorkerID, WorkerName: project.WorkerName, Prompt: input.Prompt,
 		Provider: profile.Provider, Profile: &profile, CreatedBy: accessFor(r).user}
@@ -503,6 +514,10 @@ func (store *agentRunStore) create(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	item, status, message := store.enqueue(item)
+	// A simultaneous submission of the same id may have been queued since the lookup above.
+	if status == http.StatusConflict && input.ID != "" && store.answerResubmission(w, accessFor(r), submitted) {
+		return
+	}
 	if status != 0 {
 		http.Error(w, message, status)
 		return
@@ -515,38 +530,64 @@ func (store *agentRunStore) publishable(repository string) bool {
 	return store.registry.github.authConfigured() && isGitHubProject(repository)
 }
 
-// enqueue gives a run its identity and branch and adds it to the queue. It is the only way a run is created.
+// enqueue adds one run to the queue.
 func (store *agentRunStore) enqueue(item agentRun) (agentRun, int, string) {
-	if item.ID == "" {
-		id := make([]byte, 16)
-		if _, err := rand.Read(id); err != nil {
-			return agentRun{}, http.StatusInternalServerError, "could not create agent run id"
-		}
-		item.ID = hex.EncodeToString(id)
+	items := []agentRun{item}
+	if status, message := store.enqueueAll(items); status != 0 {
+		return agentRun{}, status, message
 	}
+	return items[0], 0, ""
+}
+
+// enqueueAll gives runs their identities and branches and adds them to the queue in one write, all of them or none, so
+// that no crash or refusal leaves part of a batch to be claimed (#937). It completes items in place and is the only way
+// a run is created.
+func (store *agentRunStore) enqueueAll(items []agentRun) (int, string) {
 	now := time.Now().UTC()
-	item.Status, item.CreatedAt, item.UpdatedAt = "queued", now, now
-	item.Branch = workerapi.AgentRunBranch(item.ID)
 	// #873: the policy is frozen when the work is created, so a settings change applies to future work and never to a
 	// run already queued. Read before the run lock; product and settings locks never take the graph lock.
-	store.freezeVerificationPolicy(&item, store.productsOfRepositories())
+	products := store.productsOfRepositories()
+	for index := range items {
+		item := &items[index]
+		if item.ID == "" {
+			id := make([]byte, 16)
+			if _, err := rand.Read(id); err != nil {
+				return http.StatusInternalServerError, "could not create agent run id"
+			}
+			item.ID = hex.EncodeToString(id)
+		}
+		item.Status, item.CreatedAt, item.UpdatedAt = "queued", now, now
+		item.Branch = workerapi.AgentRunBranch(item.ID)
+		store.freezeVerificationPolicy(item, products)
+	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	if store.quiesced {
-		return agentRun{}, http.StatusServiceUnavailable, runAdmissionPausedMessage
+	added, saved := make([]string, 0, len(items)), false
+	defer func() {
+		if !saved {
+			for _, id := range added {
+				delete(store.items, id)
+			}
+		}
+	}()
+	for _, item := range items {
+		if _, exists := store.items[item.ID]; exists {
+			return http.StatusConflict, "agent run id already exists"
+		}
+		if store.quiesced {
+			return http.StatusServiceUnavailable, runAdmissionPausedMessage
+		}
+		if full := store.historyFullLocked(); full != "" {
+			return http.StatusInsufficientStorage, full
+		}
+		store.items[item.ID] = item
+		added = append(added, item.ID)
 	}
-	if full := store.historyFullLocked(); full != "" {
-		return agentRun{}, http.StatusInsufficientStorage, full
-	}
-	if _, exists := store.items[item.ID]; exists {
-		return agentRun{}, http.StatusConflict, "agent run id already exists"
-	}
-	store.items[item.ID] = item
 	if err := store.persistLocked(); err != nil {
-		delete(store.items, item.ID)
-		return agentRun{}, http.StatusInternalServerError, "could not persist agent run"
+		return http.StatusInternalServerError, "could not persist agent run"
 	}
-	return item, 0, ""
+	saved = true
+	return 0, ""
 }
 
 func (store *agentRunStore) isQuiesced() bool {

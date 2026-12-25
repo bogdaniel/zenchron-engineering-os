@@ -72,7 +72,8 @@ for (const viewport of viewports) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await dialog.getByRole('button', { name: 'Queue run', exact: true }).click();
     await expect(dialog).toBeHidden();
-    expect(queued).toEqual({ agent_id: profileID, project_id: projectID, prompt: '', issue_number: 7 });
+    expect(queued).toEqual({ agent_id: profileID, project_id: projectID, prompt: '', issue_number: 7,
+      id: expect.stringMatching(/^[a-f0-9]{32}$/) });
   });
 }
 
@@ -385,7 +386,8 @@ test('queue dialog creates a GitHub issue and selects it for the run', async ({ 
   await expect(dialog.getByRole('combobox', { name: 'GitHub issue (optional)' })).toHaveValue('#41 Reject control characters in worker names');
   await dialog.getByRole('button', { name: 'Queue run', exact: true }).click();
   await expect(dialog).toBeHidden();
-  expect(queued).toEqual({ agent_id: profileID, project_id: projectID, prompt: '', issue_number: 41 });
+  expect(queued).toEqual({ agent_id: profileID, project_id: projectID, prompt: '', issue_number: 41,
+      id: expect.stringMatching(/^[a-f0-9]{32}$/) });
 });
 
 test('Reviews evidence imports GitHub change requests and retries a failed pull request', async ({ page }) => {

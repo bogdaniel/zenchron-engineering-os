@@ -42,10 +42,14 @@ func (store *agentRunStore) attachIssue(ctx context.Context, item *agentRun, num
 	item.IssueTitle = truncateUTF8(strings.TrimSpace(issue.Title), 300)
 	item.IssueContext = issueContextWithComments(issueContext.String(), comments, commentsTruncated)
 	if item.Prompt == "" {
-		item.Prompt = fmt.Sprintf("Resolve GitHub issue #%d: %s", issue.Number, item.IssueTitle)
-		item.Prompt = truncateUTF8(item.Prompt, 5000)
+		item.Prompt = issuePrompt(issue.Number, item.IssueTitle)
 	}
 	return 0, ""
+}
+
+// issuePrompt is the task of an issue run that was submitted without one.
+func issuePrompt(number int, title string) string {
+	return truncateUTF8(fmt.Sprintf("Resolve GitHub issue #%d: %s", number, title), 5000)
 }
 
 func issueContextWithComments(base string, comments []gitHubIssueComment, commentsTruncated bool) string {
