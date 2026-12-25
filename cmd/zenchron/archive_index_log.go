@@ -91,23 +91,12 @@ func appendIndexLog[T any](path string, entries map[string]T) error {
 	if err != nil {
 		return fmt.Errorf("open archive index: %w", err)
 	}
-	// ponytail: rereads the whole log on each append; read only its tail if archive passes get slow.
-	data, err := io.ReadAll(file)
+	size, added, err := endOnALine(file, lines.Bytes())
 	if err != nil {
 		file.Close()
-		return fmt.Errorf("read archive index: %w", err)
+		return err
 	}
-	size, added := len(data), lines.Bytes()
-	if tail := data[bytes.LastIndexByte(data, '\n')+1:]; json.Valid(tail) {
-		added = append([]byte{'\n'}, added...)
-	} else if len(tail) > 0 {
-		size -= len(tail)
-		if err := file.Truncate(int64(size)); err != nil {
-			file.Close()
-			return fmt.Errorf("cut the partial last line of the archive index: %w", err)
-		}
-	}
-	if err := appendIndexBytes(file, int64(size), added); err != nil {
+	if err := appendIndexBytes(file, size, added); err != nil {
 		file.Close()
 		return err
 	}
@@ -118,6 +107,40 @@ func appendIndexLog[T any](path string, entries map[string]T) error {
 		return nil
 	}
 	return syncDirectory(filepath.Dir(path))
+}
+
+// endOnALine readies the log for appending added, returning the log's size and the bytes to write. A log that ends in
+// a newline, or is empty, is only read at its last byte. Otherwise the whole log is read once to find the last line: a
+// complete one gets its newline written first, a partial one is cut.
+func endOnALine(file *os.File, added []byte) (int64, []byte, error) {
+	info, err := file.Stat()
+	if err != nil {
+		return 0, nil, fmt.Errorf("inspect archive index: %w", err)
+	}
+	size := info.Size()
+	if size == 0 {
+		return size, added, nil
+	}
+	last := make([]byte, 1)
+	if _, err := file.ReadAt(last, size-1); err != nil {
+		return 0, nil, fmt.Errorf("read archive index: %w", err)
+	}
+	if last[0] == '\n' {
+		return size, added, nil
+	}
+	data, err := io.ReadAll(file)
+	if err != nil {
+		return 0, nil, fmt.Errorf("read archive index: %w", err)
+	}
+	tail := data[bytes.LastIndexByte(data, '\n')+1:]
+	if json.Valid(tail) {
+		return size, append([]byte{'\n'}, added...), nil
+	}
+	size -= int64(len(tail))
+	if err := file.Truncate(size); err != nil {
+		return 0, nil, fmt.Errorf("cut the partial last line of the archive index: %w", err)
+	}
+	return size, added, nil
 }
 
 // indexFile is the part of an open index log appendIndexBytes uses; tests fake a failing write through it.
