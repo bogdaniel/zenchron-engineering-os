@@ -238,15 +238,6 @@ func loadRunConcurrency() (int, error) {
 	return concurrency, nil
 }
 
-// discoverServedProjects returns the checkouts this worker may advertise and execute work for.
-func discoverServedProjects(root, workerID string, config *workerConfig) ([]discoveredProject, error) {
-	projects, err := discoverProjects(root, workerID)
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(projects, func(project discoveredProject) bool { return !config.serves(project.Remote) }), nil
-}
-
 func wireProjects(projects []discoveredProject, config *workerConfig) []workerapi.Project {
 	wire := make([]workerapi.Project, 0, len(projects))
 	for _, project := range projects {
