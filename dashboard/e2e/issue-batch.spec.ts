@@ -76,6 +76,7 @@ test('Restarting a batch after a lost response says it was already started', asy
   }
   await start.click();
   await expect(panel.getByRole('alert')).toBeHidden();
+  await expect.poll(() => posted.length).toBe(3);
   expect(posted).toEqual([expect.stringMatching(/^[a-f0-9]{32}$/), posted[0], expect.any(String)]);
   expect(posted[2]).not.toBe(posted[0]);
 });
