@@ -9,7 +9,8 @@ Component decisions are recorded in [Backend architecture and decisions](../arch
 The control plane accepts a prompt for an active agent profile and an online project, stores a durable run
 record with a run-specific branch name and base branch, then leases it to that project's worker. The worker claim
 includes a snapshot of the selected profile so later profile edits do not alter an already queued run. Results are
-fenced by worker ID and claim attempt to reject stale or duplicate completions.
+fenced by worker ID and claim attempt to reject stale or duplicate completions. A result the control plane cannot take
+yet is kept on the worker; see [Results that outlive an outage](#results-that-outlive-an-outage-938).
 
 ```mermaid
 sequenceDiagram
@@ -101,6 +102,20 @@ sequenceDiagram
     Worker->>API: PUT .../agent-runs/{run} failed, provider_unavailable
     API->>Store: Requeue without charging the attempt budget (at most 3 interruptions)
   end
+  Worker->>Worker: Save the finished result under run-results, or only the usage of an attempt cut short
+  Worker->>API: PUT .../agent-runs/{run}, up to four tries
+  opt Every try failed, or the worker restarted
+    loop Before each claim, while a saved result exists
+      Worker->>API: PUT the saved result again; claim nothing
+    end
+    alt Finished result, and no newer attempt was claimed
+      API->>Store: Accept the result, also after its lease lapsed
+    else A newer attempt was claimed, or the attempt was cut short
+      API->>Store: Record only what that attempt cost
+      API-->>Worker: 409
+    end
+  end
+  Worker->>Worker: Remove the saved result once accepted or refused
 ```
 
 The Agents page can queue an active profile for an online project and the dashboard polls real run history. A run can
@@ -205,6 +220,16 @@ and tool-activity limits, and 20,000 bytes of final output.
 - The control plane re-queues the run and does not charge it an implementation attempt. The same applies when the worker's lease expires, for example when the worker is lost or the control plane restarts. Each such claim counts in `infrastructure_interruptions`. A run may be interrupted at most three times; after that, an interruption is handled like a normal failure. The claim number (`attempts`) still increases, so stale results stay fenced.
 - `provider_unavailable` is never an implementation finding. A review run that ends this way is eligible for the existing single recovery.
 - Verify with `go test ./cmd/zenchron -run 'TestProviderUnavailabilityRequeuesWithoutUsingAnAttempt|TestRunLeaseRecoversAfterRestartAndFailsWhenAttemptsAreUsedUp' -count=1` and `go test ./cmd/zenchron-worker -run 'TestProviderUnavailableUntil|TestHeldProvider|TestProviderReportedFailureIsTheRunError' -count=1`.
+
+## Results that outlive an outage (#938)
+
+- Before the first delivery the worker saves the encoded result in `<user config dir>/zenchron/run-results/<control-plane host>/<run id>-<attempt>.json`, readable only by its user. It removes the file when the control plane accepts the result, answers that it was already accepted, or refuses it with a 4xx status. `401`, `408` and `429` keep the file, as do connection and server errors.
+- While a saved result exists, the worker claims no run. Before each claim, also after a restart, it sends the saved results again in the background, so heartbeats continue. If the file cannot be written, the worker logs it and the result is delivered only by the in-memory tries.
+- The control plane accepts the latest attempt's result after its lease lapsed, as long as no newer attempt was claimed and the run was not cancelled, failed or queued for new work since. The interruption counted for the lapsed lease is taken back.
+- Once a newer attempt was claimed, the older result is refused with `409`, but its usage is recorded on its own attempt.
+- An attempt that finished delivers its result even if its last progress report found the lease lost or the worker is stopping. An attempt cut short after its provider returned, such as during verification, never settles the run as failed: the worker reports it as `cancelled` with its usage, and the control plane, which requested no cancellation, answers `409` and records only the usage. The run is then executed again.
+- A `lease_expired` attempt that never reported usage makes the run's cost, cached input and cache-write input unknown. This is the case for a worker killed at any point before it saved a result, or stopped while the provider was working. A lapsed publish-only attempt starts no provider and leaves the run's cost as it was. Input and output token totals still count only the attempts that reported them.
+- Verify with `go test ./cmd/zenchron -run 'TestLateResult|TestRefusedStaleResult|TestInterruptedAttempt|TestLapsedPublishOnly' -count=1` and `go test ./cmd/zenchron-worker -run 'TestUndeliveredResult|TestResultDelivery|TestResultSurvives|TestWorkerStoppedAfter' -count=1`.
 
 Run history is capped at 200 records. A lost lease is retried without charging an attempt up to three times. After that, it uses the run's three attempts, and then the run fails.
 Diff sidecars are bounded by the same 200 runs, with three execution attempts, three infrastructure interruptions and one

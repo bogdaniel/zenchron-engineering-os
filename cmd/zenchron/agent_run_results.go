@@ -27,8 +27,8 @@ func validAgentRunResult(input workerapi.AgentRunResult) bool {
 		(input.Usage == nil || input.Usage.ValidUsage())
 }
 
-// finish records the result of the current attempt. Only the worker holding the current lease can
-// finish a run, so a stale attempt can never overwrite a newer one.
+// finish records the result of the latest attempt, also when its lease lapsed before a newer one was claimed (#938). Only
+// the worker that claimed it can finish a run, and a stale attempt can never overwrite a newer one.
 func (store *agentRunStore) finish(w http.ResponseWriter, r *http.Request) {
 	workerID, runID := strings.ToLower(r.PathValue("id")), strings.ToLower(r.PathValue("requestID"))
 	if !validHexID(workerID) || !validHexID(runID) {
@@ -86,6 +86,11 @@ func (store *agentRunStore) finish(w http.ResponseWriter, r *http.Request) {
 	} else {
 		item, status, message = store.update(runID, update)
 	}
+	if status == http.StatusConflict && message != workerapi.AgentRunResultAlreadyAccepted {
+		if failure, reason := store.recordLapsedUsage(runID, workerID, input); failure != 0 {
+			status, message = failure, reason
+		}
+	}
 	if status != 0 {
 		http.Error(w, message, status)
 		return
@@ -110,7 +115,9 @@ func (store *agentRunStore) applyResult(item *agentRun, workerID string, input w
 	now := time.Now().UTC()
 	previousCommit := item.CommitSHA
 	publishOnly := item.PublishOnly
-	if item.WorkerID != workerID || item.Status != "running" || item.Attempts != input.Attempts || now.After(item.LeaseUntil) {
+	// A lapsed lease alone does not refuse the result: while no newer attempt was claimed, this one is still the latest.
+	if item.WorkerID != workerID || item.Attempts != input.Attempts ||
+		item.Status != "running" && !item.reopenLapsedAttempt() {
 		return http.StatusConflict, "agent run lease is no longer current"
 	}
 	if item.implementationAttempts() > maxAgentRunAttempts &&

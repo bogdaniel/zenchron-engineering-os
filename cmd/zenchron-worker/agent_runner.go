@@ -38,6 +38,10 @@ type agentRunner struct {
 	push func(ctx context.Context, worktree, remote, branch, commitSHA string) error
 	// finishRetryDelay overrides the pause between result deliveries; zero uses the default.
 	finishRetryDelay time.Duration
+	// results is the directory that keeps each finished attempt's result until the control plane settles it (#938).
+	results string
+	// delivering is shared by runs delivering their own result and exclusive to the redelivery of saved ones.
+	delivering sync.RWMutex
 	// slots bounds how many runs execute at once; running tracks them so the worker can wait for them.
 	slots   chan struct{}
 	running sync.WaitGroup
@@ -82,7 +86,7 @@ func (runner *agentRunner) canExecute() bool {
 // need no coding provider, so workers must poll even when all local providers are unavailable.
 // process claims one run and executes it before returning.
 func (runner *agentRunner) process(ctx context.Context, projects []discoveredProject) error {
-	command, found, err := claimAgentRun(ctx, runner.client, runner.baseURL, runner.workerID)
+	command, found, err := runner.claim(ctx)
 	if err != nil || !found {
 		return err
 	}
@@ -98,7 +102,7 @@ func (runner *agentRunner) dispatch(ctx context.Context, projects []discoveredPr
 		default:
 			return nil
 		}
-		command, found, err := claimAgentRun(ctx, runner.client, runner.baseURL, runner.workerID)
+		command, found, err := runner.claim(ctx)
 		if err != nil || !found {
 			<-runner.slots
 			return err
@@ -161,8 +165,8 @@ func failed(result workerapi.AgentRunResult, reason, message string) workerapi.A
 	return result
 }
 
-// run executes one claimed attempt. It reports false when the attempt must not be finished by this
-// worker: the worker is stopping or the control plane no longer recognizes the lease.
+// run executes one claimed attempt. It reports false when the attempt has nothing to deliver: it was cut short, because
+// the worker is stopping or the control plane no longer recognizes the lease, before a provider reported any usage.
 func (runner *agentRunner) run(
 	ctx context.Context, command workerapi.AgentRunCommand, projects []discoveredProject,
 ) (workerapi.AgentRunResult, bool) {
@@ -228,11 +232,21 @@ func (runner *agentRunner) run(
 	}
 	result := runner.attempt(activeCtx, command, project, root, workspace, provider, reporter)
 	result.Phases = reporter.clock.finish()
+	// Read before the last report: a lease found lost only then did not affect the finished attempt.
+	interrupted := activeCtx.Err() != nil
 	stopReporting()
-	if _, leaseLost := reporter.state(); leaseLost || ctx.Err() != nil {
+	cancelled, _ := reporter.state()
+	cutShort := result.Status == "" || interrupted && !cancelled && result.Status != "succeeded"
+	if !cutShort {
+		return result, true
+	}
+	if result.Usage == nil {
 		return result, false
 	}
-	return result, true
+	// #938: a failure caused by the interruption must not settle the run, but the provider was paid. The control plane
+	// refuses a cancellation nobody requested and records only its usage.
+	log.Printf("agent run %s attempt %d was interrupted; only its usage is reported", command.ID, command.Attempts)
+	return cancelledRun(result), true
 }
 
 func (runner *agentRunner) attempt(
@@ -645,40 +659,33 @@ const (
 	finishRetryDelay = 3 * time.Second
 )
 
-// finish retries failed deliveries and only treats a conflict as delivered when the server confirms
-// that this attempt's result was already accepted.
+// finish saves the result, so an outage or a restart cannot lose work already paid for (#938), then delivers it. What
+// the bounded retries cannot deliver stays saved for claim.
 func (runner *agentRunner) finish(ctx context.Context, runID string, result workerapi.AgentRunResult) error {
 	body, err := encodeAgentRunResult(result)
 	if err != nil {
 		return fmt.Errorf("encode agent run result: %w", err)
 	}
-	endpoint := agentRunEndpoint(runner.baseURL, runner.workerID, runID, "")
-	// The control plane may create the pull request while handling the result.
-	client := *runner.client
-	client.Timeout = time.Minute
-	var lastErr error
-	for attempt := 1; attempt <= finishAttempts; attempt++ {
-		status, responseBody, err := putJSON(ctx, &client, endpoint, body)
-		switch {
-		case err == nil && status == http.StatusOK:
-			return nil
-		case err == nil && status == http.StatusConflict && lastErr != nil &&
-			strings.TrimSpace(responseBody) == workerapi.AgentRunResultAlreadyAccepted:
-			return nil
-		case err == nil && status < http.StatusInternalServerError:
-			return fmt.Errorf("agent run result returned HTTP %d: %s", status, strings.TrimSpace(responseBody))
-		case err != nil:
-			lastErr = err
-		default:
-			lastErr = fmt.Errorf("agent run result returned HTTP %d", status)
+	saved := savedResult{runID: runID, path: filepath.Join(runner.results, fmt.Sprintf("%s-%d.json", runID, result.Attempts))}
+	if err := writePrivateFile(saved.path, body); err != nil {
+		log.Printf("could not save the result of agent run %s; it is delivered only while this worker runs: %v", runID, err)
+	}
+	runner.delivering.RLock()
+	defer runner.delivering.RUnlock()
+	for attempt := 1; ; attempt++ {
+		settled, err := runner.sendResult(ctx, saved, body)
+		if settled {
+			return err
+		}
+		if attempt == finishAttempts {
+			return fmt.Errorf("send agent run result: %w", err)
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("send agent run result: %w", lastErr)
+			return fmt.Errorf("send agent run result: %w", err)
 		case <-time.After(runner.finishDelay()):
 		}
 	}
-	return fmt.Errorf("send agent run result: %w", lastErr)
 }
 
 func encodeAgentRunResult(result workerapi.AgentRunResult) ([]byte, error) {
