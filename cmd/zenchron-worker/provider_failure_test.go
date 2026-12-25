@@ -33,3 +33,24 @@ func TestProviderReportedFailureIsTheRunError(t *testing.T) {
 		}
 	}
 }
+
+// #231: the outage seen live while dogfooding. The control plane requeues a provider_unavailable run without charging it.
+const unreachableAPIScript = `cat > /dev/null
+echo '{"type":"turn.failed","error":{"message":"API Error: Can'\''t reach the API server — check your internet or DNS (ENOTFOUND)"}}'
+exit 1
+`
+
+func TestUnreachableProviderAPIHoldsTheProvider(t *testing.T) {
+	harness := newRunHarness(t, unreachableAPIScript, nil)
+	if err := harness.process(); err != nil {
+		t.Fatalf("process run: %v", err)
+	}
+	if result := harness.lastResult(); result.TerminationReason != workerapi.TerminationProviderUnavailable {
+		t.Fatalf("run result = status %q reason %q error %q", result.Status, result.TerminationReason, result.Error)
+	}
+	for id, provider := range harness.runner.providers {
+		if provider.readyForRuns() {
+			t.Fatalf("provider %s is still offered runs while its API is unreachable", id)
+		}
+	}
+}

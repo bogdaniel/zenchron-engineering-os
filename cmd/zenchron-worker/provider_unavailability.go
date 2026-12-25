@@ -18,11 +18,15 @@ const (
 )
 
 // providerUnavailableMarkers are the phrases Codex and Claude Code use when they refuse work for their own readiness
-// rather than because of the task (#73). ponytail: substring match on provider messages; switch to structured error
+// or their connection rather than because of the task (#73). ponytail: substring match on provider messages; switch to structured error
 // codes if either CLI exposes them in its JSON stream.
 var providerUnavailableMarkers = []string{
 	"usage limit", "rate limit", "rate_limit", "quota", "overloaded", "too many requests",
 	"not logged in", "please run /login", "authentication", "invalid api key", "unauthorized",
+	// #231: Claude Code's DNS failure, as seen live. Only this exact form: TLS, proxy and unknown errors fail closed.
+	// ponytail: the hold lives in the worker's memory and Codex has no marker; persist a next-eligible time on the run
+	// if a worker restart during an outage matters.
+	"check your internet or dns (enotfound)",
 }
 
 // providerUnavailableUntil reports whether the provider's own failure message says it cannot run now, and until
