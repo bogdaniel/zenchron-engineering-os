@@ -52,7 +52,7 @@ export function IssueBatchPanel({ agentID }: { agentID: string }) {
       setBatchID(created.id);
       setReplayed(Boolean(created.replayed));
     } catch (cause) {
-      // A conflict means this id cannot be resubmitted (a partly queued batch was cancelled).
+      // A conflict means the id already names another batch, so it cannot be resubmitted.
       if (cause instanceof Error && cause.cause === 409) forgetSubmission(input);
       setError(cause instanceof Error ? cause.message : 'Could not start the batch.');
     } finally {

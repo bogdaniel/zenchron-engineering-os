@@ -42,11 +42,13 @@ test('Restarting a batch after a lost response says it was already started', asy
   }, String(Date.now()));
   const status = { id: 'b'.repeat(32), counts: { queued: 1 }, runs: [
     { issue_number: 7, issue_title: 'Bound the claim body', run_id: '1'.repeat(32), status: 'queued' }] };
-  let posts = 0;
+  const posted: string[] = [];
   await page.route('**/api/v1/issue-batches', (route) => {
-    posts += 1;
-    if (posts === 1) return route.abort();
-    return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ...status, replayed: posts === 2 }) });
+    posted.push(route.request().postDataJSON().id);
+    if (posted.length === 1) return route.abort();
+    // As the control plane does, only a repeated id is answered as replayed.
+    return route.fulfill({ status: 201, contentType: 'application/json',
+      body: JSON.stringify({ ...status, replayed: posted.indexOf(posted.at(-1)!) < posted.length - 1 }) });
   });
   await page.route('**/api/v1/issue-batches/*', (route) => route.fulfill({ status: 200, contentType: 'application/json',
     body: JSON.stringify(status) }));
@@ -74,4 +76,6 @@ test('Restarting a batch after a lost response says it was already started', asy
   }
   await start.click();
   await expect(panel.getByRole('alert')).toBeHidden();
+  expect(posted).toEqual([expect.stringMatching(/^[a-f0-9]{32}$/), posted[0], expect.any(String)]);
+  expect(posted[2]).not.toBe(posted[0]);
 });
