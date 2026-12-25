@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,10 +20,17 @@ func pushedCheckout(t *testing.T) (root, path string, command workerapi.Deletion
 	root = t.TempDir()
 	path = filepath.Join(root, "shop")
 	runGit(t, root, "clone", "--quiet", bare, path)
-	runGit(t, path, "remote", "set-url", "origin", "https://github.com/alice/shop.git")
+	serveRemote(t, path, "origin", "https://github.com/alice/shop.git", bare)
 	project := projectAt(path, cloneTestWorkerID)
 	return root, path, workerapi.DeletionCommand{DeletionID: strings.Repeat("a", 32), AttemptID: strings.Repeat("e", 32),
 		ProjectID: project.ID, Name: "shop", Remote: project.Remote, Head: project.Head}
+}
+
+// serveRemote names a remote by url while Git's transport for it is the local bare repository.
+func serveRemote(t *testing.T, path, name, url, bare string) {
+	t.Helper()
+	runGit(t, path, "config", "remote."+name+".url", url)
+	runGit(t, path, "config", "url."+bare+".insteadOf", url)
 }
 
 func deleteFor(t *testing.T, root string, command workerapi.DeletionCommand, config *workerConfig) string {
@@ -103,6 +112,140 @@ func TestDeleteCheckoutRefusesWhenWorkWouldBeLost(t *testing.T) {
 				t.Fatal("refused deletion removed the checkout")
 			}
 		})
+	}
+}
+
+func TestDeleteCheckoutConfirmsCommitsOnTheLiveRemote(t *testing.T) {
+	const backup = "https://github.com/alice/backup.git"
+	// copyOfOrigin is a second bare repository holding everything the origin holds now.
+	copyOfOrigin := func(t *testing.T, bare string) string {
+		copied := filepath.Join(t.TempDir(), "backup.git")
+		runGit(t, t.TempDir(), "clone", "--quiet", "--bare", bare, copied)
+		return copied
+	}
+	rewind := func(t *testing.T, _, bare string) { runGit(t, bare, "update-ref", "refs/heads/main", "main~1") }
+	for _, test := range []struct {
+		name    string
+		change  func(t *testing.T, path, bare string)
+		deletes bool
+	}{
+		{"rewritten branch", rewind, false},
+		{"deleted branch", func(t *testing.T, _, bare string) { runGit(t, bare, "update-ref", "-d", "refs/heads/main") }, false},
+		{"offline remote", func(t *testing.T, _, bare string) {
+			if err := os.RemoveAll(bare); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"remote ahead of the last fetch", func(t *testing.T, _, bare string) {
+			other := filepath.Join(t.TempDir(), "other")
+			runGit(t, t.TempDir(), "clone", "--quiet", bare, other)
+			commitAs(t, other, "commit", "--quiet", "--allow-empty", "-m", "theirs")
+			runGit(t, other, "push", "--quiet", "origin", "main")
+		}, false},
+		{"held only by a local-path remote", func(t *testing.T, path, bare string) {
+			runGit(t, path, "remote", "add", "local", copyOfOrigin(t, bare))
+			rewind(t, path, bare)
+		}, false},
+		{"held by another live remote", func(t *testing.T, path, bare string) {
+			serveRemote(t, path, "backup", backup, copyOfOrigin(t, bare))
+			rewind(t, path, bare)
+		}, true},
+		{"held only by a live tag", func(t *testing.T, path, bare string) {
+			runGit(t, bare, "-c", "user.name=t", "-c", "user.email=t@example.com", "tag", "-a", "-m", "v1", "v1", "main")
+			rewind(t, path, bare)
+		}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root, path, command := pushedCheckout(t)
+			bare := strings.TrimSpace(runGit(t, path, "remote", "get-url", "origin"))
+			commitAs(t, path, "commit", "--quiet", "--allow-empty", "-m", "B")
+			runGit(t, path, "push", "--quiet", "origin", "main")
+			command.Head = projectAt(path, cloneTestWorkerID).Head
+			test.change(t, path, bare)
+			problem := deleteFor(t, root, command, shopGrant)
+			if test.deletes && (problem != "" || isGitCheckout(path)) {
+				t.Fatalf("delete = %q", problem)
+			}
+			if !test.deletes && (!strings.Contains(problem, "not on any remote") || !isGitCheckout(path)) {
+				t.Fatalf("delete = %q", problem)
+			}
+		})
+	}
+}
+
+// Work saved while a remote is slow to answer must still be seen: ls-remote runs the uploadpack script mid-check.
+func TestDeleteCheckoutChecksTheCheckoutAfterAskingTheRemote(t *testing.T) {
+	for _, test := range []struct{ name, during, want string }{
+		{"new file", `echo mine > "%s/NOTES.md"`, "uncommitted changes or untracked files"},
+		{"changed origin", `git -C "%s" config remote.origin.url https://github.com/alice/other.git`, "not the checkout"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root, path, command := pushedCheckout(t)
+			script := filepath.Join(t.TempDir(), "uploadpack")
+			body := "#!/bin/sh\n" + fmt.Sprintf(test.during, path) + "\nexec git-upload-pack \"$@\"\n"
+			if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			runGit(t, path, "config", "remote.origin.uploadpack", script)
+			problem := deleteFor(t, root, command, shopGrant)
+			if !strings.Contains(problem, test.want) || !isGitCheckout(path) {
+				t.Fatalf("delete = %q", problem)
+			}
+		})
+	}
+}
+
+// In a partial clone, naming a commit that was never fetched makes Git fetch it: a second network wait after the checks.
+// The script saves a file only during that second call, so the file exists only if Git went back to the network.
+func TestDeleteCheckoutNeverLazilyFetchesInAPartialClone(t *testing.T) {
+	root, path, command := pushedCheckout(t)
+	bare := strings.TrimSpace(runGit(t, path, "remote", "get-url", "origin"))
+	other := filepath.Join(t.TempDir(), "other")
+	runGit(t, t.TempDir(), "clone", "--quiet", bare, other)
+	commitAs(t, other, "commit", "--quiet", "--allow-empty", "-m", "theirs")
+	runGit(t, other, "push", "--quiet", "origin", "main")
+	runGit(t, bare, "config", "uploadpack.allowFilter", "true")
+	runGit(t, path, "config", "core.repositoryformatversion", "1")
+	runGit(t, path, "config", "extensions.partialClone", "origin")
+	runGit(t, path, "config", "remote.origin.promisor", "true")
+	state := t.TempDir()
+	script := filepath.Join(state, "uploadpack")
+	body := fmt.Sprintf("#!/bin/sh\nif [ -e \"%[1]s/asked\" ]; then echo mine > \"%[2]s/NOTES.md\"; fi\n"+
+		": > \"%[1]s/asked\"\nexec git-upload-pack \"$@\"\n", state, path)
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, path, "config", "remote.origin.uploadpack", script)
+	problem := deleteFor(t, root, command, shopGrant)
+	if !strings.Contains(problem, "not on any remote") || !isGitCheckout(path) {
+		t.Fatalf("delete = %q", problem)
+	}
+	if _, err := os.Stat(filepath.Join(path, "NOTES.md")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("Git fetched from the remote after the checks: %v", err)
+	}
+}
+
+// The advice in the refusal must clear it: a plain fetch keeps the tracking ref of a branch deleted on the remote.
+func TestDeleteCheckoutRefusalAdviceClearsAStaleTrackingRef(t *testing.T) {
+	root, path, command := pushedCheckout(t)
+	runGit(t, path, "checkout", "--quiet", "-b", "feature")
+	commitAs(t, path, "commit", "--quiet", "--allow-empty", "-m", "feature")
+	runGit(t, path, "push", "--quiet", "origin", "feature")
+	runGit(t, path, "checkout", "--quiet", "main")
+	runGit(t, path, "branch", "--quiet", "-D", "feature")
+	bare := strings.TrimSpace(runGit(t, path, "remote", "get-url", "origin"))
+	runGit(t, bare, "update-ref", "-d", "refs/heads/feature")
+	// Leave only the tracking ref holding the commit.
+	runGit(t, path, "reflog", "expire", "--expire=now", "--all")
+	problem := deleteFor(t, root, command, shopGrant)
+	_, advice, found := strings.Cut(problem, "run git fetch ")
+	if !found {
+		t.Fatalf("delete = %q", problem)
+	}
+	flag, _, _ := strings.Cut(advice, ",")
+	runGit(t, path, "fetch", "--quiet", flag)
+	if problem := deleteFor(t, root, command, shopGrant); problem != "" {
+		t.Fatalf("delete after following the advice = %q", problem)
 	}
 }
 
