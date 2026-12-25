@@ -204,6 +204,21 @@ func (graph *workGraph) inbox(unit *workUnit, withHandoffs bool) string {
 			fmt.Fprintf(&inbox, "\nRequest from %q:\n%s\n", message.From, untrusted(message.Body))
 		}
 	}
+	// #106: a retried reviewer learns why its answer on this candidate was refused. Only the retry itself: an admitted
+	// verdict adds no state_update, so the note would otherwise outlive it.
+	if unit.Kind == unitReview && len(unit.RunIDs) >= 2 {
+		for _, message := range slices.Backward(graph.Messages) {
+			if message.Type != messageStateUpdate || message.From != unit.Key {
+				continue
+			}
+			if strings.HasSuffix(message.Body, reviewRefusalRetry) && message.Commit == graph.unit(unit.DependsOn[0]).Candidate &&
+				message.RunID == unit.RunIDs[len(unit.RunIDs)-2] {
+				fmt.Fprintf(&inbox, "\nYour previous review was refused:\n%s\n",
+					untrusted(strings.TrimSuffix(message.Body, reviewRefusalRetry)))
+			}
+			break
+		}
+	}
 	for index, message := range graph.Messages {
 		// A decision stays in force for every later pass of the unit; findings are shown until the unit
 		// hands off again.

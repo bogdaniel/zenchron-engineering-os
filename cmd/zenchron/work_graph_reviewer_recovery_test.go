@@ -68,6 +68,10 @@ func TestReviewerProtocolFailureGetsOnlyOneRecovery(t *testing.T) {
 	harness, _, first := reviewerRecoveryHarness(t)
 	harness.report(first, workerapi.AgentRunResult{BaseCommit: commit(1), Output: "Review finished without a typed verdict."})
 	retry := harness.claimUnit("review-api")
+	if !strings.Contains(retry.Prompt, "Your previous review was refused") ||
+		!strings.Contains(retry.Prompt, "did not produce an admissible verdict") {
+		t.Fatalf("the retried reviewer was not told why its answer was refused: %s", retry.Prompt)
+	}
 	harness.report(retry, workerapi.AgentRunResult{BaseCommit: commit(1), Output: "Still no typed verdict."})
 	unit := harness.unit("review-api")
 	if unit.State != unitFailed || unit.Verdict != "" || !strings.Contains(unit.Failure, "did not produce an admissible verdict") ||
@@ -75,4 +79,15 @@ func TestReviewerProtocolFailureGetsOnlyOneRecovery(t *testing.T) {
 		t.Fatalf("protocol recovery state = %#v", unit)
 	}
 	harness.nothingToClaim()
+}
+
+func TestRefusalNoteIsNotRepeatedAfterAnAdmittedVerdict(t *testing.T) {
+	harness, _, first := reviewerRecoveryHarness(t)
+	harness.report(first, workerapi.AgentRunResult{BaseCommit: commit(1), Output: "Review finished without a typed verdict."})
+	harness.verdict(harness.claimUnit("review-api"), commit(1), blockAPI)
+	harness.report(harness.claimUnit("api"), workerapi.AgentRunResult{CommitSHA: commit(1), BaseCommit: commit(9),
+		Output: "Nothing to change.", Result: `{"handoff":{"summary":"The header is there.","no_change":true}}`})
+	if again := harness.claimUnit("review-api"); strings.Contains(again.Prompt, "Your previous review was refused") {
+		t.Fatalf("an admitted review was reported as refused: %s", again.Prompt)
+	}
 }
